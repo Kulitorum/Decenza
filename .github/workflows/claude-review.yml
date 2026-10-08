@@ -294,7 +294,15 @@ jobs:
           const file = process.env.REVIEW_EXECUTION_FILE || path.join(process.env.RUNNER_TEMP, 'claude-execution-output.json');
           if (fs.existsSync(file)) {
             const messages = JSON.parse(fs.readFileSync(file, 'utf8'));
-            const result = messages.findLast(message => message.type === 'result')?.structured_output;
+            const outcome = messages.findLast(message => message.type === 'result');
+            const result = outcome?.structured_output;
+            const errorText = [outcome?.result, ...(outcome?.errors || [])].filter(value => typeof value === 'string').join(' ');
+            const runtimeFailure = /credit|balance|billing|spend.?limit|quota/i.test(errorText) ? 'billing_or_quota'
+              : /jti|federat|identity.?token|oauth|invalid.?grant/i.test(errorText) ? 'federation'
+              : /401|403|authenticat|api.?key|permission/i.test(errorText) ? 'authentication'
+              : /429|rate.?limit|overload|502|503|504|network|fetch failed|timeout/i.test(errorText) ? 'transient_provider'
+              : outcome?.is_error ? 'runtime_error' : !result ? 'missing_structured_output' : null;
+            if (runtimeFailure) core.error('Claude runtime failure category: ' + runtimeFailure);
             const reasons = new Set(['complete','missing_review_input','unreadable_source','analysis_limit','other']);
             if (result && reasons.has(result.completion_reason) && Array.isArray(result.findings) && result.findings.length <= 5) {
               packet.completion_reason = result.completion_reason;
@@ -309,7 +317,7 @@ jobs:
                   packet.findings = result.findings.map(({path,line,severity,title,body})=>({path,line,severity,title,body}));
                 } else packet.completion_reason = unsafe ? 'unsafe_finding' : 'invalid_result';
               }
-            } else packet.completion_reason = 'invalid_result';
+            } else packet.completion_reason = runtimeFailure || 'invalid_result';
             const calls = {}, errors = {};
             let patchReads = 0;
             for (const message of messages) for (const block of message.message?.content || []) {
