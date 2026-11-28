@@ -20,6 +20,12 @@ QtObject {
         return -1
     }
 
+    // With an active GHC the group head starts operations, so a second tap on the
+    // selected entry is ignored rather than sent to be refused (#2256).
+    function secondTapMayStart(): bool {
+        return SteamService.state.appCanStart === true
+    }
+
     function trackControl(requestId: string): void {
         if (requestId) pendingControl = pendingControl.concat([requestId])
     }
@@ -86,14 +92,15 @@ QtObject {
     }
 
     function tapProfile(filename: string): void {
-        if (filename === ProfileService.currentProfileSummary.filename)
-            startEspresso()
-        else
+        if (filename === ProfileService.currentProfileSummary.filename) {
+            if (secondTapMayStart()) startEspresso()
+        } else
             loadProfile(filename)
     }
 
     function tapRecipe(recipeId: double): void {
         if (recipeId === MachineControlService.selectedRecipeId) {
+            if (!secondTapMayStart()) return
             trackControl(MachineControlService.startRecipe(SteamService.state.controlContextId, recipeId))
         } else {
             pendingRecipes = pendingRecipes.concat([recipeId])
@@ -136,6 +143,7 @@ QtObject {
     function tapSteamPitcher(index: int): bool {
         const preset = SteamService.getSteamPitcherPreset(index)
         if (!preset.disabled && index === SteamService.state.selectedSteamPitcherDisplayIndex) {
+            if (!secondTapMayStart()) return false
             startSteam()
             return true
         }
@@ -144,16 +152,16 @@ QtObject {
     }
 
     function tapWaterVessel(index: int): void {
-        if (index === RecipeContext.preferences.selectedWaterVessel)
-            startHotWater()
-        else
+        if (index === RecipeContext.preferences.selectedWaterVessel) {
+            if (secondTapMayStart()) startHotWater()
+        } else
             trackControl(MachineControlService.selectWaterVessel(index, (RecipeContext.preferences.waterVesselPresets || [])[index] || {}))
     }
 
     function tapFlushPreset(index: int): void {
-        if (index === RecipeContext.preferences.selectedFlushPreset)
-            startFlush()
-        else
+        if (index === RecipeContext.preferences.selectedFlushPreset) {
+            if (secondTapMayStart()) startFlush()
+        } else
             trackControl(MachineControlService.selectFlushPreset(index, (RecipeContext.preferences.flushPresets || [])[index] || {}))
     }
 
