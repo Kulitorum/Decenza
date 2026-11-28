@@ -689,7 +689,8 @@ void TestCustomWidgetHtml::homePresetActionsRunShippingSelectionAndStartPolicy()
     const QJSValue ghc = run(QStringLiteral(
         "calls = []; SteamService.state.appCanStart = false; "
         "MachineControlService.selectedRecipeId = 71; tapProfile('current.json'); tapRecipe(71); "
-        "SteamService.state.selectedSteamPitcherDisplayIndex = 1; tapSteamPitcher(1); "
+        "SteamService.state.selectedSteamPitcherDisplayIndex = 1; "
+        "if (tapSteamPitcher(1) !== 'ignored') throw 'steam second tap not ignored'; "
         "tapWaterVessel(1); tapFlushPreset(1); "
         "MachineControlService.selectedRecipeId = -1; tapProfile('current.json')"));
     QVERIFY2(!ghc.isError(), qPrintable(ghc.toString()));

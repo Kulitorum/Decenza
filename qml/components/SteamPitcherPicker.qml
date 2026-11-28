@@ -48,9 +48,10 @@ Column {
         pillLabelFn: function(preset, name) { return SteamLabels.pitcherPillLabel(preset, name) }
 
         onPresetSelected: function(index) {
-            if (HomePresetActions.tapSteamRowEntry(index))
+            const result = HomePresetActions.tapSteamRowEntry(index)
+            if (result === "started")
                 root.operationStarted()
-            else if (root.milkSurface !== "")
+            else if (result === "selected" && root.milkSurface !== "")
                 // A lift after the capture may have closed the offer: re-offer for the new pitcher.
                 HomePresetActions.offerMilkSample(root.milkSurface)
         }

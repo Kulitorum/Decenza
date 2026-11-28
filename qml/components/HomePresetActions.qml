@@ -125,11 +125,11 @@ QtObject {
     }
 
     // A tap anywhere in the steam row: a pitcher, or the purge entry after them.
-    // True when the tap started steam or a purge rather than selecting a pitcher.
-    function tapSteamRowEntry(index: int): bool {
+    // Returns "started" (steam or a purge), "selected" (a pitcher), or "ignored".
+    function tapSteamRowEntry(index: int): string {
         if (index >= (SteamService.state.steamPitcherPresets || []).length) {
             startSteamPurge()
-            return true
+            return "started"
         }
         return tapSteamPitcher(index)
     }
@@ -140,15 +140,15 @@ QtObject {
         trackControl(MachineControlService.startSteamPurge(SteamService.state.controlContextId))
     }
 
-    function tapSteamPitcher(index: int): bool {
+    function tapSteamPitcher(index: int): string {
         const preset = SteamService.getSteamPitcherPreset(index)
         if (!preset.disabled && index === SteamService.state.selectedSteamPitcherDisplayIndex) {
-            if (!secondTapMayStart()) return false
+            if (!secondTapMayStart()) return "ignored"
             startSteam()
-            return true
+            return "started"
         }
         selectSteamPitcher(index)
-        return false
+        return "selected"
     }
 
     function tapWaterVessel(index: int): void {
