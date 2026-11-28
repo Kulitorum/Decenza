@@ -13,9 +13,15 @@ inline bool contextMatches(const QString& expectedContextId,
     return !expectedContextId.isEmpty() && expectedContextId == currentContextId;
 }
 
+// An active GHC owns starting; the app may start only when headless or simulated.
+inline bool appCanStart(bool headless, bool simulation)
+{
+    return headless || simulation;
+}
+
 inline bool deviceCanStart(bool ready, bool headless, bool simulation)
 {
-    return ready && (headless || simulation);
+    return ready && appCanStart(headless, simulation);
 }
 
 inline bool machineCanStart(const QString& expectedContextId,

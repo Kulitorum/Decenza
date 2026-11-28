@@ -534,8 +534,9 @@ void TestCustomWidgetHtml::homePresetActionsRunShippingSelectionAndStartPolicy()
 
     QString functions;
     for (const QString& name : {
+             QStringLiteral("secondTapMayStart"),
              QStringLiteral("trackControl"), QStringLiteral("loadProfile"),
-             QStringLiteral("tapProfile"), QStringLiteral("startEspresso"),
+             QStringLiteral("tapProfile"), QStringLiteral("tapRecipe"), QStringLiteral("startEspresso"),
              QStringLiteral("tapSteamPitcher"),
              QStringLiteral("selectSteamPitcher"), QStringLiteral("startSteam"),
              QStringLiteral("tapWaterVessel"), QStringLiteral("startHotWater"),
@@ -575,7 +576,7 @@ void TestCustomWidgetHtml::homePresetActionsRunShippingSelectionAndStartPolicy()
             {name: "Heater off", disabled: true}
         ];
         var SteamService = {
-            state: {controlContextId: "context-A", selectedSteamPitcher: 0,
+            state: {controlContextId: "context-A", appCanStart: true, selectedSteamPitcher: 0,
                     selectedSteamPitcherDisplayIndex: 0},
             getSteamPitcherPreset: function(index) { return pitcherRows[index] || {}; }
         };
@@ -683,6 +684,17 @@ void TestCustomWidgetHtml::homePresetActionsRunShippingSelectionAndStartPolicy()
             {QStringLiteral("flow"), 6}, {QStringLiteral("seconds"), 4}
         }}}
     }});
+
+    // With an active GHC a second tap on the selected entry sends nothing (#2256).
+    const QJSValue ghc = run(QStringLiteral(
+        "calls = []; SteamService.state.appCanStart = false; "
+        "MachineControlService.selectedRecipeId = 71; tapProfile('current.json'); tapRecipe(71); "
+        "SteamService.state.selectedSteamPitcherDisplayIndex = 1; "
+        "if (tapSteamPitcher(1) !== 'ignored') throw 'steam second tap not ignored'; "
+        "tapWaterVessel(1); tapFlushPreset(1); "
+        "MachineControlService.selectedRecipeId = -1; tapProfile('current.json')"));
+    QVERIFY2(!ghc.isError(), qPrintable(ghc.toString()));
+    expectCalls(QJsonArray{});
 }
 
 // A parameterized action cannot be authored by a surface that has no way to
