@@ -141,9 +141,10 @@ void ShotHistoryStorage::runDetachedDbThread(std::function<void()> body)
 {
     // Counted until the QThread object is DESTROYED, not until body() returns: the
     // thread frees itself through a queued deleteLater, so a caller that stops
-    // pumping events once the body's result lands leaks it. QThread::create's run()
-    // releases the callable before finished() is emitted (qthread.cpp:1409-1412,
-    // std::future::get), so a guard captured in the lambda drops too early to see that.
+    // pumping events once the body's result lands leaks it. QThread::create wraps the
+    // callable in a deferred std::async (Qt 6.12.1 qthread.h:142) that run() consumes
+    // with std::future::get (qthread.cpp:1409-1412), releasing it before finished() is
+    // emitted, so a guard captured in the lambda drops too early to see that.
     //
     // The counter is a shared_ptr for the same reason m_destroyed is: the thread may
     // outlive `this`. If start() fails Qt only warns and finished() never fires, so

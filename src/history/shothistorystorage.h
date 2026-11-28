@@ -537,9 +537,9 @@ public:
     // this turns true only once the loop has run, and a caller must pump events
     // while waiting on it.
     //
-    // For callers that must not continue until the DB work has really finished —
-    // a test tearing this object down, a factory reset about to delete the file —
-    // so they can wait on the CONDITION instead of guessing a duration. Always
+    // For callers that must not continue until the DB work has really finished (in
+    // practice, a test tearing this object down), so they can wait on the CONDITION
+    // instead of guessing a duration. Always
     // true when no async work has ever been posted (the worker is lazily created).
     bool isDbWorkIdle() const;
 
