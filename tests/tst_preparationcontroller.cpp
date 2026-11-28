@@ -124,13 +124,14 @@ private slots:
         DiagnosticCapture capture({QStringLiteral("[Steam]")});
         f.advance(1);
         f.setWeight(150.0);
-        f.advance(1200);
+        f.advance(600);
         f.setWeight(150.2);
-        f.advance(1300);
+        QCOMPARE(capture.lines().filter(QStringLiteral("Milk captured")).size(), 0);
+        f.advance(400);
         const auto captured = capture.lines().filter(QStringLiteral("Milk captured"));
         QCOMPARE(captured.size(), 1);
         QVERIFY(captured.first().contains(QStringLiteral("scaleSample=150.2 captureRaw=150.2")));
-        QVERIFY(captured.first().contains(QStringLiteral("samples=2 windowMs=2500 ageMs=1300 range=150.0..150.2")));
+        QVERIFY(captured.first().contains(QStringLiteral("samples=2 windowMs=1000 ageMs=400 range=150.0..150.2")));
         QVERIFY(captured.first().contains(QStringLiteral("tareBaseline=0 tareNow=0")));
         f.setWeight(0.0);
         f.advance(1000);
@@ -148,11 +149,11 @@ private slots:
         DiagnosticCapture capture({QStringLiteral("[Steam]")});
         f.advance(1);
         f.setWeight(90.0); // 40 g net is below the 50 g minimum.
-        f.advance(2500);
+        f.advance(1000);
         const auto rejected = capture.lines().filter(QStringLiteral("Milk load rejected"));
         QCOMPARE(rejected.size(), 1);
         QVERIFY(rejected.first().contains(QStringLiteral("net=40.0")));
-        QVERIFY(rejected.first().contains(QStringLiteral("samples=1 windowMs=2500 ageMs=2500 range=90.0..90.0")));
+        QVERIFY(rejected.first().contains(QStringLiteral("samples=1 windowMs=1000 ageMs=1000 range=90.0..90.0")));
     }
 
     void modeSelectionDoesNotStartMachineAndOperatingRejectsChanges()
