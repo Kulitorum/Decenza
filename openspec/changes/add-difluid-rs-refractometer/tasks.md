@@ -48,7 +48,7 @@
 - [x] 9.3 Query battery status after the device-info reply and log it.
 - [x] 9.4 Battery: firmware V003-018 answers (93 %, 4069 mV live). The last reported level shows on the Connections refractometer row and on the Read TDS button ("Read TDS (93%)"); the battery indicator is shared with the scale row.
 - [x] 9.5 Save RS battery after shot review: the RS has no off command, so every connect sets its auto-off timer to the shortest option (3 minutes) and logs the device's echo.
-- [ ] 9.6 Live check: the echo confirmed 3 minutes (2026-11-28); still to see the RS turn off about 3 minutes after leaving shot review.
+- [x] 9.6 Live check: the echo confirmed 3 minutes, and the RS turned itself off about 3 minutes after leaving shot review (2026-11-28).
 
 ## 10. Shared refractometer surfaces
 
