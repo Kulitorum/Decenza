@@ -679,6 +679,7 @@ T.Page {
             if (Qt.platform.os !== "wasm") return
             if (reviewId !== "" && reviewId !== postShotReviewPage._reviewSessionId) return
             reviewActionError.show(message)
+            if (AccessibilityManager.enabled) AccessibilityManager.announce(message, true)
         }
         // The end of a run is the commit point. measurementComplete fires exactly once
         // per run — the driver separates delivering a value from declaring the run

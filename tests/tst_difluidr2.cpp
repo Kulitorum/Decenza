@@ -233,6 +233,7 @@ private:
         rs.onTransportConnected();
         rs.onCharacteristicsDiscoveryFinished(Refractometer::DiFluidRS::SERVICE);
         rs.onNotificationsEnabled(Refractometer::DiFluidRS::CHARACTERISTIC);
+        emit rs.m_transport->characteristicWritten(Refractometer::DiFluidRS::CHARACTERISTIC);
     }
 
     static void bringToReady(DiFluidRS& rs) {
@@ -2135,9 +2136,30 @@ private slots:
         QSignalSpy failed(&rs, &RefractometerDevice::connectFailed);
         bringToAwaitingIdentity(rs);
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Transport error: write failed"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Setup failed: write failed"));
         rs.onTransportError(QStringLiteral("write failed"));
         QCOMPARE(transport->m_disconnects, 1);
         QCOMPARE(failed.size(), 0);
+        QVERIFY(!rs.m_identityTimer.isActive());
+    }
+
+    // The identity deadline runs from the query's write, not from queuing it: behind
+    // another device's discovery, a queued query can wait longer than the deadline.
+    // A query that never leaves the queue ends setup instead.
+    void driver_identityDeadlineStartsAtTheWrite() {
+        auto* transport = new MockScaleBleTransport;
+        DiFluidRS rs(transport);
+        rs.onTransportConnected();
+        rs.onCharacteristicsDiscoveryFinished(Refractometer::DiFluidRS::SERVICE);
+        rs.onNotificationsEnabled(Refractometer::DiFluidRS::CHARACTERISTIC);
+        QCOMPARE(transport->m_writes.size(), 1);
+        QVERIFY(!rs.m_identityTimer.isActive());
+        emit transport->characteristicWritten(Refractometer::DiFluidRS::CHARACTERISTIC);
+        QVERIFY(rs.m_identityTimer.isActive());
+
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Setup failed: GATT operation"));
+        emit transport->gattOperationFailed(Refractometer::DiFluidRS::CHARACTERISTIC);
+        QCOMPARE(transport->m_disconnects, 1);
         QVERIFY(!rs.m_identityTimer.isActive());
     }
 

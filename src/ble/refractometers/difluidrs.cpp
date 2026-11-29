@@ -19,7 +19,9 @@ DiFluidRS::DiFluidRS(ScaleBleTransport* transport, QObject* parent)
                 Refractometer::DiFluidRS::CHARACTERISTIC)
 {
     // No reply to the device-info query means the link cannot be used; there is no
-    // event to wait on instead, so this is a timeout, not a guard.
+    // event to wait on instead, so this is a timeout, not a guard. It starts when the
+    // query's write is acknowledged: queued behind another device's discovery, the
+    // query can wait longer than this before it reaches the radio.
     m_identityTimer.setSingleShot(true);
     m_identityTimer.setInterval(5000);
     connect(&m_identityTimer, &QTimer::timeout, this, [this]() {
@@ -51,6 +53,14 @@ DiFluidRS::DiFluidRS(ScaleBleTransport* transport, QObject* parent)
             this, &DiFluidRS::onNotificationsEnabled);
     connect(m_transport, &ScaleBleTransport::characteristicChanged,
             this, &DiFluidRS::onCharacteristicChanged);
+    connect(m_transport, &ScaleBleTransport::characteristicWritten, this, [this](const QBluetoothUuid& uuid) {
+        if (uuid == Refractometer::DiFluidRS::CHARACTERISTIC && m_phase == Phase::AwaitingIdentity
+            && !m_identityTimer.isActive())
+            m_identityTimer.start();
+    });
+    connect(m_transport, &ScaleBleTransport::gattOperationFailed, this, [this](const QBluetoothUuid& key) {
+        abandonSetup(QStringLiteral("GATT operation on %1 failed").arg(key.toString()));
+    });
     connect(m_transport, &ScaleBleTransport::logMessage, this, &DiFluidRS::logMessage);
 }
 
@@ -130,11 +140,17 @@ void DiFluidRS::onTransportDisconnected() {
 void DiFluidRS::onTransportError(const QString& message) {
     RS_WARN(QString("Transport error: %1%2")
                 .arg(message, DECENZA_BLE_MSG_INCOMPLETE_SUFFIX(m_linkReachedReady)));
-    // A failed setup operation need not drop the link, and nothing else would end
-    // it: disconnect so the next scan can retry. No dialog, since a radio error
-    // says nothing about the RS's firmware.
-    const bool settingUp = m_phase == Phase::ServiceDiscovery || m_phase == Phase::AwaitingIdentity;
-    if (settingUp && m_transport) m_transport->disconnectFromDevice();
+    abandonSetup(message);
+    resetLinkState();
+}
+
+// A failed setup operation need not drop the link, and nothing else would end it:
+// disconnect so the next scan can retry. No dialog, since a radio error says nothing
+// about the RS's firmware.
+void DiFluidRS::abandonSetup(const QString& reason) {
+    if (m_phase != Phase::ServiceDiscovery && m_phase != Phase::AwaitingIdentity) return;
+    RS_WARN(QString("Setup failed: %1 — disconnecting").arg(reason));
+    if (m_transport) m_transport->disconnectFromDevice();
     resetLinkState();
 }
 
@@ -163,7 +179,6 @@ void DiFluidRS::onNotificationsEnabled(const QBluetoothUuid& characteristicUuid)
     m_phase = Phase::AwaitingIdentity;
     RS_LOG("Notifications enabled, querying device info");
     send(DiFluidFrame::DEVICE_PROPS);
-    m_identityTimer.start();
 }
 
 void DiFluidRS::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,

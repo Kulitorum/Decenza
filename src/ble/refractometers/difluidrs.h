@@ -64,6 +64,7 @@ private:
     void handleMeasurement(const DiFluidFrame::Message& message);
     void finishMeasurement();
     void failConnect(const QString& reason);
+    void abandonSetup(const QString& reason);
     void resetLinkState();
     void send(const DiFluidFrame::Command& command, const QByteArray& payload = {});
 
