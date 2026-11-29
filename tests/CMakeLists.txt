@@ -1530,11 +1530,15 @@ add_decenza_test(tst_wifiscalediscovery
 )
 target_link_libraries(tst_wifiscalediscovery PRIVATE decenza_wifiscaleresultlib)
 
-# --- tst_difluidr2: DiFluid R2 and RS drivers, the shared encrypted codec, name matching ---
+# --- tst_difluidr2: DiFluid R2 and RS drivers, the shared encrypted codec, name matching,
+# and their WiFi firmware update ---
 add_decenza_test(tst_difluidr2
     tst_difluidr2.cpp
     ${CMAKE_SOURCE_DIR}/src/ble/refractometers/difluidr2.cpp
     ${CMAKE_SOURCE_DIR}/src/ble/refractometers/difluidrs.cpp
+    ${CMAKE_SOURCE_DIR}/src/ble/refractometers/difluidupdatelink.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/difluidcloudclient.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/difluidfirmwareupdatecontroller.cpp
 )
 target_link_libraries(tst_difluidr2 PRIVATE decenza_refractometerlib decenza_difluidcryptolib)
 

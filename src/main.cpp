@@ -284,6 +284,7 @@ extern "C" const char* __ubsan_default_options()
 #include "models/steamdatamodel.h"
 #include "machine/steamhealthtracker.h"
 #include "controllers/maincontroller.h"
+#include "core/difluidfirmwareupdatecontroller.h"
 #include "controllers/firmwareupdater.h"
 #include "ble/refractometerrecovery.h"
 #include "controllers/profilemanager.h"
@@ -2323,6 +2324,8 @@ int main(int argc, char *argv[])
         &belkaPortal, mainController.hdsFirmwareUpdate());
     settingsConnectionsSource.setShotHistory(mainController.shotHistory());
     settingsConnectionsSource.setRefractometer(&refractometerProxy);
+    mainController.difluidFirmwareUpdate()->setRefractometer(&refractometerProxy);
+    settingsConnectionsSource.setDiFluidFirmwareUpdate(mainController.difluidFirmwareUpdate());
     settingsPreferencesSource.setScreensaverManager(&screensaverManager);
     settingsPreferencesSource.setBatteryManager(&batteryManager);
     settingsPreferencesSource.setShotReporter(mainController.shotReporter());

@@ -124,6 +124,10 @@ DiFluidR2::DiFluidR2(ScaleBleTransport* transport, QObject* parent)
     , m_transport(transport)
     , m_ff01(DiFluidFrame::R2_CIPHER, Refractometer::DiFluidR2::SERVICE,
              Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC)
+    , m_updateLink(&m_ff01, DiFluidFrame::R2_CIPHER.padding,
+                   [this](const DiFluidFrame::Command& c, const QByteArray& p, quint8 level) {
+                       return m_encrypted && m_connected && sendEncrypted(c, p, level);
+                   }, this)
 {
     // Liveness watchdog, NOT a bound on how long a measurement may take. A device that
     // goes silent (out of range, powered off mid-measurement) emits no event at all, and
@@ -277,6 +281,7 @@ void DiFluidR2::disconnectFromDevice() {
     m_connected = false;
     m_serviceFound = false;
     m_characteristicsReady = false;
+    m_updateLink.setNotReady();
     emit connectedChanged();
     finishMeasurement(/*complete=*/false);
 }
@@ -406,6 +411,7 @@ void DiFluidR2::onTransportDisconnected() {
     m_connected = false;
     m_characteristicsReady = false;
     m_serviceFound = false;
+    m_updateLink.setNotReady();
     emit connectedChanged();
     finishMeasurement(/*complete=*/false);
 }
@@ -419,6 +425,7 @@ void DiFluidR2::onTransportError(const QString& message) {
     m_connected = false;
     m_characteristicsReady = false;
     m_serviceFound = false;
+    m_updateLink.setNotReady();
     emit connectedChanged();
     finishMeasurement(/*complete=*/false);
 }
@@ -466,12 +473,13 @@ void DiFluidR2::requestHeartbeat() {
     sendEncrypted(DiFluidFrame::HEARTBEAT);
 }
 
-void DiFluidR2::sendEncrypted(const DiFluidFrame::Command& command, const QByteArray& payload) {
-    if (!m_transport) return;
+bool DiFluidR2::sendEncrypted(const DiFluidFrame::Command& command, const QByteArray& payload, quint8 keyLevel) {
+    if (!m_transport) return false;
     bool sent = false;
-    const QString line = m_ff01.send(*m_transport, command, payload, &sent);
+    const QString line = m_ff01.sendAtLevel(*m_transport, command, payload, keyLevel, &sent);
     if (sent) R2_LOG(line);
     else R2_WARN(line);
+    return sent;
 }
 
 void DiFluidR2::applyAutoTestEcho(bool enabled) {
@@ -550,6 +558,10 @@ void DiFluidR2::handleEncryptedNotification(const QByteArray& value) {
 }
 
 void DiFluidR2::handleEncryptedMessage(const DiFluidFrame::Message& message) {
+    if (DiFluidUpdateLink::isUpdateReply(message)) {
+        m_updateLink.deliver(message);
+        return;
+    }
     if (message.is(DiFluidFrame::R2_DET_RESULT)) {
         handleEncryptedResult(message.payload);
         return;
@@ -567,8 +579,9 @@ void DiFluidR2::handleEncryptedMessage(const DiFluidFrame::Message& message) {
         }
         m_serialNumber = props->serial;
         m_deviceModel = props->model;
-        R2_LOG(QString("Device: serial \"%1\", model \"%2\"%3, firmware \"%4\"")
+        R2_INFO(QString("Device: serial \"%1\", model \"%2\"%3, firmware \"%4\"")
                    .arg(props->serial, props->model, r2ModelNote(props->model), props->firmware));
+        if (m_connected) m_updateLink.setReady(QString::fromLatin1(DiFluidFrame::R2_PRODUCT_CODE), props->firmware);
         return;
     }
     if (message.addr != DiFluidFrame::ADDR_RESPONSE || !message.is(DiFluidFrame::HEARTBEAT)) {
@@ -660,7 +673,7 @@ void DiFluidR2::processFrame(const QByteArray& packet) {
             m_deviceModel = QString::fromLatin1(data);
             R2_LOG(QString("Device model: \"%1\"%2").arg(m_deviceModel, r2ModelNote(m_deviceModel)));
         } else if (cmd == 2) {  // Firmware Version
-            R2_LOG(QString("Firmware version: \"%1\"").arg(QString::fromLatin1(data)));
+            R2_INFO(QString("Firmware version: \"%1\"").arg(QString::fromLatin1(data)));
         } else {
             R2_LOG(QString("Device info response: Cmd=%1 data=%2")
                        .arg(cmd).arg(QString(data.toHex(' '))));
@@ -998,7 +1011,7 @@ void DiFluidR2::handleSerialNumberPart(const QByteArray& data) {
     QByteArray assembled = m_serialParts;
     while (assembled.endsWith('\0')) assembled.chop(1);
     m_serialNumber = QString::fromLatin1(assembled);
-    R2_LOG(QString("Serial number: \"%1\"").arg(m_serialNumber));
+    R2_INFO(QString("Serial number: \"%1\"").arg(m_serialNumber));
 }
 
 void DiFluidR2::beginDeviceRun() {

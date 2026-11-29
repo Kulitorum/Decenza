@@ -10,6 +10,7 @@
 
 #include "ble/scaledevice.h"
 #include "core/hdsfirmwareupdatecontroller.h"
+#include "mocks/ScriptedNetworkAccessManager.h"
 
 namespace {
 
@@ -19,96 +20,6 @@ QByteArray manifest(const char* version)
         + QByteArray("\",\"releases\":[{\"model\":\"hds\",\"version\":\"") + version
         + QByteArray("\"}]}");
 }
-
-class ScriptedReply final : public QNetworkReply {
-public:
-    ScriptedReply(const QNetworkRequest& request, QByteArray body, QNetworkReply::NetworkError error,
-                  int delayMs, QObject* parent)
-        : QNetworkReply(parent)
-        , m_body(std::move(body))
-        , m_error(error)
-    {
-        setRequest(request);
-        setUrl(request.url());
-        open(QIODevice::ReadOnly | QIODevice::Unbuffered);
-        QTimer::singleShot(delayMs, this, [this] { finish(); });
-    }
-
-    void abort() override
-    {
-        if (m_finished || m_aborted)
-            return;
-        m_aborted = true;
-        setError(QNetworkReply::OperationCanceledError, QStringLiteral("Request canceled"));
-        // QNetworkReply::abort() reports finished asynchronously in the paths the
-        // controller cares about. Keeping that ordering makes stale-reply handling testable.
-        QTimer::singleShot(0, this, [this] { finish(); });
-    }
-
-    qint64 bytesAvailable() const override
-    {
-        return m_body.size() - m_offset + QNetworkReply::bytesAvailable();
-    }
-
-protected:
-    qint64 readData(char* data, qint64 maxSize) override
-    {
-        const qint64 count = qMin(maxSize, qint64(m_body.size() - m_offset));
-        if (count <= 0)
-            return -1;
-        memcpy(data, m_body.constData() + m_offset, size_t(count));
-        m_offset += count;
-        return count;
-    }
-
-private:
-    void finish()
-    {
-        if (m_finished)
-            return;
-        m_finished = true;
-        if (m_aborted) {
-            emit finished();
-            return;
-        }
-        if (m_error != QNetworkReply::NoError)
-            setError(m_error, QStringLiteral("Scripted network failure"));
-        else if (!m_body.isEmpty())
-            emit readyRead();
-        setFinished(true);
-        emit finished();
-    }
-
-    QByteArray m_body;
-    QNetworkReply::NetworkError m_error = QNetworkReply::NoError;
-    qint64 m_offset = 0;
-    bool m_aborted = false;
-    bool m_finished = false;
-};
-
-class ScriptedNam final : public QNetworkAccessManager {
-public:
-    struct Response {
-        QByteArray body;
-        QNetworkReply::NetworkError error = QNetworkReply::NoError;
-        int delayMs = 0;
-    };
-
-    QList<QNetworkRequest> requests;
-    QList<Response> responses;
-
-protected:
-    QNetworkReply* createRequest(Operation operation, const QNetworkRequest& request,
-                                 QIODevice* outgoingData) override
-    {
-        Q_UNUSED(operation);
-        Q_UNUSED(outgoingData);
-        requests.append(request);
-        Q_ASSERT(!responses.isEmpty());
-        const Response response = responses.takeFirst();
-        return new ScriptedReply(request, response.body, response.error, response.delayMs, this);
-    }
-};
 
 class FakeHdsScale final : public ScaleDevice {
 public:

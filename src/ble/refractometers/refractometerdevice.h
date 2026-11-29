@@ -4,6 +4,8 @@
 #include <QObject>
 #include <QString>
 
+class DiFluidUpdateLink;
+
 /**
  * Abstract base for refractometer drivers.
  *
@@ -95,6 +97,9 @@ public:
         Q_UNUSED(testCount);
         requestMeasurement();
     }
+
+    // The driver's hook for a WiFi firmware update, or null when it has none.
+    virtual DiFluidUpdateLink* difluidUpdateLink() { return nullptr; }
 
 signals:
     void connectedChanged();

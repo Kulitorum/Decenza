@@ -7,6 +7,7 @@
 #include "ble/refractometers/refractometerproxy.h"
 #include "ble/scaledeviceproxy.h"
 #include "core/hdsfirmwareupdatecontroller.h"
+#include "core/difluidfirmwareupdatecontroller.h"
 #include "core/settings.h"
 #include "history/shothistorystorage.h"
 #include "machine/machinestate.h"
@@ -244,6 +245,17 @@ void NativeSettingsConnectionsServiceSource::setRefractometer(RefractometerProxy
     refreshSnapshot();
 }
 
+void NativeSettingsConnectionsServiceSource::setDiFluidFirmwareUpdate(DiFluidFirmwareUpdateController* update)
+{
+    if (m_difluidFirmwareUpdate) disconnect(m_difluidFirmwareUpdate, nullptr, this, nullptr);
+    m_difluidFirmwareUpdate = update;
+    if (update) {
+        connect(update, &DiFluidFirmwareUpdateController::changed,
+                this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    }
+    refreshSnapshot();
+}
+
 void NativeSettingsConnectionsServiceSource::setShotHistory(ShotHistoryStorage* history)
 {
     if (m_shotHistory) disconnect(m_shotHistory, nullptr, this, nullptr);
@@ -408,6 +420,24 @@ void NativeSettingsConnectionsServiceSource::refreshSnapshot()
             {QStringLiteral("releaseNotesLoading"), firmware->releaseNotesLoading()},
             {QStringLiteral("updateStarted"), firmware->updateStarted()},
             {QStringLiteral("updateError"), firmware->updateError()}});
+    }
+    if (const auto update = m_difluidFirmwareUpdate.data()) {
+        // Neither password enters the snapshot: the WiFi one goes from the start request
+        // to the device, the DiFluid one from the sign-in request to DiFluid.
+        snapshot.insert(QStringLiteral("difluidFirmware"), QVariantMap{
+            {QStringLiteral("updateAvailable"), update->updateAvailable()},
+            {QStringLiteral("installedVersion"), update->installedVersion()},
+            {QStringLiteral("availableVersion"), update->availableVersion()},
+            {QStringLiteral("releaseNotes"), update->releaseNotes()},
+            {QStringLiteral("state"), update->stateName()},
+            {QStringLiteral("failure"), update->failureName()},
+            {QStringLiteral("serverMessage"), update->serverMessage()},
+            {QStringLiteral("deviceReady"), update->deviceReady()},
+            {QStringLiteral("signInRequired"), update->signInRequired()},
+            {QStringLiteral("signingIn"), update->signingIn()},
+            {QStringLiteral("signInError"), update->signInError()},
+            {QStringLiteral("remembersSignIn"), update->remembersSignIn()},
+            {QStringLiteral("upToDate"), update->upToDate()}});
     }
     snapshot.insert(QStringLiteral("wifiManualSuggestion"), QVariantMap{
         {QStringLiteral("hostname"), m_manualWifiHostname},
@@ -743,6 +773,33 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
         requested({{QStringLiteral("dispatched"), true},
                    {QStringLiteral("confirmedAccepted"), false},
                    {QStringLiteral("progressAvailable"), false}});
+        return;
+    }
+    if (operation == QLatin1String("signInDiFluid")) {
+        if (!exactArguments(arguments, {QStringLiteral("email"), QStringLiteral("password"),
+                                        QStringLiteral("remember")})
+            || !m_difluidFirmwareUpdate) {
+            reject(QStringLiteral("invalidArguments")); return;
+        }
+        const QString email = arguments.value(QStringLiteral("email")).toString();
+        const QString password = arguments.value(QStringLiteral("password")).toString();
+        const QString refusal = m_difluidFirmwareUpdate->signInRefusal(email, password);
+        if (!refusal.isEmpty()) { reject(refusal); return; }
+        m_difluidFirmwareUpdate->signIn(email, password, arguments.value(QStringLiteral("remember")).toBool());
+        requested({{QStringLiteral("dispatched"), true}});
+        return;
+    }
+    if (operation == QLatin1String("startDiFluidFirmwareUpdate")) {
+        if (!exactArguments(arguments, {QStringLiteral("ssid"), QStringLiteral("password")})
+            || !m_difluidFirmwareUpdate) {
+            reject(QStringLiteral("invalidArguments")); return;
+        }
+        const QString ssid = arguments.value(QStringLiteral("ssid")).toString();
+        const QString password = arguments.value(QStringLiteral("password")).toString();
+        const QString refusal = m_difluidFirmwareUpdate->startRefusal(ssid, password);
+        if (!refusal.isEmpty()) { reject(refusal); return; }
+        m_difluidFirmwareUpdate->startUpdate(ssid, password);
+        requested({{QStringLiteral("dispatched"), true}});
         return;
     }
     if (operation == QLatin1String("requestSystemLogDownload")) {

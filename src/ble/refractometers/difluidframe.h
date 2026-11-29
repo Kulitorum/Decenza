@@ -62,6 +62,9 @@ constexpr quint8 ADDR_RESPONSE = 1;
 
 // Key level 1 is the only one the R3 commands use (r3_config.dart, DFCmdModel keyLevel).
 constexpr quint8 KEY_LEVEL = 1;
+// The OTA commands use level 2, under a key the device's owner gets from DiFluid's cloud
+// for one session (Level2Unlock below).
+constexpr quint8 OTA_KEY_LEVEL = 2;
 
 struct Command {
     quint8 func;
@@ -90,12 +93,26 @@ constexpr Command R2_START_AVERAGE{3, 2};      // DET_REG_START_TYPE_AVG   [coun
 constexpr Command R2_BUTTON_TEST_COUNT{3, 12}; // DET_REG_BTN_MEAS_TIMES   [count u16]
 constexpr Command R2_TEMP_UNIT{5, 19};         // DEVINFO_REG_TEMP_UNIT    [u8, 0 = °C]
 constexpr Command R2_AUTO_TEST{5, 20};         // DEVINFO_REG_AUTO_CHECK   [u8, 1 = on]
+// WiFi firmware update, the same on the R2 and RS (common_config.dart `_cmdsReverseAddr`).
+// The first three are level 1, the last two level 2. Request models in brackets.
+constexpr Command GET_SN_AND_MAC{6, 0};          // [none] -> sn char[16], mac[6]
+constexpr Command VERIFICATION_RANDOM{6, 2};     // [random char[16]] -> cipher char[16]
+constexpr Command CHECK_2_LEVEL_KEY{6, 4};       // [val char[16]] -> state u8
+constexpr Command OTA_WIFI_WITH_CONNECT{0, 7};   // [ssid char[32], password char[64], url char[256]]
+constexpr Command OTA_WIFI_ASK_STATE{0, 6};      // [none] -> val u8 (OtaWifiState)
+
+// The product codes DiFluid's cloud knows each model by (device/config.dart
+// bluetoothDeviceConfigs). Not the model a device reports: the RS reports "R3", and the
+// cloud answers "nothing to update" for that, live 2026-11-29.
+constexpr auto R2_PRODUCT_CODE = "DFT-R102";
+constexpr auto RS_PRODUCT_CODE = "ZG301-C";
 
 struct Message {
     quint8 addr = ADDR_REQUEST;
     quint8 func = 0;
     quint16 reg = 0;
     QByteArray payload;
+    quint8 keyLevel = KEY_LEVEL; // what decode() found; encode() takes the level separately
 
     bool is(const Command& c) const { return func == c.func && reg == c.reg; }
 };
@@ -103,15 +120,21 @@ struct Message {
 quint16 crc16Modbus(const char* data, qsizetype len);
 
 // `levelByte` is exposed so a test can reproduce a captured frame byte for byte;
-// its low two bits must be KEY_LEVEL. The other form draws the top bits at random,
+// its low two bits are the key level. The other forms draw the top bits at random,
 // as the app does.
 QByteArray encode(const Message& message, const Cipher& cipher, quint8 levelByte);
 QByteArray encode(const Message& message, const Cipher& cipher);
+QByteArray encodeAtLevel(const Message& message, const Cipher& cipher, quint8 keyLevel);
+
+// The key level a complete frame declares, or nullopt if it is not a whole frame.
+std::optional<quint8> keyLevelOf(const QByteArray& wire);
 
 // A complete wire frame, DA DA through 0A 0A. Returns nullopt, with the reason in
-// `whyNot`, for anything that is not a frame, fails a checksum, or uses a key level
-// other than KEY_LEVEL.
+// `whyNot`, for anything that is not a frame, fails a checksum, or declares a key level
+// other than `keyLevel` (KEY_LEVEL in the first form).
 std::optional<Message> decode(const QByteArray& wire, const Cipher& cipher, QString* whyNot = nullptr);
+std::optional<Message> decodeAtLevel(const QByteArray& wire, const Cipher& cipher, quint8 keyLevel,
+                                     QString* whyNot);
 
 // Splits and joins notifications into frames. A notification is normally one whole frame,
 // but the R2 has sent two in one (a 152-byte notification, live); one that does not end
@@ -136,16 +159,23 @@ public:
         : m_cipher(cipher), m_service(service), m_characteristic(characteristic) {}
 
     // Encodes and writes a request; returns the line to log, and false in `sent`
-    // when encryption failed and nothing was written.
+    // when encryption failed and nothing was written. A level-2 send needs the
+    // session cipher set; without it nothing is written.
     QString send(ScaleBleTransport& transport, const Command& command, const QByteArray& payload,
                  bool* sent);
-    // The messages a notification completes, in order. Each discarded frame or byte run
-    // is described in `problems`.
+    QString sendAtLevel(ScaleBleTransport& transport, const Command& command, const QByteArray& payload,
+                        quint8 keyLevel, bool* sent);
+    // The messages a notification completes, in order, each carrying its key level.
+    // Each discarded frame or byte run is described in `problems`.
     QList<Message> receive(const QByteArray& notification, QStringList* problems);
-    void clear() { m_assembler.clear(); }
+    // The level-2 cipher for one update session.
+    void setLevel2Cipher(const Cipher& cipher) { m_level2 = cipher; }
+    void clearLevel2Cipher() { m_level2.reset(); }
+    void clear() { m_assembler.clear(); m_level2.reset(); }
 
 private:
     Cipher m_cipher;
+    std::optional<Cipher> m_level2;
     QBluetoothUuid m_service;
     QBluetoothUuid m_characteristic;
     Assembler m_assembler;
@@ -220,5 +250,47 @@ struct BatteryStatus {
     bool charging = false;
 };
 std::optional<BatteryStatus> parseBatteryStatus(const QByteArray& payload);
+
+// ---- WiFi firmware update (dev_ota.dart DFDeviceOta) ----
+
+// GET_SN_AND_MAC reply. `mac` is upper-case hex without separators: the app strips the
+// colons from its MAC string before sending it to the cloud; the case is unverified.
+struct SnAndMac {
+    QString serial;
+    QString mac;
+};
+std::optional<SnAndMac> parseSnAndMac(const QByteArray& payload);
+
+// A char[N] request field: the bytes, zero-filled to N. nullopt if they do not fit.
+std::optional<QByteArray> fixedField(const QByteArray& bytes, qsizetype size);
+
+// The level-2 session key and the proof CHECK_2_LEVEL_KEY carries (checkCipher @0x1374360,
+// AES128CBC.encryptAndReturnHex @0x1373f28 in libapp.so):
+//   key   = hex-decode(the first half of the cloud's bleKey string)
+//   iv    = hex-decode(the first 32 hex digits of sha256(utf8(random)))
+//   proof = the first 16 bytes of AES-CBC(key, iv, ASCII "000102030405060708090a0b0c0d0e0f")
+// The request field is 16 bytes; under CBC the first block does not depend on padding.
+struct Level2Unlock {
+    Cipher cipher;
+    QByteArray proof;
+};
+// nullopt, with the reason in `whyNot` (never the secret), if bleKey is not 64 hex digits.
+std::optional<Level2Unlock> deriveLevel2(const QString& bleKey, const QString& random, Padding padding,
+                                         QString* whyNot);
+
+// OTA_REG_WIFI_WITH_CONNECT. The app rewrites the firmware URL's scheme from https to
+// http (startWifiUpgrade @0x13731bc); the device downloads over plain HTTP. nullopt if a
+// field is too long for its slot.
+std::optional<QByteArray> otaWifiConnectPayload(const QString& ssid, const QString& password,
+                                                const QString& firmwareUrl);
+
+// OTA_REG_WIFI_ASK_STATE values, as dev_ota.dart's polling closure (0x13735fc) treats them.
+enum class OtaWifiState {
+    Connecting,        // 1, 2
+    Begun,             // 6: the device reached the network and is updating on its own
+    WifiFailed,        // 3: shown by the app as "Wrong password."
+    NetworkFailed,     // anything else: "Cannot provide internet connection."
+};
+OtaWifiState classifyOtaWifiState(quint8 value);
 
 } // namespace DiFluidFrame

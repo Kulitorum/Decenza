@@ -1,6 +1,7 @@
 #pragma once
 
 #include "difluidframe.h"
+#include "difluidupdatelink.h"
 #include "refractometerdevice.h"
 
 #include <QBluetoothDeviceInfo>
@@ -51,6 +52,7 @@ public:
     void connectToDevice(const QBluetoothDeviceInfo& device) override;
     void disconnectFromDevice() override;
     void requestMeasurement() override;
+    DiFluidUpdateLink* difluidUpdateLink() override { return &m_updateLink; }
     void requestAveragedMeasurement(int testCount) override;
 
     // Device-supported range for the averaged test count (protocolR2.md).
@@ -74,7 +76,8 @@ private:
     void requestHeartbeat();
     // FF01 when the device has it: the R2 reports runs on the channel that last spoke
     // to it, so once FF01 is in use every command goes there.
-    void sendEncrypted(const DiFluidFrame::Command& command, const QByteArray& payload = {});
+    bool sendEncrypted(const DiFluidFrame::Command& command, const QByteArray& payload = {},
+                       quint8 keyLevel = DiFluidFrame::KEY_LEVEL);
     void applyAutoTestEcho(bool enabled);
     // Writes Decenza's Auto Test setting only once the R2's own value is known and
     // differs, logging the value before and after.
@@ -140,6 +143,8 @@ private:
     int m_batteryLevel = -1;
     bool m_encrypted = false;  // this R2 exposes FF01
     DiFluidFrame::Channel m_ff01;
+    // Ready only on FF01: the DF DF channel has no update registers.
+    DiFluidUpdateLink m_updateLink;
     // Mirrors the device's own Auto Test setting, read back from it on connect and
     // after every write. Never assumed — if the query goes unanswered this stays
     // false, which matches the device's factory default and errs toward "off".

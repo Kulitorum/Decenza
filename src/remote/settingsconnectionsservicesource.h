@@ -13,6 +13,7 @@ class BLEManager;
 class BelkaPortalDevice;
 class DE1Device;
 class HdsFirmwareUpdateController;
+class DiFluidFirmwareUpdateController;
 class MachineState;
 class Settings;
 class RefractometerProxy;
@@ -39,6 +40,7 @@ public:
     void refresh() override;
     void setShotHistory(ShotHistoryStorage* history);
     void setRefractometer(RefractometerProxy* refractometer);
+    void setDiFluidFirmwareUpdate(DiFluidFirmwareUpdateController* update);
 
 private:
     void refreshSnapshot();
@@ -70,6 +72,7 @@ private:
 #endif
     QPointer<BelkaPortalDevice> m_portalDevice;
     QPointer<HdsFirmwareUpdateController> m_hdsFirmwareUpdate;
+    QPointer<DiFluidFirmwareUpdateController> m_difluidFirmwareUpdate;
     ServiceRequestIds m_requestIds;
     bool m_manualWifiProbeInProgress = false;
     bool m_startingManualWifiConnect = false;

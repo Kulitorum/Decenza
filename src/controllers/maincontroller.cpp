@@ -2,6 +2,7 @@
 #include "core/settings_app.h"
 #include "core/appsettings.h"
 #include "maincontroller.h"
+#include "core/difluidfirmwareupdatecontroller.h"
 #include "core/wateramount.h"
 #include "history/shotwaterresult.h"
 #include <QScopeGuard>
@@ -1084,6 +1085,9 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     // trigger beyond construction, same as before this change.
     connect(m_updateChecker, &UpdateChecker::periodicCheckTriggered,
             m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::checkForUpdates);
+    m_difluidFirmwareUpdate = new DiFluidFirmwareUpdateController(m_networkManager, this);
+    connect(m_updateChecker, &UpdateChecker::periodicCheckTriggered,
+            m_difluidFirmwareUpdate, &DiFluidFirmwareUpdateController::checkForUpdates);
 
     // Initialize DE1 firmware update pipeline. FirmwareAssetCache shares
     // the MainController's QNetworkAccessManager (so proxy/TLS settings
@@ -1216,6 +1220,7 @@ void MainController::checkForSoftwareUpdates(bool userInitiated) {
     }
 #endif
     m_hdsFirmwareUpdate->checkForUpdates();
+    m_difluidFirmwareUpdate->checkForUpdates();
 }
 
 void MainController::requestRecipeTempOffsetConversion() {

@@ -65,6 +65,11 @@ Item {
         checking: false, updateAvailable: false, installedVersion: "", availableVersion: "",
         releaseNotes: "", releaseNotesLoading: false, updateStarted: false, updateError: ""
     })
+    readonly property var refractometerFirmware: connectionSnapshot.difluidFirmware || ({
+        updateAvailable: false, installedVersion: "", availableVersion: "", releaseNotes: "",
+        state: "idle", failure: "", serverMessage: "", deviceReady: false,
+        signInRequired: false, signingIn: false, signInError: "", upToDate: false, remembersSignIn: false
+    })
     readonly property bool usbAvailable: usbState.available === true
     readonly property var preferences: SettingsPreferencesService.preferences
     property var pendingActions: ({})
@@ -1101,6 +1106,327 @@ Item {
         }
     }
 
+    // WiFi firmware update for a DiFluid R2 or RS. The device downloads and installs the
+    // update itself; this dialog collects the network it should use and follows it until
+    // it reports that the update has begun.
+    DecenzaDialog {
+        id: refractometerUpdateDialog
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        closePolicy: Dialog.CloseOnEscape | Dialog.CloseOnPressOutside
+        width: Math.min((parent ? parent.width : Theme.scaled(460)) * 0.9, Theme.scaled(460))
+        padding: 0
+
+        readonly property var update: connectionsTab.refractometerFirmware
+        readonly property bool signInStep: update.signInRequired === true
+        readonly property bool updateStep: !signInStep && update.updateAvailable === true
+        readonly property bool busy: update.state === "unlocking" || update.state === "connecting"
+        readonly property bool begun: update.state === "begun"
+        readonly property string statusText: {
+            if (update.state === "unlocking")
+                return TranslationManager.translate("connections.refractometerUpdateUnlocking",
+                                                    "Preparing the refractometer…")
+            if (update.state === "connecting")
+                return TranslationManager.translate("connections.refractometerUpdateConnecting",
+                                                    "The refractometer is connecting to WiFi…")
+            if (begun)
+                return TranslationManager.translate("connections.refractometerUpdateBegun",
+                                                    "Update has begun. The refractometer updates on its own and switches off when it is done. You can close this.")
+            if (update.state !== "failed") return ""
+            switch (update.failure) {
+            case "serverRefused":
+                return TranslationManager.translate("connections.refractometerUpdateServerRefused",
+                                                    "DiFluid's server could not authorise the update.")
+                    + (update.serverMessage ? " (" + update.serverMessage + ")" : "")
+            case "wrongPassword":
+                return TranslationManager.translate("connections.refractometerUpdateWrongPassword",
+                                                    "The refractometer could not join the network. Check the WiFi password.")
+            case "noInternet":
+                return TranslationManager.translate("connections.refractometerUpdateNoInternet",
+                                                    "This network cannot reach the internet. Use a 2.4 GHz network with internet access.")
+            case "deviceLost":
+                return TranslationManager.translate("connections.refractometerUpdateDeviceLost",
+                                                    "The refractometer disconnected before reporting a result. If it had begun updating, it finishes on its own.")
+            default:
+                return TranslationManager.translate("connections.refractometerUpdateNoAnswer",
+                                                    "The refractometer did not accept the update. Switch it off and on, then try again.")
+            }
+        }
+        readonly property string signInStatus: update.signingIn
+            ? TranslationManager.translate("connections.difluidSigningIn", "Signing in to DiFluid…")
+            : (update.signInError
+               ? TranslationManager.translate("connections.difluidSignInFailed", "DiFluid sign-in failed: %1").arg(update.signInError)
+               : "")
+        readonly property string upToDateText: !signInStep && !updateStep && update.upToDate === true
+            ? TranslationManager.translate("connections.refractometerUpToDate", "Firmware %1 is up to date.").arg(update.installedVersion)
+            : ""
+        onStatusTextChanged: if (opened && statusText !== "") AccessibilityManager.announce(statusText)
+        onSignInStatusChanged: if (opened && signInStatus !== "") AccessibilityManager.announce(signInStatus)
+        onUpToDateTextChanged: if (opened && upToDateText !== "") AccessibilityManager.announce(upToDateText)
+
+        function signIn() {
+            Keyboard.commit()  // flush in-progress IME word before reading text
+            if (difluidEmailField.text.trim().length === 0 || difluidPasswordField.text.length === 0
+                    || update.signingIn) return
+            connectionsTab.request("signInDiFluid", {
+                email: difluidEmailField.text.trim(),
+                password: difluidPasswordField.text,
+                remember: difluidRememberSwitch.checked
+            })
+            difluidPasswordField.text = ""
+        }
+
+        function submit() {
+            Keyboard.commit()  // flush in-progress IME word before reading text
+            if (refractometerSsidField.text.length === 0 || busy) return
+            connectionsTab.request("startDiFluidFirmwareUpdate", {
+                ssid: refractometerSsidField.text,
+                password: refractometerPasswordField.text
+            })
+            refractometerPasswordField.text = ""
+        }
+
+        onOpened: (signInStep ? difluidEmailField : refractometerSsidField).forceActiveFocus()
+        onClosed: {
+            refractometerPasswordField.text = ""
+            difluidPasswordField.text = ""
+        }
+
+        background: Rectangle {
+            color: Theme.surfaceColor
+            radius: Theme.cardRadius
+            border.color: Theme.primaryContrastColor
+            border.width: 1
+        }
+
+        contentItem: KeyboardAwareContainer {
+            id: refractometerUpdateKb
+            inOverlay: true
+            textFields: [difluidEmailField, difluidPasswordField, refractometerSsidField, refractometerPasswordField]
+            targetFlickable: refractometerUpdateFlick
+            implicitWidth: refractometerUpdateDialog.availableWidth
+            implicitHeight: Math.min(refractometerUpdateCol.implicitHeight,
+                                     refractometerUpdateDialog.parent ? refractometerUpdateDialog.parent.height * 0.9
+                                                                      : refractometerUpdateCol.implicitHeight)
+            Accessible.role: Accessible.Dialog
+            Accessible.name: [refractometerUpdateTitle.text, refractometerUpdateDialog.signInStatus,
+                              refractometerUpdateDialog.upToDateText, refractometerUpdateDialog.statusText]
+                .filter(function(t) { return t !== "" }).join(". ")
+
+            Flickable {
+                id: refractometerUpdateFlick
+                anchors.fill: parent
+                contentHeight: refractometerUpdateCol.implicitHeight + refractometerUpdateKb.estimatedKeyboardHeight
+                contentWidth: parent.width
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                flickableDirection: Flickable.VerticalFlick
+
+                ColumnLayout {
+                    id: refractometerUpdateCol
+                    x: Theme.scaled(20)
+                    width: parent.width - Theme.scaled(40)
+                    spacing: Theme.scaled(12)
+
+                    Text {
+                        id: refractometerUpdateTitle
+                        Layout.fillWidth: true
+                        Layout.topMargin: Theme.scaled(20)
+                        text: TranslationManager.translate("connections.refractometerUpdateTitle", "Update refractometer")
+                        color: Theme.textColor
+                        font: Theme.subtitleFont
+                        wrapMode: Text.Wrap
+                        Accessible.ignored: true
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: refractometerUpdateDialog.signInStep
+                        text: TranslationManager.translate("connections.difluidSignInExplain",
+                                                           "DiFluid only shares firmware updates with a signed-in account. Sign in with your DiFluid email and password.")
+                        color: Theme.textSecondaryColor
+                        wrapMode: Text.Wrap
+                        Accessible.ignored: true
+                    }
+
+                    StyledTextField {
+                        id: difluidEmailField
+                        Layout.fillWidth: true
+                        visible: refractometerUpdateDialog.signInStep
+                        enabled: !refractometerUpdateDialog.update.signingIn
+                        placeholder: TranslationManager.translate("connections.difluidEmail", "DiFluid email")
+                        accessibleName: TranslationManager.translate("connections.difluidEmail", "DiFluid email")
+                        inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                    }
+
+                    StyledTextField {
+                        id: difluidPasswordField
+                        Layout.fillWidth: true
+                        visible: refractometerUpdateDialog.signInStep
+                        enabled: !refractometerUpdateDialog.update.signingIn
+                        echoMode: TextInput.Password
+                        placeholder: TranslationManager.translate("connections.difluidPassword", "DiFluid password")
+                        accessibleName: TranslationManager.translate("connections.difluidPassword", "DiFluid password")
+                        inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                        Keys.onReturnPressed: refractometerUpdateDialog.signIn()
+                        Keys.onEnterPressed: refractometerUpdateDialog.signIn()
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: refractometerUpdateDialog.signInStep
+                        spacing: Theme.scaled(8)
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: TranslationManager.translate("connections.difluidRemember",
+                                                               "Remember my DiFluid sign-in so Decenza can renew it every 30 days")
+                            color: Theme.textColor
+                            wrapMode: Text.Wrap
+                            Accessible.ignored: true
+                        }
+
+                        StyledSwitch {
+                            id: difluidRememberSwitch
+                            checked: true
+                            enabled: !refractometerUpdateDialog.update.signingIn
+                            accessibleName: TranslationManager.translate("connections.difluidRememberName",
+                                                                         "Remember my DiFluid sign-in")
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: refractometerUpdateDialog.signInStatus !== ""
+                        text: refractometerUpdateDialog.signInStatus
+                        color: refractometerUpdateDialog.update.signInError ? Theme.errorColor : Theme.textColor
+                        wrapMode: Text.Wrap
+                        Accessible.ignored: true
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: refractometerUpdateDialog.upToDateText !== ""
+                        text: refractometerUpdateDialog.upToDateText
+                        color: Theme.textColor
+                        wrapMode: Text.Wrap
+                        Accessible.ignored: true
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: refractometerUpdateDialog.updateStep
+                        text: TranslationManager.translate("connections.hdsUpdateVersions",
+                                                           "Version %1 is available (installed: %2).")
+                            .arg(refractometerUpdateDialog.update.availableVersion)
+                            .arg(refractometerUpdateDialog.update.installedVersion)
+                        color: Theme.textColor
+                        wrapMode: Text.Wrap
+                        Accessible.ignored: true
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: refractometerUpdateDialog.updateStep && !refractometerUpdateDialog.begun
+                        text: TranslationManager.translate("connections.refractometerUpdateExplain",
+                                                           "The refractometer joins this WiFi network and downloads the update itself. The network must be 2.4 GHz. Starting sends the refractometer's serial number to DiFluid.")
+                        color: Theme.textSecondaryColor
+                        wrapMode: Text.Wrap
+                        Accessible.ignored: true
+                    }
+
+                    StyledTextField {
+                        id: refractometerSsidField
+                        Layout.fillWidth: true
+                        visible: refractometerUpdateDialog.updateStep && !refractometerUpdateDialog.begun
+                        enabled: !refractometerUpdateDialog.busy
+                        placeholder: TranslationManager.translate("connections.refractometerUpdateSsid", "WiFi network name")
+                        accessibleName: TranslationManager.translate("connections.refractometerUpdateSsid", "WiFi network name")
+                        inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                    }
+
+                    StyledTextField {
+                        id: refractometerPasswordField
+                        Layout.fillWidth: true
+                        visible: refractometerUpdateDialog.updateStep && !refractometerUpdateDialog.begun
+                        enabled: !refractometerUpdateDialog.busy
+                        echoMode: TextInput.Password
+                        placeholder: TranslationManager.translate("connections.refractometerUpdatePassword", "WiFi password")
+                        accessibleName: TranslationManager.translate("connections.refractometerUpdatePassword", "WiFi password")
+                        inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                        Keys.onReturnPressed: refractometerUpdateDialog.submit()
+                        Keys.onEnterPressed: refractometerUpdateDialog.submit()
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: refractometerUpdateDialog.statusText !== ""
+                        text: refractometerUpdateDialog.statusText
+                        color: refractometerUpdateDialog.update.state === "failed" ? Theme.errorColor : Theme.textColor
+                        wrapMode: Text.Wrap
+                        Accessible.ignored: true
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: refractometerUpdateDialog.updateStep && refractometerUpdateDialog.update.releaseNotes !== ""
+                        text: TranslationManager.translate("connections.hdsReleaseNotes", "Release notes")
+                        color: Theme.textColor
+                        font.bold: true
+                        Accessible.ignored: true
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: refractometerUpdateDialog.updateStep && refractometerUpdateDialog.update.releaseNotes !== ""
+                        text: refractometerUpdateDialog.update.releaseNotes
+                        color: Theme.textSecondaryColor
+                        wrapMode: Text.Wrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                    }
+
+                    RowLayout {
+                        Layout.alignment: Qt.AlignRight
+                        Layout.bottomMargin: Theme.scaled(16)
+                        spacing: Theme.scaled(8)
+
+                        AccessibleButton {
+                            text: refractometerUpdateDialog.begun || refractometerUpdateDialog.busy
+                                  || refractometerUpdateDialog.upToDateText !== ""
+                                ? TranslationManager.translate("common.button.close", "Close")
+                                : TranslationManager.translate("common.cancel", "Cancel")
+                            accessibleName: text
+                            subtle: true
+                            onClicked: refractometerUpdateDialog.close()
+                        }
+
+                        AccessibleButton {
+                            visible: refractometerUpdateDialog.signInStep
+                            enabled: !refractometerUpdateDialog.update.signingIn
+                                     && difluidEmailField.text.trim().length > 0 && difluidPasswordField.text.length > 0
+                            text: TranslationManager.translate("connections.difluidSignIn", "Sign in")
+                            accessibleName: TranslationManager.translate("connections.difluidSignInName", "Sign in to DiFluid")
+                            primary: true
+                            onClicked: refractometerUpdateDialog.signIn()
+                        }
+
+                        AccessibleButton {
+                            visible: refractometerUpdateDialog.updateStep && !refractometerUpdateDialog.begun
+                            enabled: !refractometerUpdateDialog.busy && refractometerSsidField.text.length > 0
+                            text: TranslationManager.translate("connections.hdsStartUpdate", "Start update")
+                            accessibleName: TranslationManager.translate("connections.refractometerStartUpdate",
+                                                                         "Start refractometer update")
+                            primary: true
+                            onClicked: refractometerUpdateDialog.submit()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Connections {
         target: SettingsConnectionsService
         function onStateChanged() {
@@ -1111,6 +1437,10 @@ Item {
             }
             if (!connectionsTab.firmwareState.updateAvailable)
                 hdsFirmwareUpdateDialog.close()
+            // A failure or a begun update stays readable after the device drops.
+            if (!connectionsTab.refractometerFirmware.deviceReady
+                    && connectionsTab.refractometerFirmware.state === "idle")
+                refractometerUpdateDialog.close()
         }
         function onActiveHdsScaleChanged() {
             hdsFirmwareUpdateDialog.close()
@@ -3113,6 +3443,23 @@ Item {
                                         "Turn on Auto Test — the refractometer measures by itself when a sample is loaded")
                                 onClicked: appPreferenceWrite.submit("refractometerAutoTest", !autoTestOn)
                                 SettingsSearch.title: TranslationManager.translate("settings.search.refractometerAutoTest", "Refractometer Auto Test")
+                            }
+
+                            AccessibleButton {
+                                readonly property bool signInFirst: connectionsTab.refractometerFirmware.signInRequired === true
+                                visible: signInFirst || connectionsTab.refractometerFirmware.updateAvailable === true
+                                text: signInFirst
+                                    ? TranslationManager.translate("connections.refractometerCheck", "Check")
+                                    : TranslationManager.translate("connections.hdsUpdate", "Update")
+                                accessibleName: signInFirst
+                                    ? TranslationManager.translate("connections.refractometerCheckUpdatesName",
+                                                                   "Check for refractometer firmware updates")
+                                    : TranslationManager.translate("connections.refractometerUpdate",
+                                                                   "Update refractometer firmware")
+                                SettingsSearch.title: TranslationManager.translate("settings.search.refractometerFirmwareUpdate",
+                                                                                   "Refractometer firmware update")
+                                primary: true
+                                onClicked: refractometerUpdateDialog.open()
                             }
 
                             AccessibleButton {
