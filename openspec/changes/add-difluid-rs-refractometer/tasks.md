@@ -67,4 +67,5 @@
 
 - [x] 8.1 Full local test suite green via `mcp__qtcreator__run_tests` (scope `all`).
 - [x] 8.2 Live verification against the physical RS: connect, read TDS and temperature, confirm the review page populates and the `brix` field reads as TDS. Done 2026-11-28 on the desktop build (firmware V003-018): connected and verified in ~1 s, a water sample read 0.08 %TDS at 20.5 °C, RI 1.33313, matching the RS's own screen (0.08). The extra 39-byte-payload field (0.098) would have shown 0.10, so `brix` is the displayed value.
-- [ ] 8.3 Gate audit (`audit-code`) clean before merge; discard the stashed `difluid-rs-extract` probe once this lands.
+- [x] 8.3 Gate audit (`audit-code`, Claude Opus 5.5) clean: one High and seven Mediums fixed in 2b162ef35, report posted on the PR (2026-11-29). The stashed `difluid-rs-extract` probe is discarded after merge.
+- [ ] 8.4 HELD for the beta (Jeff, 2026-11-29): an R2 reading of real coffee saves its sample temperature, and a re-read at the same temperature keeps it. Not verified before merge; check on the beta and fix there if it fails.
