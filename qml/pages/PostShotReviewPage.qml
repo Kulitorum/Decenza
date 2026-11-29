@@ -673,6 +673,13 @@ T.Page {
             postShotReviewPage.avgDone = completed
             postShotReviewPage.avgTotal = total
         }
+        // Native shows these in main.qml's dialog; the web client has only this page.
+        // An empty owner is a connect failure, which every open review page reports.
+        function onRefractometerError(reviewId, message) {
+            if (Qt.platform.os !== "wasm") return
+            if (reviewId !== "" && reviewId !== postShotReviewPage._reviewSessionId) return
+            reviewActionError.show(message)
+        }
         // The end of a run is the commit point. measurementComplete fires exactly once
         // per run — the driver separates delivering a value from declaring the run
         // over — so this is where a reading becomes a saved reading.

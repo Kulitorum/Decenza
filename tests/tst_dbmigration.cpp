@@ -783,6 +783,19 @@ private slots:
             QCOMPARE(tempC(), 0.0);
             QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, tempShot, {{"drinkTds", 9.2}, {"drinkTdsTempC", 22.0}}));
             QCOMPARE(tempC(), 22.0);
+            // A Visualizer pull that changes the TDS clears it too, and says so. The edits
+            // above are first marked sent, or the pull would rightly leave them alone.
+            quint32 tempDirty = 0;
+            qint64 tempSeq = 0;
+            QVERIFY(ShotHistoryStorage::readVisualizerDirtyStatic(db, tempShot, &tempDirty, &tempSeq));
+            QVERIFY(ShotHistoryStorage::clearVisualizerDirtyStatic(db, tempShot, tempDirty, tempSeq));
+            QVariantMap pulled;
+            QVariantMap before;
+            QVERIFY(ShotHistoryStorage::applyVisualizerPullStatic(db, tempShot, {{"drinkTds", 9.5}}, &pulled, &before));
+            QCOMPARE(tempC(), 0.0);
+            QCOMPARE(pulled.value("drinkTdsTempC").toDouble(), 0.0);
+            QCOMPARE(before.value("drinkTdsTempC").toDouble(), 22.0);
+            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, tempShot, {{"drinkTdsTempC", 21.0}}));
             QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, tempShot, {{"drinkTdsTempC", 0.0}}));
             QVERIFY(seed.exec(QString("SELECT drink_tds_temp_c IS NULL FROM shots WHERE id = %1").arg(tempShot)));
             QVERIFY(seed.next());

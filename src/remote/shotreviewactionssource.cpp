@@ -212,6 +212,12 @@ NativeShotReviewActionSource::NativeShotReviewActionSource(MainController* contr
             emit refractometerAverageProgress(m_sessions.measurementOwner(), completed, total);
         });
     }
+    // Native shows these from BLEManager directly; a web client hears them only here.
+    if (m_bleManager) {
+        connect(m_bleManager, &BLEManager::refractometerErrorOccurred, this, [this](const QString& message) {
+            emit refractometerError(m_sessions.measurementOwner(), message);
+        });
+    }
     if (controller->aiManager()) {
         connect(controller->aiManager(), &AIManager::configurationChanged,
                 this, &NativeShotReviewActionSource::publishState);

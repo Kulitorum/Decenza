@@ -150,6 +150,8 @@ void ShotReviewActions::setNode(QRemoteObjectNode* node)
                     this, &ShotReviewActions::refractometerAverageProgress);
             connect(m_state, &ShotReviewActionStateReplica::refractometerReading,
                     this, &ShotReviewActions::refractometerReading);
+            connect(m_state, &ShotReviewActionStateReplica::refractometerError,
+                    this, &ShotReviewActions::refractometerError);
             connect(m_state, &ShotReviewActionStateReplica::actionCompleted, this,
                     [this](const QString& id, const QString& op, bool success,
                            const QVariantMap& result, const QString& reason) {

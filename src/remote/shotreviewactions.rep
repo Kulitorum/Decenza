@@ -39,4 +39,5 @@ class ShotReviewActionState
     SIGNAL(refractometerMeasurementComplete(QString reviewId))
     SIGNAL(refractometerReading(QString reviewId, double tds))
     SIGNAL(refractometerAverageProgress(QString reviewId, int completed, int total))
+    SIGNAL(refractometerError(QString reviewId, QString message))
 }

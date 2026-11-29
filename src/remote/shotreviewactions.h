@@ -107,6 +107,7 @@ signals:
     void refractometerMeasurementComplete(const QString& reviewId);
     void refractometerAverageProgress(const QString& reviewId, int completed, int total);
     void refractometerReading(const QString& reviewId, double tds);
+    void refractometerError(const QString& reviewId, const QString& message);
     void refractometerMeasuringChanged();
 private:
     friend struct ShotReviewActionsForeign;

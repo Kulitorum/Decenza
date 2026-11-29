@@ -2977,7 +2977,8 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
     }
 
     // The sample temperature belongs to the reading that set the TDS: a TDS write with
-    // no temperature (Visualizer pull, MCP) clears it, unless the TDS did not change.
+    // no temperature (MCP, the web form) clears it, unless the TDS did not change.
+    // applyVisualizerPullStatic does the same for a pull.
     const bool tdsWithoutTemp = metadata.contains(QStringLiteral("drinkTds"))
                                 && !metadata.contains(QStringLiteral("drinkTdsTempC"));
     if (tdsWithoutTemp)
@@ -3182,9 +3183,11 @@ bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shot
         return false;
     QVariantMap local;
     quint32 dirty = 0;
+    QVariant tdsTempC;
     {
         QSqlQuery q(db);
-        if (!q.prepare(QString("SELECT %1, visualizer_dirty FROM shots WHERE id = :id").arg(columns.join(", ")))) {
+        if (!q.prepare(QString("SELECT %1, visualizer_dirty, drink_tds_temp_c FROM shots WHERE id = :id")
+                           .arg(columns.join(", ")))) {
             DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Visualizer pull read failed:" << q.lastError().text();
             return false;
         }
@@ -3198,6 +3201,7 @@ bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shot
         for (qsizetype i = 0; i < columns.size(); ++i)
             local.insert(QString::fromLatin1(VisualizerSync::kColumns[i].key), q.value(int(i)));
         dirty = static_cast<quint32>(q.value(int(columns.size())).toLongLong());
+        tdsTempC = q.value(int(columns.size()) + 1);
     }
 
     const QVariantMap changes = VisualizerSync::shotPullChanges(remote, local, dirty);
@@ -3210,6 +3214,10 @@ bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shot
         sets << "portal_estimate_reliable = 0";
     for (auto it = changes.cbegin(); it != changes.cend(); ++it)
         sets << QString("%1 = :%1").arg(QString::fromLatin1(VisualizerSync::columnForKey(it.key())->column));
+    // The sample temperature belonged to the reading the pulled TDS replaces.
+    const bool clearsTdsTemp = changes.contains(QStringLiteral("drinkTds")) && !tdsTempC.isNull();
+    if (clearsTdsTemp)
+        sets << "drink_tds_temp_c = NULL";
     sets << "updated_at = strftime('%s', 'now')";
     QSqlQuery q(db);
     if (!q.prepare(QString("UPDATE shots SET %1 WHERE id = :id").arg(sets.join(", ")))) {
@@ -3233,6 +3241,10 @@ bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shot
     *written = changes;
     for (auto it = changes.cbegin(); it != changes.cend(); ++it)
         previous->insert(it.key(), local.value(it.key()));
+    if (clearsTdsTemp) {
+        written->insert(QStringLiteral("drinkTdsTempC"), 0.0);
+        previous->insert(QStringLiteral("drinkTdsTempC"), tdsTempC);
+    }
     return true;
 }
 

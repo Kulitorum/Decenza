@@ -130,6 +130,11 @@ void DiFluidRS::onTransportDisconnected() {
 void DiFluidRS::onTransportError(const QString& message) {
     RS_WARN(QString("Transport error: %1%2")
                 .arg(message, DECENZA_BLE_MSG_INCOMPLETE_SUFFIX(m_linkReachedReady)));
+    // A failed setup operation need not drop the link, and nothing else would end
+    // it: disconnect so the next scan can retry. No dialog, since a radio error
+    // says nothing about the RS's firmware.
+    const bool settingUp = m_phase == Phase::ServiceDiscovery || m_phase == Phase::AwaitingIdentity;
+    if (settingUp && m_transport) m_transport->disconnectFromDevice();
     resetLinkState();
 }
 

@@ -2127,6 +2127,20 @@ private slots:
         QCOMPARE(tds.size(), 0);
     }
 
+    // A setup operation failing need not drop the link; the driver ends it so the next
+    // scan can retry, without the firmware dialog a bad identity reply gets.
+    void driver_transportErrorDuringSetupDisconnects() {
+        auto* transport = new MockScaleBleTransport;
+        DiFluidRS rs(transport);
+        QSignalSpy failed(&rs, &RefractometerDevice::connectFailed);
+        bringToAwaitingIdentity(rs);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Transport error: write failed"));
+        rs.onTransportError(QStringLiteral("write failed"));
+        QCOMPARE(transport->m_disconnects, 1);
+        QCOMPARE(failed.size(), 0);
+        QVERIFY(!rs.m_identityTimer.isActive());
+    }
+
     void driver_requestedMeasurement() {
         auto* transport = new MockScaleBleTransport;
         DiFluidRS rs(transport);
