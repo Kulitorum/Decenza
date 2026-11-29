@@ -35,12 +35,6 @@ T.Page {
     readonly property real scaleVirtualZero: beanCapture.virtualZero
     background: ThemedPageBackground {}
 
-    // True when the app is allowed to start machine operations on-screen.
-    // The hardware Group Head Controller (GHC), when present and active, takes
-    // exclusive control of starting shots/steam/etc., so on-screen start calls
-    // are only valid in headless (no/inactive GHC) or simulation mode.
-    readonly property bool canStartOperations: DE1Device.isHeadless || DE1Device.simulationMode
-
     StackView.onActivated: {
         // Safety net: if a picker popup was destroyed while open (e.g. a layout
         // rebuild) its onClosed never fired, so clear any leftover slide offset.
@@ -1033,7 +1027,7 @@ T.Page {
                         anchors.horizontalCenter: parent.horizontalCenter
                         visible: idlePage._favoriteIndexForFilename(
                                      ProfileService.currentProfileSummary.filename || "") === -1
-                                 && idlePage.canStartOperations
+                                 && MachineControlService.appCanStart
                         spacing: Theme.scaled(8)
 
                         Rectangle {

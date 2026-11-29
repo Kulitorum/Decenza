@@ -561,6 +561,7 @@ void TestCustomWidgetHtml::homePresetActionsRunShippingSelectionAndStartPolicy()
         };
         var MachineControlService = {
             selectedRecipeId: 71,
+            appCanStart: true,
             startRecipe: function(context, id) { return record("startRecipe", [context, id]); },
             startEspresso: function(context, filename) { return record("startEspresso", [context, filename]); },
             selectSteamPitcher: function(index, snapshot) { return record("selectSteamPitcher", [index, snapshot]); },
@@ -576,7 +577,7 @@ void TestCustomWidgetHtml::homePresetActionsRunShippingSelectionAndStartPolicy()
             {name: "Heater off", disabled: true}
         ];
         var SteamService = {
-            state: {controlContextId: "context-A", appCanStart: true, selectedSteamPitcher: 0,
+            state: {controlContextId: "context-A", selectedSteamPitcher: 0,
                     selectedSteamPitcherDisplayIndex: 0},
             getSteamPitcherPreset: function(index) { return pitcherRows[index] || {}; }
         };
@@ -687,7 +688,7 @@ void TestCustomWidgetHtml::homePresetActionsRunShippingSelectionAndStartPolicy()
 
     // With an active GHC a second tap on the selected entry sends nothing (#2256).
     const QJSValue ghc = run(QStringLiteral(
-        "calls = []; SteamService.state.appCanStart = false; "
+        "calls = []; MachineControlService.appCanStart = false; "
         "MachineControlService.selectedRecipeId = 71; tapProfile('current.json'); tapRecipe(71); "
         "SteamService.state.selectedSteamPitcherDisplayIndex = 1; "
         "if (tapSteamPitcher(1) !== 'ignored') throw 'steam second tap not ignored'; "

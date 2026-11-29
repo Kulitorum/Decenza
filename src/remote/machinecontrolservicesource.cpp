@@ -145,6 +145,16 @@ NativeMachineControlServiceSource::NativeMachineControlServiceSource(
     setPendingDrinkStep(m_controller ? m_controller->pendingDrinkStep()
                                      : static_cast<int>(DrinkSequenceController::Step::None));
     setDrinkSequenceActive(m_controller && m_controller->drinkSequenceActive());
+    const auto publishAppCanStart = [this] {
+        if (m_device)
+            setAppCanStart(MachineControlStartPolicy::appCanStart(m_device->isHeadless(),
+                                                                  m_device->simulationMode()));
+    };
+    publishAppCanStart();
+    if (m_device) {
+        connect(m_device, &DE1Device::isHeadlessChanged, this, publishAppCanStart);
+        connect(m_device, &DE1Device::simulationModeChanged, this, publishAppCanStart);
+    }
     if (m_controller) {
         connect(m_controller, &MainController::pendingDrinkStepChanged, this, [this] {
             if (m_controller)

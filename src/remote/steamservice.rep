@@ -9,7 +9,6 @@ class SteamState
     PROP(int deviceState READONLY)
     PROP(int deviceSubState READONLY)
     PROP(bool isHeadless READONLY)
-    PROP(bool appCanStart READONLY)
     PROP(int phase READONLY)
     PROP(bool isFlowing READONLY)
     PROP(bool isHeating READONLY)

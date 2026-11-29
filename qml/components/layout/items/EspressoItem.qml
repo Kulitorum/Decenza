@@ -21,12 +21,6 @@ LayoutWidgetItem {
     // once also removes three duplicate lookups.
     readonly property var appWindow: Window.window
 
-    // True when the app is allowed to start machine operations on-screen.
-    // The hardware Group Head Controller (GHC), when present and active, takes
-    // exclusive control of starting shots/steam/etc., so on-screen start calls
-    // are only valid in headless (no/inactive GHC) or simulation mode.
-    readonly property bool canStartOperations: DE1Device.isHeadless || DE1Device.simulationMode
-
     // Access the IdlePage's activePresetFunction via the page
     property var idlePage: {
         var p = root.parent
@@ -281,7 +275,7 @@ LayoutWidgetItem {
             // Non-favorite profile pill
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
-                visible: HomePresetActions.selectedFavoriteIndex === -1 && root.canStartOperations
+                visible: HomePresetActions.selectedFavoriteIndex === -1 && MachineControlService.appCanStart
                 spacing: Theme.scaled(8)
 
                 Rectangle {

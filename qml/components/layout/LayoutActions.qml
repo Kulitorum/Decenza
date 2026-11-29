@@ -436,12 +436,9 @@ QtObject {
                       + "'; reassign this widget's action in the Custom widget editor")
             }
         } else if (category === "command") {
-            // The hardware Group Head Controller (GHC), when present and active, takes
-            // exclusive control of starting shots/steam/etc., so on-screen start calls
-            // are only valid in headless (no/inactive GHC) or simulation mode.
             let canStart = typeof DE1Device !== "undefined" && DE1Device !== null
                     && DE1Device.guiEnabled
-                    && (DE1Device.isHeadless || DE1Device.simulationMode)
+                    && MachineControlService.appCanStart
             switch (target) {
                 case "sleep":
                     HomePresetActions.sleepMachine()

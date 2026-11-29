@@ -71,6 +71,8 @@ void MachineControlService::setNode(QRemoteObjectNode* node)
                 this, &MachineControlService::stateChanged);
         connect(m_state, &MachineControlStateReplica::drinkSequenceActiveChanged,
                 this, &MachineControlService::stateChanged);
+        connect(m_state, &MachineControlStateReplica::appCanStartChanged,
+                this, &MachineControlService::stateChanged);
         connect(m_state, &MachineControlStateReplica::operationCompleted,
                 this, &MachineControlService::onOperationCompleted, Qt::QueuedConnection);
         connect(m_state, &MachineControlStateReplica::presentationEvent,
@@ -118,6 +120,11 @@ int MachineControlService::pendingDrinkStep() const
 bool MachineControlService::drinkSequenceActive() const
 {
     return ready() && m_state->drinkSequenceActive();
+}
+
+bool MachineControlService::appCanStart() const
+{
+    return ready() && m_state->appCanStart();
 }
 
 void MachineControlService::updatePresentationReadiness()

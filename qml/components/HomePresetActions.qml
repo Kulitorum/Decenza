@@ -23,7 +23,7 @@ QtObject {
     // With an active GHC the group head starts operations, so a second tap on the
     // selected entry is ignored rather than sent to be refused (#2256).
     function secondTapMayStart(): bool {
-        return SteamService.state.appCanStart === true
+        return MachineControlService.appCanStart
     }
 
     function trackControl(requestId: string): void {

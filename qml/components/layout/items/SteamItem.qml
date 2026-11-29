@@ -20,9 +20,6 @@ LayoutWidgetItem {
     // duplicate lookups.
     readonly property var appWindow: Window.window
 
-    // See EspressoItem.qml for rationale.
-    readonly property bool canStartOperations: DE1Device.isHeadless || DE1Device.simulationMode
-
     property var idlePage: {
         var p = root.parent
         while (p) {
