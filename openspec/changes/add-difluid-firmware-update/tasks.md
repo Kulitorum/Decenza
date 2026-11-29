@@ -63,7 +63,7 @@
   - each control registered for settings search.
 
   Verify: the build's QML and settings-search gates pass, and the dialog opens in the app and in the web client at 375 px.
-- [ ] 5.3 Add a short entry to the wiki manual's Connections section: what the button does, that the network must be 2.4 GHz, and that the refractometer finishes on its own and switches off. Keep it to a few sentences and verify it in the pushed wiki.
+- [x] 5.3 Add a short entry to the wiki manual's Connections section: what the button does, that the network must be 2.4 GHz, and that the refractometer finishes on its own and switches off. Keep it to a few sentences and verify it in the pushed wiki.
 
 ## 6. Live first run (the capture)
 
