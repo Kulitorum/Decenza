@@ -1045,8 +1045,7 @@ Item {
                 text: hdsFirmwareUpdateDialog.rejectionText
                 color: Theme.errorColor
                 wrapMode: Text.Wrap
-                Accessible.role: Accessible.StaticText
-                Accessible.name: text
+                Accessible.ignored: true  // read as part of the dialog's name
             }
 
             Text {

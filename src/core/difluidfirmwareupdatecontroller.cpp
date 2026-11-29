@@ -220,6 +220,8 @@ void DiFluidFirmwareUpdateController::onVersionReply(const QString& model, const
     if (needs && url.isEmpty()) {
         UPDATE_WARN(QStringLiteral("The cloud offers an update for %1 %2 but no firmware link; not offering it")
                         .arg(model, version));
+        m_checkFailed = true;
+        emit changed();  // checking() turned false
         return;
     }
     m_checkedModel = model;

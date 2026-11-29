@@ -2405,6 +2405,16 @@ private slots:
         rig.controller.checkForUpdates();
         QTRY_VERIFY(rig.controller.updateAvailable());
 
+        // An offer with no firmware link ends the check as failed rather than leaving it running.
+        QSignalSpy changed(&rig.controller, &DiFluidFirmwareUpdateController::changed);
+        rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("isNeedUpdate"), true},
+                                                         {QStringLiteral("deviceVersion"), QStringLiteral("V003-019")}})});
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("no firmware link"));
+        rig.controller.checkForUpdates();
+        QTRY_VERIFY(rig.controller.checkFailed());
+        QVERIFY(!rig.controller.checking());
+        QCOMPARE(changed.size(), 2);  // started, then ended
+
         // A failed refresh keeps the last result for the same device and version.
         rig.nam.responses.append({QByteArray(), QNetworkReply::HostNotFoundError});
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("tool/version: HTTP 0.*failed"));
@@ -2425,7 +2435,7 @@ private slots:
         const auto unsetVersion = qScopeGuard([] { qunsetenv("DECENZA_DIFLUID_REPORT_VERSION"); });
         rig.nam.responses.append({versionReply(true)});
         bringToReady(rig.rs);
-        QTRY_COMPARE(rig.nam.requests.size(), 4);
+        QTRY_COMPARE(rig.nam.requests.size(), 5);
         QCOMPARE(QJsonDocument::fromJson(rig.nam.requestBodies.last()).object()
                      .value(QStringLiteral("deviceVersion")).toString(), QStringLiteral("V001-000"));
 #endif
