@@ -55,7 +55,7 @@
 ## 5. Connections page and web client
 
 - [x] 5.1 Publish `snapshot["difluidFirmware"]` (available, installed and available versions, notes, state, reason) from `NativeSettingsConnectionsServiceSource`. Handle `startDiFluidFirmwareUpdate {ssid, password}` in `execute`, without putting the password in the snapshot or the log. Verified by reading the code and by the controller's refusal tests: no test target compiles the native source (it pulls in BLEManager and most of the app), and its HDS operations are untested for the same reason.
-- [ ] 5.2 Add the **Update** button to the saved-refractometer row and the dialog to `SettingsConnectionsTab.qml`, following the `settings-ui` delta:
+- [x] 5.2 Add the **Update** button to the saved-refractometer row and the dialog to `SettingsConnectionsTab.qml`, following the `settings-ui` delta:
   - fields: SSID and password as `StyledTextField`s in a `KeyboardAwareContainer`, with `Keyboard.commit()` before reading them;
   - the 2.4 GHz note, the connecting state, and the reasons announced to screen readers;
   - auto-close when the refractometer disconnects or changes;

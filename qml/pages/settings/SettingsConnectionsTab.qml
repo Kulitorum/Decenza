@@ -995,6 +995,13 @@ Item {
                   .arg(connectionsTab.firmwareState.updateError)
             : ""
 
+        background: Rectangle {
+            color: Theme.surfaceColor
+            radius: Theme.cardRadius
+            border.color: Theme.primaryContrastColor
+            border.width: 1
+        }
+
         contentItem: ColumnLayout {
             spacing: Theme.scaled(12)
             // DecenzaDialog is a Popup, so attach the dialog semantics to its Item content.
@@ -1008,6 +1015,7 @@ Item {
                 : hdsFirmwareUpdateDialog.title
 
             Text {
+                font.pixelSize: Theme.bodyFont.pixelSize
                 Layout.fillWidth: true
                 text: TranslationManager.translate("connections.hdsUpdateVersions",
                                                    "Version %1 is available (installed: %2).")
@@ -1019,6 +1027,7 @@ Item {
             }
 
             Text {
+                font.pixelSize: Theme.bodyFont.pixelSize
                 Layout.fillWidth: true
                 // Only WiFi can ever populate this — the one transport whose
                 // protocol replies to a command in-band (see
@@ -1032,6 +1041,7 @@ Item {
             }
 
             Text {
+                font.pixelSize: Theme.bodyFont.pixelSize
                 Layout.fillWidth: true
                 visible: !connectionsTab.firmwareState.updateStarted
                 text: TranslationManager.translate("connections.hdsUpdateExplain",
@@ -1042,6 +1052,7 @@ Item {
             }
 
             Text {
+                font.pixelSize: Theme.bodyFont.pixelSize
                 Layout.fillWidth: true
                 visible: connectionsTab.firmwareState.updateStarted
                 // Says only what a transport can support. Bluetooth and USB carry no
@@ -1059,6 +1070,7 @@ Item {
                 Layout.fillWidth: true
                 text: TranslationManager.translate("connections.hdsReleaseNotes", "Release notes")
                 color: Theme.textColor
+                font.pixelSize: Theme.bodyFont.pixelSize
                 font.bold: true
                 Accessible.ignored: true
             }
@@ -1241,6 +1253,7 @@ Item {
                     }
 
                     Text {
+                        font.pixelSize: Theme.bodyFont.pixelSize
                         Layout.fillWidth: true
                         visible: refractometerUpdateDialog.signInStep
                         text: TranslationManager.translate("connections.difluidSignInExplain",
@@ -1279,6 +1292,7 @@ Item {
                         spacing: Theme.scaled(8)
 
                         Text {
+                            font.pixelSize: Theme.bodyFont.pixelSize
                             Layout.fillWidth: true
                             text: TranslationManager.translate("connections.difluidRemember",
                                                                "Remember my DiFluid sign-in so Decenza can renew it every 30 days")
@@ -1297,6 +1311,7 @@ Item {
                     }
 
                     Text {
+                        font.pixelSize: Theme.bodyFont.pixelSize
                         Layout.fillWidth: true
                         visible: refractometerUpdateDialog.signInStatus !== ""
                         text: refractometerUpdateDialog.signInStatus
@@ -1306,6 +1321,7 @@ Item {
                     }
 
                     Text {
+                        font.pixelSize: Theme.bodyFont.pixelSize
                         Layout.fillWidth: true
                         visible: refractometerUpdateDialog.upToDateText !== ""
                         text: refractometerUpdateDialog.upToDateText
@@ -1315,6 +1331,7 @@ Item {
                     }
 
                     Text {
+                        font.pixelSize: Theme.bodyFont.pixelSize
                         Layout.fillWidth: true
                         visible: refractometerUpdateDialog.updateStep
                         text: TranslationManager.translate("connections.hdsUpdateVersions",
@@ -1327,6 +1344,7 @@ Item {
                     }
 
                     Text {
+                        font.pixelSize: Theme.bodyFont.pixelSize
                         Layout.fillWidth: true
                         visible: refractometerUpdateDialog.updateStep && !refractometerUpdateDialog.begun
                         text: TranslationManager.translate("connections.refractometerUpdateExplain",
@@ -1360,6 +1378,7 @@ Item {
                     }
 
                     Text {
+                        font.pixelSize: Theme.bodyFont.pixelSize
                         Layout.fillWidth: true
                         visible: refractometerUpdateDialog.statusText !== ""
                         text: refractometerUpdateDialog.statusText
@@ -1373,11 +1392,13 @@ Item {
                         visible: refractometerUpdateDialog.updateStep && refractometerUpdateDialog.update.releaseNotes !== ""
                         text: TranslationManager.translate("connections.hdsReleaseNotes", "Release notes")
                         color: Theme.textColor
+                        font.pixelSize: Theme.bodyFont.pixelSize
                         font.bold: true
                         Accessible.ignored: true
                     }
 
                     Text {
+                        font.pixelSize: Theme.bodyFont.pixelSize
                         Layout.fillWidth: true
                         visible: refractometerUpdateDialog.updateStep && refractometerUpdateDialog.update.releaseNotes !== ""
                         text: refractometerUpdateDialog.update.releaseNotes
