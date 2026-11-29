@@ -269,15 +269,16 @@ void DiFluidFirmwareUpdateController::sendStep(Step step, const DiFluidFrame::Co
 
 void DiFluidFirmwareUpdateController::onReply(const DiFluidFrame::Message& m) {
     // The capture record: every update-register reply, its content only where it holds no
-    // secret (the VERIFICATION_RANDOM reply is the cloud challenge's answer, and the WiFi
-    // connect reply may echo the password).
-    const bool secret = (m.func == 6 && m_step == Step::Cipher) || m.is(DiFluidFrame::OTA_WIFI_WITH_CONNECT);
+    // secret. Judged by the reply's register, not the session step, so a late reply cannot
+    // slip through: the challenge answer, and the WiFi connect echo with its password.
+    const bool secret = m.is(DiFluidFrame::CHALLENGE_ANSWER_REPLY) || m.is(DiFluidFrame::OTA_WIFI_WITH_CONNECT);
     UPDATE_INFO(QStringLiteral("Device reply func=%1 reg=%2 level %3 addr %4, %5 bytes%6")
                     .arg(m.func).arg(m.reg).arg(m.keyLevel).arg(m.addr).arg(m.payload.size())
                     .arg(secret ? QString() : QStringLiteral(": ") + QString(m.payload.toHex(' '))));
 
     if (m.func == 6) {
-        if (m_step == Step::SnAndMac) {
+        // Each step takes only its own reply, so a late one from an earlier attempt is ignored.
+        if (m_step == Step::SnAndMac && m.is(DiFluidFrame::SN_AND_MAC_REPLY)) {
             m_replyTimer.stop();
             const auto id = DiFluidFrame::parseSnAndMac(m.payload);
             if (!id || id->serial.isEmpty()) {
@@ -287,7 +288,7 @@ void DiFluidFirmwareUpdateController::onReply(const DiFluidFrame::Message& m) {
             m_serial = id->serial;
             m_mac = id->mac;
             requestRandom();
-        } else if (m_step == Step::Cipher) {
+        } else if (m_step == Step::Cipher && m.is(DiFluidFrame::CHALLENGE_ANSWER_REPLY)) {
             m_replyTimer.stop();
             m_cipher = m.payload.left(16);
             if (m_cipher.isEmpty()) {
@@ -295,7 +296,7 @@ void DiFluidFirmwareUpdateController::onReply(const DiFluidFrame::Message& m) {
                 return;
             }
             requestBleKey();
-        } else if (m_step == Step::KeyCheck) {
+        } else if (m_step == Step::KeyCheck && m.is(DiFluidFrame::KEY_CHECK_REPLY)) {
             m_replyTimer.stop();
             // CoffeeOS does not gate on this reply (dev_ota.dart 0x136e138-0x136e17c); the
             // WiFi request's answer is the real test of the key.

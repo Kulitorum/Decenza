@@ -337,14 +337,14 @@ private:
         rig.nam.responses.append({cloudReply(kBleKey)});  // a bare string, the other accepted form
         rig.controller.startUpdate(QStringLiteral("CafeNet"), kPassword);
         QVERIFY(lastWrite(rig)->is(DiFluidFrame::GET_SN_AND_MAC));
-        reply(rig, DiFluidFrame::GET_SN_AND_MAC,
+        reply(rig, DiFluidFrame::SN_AND_MAC_REPLY,
               QByteArray("L21016C11A05018").leftJustified(16, '\0') + QByteArray::fromHex("a0f26273d0d4"));
         QTRY_VERIFY(lastWrite(rig)->is(DiFluidFrame::VERIFICATION_RANDOM));
         QCOMPARE(lastWrite(rig)->payload, kRandom.toUtf8());
-        reply(rig, DiFluidFrame::VERIFICATION_RANDOM, kChallengeAnswer.toLatin1());
+        reply(rig, DiFluidFrame::CHALLENGE_ANSWER_REPLY, kChallengeAnswer.toLatin1());
         QTRY_VERIFY(lastWrite(rig)->is(DiFluidFrame::CHECK_2_LEVEL_KEY));
         QCOMPARE(lastWrite(rig)->payload.toHex(), QByteArray("533b169735e31667e5947af80045815a"));
-        reply(rig, DiFluidFrame::CHECK_2_LEVEL_KEY, QByteArray(1, '\1'));
+        reply(rig, DiFluidFrame::KEY_CHECK_REPLY, QByteArray(1, '\1'));
         QVERIFY(lastWrite(rig)->is(DiFluidFrame::OTA_WIFI_WITH_CONNECT));
         QCOMPARE(rig.controller.stateName(), QStringLiteral("connecting"));
     }
@@ -2324,10 +2324,16 @@ private slots:
         UpdateRig rig;
         bringUpdateRigToAvailable(rig);
         rig.nam.responses.append({cloudReply(QJsonValue(), 401, QStringLiteral("Unauthorized"))});
+        LogCapture log;
         rig.controller.startUpdate(QStringLiteral("CafeNet"), kPassword);
+        // A challenge answer left over from an earlier attempt: not taken as the serial
+        // reply, and its bytes not logged.
+        reply(rig, DiFluidFrame::CHALLENGE_ANSWER_REPLY, kChallengeAnswer.toLatin1());
+        QCOMPARE(rig.controller.stateName(), QStringLiteral("unlocking"));
+        QVERIFY(!LogCapture::contains(QString::fromLatin1(kChallengeAnswer.toLatin1().toHex(' '))));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("random: HTTP 200|result code 401"));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("did not start \\(serverRefused\\)"));
-        reply(rig, DiFluidFrame::GET_SN_AND_MAC,
+        reply(rig, DiFluidFrame::SN_AND_MAC_REPLY,
               QByteArray("L21016C11A05018").leftJustified(16, '\0') + QByteArray::fromHex("a0f26273d0d4"));
         QTRY_COMPARE(rig.controller.failureName(), QStringLiteral("serverRefused"));
         QCOMPARE(rig.controller.serverMessage(), QStringLiteral("Unauthorized"));

@@ -78,7 +78,7 @@
   - replace "unverified" notes in `difluidframe.h` and the design with the observed values.
 
   Verify with the full suite through Qt Creator.
-- [ ] 6.3 Check that the RS reconnects after updating on the expected version and that no update is then offered.
+- [x] 6.3 Check that the RS reconnects after updating on the expected version and that no update is then offered.
 - [x] 6.4 Run a check with an R2 on FF01, the cloud check at least, recording the outcome. Held for the beta if no R2 is at hand.
 
 ## 7. Integration

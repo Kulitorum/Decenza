@@ -100,6 +100,10 @@ constexpr Command VERIFICATION_RANDOM{6, 2};     // [random char[16]] -> cipher 
 constexpr Command CHECK_2_LEVEL_KEY{6, 4};       // [val char[16]] -> state u8
 constexpr Command OTA_WIFI_WITH_CONNECT{0, 7};   // [ssid char[32], password char[64], url char[256]]
 constexpr Command OTA_WIFI_ASK_STATE{0, 6};      // [none] -> val u8 (OtaWifiState)
+// Where the three level-1 unlock steps answer (RS and R2, live 2026-11-29).
+constexpr Command SN_AND_MAC_REPLY{6, 1};
+constexpr Command CHALLENGE_ANSWER_REPLY{6, 3};  // carries the cloud challenge's answer
+constexpr Command KEY_CHECK_REPLY{6, 6};
 
 // The product codes DiFluid's cloud knows each model by (device/config.dart
 // bluetoothDeviceConfigs). Not the model a device reports: the RS reports "R3", and the
