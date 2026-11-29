@@ -793,9 +793,14 @@ private slots:
             QVariantMap before;
             QVERIFY(ShotHistoryStorage::applyVisualizerPullStatic(db, tempShot, {{"drinkTds", 9.5}}, &pulled, &before));
             QCOMPARE(tempC(), 0.0);
+            QVERIFY(pulled.contains("drinkTdsTempC"));
             QCOMPARE(pulled.value("drinkTdsTempC").toDouble(), 0.0);
             QCOMPARE(before.value("drinkTdsTempC").toDouble(), 22.0);
-            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, tempShot, {{"drinkTdsTempC", 21.0}}));
+            // A pull does not touch a TDS edited here and not yet sent, nor its temperature.
+            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, tempShot, {{"drinkTds", 9.6}, {"drinkTdsTempC", 21.0}}));
+            QVERIFY(ShotHistoryStorage::applyVisualizerPullStatic(db, tempShot, {{"drinkTds", 9.8}}, &pulled, &before));
+            QCOMPARE(tempC(), 21.0);
+            QVERIFY(!pulled.contains("drinkTdsTempC"));
             QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, tempShot, {{"drinkTdsTempC", 0.0}}));
             QVERIFY(seed.exec(QString("SELECT drink_tds_temp_c IS NULL FROM shots WHERE id = %1").arg(tempShot)));
             QVERIFY(seed.next());

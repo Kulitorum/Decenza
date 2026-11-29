@@ -3063,7 +3063,9 @@ Item {
                                         Layout.alignment: Qt.AlignVCenter
                                         Accessible.ignored: true
                                         level: connectionsTab.connectionSnapshot.refractometerBatteryLevel ?? -1
-                                        charging: connectionsTab.connectionSnapshot.refractometerBatteryCharging === true
+                                        // Charging is live state; a disconnected device keeps only its last level.
+                                        charging: connectionsTab.connectionSnapshot.refractometerConnected === true
+                                                  && connectionsTab.connectionSnapshot.refractometerBatteryCharging === true
                                     }
 
                                     // Type badge

@@ -252,8 +252,13 @@ QList<QByteArray> Assembler::feed(const QByteArray& chunk, QString* dropped) {
     return frames;
 }
 
-QString Channel::send(ScaleBleTransport& transport, const Command& command, const QByteArray& payload) {
+QString Channel::send(ScaleBleTransport& transport, const Command& command, const QByteArray& payload,
+                      bool* sent) {
+    Q_ASSERT(sent);
     const QByteArray wire = encode({ADDR_REQUEST, command.func, command.reg, payload}, m_cipher);
+    *sent = !wire.isEmpty();
+    if (!*sent)
+        return QStringLiteral("Not sent: encrypting FF01 func=%1 reg=%2 failed").arg(command.func).arg(command.reg);
     transport.writeCharacteristic(m_service, m_characteristic, wire);
     return QStringLiteral("Write FF01 func=%1 reg=%2: %3")
         .arg(command.func).arg(command.reg).arg(QString(wire.toHex(' ')));

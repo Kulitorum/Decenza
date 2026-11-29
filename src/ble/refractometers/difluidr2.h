@@ -19,8 +19,9 @@ class ScaleBleTransport;
  * switching for free) — it is not a ScaleDevice subclass; a refractometer is
  * not a scale.
  *
- * Protocol: header 0xDF 0xDF, func, cmd, datalen, data, additive checksum.
- * Service 0x00FF, characteristic 0xAA01.
+ * Protocol: on service 0x00FF, the encrypted DA DA frames of difluidframe.h on
+ * FF01 when the R2 has it, else DF DF (header, func, cmd, datalen, data, additive
+ * checksum) on AA01.
  *
  * Emits tdsChanged on every completed measurement, including device-initiated
  * ones (the physical button on the R2). Physically-impossible readings (the
@@ -67,7 +68,6 @@ private slots:
 
 private:
     void handlePacket(const QByteArray& packet);
-    // FF01: encrypted frames, read only for the heartbeat's battery percent.
     void handleEncryptedNotification(const QByteArray& value);
     void handleEncryptedMessage(const DiFluidFrame::Message& message);
     void handleEncryptedResult(const QByteArray& payload);
@@ -118,7 +118,7 @@ private:
 
     ScaleBleTransport* m_transport = nullptr;
     QString m_name = "DiFluid R2";
-    QString m_deviceModel;  // From Get-Device-Model query; "DFT-R102" == genuine R2 Extract
+    QString m_deviceModel;  // From DEVICE_PROPS or Get-Device-Model; "DFT-R102" == genuine R2 Extract
     // Serial number, reassembled from its parts. Identity data, not measurement data:
     // it supports telling a genuine R2 Extract from a Brix-reporting variant, where
     // the model string alone has proven insufficient. Empty until every part arrives —

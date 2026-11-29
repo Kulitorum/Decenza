@@ -2977,7 +2977,7 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
     }
 
     // The sample temperature belongs to the reading that set the TDS: a TDS write with
-    // no temperature (MCP, the web form) clears it, unless the TDS did not change.
+    // no temperature (MCP shots_update) clears it, unless the TDS did not change.
     // applyVisualizerPullStatic does the same for a pull.
     const bool tdsWithoutTemp = metadata.contains(QStringLiteral("drinkTds"))
                                 && !metadata.contains(QStringLiteral("drinkTdsTempC"));

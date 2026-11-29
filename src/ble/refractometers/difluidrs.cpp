@@ -140,7 +140,10 @@ void DiFluidRS::onTransportDisconnected() {
 void DiFluidRS::onTransportError(const QString& message) {
     RS_WARN(QString("Transport error: %1%2")
                 .arg(message, DECENZA_BLE_MSG_INCOMPLETE_SUFFIX(m_linkReachedReady)));
-    abandonSetup(message);
+    // A failed write need not drop the link, and an RS still linked does not
+    // advertise, so the next scan could not find it: end the link in any phase.
+    if (m_measuring) emit errorOccurred(QString::fromLatin1(NO_RESPONSE_ERROR));
+    if (m_transport) m_transport->disconnectFromDevice();
     resetLinkState();
 }
 
@@ -219,7 +222,7 @@ void DiFluidRS::handleMessage(const DiFluidFrame::Message& message) {
     } else if (message.is(DiFluidFrame::BATTERY_STATUS)) {
         const auto battery = DiFluidFrame::parseBatteryStatus(message.payload);
         if (!battery) {
-            RS_WARN(QString("Battery reply too short (%1 bytes): %2")
+            RS_WARN(QString("Battery reply unreadable (%1 bytes, or over 100%%): %2")
                         .arg(message.payload.size()).arg(QString(message.payload.toHex(' '))));
             return;
         }
@@ -310,5 +313,8 @@ void DiFluidRS::send(const DiFluidFrame::Command& command, const QByteArray& pay
                     .arg(command.func).arg(command.reg));
         return;
     }
-    RS_LOG(m_channel.send(*m_transport, command, payload));
+    bool sent = false;
+    const QString line = m_channel.send(*m_transport, command, payload, &sent);
+    if (sent) RS_LOG(line);
+    else RS_WARN(line);
 }

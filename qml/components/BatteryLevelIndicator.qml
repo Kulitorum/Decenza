@@ -16,6 +16,8 @@ Row {
     readonly property string spokenText: !known ? ""
         : charging ? TranslationManager.translate("batteryIndicator.accessible.charging", "Battery charging")
         : TranslationManager.translate("batteryIndicator.accessible.level", "Battery %1 percent").arg(level)
+          + (level <= Theme.batteryLowPercent
+             ? ". " + TranslationManager.translate("battery.accessible.warning", "Warning: battery level is low") : "")
 
     visible: known
     spacing: Theme.scaled(4)

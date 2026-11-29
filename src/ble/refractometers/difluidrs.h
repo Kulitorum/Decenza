@@ -19,7 +19,7 @@ class ScaleBleTransport;
  * at connect instead of producing readings.
  *
  * Every measurement result is emitted, including ones the device's own button
- * starts. TDS above MAX_PLAUSIBLE_TDS is dropped here; the lower-bound filter
+ * starts. TDS outside ±MAX_PLAUSIBLE_TDS is dropped here; the lower-bound filter
  * and shot gating remain the consumer's.
  */
 class DiFluidRS : public RefractometerDevice {

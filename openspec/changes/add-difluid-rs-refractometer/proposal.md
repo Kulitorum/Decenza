@@ -12,7 +12,7 @@ Unlike the R2 (which speaks a plaintext `DF DF` protocol), the RS encrypts all B
   - the AES-128-CBC cipher (fixed key/IV) applied to every frame,
   - the `DA DA … 0A 0A` frame codec (`FA` byte-escaping, additive checksum, inner CRC-16/MODBUS) on GATT service `0x00FA`, characteristic `FF01`,
   - a connect-time device-info query whose reply must decrypt and verify before the device is reported ready,
-  - the "R3" register commands it needs: device info and single measure (the register map for averaged measure, temperature, battery, history and settings is recorded, not driven).
+  - the "R3" register commands it needs: device info, single measure, battery status and the auto power-off setting (the rest of the register map is recorded, not driven).
 - Route a device whose advertised name matches `DiFluid RS *` to the refractometer discovery/connect path (alongside R1 and R2).
 - Exclude `DiFluid RS *` from scale detection so it is never misclassified as a DiFluid Microbalance scale. **(Fixes the "does not look like a DiFluid scale" error.)**
 - The RS emits the same `tdsChanged` / `temperature` signals as the R1/R2, so existing TDS-capture, averaged-measurement, and review-page behaviour apply to it unchanged.

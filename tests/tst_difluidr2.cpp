@@ -1016,6 +1016,7 @@ private slots:
 
         r2->onCharacteristicChanged(ch, r2Result(QByteArray::fromHex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000b000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")));
         QCOMPARE(started.count(), 1);
+        QCOMPARE(r2->batteryLevel(), -1);  // the all-zero start frame is not a flat battery
 
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Measurement failed: No liquid detected"));
         r2->onCharacteristicChanged(ch, r2Result(QByteArray::fromHex(
@@ -1193,6 +1194,33 @@ private slots:
         r2->m_linkReachedReady = true;
         r2->m_characteristicsReady = true;
         return r2;
+    }
+
+    // An R2 that has FF01 is driven there from the first command: discovering the
+    // characteristic selects it, and every connect-time request goes out encrypted.
+    void encryptedChannelIsChosenAtDiscovery() {
+        auto* transport = new MockScaleBleTransport;
+        QScopedPointer<DiFluidR2> r2(new DiFluidR2(transport));
+        emit transport->characteristicDiscovered(Refractometer::DiFluidR2::SERVICE,
+                                                 Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC, 0);
+        r2->m_characteristicsReady = true;
+        r2->m_initTimer.start(0);
+        QTRY_VERIFY(r2->isConnected());
+
+        QList<DiFluidFrame::Command> sent;
+        for (const QByteArray& wire : std::as_const(transport->m_writes)) {
+            const auto m = DiFluidFrame::decode(wire, DiFluidFrame::R2_CIPHER);
+            QVERIFY2(m, qPrintable(QString::fromLatin1(wire.toHex(' '))));  // nothing on DF DF
+            sent.append({m->func, m->reg});
+        }
+        const auto has = [&](const DiFluidFrame::Command& c) {
+            return std::any_of(sent.cbegin(), sent.cend(),
+                               [&](const DiFluidFrame::Command& s) { return s.func == c.func && s.reg == c.reg; });
+        };
+        QVERIFY(has(DiFluidFrame::DEVICE_PROPS));
+        QVERIFY(has(DiFluidFrame::R2_AUTO_TEST));
+        QVERIFY(has(DiFluidFrame::R2_TEMP_UNIT));
+        QVERIFY(has(DiFluidFrame::HEARTBEAT));
     }
 
     // A dropped link reports the transport error first and the disconnect second.
@@ -2102,7 +2130,7 @@ private slots:
         rs.onCharacteristicChanged(ch, rsDeviceFrame(DiFluidFrame::BATTERY_STATUS,
                                                      QByteArray::fromHex("5de50f000001")));
         QVERIFY(rs.batteryCharging());
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Battery reply too short"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Battery reply unreadable"));
         rs.onCharacteristicChanged(ch, rsDeviceFrame(DiFluidFrame::BATTERY_STATUS,
                                                      QByteArray::fromHex("65e50f000000")));  // 101 %
         QCOMPARE(rs.batteryLevel(), 93);
@@ -2136,11 +2164,25 @@ private slots:
         QSignalSpy failed(&rs, &RefractometerDevice::connectFailed);
         bringToAwaitingIdentity(rs);
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Transport error: write failed"));
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Setup failed: write failed"));
         rs.onTransportError(QStringLiteral("write failed"));
         QCOMPARE(transport->m_disconnects, 1);
         QCOMPARE(failed.size(), 0);
         QVERIFY(!rs.m_identityTimer.isActive());
+    }
+
+    // After ready too: a rejected write leaves the link up, and a linked RS does not
+    // advertise, so only ending the link lets the next scan find it.
+    void driver_transportErrorWhenReadyDisconnects() {
+        auto* transport = new MockScaleBleTransport;
+        DiFluidRS rs(transport);
+        bringToReady(rs);
+        QSignalSpy errors(&rs, &RefractometerDevice::errorOccurred);
+        rs.requestMeasurement();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Transport error: Service error"));
+        rs.onTransportError(QStringLiteral("Service error: CharacteristicWriteError"));
+        QCOMPARE(transport->m_disconnects, 1);
+        QVERIFY(!rs.isConnected());
+        QCOMPARE(errors.size(), 1);  // the read in flight is reported, not dropped silently
     }
 
     // The identity deadline runs from the query's write, not from queuing it: behind
@@ -2208,6 +2250,8 @@ private slots:
         QTest::newRow("app's unknown") << 1 << 0xFFFFu << 0.0f << false
             << QStringLiteral("Measurement failed") << QStringLiteral("could not take a reading");
         QTest::newRow("out of range") << 0 << 0u << 60.0f << false
+            << QStringLiteral("out of range") << QStringLiteral("out-of-range");
+        QTest::newRow("not a number") << 0 << 0u << float(qQNaN()) << false
             << QStringLiteral("out of range") << QStringLiteral("out-of-range");
     }
 

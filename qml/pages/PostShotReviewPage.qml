@@ -674,12 +674,14 @@ T.Page {
             postShotReviewPage.avgTotal = total
         }
         // Native shows these in main.qml's dialog; the web client has only this page.
-        // An empty owner is a connect failure, which every open review page reports.
+        // The owner is the review that holds the refractometer, measuring or not.
         function onRefractometerError(reviewId, message) {
             if (Qt.platform.os !== "wasm") return
             if (reviewId !== "" && reviewId !== postShotReviewPage._reviewSessionId) return
             reviewActionError.show(message)
-            if (AccessibilityManager.enabled) AccessibilityManager.announce(message, true)
+            if (AccessibilityManager.enabled)
+                AccessibilityManager.announce(TranslationManager.translate("common.accessibility.errorPrefix", "Error:")
+                                              + " " + message, true)
         }
         // The end of a run is the commit point. measurementComplete fires exactly once
         // per run — the driver separates delivering a value from declaring the run
@@ -1550,6 +1552,10 @@ T.Page {
             if (_saveFailed || state[spec.state] !== _stored(spec, editShotData))
                 metadata[spec.meta] = state[spec.state]
         }
+        // A TDS sent alone reads as typed and clears the stored temperature, so a
+        // re-read at the same temperature must carry it too.
+        if (metadata.drinkTds !== undefined)
+            metadata.drinkTdsTempC = state.drinkTdsTempC
         if (Object.keys(metadata).length === 0) return
         // Keep the indexed canonical id in lockstep with the blob — the
         // backend does NOT derive beanbase_id from beanbase_json on a

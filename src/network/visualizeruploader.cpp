@@ -250,6 +250,9 @@ bool VisualizerUploader::uploadShotFromHistory(const ShotProjection& shotData)
     // typed. Here, not in buildHistoryShotJson, which also writes local exports.
     ShotProjection forUpload = shotData;
     forUpload.espressoNotes = VisualizerNotes::escapeMarkdown(shotData.espressoNotes);
+    // Local exports only: an update PATCHes Visualizer's own fields, so a copy sent
+    // here would go stale beside a TDS changed later, and a recovery would restore that pair.
+    forUpload.drinkTdsTempC = 0;
     sendUpload(buildHistoryShotJson(forUpload, false, machineState));
     return true;
 }

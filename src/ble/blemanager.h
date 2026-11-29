@@ -776,8 +776,8 @@ signals:
     // owns UsbScaleManager, so BLEManager asks rather than calling directly.
     void usbProbeRequested();
     void errorOccurred(const QString& error);
-    // A refractometer measurement failure ("No liquid detected"), titled apart from
-    // connection errors.
+    // A refractometer failure ("No liquid detected", an RS that failed its identity
+    // check), titled apart from connection errors.
     void refractometerErrorOccurred(const QString& error);
     // A Location or Bluetooth permission the scan needs is missing. Separate from
     // errorOccurred so QML can pick the dialog's "open settings" buttons without

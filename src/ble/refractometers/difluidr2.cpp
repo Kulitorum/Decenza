@@ -310,7 +310,11 @@ void DiFluidR2::setAutoTest(bool enabled) {
 }
 
 void DiFluidR2::applyWantedAutoTest() {
-    if (m_autoTestWanted < 0 || !m_autoTestKnown || m_autoTestRequested >= 0) return;
+    if (m_autoTestRequested >= 0) {
+        R2_LOG("Auto Test write still awaiting the R2's answer — the newer setting waits for it");
+        return;
+    }
+    if (m_autoTestWanted < 0 || !m_autoTestKnown) return;
     const bool wanted = m_autoTestWanted == 1;
     if (wanted == m_autoTest) return;
     R2_INFO(QString("Auto Test on the R2 is %1 — setting it %2")
@@ -464,7 +468,10 @@ void DiFluidR2::requestHeartbeat() {
 
 void DiFluidR2::sendEncrypted(const DiFluidFrame::Command& command, const QByteArray& payload) {
     if (!m_transport) return;
-    R2_LOG(m_ff01.send(*m_transport, command, payload));
+    bool sent = false;
+    const QString line = m_ff01.send(*m_transport, command, payload, &sent);
+    if (sent) R2_LOG(line);
+    else R2_WARN(line);
 }
 
 void DiFluidR2::applyAutoTestEcho(bool enabled) {

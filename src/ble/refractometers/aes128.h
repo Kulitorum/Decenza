@@ -11,7 +11,7 @@
  * linked) and Apple CommonCrypto on macOS and iOS (in libSystem). No new build
  * dependency.
  *
- * Single blocks serve the DiFluid R1; CBC serves the DiFluid RS. Neither pads —
+ * Single blocks serve the DiFluid R1; CBC serves DiFluid's FF01 channel (RS, R2). Neither pads —
  * callers handle framing.
  *
  * Failure mode: if the underlying platform call fails (genuinely unreachable

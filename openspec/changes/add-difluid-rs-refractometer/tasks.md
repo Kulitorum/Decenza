@@ -46,7 +46,7 @@
 - [x] 9.1 Map `error_flags` to named reasons and surface them instead of the generic failure text; test single and combined flags.
 - [x] 9.2 Confirm the flag bit order live: a dry-prism reading reported flags 0x10 = "No liquid detected" (2026-11-28), shown in a dialog titled "Refractometer" rather than "Connection Error".
 - [x] 9.3 Query battery status after the device-info reply and log it.
-- [x] 9.4 Battery: firmware V003-018 answers (93 %, 4069 mV live). The last reported level shows on the Connections refractometer row and on the Read TDS button ("Read TDS (93%)"); the battery indicator is shared with the scale row.
+- [x] 9.4 Battery: firmware V003-018 answers (93 %, 4069 mV live). The last reported level shows on the Connections refractometer row and in the Read TDS pill (battery icon and percent, or "Charging"); the battery indicator is shared with the scale row.
 - [x] 9.5 Save RS battery after shot review: the RS has no off command, so every connect sets its auto-off timer to the shortest option (3 minutes) and logs the device's echo.
 - [x] 9.6 Live check: the echo confirmed 3 minutes, and the RS turned itself off about 3 minutes after leaving shot review (2026-11-28).
 

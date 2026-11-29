@@ -135,8 +135,10 @@ public:
     Channel(const Cipher& cipher, const QBluetoothUuid& service, const QBluetoothUuid& characteristic)
         : m_cipher(cipher), m_service(service), m_characteristic(characteristic) {}
 
-    // Encodes and writes a request; returns the line to log.
-    QString send(ScaleBleTransport& transport, const Command& command, const QByteArray& payload = {});
+    // Encodes and writes a request; returns the line to log, and false in `sent`
+    // when encryption failed and nothing was written.
+    QString send(ScaleBleTransport& transport, const Command& command, const QByteArray& payload,
+                 bool* sent);
     // The messages a notification completes, in order. Each discarded frame or byte run
     // is described in `problems`.
     QList<Message> receive(const QByteArray& notification, QStringList* problems);
