@@ -41,13 +41,6 @@ T.ApplicationWindow {
     // scaleDialogDeferred and stopReason now live on the AppShell singleton, which
     // is where the pages that share them can actually see the declaration.
 
-    // True when the app is allowed to start machine operations on-screen.
-    // The hardware Group Head Controller (GHC), when present and active, takes
-    // exclusive control of starting shots/steam/etc., so on-screen start calls
-    // are only valid in headless (no/inactive GHC) or simulation mode.
-    readonly property bool canStartOperations: DE1Device.isHeadless || DE1Device.simulationMode
-
-
     // Single, global Brew Settings dialog — reachable from anywhere via
     // root.openBrewSettings() (home-screen content, the persistent status bar, the
     // "Open Brew Settings" action, layout previews). Lives at the root, not inside
@@ -3298,7 +3291,7 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "E"
         onActivated: {
-            if (MachineState.isReady && root.canStartOperations) {
+            if (MachineState.isReady && MachineControlService.appCanStart) {
                 WebDebugLogger.info("Keyboard", "main", ["Starting espresso via 'E' key"].map(String).join(" "))
                 DE1Device.startEspresso()
             } else {
@@ -3311,7 +3304,7 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "S"
         onActivated: {
-            if (MachineState.isReady && root.canStartOperations) {
+            if (MachineState.isReady && MachineControlService.appCanStart) {
                 WebDebugLogger.info("Keyboard", "main", ["Starting steam via 'S' key"].map(String).join(" "))
                 DE1Device.startSteam()
             } else {
@@ -3324,7 +3317,7 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "W"
         onActivated: {
-            if (MachineState.isReady && root.canStartOperations) {
+            if (MachineState.isReady && MachineControlService.appCanStart) {
                 WebDebugLogger.info("Keyboard", "main", ["Starting hot water via 'W' key"].map(String).join(" "))
                 DE1Device.startHotWater()
             } else {
@@ -3337,7 +3330,7 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "F"
         onActivated: {
-            if (MachineState.isReady && root.canStartOperations) {
+            if (MachineState.isReady && MachineControlService.appCanStart) {
                 WebDebugLogger.info("Keyboard", "main", ["Starting flush via 'F' key"].map(String).join(" "))
                 DE1Device.startFlush()
             } else {

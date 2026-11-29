@@ -9,7 +9,6 @@
 #include "core/settings_app.h"
 #include "core/settings_brew.h"
 #include "core/settings_graph.h"
-#include "core/machinecontrolstartpolicy.h"
 #include "core/settings_hardware.h"
 #include "core/steamcalculations.h"
 #include "core/steampitcherselection.h"
@@ -124,8 +123,6 @@ NativeSteamServiceSource::NativeSteamServiceSource(MainController* controller,
         connect(m_device, &DE1Device::subStateChanged,
                 this, &NativeSteamServiceSource::scheduleRefresh);
         connect(m_device, &DE1Device::isHeadlessChanged,
-                this, &NativeSteamServiceSource::scheduleRefresh);
-        connect(m_device, &DE1Device::simulationModeChanged,
                 this, &NativeSteamServiceSource::scheduleRefresh);
         connect(m_device, &DE1Device::shotSampleReceived,
                 this, &NativeSteamServiceSource::scheduleRefresh);
@@ -259,8 +256,6 @@ void NativeSteamServiceSource::refreshSnapshot()
     setDeviceState(m_device->stateInt());
     setDeviceSubState(m_device->subStateInt());
     setIsHeadless(m_device->isHeadless());
-    setAppCanStart(MachineControlStartPolicy::appCanStart(m_device->isHeadless(),
-                                                          m_device->simulationMode()));
     setPhase(static_cast<int>(m_machineState->phase()));
     setIsFlowing(m_machineState->isFlowing());
     setIsHeating(m_machineState->isHeating());

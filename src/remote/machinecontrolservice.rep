@@ -15,6 +15,8 @@ class MachineControlState
     PROP(int pendingDrinkStep READONLY)
     // True until the second step ends, or is skipped, dropped or refused.
     PROP(bool drinkSequenceActive READONLY)
+    // MachineControlStartPolicy::appCanStart: false while an active GHC owns starting.
+    PROP(bool appCanStart READONLY)
 
     SLOT(void execute(QString requestId, QString operation, QVariantMap fields,
                       QString expectedContextId))

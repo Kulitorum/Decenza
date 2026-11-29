@@ -14,7 +14,7 @@ import Decenza
 LayoutWidgetItem {
     id: root
 
-    enabled: (DE1Device.simulationMode || DE1Device.isHeadless) && DE1Device.connected
+    enabled: MachineControlService.appCanStart && DE1Device.connected
     opacity: enabled ? 1.0 : 0.4
 
     function _effectiveColor(baseColor) {
