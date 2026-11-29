@@ -296,6 +296,15 @@ This is not theoretical: a measured 3-test averaged run took **22.0 s**. Armed o
 
 `requestAveragedMeasurement()` is implemented and hardware-verified; `setDeviceTestCount()` is spec-only and has never been exercised against a device. **Nothing calls either** and the device's own test count stays at 1. Three measured runs put single-reading scatter at σ ≈ 0.011% TDS; averaging three reduces that to ≈ 0.007%, and the ~0.005% gained is smaller than the 0.01% step the device reports in — so it cannot be represented in the answer, and it is an order of magnitude under sample-prep variance. The cost was 12–22 s against ~3.5 s. Keep them for coverage; do not wire them to a button without new evidence.
 
+## DiFluid RS Extract: brew data cannot be written
+
+The RS stores a dose, beverage weight and EY with each test in its history (`HISTORY_READ` 3/17, records 1-based, oldest first; dose at byte 86, BEV 90, EXT 94, f32 LE), but only what was typed on the RS itself. No command writes them (checked 2026-11-29):
+
+- A PacketLogger capture of CoffeeOS during a brew with a dose entered sent only 5/2, 4/2, 4/1, 3/25, 3/24 and 3/18; CoffeeOS keeps dose and yield on the phone and computes EY there.
+- 3/17 ignores every payload byte after the 2-byte index. Registers 3/20–3/22 never reply, with or without a payload. 3/23 returns a 124-byte calibration table: never write it.
+
+Writing brew data to the RS needs a firmware command from DiFluid.
+
 ## Battery Management
 
 ### Smart Charging (BatteryManager)
