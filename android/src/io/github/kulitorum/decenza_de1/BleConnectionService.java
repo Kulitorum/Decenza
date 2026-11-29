@@ -22,15 +22,25 @@ import androidx.core.app.ServiceCompat;
  * A foreground service with a persistent notification tells the OS this process is doing
  * user-visible work and should not be killed.
  *
- * Lifecycle is driven by BLE connection state in de1device.cpp:
+ * Lifecycle is driven by BLE connection state in bletransport.cpp:
  * - Started when BLE service discovery completes (DE1 connected)
  * - Stopped when BLE disconnects (user-initiated or connection lost)
+ *
+ * A stop that arrives before onStartCommand has called startForeground() is
+ * deferred to onStartCommand: stopping a service still owed a startForeground()
+ * makes the system kill the app with ForegroundServiceDidNotStartInTimeException
+ * (#2269, #1786 — BLE recovery tore the link down 0.4 s after start).
  */
 public class BleConnectionService extends Service {
     private static final String TAG = "BleConnectionService";
     private static final String CHANNEL_ID = "ble_connection";
     private static final int NOTIFICATION_ID = 1;
     private PowerManager.WakeLock m_wakeLock;
+
+    // start()/stop() run on the Qt thread, onStartCommand on the main thread.
+    private static final Object s_lock = new Object();
+    private static int s_pendingStarts = 0;     // startForegroundService() calls not yet in onStartCommand
+    private static boolean s_stopRequested = false;
 
     @Override
     public void onCreate() {
@@ -49,6 +59,18 @@ public class BleConnectionService extends Service {
         }
 
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, foregroundServiceType);
+
+        synchronized (s_lock) {
+            if (s_pendingStarts > 0) s_pendingStarts--;
+            if (s_pendingStarts == 0 && s_stopRequested) {
+                s_stopRequested = false;
+                DiagnosticLog.d("Bluetooth", TAG, "Running stop that arrived before startForeground");
+                // By startId: a no-op if a newer start was issued meanwhile,
+                // which would otherwise be stopped before its own startForeground.
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+        }
 
         // Acquire a partial wake lock to keep the CPU alive while the screen is off.
         // This complements the android.app.background_running=true manifest flag:
@@ -140,20 +162,32 @@ public class BleConnectionService extends Service {
     public static void start(Context context) {
         DiagnosticLog.d("Bluetooth", TAG, "Starting BLE connection service");
         Intent intent = new Intent(context, BleConnectionService.class);
-        try {
-            context.startForegroundService(intent);
-        } catch (Exception e) {
-            // Android 12+ throws ForegroundServiceStartNotAllowedException
-            // if app is not in a foreground state. Safe to ignore — the service
-            // is a keep-alive optimization, not a functional requirement.
-            DiagnosticLog.w("Bluetooth", TAG, "Could not start foreground service: " + e.getMessage());
+        synchronized (s_lock) {
+            s_stopRequested = false;
+            s_pendingStarts++;
+            try {
+                context.startForegroundService(intent);
+            } catch (Exception e) {
+                s_pendingStarts--;
+                // Android 12+ throws ForegroundServiceStartNotAllowedException
+                // if app is not in a foreground state. Safe to ignore — the service
+                // is a keep-alive optimization, not a functional requirement.
+                DiagnosticLog.w("Bluetooth", TAG, "Could not start foreground service: " + e.getMessage());
+            }
         }
     }
 
     // Called from C++ via JNI
     public static void stop(Context context) {
-        DiagnosticLog.d("Bluetooth", TAG, "Stopping BLE connection service");
-        Intent intent = new Intent(context, BleConnectionService.class);
-        context.stopService(intent);
+        synchronized (s_lock) {
+            if (s_pendingStarts > 0) {
+                s_stopRequested = true;
+                DiagnosticLog.d("Bluetooth", TAG, "Stop deferred until the pending start calls startForeground");
+                return;
+            }
+            DiagnosticLog.d("Bluetooth", TAG, "Stopping BLE connection service");
+            Intent intent = new Intent(context, BleConnectionService.class);
+            context.stopService(intent);
+        }
     }
 }
