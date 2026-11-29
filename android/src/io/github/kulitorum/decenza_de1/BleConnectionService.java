@@ -65,8 +65,7 @@ public class BleConnectionService extends Service {
             if (s_pendingStarts == 0 && s_stopRequested) {
                 s_stopRequested = false;
                 DiagnosticLog.d("Bluetooth", TAG, "Running stop that arrived before startForeground");
-                // By startId: a no-op if a newer start was issued meanwhile,
-                // which would otherwise be stopped before its own startForeground.
+                // s_lock already keeps start() out; by startId only as defence.
                 stopSelf(startId);
                 return START_NOT_STICKY;
             }
