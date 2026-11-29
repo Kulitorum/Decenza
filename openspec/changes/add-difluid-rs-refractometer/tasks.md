@@ -39,7 +39,7 @@
 
 ## 7. Documentation
 
-- [ ] 7.1 Add a short wiki manual entry (`Kulitorum/Decenza.wiki`) noting the RS Extract is supported as a refractometer — what it is, where it connects, and the one non-obvious rule (3–5 sentences, cut by half before committing).
+- [x] 7.1 Wiki manual: the Shot Review sentence now names the R1, R2 and RS Extract and says the sample temperature is saved beside EY (wiki f51e7ec, 2026-11-28). One edited sentence, no new section.
 
 ## 9. More from the RS
 
