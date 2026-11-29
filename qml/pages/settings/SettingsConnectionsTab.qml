@@ -1260,7 +1260,8 @@ Item {
                                                            "DiFluid only shares firmware updates with a signed-in account. Sign in with your DiFluid email and password.")
                         color: Theme.textSecondaryColor
                         wrapMode: Text.Wrap
-                        Accessible.ignored: true
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
                     }
 
                     StyledTextField {
@@ -1351,7 +1352,8 @@ Item {
                                                            "The refractometer joins this WiFi network and downloads the update itself. The network must be 2.4 GHz. Starting sends the refractometer's serial number to DiFluid.")
                         color: Theme.textSecondaryColor
                         wrapMode: Text.Wrap
-                        Accessible.ignored: true
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
                     }
 
                     StyledTextField {
