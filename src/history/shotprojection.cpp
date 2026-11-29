@@ -59,6 +59,7 @@ QVariantMap ShotProjection::toVariantMap() const
         m["rpm"] = rpm;
     m["rpmCapable"] = rpmCapable;
     m["drinkTdsPct"] = drinkTdsPct;
+    m["drinkTdsTempC"] = drinkTdsTempC;
     m["drinkEyPct"] = drinkEyPct;
     m["espressoNotes"] = espressoNotes;
     m["beanNotes"] = beanNotes;
@@ -241,6 +242,7 @@ ShotProjection ShotProjection::fromVariantMap(const QVariantMap& m)
     p.rpm = m.value("rpm").toLongLong();  // absent (non-RPM shot) → 0
     p.rpmCapable = m.value("rpmCapable").toBool();
     p.drinkTdsPct = m.value("drinkTdsPct").toDouble();
+    p.drinkTdsTempC = m.value("drinkTdsTempC").toDouble();
     p.drinkEyPct = m.value("drinkEyPct").toDouble();
     p.espressoNotes = m.value("espressoNotes").toString();
     p.beanNotes = m.value("beanNotes").toString();

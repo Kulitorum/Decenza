@@ -1226,6 +1226,7 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
         root["decenza_weight_source"] = shotData.weightSource;
         root["decenza_portal_mounting_mode"] = shotData.portalMountingMode;
     }
+    if (shotData.drinkTdsTempC > 0) root["decenza_drink_tds_temp_c"] = shotData.drinkTdsTempC;
     root["version"] = 2;
 
     // Use original timestamp from the shot

@@ -538,6 +538,9 @@ public:
     Q_INVOKABLE void setSavedRefractometerAddress(const QString& address, const QString& name);
     Q_INVOKABLE void clearSavedRefractometer();
     void setRefractometerDevice(RefractometerDevice* device);
+    // A refractometer that answered wrongly at connect. Shown once per review session:
+    // the hunt retries every scan, and the cause does not change between retries.
+    void reportRefractometerConnectFailure(const QString& error);
     Q_INVOKABLE void tryDirectConnectToRefractometer();
     // Hunt mode: while active (post-shot review page open), scans restart
     // back-to-back from onScanFinished until the saved refractometer connects,
@@ -773,6 +776,9 @@ signals:
     // owns UsbScaleManager, so BLEManager asks rather than calling directly.
     void usbProbeRequested();
     void errorOccurred(const QString& error);
+    // A refractometer measurement failure ("No liquid detected"), titled apart from
+    // connection errors.
+    void refractometerErrorOccurred(const QString& error);
     // A Location or Bluetooth permission the scan needs is missing. Separate from
     // errorOccurred so QML can pick the dialog's "open settings" buttons without
     // reading the (translated) message.
@@ -1158,6 +1164,7 @@ private:
     bool m_userInitiatedScaleScan = false;  // True only for user-initiated scan (show all scales)
     bool m_refractometerHunt = false;  // Review page open: keep scans back-to-back until R2 connects
     QElapsedTimer m_refractometerHuntTimer;
+    bool m_refractometerConnectFailureReported = false;  // cleared on hunt ON and on connect
     qsizetype m_refractometerHuntScanRequests = 0;
     bool m_scaleConnectionFailed = false;
 

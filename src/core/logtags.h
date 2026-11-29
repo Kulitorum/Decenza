@@ -324,8 +324,8 @@
 // diagnoses; append this when `ready` is false, and nothing when it is true, so
 // a normal disconnect stays the plain canonical line.
 //
-// Centralized because it is emitted from four callbacks across two refractometer
-// drivers, and the whole reason those drivers share DECENZA_BLE_MSG_* is that a
+// Centralized because it is emitted from the disconnect and error callbacks of
+// every refractometer driver, and the whole reason those drivers share DECENZA_BLE_MSG_* is that a
 // reader comparing two devices' logs must not have to first decide whether two
 // different sentences mean the same thing.
 #define DECENZA_BLE_MSG_INCOMPLETE_SUFFIX(ready) \

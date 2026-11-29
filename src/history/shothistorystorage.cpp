@@ -852,6 +852,13 @@ bool ShotHistoryStorage::runMigrations()
             "WHERE json_valid(steam_json) AND COALESCE(json_extract(steam_json, '$.hasMilk'), 0) = 0")});
     }
 
+    // Migration 54: the refractometer's sample temperature, saved with its TDS reading.
+    if (currentVersion == 53) {
+        addColumns(54, "migration 54 refractometer temperature", {
+            {QStringLiteral("shots"), QStringLiteral("drink_tds_temp_c"), QStringLiteral("REAL")},
+        }, "Until it completes, shots cannot be opened");
+    }
+
     m_schemaVersion = currentVersion;
     return true;
 }
@@ -2319,7 +2326,8 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
                s.flow_calibration,
                s.hot_water_result_json,
                s.portal_mean_ec, s.portal_integral_ec_g, s.portal_mean_temp_c, s.portal_estimate_reliable,
-               s.weight_source, s.portal_mounting_mode
+               s.weight_source, s.portal_mounting_mode,
+               s.drink_tds_temp_c
         FROM shots s
         LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder'
         LEFT JOIN equipment_items eb ON eb.package_id = s.equipment_id AND eb.kind = 'basket'
@@ -2444,6 +2452,7 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
     record.portalSummary.measurementReliable = query.value(61).toBool();
     record.weightSource = query.value(62).toString();
     record.portalMountingMode = query.value(63).toString();
+    record.drinkTdsTempC = query.value(64).toDouble();
     if (query.value(54).isNull() && record.targetWeight > 0) {
         record.yieldMode = YieldSpec::modeAbsolute();
         record.yieldAnchorValue = record.targetWeight;
@@ -2839,6 +2848,7 @@ const QList<QPair<QString, QString>>& shotMetadataFieldMap()
         {"roastDate", "roast_date"}, {"roastLevel", "roast_level"},
         {"grinderSetting", "grinder_setting"}, {"rpm", "rpm"},
         {"equipmentId", "equipment_id"}, {"drinkTds", "drink_tds"},
+        {"drinkTdsTempC", "drink_tds_temp_c"},
         {"drinkEy", "drink_ey"}, {"enjoyment", "enjoyment"},
         {"espressoNotes", "espresso_notes"}, {"barista", "barista"},
         {"doseWeight", "dose_weight"}, {"finalWeight", "final_weight"},
@@ -2966,6 +2976,14 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
         return false;
     }
 
+    // The sample temperature belongs to the reading that set the TDS: a TDS write with
+    // no temperature (Visualizer pull, MCP) clears it, unless the TDS did not change.
+    const bool tdsWithoutTemp = metadata.contains(QStringLiteral("drinkTds"))
+                                && !metadata.contains(QStringLiteral("drinkTdsTempC"));
+    if (tdsWithoutTemp)
+        setClauses << "drink_tds_temp_c = CASE WHEN CAST(IFNULL(drink_tds, 0) AS REAL) "
+                      "IS CAST(IFNULL(:t_drink_tds, 0) AS REAL) THEN drink_tds_temp_c ELSE NULL END";
+
     const bool refreshPortal = changesPortalEligibility(metadata);
     if (refreshPortal)
         setClauses << "portal_estimate_reliable = 0";
@@ -3018,12 +3036,17 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
         // rather than pointing at a non-existent package 0.
         if (dbCol == QLatin1String("equipment_id") && v.toLongLong() <= 0)
             v = QVariant();
+        // 0 means "no temperature"; stored as NULL, as the insert stores it.
+        if (dbCol == QLatin1String("drink_tds_temp_c") && v.toDouble() == 0)
+            v = QVariant();
         query.bindValue(QString(":%1").arg(dbCol), v);
         if (VisualizerSync::columnNamed(dbCol)) {
             query.bindValue(QString(":d_%1").arg(dbCol), v);
             query.bindValue(QString(":s_%1").arg(dbCol), v);
         }
     }
+    if (tdsWithoutTemp)
+        query.bindValue(":t_drink_tds", metadata.value(QStringLiteral("drinkTds")));
     query.bindValue(":id", shotId);
 
     if (!query.exec()) {
@@ -4397,7 +4420,8 @@ qint64 ShotHistoryStorage::importShotRecordStatic(QSqlDatabase& db, const ShotRe
             skip_first_frame_detected, pour_truncated_detected,
             flow_calibration, hot_water_result_json,
             portal_mean_ec, portal_integral_ec_g, portal_mean_temp_c,
-            portal_estimate_reliable, portal_mounting_mode, weight_source, portal_present
+            portal_estimate_reliable, portal_mounting_mode, weight_source, portal_present,
+            drink_tds_temp_c
         ) VALUES (
             :uuid, :timestamp, :profile_name, :profile_json, :beverage_type,
             :duration, :final_weight, :dose_weight,
@@ -4413,7 +4437,8 @@ qint64 ShotHistoryStorage::importShotRecordStatic(QSqlDatabase& db, const ShotRe
             :skip_first_frame_detected, :pour_truncated_detected,
             :flow_calibration, :hot_water_result_json,
             :portal_mean_ec, :portal_integral_ec_g, :portal_mean_temp_c,
-            :portal_estimate_reliable, :portal_mounting_mode, :weight_source, :portal_present
+            :portal_estimate_reliable, :portal_mounting_mode, :weight_source, :portal_present,
+            :drink_tds_temp_c
         )
     )");
 
@@ -4438,6 +4463,7 @@ qint64 ShotHistoryStorage::importShotRecordStatic(QSqlDatabase& db, const ShotRe
     query.bindValue(":equipment_id", importEquipmentId > 0 ? QVariant(importEquipmentId) : QVariant());
     query.bindValue(":rpm", record.rpm > 0 ? QVariant(record.rpm) : QVariant());
     query.bindValue(":drink_tds", record.drinkTds);
+    query.bindValue(":drink_tds_temp_c", nullIfZero(record.drinkTdsTempC));
     query.bindValue(":drink_ey", record.drinkEy);
     query.bindValue(":enjoyment", record.summary.enjoyment);
     query.bindValue(":espresso_notes", record.espressoNotes);

@@ -1,11 +1,16 @@
 #include <QtTest>
 #include <QSignalSpy>
 #include <QRegularExpression>
+#include <QtEndian>
 
 #include "ble/refractometers/difluidr2.h"
+#include "ble/refractometers/difluidrs.h"
+#include "ble/refractometers/refractometermodel.h"
+#include "ble/scales/scalefactory.h"
+#include "ble/refractometers/difluidframe.h"
 #include "ble/refractometers/refractometerproxy.h"
 #include "ble/protocol/de1characteristics.h"
-#include "ble/transport/scalebletransport.h"
+#include "mocks/MockScaleBleTransport.h"
 #include "ble/refractometerrecovery.h"
 #include "remote/shotreviewsessions.h"
 
@@ -65,25 +70,58 @@ public:
     int m_singleRequests = 0;
 };
 
-// Records what the driver actually writes, so command tests assert transmitted bytes
-// rather than re-deriving the expected ones.
-class MockR2Transport : public ScaleBleTransport {
-    Q_OBJECT
-public:
-    void connectToDevice(const QString&, const QString&) override {}
-    void disconnectFromDevice() override {}
-    void discoverServices() override {}
-    void discoverCharacteristics(const QBluetoothUuid&) override {}
-    void enableNotifications(const QBluetoothUuid&, const QBluetoothUuid&) override {}
-    void writeCharacteristic(const QBluetoothUuid&, const QBluetoothUuid&,
-                             const QByteArray& value, WriteType = WriteType::WithResponse) override {
-        m_writes.append(value);
-    }
-    void readCharacteristic(const QBluetoothUuid&, const QBluetoothUuid&) override {}
-    bool isConnected() const override { return true; }
+// DiFluid RS against frames captured from a physical RS (firmware V003-018, SN
+// L21016C11A05018) talking to DiFluid's own app. Three are app requests, two the
+// device's replies. Reproducing the requests byte for byte pins the cipher, the
+// padding rule, the escaping and both checksums; frame kTimezone ends in a bare
+// FA checksum, the app quirk the codec has to mirror.
 
-    QList<QByteArray> m_writes;
-};
+namespace {
+
+// R3_DEVICE_PROPS request, level byte FD.
+const QByteArray kPropsRequest = QByteArray::fromHex("dada62f8c69f0352e37f2d6f19f851fa0a57b1fd830a0a");
+// Its reply: 66-byte payload, one escaped 0A in the ciphertext.
+const QByteArray kPropsReply = QByteArray::fromHex(
+    "dada9598a0de910b8757c5b3ca836afa0a6745bad345439648bea28d0ced994e72fcd06e3d27"
+    "0530c1aec04e7d623545fda8ed2caaa230b9d5bc439402cce1fdf59bb17ef3a06e2be6997b17"
+    "99d61e8d8694b6491b0a0a");
+const QByteArray kPropsPayload = QByteArray::fromHex(
+    "4c323130313643313141303530313800a0f26273d0d45233000000000000000000005630303"
+    "32d303138000000000000000000000000000000000000000000000000");
+// func 4 / reg 2, payload F2 (the app setting UTC-7), level 4D, bare FA checksum.
+const QByteArray kTimezone = QByteArray::fromHex("dada0b54bfb31c756e6df366db2af678c9db4dfa0a0a");
+// func 4 / reg 1, an 8-byte payload, so a whole block of padding. Level 4D.
+const QByteArray kTimeSync = QByteArray::fromHex(
+    "dada9c40b13707eebe777cf0606494537bfdbd56a4205584f2dc2bea2c62dde4f5194dba0a0a");
+const QByteArray kTimePayload = QByteArray::fromHex("b84d0b6b00000000");
+
+// DiFluid's app sending an R2 (DFT-R102, V230) a heartbeat on FF01 under the R2 key.
+const QByteArray kR2HeartbeatRequest = QByteArray::fromHex("dada7b20bfc045a5e1759274d5f9949e729459bf0a0a");
+// Its timezone write: 9 bytes before padding, the case that shows the R2's odd padding.
+const QByteArray kR2Timezone = QByteArray::fromHex(
+    "dada701eb34e1f45baf6246e1e2f642beb8970a139d9cb7fb7915408bc0f8a41ac3549560a0a");
+
+// A reading a live RS (V003-018) sent: 0.08 % TDS at 20.5 °C, RI 1.33313. The firmware
+// sends 39 bytes, nine more than the documented 30-byte layout.
+const QByteArray kCapturedMeasurement = QByteArray::fromHex(
+    "00d5cea13dd5cea13d014cafa34100000000faa3aa3f77771343f3ada6448502919dc83d015085");
+
+QByteArray measResultPayload(quint8 errorCode, float brix, float tempC, quint32 errorFlags = 0) {
+    QByteArray p(39, '\0');
+    auto* b = reinterpret_cast<uchar*>(p.data());
+    b[0] = errorCode;
+    qToLittleEndian<float>(brix, b + 1);
+    qToLittleEndian<float>(tempC, b + 10);
+    qToLittleEndian<quint32>(errorFlags, b + 14);
+    qToLittleEndian<float>(1.3412f, b + 18);
+    return p;
+}
+
+QByteArray rsDeviceFrame(const DiFluidFrame::Command& c, const QByteArray& payload) {
+    return DiFluidFrame::encode({DiFluidFrame::ADDR_RESPONSE, c.func, c.reg, payload}, DiFluidFrame::RS_CIPHER);
+}
+
+} // namespace
 
 class tst_DiFluidR2 : public QObject {
     Q_OBJECT
@@ -188,6 +226,19 @@ private:
         data.append(static_cast<char>(errClass));
         data.append(static_cast<char>(errCode));
         return buildR2Packet(0x03, 0xFE, data);
+    }
+
+    // RS: walks a fresh driver to the point where it has sent its device-info query.
+    static void bringToAwaitingIdentity(DiFluidRS& rs) {
+        rs.onTransportConnected();
+        rs.onCharacteristicsDiscoveryFinished(Refractometer::DiFluidRS::SERVICE);
+        rs.onNotificationsEnabled(Refractometer::DiFluidRS::CHARACTERISTIC);
+    }
+
+    static void bringToReady(DiFluidRS& rs) {
+        bringToAwaitingIdentity(rs);
+        rs.onCharacteristicChanged(Refractometer::DiFluidRS::CHARACTERISTIC, kPropsReply);
+        QVERIFY(rs.isConnected());
     }
 
 private slots:
@@ -300,7 +351,7 @@ private slots:
 
     void physicalStartFreezesOwnerBeforeAnyReading() {
         QFETCH(int, status);
-        auto* transport = new MockR2Transport;
+        auto* transport = new MockScaleBleTransport;
         DiFluidR2 r2(transport);
         r2.m_connected = true;
         r2.m_characteristicsReady = true;
@@ -404,34 +455,6 @@ private slots:
         // A trailing terminal notification does not invent another run boundary.
         r2.handlePacket(buildStatusPacket(9));
         QCOMPARE(finishes.count(), 1);
-    }
-
-    // === Device name matching ===
-
-    void isR2DeviceMatchesR2Extract() {
-        QVERIFY(DiFluidR2::isR2Device("R2 Extract"));
-        QVERIFY(DiFluidR2::isR2Device("r2 extract"));
-        QVERIFY(DiFluidR2::isR2Device("R2Extract"));
-    }
-
-    void isR2DeviceMatchesDiFluidR2() {
-        QVERIFY(DiFluidR2::isR2Device("DiFluid R2"));
-        QVERIFY(DiFluidR2::isR2Device("difluid r2"));
-        QVERIFY(DiFluidR2::isR2Device("DIFLUID R2 EXTRACT"));
-    }
-
-    void isR2DeviceRejectsMicrobalance() {
-        // DiFluid Microbalance is a scale, not an R2
-        QVERIFY(!DiFluidR2::isR2Device("DiFluid"));
-        QVERIFY(!DiFluidR2::isR2Device("difluid"));
-        QVERIFY(!DiFluidR2::isR2Device("Microbalance"));
-        QVERIFY(!DiFluidR2::isR2Device("DiFluid Microbalance"));
-    }
-
-    void isR2DeviceRejectsOtherDevices() {
-        QVERIFY(!DiFluidR2::isR2Device("Acaia Lunar"));
-        QVERIFY(!DiFluidR2::isR2Device("Decent Scale"));
-        QVERIFY(!DiFluidR2::isR2Device(""));
     }
 
     // === Checksum validation ===
@@ -808,14 +831,15 @@ private slots:
         //
         // This test previously never issued a write, so it passed against a driver with
         // no divergence detection at all while its name claimed the opposite.
-        auto* transport = new MockR2Transport;
+        auto* transport = new MockScaleBleTransport;
         QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
         QSignalSpy logSpy(r2.data(), &DiFluidR2::logMessage);
 
-        r2->setAutoTest(true);
-
         QByteArray off;
         off.append(static_cast<char>(0x00));
+        r2->handlePacket(buildR2Packet(0x01, 0x01, off));  // the status read on connect
+        r2->setAutoTest(true);
+
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Auto Test write did not take"));
         r2->handlePacket(buildR2Packet(0x01, 0x01, off));
 
@@ -827,10 +851,11 @@ private slots:
     }
 
     void autoTestEchoMatchingTheRequestIsNotAWarning() {
-        auto* transport = new MockR2Transport;
+        auto* transport = new MockScaleBleTransport;
         QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
         QSignalSpy logSpy(r2.data(), &DiFluidR2::logMessage);
 
+        r2->handlePacket(buildR2Packet(0x01, 0x01, QByteArray(1, '\0')));  // reads off
         r2->setAutoTest(true);
         QByteArray on;
         on.append(static_cast<char>(0x01));
@@ -952,10 +977,216 @@ private slots:
         return buildAveragedRunPacket(0, p);
     }
 
+    // The R2 answers a heartbeat on its encrypted FF01 channel; byte 5 is the battery.
+    // Reply captured from DiFluid's app while it showed 96 %. The RS key cannot open
+    // it, so the two ciphers cannot be swapped unnoticed.
+    void encryptedHeartbeatReportsBattery() {
+        auto* transport = new MockScaleBleTransport;
+        QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
+        QSignalSpy battery(r2.data(), &RefractometerDevice::batteryChanged);
+        r2->requestHeartbeat();
+        const auto sent = DiFluidFrame::decode(transport->m_writes.last(), DiFluidFrame::R2_CIPHER);
+        QVERIFY(sent);
+        QVERIFY(sent->is(DiFluidFrame::HEARTBEAT));
+
+        const QByteArray reply = QByteArray::fromHex(
+            "dada491c26fdece27a9a058b0b9478bb9285251531b7ab4ab285d0a4819632a6c2be3aad42e4a83f6d6cb"
+            "fd26e735805133cc1c00a0a");
+        QVERIFY(!DiFluidFrame::decode(reply, DiFluidFrame::RS_CIPHER));
+        r2->onCharacteristicChanged(Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC, reply);
+        QCOMPARE(battery.count(), 1);
+        QCOMPARE(r2->batteryLevel(), 96);
+    }
+
+    // With FF01 on, the R2 reports runs there. A live dry read sent "test started"
+    // (det_result 11) and then det_result 2 / code 3, which is no liquid.
+    static QByteArray r2Result(const QByteArray& payload) {
+        return DiFluidFrame::encode({DiFluidFrame::ADDR_RESPONSE, DiFluidFrame::R2_DET_RESULT.func,
+                                     DiFluidFrame::R2_DET_RESULT.reg, payload}, DiFluidFrame::R2_CIPHER);
+    }
+
+    void encryptedDryReadReportsNoLiquid() {
+        auto* transport = new MockScaleBleTransport;
+        QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
+        QSignalSpy started(r2.data(), &RefractometerDevice::measurementStarted);
+        QSignalSpy errors(r2.data(), &RefractometerDevice::errorOccurred);
+        QSignalSpy tds(r2.data(), &RefractometerDevice::tdsChanged);
+        const auto ch = Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC;
+
+        r2->onCharacteristicChanged(ch, r2Result(QByteArray::fromHex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000b000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")));
+        QCOMPARE(started.count(), 1);
+
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Measurement failed: No liquid detected"));
+        r2->onCharacteristicChanged(ch, r2Result(QByteArray::fromHex(
+            "13870b6b0000000048e1dc41ae47ab417b14ac4100000000000000000000000000000000000000000000000064115fe087163e000080bff4872543b5e2f142000080bf000000000203007d06990364000004006419c9c775be0000bea3bdbe00000000000000000000000000000000000000000000000000")));
+        QCOMPARE(errors.count(), 1);
+        QCOMPARE(errors.first().first().toString(), QString::fromLatin1(RefractometerDevice::NO_LIQUID_ERROR));
+        QCOMPARE(tds.count(), 0);
+        QCOMPARE(r2->batteryLevel(), 95);
+    }
+
+    // Read TDS on FF01 (live, V230): the R2 answered with two frames in one 152-byte
+    // notification. Each must be decoded; dropping the pair loses the run's start.
+    void encryptedNotificationCarryingTwoFramesYieldsBoth() {
+        const QByteArray notification = QByteArray::fromHex(
+            "dadae6d7f781db25a55e08929ffadab75acb78d630fb230d47ccd0f6d6a463d4979f9c906d47db1e91e7fbdf4407"
+            "38198aac2a21fafa63316bb8e33413493273ff8c9e79431c08fe9b1aff25fdf76f7f71c742bb2215574570c1a2eb"
+            "c23d493c6287ad5a4cb20db5ec2b9ad6f595d22a9988c5e665892ecc74ec46602ea23fa0bf280f35c9c70a0adada"
+            "fa0a8145be6463903c7ccd0fbd1441648975ed0a0a");
+        DiFluidFrame::Assembler assembler;
+        QString dropped;
+        const QList<QByteArray> frames = assembler.feed(notification, &dropped);
+        QVERIFY2(dropped.isEmpty(), qPrintable(dropped));
+        QCOMPARE(frames.size(), 2);
+        for (const QByteArray& frame : frames) {
+            QString whyNot;
+            QVERIFY2(DiFluidFrame::decode(frame, DiFluidFrame::R2_CIPHER, &whyNot), qPrintable(whyNot));
+        }
+
+    }
+
+    // A live single read the R2's screen showed as 1.52: det_result 0, the TDS in
+    // concentration_model_display0, avg_result left at 0.
+    void encryptedResultDeliversTds() {
+        auto* transport = new MockScaleBleTransport;
+        QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
+        QSignalSpy tds(r2.data(), &RefractometerDevice::tdsChanged);
+        QSignalSpy complete(r2.data(), &RefractometerDevice::measurementComplete);
+        r2->onCharacteristicChanged(Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC, r2Result(QByteArray::fromHex(
+            "77870b6b00000000ae47e7417b14ac41ae47ab419cc4f03f3937fd3f21b0c23f0000000098f7aa3f33fcaa3f64115f9da51f3eb43f253f40722543bac8ee42ca6fa3445332ea4200000062040d071b050009006419c9c775be0000bda3bc6f00000000000000000000000000000000000000000000000000")));
+        QCOMPARE(tds.count(), 1);
+        QCOMPARE(tds.first().first().toDouble(), 1.52);
+        QCOMPARE(complete.count(), 1);
+        QVERIFY(qAbs(r2->temperature() - 21.51) < 0.01);
+        QCOMPARE(r2->batteryLevel(), 95);
+    }
+
+    // An R2 with FF01 is driven entirely there: it reports on the channel that last
+    // spoke to it, and Auto Test set on DF DF did not start runs in that mode.
+    void encryptedR2IsCommandedOnFf01() {
+        auto* transport = new MockScaleBleTransport;
+        QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
+        r2->m_encrypted = true;
+        const auto lastSent = [&] {
+            return DiFluidFrame::decode(transport->m_writes.last(), DiFluidFrame::R2_CIPHER);
+        };
+
+        const auto reply = [&](const DiFluidFrame::Command& c, const QByteArray& payload) {
+            r2->onCharacteristicChanged(Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC,
+                DiFluidFrame::encode({DiFluidFrame::ADDR_RESPONSE, c.func, c.reg, payload},
+                                     DiFluidFrame::R2_CIPHER));
+        };
+
+        // Identity comes from DEVICE_PROPS, laid out as the 212-byte reply in the trace.
+        QByteArray props(212, '\0');
+        props.replace(6, 7, "V230-EN");
+        props.replace(38, 15, "321314829A03053");
+        props.replace(61, 8, "DFT-R102");
+        reply(DiFluidFrame::DEVICE_PROPS, props);
+        QCOMPARE(r2->m_serialNumber, QStringLiteral("321314829A03053"));
+        QCOMPARE(r2->m_deviceModel, QStringLiteral("DFT-R102"));
+
+        reply(DiFluidFrame::R2_AUTO_TEST, QByteArray(1, '\0'));  // the read: off
+        r2->setAutoTest(true);
+        auto sent = lastSent();
+        QVERIFY(sent);
+        QVERIFY(sent->is(DiFluidFrame::R2_AUTO_TEST));
+        QCOMPARE(sent->payload, QByteArray(1, '\x01'));
+
+        QSignalSpy autoTest(r2.data(), &RefractometerDevice::autoTestChanged);
+        reply(DiFluidFrame::R2_AUTO_TEST, QByteArray(1, '\x01'));
+        QCOMPARE(autoTest.count(), 1);
+        QVERIFY(r2->autoTest());
+
+        r2->requestMeasurement();
+        sent = lastSent();
+        QVERIFY(sent);
+        QVERIFY(sent->is(DiFluidFrame::R2_START_SINGLE));
+        QVERIFY(sent->payload.isEmpty());
+    }
+
+    // A DET_RESULT payload with only the fields the driver reads set.
+    static QByteArray r2ResultPayload(quint8 detResult, float tds, float average = 0) {
+        QByteArray p(101, '\0');
+        auto* b = reinterpret_cast<uchar*>(p.data());
+        qToLittleEndian<float>(21.0f, b + 12);
+        qToLittleEndian<float>(tds, b + 28);
+        b[71] = detResult;
+        qToLittleEndian<float>(average, b + 97);
+        return p;
+    }
+
+    // Toggled while a write is in flight, the newer choice goes out once the R2 echoes
+    // the first; an echo that contradicts the write is reported and not retried.
+    void encryptedAutoTestChangedMidWriteIsApplied() {
+        auto* transport = new MockScaleBleTransport;
+        QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
+        r2->m_encrypted = true;
+        const auto echo = [&](char value) {
+            r2->onCharacteristicChanged(Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC,
+                DiFluidFrame::encode({DiFluidFrame::ADDR_RESPONSE, DiFluidFrame::R2_AUTO_TEST.func,
+                                      DiFluidFrame::R2_AUTO_TEST.reg, QByteArray(1, value)},
+                                     DiFluidFrame::R2_CIPHER));
+        };
+        const auto lastPayload = [&] {
+            return DiFluidFrame::decode(transport->m_writes.last(), DiFluidFrame::R2_CIPHER)->payload;
+        };
+
+        echo('\0');  // the connect-time read: off
+        r2->setAutoTest(true);
+        const qsizetype writes = transport->m_writes.size();
+        r2->setAutoTest(false);
+        QCOMPARE(transport->m_writes.size(), writes);  // held behind the write in flight
+        echo('\x01');
+        QCOMPARE(transport->m_writes.size(), writes + 1);
+        QCOMPARE(lastPayload(), QByteArray(1, '\0'));
+
+        echo('\0');  // the second write took; nothing more to send
+        QCOMPARE(transport->m_writes.size(), writes + 1);
+
+        r2->setAutoTest(true);
+        QCOMPARE(transport->m_writes.size(), writes + 2);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Auto Test write did not take"));
+        echo('\0');
+        QCOMPARE(transport->m_writes.size(), writes + 2);
+    }
+
+    // Only a start status opens a run: a calibration status must not arm the
+    // "stopped responding" watchdog.
+    void encryptedNonStartStatusOpensNoRun() {
+        auto* transport = new MockScaleBleTransport;
+        QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
+        QSignalSpy started(r2.data(), &RefractometerDevice::measurementStarted);
+        r2->onCharacteristicChanged(Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC,
+                                    r2Result(r2ResultPayload(12, 0)));
+        QCOMPARE(started.count(), 0);
+        QVERIFY(!r2->m_measurementTimer.isActive());
+    }
+
+    // An averaged run over FF01: the count goes in the request, and the result's
+    // avg_result is the reading rather than the last single value.
+    void encryptedAveragedRun() {
+        auto* transport = new MockScaleBleTransport;
+        QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
+        r2->m_encrypted = true;
+        QSignalSpy tds(r2.data(), &RefractometerDevice::tdsChanged);
+        r2->requestAveragedMeasurement(3);
+        const auto sent = DiFluidFrame::decode(transport->m_writes.last(), DiFluidFrame::R2_CIPHER);
+        QVERIFY(sent);
+        QVERIFY(sent->is(DiFluidFrame::R2_START_AVERAGE));
+        QCOMPARE(sent->payload, QByteArray(1, '\x03'));
+
+        r2->onCharacteristicChanged(Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC,
+                                    r2Result(r2ResultPayload(0, 1.4f, 1.47f)));
+        QCOMPARE(tds.count(), 1);
+        QCOMPARE(tds.first().first().toDouble(), 1.47);
+        QVERIFY(!r2->isMeasuring());
+    }
+
     // Put a driver in the state a connected one is in, so the bytes it writes can be
     // asserted. Previously these tests built the expected bytes and compared them to a
     // literal without ever calling the driver, which verified only their own arithmetic.
-    static DiFluidR2* connectedDriver(MockR2Transport* transport) {
+    static DiFluidR2* connectedDriver(MockScaleBleTransport* transport) {
         auto* r2 = new DiFluidR2(transport);
         r2->m_connected = true;
         r2->m_linkReachedReady = true;
@@ -967,7 +1198,7 @@ private slots:
     // The error clears m_connected, so a disconnect line reading it called every drop
     // a failed connect — on a field log, right after "Connected and ready".
     void droppedLinkIsNotReportedAsFailedConnect() {
-        auto* transport = new MockR2Transport;
+        auto* transport = new MockScaleBleTransport;
         QScopedPointer<DiFluidR2> r2(new DiFluidR2(transport));
         r2->m_characteristicsReady = true;
         r2->m_initTimer.start(0);  // the real path to ready
@@ -985,7 +1216,7 @@ private slots:
     }
 
     void averagedRequestSendsTheDocumentedBytes() {
-        auto* transport = new MockR2Transport;
+        auto* transport = new MockScaleBleTransport;
         QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
 
         r2->requestAveragedMeasurement(3);
@@ -996,7 +1227,7 @@ private slots:
     }
 
     void averagedTestCountIsClampedToTheDeviceRange() {
-        auto* transport = new MockR2Transport;
+        auto* transport = new MockScaleBleTransport;
         QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
 
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("outside the device range"));
@@ -1011,7 +1242,7 @@ private slots:
     }
 
     void singleTestRequestSendsTheDocumentedBytes() {
-        auto* transport = new MockR2Transport;
+        auto* transport = new MockScaleBleTransport;
         QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
 
         r2->requestMeasurement();
@@ -1020,7 +1251,7 @@ private slots:
     }
 
     void deviceTestCountSendsTheDocumentedBytes() {
-        auto* transport = new MockR2Transport;
+        auto* transport = new MockScaleBleTransport;
         QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
 
         r2->setDeviceTestCount(1);
@@ -1032,13 +1263,34 @@ private slots:
     }
 
     void autoTestSendsTheDocumentedBytes() {
-        auto* transport = new MockR2Transport;
+        auto* transport = new MockScaleBleTransport;
+        QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
+
+        r2->handlePacket(buildR2Packet(0x01, 0x01, QByteArray(1, '\0')));  // reads off
+        r2->setAutoTest(true);
+        QCOMPARE(transport->m_writes.last().toHex(), QByteArray("dfdf01010101c2"));
+        r2->handlePacket(buildR2Packet(0x01, 0x01, QByteArray(1, '\1')));  // echo: on
+        r2->setAutoTest(false);
+        QCOMPARE(transport->m_writes.last().toHex(), QByteArray("dfdf01010100c1"));
+    }
+
+    // Decenza's setting is applied on connect before the status read answers; the R2
+    // is written only once that read shows a different value.
+    void autoTestIsWrittenOnlyWhenTheDeviceDiffers() {
+        auto* transport = new MockScaleBleTransport;
         QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
 
         r2->setAutoTest(true);
+        QVERIFY(transport->m_writes.isEmpty());
+        r2->handlePacket(buildR2Packet(0x01, 0x01, QByteArray(1, '\0')));  // reads off
+        QCOMPARE(transport->m_writes.size(), 1);
         QCOMPARE(transport->m_writes.last().toHex(), QByteArray("dfdf01010101c2"));
-        r2->setAutoTest(false);
-        QCOMPARE(transport->m_writes.last().toHex(), QByteArray("dfdf01010100c1"));
+
+        auto* same = new MockScaleBleTransport;
+        QScopedPointer<DiFluidR2> matching(connectedDriver(same));
+        matching->setAutoTest(true);
+        matching->handlePacket(buildR2Packet(0x01, 0x01, QByteArray(1, '\1')));  // already on
+        QVERIFY(same->m_writes.isEmpty());
     }
 
     void aNonProgressStatusDoesNotKeepTheRunAlive() {
@@ -1577,15 +1829,28 @@ private slots:
         for (const auto& entry : logSpy)
             if (entry.at(0).toString().contains(QLatin1String("code 7"))) found = true;
         QVERIFY2(found, "hardware error did not report the code shown on the device screen");
-        // Naming a code is not the same as surfacing it — the user-actionable
-        // division is unchanged.
-        QCOMPARE(errorSpy.count(), 0);
+        QCOMPARE(errorSpy.count(), 1);
+        QCOMPARE(errorSpy.first().first().toString(), QStringLiteral("Error 0x07"));
     }
 
-    void newlyNamedErrorCodesDoNotBecomeNewDialogs() {
-        // Class 2 codes 1 and 2 are named as of this change, but the division over
-        // what reaches the user is deliberately untouched: only no-liquid (3) and
-        // beyond-range (4) are things a user can act on.
+    // Error packets as a V230 R2 sends them: a leading 00, then class and code.
+    void capturedErrorPacketsCarryClassAndCodeAfterALeadingByte() {
+        DiFluidR2 r2(nullptr);
+        QSignalSpy errorSpy(&r2, &DiFluidR2::errorOccurred);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("class=2 code=3"));
+        r2.handlePacket(QByteArray::fromHex("dfdf03fe03000203c7"));  // dry prism
+        QCOMPARE(errorSpy.count(), 1);
+        QCOMPARE(errorSpy.first().first().toString(), QString::fromLatin1(RefractometerDevice::NO_LIQUID_ERROR));
+
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("class=3 code=1"));
+        r2.handlePacket(QByteArray::fromHex("dfdf03fe03000301c6"));  // screen showed Error 0x01
+        QCOMPARE(errorSpy.count(), 2);
+        QCOMPARE(errorSpy.last().first().toString(), QStringLiteral("Error 0x01"));
+    }
+
+    // Every failure reaches the user, so a failed run never just stops the spinner.
+    void measurementFailuresAreSurfaced() {
+        const QStringList expected = {QStringLiteral("Measurement failed"), QStringLiteral("Calibration failed")};
         for (uint8_t code : { uint8_t(1), uint8_t(2) }) {
             DiFluidR2 r2(nullptr);
             QSignalSpy errorSpy(&r2, &DiFluidR2::errorOccurred);
@@ -1594,8 +1859,8 @@ private slots:
             QTest::ignoreMessage(QtWarningMsg, QRegularExpression(".*class=2"));
             r2.handlePacket(buildErrorPacket(2, code));
 
-            QCOMPARE(errorSpy.count(), 0);
-            // Measuring state still clears so the UI cannot hang on any error.
+            QCOMPARE(errorSpy.count(), 1);
+            QCOMPARE(errorSpy.first().first().toString(), expected.at(code - 1));
             QCOMPARE(measSpy.count(), 1);
             QVERIFY(!r2.isMeasuring());
         }
@@ -1651,6 +1916,314 @@ private slots:
     void characteristicUuidIsCorrect() {
         QCOMPARE(Refractometer::DiFluidR2::CHARACTERISTIC.toString(),
                  QString("{0000aa01-0000-1000-8000-00805f9b34fb}"));
+    }
+
+    // === DiFluid RS ===
+
+    // === Codec, against the capture ===
+
+    void encode_reproducesCapturedRequests_data() {
+        QTest::addColumn<int>("func");
+        QTest::addColumn<int>("reg");
+        QTest::addColumn<QByteArray>("payload");
+        QTest::addColumn<int>("level");
+        QTest::addColumn<QByteArray>("wire");
+        QTest::addColumn<bool>("r2");
+        QTest::newRow("device props") << 5 << 2 << QByteArray() << 0xFD << kPropsRequest << false;
+        QTest::newRow("bare FA checksum") << 4 << 2 << QByteArray::fromHex("f2") << 0x4D << kTimezone << false;
+        QTest::newRow("whole pad block") << 4 << 1 << kTimePayload << 0x4D << kTimeSync << false;
+        QTest::newRow("R2 heartbeat, R2 key") << 10 << 0 << QByteArray() << 0x59 << kR2HeartbeatRequest << true;
+        QTest::newRow("R2 timezone, R2 padding") << 4 << 2 << QByteArray::fromHex("f2") << 0x49 << kR2Timezone << true;
+    }
+
+    void encode_reproducesCapturedRequests() {
+        QFETCH(int, func);
+        QFETCH(int, reg);
+        QFETCH(QByteArray, payload);
+        QFETCH(int, level);
+        QFETCH(QByteArray, wire);
+        QFETCH(bool, r2);
+        const auto& cipher = r2 ? DiFluidFrame::R2_CIPHER : DiFluidFrame::RS_CIPHER;
+        DiFluidFrame::Message m;
+        m.func = quint8(func);
+        m.reg = quint16(reg);
+        m.payload = payload;
+        QCOMPARE(DiFluidFrame::encode(m, cipher, quint8(level)).toHex(), wire.toHex());
+
+        const auto back = DiFluidFrame::decode(wire, cipher);
+        QVERIFY(back);
+        QCOMPARE(back->func, quint8(func));
+        QCOMPARE(back->reg, quint16(reg));
+        QCOMPARE(back->payload, payload);
+    }
+
+    void decode_readsCapturedDeviceReply() {
+        const auto m = DiFluidFrame::decode(kPropsReply, DiFluidFrame::RS_CIPHER);
+        QVERIFY(m);
+        QCOMPARE(m->addr, DiFluidFrame::ADDR_RESPONSE);
+        QVERIFY(m->is(DiFluidFrame::DEVICE_PROPS));
+        QCOMPARE(m->payload.toHex(), kPropsPayload.toHex());
+
+        const auto props = DiFluidFrame::parseDeviceProps(m->payload);
+        QVERIFY(props);
+        QCOMPARE(props->serial, QStringLiteral("L21016C11A05018"));
+        QCOMPARE(props->model, QStringLiteral("R3"));
+        QCOMPARE(props->firmware, QStringLiteral("V003-018"));
+    }
+
+    void decode_rejectsDamagedFrames_data() {
+        QTest::addColumn<QByteArray>("wire");
+        QTest::addColumn<QString>("reason");
+
+        // Byte 5 is 0x37, which no escape involves; 0x36 lowers the sum by one.
+        QByteArray flipped = kTimeSync;
+        flipped[5] = char(0x36);
+        QTest::newRow("ciphertext bit flip") << flipped << QStringLiteral("frame checksum");
+
+        // Damage in a later block with the frame checksum corrected: only the inner CRC
+        // can catch it. (In block 0 it would scramble the header, caught earlier.) Wire
+        // byte 40 is ciphertext byte 37, block 2; C1 -> C0 lowers the sum by one.
+        QByteArray resummed = kPropsReply;
+        resummed[40] = char(0xC0);
+        const qsizetype sumAt = resummed.size() - 3;
+        resummed[sumAt] = char(quint8(resummed[sumAt]) - 1);
+        QTest::newRow("payload damage, checksum fixed") << resummed << QStringLiteral("CRC");
+
+        QByteArray level2 = kTimeSync;
+        const qsizetype levelAt = level2.size() - 4;
+        level2[levelAt] = char((quint8(level2[levelAt]) & 0xFC) | 0x02);
+        level2[levelAt + 1] = char(quint8(level2[levelAt + 1]) + 1);
+        QTest::newRow("other key level") << level2 << QStringLiteral("key level");
+
+        QTest::newRow("unterminated") << kTimeSync.chopped(1) << QStringLiteral("not a DA DA");
+    }
+
+    void decode_rejectsDamagedFrames() {
+        QFETCH(QByteArray, wire);
+        QFETCH(QString, reason);
+        QString whyNot;
+        QVERIFY(!DiFluidFrame::decode(wire, DiFluidFrame::RS_CIPHER, &whyNot));
+        QVERIFY2(whyNot.contains(reason), qPrintable(whyNot));
+    }
+
+    // === Name matching (every DiFluid model, one classifier) ===
+
+    void modelForName_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<int>("model");
+        const auto row = [](const char* tag, const char* name, RefractometerModel m) {
+            QTest::newRow(tag) << QString::fromLatin1(name) << int(m);
+        };
+        row("RS", "DiFluid RS 301324", RefractometerModel::RS);
+        row("R1", "DFT_TDJ_301033", RefractometerModel::R1);
+        row("R1 lower case", "dft_tdj_001", RefractometerModel::R1);
+        row("R2 Extract", "R2 Extract", RefractometerModel::R2);
+        row("R2Extract", "R2Extract", RefractometerModel::R2);
+        row("DiFluid R2", "DiFluid R2", RefractometerModel::R2);
+        row("upper case R2", "DIFLUID R2 EXTRACT", RefractometerModel::R2);
+        row("Microbalance", "DiFluid", RefractometerModel::None);
+        row("Microbalance long", "DiFluid Microbalance", RefractometerModel::None);
+        row("other scale", "Acaia Lunar", RefractometerModel::None);
+        row("empty", "", RefractometerModel::None);
+    }
+
+    void modelForName() {
+        QFETCH(QString, name);
+        QFETCH(int, model);
+        QCOMPARE(int(refractometerModelForName(name)), model);
+    }
+
+    // The RS advertises "difluid", so without its exclusion it is offered as a scale.
+    void scaleFactory_leavesRSToTheRefractometerPath_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<bool>("isScale");
+        QTest::newRow("RS") << "DiFluid RS 301324" << false;
+        QTest::newRow("R2") << "DiFluid R2 Extract" << false;
+        QTest::newRow("Microbalance") << "DiFluid" << true;
+        QTest::newRow("Microbalance, no brand") << "Microbalance" << true;
+    }
+
+    void scaleFactory_leavesRSToTheRefractometerPath() {
+        QFETCH(QString, name);
+        QFETCH(bool, isScale);
+        QCOMPARE(ScaleFactory::isDifluidScale(name.toLower()), isScale);
+    }
+
+    // === Driver ===
+
+    // A reply split across notifications must assemble into the same frame.
+    void driver_readyOnlyAfterVerifiedDeviceInfo_data() {
+        QTest::addColumn<int>("chunk");
+        QTest::newRow("one notification") << 0;
+        QTest::newRow("20-byte notifications") << 20;
+    }
+
+    void driver_readyOnlyAfterVerifiedDeviceInfo() {
+        QFETCH(int, chunk);
+        auto* transport = new MockScaleBleTransport;
+        DiFluidRS rs(transport);
+        QSignalSpy connected(&rs, &RefractometerDevice::connectedChanged);
+        bringToAwaitingIdentity(rs);
+
+        QCOMPARE(transport->m_writes.size(), 1);
+        const auto query = DiFluidFrame::decode(transport->m_writes.first(), DiFluidFrame::RS_CIPHER);
+        QVERIFY(query);
+        QVERIFY(query->is(DiFluidFrame::DEVICE_PROPS));
+        QVERIFY(!rs.isConnected());
+
+        const auto ch = Refractometer::DiFluidRS::CHARACTERISTIC;
+        if (chunk == 0) {
+            rs.onCharacteristicChanged(ch, kPropsReply);
+        } else {
+            for (qsizetype i = 0; i < kPropsReply.size(); i += chunk)
+                rs.onCharacteristicChanged(ch, kPropsReply.mid(i, chunk));
+        }
+        QVERIFY(rs.isConnected());
+        QCOMPARE(connected.size(), 1);
+
+        // Ready queries the battery and sets the shortest auto-off (1 = 3 minutes).
+        QCOMPARE(transport->m_writes.size(), 3);
+        const auto battery = DiFluidFrame::decode(transport->m_writes.at(1), DiFluidFrame::RS_CIPHER);
+        QVERIFY(battery);
+        QVERIFY(battery->is(DiFluidFrame::BATTERY_STATUS));
+        const auto powerOff = DiFluidFrame::decode(transport->m_writes.at(2), DiFluidFrame::RS_CIPHER);
+        QVERIFY(powerOff);
+        QVERIFY(powerOff->is(DiFluidFrame::POWEROFF_TIME));
+        QCOMPARE(powerOff->payload, QByteArray(1, '\x01'));
+
+        // The battery reply a live RS sent: 93 %, 4069 mV, not charging.
+        QSignalSpy batterySpy(&rs, &RefractometerDevice::batteryChanged);
+        rs.onCharacteristicChanged(ch, rsDeviceFrame(DiFluidFrame::BATTERY_STATUS,
+                                                   QByteArray::fromHex("5de50f000000")));
+        QCOMPARE(batterySpy.size(), 1);
+        QCOMPARE(rs.batteryLevel(), 93);
+        QVERIFY(!rs.batteryCharging());
+        rs.onCharacteristicChanged(ch, rsDeviceFrame(DiFluidFrame::BATTERY_STATUS,
+                                                     QByteArray::fromHex("5de50f000001")));
+        QVERIFY(rs.batteryCharging());
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Battery reply too short"));
+        rs.onCharacteristicChanged(ch, rsDeviceFrame(DiFluidFrame::BATTERY_STATUS,
+                                                     QByteArray::fromHex("65e50f000000")));  // 101 %
+        QCOMPARE(rs.batteryLevel(), 93);
+    }
+
+    void driver_unverifiableReplyFailsConnect() {
+        auto* transport = new MockScaleBleTransport;
+        DiFluidRS rs(transport);
+        QSignalSpy errors(&rs, &RefractometerDevice::connectFailed);
+        QSignalSpy tds(&rs, &RefractometerDevice::tdsChanged);
+        rs.m_identityTimer.setInterval(1);
+        bringToAwaitingIdentity(rs);
+
+        QByteArray damaged = kPropsReply;
+        damaged[10] = char(damaged[10] ^ 0x01);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("FF01: dropping frame \\(frame checksum"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Connect failed: no device-info reply"));
+        rs.onCharacteristicChanged(Refractometer::DiFluidRS::CHARACTERISTIC, damaged);
+
+        QTRY_COMPARE(errors.size(), 1);
+        QVERIFY(!rs.isConnected());
+        QCOMPARE(transport->m_disconnects, 1);
+        QCOMPARE(tds.size(), 0);
+    }
+
+    void driver_requestedMeasurement() {
+        auto* transport = new MockScaleBleTransport;
+        DiFluidRS rs(transport);
+        bringToReady(rs);
+        QSignalSpy tds(&rs, &RefractometerDevice::tdsChanged);
+        QSignalSpy temp(&rs, &RefractometerDevice::temperatureChanged);
+        QSignalSpy complete(&rs, &RefractometerDevice::measurementComplete);
+
+        rs.requestMeasurement();
+        QVERIFY(rs.isMeasuring());
+        const auto sent = DiFluidFrame::decode(transport->m_writes.last(), DiFluidFrame::RS_CIPHER);
+        QVERIFY(sent);
+        QVERIFY(sent->is(DiFluidFrame::MEAS_SINGLE));
+        QVERIFY(sent->payload.isEmpty());
+
+        rs.onCharacteristicChanged(Refractometer::DiFluidRS::CHARACTERISTIC,
+                                   rsDeviceFrame(DiFluidFrame::MEAS_SINGLE, kCapturedMeasurement));
+        QCOMPARE(tds.size(), 1);
+        QCOMPARE(tds.first().first().toDouble(), 0.08);
+        QCOMPARE(temp.size(), 1);
+        QVERIFY(qAbs(temp.first().first().toDouble() - 20.46) < 0.01);
+        QCOMPARE(complete.size(), 1);
+        QVERIFY(!rs.isMeasuring());
+    }
+
+    // The device's own button produces a result nobody asked for; it still counts.
+    // A failed or implausible result never becomes a reading.
+    // The error flags name the failure; a code with no flag set keeps the generic text.
+    void driver_resultHandling_data() {
+        QTest::addColumn<int>("errorCode");
+        QTest::addColumn<quint32>("errorFlags");
+        QTest::addColumn<float>("brix");
+        QTest::addColumn<bool>("accepted");
+        QTest::addColumn<QString>("warning");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("unsolicited reading") << 0 << 0u << 10.2f << true << QString() << QString();
+        QTest::newRow("code, no flags") << 3 << 0u << 0.0f << false
+            << QStringLiteral("Measurement failed") << QStringLiteral("could not take a reading");
+        QTest::newRow("no liquid") << 1 << 0x10u << 0.0f << false
+            << QStringLiteral("No liquid detected") << QStringLiteral("No liquid detected");
+        QTest::newRow("two reasons") << 1 << 0x50u << 0.0f << false << QStringLiteral("Measurement failed")
+            << QStringLiteral("No liquid detected; Beyond range");
+        QTest::newRow("app's unknown") << 1 << 0xFFFFu << 0.0f << false
+            << QStringLiteral("Measurement failed") << QStringLiteral("could not take a reading");
+        QTest::newRow("out of range") << 0 << 0u << 60.0f << false
+            << QStringLiteral("out of range") << QStringLiteral("out-of-range");
+    }
+
+    void driver_resultHandling() {
+        QFETCH(int, errorCode);
+        QFETCH(quint32, errorFlags);
+        QFETCH(float, brix);
+        QFETCH(bool, accepted);
+        QFETCH(QString, warning);
+        QFETCH(QString, error);
+        auto* transport = new MockScaleBleTransport;
+        DiFluidRS rs(transport);
+        bringToReady(rs);
+        QSignalSpy tds(&rs, &RefractometerDevice::tdsChanged);
+        QSignalSpy errors(&rs, &RefractometerDevice::errorOccurred);
+
+        if (!warning.isEmpty())
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(warning));
+        rs.onCharacteristicChanged(Refractometer::DiFluidRS::CHARACTERISTIC,
+                                   rsDeviceFrame(DiFluidFrame::MEAS_SINGLE,
+                                               measResultPayload(quint8(errorCode), brix, 24.0f,
+                                                                 errorFlags)));
+        QCOMPARE(tds.size(), accepted ? 1 : 0);
+        QCOMPARE(errors.size(), accepted ? 0 : 1);
+        if (!accepted) {
+            const QString message = errors.first().first().toString();
+            QVERIFY2(message.contains(error), qPrintable(message));
+        }
+    }
+
+    // A bare 0A checksum ends a frame 0A 0A 0A. Split after the first two, the frame is
+    // not finished yet: passing it on would drop the reading and strand the last 0A.
+    void assembler_holdsAFrameWhoseBare0aChecksumIsStillToCome() {
+        // The level byte only moves the sum in steps of 4, so the payload varies too.
+        DiFluidFrame::Message m{DiFluidFrame::ADDR_RESPONSE, 3, 18, kCapturedMeasurement};
+        QByteArray wire;
+        for (int i = 0; i < 4096 && !wire.endsWith("\x0a\x0a\x0a"); ++i) {
+            m.payload[1] = char(i & 0xFF);
+            m.payload[2] = char(i >> 8);
+            wire = DiFluidFrame::encode(m, DiFluidFrame::RS_CIPHER, quint8(0xFD));
+        }
+        QVERIFY2(wire.endsWith("\x0a\x0a\x0a"), "no payload gives a bare 0A checksum");
+
+        DiFluidFrame::Assembler assembler;
+        QString dropped;
+        QVERIFY(assembler.feed(wire.chopped(1), &dropped).isEmpty());
+        const QList<QByteArray> frames = assembler.feed(wire.right(1), &dropped);
+        QVERIFY2(dropped.isEmpty(), qPrintable(dropped));
+        QCOMPARE(frames.size(), 1);
+        const auto back = DiFluidFrame::decode(frames.first(), DiFluidFrame::RS_CIPHER);
+        QVERIFY(back);
+        QCOMPARE(back->payload, m.payload);
     }
 };
 

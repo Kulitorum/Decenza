@@ -133,15 +133,6 @@ private slots:
         for (int i = 6; i < 16; ++i) QCOMPARE(key[i], uint8_t(0xAA));
     }
 
-    void isR1Device_recognizesPrefix() {
-        QVERIFY(DiFluidR1::isR1Device("DFT_TDJ_301033"));
-        QVERIFY(DiFluidR1::isR1Device("dft_tdj_001"));  // case-insensitive
-        QVERIFY(!DiFluidR1::isR1Device("R2 Extract"));
-        QVERIFY(!DiFluidR1::isR1Device("DiFluid R2"));
-        QVERIFY(!DiFluidR1::isR1Device("difluid"));      // microbalance scale
-        QVERIFY(!DiFluidR1::isR1Device(""));
-    }
-
     // === Driver behavior — gates and state machine ===
 
     void handleMeasurementFrame_dropsWhenKeyNotReady() {

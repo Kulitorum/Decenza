@@ -747,6 +747,7 @@ T.ApplicationWindow {
                 bleErrorDialog.errorMessage = next.params.errorMessage || ""
                 bleErrorDialog.isLocationError = next.params.isLocationError || false
                 bleErrorDialog.isBluetoothError = next.params.isBluetoothError || false
+                bleErrorDialog.isRefractometerError = next.params.isRefractometerError || false
                 bleErrorDialog.open()
                 break
             case "refill":
@@ -1203,6 +1204,7 @@ T.ApplicationWindow {
         property string errorMessage: ""
         property bool isLocationError: false
         property bool isBluetoothError: false
+        property bool isRefractometerError: false
 
         background: Rectangle {
             color: Theme.surfaceColor
@@ -1225,6 +1227,7 @@ T.ApplicationWindow {
         // Generic title for non-permission errors. The Location /
         // Bluetooth-permission cases above keep their specific titles.
         Tr { id: trBleErrorGeneric;    key: "main.dialog.bleError.title";        fallback: "Connection Error";   visible: false }
+        Tr { id: trRefractometerError; key: "main.dialog.refractometerError.title"; fallback: "Refractometer";    visible: false }
         Tr { id: trErrorPrefix;        key: "common.accessibility.errorPrefix";  fallback: "Error:";             visible: false }
 
         readonly property bool isAndroidPlatform: Qt.platform.os === "android"
@@ -1240,6 +1243,7 @@ T.ApplicationWindow {
 
             Text {
                 text: {
+                    if (bleErrorDialog.isRefractometerError) return trRefractometerError.text
                     if (bleErrorDialog.isLocationError) return trEnableLocation.text
                     if (bleErrorDialog.isBluetoothError) {
                         // On Android, Bluetooth scanning needs Location → keep
@@ -1401,13 +1405,15 @@ T.ApplicationWindow {
         }
     }
 
-    function showBleError(message, isLocation, isBluetooth) {
+    function showBleError(message, isLocation, isBluetooth, isRefractometer) {
         if (root.screensaverActive) {
-            root.queuePopup("bleError", {errorMessage: message, isLocationError: isLocation, isBluetoothError: isBluetooth})
+            root.queuePopup("bleError", {errorMessage: message, isLocationError: isLocation,
+                                         isBluetoothError: isBluetooth, isRefractometerError: isRefractometer})
             return
         }
         bleErrorDialog.isLocationError = isLocation
         bleErrorDialog.isBluetoothError = isBluetooth
+        bleErrorDialog.isRefractometerError = isRefractometer
         bleErrorDialog.errorMessage = message
         bleErrorDialog.open()
     }
@@ -1415,10 +1421,13 @@ T.ApplicationWindow {
     Connections {
         target: BLEManager
         function onErrorOccurred(error) {
-            root.showBleError(error, false, false)
+            root.showBleError(error, false, false, false)
+        }
+        function onRefractometerErrorOccurred(error) {
+            root.showBleError(error, false, false, true)
         }
         function onPermissionDenied(location, message) {
-            root.showBleError(message, location, !location)
+            root.showBleError(message, location, !location, false)
         }
         function onFlowScaleFallback() {
             // Only show "No Scale Found" if user has a saved scale.

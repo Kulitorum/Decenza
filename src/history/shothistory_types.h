@@ -73,6 +73,7 @@ struct ShotRecord {
     // Package display name, resolved at load (defaults to "{brand} {model}").
     QString equipmentName;
     double drinkTds = 0;
+    double drinkTdsTempC = 0;  // refractometer sample temperature with that TDS; 0 = none
     double drinkEy = 0;
     QString espressoNotes;
     QString beanNotes;

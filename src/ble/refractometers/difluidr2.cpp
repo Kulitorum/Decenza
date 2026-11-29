@@ -4,6 +4,10 @@
 #include "refractometerlogging.h"
 #include "../transport/scalebletransport.h"
 
+#include <QtEndian>
+#include <cmath>
+#include <utility>
+
 // Aliases over the shared macros (refractometerlogging.h) rather than a
 // hand-copied body. [Refractometer], not [Scale]: these share the scale BLE
 // transports but are a different instrument, so a TDS problem and a weight
@@ -62,6 +66,28 @@ static bool r2StatusIsProgress(uint8_t status) {
     }
 }
 
+// The statuses that open a run: the only marker a device-initiated run gives us.
+static bool r2StatusStartsRun(uint8_t status) { return status == 4 || status == 7 || status == 11; }
+
+// Model "DFT-R102" is a genuine R2 Extract (reports coffee TDS); anything else is a Brix
+// variant or rebrand whose concentration field is Brix, not TDS.
+static QString r2ModelNote(const QString& model) {
+    return model == QLatin1String("DFT-R102")
+               ? QStringLiteral(" (genuine R2 Extract — concentration = TDS)")
+               : QStringLiteral(" (NOT a standard R2 Extract — concentration may be Brix, not TDS)");
+}
+
+static const char* const OUT_OF_RANGE_ERROR = "R2 reported an out-of-range value";
+
+// A DF DF request: header, func, cmd, data length, data, then the byte sum.
+static QByteArray dfdfCommand(quint8 func, quint8 cmd, const QByteArray& data = {}) {
+    QByteArray out = QByteArray::fromHex("DFDF");
+    out.append(char(func)).append(char(cmd)).append(char(data.size())).append(data);
+    quint8 checksum = 0;
+    for (const char c : std::as_const(out)) checksum += quint8(c);
+    return out.append(char(checksum));
+}
+
 // R2 error classes and codes (protocolR2.md "Error Code"). Always returns something
 // printable, so an unrecognised pair degrades to its numbers rather than to silence.
 static QString r2ErrorDescription(uint8_t errClass, uint8_t errCode) {
@@ -96,6 +122,8 @@ static QString r2ErrorDescription(uint8_t errClass, uint8_t errCode) {
 DiFluidR2::DiFluidR2(ScaleBleTransport* transport, QObject* parent)
     : RefractometerDevice(parent)
     , m_transport(transport)
+    , m_ff01(DiFluidFrame::R2_CIPHER, Refractometer::DiFluidR2::SERVICE,
+             Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC)
 {
     // Liveness watchdog, NOT a bound on how long a measurement may take. A device that
     // goes silent (out of range, powered off mid-measurement) emits no event at all, and
@@ -117,8 +145,7 @@ DiFluidR2::DiFluidR2(ScaleBleTransport* transport, QObject* parent)
         // the user to conclude the button was broken.
         R2_WARN(QString("Measurement timeout — no packet from the R2 for %1 ms")
                     .arg(m_measurementTimer.interval()));
-        emit errorOccurred("The refractometer stopped responding. Check it is "
-                           "switched on and in range, then try again.");
+        emit errorOccurred(NO_RESPONSE_ERROR);
         // Route through the single end-of-run path rather than inlining a second one,
         // so anything added there is not silently skipped on the timeout branch.
         finishMeasurement(/*complete=*/false);
@@ -133,37 +160,42 @@ DiFluidR2::DiFluidR2(ScaleBleTransport* transport, QObject* parent)
         if (!m_transport || !m_characteristicsReady) return;
         m_transport->enableNotifications(Refractometer::DiFluidR2::SERVICE,
                                          Refractometer::DiFluidR2::CHARACTERISTIC);
+        if (m_encrypted)
+            m_transport->enableNotifications(Refractometer::DiFluidR2::SERVICE,
+                                             Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC);
+
+        // Identify the unit: per DiFluid's protocolR2.md a genuine R2 Extract ("DFT-R102")
+        // reports coffee *TDS*, while Brix-only variants and clones report Brix in the same
+        // field. Then read Auto Test, so the setting below is written only if it differs.
+        R2_LOG("Querying device info and Auto Test");
+        if (m_encrypted) {
+            sendEncrypted(DiFluidFrame::DEVICE_PROPS);
+            sendEncrypted(DiFluidFrame::R2_AUTO_TEST);  // no value: a read
+        } else {
+            sendCommand(QByteArray::fromHex("DFDF000000BE"));  // Get SN (Func 0, Cmd 0)
+            sendCommand(QByteArray::fromHex("DFDF000100BF"));  // Get Device Model (Func 0, Cmd 1)
+            sendCommand(QByteArray::fromHex("DFDF000200C0"));  // Get Firmware Version (Func 0, Cmd 2)
+            sendCommand(QByteArray::fromHex("DFDF010100C0"));  // Get Auto Test Status
+        }
+
         m_connected = true;
         m_linkReachedReady = true;
+        // Synchronously runs main.cpp's applyAutoTest, which records Decenza's setting;
+        // it is written once the status query above has answered and only if it differs.
         emit connectedChanged();
-        R2_INFO("Connected and ready for measurements");
+        R2_INFO(QString("Connected and ready for measurements (%1)")
+                    .arg(m_encrypted ? QStringLiteral("encrypted FF01 channel")
+                                     : QStringLiteral("DF DF channel")));
 
-        // Put the R2 into Celsius (Func=1 Settings, Cmd=0 Temperature Unit, Data=0).
-        // Doubles as the init handshake the connect path has always sent — it
-        // confirms the BLE link and may wake the R2 — but as a write rather than a
-        // query, so the device also stops reporting in whatever unit it was left in.
-        // Belt and braces with the pack-1 Data5 conversion below, which stays: the
-        // set is not instantaneous, packets from a device-initiated measurement can
-        // already be in flight, and Data5 is authoritative for the packet carrying it.
+        // Celsius: doubles as the init handshake (it confirms the link and may wake
+        // the R2), and stops the device reporting in whatever unit it was left in.
         R2_LOG("Setting device temperature unit to Celsius");
-        sendCommand(QByteArray::fromHex("DFDF01000100C0"));  // Set Temperature Unit = °C
-
-        // Instrumentation: identify the unit. Per DiFluid's official protocolR2.md, a
-        // genuine R2 Extract (model "DFT-R102") transmits coffee *TDS* in pack 2, while
-        // Brix-only variants (R2 PU/PP) and rebrands/clones transmit *Brix* in the same
-        // "concentration" field — which we'd then mislabel as TDS. Logging the model
-        // string lets us tell them apart when a reading looks like Brix, not TDS.
-        // These are fixed DataLen=0 queries straight from the spec (checksum baked in).
-        // Read back the device's Auto Test setting. Note the ordering: emit
-        // connectedChanged() above invokes main.cpp's applyAutoTest synchronously, so
-        // our own write is already on the wire and this query confirms that rather than
-        // observing the device's independent state.
-        sendCommand(QByteArray::fromHex("DFDF010100C0"));  // Get Auto Test Status
-
-        R2_LOG("Querying serial + device model + firmware (instrumentation)");
-        sendCommand(QByteArray::fromHex("DFDF000000BE"));  // Get SN (Func 0, Cmd 0)
-        sendCommand(QByteArray::fromHex("DFDF000100BF"));  // Get Device Model (Func 0, Cmd 1)
-        sendCommand(QByteArray::fromHex("DFDF000200C0"));  // Get Firmware Version (Func 0, Cmd 2)
+        if (m_encrypted) {
+            sendEncrypted(DiFluidFrame::R2_TEMP_UNIT, QByteArray(1, '\0'));
+            requestHeartbeat();
+        } else {
+            sendCommand(QByteArray::fromHex("DFDF01000100C0"));  // Set Temperature Unit = °C
+        }
     });
 
     if (m_transport) {
@@ -179,6 +211,12 @@ DiFluidR2::DiFluidR2(ScaleBleTransport* transport, QObject* parent)
                 this, &DiFluidR2::onServiceDiscovered);
         connect(m_transport, &ScaleBleTransport::servicesDiscoveryFinished,
                 this, &DiFluidR2::onServicesDiscoveryFinished);
+        connect(m_transport, &ScaleBleTransport::characteristicDiscovered, this,
+                [this](const QBluetoothUuid& service, const QBluetoothUuid& ch, int) {
+            if (service == Refractometer::DiFluidR2::SERVICE
+                && ch == Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC)
+                m_encrypted = true;
+        });
         connect(m_transport, &ScaleBleTransport::characteristicsDiscoveryFinished,
                 this, &DiFluidR2::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
@@ -192,14 +230,6 @@ DiFluidR2::~DiFluidR2() {
     if (m_transport) {
         m_transport->disconnectFromDevice();
     }
-}
-
-bool DiFluidR2::isR2Device(const QString& name) {
-    QString lower = name.toLower();
-    // Match "R2 Extract", "DiFluid R2", etc.
-    // Exclude plain "difluid" (that's the Microbalance scale)
-    return lower.contains("r2 extract") || lower.contains("r2extract")
-        || (lower.contains("difluid") && lower.contains("r2"));
 }
 
 void DiFluidR2::connectToDevice(const QBluetoothDeviceInfo& device) {
@@ -220,6 +250,8 @@ void DiFluidR2::connectToDevice(const QBluetoothDeviceInfo& device) {
     m_serialPartsSeen = 0;
     // Auto Test is likewise the device's state, not ours — drop it until this device
     // answers the query rather than carrying the last device's answer forward.
+    m_autoTestKnown = false;
+    m_autoTestWanted = -1;
     if (m_autoTest) {
         m_autoTest = false;
         emit autoTestChanged();
@@ -260,25 +292,10 @@ void DiFluidR2::requestMeasurement() {
     beginDeviceRun();
     emit measuringChanged();
     R2_LOG("Requesting single test from R2");
-
-    // Official protocol: Func=3 (Device Action), Cmd=0 (Single Test), DataLen=0
-    // Command: DF DF 03 00 00 <checksum>
-    QByteArray cmd;
-    cmd.append(static_cast<char>(0xDF));  // Header
-    cmd.append(static_cast<char>(0xDF));  // Header
-    cmd.append(static_cast<char>(0x03));  // Func: Device Action
-    cmd.append(static_cast<char>(0x00));  // Cmd: Single Test
-    cmd.append(static_cast<char>(0x00));  // DataLen: 0
-
-    // Checksum: sum of all bytes & 0xFF
-    uint8_t checksum = 0;
-    for (qsizetype i = 0; i < cmd.size(); ++i)
-        checksum += static_cast<uint8_t>(cmd[i]);
-    cmd.append(static_cast<char>(checksum));
-
-    sendCommand(cmd);
-    m_runElapsed.start();
-    m_measurementTimer.start();
+    if (m_encrypted)
+        sendEncrypted(DiFluidFrame::R2_START_SINGLE);
+    else
+        sendCommand(dfdfCommand(3, 0));  // Device Action: Single Test
 }
 
 void DiFluidR2::setAutoTest(bool enabled) {
@@ -286,31 +303,27 @@ void DiFluidR2::setAutoTest(bool enabled) {
         R2_WARN("Cannot change Auto Test — not connected");
         return;
     }
+    // Decenza owns the setting (main.cpp applies it on every connect), but the device
+    // is only written when its own value, read on connect, differs.
+    m_autoTestWanted = enabled ? 1 : 0;
+    applyWantedAutoTest();
+}
 
+void DiFluidR2::applyWantedAutoTest() {
+    if (m_autoTestWanted < 0 || !m_autoTestKnown || m_autoTestRequested >= 0) return;
+    const bool wanted = m_autoTestWanted == 1;
+    if (wanted == m_autoTest) return;
+    R2_INFO(QString("Auto Test on the R2 is %1 — setting it %2")
+                .arg(m_autoTest ? "on" : "off", wanted ? "on" : "off"));
+    // m_autoTest moves on the device's echo, not here: assuming the write took would
+    // show a state the device might not be in.
+    m_autoTestRequested = wanted ? 1 : 0;
+    if (m_encrypted) {
+        sendEncrypted(DiFluidFrame::R2_AUTO_TEST, QByteArray(1, char(wanted ? 1 : 0)));
+        return;
+    }
     // Func=1 (Device Settings), Cmd=1 (Auto Test Status), DataLen=1, Data0 = 0 off / 1 on.
-    // The device persists this too, but Decenza owns the intent and re-applies it on
-    // every connect (main.cpp) — the R2 is only connected while the review page is
-    // open, so a device-only control would be unreachable almost everywhere.
-    R2_LOG(QString("Setting Auto Test %1").arg(enabled ? "on" : "off"));
-    QByteArray cmd;
-    cmd.append(static_cast<char>(0xDF));
-    cmd.append(static_cast<char>(0xDF));
-    cmd.append(static_cast<char>(0x01));  // Func: Device Settings
-    cmd.append(static_cast<char>(0x01));  // Cmd: Auto Test Status
-    cmd.append(static_cast<char>(0x01));  // DataLen: 1
-    cmd.append(static_cast<char>(enabled ? 0x01 : 0x00));
-
-    uint8_t checksum = 0;
-    for (qsizetype i = 0; i < cmd.size(); ++i)
-        checksum += static_cast<uint8_t>(cmd[i]);
-    cmd.append(static_cast<char>(checksum));
-
-    // m_autoTest is NOT set here — the device echoes the setting back and that echo is
-    // what moves our state. Assuming the write took would show the user a state their
-    // device might not be in. Remember what we asked for so the echo can be compared
-    // against it rather than merely reported.
-    m_autoTestRequested = enabled ? 1 : 0;
-    sendCommand(cmd);
+    sendCommand(QByteArray::fromHex(wanted ? "DFDF01010101C2" : "DFDF01010100C1"));
 }
 
 void DiFluidR2::setDeviceTestCount(int count) {
@@ -327,20 +340,13 @@ void DiFluidR2::setDeviceTestCount(int count) {
     // to on an unsettled prism into a real average test, which is what makes a
     // button-press or Auto Test reading averaged rather than single.
     R2_LOG(QString("Setting device-initiated test count to %1").arg(clamped));
-    QByteArray cmd;
-    cmd.append(static_cast<char>(0xDF));
-    cmd.append(static_cast<char>(0xDF));
-    cmd.append(static_cast<char>(0x01));  // Func: Device Settings
-    cmd.append(static_cast<char>(0x03));  // Cmd: Number of Tests
-    cmd.append(static_cast<char>(0x01));  // DataLen: 1
-    cmd.append(static_cast<char>(clamped));
-
-    uint8_t checksum = 0;
-    for (qsizetype i = 0; i < cmd.size(); ++i)
-        checksum += static_cast<uint8_t>(cmd[i]);
-    cmd.append(static_cast<char>(checksum));
-
-    sendCommand(cmd);
+    if (m_encrypted) {
+        QByteArray payload(2, '\0');
+        qToLittleEndian<quint16>(quint16(clamped), reinterpret_cast<uchar*>(payload.data()));
+        sendEncrypted(DiFluidFrame::R2_BUTTON_TEST_COUNT, payload);
+        return;
+    }
+    sendCommand(dfdfCommand(1, 3, QByteArray(1, char(clamped))));  // Device Settings: Number of Tests
 }
 
 void DiFluidR2::requestAveragedMeasurement(int testCount) {
@@ -360,25 +366,10 @@ void DiFluidR2::requestAveragedMeasurement(int testCount) {
     beginDeviceRun();
     emit measuringChanged();
     R2_LOG(QString("Requesting averaged test (%1 tests) from R2").arg(clamped));
-
-    // Official protocol: Func=3 (Device Action), Cmd=1 (Average Test), DataLen=1,
-    // Data0 = number of tests. Command: DF DF 03 01 01 <count> <checksum>
-    QByteArray cmd;
-    cmd.append(static_cast<char>(0xDF));  // Header
-    cmd.append(static_cast<char>(0xDF));  // Header
-    cmd.append(static_cast<char>(0x03));  // Func: Device Action
-    cmd.append(static_cast<char>(0x01));  // Cmd: Average Test
-    cmd.append(static_cast<char>(0x01));  // DataLen: 1
-    cmd.append(static_cast<char>(clamped));
-
-    uint8_t checksum = 0;
-    for (qsizetype i = 0; i < cmd.size(); ++i)
-        checksum += static_cast<uint8_t>(cmd[i]);
-    cmd.append(static_cast<char>(checksum));
-
-    sendCommand(cmd);
-    m_runElapsed.start();
-    m_measurementTimer.start();
+    if (m_encrypted)
+        sendEncrypted(DiFluidFrame::R2_START_AVERAGE, QByteArray(1, char(clamped)));
+    else
+        sendCommand(dfdfCommand(3, 1, QByteArray(1, char(clamped))));  // Device Action: Average Test
 }
 
 // === Transport callbacks ===
@@ -394,6 +385,7 @@ void DiFluidR2::onTransportConnected() {
            + QStringLiteral(" (instance=%1)")
                  .arg(QString::number(reinterpret_cast<quintptr>(this), 16)));
     m_linkReachedReady = false;
+    m_encrypted = false;
     m_transport->discoverServices();
 }
 
@@ -406,6 +398,7 @@ void DiFluidR2::onTransportDisconnected() {
             + DECENZA_BLE_MSG_INCOMPLETE_SUFFIX(m_linkReachedReady));
     m_measurementTimer.stop();
     m_initTimer.stop();
+    m_ff01.clear();
     m_connected = false;
     m_characteristicsReady = false;
     m_serviceFound = false;
@@ -418,6 +411,7 @@ void DiFluidR2::onTransportError(const QString& message) {
                 .arg(message, DECENZA_BLE_MSG_INCOMPLETE_SUFFIX(m_linkReachedReady)));
     m_measurementTimer.stop();
     m_initTimer.stop();
+    m_ff01.clear();
     m_connected = false;
     m_characteristicsReady = false;
     m_serviceFound = false;
@@ -455,10 +449,134 @@ void DiFluidR2::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& service
     m_initTimer.start();
 }
 
-void DiFluidR2::onCharacteristicChanged(const QBluetoothUuid& /*characteristicUuid*/,
+void DiFluidR2::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,
                                         const QByteArray& value) {
-    // Accept data from any characteristic on our service
+    if (characteristicUuid == Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC) {
+        handleEncryptedNotification(value);
+        return;
+    }
     handlePacket(value);
+}
+
+void DiFluidR2::requestHeartbeat() {
+    sendEncrypted(DiFluidFrame::HEARTBEAT);
+}
+
+void DiFluidR2::sendEncrypted(const DiFluidFrame::Command& command, const QByteArray& payload) {
+    if (!m_transport) return;
+    R2_LOG(m_ff01.send(*m_transport, command, payload));
+}
+
+void DiFluidR2::applyAutoTestEcho(bool enabled) {
+    const bool echoOfWrite = m_autoTestRequested >= 0;
+    const bool writeTook = echoOfWrite && enabled == (m_autoTestRequested == 1);
+    if (echoOfWrite) {
+        // A write that never landed and a device that is simply off read the same, so
+        // the divergence is stated explicitly.
+        if (enabled != (m_autoTestRequested == 1)) {
+            R2_WARN(QString("Auto Test write did not take: asked for %1, device reports %2 "
+                            "— try toggling it on the R2 itself")
+                        .arg(m_autoTestRequested == 1 ? "on" : "off", enabled ? "on" : "off"));
+        } else {
+            R2_INFO(QString("Auto Test on the R2 is now %1").arg(enabled ? "on" : "off"));
+        }
+        m_autoTestRequested = -1;
+    } else {
+        R2_LOG(QString("Auto Test on the R2 reads %1").arg(enabled ? "on" : "off"));
+    }
+    const bool changed = enabled != m_autoTest;
+    m_autoTest = enabled;
+    m_autoTestKnown = true;
+    if (changed) emit autoTestChanged();
+    // After a write that took, re-apply in case the setting changed while it was in
+    // flight; never after one that did not, or a device refusing it would loop.
+    if (!echoOfWrite || writeTook) applyWantedAutoTest();
+}
+
+void DiFluidR2::handleEncryptedResult(const QByteArray& payload) {
+    const auto result = DiFluidFrame::parseR2Result(payload);
+    if (!result) {
+        R2_WARN(QString("FF01: result too short (%1 bytes): %2")
+                    .arg(payload.size()).arg(QString(payload.toHex(' '))));
+        return;
+    }
+    R2_LOG(QString("FF01 result: det_result=%1 error=%2 TDS=%3 prism=%4°C RI=%5 battery=%6")
+               .arg(result->detResult).arg(result->errorCode)
+               .arg(double(result->tds), 0, 'f', 2).arg(double(result->temperatureC), 0, 'f', 1)
+               .arg(double(result->refraction), 0, 'f', 5).arg(result->battery));
+    if (result->battery >= 0 && result->battery != m_batteryLevel) {
+        m_batteryLevel = result->battery;
+        emit batteryChanged();
+    }
+
+    if (result->failed()) {
+        const QString reason = DiFluidFrame::r2ErrorReason(*result);
+        R2_WARN(QString("Measurement failed: %1").arg(reason));
+        emit errorOccurred(reason);
+        finishMeasurement(/*complete=*/false);
+        return;
+    }
+    if (r2StatusStartsRun(result->detResult)) beginDeviceRun();
+    if (r2StatusIsProgress(result->detResult) && !noteDeviceProgress()) return;
+    if (!result->succeeded()) return;
+
+    const double tds = double(result->tds);
+    if (!std::isfinite(tds) || tds < 0) {
+        R2_WARN(QString("TDS out of range: %1 — ignoring").arg(tds));
+        emit errorOccurred(OUT_OF_RANGE_ERROR);
+        finishMeasurement(/*complete=*/false);
+        return;
+    }
+    if (std::isfinite(result->temperatureC)) {
+        m_temperature = result->temperatureC;
+        emit temperatureChanged(m_temperature);
+    }
+    // Clamped before rounding: qRound of a huge float overflows. emitTdsResult rejects it.
+    emitTdsResult(quint16(qRound(qMin(tds * 100.0, 65535.0))), /*isAverage=*/false, /*terminal=*/true);
+}
+
+void DiFluidR2::handleEncryptedNotification(const QByteArray& value) {
+    QStringList problems;
+    const QList<DiFluidFrame::Message> messages = m_ff01.receive(value, &problems);
+    for (const QString& problem : problems) R2_WARN(problem);
+    for (const DiFluidFrame::Message& message : messages) handleEncryptedMessage(message);
+}
+
+void DiFluidR2::handleEncryptedMessage(const DiFluidFrame::Message& message) {
+    if (message.is(DiFluidFrame::R2_DET_RESULT)) {
+        handleEncryptedResult(message.payload);
+        return;
+    }
+    if (message.addr == DiFluidFrame::ADDR_RESPONSE && message.is(DiFluidFrame::R2_AUTO_TEST)
+        && !message.payload.isEmpty()) {
+        applyAutoTestEcho(quint8(message.payload[0]) == 1);
+        return;
+    }
+    if (message.addr == DiFluidFrame::ADDR_RESPONSE && message.is(DiFluidFrame::DEVICE_PROPS)) {
+        const auto props = DiFluidFrame::parseR2DeviceProps(message.payload);
+        if (!props) {
+            R2_WARN(QString("FF01: device info too short (%1 bytes)").arg(message.payload.size()));
+            return;
+        }
+        m_serialNumber = props->serial;
+        m_deviceModel = props->model;
+        R2_LOG(QString("Device: serial \"%1\", model \"%2\"%3, firmware \"%4\"")
+                   .arg(props->serial, props->model, r2ModelNote(props->model), props->firmware));
+        return;
+    }
+    if (message.addr != DiFluidFrame::ADDR_RESPONSE || !message.is(DiFluidFrame::HEARTBEAT)) {
+        R2_LOG(QString("FF01: ignoring func=%1 reg=%2 payload=%3")
+                   .arg(message.func).arg(message.reg).arg(QString(message.payload.toHex(' '))));
+        return;
+    }
+    const auto percent = DiFluidFrame::heartbeatBatteryPercent(message.payload);
+    if (!percent) {
+        R2_WARN(QString("FF01: heartbeat carried no battery: %1").arg(QString(message.payload.toHex(' '))));
+        return;
+    }
+    m_batteryLevel = *percent;
+    R2_INFO(QString("Battery %1%").arg(m_batteryLevel));
+    emit batteryChanged();
 }
 
 // === Packet parsing ===
@@ -527,19 +645,13 @@ void DiFluidR2::processFrame(const QByteArray& packet) {
     uint8_t dataLen = static_cast<uint8_t>(packet[4]);
 
     // Func 0 = Device Info: decode the model/firmware strings for instrumentation.
-    // Model "DFT-R102" == genuine R2 Extract (transmits coffee TDS); anything else is a
-    // Brix variant / rebrand and the pack-2 concentration field is Brix, not TDS.
     if (func == 0) {
         const QByteArray data = packet.mid(5, dataLen);
         if (cmd == 0) {  // Serial Number (arrives in parts)
             handleSerialNumberPart(data);
         } else if (cmd == 1) {  // Device Model
             m_deviceModel = QString::fromLatin1(data);
-            R2_LOG(QString("Device model: \"%1\"%2")
-                       .arg(m_deviceModel,
-                            m_deviceModel == QLatin1String("DFT-R102")
-                                ? QStringLiteral(" (genuine R2 Extract — concentration = TDS)")
-                                : QStringLiteral(" (NOT a standard R2 Extract — concentration may be Brix, not TDS)")));
+            R2_LOG(QString("Device model: \"%1\"%2").arg(m_deviceModel, r2ModelNote(m_deviceModel)));
         } else if (cmd == 2) {  // Firmware Version
             R2_LOG(QString("Firmware version: \"%1\"").arg(QString::fromLatin1(data)));
         } else {
@@ -596,22 +708,7 @@ void DiFluidR2::processFrame(const QByteArray& packet) {
                         .arg(QString(packet.toHex(' '))));
             return;
         }
-        const bool enabled = static_cast<uint8_t>(packet[5]) == 1;
-        // A write that never landed and a device that is simply off produce the same
-        // "Auto Test is off" line, so the divergence has to be stated explicitly or it
-        // cannot be seen. Nobody greps for the absence of a log line.
-        if (m_autoTestRequested >= 0 && enabled != (m_autoTestRequested == 1)) {
-            R2_WARN(QString("Auto Test write did not take: asked for %1, device reports %2 "
-                            "— try toggling it on the R2 itself")
-                        .arg(m_autoTestRequested == 1 ? "on" : "off", enabled ? "on" : "off"));
-        } else {
-            R2_LOG(QString("Auto Test is %1").arg(enabled ? "on" : "off"));
-        }
-        m_autoTestRequested = -1;
-        if (enabled != m_autoTest) {
-            m_autoTest = enabled;
-            emit autoTestChanged();
-        }
+        applyAutoTestEcho(static_cast<uint8_t>(packet[5]) == 1);
         return;
     }
 
@@ -635,22 +732,26 @@ void DiFluidR2::processFrame(const QByteArray& packet) {
                 finishMeasurement(/*complete=*/false);
                 return;
             }
-            uint8_t errClass = static_cast<uint8_t>(packet[5]);
-            uint8_t errCode = static_cast<uint8_t>(packet[6]);
+            // A V230 R2 sends three bytes, 00 class code: a dry read gave 00 02 03 (no
+            // liquid) and an on-screen "Error 0x01" gave 00 03 01. Two bytes are class code.
+            const int at = dataLen >= 3 ? 6 : 5;
+            uint8_t errClass = static_cast<uint8_t>(packet[at]);
+            uint8_t errCode = static_cast<uint8_t>(packet[at + 1]);
             const QString statusMessage = QString("%1 (class=%2 code=%3)")
                 .arg(r2ErrorDescription(errClass, errCode)).arg(errClass).arg(errCode);
             if (errClass == 0)
                 R2_LOG(statusMessage);
             else
                 R2_WARN(statusMessage);
-            // Surface ONLY the user-actionable measurement failures. Class-2 are
-            // the measurement errors; other class/code combos (notably 0/2) are
-            // benign device status the R2 also emits around a SUCCESSFUL read, so
-            // surfacing them spams the error dialog (they carry no useful info —
-            // the data already arrived). Log-only for those; still clear the
-            // measuring state so the UI doesn't hang.
-            if (errClass == 2 && errCode == 3) emit errorOccurred("No liquid detected");
-            else if (errClass == 2 && errCode == 4) emit errorOccurred("Beyond range");
+            // Class 2 is a measurement failure, class 3 a hardware fault the screen
+            // shows; both reach the user, worded as for the R2's FF01 results. Class 0
+            // is device status around a read and stays in the log.
+            if (errClass == 2 || errClass == 3) {
+                DiFluidFrame::R2Result result;
+                result.detResult = errClass;
+                result.errorCode = errCode;
+                emit errorOccurred(DiFluidFrame::r2ErrorReason(result));
+            }
             finishMeasurement(/*complete=*/false);
             return;
         }
@@ -709,10 +810,7 @@ void DiFluidR2::processFrame(const QByteArray& packet) {
                 name.isEmpty() ? QString("Status %1 (no name for this code)").arg(status)
                                : QString("Status %1: %2").arg(status).arg(name);
             R2_LOG(statusLine);
-            // A start status is the only marker a device-initiated run gives us.
-            if (status == 4 || status == 7 || status == 11) {
-                beginDeviceRun();
-            }
+            if (r2StatusStartsRun(status)) beginDeviceRun();
             // The device is telling us it is still working — keep the run alive.
             if (r2StatusIsProgress(status) && !noteDeviceProgress())
                 break;
@@ -967,7 +1065,7 @@ void DiFluidR2::emitTdsResult(quint16 tdsRaw, bool isAverage, bool terminal) {
             (void)noteDeviceProgress();
             return;
         }
-        emit errorOccurred("R2 reported an out-of-range value");
+        emit errorOccurred(OUT_OF_RANGE_ERROR);
         finishMeasurement(/*complete=*/false);
         return;
     }

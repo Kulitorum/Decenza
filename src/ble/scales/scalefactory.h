@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scaletypeids.h"  // enum class ScaleType + ScaleTypeIds helpers
+#include "../refractometers/refractometermodel.h"
 
 #include <QObject>
 #include <QBluetoothDeviceInfo>
@@ -34,6 +35,23 @@ public:
     // Resolve any type string (type() lowercase or scaleTypeName() display name) to ScaleType enum
     static ScaleType resolveScaleType(const QString& name);
 
+    // Inline and public so a test can assert the refractometer exclusions without
+    // linking ScaleFactory and every scale driver. Callers lowercase `name` first.
+    static bool isDifluidScale(const QString& name) {
+        // DiFluid refractometers advertise "difluid" too.
+        if (isRefractometerName(name))
+            return false;
+        // "mb ti" is a short form the Microbalance Ti may advertise under, carrying
+        // neither "difluid" nor "microbalance". Beanconqueror's DifluidMicrobalanceTi
+        // matches "microbalance ti" and "mb ti", which is where this string comes from
+        // — neither DiFluid's docs nor ours records the Ti's actual advertised name, so
+        // it is unconfirmed against hardware. A Ti advertising the long form already
+        // matched via "microbalance"; this only adds the short one.
+        return name.contains(QLatin1String("difluid")) ||
+               name.contains(QLatin1String("microbalance")) ||
+               name.contains(QLatin1String("mb ti"));
+    }
+
 private:
     // Device name patterns for detection
     static bool isDecentScale(const QString& name);
@@ -44,7 +62,6 @@ private:
     static bool isHiroiaJimmy(const QString& name);
     static bool isBookooScale(const QString& name);
     static bool isSmartChefScale(const QString& name);
-    static bool isDifluidScale(const QString& name);
     static bool isEurekaPrecisa(const QString& name);
     static bool isSoloBarista(const QString& name);
     static bool isAtomheartEclair(const QString& name);

@@ -32,22 +32,12 @@ LayoutWidgetItem {
 
     readonly property color levelColor: {
         if (root.hasColorOverride) return WidgetColor.resolve(root.colorChoice, Theme.textColor)
-        if (charging)        return Theme.successColor
-        if (!hasLevel) return Theme.textSecondaryColor
-        if (level > 50) return Theme.successColor
-        if (level > 20) return Theme.warningColor
-        return Theme.errorColor
+        if (!charging && !hasLevel) return Theme.textSecondaryColor
+        return Theme.batteryColor(level, charging)
     }
 
-    readonly property string iconSource: {
-        if (charging)        return "qrc:/icons/battery-charging.svg"
-        if (!hasLevel)       return "qrc:/icons/battery-0.svg"
-        if (level <= 10)     return "qrc:/icons/battery-0.svg"
-        if (level <= 37)     return "qrc:/icons/battery-25.svg"
-        if (level <= 62)     return "qrc:/icons/battery-50.svg"
-        if (level <= 87)     return "qrc:/icons/battery-75.svg"
-        return "qrc:/icons/battery-100.svg"
-    }
+    readonly property string iconSource: (charging || hasLevel)
+        ? Theme.batteryIcon(level, charging) : "qrc:/icons/battery-0.svg"
 
     readonly property string displayText: {
         if (!scaleConnected) return "--"
@@ -63,7 +53,7 @@ LayoutWidgetItem {
             return TranslationManager.translate("scaleBattery.accessible.charging", "Scale battery: charging")
         if (!hasLevel)
             return TranslationManager.translate("scaleBattery.accessible.notReported", "Scale battery: not reported by this scale")
-        var warning = level <= 20
+        var warning = level <= Theme.batteryLowPercent
             ? ". " + TranslationManager.translate("scaleBattery.accessible.warning", "Warning: scale battery is low")
             : ""
         return TranslationManager.translate("scaleBattery.accessible.level", "Scale battery: %1 percent").arg(level) + warning

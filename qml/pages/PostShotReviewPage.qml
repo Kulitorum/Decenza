@@ -509,6 +509,7 @@ T.Page {
         _visualizerId = ""
         // _applyLoadedShot keeps a non-zero TDS as a live reading for the shot it loads.
         editDrinkTds = 0
+        editDrinkTdsTempC = 0
         editDrinkEy = 0
         shotOutcome = ({})
         editShotId = shotId
@@ -863,6 +864,7 @@ T.Page {
             // only take the DB value when no measurement has been received yet.
             if (postShotReviewPage.editDrinkTds === 0) {
                 postShotReviewPage.editDrinkTds = postShotReviewPage.editShotData.drinkTdsPct ?? 0
+                postShotReviewPage.editDrinkTdsTempC = postShotReviewPage.editShotData.drinkTdsTempC ?? 0
                 postShotReviewPage.editDrinkEy = postShotReviewPage.editShotData.drinkEyPct ?? 0
             }
             postShotReviewPage.editEnjoyment = postShotReviewPage.editShotData.enjoyment0to100 ?? 0
@@ -1082,6 +1084,8 @@ T.Page {
     property double editDoseWeight: 0
     property double editDrinkWeight: 0
     property double editDrinkTds: 0
+    // The refractometer's sample temperature for editDrinkTds; 0 when typed by hand.
+    property double editDrinkTdsTempC: 0
     property double editDrinkEy: 0
     property int editEnjoyment: 0  // 0 = unrated
     // Structured taste axes (add-ai-taste-intake): "" = unset.
@@ -1112,7 +1116,7 @@ T.Page {
     // button — both of which arrive via onTdsChanged — are gated identically.
     readonly property real kMaximumPlausibleTds: 35.0
 
-    // Gate by visibility so device-initiated R2 readings between shots don't
+    // Gate by visibility so device-initiated readings between shots don't
     // land on whichever shot happens to be loaded.
     //
     // Measurement readings are forwarded through the host-owned ReviewActions
@@ -1125,20 +1129,22 @@ T.Page {
             if (reviewId !== postShotReviewPage._reviewSessionId) return
             if (!postShotReviewPage.isEditMode) return
             if (tds < postShotReviewPage.kMinimumPlausibleTds) {
-                WebDebugLogger.debug("Refractometer", "PostShotReviewPage", ["R2 tds", tds.toFixed(2),
+                WebDebugLogger.debug("Refractometer", "PostShotReviewPage", ["TDS", tds.toFixed(2),
                     "dropped: below threshold", postShotReviewPage.kMinimumPlausibleTds,
                     "shotId=", postShotReviewPage.editShotId,
                     "wasMeasuring=", ShotReviewActions.refractometerMeasuring].map(String).join(" "))
                 return
             }
             if (tds > postShotReviewPage.kMaximumPlausibleTds) {
-                WebDebugLogger.debug("Refractometer", "PostShotReviewPage", ["R2 tds", tds.toFixed(2),
+                WebDebugLogger.debug("Refractometer", "PostShotReviewPage", ["TDS", tds.toFixed(2),
                     "dropped: above threshold", postShotReviewPage.kMaximumPlausibleTds,
                     "shotId=", postShotReviewPage.editShotId,
                     "wasMeasuring=", ShotReviewActions.refractometerMeasuring].map(String).join(" "))
                 return
             }
             postShotReviewPage.editDrinkTds = tds
+            // The service refreshes the temperature property just before it emits the reading.
+            postShotReviewPage.editDrinkTdsTempC = ShotReviewActions.refractometerTemperature
             postShotReviewPage.calculateEy()
             // An R2 measurement is a committed value just like a user-entered one, and
             // without persisting it the value relied on a later manual Save and was
@@ -1186,6 +1192,7 @@ T.Page {
         editDoseWeight !== ((editShotData.doseWeightG > 0) ? editShotData.doseWeightG : Number(RecipeContext.preferences.dyeBeanWeight || 0)) ||
         editDrinkWeight !== (editShotData.finalWeightG ?? 0) ||
         editDrinkTds !== (editShotData.drinkTdsPct ?? 0) ||
+        editDrinkTdsTempC !== (editShotData.drinkTdsTempC ?? 0) ||
         editDrinkEy !== (editShotData.drinkEyPct ?? 0) ||
         editEnjoyment !== (editShotData.enjoyment0to100 ?? 0) ||
         editTasteBalance !== (editShotData.tasteBalance || "") ||
@@ -1239,6 +1246,7 @@ T.Page {
             basketBrand: editBasketBrand, basketModel: editBasketModel, puckPrep: editPuckPrep,
             barista: editBarista, doseWeight: editDoseWeight,
             drinkWeight: editDrinkWeight, drinkTds: editDrinkTds,
+            drinkTdsTempC: editDrinkTdsTempC,
             drinkEy: editDrinkEy, enjoyment: editEnjoyment,
             tasteBalance: editTasteBalance, tasteBody: editTasteBody,
             notes: editNotes, beverageType: editBeverageType,
@@ -1266,6 +1274,7 @@ T.Page {
         editRpm = s.rpm !== undefined ? s.rpm : 0
         editBarista = s.barista; editDoseWeight = s.doseWeight
         editDrinkWeight = s.drinkWeight; editDrinkTds = s.drinkTds
+        editDrinkTdsTempC = s.drinkTdsTempC !== undefined ? s.drinkTdsTempC : 0
         editDrinkEy = s.drinkEy; editEnjoyment = s.enjoyment
         editTasteBalance = s.tasteBalance !== undefined ? s.tasteBalance : ""
         editTasteBody = s.tasteBody !== undefined ? s.tasteBody : ""
@@ -1397,6 +1406,7 @@ T.Page {
         { meta: "doseWeight",     state: "doseWeight",     shot: "doseWeightG",     def: 0,   pulled: true },
         { meta: "finalWeight",    state: "drinkWeight",    shot: "finalWeightG",    def: 0,   pulled: true },
         { meta: "drinkTds",       state: "drinkTds",       shot: "drinkTdsPct",     def: 0,   pulled: true },
+        { meta: "drinkTdsTempC",  state: "drinkTdsTempC",  shot: "drinkTdsTempC",   def: 0,   pulled: true },
         { meta: "drinkEy",        state: "drinkEy",        shot: "drinkEyPct",      def: 0,   pulled: true },
         { meta: "espressoNotes",  state: "notes",          shot: "espressoNotes",   def: "",  pulled: true },
         { meta: "beverageType",   state: "beverageType",   shot: "beverageType",    def: "espresso" },
@@ -1584,6 +1594,7 @@ T.Page {
         nb.doseWeightG = editDoseWeight
         nb.finalWeightG = editDrinkWeight
         nb.drinkTdsPct = editDrinkTds
+        nb.drinkTdsTempC = editDrinkTdsTempC
         nb.drinkEyPct = editDrinkEy
         nb.beanBaseJson = editBeanBaseJson
         nb.enjoyment0to100 = editEnjoyment
@@ -1992,13 +2003,12 @@ T.Page {
                     }
                 }
 
-                // Read TDS button (DiFluid R1 / R2 refractometer)
+                // Read TDS button (DiFluid R1 / R2 / RS refractometer)
                 HeaderPillButton {
                     id: readTdsButton
                     property bool refConnected: ShotReviewActions.refractometerConnected
                     property bool refMeasuring: refConnected && ShotReviewActions.refractometerMeasuring
-                    // R1 advertises with names starting "DFT_TDJ_*" (see DiFluidR1::isR1Device).
-                    property bool isR1: (ShotReviewActions.savedRefractometerName || "").toLowerCase().indexOf("dft_tdj") === 0
+                    property string refModel: ShotReviewActions.savedRefractometerModel
                     property real tdsValue: postShotReviewPage.editDrinkTds
                     // Only a plausible reading is worth showing here, against the
                     // same two constants that gate an incoming one — one definition
@@ -2012,6 +2022,8 @@ T.Page {
                     property bool tdsPlausible: tdsValue >= postShotReviewPage.kMinimumPlausibleTds
                         && tdsValue <= postShotReviewPage.kMaximumPlausibleTds
                     visible: ShotReviewActions.refractometerConfigured
+                    batteryLevel: refConnected ? ShotReviewActions.refractometerBatteryLevel : -1
+                    batteryCharging: ShotReviewActions.refractometerBatteryCharging
                     enabled: !refMeasuring && postShotReviewPage._leasedClientId !== ""
                     opacity: refMeasuring ? 0.5 : 1.0
                     text: {
@@ -2036,9 +2048,11 @@ T.Page {
                         // connection state stays in the accessible name.
                         if (reading) return reading
                         if (!readTdsButton.refConnected) {
-                            return readTdsButton.isR1
-                                ? TranslationManager.translate("postshotreview.refractometer.r1off", "R1 Off")
-                                : TranslationManager.translate("postshotreview.refractometer.r2off", "R2 Off")
+                            if (readTdsButton.refModel === "r1")
+                                return TranslationManager.translate("postshotreview.refractometer.r1off", "R1 Off")
+                            if (readTdsButton.refModel === "rs")
+                                return TranslationManager.translate("postshotreview.refractometer.rsoff", "RS Off")
+                            return TranslationManager.translate("postshotreview.refractometer.r2off", "R2 Off")
                         }
                         return TranslationManager.translate("postshotreview.refractometer.readTds", "Read TDS")
                     }
@@ -2046,6 +2060,8 @@ T.Page {
                         var action = readTdsButton.refConnected
                             ? TranslationManager.translate("postshotreview.readTdsFromRefractometer", "Read TDS from refractometer")
                             : TranslationManager.translate("postshotreview.reconnectRefractometer", "Reconnect refractometer")
+                        if (readTdsButton.batterySpokenText)
+                            action += ", " + readTdsButton.batterySpokenText
                         // The label text is Accessible.ignored, so a shown
                         // reading has to be spoken here or it is inaudible.
                         if (readTdsButton.tdsPlausible)
@@ -2406,7 +2422,7 @@ T.Page {
                 }
             }
 
-            // === Measurements (Dose, Out, TDS, EY) ===
+            // === Measurements (Dose, Out, Grind, TDS, EY, Temp) ===
             Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: measurementsLabel.height + measurementsRow.height + 4
@@ -2605,6 +2621,7 @@ T.Page {
                                 accessibleName: TranslationManager.translate("postshotreview.label.tds", "TDS") + " " + value + " " + TranslationManager.translate("postshotreview.unit.percent", "percent")
                                 onValueModified: function(newValue) {
                                     postShotReviewPage.editDrinkTds = newValue
+                                    postShotReviewPage.editDrinkTdsTempC = 0
                                     postShotReviewPage.calculateEy()
                                     postShotReviewPage.autosave("tds")
                                 }
@@ -2662,6 +2679,47 @@ T.Page {
                             onActiveFocusChanged: {
                                 if (activeFocus) { Keyboard.commit(); Keyboard.hide() }
                                 else postShotReviewPage.finalizeEdit()
+                            }
+                        }
+                    }
+
+                    // Sample temperature of the refractometer reading (advanced mode only)
+                    ColumnLayout {
+                        visible: Settings.graph.advancedMode
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        spacing: Theme.scaled(2)
+                        Tr {
+                            key: "postshotreview.label.tdsTemp"
+                            fallback: "Temp"
+                            color: Theme.textSecondaryColor
+                            font.pixelSize: Theme.scaled(10)
+                            Accessible.ignored: true
+                        }
+                        Rectangle {
+                            id: tdsTempField
+                            readonly property string valueText: postShotReviewPage.editDrinkTdsTempC > 0
+                                ? Theme.formatTemperature(postShotReviewPage.editDrinkTdsTempC, 1) : "—"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Theme.scaled(36)
+                            radius: Theme.scaled(8)
+                            color: Theme.cardBackgroundColor
+                            border.width: 1
+                            border.color: Theme.textSecondaryColor
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: TranslationManager.translate("postshotreview.accessible.tdsTemp", "Sample temperature")
+                                + " " + (postShotReviewPage.editDrinkTdsTempC > 0
+                                    ? valueText
+                                    : TranslationManager.translate("postshotreview.accessible.notMeasured", "not measured"))
+                            Text {
+                                anchors.centerIn: parent
+                                width: parent.width - Theme.scaled(8)
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
+                                text: tdsTempField.valueText
+                                color: Theme.textColor
+                                font: Theme.bodyFont
+                                Accessible.ignored: true
                             }
                         }
                     }

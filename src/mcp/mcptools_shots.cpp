@@ -56,7 +56,7 @@ static bool wantsFullDetail(const QJsonObject& args)
     return args.value("detail").toString() == QStringLiteral("full");
 }
 
-// Replace 0 with null for enjoyment0to100/drinkTdsPct/drinkEyPct so MCP
+// Replace 0 with null for enjoyment0to100/drinkTdsPct/drinkTdsTempC/drinkEyPct so MCP
 // consumers can distinguish unrated shots (and shots without TDS/EY
 // measurements) from a deliberate zero. The QML UI already does this
 // implicitly with `(value || 0) > 0 ? value : "-"` on display; this gives
@@ -64,7 +64,7 @@ static bool wantsFullDetail(const QJsonObject& args)
 static void nullifyUnratedFields(QJsonObject& obj)
 {
     static const char* ratingFields[] = {
-        "enjoyment0to100", "drinkTdsPct", "drinkEyPct"
+        "enjoyment0to100", "drinkTdsPct", "drinkTdsTempC", "drinkEyPct"
     };
     for (const char* key : ratingFields) {
         const QString k = QString::fromLatin1(key);

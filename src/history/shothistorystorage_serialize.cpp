@@ -81,6 +81,7 @@ ShotProjection ShotHistoryStorage::convertShotRecord(const ShotRecord& record)
     p.equipmentState = record.equipmentState;
     p.equipmentName = record.equipmentName;
     p.drinkTdsPct = record.drinkTds;
+    p.drinkTdsTempC = record.drinkTdsTempC;
     p.drinkEyPct = record.drinkEy;
     p.espressoNotes = record.espressoNotes;
     p.beanNotes = record.beanNotes;

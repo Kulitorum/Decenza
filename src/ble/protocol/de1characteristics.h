@@ -530,9 +530,14 @@ namespace VariaAku {
 // Refractometer UUIDs
 namespace Refractometer {
 
+// DiFluid's encrypted DA DA channel (refractometers/difluidframe.h): the RS's only
+// characteristic, and the R2's second one.
+const QBluetoothUuid DIFLUID_ENCRYPTED(QString("0000FF01-0000-1000-8000-00805F9B34FB"));
+
 namespace DiFluidR2 {
     const QBluetoothUuid SERVICE(QString("000000FF-0000-1000-8000-00805F9B34FB"));
     const QBluetoothUuid CHARACTERISTIC(QString("0000AA01-0000-1000-8000-00805F9B34FB"));
+    const QBluetoothUuid ENCRYPTED_CHARACTERISTIC = DIFLUID_ENCRYPTED;  // driven here when present
 }
 
 // DiFluid R1 — protocol reverse-engineered from the official DiFluid app v1.2.6.
@@ -546,6 +551,12 @@ namespace DiFluidR1 {
     const QBluetoothUuid STATUS (QString("00001E06-0000-1000-8000-00805F9B34FB")); // notify: status / ack
     const QBluetoothUuid STATUS2(QString("00001E07-0000-1000-8000-00805F9B34FB")); // notify: status (shared handler)
     const QBluetoothUuid CMD    (QString("00001E08-0000-1000-8000-00805F9B34FB")); // notify + write: commands + ack
+}
+
+// DiFluid RS Extract — encrypted protocol, see refractometers/difluidframe.h.
+namespace DiFluidRS {
+    const QBluetoothUuid SERVICE       (QString("000000FA-0000-1000-8000-00805F9B34FB"));
+    const QBluetoothUuid CHARACTERISTIC = DIFLUID_ENCRYPTED; // write + notify
 }
 
 } // namespace Refractometer

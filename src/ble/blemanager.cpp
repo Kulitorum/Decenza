@@ -20,9 +20,8 @@
 #include "scales/decentscale.h"
 #include "scales/scalefactory.h"
 #include "scales/scaletypeids.h"
-#include "refractometers/difluidr1.h"
-#include "refractometers/difluidr2.h"
 #include "refractometers/refractometerdevice.h"
+#include "refractometers/refractometermodel.h"
 #include "../core/settings_hardware.h"
 #include "../core/translationmanager.h"
 #include "../network/wifiscalediscovery.h"
@@ -1564,8 +1563,7 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
     // (no side effects) whether or not a scan is user-initiated, so PORTAL
     // discovery still runs unconditionally of m_scanningForScales.
     const bool isPortalByUuid = device.serviceUuids().contains(QBluetoothUuid(BelkaPortalProtocol::ServiceUuid));
-    const bool couldBeOtherSensor = DiFluidR2::isR2Device(device.name())
-        || DiFluidR1::isR1Device(device.name())
+    const bool couldBeOtherSensor = isRefractometerName(device.name())
         || !getScaleType(device).isEmpty();
     if (isPortalByUuid || (BelkaPortalDevice::isPortal(device) && !couldBeOtherSensor)) {
         emit portalDiscovered(device);
@@ -1578,8 +1576,8 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
     }
 
     // Check if it's a refractometer BEFORE scale detection (prevents misclassification
-    // — both R2 and R1 family names overlap with broad scale name heuristics).
-    if (DiFluidR2::isR2Device(device.name()) || DiFluidR1::isR1Device(device.name())) {
+    // — every DiFluid refractometer name overlaps with broad scale name heuristics).
+    if (isRefractometerName(device.name())) {
         // Avoid duplicates
         for (const auto& existing : m_refractometerDevices) {
             if (getDeviceIdentifier(existing) == getDeviceIdentifier(device)) {
@@ -1823,8 +1821,10 @@ void BLEManager::onScanFinished() {
     // cycle instead of waiting out the background reconnect tick's dead window.
     // Scan-finished is the continuation event — no polling timer. Deliberately
     // not restarted from onScanError: the background tick recovers from errors.
+    // Not gated on m_disabled: that is the DE1 simulator, and a real refractometer is
+    // hunted against it the way scanForDevices() lets a manual scan find one.
     if (m_refractometerHunt && !m_savedRefractometerAddress.isEmpty()
-        && !isRefractometerConnected() && !m_disabled && isBluetoothAvailable()) {
+        && !isRefractometerConnected() && isBluetoothAvailable()) {
         // DEBUG, not INFO: this fires once per scan cycle for as long as the
         // review page is open with the refractometer absent, so at INFO it would
         // be the dominant line in the view. The hunt turning on and off is the
@@ -2623,6 +2623,15 @@ void BLEManager::clearSavedRefractometer() {
     emit disconnectRefractometerRequested();
 }
 
+void BLEManager::reportRefractometerConnectFailure(const QString& error) {
+    if (m_refractometerConnectFailureReported) {
+        refractometerDebug(QStringLiteral("Connect failure already shown this review session"));
+        return;
+    }
+    m_refractometerConnectFailureReported = true;
+    emit refractometerErrorOccurred(error);
+}
+
 void BLEManager::setRefractometerDevice(RefractometerDevice* device) {
     // The instance addresses are the point, not decoration: the bug this line was
     // added for was CHURN — a second Refractometer created while the first was
@@ -2643,6 +2652,7 @@ void BLEManager::setRefractometerDevice(RefractometerDevice* device) {
         m_refractometerConnectedConn =
         connect(m_refractometerDevice, &RefractometerDevice::connectedChanged,
                 this, [this]() {
+            if (isRefractometerConnected()) m_refractometerConnectFailureReported = false;
             emit refractometerConnectedChanged();
             // Keep the hunt persistent while the review page is open: onScanFinished
             // only re-chains when a scan is already in flight, and none is once we
@@ -2715,8 +2725,6 @@ void BLEManager::tryDirectConnectToRefractometer() {
         skipReason = QStringLiteral("the post-shot review page is closed");
     } else if (m_savedRefractometerAddress.isEmpty()) {
         skipReason = QStringLiteral("no refractometer is paired");
-    } else if (m_disabled) {
-        skipReason = QStringLiteral("BLE is off (simulator mode)");
     } else if (!isBluetoothAvailable()) {
         skipReason = QStringLiteral("Bluetooth is unavailable — the reconnect tick will retry");
     } else if (m_scanningForScales) {
@@ -2741,6 +2749,7 @@ void BLEManager::setRefractometerHunt(bool active, const QString& reason) {
     }
     m_refractometerHunt = active;
     if (active) {
+        m_refractometerConnectFailureReported = false;
         m_refractometerHuntTimer.start();
         m_refractometerHuntScanRequests = 0;
     }

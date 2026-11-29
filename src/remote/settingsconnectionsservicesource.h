@@ -15,6 +15,7 @@ class DE1Device;
 class HdsFirmwareUpdateController;
 class MachineState;
 class Settings;
+class RefractometerProxy;
 class ShotHistoryStorage;
 class USBManager;
 class UsbScaleManager;
@@ -37,6 +38,7 @@ public:
     void execute(QString requestId, QString operation, QVariantMap arguments) override;
     void refresh() override;
     void setShotHistory(ShotHistoryStorage* history);
+    void setRefractometer(RefractometerProxy* refractometer);
 
 private:
     void refreshSnapshot();
@@ -54,6 +56,7 @@ private:
 
     QPointer<Settings> m_settings;
     QPointer<ShotHistoryStorage> m_shotHistory;
+    QPointer<RefractometerProxy> m_refractometer;
     QString m_portalCalibrationRequestId;
     bool m_portalCalibrationWanted = false;
     bool m_portalCalibrationRefreshQueued = false;

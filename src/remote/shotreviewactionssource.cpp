@@ -15,6 +15,7 @@
 #include "core/settings_mcp.h"
 #include "ai/aimanager.h"
 #include "ble/blemanager.h"
+#include "ble/refractometers/refractometermodel.h"
 #include "ble/refractometers/refractometerproxy.h"
 #include "core/dbutils.h"
 #include "core/shotreviewproposal.h"
@@ -199,6 +200,8 @@ NativeShotReviewActionSource::NativeShotReviewActionSource(MainController* contr
         });
         connect(refractometer, &RefractometerProxy::temperatureChanged,
                 this, &NativeShotReviewActionSource::publishRefractometerState);
+        connect(refractometer, &RefractometerProxy::batteryChanged,
+                this, &NativeShotReviewActionSource::publishRefractometerState);
         connect(refractometer, &RefractometerProxy::nameChanged,
                 this, &NativeShotReviewActionSource::publishRefractometerState);
         connect(refractometer, &RefractometerProxy::measurementComplete,
@@ -313,9 +316,13 @@ void NativeShotReviewActionSource::publishRefractometerState()
         || (m_refractometer && m_refractometer->measuring()));
     setRefractometerTds(m_refractometer ? m_refractometer->tds() : 0.0);
     setRefractometerTemperature(m_refractometer ? m_refractometer->temperature() : 0.0);
+    setRefractometerBatteryLevel(m_refractometer ? m_refractometer->batteryLevel() : -1);
+    setRefractometerBatteryCharging(m_refractometer && m_refractometer->batteryCharging());
     setRefractometerName(m_refractometer ? m_refractometer->name() : QString());
     setSavedRefractometerAddress(m_settings ? m_settings->savedRefractometerAddress() : QString());
-    setSavedRefractometerName(m_settings ? m_settings->savedRefractometerName() : QString());
+    const QString savedName = m_settings ? m_settings->savedRefractometerName() : QString();
+    setSavedRefractometerName(savedName);
+    setSavedRefractometerModel(refractometerModelId(refractometerModelForName(savedName)));
 }
 
 void NativeShotReviewActionSource::openClient(const QString& clientId, bool native)

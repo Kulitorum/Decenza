@@ -85,6 +85,7 @@ class ShotProjection {
     // raw grinder identity.
     Q_PROPERTY(QString equipmentName MEMBER equipmentName)
     Q_PROPERTY(double drinkTdsPct MEMBER drinkTdsPct)
+    Q_PROPERTY(double drinkTdsTempC MEMBER drinkTdsTempC)
     Q_PROPERTY(double drinkEyPct MEMBER drinkEyPct)
     Q_PROPERTY(QString espressoNotes MEMBER espressoNotes)
     Q_PROPERTY(QString beanNotes MEMBER beanNotes)
@@ -206,6 +207,7 @@ public:
     QString equipmentState;  // "", "older", or "retired" (add-equipment-packages 4b.7)
     QString equipmentName;   // package display name (default "{brand} {model}")
     double drinkTdsPct = 0.0;
+    double drinkTdsTempC = 0.0;
     double drinkEyPct = 0.0;
     QString espressoNotes;
     QString beanNotes;

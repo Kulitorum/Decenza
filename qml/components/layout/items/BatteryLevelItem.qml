@@ -22,20 +22,12 @@ LayoutWidgetItem {
 
     readonly property int level: HostStatusService.state.batteryPercent
 
-    readonly property color levelColor: WidgetColor.resolve(colorChoice,
-                                        level > 50 ? Theme.successColor :
-                                        level > 20 ? Theme.warningColor : Theme.errorColor)
+    readonly property color levelColor: WidgetColor.resolve(colorChoice, Theme.batteryColor(level, false))
 
-    readonly property string iconSource: {
-        if (level <= 10)      return "qrc:/icons/battery-0.svg"
-        if (level <= 37)      return "qrc:/icons/battery-25.svg"
-        if (level <= 62)      return "qrc:/icons/battery-50.svg"
-        if (level <= 87)      return "qrc:/icons/battery-75.svg"
-        return "qrc:/icons/battery-100.svg"
-    }
+    readonly property string iconSource: Theme.batteryIcon(level, false)
 
     readonly property string accessibleText: {
-        var warning = root.level <= 20
+        var warning = root.level <= Theme.batteryLowPercent
             ? ". " + TranslationManager.translate("battery.accessible.warning", "Warning: battery level is low")
             : ""
         return TranslationManager.translate("battery.accessible.level", "Battery level: %1 percent").arg(root.level) + warning

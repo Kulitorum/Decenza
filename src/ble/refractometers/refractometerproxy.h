@@ -9,7 +9,7 @@
 // A stable QML identity for the connected refractometer, if there is one.
 //
 // Same shape and the same reason as ScaleDeviceProxy (see scaledeviceproxy.h): the name was a
-// context property because main() re-points it — at a DiFluid R1 or R2 driver when one connects,
+// context property because main() re-points it — at a DiFluid driver when one connects,
 // and back at nullptr when it goes away, five sites in all — and a QML_SINGLETON is created once
 // per type and cannot be re-pointed.
 //
@@ -35,6 +35,8 @@ class RefractometerProxy : public QObject {
     Q_PROPERTY(QString name READ name NOTIFY nameChanged)
     Q_PROPERTY(bool autoTest READ autoTest NOTIFY autoTestChanged)
     Q_PROPERTY(bool supportsAutoTest READ supportsAutoTest NOTIFY targetChanged)
+    Q_PROPERTY(int batteryLevel READ batteryLevel NOTIFY batteryChanged)
+    Q_PROPERTY(bool batteryCharging READ batteryCharging NOTIFY batteryChanged)
 
 public:
     explicit RefractometerProxy(QObject* parent = nullptr);
@@ -49,6 +51,8 @@ public:
     QString name() const { return m_target ? m_target->name() : QString(); }
     bool autoTest() const { return m_target && m_target->autoTest(); }
     bool supportsAutoTest() const { return m_target && m_target->supportsAutoTest(); }
+    int batteryLevel() const { return m_target ? m_target->batteryLevel() : -1; }
+    bool batteryCharging() const { return m_target && m_target->batteryCharging(); }
 
 public slots:
     // The whole Q_INVOKABLE surface of RefractometerDevice, so migrating from a context property
@@ -70,6 +74,7 @@ signals:
     void measuringChanged();
     void nameChanged();
     void autoTestChanged();
+    void batteryChanged();
     void measurementComplete();
     void averageProgress(int completed, int total);
     void errorOccurred(const QString& error);
