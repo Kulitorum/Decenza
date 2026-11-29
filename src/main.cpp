@@ -266,6 +266,8 @@ extern "C" const char* __ubsan_default_options()
 #include "ble/scales/decentscalewifi.h"
 #include "ble/refractometers/difluidr1.h"
 #include "ble/refractometers/difluidr2.h"
+#include "ble/refractometers/difluidrs.h"
+#include "ble/refractometers/refractometermodel.h"
 #include "ble/refractometers/refractometerdevice.h"
 #if defined(Q_OS_IOS) || defined(Q_OS_MACOS)
 #include "ble/transport/corebluetooth/corebluetoothscalebletransport.h" // IWYU pragma: keep
@@ -2320,6 +2322,7 @@ int main(int argc, char *argv[])
 #endif
         &belkaPortal, mainController.hdsFirmwareUpdate());
     settingsConnectionsSource.setShotHistory(mainController.shotHistory());
+    settingsConnectionsSource.setRefractometer(&refractometerProxy);
     settingsPreferencesSource.setScreensaverManager(&screensaverManager);
     settingsPreferencesSource.setBatteryManager(&batteryManager);
     settingsPreferencesSource.setShotReporter(mainController.shotReporter());
@@ -3630,7 +3633,7 @@ int main(int argc, char *argv[])
         }
     });
 
-    // === Refractometer (DiFluid R1 / R2) ===
+    // === Refractometer (DiFluid R1 / R2 / RS) ===
     // The `refractometer` unique_ptr itself is declared up with the engine —
     // see the note there for why the order matters. The QML-facing proxy starts with no
     // target, which is the normal state: a refractometer is only connected while the
@@ -3682,11 +3685,15 @@ int main(int argc, char *argv[])
 #else
         auto* transport = new QtScaleBleTransport();
 #endif
-        // Pick the driver by advertised name. R1 prefix is checked first because
-        // it's the strict prefix match; R2 is the broader heuristic.
-        if (DiFluidR1::isR1Device(device.name())) {
+        // Anything paired as a refractometer that is not an R1 or RS is driven as an R2.
+        switch (refractometerModelForName(device.name())) {
+        case RefractometerModel::R1:
             refractometer = std::make_unique<DiFluidR1>(transport);
-        } else {
+            break;
+        case RefractometerModel::RS:
+            refractometer = std::make_unique<DiFluidRS>(transport);
+            break;
+        default:
             refractometer = std::make_unique<DiFluidR2>(transport);
         }
         // INFO: the connect attempt starting is the user's story — it is what
@@ -3718,19 +3725,19 @@ int main(int argc, char *argv[])
         // connection existed only to copy them into the private buffer.
 
         // Surface actionable measurement errors ("No liquid detected", "Beyond
-        // range", …) to the error dialog, mirroring the physical scale's
-        // errorOccurred → BLEManager::errorOccurred wiring. requestMeasurement()
-        // is user-initiated (Post-Shot Review / Settings buttons), so an error
-        // here is a direct response to a tap, not background-scan noise.
+        // range", …) to the error dialog. requestMeasurement() is user-initiated
+        // (Post-Shot Review / Settings buttons), so an error here is a direct
+        // response to a tap, not background-scan noise.
         QObject::connect(refractometer.get(), &RefractometerDevice::errorOccurred,
-                         &bleManager, &BLEManager::errorOccurred);
+                         &bleManager, &BLEManager::refractometerErrorOccurred);
+        QObject::connect(refractometer.get(), &RefractometerDevice::connectFailed,
+                         &bleManager, &BLEManager::reportRefractometerConnectFailure);
 
         // Auto Test lives in Settings, not on the device, because the R2 is only
         // connected while the post-shot review page is open — a device-only control
         // would be unusable almost everywhere the user might want to change it. So
-        // Settings holds the intent and we push it to the device on every connect.
-        // The device stores it too; writing on each connect just keeps the two in
-        // step when the setting was changed with the R2 away.
+        // Settings holds the intent and the driver checks it against the device on
+        // every connect, writing only when the two differ.
         if (refractometer->supportsAutoTest()) {
             RefractometerDevice* refPtr = refractometer.get();
             // Auto Test only. Making it also raise the device's test count so unattended

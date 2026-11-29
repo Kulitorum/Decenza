@@ -757,6 +757,8 @@ set(SOURCES
     src/ble/refractometers/refractometerproxy.cpp
     src/ble/refractometers/difluidr2.cpp
     src/ble/refractometers/difluidr1.cpp
+    src/ble/refractometers/difluidrs.cpp
+    src/ble/refractometers/difluidframe.cpp
     src/ble/refractometers/aes128.cpp
     src/ble/scales/eurekaprecisascale.cpp
     src/ble/scales/solobaristascale.cpp
@@ -1916,6 +1918,7 @@ set(QML_FILES
     qml/components/De1CommunicationErrorDialog.qml
     qml/components/ProfileRefusedDialog.qml
     qml/components/ColoredIcon.qml
+    qml/components/BatteryLevelIndicator.qml
     qml/components/SearchKeywordChip.qml
     qml/components/CrtOverlay.qml
     qml/components/CrtShaderEffect.qml

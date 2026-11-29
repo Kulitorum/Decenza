@@ -53,10 +53,6 @@ public:
     void disconnectFromDevice() override;
     void requestMeasurement() override;
 
-    // BLE name matching — call before scale detection to prevent
-    // misclassification. R1 advertises with names starting `DFT_TDJ_*`.
-    static bool isR1Device(const QString& name);
-
     // Pure helpers — exposed for unit testing against the captured vectors.
     static std::array<uint8_t, 16> deriveKey(const QByteArray& salt);
     static QByteArray decryptFrame(const QByteArray& ciphertext,

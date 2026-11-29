@@ -22,9 +22,12 @@ class ShotReviewActionState
     PROP(bool refractometerMeasuring READONLY)
     PROP(double refractometerTds READONLY)
     PROP(double refractometerTemperature READONLY)
+    PROP(int refractometerBatteryLevel READONLY)
+    PROP(bool refractometerBatteryCharging READONLY)
     PROP(QString refractometerName READONLY)
     PROP(QString savedRefractometerAddress READONLY)
     PROP(QString savedRefractometerName READONLY)
+    PROP(QString savedRefractometerModel READONLY)
     PROP(QString refractometerOwnerReviewId READONLY)
 
     SLOT(void execute(QString requestId, QString operation, QVariantMap arguments))
@@ -36,4 +39,5 @@ class ShotReviewActionState
     SIGNAL(refractometerMeasurementComplete(QString reviewId))
     SIGNAL(refractometerReading(QString reviewId, double tds))
     SIGNAL(refractometerAverageProgress(QString reviewId, int completed, int total))
+    SIGNAL(refractometerError(QString reviewId, QString message))
 }

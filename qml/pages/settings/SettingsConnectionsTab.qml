@@ -36,6 +36,7 @@ Item {
     readonly property string primaryScaleAddress: connectionSnapshot.primaryScaleAddress || ""
     readonly property string savedRefractometerAddress: connectionSnapshot.savedRefractometerAddress || ""
     readonly property string savedRefractometerName: connectionSnapshot.savedRefractometerName || ""
+    readonly property string savedRefractometerModel: connectionSnapshot.savedRefractometerModel || ""
     readonly property var discoveredDevices: connectionSnapshot.discoveredDevices || []
     readonly property var discoveredScales: connectionSnapshot.discoveredScales || []
     readonly property var discoveredRefractometers: connectionSnapshot.discoveredRefractometers || []
@@ -2587,46 +2588,9 @@ Item {
                             wrapMode: Text.Wrap
                         }
 
-                        Row {
-                            spacing: Theme.scaled(4)
-                            visible: connectionsTab.connectionSnapshot.scale !== undefined && connectionsTab.scaleState.batteryLevel >= 0 && connectionsTab.scaleState.batteryLevel <= 100
-
-                            // While charging, the BT path reports a 0xFF sentinel that our parser
-                            // maps to batteryLevel=100, and the WiFi percent is similarly unreliable
-                            // when plugged in. Mirror ScaleBatteryItem.qml's treatment: swap the
-                            // icon to battery-charging.svg and replace the percent with "Charging".
-                            readonly property bool charging: connectionsTab.connectionSnapshot.scale !== undefined && connectionsTab.scaleState.charging
-
-                            Image {
-                                anchors.verticalCenter: parent.verticalCenter
-                                source: {
-                                    if (parent.charging) return "qrc:/icons/battery-charging.svg"
-                                    var level = connectionsTab.connectionSnapshot.scale !== undefined ? connectionsTab.scaleState.batteryLevel : 0
-                                    if (level <= 10) return "qrc:/icons/battery-0.svg"
-                                    if (level <= 37) return "qrc:/icons/battery-25.svg"
-                                    if (level <= 62) return "qrc:/icons/battery-50.svg"
-                                    if (level <= 87) return "qrc:/icons/battery-75.svg"
-                                    return "qrc:/icons/battery-100.svg"
-                                }
-                                sourceSize.width: Theme.scaled(14)
-                                sourceSize.height: Theme.scaled(14)
-                                Accessible.ignored: true
-                            }
-
-                            Text {
-                                text: parent.charging
-                                      ? TranslationManager.translate("scaleBattery.display.charging", "Charging")
-                                      : (connectionsTab.connectionSnapshot.scale !== undefined ? connectionsTab.scaleState.batteryLevel : 0) + "%"
-                                color: {
-                                    if (parent.charging) return Theme.successColor
-                                    var level = connectionsTab.connectionSnapshot.scale !== undefined ? connectionsTab.scaleState.batteryLevel : 0
-                                    if (level > 50) return Theme.successColor
-                                    if (level > 20) return Theme.warningColor
-                                    return Theme.errorColor
-                                }
-                                font.pixelSize: Theme.labelFont.pixelSize
-                                Accessible.ignored: true
-                            }
+                        BatteryLevelIndicator {
+                            level: connectionsTab.connectionSnapshot.scale !== undefined ? connectionsTab.scaleState.batteryLevel : -1
+                            charging: connectionsTab.connectionSnapshot.scale !== undefined && connectionsTab.scaleState.charging
                         }
                     }
 
@@ -3058,6 +3022,16 @@ Item {
                                 border.color: Theme.primaryColor
                                 border.width: 1
 
+                                // Its parts are ignored, so the row is read as one summary.
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: [
+                                    connectionsTab.savedRefractometerName || TranslationManager.translate("connections.refractometer", "Refractometer"),
+                                    connectionsTab.connectionSnapshot.refractometerConnected
+                                        ? TranslationManager.translate("connections.connected", "Connected")
+                                        : TranslationManager.translate("connections.notConnected", "Not connected"),
+                                    refBattery.spokenText
+                                ].filter(part => part !== "").join(", ")
+
                                 RowLayout {
                                     anchors.fill: parent
                                     anchors.leftMargin: Theme.scaled(10)
@@ -3080,6 +3054,18 @@ Item {
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
                                         Accessible.ignored: true
+                                    }
+
+                                    // The last level reported: the refractometer is only
+                                    // connected while shot review is open.
+                                    BatteryLevelIndicator {
+                                        id: refBattery
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Accessible.ignored: true
+                                        level: connectionsTab.connectionSnapshot.refractometerBatteryLevel ?? -1
+                                        // Charging is live state; a disconnected device keeps only its last level.
+                                        charging: connectionsTab.connectionSnapshot.refractometerConnected === true
+                                                  && connectionsTab.connectionSnapshot.refractometerBatteryCharging === true
                                     }
 
                                     // Type badge
@@ -3111,14 +3097,10 @@ Item {
                             AccessibleButton {
                                 id: autoTestButton
                                 readonly property bool autoTestOn: appPreferenceWrite.displayedValue("refractometerAutoTest", connectionsTab.preference("app.refractometerAutoTest", false))
-                                // An R1 has no Auto Test. Offering the toggle anyway
-                                // persisted a setting that the device never honoured and
-                                // that main.cpp never even wired up, with no feedback.
-                                // While disconnected the saved name is the only evidence
-                                // of which model is paired.
-                                readonly property bool deviceSupports:
-                                    (connectionsTab.savedRefractometerName || "")
-                                        .toLowerCase().indexOf("dft_tdj") !== 0
+                                // Only the R2 has Auto Test. Offering the toggle for an R1
+                                // or RS persisted a setting the device never honoured, with
+                                // no feedback.
+                                readonly property bool deviceSupports: connectionsTab.savedRefractometerModel === "r2"
 
                                 visible: deviceSupports
                                 text: autoTestOn

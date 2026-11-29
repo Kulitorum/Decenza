@@ -55,8 +55,8 @@ Item {
         Rectangle {
             visible: root.channelingDetected
             width: channelingRow.width + Theme.spacingMedium * 2
-            height: Theme.scaled(28)
-            radius: Theme.scaled(14)
+            height: Theme.chipHeight
+            radius: height / 2
             color: Qt.rgba(Theme.errorColor.r, Theme.errorColor.g, Theme.errorColor.b, 0.15)
             border.color: Theme.errorColor
             border.width: Theme.scaled(1)
@@ -90,8 +90,8 @@ Item {
         Rectangle {
             visible: root.grindIssueDetected
             width: grindRow.width + Theme.spacingMedium * 2
-            height: Theme.scaled(28)
-            radius: Theme.scaled(14)
+            height: Theme.chipHeight
+            radius: height / 2
             color: Qt.rgba(Theme.warningColor.r, Theme.warningColor.g, Theme.warningColor.b, 0.15)
             border.color: Theme.warningColor
             border.width: Theme.scaled(1)
@@ -126,8 +126,8 @@ Item {
         Rectangle {
             visible: root.pourTruncatedDetected
             width: puckFailedRow.width + Theme.spacingMedium * 2
-            height: Theme.scaled(28)
-            radius: Theme.scaled(14)
+            height: Theme.chipHeight
+            radius: height / 2
             color: Qt.rgba(Theme.errorColor.r, Theme.errorColor.g, Theme.errorColor.b, 0.15)
             border.color: Theme.errorColor
             border.width: Theme.scaled(1)
@@ -161,8 +161,8 @@ Item {
         Rectangle {
             visible: root.skipFirstFrameDetected
             width: skipFrameRow.width + Theme.spacingMedium * 2
-            height: Theme.scaled(28)
-            radius: Theme.scaled(14)
+            height: Theme.chipHeight
+            radius: height / 2
             color: Qt.rgba(Theme.errorColor.r, Theme.errorColor.g, Theme.errorColor.b, 0.15)
             border.color: Theme.errorColor
             border.width: Theme.scaled(1)
@@ -205,8 +205,8 @@ Item {
             visible: !root.channelingDetected && !root.grindIssueDetected && !root.skipFirstFrameDetected && !root.pourTruncatedDetected
                      && root.verdictCategory !== "insufficientData"
             width: cleanRow.width + Theme.spacingMedium * 2
-            height: Theme.scaled(28)
-            radius: Theme.scaled(14)
+            height: Theme.chipHeight
+            radius: height / 2
             color: Qt.rgba(Theme.successColor.r, Theme.successColor.g, Theme.successColor.b, 0.15)
             border.color: Theme.successColor
             border.width: Theme.scaled(1)
@@ -241,8 +241,8 @@ Item {
         // warning/severity-graded. Mirrors the chip tint pattern above.
         Rectangle {
             width: summaryRow.width + Theme.spacingMedium * 2
-            height: Theme.scaled(28)
-            radius: Theme.scaled(14)
+            height: Theme.chipHeight
+            radius: height / 2
             color: root.worthOpening
                 ? Qt.rgba(Theme.primaryColor.r, Theme.primaryColor.g,
                           Theme.primaryColor.b, 0.15)

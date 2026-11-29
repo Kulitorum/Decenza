@@ -23,6 +23,7 @@ void RefractometerProxy::setTarget(RefractometerDevice* target)
         connect(m_target, &RefractometerDevice::measuringChanged, this, &RefractometerProxy::measuringChanged);
         connect(m_target, &RefractometerDevice::nameChanged, this, &RefractometerProxy::nameChanged);
         connect(m_target, &RefractometerDevice::autoTestChanged, this, &RefractometerProxy::autoTestChanged);
+        connect(m_target, &RefractometerDevice::batteryChanged, this, &RefractometerProxy::batteryChanged);
         connect(m_target, &RefractometerDevice::measurementComplete, this, &RefractometerProxy::measurementComplete);
         connect(m_target, &RefractometerDevice::measurementStarted, this, &RefractometerProxy::measurementStarted);
         connect(m_target, &RefractometerDevice::measurementFinished, this, &RefractometerProxy::measurementFinished);
@@ -41,6 +42,7 @@ void RefractometerProxy::setTarget(RefractometerDevice* target)
     emit measuringChanged();
     emit nameChanged();
     emit autoTestChanged();
+    emit batteryChanged();
 }
 
 void RefractometerProxy::setAutoTest(bool enabled)

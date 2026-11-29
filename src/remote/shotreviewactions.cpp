@@ -122,11 +122,17 @@ void ShotReviewActions::setNode(QRemoteObjectNode* node)
                     this, [update](double) { update(); });
             connect(m_state, &ShotReviewActionStateReplica::refractometerTemperatureChanged,
                     this, [update](double) { update(); });
+            connect(m_state, &ShotReviewActionStateReplica::refractometerBatteryLevelChanged,
+                    this, [update](int) { update(); });
+            connect(m_state, &ShotReviewActionStateReplica::refractometerBatteryChargingChanged,
+                    this, [update](bool) { update(); });
             connect(m_state, &ShotReviewActionStateReplica::refractometerNameChanged,
                     this, [update](const QString&) { update(); });
             connect(m_state, &ShotReviewActionStateReplica::savedRefractometerAddressChanged,
                     this, [update](const QString&) { update(); });
             connect(m_state, &ShotReviewActionStateReplica::savedRefractometerNameChanged,
+                    this, [update](const QString&) { update(); });
+            connect(m_state, &ShotReviewActionStateReplica::savedRefractometerModelChanged,
                     this, [update](const QString&) { update(); });
             connect(m_state, &ShotReviewActionStateReplica::refractometerOwnerReviewIdChanged,
                     this, [update](const QString&) { update(); });
@@ -144,6 +150,8 @@ void ShotReviewActions::setNode(QRemoteObjectNode* node)
                     this, &ShotReviewActions::refractometerAverageProgress);
             connect(m_state, &ShotReviewActionStateReplica::refractometerReading,
                     this, &ShotReviewActions::refractometerReading);
+            connect(m_state, &ShotReviewActionStateReplica::refractometerError,
+                    this, &ShotReviewActions::refractometerError);
             connect(m_state, &ShotReviewActionStateReplica::actionCompleted, this,
                     [this](const QString& id, const QString& op, bool success,
                            const QVariantMap& result, const QString& reason) {
@@ -210,9 +218,12 @@ bool ShotReviewActions::refractometerConnected() const { return ready() && m_sta
 bool ShotReviewActions::refractometerMeasuring() const { return ready() && m_state->refractometerMeasuring(); }
 double ShotReviewActions::refractometerTds() const { return ready() ? m_state->refractometerTds() : 0.0; }
 double ShotReviewActions::refractometerTemperature() const { return ready() ? m_state->refractometerTemperature() : 0.0; }
+int ShotReviewActions::refractometerBatteryLevel() const { return ready() ? m_state->refractometerBatteryLevel() : -1; }
+bool ShotReviewActions::refractometerBatteryCharging() const { return ready() && m_state->refractometerBatteryCharging(); }
 QString ShotReviewActions::refractometerName() const { return ready() ? m_state->refractometerName() : QString(); }
 QString ShotReviewActions::savedRefractometerAddress() const { return ready() ? m_state->savedRefractometerAddress() : QString(); }
 QString ShotReviewActions::savedRefractometerName() const { return ready() ? m_state->savedRefractometerName() : QString(); }
+QString ShotReviewActions::savedRefractometerModel() const { return ready() ? m_state->savedRefractometerModel() : QString(); }
 QString ShotReviewActions::refractometerOwnerReviewId() const { return ready() ? m_state->refractometerOwnerReviewId() : QString(); }
 
 int ShotReviewActions::decentUploadedResult() const

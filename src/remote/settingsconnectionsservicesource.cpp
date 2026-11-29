@@ -3,6 +3,8 @@
 #include "ble/blemanager.h"
 #include "ble/belkaportaldevice.h"
 #include "ble/de1device.h"
+#include "ble/refractometers/refractometermodel.h"
+#include "ble/refractometers/refractometerproxy.h"
 #include "ble/scaledeviceproxy.h"
 #include "core/hdsfirmwareupdatecontroller.h"
 #include "core/settings.h"
@@ -231,6 +233,17 @@ void NativeSettingsConnectionsServiceSource::refresh()
     refreshPortalCalibration();
 }
 
+void NativeSettingsConnectionsServiceSource::setRefractometer(RefractometerProxy* refractometer)
+{
+    if (m_refractometer) disconnect(m_refractometer, nullptr, this, nullptr);
+    m_refractometer = refractometer;
+    if (refractometer) {
+        connect(refractometer, &RefractometerProxy::batteryChanged,
+                this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    }
+    refreshSnapshot();
+}
+
 void NativeSettingsConnectionsServiceSource::setShotHistory(ShotHistoryStorage* history)
 {
     if (m_shotHistory) disconnect(m_shotHistory, nullptr, this, nullptr);
@@ -306,7 +319,13 @@ void NativeSettingsConnectionsServiceSource::refreshSnapshot()
         snapshot.insert(QStringLiteral("knownScalesRevision"), m_knownScalesRevision);
         snapshot.insert(QStringLiteral("savedRefractometerAddress"), settings->savedRefractometerAddress());
         snapshot.insert(QStringLiteral("savedRefractometerName"), settings->savedRefractometerName());
+        snapshot.insert(QStringLiteral("savedRefractometerModel"),
+                        refractometerModelId(refractometerModelForName(settings->savedRefractometerName())));
         snapshot.insert(QStringLiteral("refractometerRevision"), m_refractometerRevision);
+    }
+    if (const auto refractometer = m_refractometer.data()) {
+        snapshot.insert(QStringLiteral("refractometerBatteryLevel"), refractometer->batteryLevel());
+        snapshot.insert(QStringLiteral("refractometerBatteryCharging"), refractometer->batteryCharging());
     }
     if (ble) {
         snapshot.insert(QStringLiteral("discoveredDevices"), ble->discoveredDevices());

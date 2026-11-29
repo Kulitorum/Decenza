@@ -762,9 +762,49 @@ private slots:
                 db, shotId, {{"enjoyment", 70.0}, {"barista", QString()}, {"grinderSetting", "2.4"},
                              {"drinkTds", 0.0}}));
             QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, shotId, {{"enjoyment", "70"}}));
+            // The refractometer temperature is saved but Visualizer has no field for it.
+            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, shotId, {{"drinkTdsTempC", 21.5}}));
             QVERIFY(ShotHistoryStorage::readVisualizerDirtyStatic(db, shotId, &dirty, &seq));
             QCOMPARE(dirty, 0u);
             QCOMPARE(seq, qint64(0));
+            QCOMPARE(ShotHistoryStorage::loadShotRecordStatic(db, shotId).drinkTdsTempC, 21.5);
+
+            // On a shot of its own, since a TDS change marks Visualizer fields: the
+            // temperature belongs to the reading, so a TDS write without one keeps it
+            // only while the TDS is unchanged, and 0 is stored as NULL like the insert.
+            QSqlQuery seed(db);
+            QVERIFY(seed.exec("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, drink_tds, "
+                              "drink_tds_temp_c) VALUES ('tds-temp', 1001, 'P', 25.0, 9.0, 21.5)"));
+            const qint64 tempShot = seed.lastInsertId().toLongLong();
+            const auto tempC = [&] { return ShotHistoryStorage::loadShotRecordStatic(db, tempShot).drinkTdsTempC; };
+            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, tempShot, {{"drinkTds", 9.0}}));
+            QCOMPARE(tempC(), 21.5);
+            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, tempShot, {{"drinkTds", 9.1}}));
+            QCOMPARE(tempC(), 0.0);
+            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, tempShot, {{"drinkTds", 9.2}, {"drinkTdsTempC", 22.0}}));
+            QCOMPARE(tempC(), 22.0);
+            // A Visualizer pull that changes the TDS clears it too, and says so. The edits
+            // above are first marked sent, or the pull would rightly leave them alone.
+            quint32 tempDirty = 0;
+            qint64 tempSeq = 0;
+            QVERIFY(ShotHistoryStorage::readVisualizerDirtyStatic(db, tempShot, &tempDirty, &tempSeq));
+            QVERIFY(ShotHistoryStorage::clearVisualizerDirtyStatic(db, tempShot, tempDirty, tempSeq));
+            QVariantMap pulled;
+            QVariantMap before;
+            QVERIFY(ShotHistoryStorage::applyVisualizerPullStatic(db, tempShot, {{"drinkTds", 9.5}}, &pulled, &before));
+            QCOMPARE(tempC(), 0.0);
+            QVERIFY(pulled.contains("drinkTdsTempC"));
+            QCOMPARE(pulled.value("drinkTdsTempC").toDouble(), 0.0);
+            QCOMPARE(before.value("drinkTdsTempC").toDouble(), 22.0);
+            // A pull does not touch a TDS edited here and not yet sent, nor its temperature.
+            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, tempShot, {{"drinkTds", 9.6}, {"drinkTdsTempC", 21.0}}));
+            QVERIFY(ShotHistoryStorage::applyVisualizerPullStatic(db, tempShot, {{"drinkTds", 9.8}}, &pulled, &before));
+            QCOMPARE(tempC(), 21.0);
+            QVERIFY(!pulled.contains("drinkTdsTempC"));
+            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, tempShot, {{"drinkTdsTempC", 0.0}}));
+            QVERIFY(seed.exec(QString("SELECT drink_tds_temp_c IS NULL FROM shots WHERE id = %1").arg(tempShot)));
+            QVERIFY(seed.next());
+            QVERIFY(seed.value(0).toBool());
 
             QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, shotId, {{"enjoyment", 85}, {"barista", "Jeff"}}));
             QVERIFY(ShotHistoryStorage::readVisualizerDirtyStatic(db, shotId, &dirty, &seq));

@@ -39,9 +39,14 @@ class ShotReviewActions final : public RemoteService
     Q_PROPERTY(bool refractometerMeasuring READ refractometerMeasuring NOTIFY stateChanged FINAL)
     Q_PROPERTY(double refractometerTds READ refractometerTds NOTIFY stateChanged FINAL)
     Q_PROPERTY(double refractometerTemperature READ refractometerTemperature NOTIFY stateChanged FINAL)
+    // The last level the refractometer reported; -1 if unknown.
+    Q_PROPERTY(int refractometerBatteryLevel READ refractometerBatteryLevel NOTIFY stateChanged FINAL)
+    Q_PROPERTY(bool refractometerBatteryCharging READ refractometerBatteryCharging NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString refractometerName READ refractometerName NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString savedRefractometerAddress READ savedRefractometerAddress NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString savedRefractometerName READ savedRefractometerName NOTIFY stateChanged FINAL)
+    // refractometerModelId() of the saved name: "r1", "r2", "rs" or empty.
+    Q_PROPERTY(QString savedRefractometerModel READ savedRefractometerModel NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString refractometerOwnerReviewId READ refractometerOwnerReviewId NOTIFY stateChanged FINAL)
 public:
     ~ShotReviewActions() override;
@@ -70,9 +75,12 @@ public:
     bool refractometerMeasuring() const;
     double refractometerTds() const;
     double refractometerTemperature() const;
+    int refractometerBatteryLevel() const;
+    bool refractometerBatteryCharging() const;
     QString refractometerName() const;
     QString savedRefractometerAddress() const;
     QString savedRefractometerName() const;
+    QString savedRefractometerModel() const;
     QString refractometerOwnerReviewId() const;
     Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE QString executeFileOperation(const QString& operation, const QVariantMap& arguments);
@@ -99,6 +107,7 @@ signals:
     void refractometerMeasurementComplete(const QString& reviewId);
     void refractometerAverageProgress(const QString& reviewId, int completed, int total);
     void refractometerReading(const QString& reviewId, double tds);
+    void refractometerError(const QString& reviewId, const QString& message);
     void refractometerMeasuringChanged();
 private:
     friend struct ShotReviewActionsForeign;

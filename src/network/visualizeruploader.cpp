@@ -250,6 +250,9 @@ bool VisualizerUploader::uploadShotFromHistory(const ShotProjection& shotData)
     // typed. Here, not in buildHistoryShotJson, which also writes local exports.
     ShotProjection forUpload = shotData;
     forUpload.espressoNotes = VisualizerNotes::escapeMarkdown(shotData.espressoNotes);
+    // Local exports only: an update PATCHes Visualizer's own fields, so a copy sent
+    // here would go stale beside a TDS changed later, and a recovery would restore that pair.
+    forUpload.drinkTdsTempC = 0;
     sendUpload(buildHistoryShotJson(forUpload, false, machineState));
     return true;
 }
@@ -1226,6 +1229,7 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
         root["decenza_weight_source"] = shotData.weightSource;
         root["decenza_portal_mounting_mode"] = shotData.portalMountingMode;
     }
+    if (shotData.drinkTdsTempC > 0) root["decenza_drink_tds_temp_c"] = shotData.drinkTdsTempC;
     root["version"] = 2;
 
     // Use original timestamp from the shot

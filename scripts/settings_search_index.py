@@ -452,7 +452,7 @@ TYPE_CLASSES = {
         "Connections", "Timer", "QtObject", "SharedMarkdownSource", "PreferenceWrite", "LayoutWrite", "ExternalUrlOpener", "LocalFileTransfer", "LocalFileDownload", "HostFileDownload", "LocalTextFileReader", "SystemLogDownload", "LanguageFileActions", "ProgressBar", "BusyIndicator", "Gradient",
         "GradientStop", "Behavior", "NumberAnimation", "SequentialAnimation", "PauseAnimation",
         "ListModel", "ListElement", "LayoutPreview", "DecentUploadStatus", "QrCode",
-        "ShotMapScreensaver", "ScrollDownIndicator",
+        "ShotMapScreensaver", "ScrollDownIndicator", "BatteryLevelIndicator",
         # A checklist line: its children (the switch or button that meets it) are walked.
         "ChecklistRow",
     },

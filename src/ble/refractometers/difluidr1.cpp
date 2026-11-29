@@ -123,10 +123,6 @@ DiFluidR1::~DiFluidR1() {
     }
 }
 
-bool DiFluidR1::isR1Device(const QString& name) {
-    return name.startsWith(QStringLiteral("DFT_TDJ"), Qt::CaseInsensitive);
-}
-
 std::array<uint8_t, 16> DiFluidR1::deriveKey(const QByteArray& salt) {
     std::array<uint8_t, 16> key{};
     for (int i = 0; i < 6; ++i) {

@@ -256,14 +256,6 @@ void QtScaleBleTransport::enableNotifications(const QBluetoothUuid& serviceUuid,
                                               const QBluetoothUuid& characteristicUuid) {
     QT_TRANSPORT_LOG(QString("Enabling notifications for %1").arg(characteristicUuid.toString()));
 
-    // notificationsEnabled() is still emitted without waiting for the CCCD ACK:
-    // some scales (Bookoo) reject the write and notify anyway, and the Nordic
-    // library reported success regardless for the same reason. What now waits is
-    // the QUEUE SLOT, not the driver — the descriptor write occupies the radio
-    // whether or not its answer means anything to us, and that occupancy is the
-    // whole subject of #1819.
-    emit notificationsEnabled(characteristicUuid);
-
     submitGattOperation(characteristicUuid, gattLabel("enable notifications"),
                         [this, serviceUuid, characteristicUuid]() {
         if (!isLinkReady()) {
@@ -304,6 +296,13 @@ void QtScaleBleTransport::enableNotifications(const QBluetoothUuid& serviceUuid,
         emit notificationsIssued(characteristicUuid);
         service->writeDescriptor(cccd, QByteArray::fromHex("0100"));
     });
+
+    // Emitted without waiting for the CCCD ACK: some scales (Bookoo) reject the
+    // write and notify anyway, and the Nordic library reported success regardless.
+    // But after the CCCD write is queued, so a write the driver sends in response
+    // queues behind it rather than reaching the device before notifications are on.
+    // The queue slot is what waits (#1819), not the driver.
+    emit notificationsEnabled(characteristicUuid);
 }
 
 void QtScaleBleTransport::writeCharacteristic(const QBluetoothUuid& serviceUuid,

@@ -356,6 +356,7 @@ ShotFileParser::ParseResult ShotFileParser::parseVisualizerShot(const QJsonObjec
     }
     result.record.grinderSetting = shotJson.value("grinder_setting").toString();
     result.record.drinkTds = jsonToScalar(shotJson.value("drink_tds"));
+    result.record.drinkTdsTempC = jsonToScalar(shotJson.value("decenza_drink_tds_temp_c"));
     result.record.drinkEy  = jsonToScalar(shotJson.value("drink_ey"));
     result.record.summary.enjoyment = qRound(jsonToScalar(shotJson.value("espresso_enjoyment")));
     // Visualizer returns notes as rich-text HTML since 2026-08-02.

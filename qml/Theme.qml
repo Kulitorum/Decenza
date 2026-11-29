@@ -456,6 +456,22 @@ QtObject {
     // Helper function to scale values
     function scaled(value: real): int { return Math.round(value * scale) }
 
+    // Battery display for any accessory or the host: one set of thresholds everywhere.
+    readonly property int batteryLowPercent: 20
+    function batteryIcon(level: int, charging: bool): string {
+        if (charging) return "qrc:/icons/battery-charging.svg"
+        if (level <= 10) return "qrc:/icons/battery-0.svg"
+        if (level <= 37) return "qrc:/icons/battery-25.svg"
+        if (level <= 62) return "qrc:/icons/battery-50.svg"
+        if (level <= 87) return "qrc:/icons/battery-75.svg"
+        return "qrc:/icons/battery-100.svg"
+    }
+    function batteryColor(level: int, charging: bool): color {
+        if (charging || level > 50) return successColor
+        if (level > batteryLowPercent) return warningColor
+        return errorColor
+    }
+
     // Scale without page multiplier (for UI that should stay constant size across pages)
     function scaledBase(value: real): int {
         return Math.round(value * scale / (pageScaleMultiplier || 1.0))
@@ -1042,6 +1058,8 @@ QtObject {
 
     // Touch targets (44dp minimum per Apple/Google guidelines)
     readonly property int touchTargetMin: scaled(44)
+    // The bordered chips in the post-shot review header (quality badges, header pills).
+    readonly property int chipHeight: scaled(28)
     readonly property int touchTargetMedium: scaled(48)
     readonly property int touchTargetLarge: scaled(56)
 

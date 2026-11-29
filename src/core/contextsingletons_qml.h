@@ -765,8 +765,8 @@ public:
     }
 };
 
-// 12 references, almost all in PostShotReviewPage.qml — SettingsConnectionsTab.qml also reads
-// `Refractometer.supportsAutoTest` behind a typeof guard. The last context property.
+// The pages now reach the refractometer through ShotReviewActions and the connections
+// service; this singleton has no QML reader left. The last context property.
 //
 // Registered as RefractometerProxy but NAMED Refractometer, for the same reason as ScaleDevice:
 // main() re-points the name (five sites, at a DiFluid driver on connect and back at nullptr on

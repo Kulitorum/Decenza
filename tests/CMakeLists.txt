@@ -1530,12 +1530,13 @@ add_decenza_test(tst_wifiscalediscovery
 )
 target_link_libraries(tst_wifiscalediscovery PRIVATE decenza_wifiscaleresultlib)
 
-# --- tst_difluidr2: DiFluid R2 refractometer packet parsing and name matching ---
+# --- tst_difluidr2: DiFluid R2 and RS drivers, the shared encrypted codec, name matching ---
 add_decenza_test(tst_difluidr2
     tst_difluidr2.cpp
     ${CMAKE_SOURCE_DIR}/src/ble/refractometers/difluidr2.cpp
+    ${CMAKE_SOURCE_DIR}/src/ble/refractometers/difluidrs.cpp
 )
-target_link_libraries(tst_difluidr2 PRIVATE decenza_refractometerlib)
+target_link_libraries(tst_difluidr2 PRIVATE decenza_refractometerlib decenza_difluidcryptolib)
 
 # PORTAL transport lifecycle: subscription confirmation is not a measurement,
 # malformed/stale/disconnected samples must not appear live; graph writes bracket capture.
@@ -1550,24 +1551,24 @@ add_decenza_test(tst_belkaportal
 target_link_libraries(tst_belkaportal PRIVATE decenza_shotlib decenza_settingsserializerlib Qt6::Qml)
 target_include_directories(tst_belkaportal PRIVATE ${CMAKE_BINARY_DIR})
 
+# AES-128 and DiFluid's encrypted frame codec, for the DiFluid R1, R2 and RS tests.
+# Crypto backend: OpenSSL on Windows/Linux/Android, CommonCrypto (in libSystem) on
+# macOS and iOS. Match the Q_OS_DARWIN branch in aes128.cpp exactly.
+add_library(decenza_difluidcryptolib STATIC
+    ${CMAKE_SOURCE_DIR}/src/ble/refractometers/aes128.cpp
+    ${CMAKE_SOURCE_DIR}/src/ble/refractometers/difluidframe.cpp)
+target_link_libraries(decenza_difluidcryptolib PUBLIC decenza_testlib)
+if(NOT APPLE)
+    find_package(OpenSSL REQUIRED)
+    target_link_libraries(decenza_difluidcryptolib PUBLIC OpenSSL::Crypto)
+endif()
+
 # --- tst_difluidr1: DiFluid R1 key derivation, AES decrypt, plaintext parsing (#1307) ---
 add_decenza_test(tst_difluidr1
     tst_difluidr1.cpp
     ${CMAKE_SOURCE_DIR}/src/ble/refractometers/difluidr1.cpp
-    ${CMAKE_SOURCE_DIR}/src/ble/refractometers/aes128.cpp
 )
-# RefractometerDevice is needed on EVERY platform — keep this outside the IOS
-# branch below. It briefly lived on the OpenSSL line inside else(), which links
-# fine on desktop and would have failed only on an iOS build.
-target_link_libraries(tst_difluidr1 PRIVATE decenza_refractometerlib)
-# Crypto backend: OpenSSL on Windows/Linux/Android, CommonCrypto (in libSystem) on
-# macOS and iOS. Match the Q_OS_DARWIN branch in aes128.cpp exactly.
-if(APPLE)
-    # CommonCrypto is part of libSystem — no extra linkage needed.
-else()
-    find_package(OpenSSL REQUIRED)
-    target_link_libraries(tst_difluidr1 PRIVATE OpenSSL::Crypto)
-endif()
+target_link_libraries(tst_difluidr1 PRIVATE decenza_refractometerlib decenza_difluidcryptolib)
 
 # --- tst_logcollapse: the shared repeat-collapsing log gate (header-only, so no extra sources) ---
 add_decenza_test(tst_logcollapse

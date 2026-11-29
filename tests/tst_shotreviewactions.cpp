@@ -1181,6 +1181,10 @@ private slots:
         QTRY_COMPARE(actions->refractometerOwnerReviewId(), reviewId);
         QSignalSpy measurementComplete(actions, &ShotReviewActions::refractometerMeasurementComplete);
         QSignalSpy progress(actions, &ShotReviewActions::refractometerAverageProgress);
+        QSignalSpy refractometerError(actions, &ShotReviewActions::refractometerError);
+        emit source.refractometerError(reviewId, QStringLiteral("No liquid detected"));
+        QTRY_COMPARE(refractometerError.size(), 1);
+        QCOMPARE(refractometerError.first().at(1).toString(), QStringLiteral("No liquid detected"));
         emit source.refractometerAverageProgress(reviewId, 1, 3);
         emit source.refractometerMeasurementComplete(reviewId);
         QTRY_COMPARE(progress.size(), 1);

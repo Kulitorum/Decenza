@@ -1,5 +1,6 @@
 #pragma once
 
+#include "difluidframe.h"
 #include "refractometerdevice.h"
 
 #include <QBluetoothDeviceInfo>
@@ -18,8 +19,9 @@ class ScaleBleTransport;
  * switching for free) — it is not a ScaleDevice subclass; a refractometer is
  * not a scale.
  *
- * Protocol: header 0xDF 0xDF, func, cmd, datalen, data, additive checksum.
- * Service 0x00FF, characteristic 0xAA01.
+ * Protocol: on service 0x00FF, the encrypted DA DA frames of difluidframe.h on
+ * FF01 when the R2 has it, else DF DF (header, func, cmd, datalen, data, additive
+ * checksum) on AA01.
  *
  * Emits tdsChanged on every completed measurement, including device-initiated
  * ones (the physical button on the R2). Physically-impossible readings (the
@@ -41,6 +43,7 @@ public:
     bool isMeasuring() const override { return m_measuring; }
     QString name() const override { return m_name; }
     bool autoTest() const override { return m_autoTest; }
+    int batteryLevel() const override { return m_batteryLevel; }
     void setAutoTest(bool enabled) override;
     bool supportsAutoTest() const override { return true; }
     void setDeviceTestCount(int count) override;
@@ -54,9 +57,6 @@ public:
     static constexpr int MIN_TEST_COUNT = 1;
     static constexpr int MAX_TEST_COUNT = 10;
 
-    // BLE name matching — call before scale detection to prevent misclassification
-    static bool isR2Device(const QString& name);
-
 private slots:
     void onTransportConnected();
     void onTransportDisconnected();
@@ -68,6 +68,17 @@ private slots:
 
 private:
     void handlePacket(const QByteArray& packet);
+    void handleEncryptedNotification(const QByteArray& value);
+    void handleEncryptedMessage(const DiFluidFrame::Message& message);
+    void handleEncryptedResult(const QByteArray& payload);
+    void requestHeartbeat();
+    // FF01 when the device has it: the R2 reports runs on the channel that last spoke
+    // to it, so once FF01 is in use every command goes there.
+    void sendEncrypted(const DiFluidFrame::Command& command, const QByteArray& payload = {});
+    void applyAutoTestEcho(bool enabled);
+    // Writes Decenza's Auto Test setting only once the R2's own value is known and
+    // differs, logging the value before and after.
+    void applyWantedAutoTest();
     // One already-delimited, checksum-valid frame (header, func, cmd, dataLen, its
     // declared data bytes, checksum — exactly, no more, no less). handlePacket() is
     // the only caller, split out because a single BLE delivery can hold more than
@@ -107,7 +118,7 @@ private:
 
     ScaleBleTransport* m_transport = nullptr;
     QString m_name = "DiFluid R2";
-    QString m_deviceModel;  // From Get-Device-Model query; "DFT-R102" == genuine R2 Extract
+    QString m_deviceModel;  // From DEVICE_PROPS or Get-Device-Model; "DFT-R102" == genuine R2 Extract
     // Serial number, reassembled from its parts. Identity data, not measurement data:
     // it supports telling a genuine R2 Extract from a Brix-reporting variant, where
     // the model string alone has proven insufficient. Empty until every part arrives —
@@ -126,6 +137,9 @@ private:
     double m_tds = 0.0;
     double m_temperature = 0.0;
     bool m_measuring = false;
+    int m_batteryLevel = -1;
+    bool m_encrypted = false;  // this R2 exposes FF01
+    DiFluidFrame::Channel m_ff01;
     // Mirrors the device's own Auto Test setting, read back from it on connect and
     // after every write. Never assumed — if the query goes unanswered this stays
     // false, which matches the device's factory default and errs toward "off".
@@ -134,6 +148,8 @@ private:
     // dropped Auto Test write is indistinguishable from a device that is simply
     // off: Settings says On, the echo says off, and the log reads as normal.
     int m_autoTestRequested = -1;
+    bool m_autoTestKnown = false;
+    int m_autoTestWanted = -1;  // Decenza's setting, -1 until main.cpp applies it
     QTimer m_measurementTimer;
     // Absolute ceiling on a run, alongside the liveness watchdog. A loop test on a
     // prism that never settles emits progress every ~3s, which restarts the watchdog
