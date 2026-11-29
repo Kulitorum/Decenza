@@ -67,6 +67,9 @@ public:
     // The last check for this device and version found nothing newer.
     bool upToDate() const;
     bool deviceReady() const;
+    bool checking() const;
+    // The last check for this device could not reach DiFluid or was refused.
+    bool checkFailed() const { return m_checkFailed; }
     QString signInRefusal(const QString& email, const QString& password) const;
     bool remembersSignIn() const;
 
@@ -104,8 +107,10 @@ private:
     // True, after dropping the token, when the cloud refused it.
     bool dropTokenIfUnauthorised(const DiFluidCloudClient::Result& result, const QString& during);
     void setToken(const QString& token);
-    // Posts the sign-in; `done` gets the error, empty on success.
-    void postSignIn(const QString& email, const QString& password, std::function<void(const QString&)> done);
+    // Posts the sign-in; `done` gets the error (empty on success) and whether DiFluid
+    // itself refused the account, as opposed to the request failing on the way.
+    void postSignIn(const QString& email, const QString& password,
+                    std::function<void(const QString& error, bool refused)> done);
     void forgetSavedSignIn();
 
 #ifdef DECENZA_TESTING
@@ -115,7 +120,10 @@ private:
     DiFluidCloudClient* m_cloud;
     AppSettings m_store;
     bool m_signingIn = false;
-    bool m_silentSignIn = false;  // re-signing in with the saved sign-in, once per rejection
+    bool m_silentSignIn = false;  // re-signing in with the saved sign-in
+    // The token came from a silent renewal; if DiFluid refuses it, the owner signs in
+    // rather than renewing again, so a refused fresh token cannot loop.
+    bool m_tokenFromRenewal = false;
     QString m_signInError;
     QPointer<QNetworkReply> m_signInReply;
     QPointer<RefractometerProxy> m_refractometer;
@@ -126,6 +134,7 @@ private:
     QString m_checkedModel;
     QString m_checkedVersion;
     bool m_needsUpdate = false;
+    bool m_checkFailed = false;
     QString m_availableVersion;
     QString m_releaseNotes;
     QString m_firmwareUrl;
@@ -137,6 +146,7 @@ private:
     Step m_step = Step::None;
     QPointer<QNetworkReply> m_sessionReply;
     QString m_ssid;
+    QString m_sessionFirmwareUrl;  // fixed at start; a version check may change the offer meanwhile
     QString m_password;
     QString m_serial;
     QString m_mac;

@@ -68,7 +68,8 @@ Item {
     readonly property var refractometerFirmware: connectionSnapshot.difluidFirmware || ({
         updateAvailable: false, installedVersion: "", availableVersion: "", releaseNotes: "",
         state: "idle", failure: "", serverMessage: "", deviceReady: false,
-        signInRequired: false, signingIn: false, signInError: "", upToDate: false, remembersSignIn: false
+        signInRequired: false, signingIn: false, signInError: "", upToDate: false, remembersSignIn: false,
+        checking: false, checkFailed: false
     })
     readonly property bool usbAvailable: usbState.available === true
     readonly property var preferences: SettingsPreferencesService.preferences
@@ -984,7 +985,16 @@ Item {
         closePolicy: Dialog.CloseOnEscape | Dialog.CloseOnPressOutside
         width: Math.min((parent ? parent.width : Theme.scaled(460)) * 0.9, Theme.scaled(460))
         padding: Theme.scaled(20)
-        onOpened: connectionsTab.request("loadHdsReleaseNotes", {})
+        onOpened: {
+            connectionsTab.request("loadHdsReleaseNotes", {})
+            hdsStartUpdateButton.forceActiveFocus()
+        }
+        readonly property bool updateStarted: connectionsTab.firmwareState.updateStarted === true
+        onUpdateStartedChanged: {
+            if (opened && updateStarted)
+                AccessibilityManager.announce(TranslationManager.translate("connections.hdsUpdateRequested",
+                    "Update requested. The scale restarts if it accepts, and shows any problem on its own display."))
+        }
 
         // Single definition so the visible Text and the dialog's accessible
         // name (below) can never drift onto two different wordings of the
@@ -1005,10 +1015,7 @@ Item {
         contentItem: ColumnLayout {
             spacing: Theme.scaled(12)
             // DecenzaDialog is a Popup, so attach the dialog semantics to its Item content.
-            // Every Text below is Accessible.ignored, relying on this name to
-            // summarise the dialog per ACCESSIBILITY.md — so the one piece of
-            // dynamic, actionable content this dialog produces (a refusal) has
-            // to be folded in here too, not just painted in Theme.errorColor.
+            // The refusal is folded into the name too, so it is heard when the dialog is.
             Accessible.role: Accessible.Dialog
             Accessible.name: hdsFirmwareUpdateDialog.rejectionText !== ""
                 ? hdsFirmwareUpdateDialog.title + ". " + hdsFirmwareUpdateDialog.rejectionText
@@ -1023,7 +1030,8 @@ Item {
                     .arg(connectionsTab.firmwareState.installedVersion)
                 color: Theme.textColor
                 wrapMode: Text.Wrap
-                Accessible.ignored: true
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
             }
 
             Text {
@@ -1037,7 +1045,8 @@ Item {
                 text: hdsFirmwareUpdateDialog.rejectionText
                 color: Theme.errorColor
                 wrapMode: Text.Wrap
-                Accessible.ignored: true
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
             }
 
             Text {
@@ -1048,7 +1057,8 @@ Item {
                                                    "The scale will install this version on its own. Keep it powered and within WiFi range until it restarts.")
                 color: Theme.textSecondaryColor
                 wrapMode: Text.Wrap
-                Accessible.ignored: true
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
             }
 
             Text {
@@ -1063,35 +1073,14 @@ Item {
                                                    "Update requested. The scale restarts if it accepts, and shows any problem on its own display.")
                 color: Theme.textSecondaryColor
                 wrapMode: Text.Wrap
-                Accessible.ignored: true
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
             }
 
-            Text {
+            FirmwareReleaseNotes {
                 Layout.fillWidth: true
-                text: TranslationManager.translate("connections.hdsReleaseNotes", "Release notes")
-                color: Theme.textColor
-                font.pixelSize: Theme.bodyFont.pixelSize
-                font.bold: true
-                Accessible.ignored: true
-            }
-
-            ScrollView {
-                Layout.fillWidth: true
-                Layout.preferredHeight: Theme.scaled(160)
-                clip: true
-
-                TextArea {
-                    readOnly: true
-                    wrapMode: TextEdit.Wrap
-                    text: connectionsTab.firmwareState.releaseNotesLoading
-                        ? TranslationManager.translate("connections.hdsReleaseNotesLoading", "Loading release notes…")
-                        : (connectionsTab.firmwareState.releaseNotes ||
-                           TranslationManager.translate("connections.hdsReleaseNotesUnavailable", "Release notes are unavailable right now."))
-                    color: Theme.textColor
-                    Accessible.role: Accessible.EditableText
-                    Accessible.name: TranslationManager.translate("connections.hdsReleaseNotes", "Release notes")
-                    Accessible.focusable: true
-                }
+                notes: connectionsTab.firmwareState.releaseNotes
+                loading: connectionsTab.firmwareState.releaseNotesLoading === true
             }
 
             RowLayout {
@@ -1108,6 +1097,7 @@ Item {
                 }
 
                 AccessibleButton {
+                    id: hdsStartUpdateButton
                     visible: !connectionsTab.firmwareState.updateStarted
                     text: TranslationManager.translate("connections.hdsStartUpdate", "Start update")
                     accessibleName: TranslationManager.translate("connections.hdsStartUpdate", "Start update")
@@ -1170,12 +1160,20 @@ Item {
             : (update.signInError
                ? TranslationManager.translate("connections.difluidSignInFailed", "DiFluid sign-in failed: %1").arg(update.signInError)
                : "")
-        readonly property string upToDateText: !signInStep && !updateStep && update.upToDate === true
-            ? TranslationManager.translate("connections.refractometerUpToDate", "Firmware %1 is up to date.").arg(update.installedVersion)
-            : ""
+        readonly property string checkResultText: {
+            if (signInStep || updateStep || update.deviceReady !== true) return ""
+            if (update.upToDate === true)
+                return TranslationManager.translate("connections.refractometerUpToDate", "Firmware %1 is up to date.").arg(update.installedVersion)
+            if (update.checkFailed === true)
+                return TranslationManager.translate("connections.refractometerCheckFailed",
+                                                    "DiFluid could not be reached. Try again later.")
+            if (update.checking === true)
+                return TranslationManager.translate("connections.refractometerChecking", "Checking for firmware…")
+            return ""
+        }
         onStatusTextChanged: if (opened && statusText !== "") AccessibilityManager.announce(statusText)
         onSignInStatusChanged: if (opened && signInStatus !== "") AccessibilityManager.announce(signInStatus)
-        onUpToDateTextChanged: if (opened && upToDateText !== "") AccessibilityManager.announce(upToDateText)
+        onCheckResultTextChanged: if (opened && checkResultText !== "") AccessibilityManager.announce(checkResultText)
 
         function signIn() {
             Keyboard.commit()  // flush in-progress IME word before reading text
@@ -1200,6 +1198,7 @@ Item {
         }
 
         onOpened: (signInStep ? difluidEmailField : refractometerSsidField).forceActiveFocus()
+        onUpdateStepChanged: if (opened && updateStep) refractometerSsidField.forceActiveFocus()
         onClosed: {
             refractometerPasswordField.text = ""
             difluidPasswordField.text = ""
@@ -1223,7 +1222,7 @@ Item {
                                                                       : refractometerUpdateCol.implicitHeight)
             Accessible.role: Accessible.Dialog
             Accessible.name: [refractometerUpdateTitle.text, refractometerUpdateDialog.signInStatus,
-                              refractometerUpdateDialog.upToDateText, refractometerUpdateDialog.statusText]
+                              refractometerUpdateDialog.checkResultText, refractometerUpdateDialog.statusText]
                 .filter(function(t) { return t !== "" }).join(". ")
 
             Flickable {
@@ -1316,6 +1315,7 @@ Item {
                         Layout.fillWidth: true
                         visible: refractometerUpdateDialog.signInStatus !== ""
                         text: refractometerUpdateDialog.signInStatus
+                        textFormat: Text.PlainText
                         color: refractometerUpdateDialog.update.signInError ? Theme.errorColor : Theme.textColor
                         wrapMode: Text.Wrap
                         Accessible.ignored: true
@@ -1324,8 +1324,9 @@ Item {
                     Text {
                         font.pixelSize: Theme.bodyFont.pixelSize
                         Layout.fillWidth: true
-                        visible: refractometerUpdateDialog.upToDateText !== ""
-                        text: refractometerUpdateDialog.upToDateText
+                        visible: refractometerUpdateDialog.checkResultText !== ""
+                        text: refractometerUpdateDialog.checkResultText
+                        textFormat: Text.PlainText
                         color: Theme.textColor
                         wrapMode: Text.Wrap
                         Accessible.ignored: true
@@ -1339,9 +1340,11 @@ Item {
                                                            "Version %1 is available (installed: %2).")
                             .arg(refractometerUpdateDialog.update.availableVersion)
                             .arg(refractometerUpdateDialog.update.installedVersion)
+                        textFormat: Text.PlainText
                         color: Theme.textColor
                         wrapMode: Text.Wrap
-                        Accessible.ignored: true
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
                     }
 
                     Text {
@@ -1384,30 +1387,16 @@ Item {
                         Layout.fillWidth: true
                         visible: refractometerUpdateDialog.statusText !== ""
                         text: refractometerUpdateDialog.statusText
+                        textFormat: Text.PlainText
                         color: refractometerUpdateDialog.update.state === "failed" ? Theme.errorColor : Theme.textColor
                         wrapMode: Text.Wrap
                         Accessible.ignored: true
                     }
 
-                    Text {
+                    FirmwareReleaseNotes {
                         Layout.fillWidth: true
                         visible: refractometerUpdateDialog.updateStep && refractometerUpdateDialog.update.releaseNotes !== ""
-                        text: TranslationManager.translate("connections.hdsReleaseNotes", "Release notes")
-                        color: Theme.textColor
-                        font.pixelSize: Theme.bodyFont.pixelSize
-                        font.bold: true
-                        Accessible.ignored: true
-                    }
-
-                    Text {
-                        font.pixelSize: Theme.bodyFont.pixelSize
-                        Layout.fillWidth: true
-                        visible: refractometerUpdateDialog.updateStep && refractometerUpdateDialog.update.releaseNotes !== ""
-                        text: refractometerUpdateDialog.update.releaseNotes
-                        color: Theme.textSecondaryColor
-                        wrapMode: Text.Wrap
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
+                        notes: refractometerUpdateDialog.update.releaseNotes
                     }
 
                     RowLayout {
@@ -1417,7 +1406,7 @@ Item {
 
                         AccessibleButton {
                             text: refractometerUpdateDialog.begun || refractometerUpdateDialog.busy
-                                  || refractometerUpdateDialog.upToDateText !== ""
+                                  || refractometerUpdateDialog.checkResultText !== ""
                                 ? TranslationManager.translate("common.button.close", "Close")
                                 : TranslationManager.translate("common.cancel", "Cancel")
                             accessibleName: text

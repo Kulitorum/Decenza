@@ -437,7 +437,9 @@ void NativeSettingsConnectionsServiceSource::refreshSnapshot()
             {QStringLiteral("signingIn"), update->signingIn()},
             {QStringLiteral("signInError"), update->signInError()},
             {QStringLiteral("remembersSignIn"), update->remembersSignIn()},
-            {QStringLiteral("upToDate"), update->upToDate()}});
+            {QStringLiteral("upToDate"), update->upToDate()},
+            {QStringLiteral("checking"), update->checking()},
+            {QStringLiteral("checkFailed"), update->checkFailed()}});
     }
     snapshot.insert(QStringLiteral("wifiManualSuggestion"), QVariantMap{
         {QStringLiteral("hostname"), m_manualWifiHostname},
@@ -781,11 +783,16 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
             || !m_difluidFirmwareUpdate) {
             reject(QStringLiteral("invalidArguments")); return;
         }
-        const QString email = arguments.value(QStringLiteral("email")).toString();
-        const QString password = arguments.value(QStringLiteral("password")).toString();
-        const QString refusal = m_difluidFirmwareUpdate->signInRefusal(email, password);
+        const QString email = boundedText(arguments, QStringLiteral("email"));
+        const QVariant password = arguments.value(QStringLiteral("password"));
+        const QVariant remember = arguments.value(QStringLiteral("remember"));
+        if (email.isEmpty() || password.metaType().id() != QMetaType::QString
+            || password.toString().size() > 256 || remember.metaType().id() != QMetaType::Bool) {
+            reject(QStringLiteral("invalidArguments")); return;
+        }
+        const QString refusal = m_difluidFirmwareUpdate->signInRefusal(email, password.toString());
         if (!refusal.isEmpty()) { reject(refusal); return; }
-        m_difluidFirmwareUpdate->signIn(email, password, arguments.value(QStringLiteral("remember")).toBool());
+        m_difluidFirmwareUpdate->signIn(email, password.toString(), remember.toBool());
         requested({{QStringLiteral("dispatched"), true}});
         return;
     }
@@ -794,11 +801,16 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
             || !m_difluidFirmwareUpdate) {
             reject(QStringLiteral("invalidArguments")); return;
         }
-        const QString ssid = arguments.value(QStringLiteral("ssid")).toString();
-        const QString password = arguments.value(QStringLiteral("password")).toString();
-        const QString refusal = m_difluidFirmwareUpdate->startRefusal(ssid, password);
+        // An open network has no password, so an empty one is allowed; the lengths that
+        // fit the device's fields are checked by startRefusal.
+        const QString ssid = boundedText(arguments, QStringLiteral("ssid"));
+        const QVariant password = arguments.value(QStringLiteral("password"));
+        if (ssid.isEmpty() || password.metaType().id() != QMetaType::QString) {
+            reject(QStringLiteral("invalidArguments")); return;
+        }
+        const QString refusal = m_difluidFirmwareUpdate->startRefusal(ssid, password.toString());
         if (!refusal.isEmpty()) { reject(refusal); return; }
-        m_difluidFirmwareUpdate->startUpdate(ssid, password);
+        m_difluidFirmwareUpdate->startUpdate(ssid, password.toString());
         requested({{QStringLiteral("dispatched"), true}});
         return;
     }

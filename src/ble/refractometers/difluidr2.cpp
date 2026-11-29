@@ -124,9 +124,9 @@ DiFluidR2::DiFluidR2(ScaleBleTransport* transport, QObject* parent)
     , m_transport(transport)
     , m_ff01(DiFluidFrame::R2_CIPHER, Refractometer::DiFluidR2::SERVICE,
              Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC)
-    , m_updateLink(&m_ff01, DiFluidFrame::R2_CIPHER.padding,
+    , m_updateLink(&m_ff01,
                    [this](const DiFluidFrame::Command& c, const QByteArray& p, quint8 level) {
-                       return m_encrypted && m_connected && sendEncrypted(c, p, level);
+                       return sendEncrypted(c, p, level);
                    }, this)
 {
     // Liveness watchdog, NOT a bound on how long a measurement may take. A device that
@@ -273,14 +273,19 @@ void DiFluidR2::connectToDevice(const QBluetoothDeviceInfo& device) {
 }
 
 void DiFluidR2::disconnectFromDevice() {
-    m_measurementTimer.stop();
-    m_initTimer.stop();
     if (m_transport) {
         m_transport->disconnectFromDevice();
     }
+    resetLinkState();
+}
+
+void DiFluidR2::resetLinkState() {
+    m_measurementTimer.stop();
+    m_initTimer.stop();
+    m_ff01.clear();
     m_connected = false;
-    m_serviceFound = false;
     m_characteristicsReady = false;
+    m_serviceFound = false;
     m_updateLink.setNotReady();
     emit connectedChanged();
     finishMeasurement(/*complete=*/false);
@@ -405,29 +410,13 @@ void DiFluidR2::onTransportDisconnected() {
     // and onTransportError has already cleared m_connected by the time this runs.
     R2_INFO(DECENZA_BLE_MSG_TRANSPORT_DISCONNECTED
             + DECENZA_BLE_MSG_INCOMPLETE_SUFFIX(m_linkReachedReady));
-    m_measurementTimer.stop();
-    m_initTimer.stop();
-    m_ff01.clear();
-    m_connected = false;
-    m_characteristicsReady = false;
-    m_serviceFound = false;
-    m_updateLink.setNotReady();
-    emit connectedChanged();
-    finishMeasurement(/*complete=*/false);
+    resetLinkState();
 }
 
 void DiFluidR2::onTransportError(const QString& message) {
     R2_WARN(QString("Transport error: %1%2")
                 .arg(message, DECENZA_BLE_MSG_INCOMPLETE_SUFFIX(m_linkReachedReady)));
-    m_measurementTimer.stop();
-    m_initTimer.stop();
-    m_ff01.clear();
-    m_connected = false;
-    m_characteristicsReady = false;
-    m_serviceFound = false;
-    m_updateLink.setNotReady();
-    emit connectedChanged();
-    finishMeasurement(/*complete=*/false);
+    resetLinkState();
 }
 
 void DiFluidR2::onServiceDiscovered(const QBluetoothUuid& uuid) {

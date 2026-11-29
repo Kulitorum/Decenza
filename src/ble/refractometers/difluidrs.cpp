@@ -17,7 +17,7 @@ DiFluidRS::DiFluidRS(ScaleBleTransport* transport, QObject* parent)
     , m_transport(transport)
     , m_channel(DiFluidFrame::RS_CIPHER, Refractometer::DiFluidRS::SERVICE,
                 Refractometer::DiFluidRS::CHARACTERISTIC)
-    , m_updateLink(&m_channel, DiFluidFrame::RS_CIPHER.padding,
+    , m_updateLink(&m_channel,
                    [this](const DiFluidFrame::Command& c, const QByteArray& p, quint8 level) {
                        return send(c, p, level);
                    }, this)

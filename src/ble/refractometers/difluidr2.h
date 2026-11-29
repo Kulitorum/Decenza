@@ -69,6 +69,8 @@ private slots:
     void onCharacteristicChanged(const QBluetoothUuid& characteristicUuid, const QByteArray& value);
 
 private:
+    // The one teardown for every way the link ends: user disconnect, drop, transport error.
+    void resetLinkState();
     void handlePacket(const QByteArray& packet);
     void handleEncryptedNotification(const QByteArray& value);
     void handleEncryptedMessage(const DiFluidFrame::Message& message);

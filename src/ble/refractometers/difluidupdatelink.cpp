@@ -2,16 +2,15 @@
 
 #include <utility>
 
-DiFluidUpdateLink::DiFluidUpdateLink(DiFluidFrame::Channel* channel, DiFluidFrame::Padding padding,
-                                     Sender sender, QObject* parent)
-    : QObject(parent), m_channel(channel), m_padding(padding), m_sender(std::move(sender)) {}
+DiFluidUpdateLink::DiFluidUpdateLink(DiFluidFrame::Channel* channel, Sender sender, QObject* parent)
+    : QObject(parent), m_channel(channel), m_sender(std::move(sender)) {}
 
 bool DiFluidUpdateLink::send(const DiFluidFrame::Command& command, const QByteArray& payload, quint8 keyLevel) {
     return m_ready && m_sender(command, payload, keyLevel);
 }
 
 void DiFluidUpdateLink::setLevel2Cipher(const DiFluidFrame::Cipher& cipher) {
-    m_channel->setLevel2Cipher(cipher);
+    if (m_ready) m_channel->setLevel2Cipher(cipher);
 }
 
 void DiFluidUpdateLink::setReady(const QString& deviceModel, const QString& firmwareVersion) {

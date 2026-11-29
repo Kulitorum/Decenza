@@ -8,6 +8,7 @@
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
+#include <functional>
 #include <optional>
 
 class ScaleBleTransport;
@@ -104,6 +105,9 @@ constexpr Command OTA_WIFI_ASK_STATE{0, 6};      // [none] -> val u8 (OtaWifiSta
 constexpr Command SN_AND_MAC_REPLY{6, 1};
 constexpr Command CHALLENGE_ANSWER_REPLY{6, 3};  // carries the cloud challenge's answer
 constexpr Command KEY_CHECK_REPLY{6, 6};
+// Function codes whose frames carry update secrets (WiFi password, cloud challenge and its
+// answer). Their contents stay out of every log.
+constexpr bool isUpdateRegister(quint8 func) { return func == 0 || func == 6; }
 
 // The product codes DiFluid's cloud knows each model by (device/config.dart
 // bluetoothDeviceConfigs). Not the model a device reports: the RS reports "R3", and the
@@ -147,20 +151,34 @@ std::optional<Message> decodeAtLevel(const QByteArray& wire, const Cipher& ciphe
 // unescapes to 16k+2 bytes.
 class Assembler {
 public:
+    using Describer = std::function<QString(const QByteArray& bytes)>;
+    // How discarded bytes are written into `dropped`; hex when unset.
+    void setDescriber(Describer describe) { m_describe = std::move(describe); }
+
     // The frames completed by this chunk, in order. Anything discarded is described in `dropped`.
     QList<QByteArray> feed(const QByteArray& chunk, QString* dropped);
     void clear() { m_buffer.clear(); }
 
 private:
+    QString describe(const QByteArray& bytes) const;
+
     QByteArray m_buffer;
+    Describer m_describe;
 };
+
+// Bytes from an encrypted channel, as they may appear in a log: hex, unless the frame is
+// on an update register or cannot be identified. A level-1 frame is encrypted with the
+// app's public key, so its hex is as readable as plaintext.
+QString loggableBytes(const QByteArray& bytes, const Cipher& cipher);
 
 // One encrypted characteristic: the RS's only channel, the R2's FF01. It does not log —
 // a driver logs what it returns, under its own tag — so the wording is written once.
 class Channel {
 public:
     Channel(const Cipher& cipher, const QBluetoothUuid& service, const QBluetoothUuid& characteristic)
-        : m_cipher(cipher), m_service(service), m_characteristic(characteristic) {}
+        : m_cipher(cipher), m_service(service), m_characteristic(characteristic) {
+        m_assembler.setDescriber([cipher](const QByteArray& bytes) { return loggableBytes(bytes, cipher); });
+    }
 
     // Encodes and writes a request; returns the line to log, and false in `sent`
     // when encryption failed and nothing was written. A level-2 send needs the
@@ -176,6 +194,7 @@ public:
     void setLevel2Cipher(const Cipher& cipher) { m_level2 = cipher; }
     void clearLevel2Cipher() { m_level2.reset(); }
     void clear() { m_assembler.clear(); m_level2.reset(); }
+    Padding padding() const { return m_cipher.padding; }
 
 private:
     Cipher m_cipher;

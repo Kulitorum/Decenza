@@ -245,11 +245,11 @@ QList<QByteArray> Assembler::feed(const QByteArray& chunk, QString* dropped) {
     const bool startsFrame = chunk.size() >= 2 && quint8(chunk[0]) == FRAME_START
                              && quint8(chunk[1]) == FRAME_START;
     if (m_buffer.isEmpty() && !startsFrame) {
-        *dropped = QStringLiteral("bytes outside a frame: %1").arg(QString(chunk.toHex(' ')));
+        *dropped = QStringLiteral("bytes outside a frame: %1").arg(describe(chunk));
         return {};
     }
     if (startsFrame && !m_buffer.isEmpty()) {
-        *dropped = QStringLiteral("incomplete frame: %1").arg(QString(m_buffer.toHex(' ')));
+        *dropped = QStringLiteral("incomplete frame: %1").arg(describe(m_buffer));
         m_buffer.clear();
     }
     m_buffer.append(chunk);
@@ -272,6 +272,23 @@ QList<QByteArray> Assembler::feed(const QByteArray& chunk, QString* dropped) {
     return frames;
 }
 
+QString Assembler::describe(const QByteArray& bytes) const {
+    return m_describe ? m_describe(bytes) : QString(bytes.toHex(' '));
+}
+
+QString loggableBytes(const QByteArray& bytes, const Cipher& cipher) {
+    const QString withheld = QStringLiteral("%1 bytes, contents withheld").arg(bytes.size());
+    if (bytes.size() < 4 || quint8(bytes[0]) != FRAME_START || quint8(bytes[1]) != FRAME_START)
+        return withheld;  // a fragment: its blocks may decrypt to anything
+    const QByteArray raw = unescapeBody(bytes + QByteArrayLiteral("\x0a\x0a"));
+    if (raw.size() < 16) return withheld;
+    uint8_t block[16];
+    if (!decenza::aes128::decryptCbc(cipher.key, cipher.iv, reinterpret_cast<const uint8_t*>(raw.constData()),
+                                     block, 16))
+        return withheld;
+    return isUpdateRegister(block[1]) ? withheld : QString(bytes.toHex(' '));
+}
+
 QString Channel::send(ScaleBleTransport& transport, const Command& command, const QByteArray& payload,
                       bool* sent) {
     return sendAtLevel(transport, command, payload, KEY_LEVEL, sent);
@@ -290,9 +307,8 @@ QString Channel::sendAtLevel(ScaleBleTransport& transport, const Command& comman
     if (!*sent)
         return QStringLiteral("Not sent: encrypting FF01 func=%1 reg=%2 failed").arg(command.func).arg(command.reg);
     transport.writeCharacteristic(m_service, m_characteristic, wire);
-    // The update registers (func 0 and 6) carry the WiFi password and the cloud challenge,
-    // and a level-1 frame is readable by anyone with the app's key: log their length only.
-    if (command.func == 0 || command.func == 6)
+    // A level-1 frame is readable by anyone with the app's key: log update frames by length.
+    if (isUpdateRegister(command.func))
         return QStringLiteral("Write FF01 func=%1 reg=%2 level %3: %4 bytes")
             .arg(command.func).arg(command.reg).arg(keyLevel).arg(wire.size());
     return QStringLiteral("Write FF01 func=%1 reg=%2: %3")
@@ -313,7 +329,7 @@ QList<Message> Channel::receive(const QByteArray& notification, QStringList* pro
             messages.append(std::move(*message));
         else
             problems->append(QStringLiteral("FF01: dropping frame (%1): %2")
-                                 .arg(whyNot, QString(frame.toHex(' '))));
+                                 .arg(whyNot, loggableBytes(frame, m_cipher)));
     }
     return messages;
 }

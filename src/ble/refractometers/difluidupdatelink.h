@@ -22,22 +22,22 @@ public:
     // Writes one request on the driver's channel; false if nothing was written.
     using Sender = std::function<bool(const DiFluidFrame::Command&, const QByteArray&, quint8 keyLevel)>;
 
-    DiFluidUpdateLink(DiFluidFrame::Channel* channel, DiFluidFrame::Padding padding, Sender sender,
-                      QObject* parent);
+    DiFluidUpdateLink(DiFluidFrame::Channel* channel, Sender sender, QObject* parent);
 
     // Ready: connected, identity read, encrypted channel up.
     bool isReady() const { return m_ready; }
     // The model's product code, as DiFluid's cloud knows it (DiFluidFrame::*_PRODUCT_CODE).
     QString deviceModel() const { return m_deviceModel; }
     QString firmwareVersion() const { return m_firmwareVersion; }
-    DiFluidFrame::Padding padding() const { return m_padding; }
+    DiFluidFrame::Padding padding() const { return m_channel->padding(); }
 
     bool send(const DiFluidFrame::Command& command, const QByteArray& payload, quint8 keyLevel);
     void setLevel2Cipher(const DiFluidFrame::Cipher& cipher);
+    void clearLevel2Cipher() { m_channel->clearLevel2Cipher(); }
 
     // Driver side.
     static bool isUpdateReply(const DiFluidFrame::Message& message) {
-        return message.func == 0 || message.func == 6;
+        return DiFluidFrame::isUpdateRegister(message.func);
     }
     void setReady(const QString& deviceModel, const QString& firmwareVersion);
     void setNotReady();
@@ -49,7 +49,6 @@ signals:
 
 private:
     DiFluidFrame::Channel* m_channel;
-    DiFluidFrame::Padding m_padding;
     Sender m_sender;
     bool m_ready = false;
     QString m_deviceModel;

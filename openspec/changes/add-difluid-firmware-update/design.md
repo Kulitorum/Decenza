@@ -89,13 +89,13 @@ CoffeeOS never reads the device's `state` reply: `DFDeviceOta.action` goes strai
 
 - **`deviceModel`.** The cloud knows each model by its product code from CoffeeOS's device table (`bluetoothDeviceConfigs`, device/config.dart): `DFT-R102` for the R2, `ZG301-C` for the RS. The model a device reports is not it: for the RS's `R3` the cloud answers `isNeedUpdate: 0` for any version, with no error (live, 2026-11-29). With `ZG301-C`, V003-017 is offered V003-018 with a firmware link, and V003-018 is up to date.
 - **Version.** The version is the firmware string the driver already parses.
-- **Headers.** Neither the `x-device-*` headers nor an `authorization` header is sent. Their values are unknown, and the device headers would put the serial into the background check. A refusal shows in the log.
+- **Headers.** The `x-device-*` headers are not sent: their values are unknown, and they would put the serial into the background check. The `authorization` header carries the sign-in token (decision 6a).
 
 ### 5. UI and remote surface
 
 - **Shared host and web client.** The controller is published through `NativeSettingsConnectionsServiceSource` as `snapshot["difluidFirmware"]`, mirroring `hdsFirmware`, so the web client gets the same dialog.
-- **Operations.** One operation goes through the existing `execute`: `startDiFluidFirmwareUpdate {ssid, password}`. Release notes arrive with the version check, so they need no request of their own. The password is consumed by the controller and never stored in the snapshot. The `.rep` is unchanged: the dialog closes when the snapshot shows no update and no attempt.
-- **QML.** The dialog reuses the HDS dialog's structure in `SettingsConnectionsTab.qml`: versions, notes and the accessible-name rule. It adds two `StyledTextField`s inside a `KeyboardAwareContainer`, with `Keyboard.commit()` before reading them.
+- **Operations.** Two operations go through the existing `execute`: `signInDiFluid {email, password, remember}` and `startDiFluidFirmwareUpdate {ssid, password}`. Release notes arrive with the version check, so they need no request of their own. The password is consumed by the controller and never stored in the snapshot. The `.rep` is unchanged: the dialog closes when the snapshot shows no update and no attempt.
+- **QML.** The dialog reuses the HDS dialog's structure in `SettingsConnectionsTab.qml`: versions, the shared `FirmwareReleaseNotes` block and the accessible-name rule. DiFluid's strings are shown as plain text. It adds two `StyledTextField`s inside a `KeyboardAwareContainer`, with `Keyboard.commit()` before reading them.
 
 ### 6a. DiFluid sign-in, once
 
@@ -103,7 +103,7 @@ The first live run and a `curl` probe showed `/system/device/tool/version` answe
 
 - **Request:** `email`, `password`, `deviceId`, `installedId`, `code` (empty), `phoneName`, `phoneBrand`, `analyticsAppId: "coffeeos"`. `deviceId` and `installedId` are one random UUID per Decenza install, `phoneName` is "Decenza" and `phoneBrand` the platform, so DiFluid sees this client for what it is.
 - **Storage:** the token, its sign-in time and the install UUID live under `difluid/` keys in the controller's own `AppSettings` handle. With **Remember my DiFluid sign-in** on (the default), the email and password are kept there too, as the Visualizer password is kept in settings. This is account state, not a preference: nothing in QML reads it and the settings export, which writes named properties only, never carries it.
-- **Renewal:** the token lasts 30 days, and the `refreshToken` endpoint is not identified. A rejected token (code 401 on any request) is dropped; with a remembered sign-in Decenza signs in again at once, without asking, once per rejection. If DiFluid refuses the remembered sign-in (a changed password), it is forgotten and the row returns to **Check**.
+- **Renewal:** the token lasts 30 days, and the `refreshToken` endpoint is not identified. A rejected token (code 401 on any request) is dropped; with a remembered sign-in Decenza signs in again at once, without asking. A renewed token refused before DiFluid ever accepted it is not renewed again, so a server that keeps refusing ends at **Check** rather than in a loop. The remembered sign-in is forgotten only when DiFluid refuses it (a changed password); a network failure keeps it.
 - **Verification codes:** the `code` field suggests DiFluid sometimes asks for one. Its reply is logged; support is added only if a sign-in needs it.
 - **First live sign-in (2026-11-29):** code 200 with no verification code. The reply's `data` holds `accessToken` (a 356-character JWT), `expiresIn`, `refreshToken`, `tokenType`, `isVisitorLogin` and `visitorUuid`. The token lasts 30 days, so the hourly check needs a sign-in about once a month and no daily renewal. The `refreshToken` could renew without the password; its endpoint is not identified and nothing uses it. With the token, the version check for `R3` / `V003-018` answered code 200 with `isNeedUpdate: 0`, which looked like confirmation of `R3`. It was not: the cloud says up to date for any version of an unknown model (decision 4).
 

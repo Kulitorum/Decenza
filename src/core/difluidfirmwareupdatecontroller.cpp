@@ -173,6 +173,7 @@ void DiFluidFirmwareUpdateController::clearAvailability() {
 
 void DiFluidFirmwareUpdateController::checkForUpdates() {
     if (!m_link || !m_link->isReady()) return;
+    if (m_state == State::Unlocking || m_state == State::Connecting) return;  // the session owns the offer
     if (!m_cloud->hasAccessToken()) {
         emit changed();  // signInRequired() turns true
         return;
@@ -197,12 +198,22 @@ void DiFluidFirmwareUpdateController::checkForUpdates() {
             if (dropTokenIfUnauthorised(r, QStringLiteral("the update check"))) return;
             onVersionReply(model, version, r.ok, r.data);
         });
+    m_checkFailed = false;
+    emit changed();  // checking() turned true
+}
+
+bool DiFluidFirmwareUpdateController::checking() const {
+    return m_versionReply && m_versionReply->isRunning();
 }
 
 void DiFluidFirmwareUpdateController::onVersionReply(const QString& model, const QString& version, bool ok,
                                                      const QJsonValue& data) {
     if (!m_link || model != m_link->deviceModel() || version != reportedVersion()) return;
-    if (!ok) return;  // keep the last result for this device and version
+    if (!ok) {  // keep the last result for this device and version
+        m_checkFailed = true;
+        emit changed();
+        return;
+    }
     const QJsonObject d = data.toObject();
     const bool needs = truthy(d.value(QLatin1String("isNeedUpdate")));
     const QString url = d.value(QLatin1String("deviceBinUrl")).toString();
@@ -246,6 +257,7 @@ void DiFluidFirmwareUpdateController::startUpdate(const QString& ssid, const QSt
     }
     m_ssid = ssid;
     m_password = password;
+    m_sessionFirmwareUrl = m_firmwareUrl;
     m_state = State::Unlocking;
     m_failure = Failure::None;
     m_serverMessage.clear();
@@ -371,7 +383,7 @@ void DiFluidFirmwareUpdateController::requestBleKey() {
 }
 
 void DiFluidFirmwareUpdateController::startWifi() {
-    const auto payload = DiFluidFrame::otaWifiConnectPayload(m_ssid, m_password, m_firmwareUrl);
+    const auto payload = DiFluidFrame::otaWifiConnectPayload(m_ssid, m_password, m_sessionFirmwareUrl);
     m_password.clear();
     if (!payload || !m_link->send(DiFluidFrame::OTA_WIFI_WITH_CONNECT, *payload, DiFluidFrame::OTA_KEY_LEVEL)) {
         fail(Failure::NoAnswer, QStringLiteral("could not write the WiFi request"));
@@ -414,6 +426,8 @@ void DiFluidFirmwareUpdateController::finishSession(State state) {
     m_password.clear();
     m_random.clear();
     m_cipher.clear();
+    m_sessionFirmwareUrl.clear();
+    if (m_link) m_link->clearLevel2Cipher();
     m_state = state;
     if (state == State::Begun)
         UPDATE_INFO(QStringLiteral("The refractometer reached the network and is updating on its own"));
@@ -436,13 +450,14 @@ bool DiFluidFirmwareUpdateController::upToDate() const {
 }
 
 QString DiFluidFirmwareUpdateController::signInRefusal(const QString& email, const QString& password) const {
-    if (m_signingIn) return QStringLiteral("busy");
+    if (m_signingIn || m_silentSignIn) return QStringLiteral("busy");
     if (email.trimmed().isEmpty() || password.isEmpty()) return QStringLiteral("missingCredentials");
     return {};
 }
 
 void DiFluidFirmwareUpdateController::setToken(const QString& token) {
     m_cloud->setAccessToken(token);
+    m_tokenFromRenewal = false;
     if (token.isEmpty()) {
         m_store.remove(kTokenKey);
         m_store.remove(kSignedInAtKey);
@@ -471,7 +486,7 @@ void DiFluidFirmwareUpdateController::signIn(const QString& email, const QString
     m_signInError.clear();
     emit changed();
     const QString trimmed = email.trimmed();
-    postSignIn(trimmed, password, [this, trimmed, password, remember](const QString& error) {
+    postSignIn(trimmed, password, [this, trimmed, password, remember](const QString& error, bool) {
         m_signingIn = false;
         m_signInError = error;
         if (error.isEmpty()) {
@@ -490,7 +505,7 @@ void DiFluidFirmwareUpdateController::signIn(const QString& email, const QString
 }
 
 void DiFluidFirmwareUpdateController::postSignIn(const QString& email, const QString& password,
-                                                 std::function<void(const QString&)> done) {
+                                                 std::function<void(const QString&, bool)> done) {
     QString installId = m_store.value(kInstallIdKey).toString();
     if (installId.isEmpty()) {
         installId = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -513,36 +528,46 @@ void DiFluidFirmwareUpdateController::postSignIn(const QString& email, const QSt
             const QString error = !r.ok ? (r.msg.isEmpty() ? r.whyNot : r.msg)
                                         : QStringLiteral("DiFluid's reply carried no access token");
             UPDATE_WARN(QStringLiteral("DiFluid sign-in failed: %1").arg(r.ok ? error : r.whyNot));
-            onDone(error);
+            // A result code means DiFluid answered and turned the account down; no code
+            // means the request never got an answer (network, timeout, server error).
+            onDone(error, r.code.has_value() && r.httpStatus >= 200 && r.httpStatus < 300);
             return;
         }
         setToken(token);
         UPDATE_INFO(QStringLiteral("Signed in to DiFluid; %1").arg(describeTokenLifetime(token)));
         clearAvailability();
-        onDone({});
+        onDone({}, false);
     });
 }
 
 bool DiFluidFirmwareUpdateController::dropTokenIfUnauthorised(const DiFluidCloudClient::Result& result,
                                                               const QString& during) {
-    if (!DiFluidCloudClient::isUnauthorised(result)) return false;
+    if (!DiFluidCloudClient::isUnauthorised(result)) {
+        if (result.ok) m_tokenFromRenewal = false;  // DiFluid took it, so it may be renewed again
+        return false;
+    }
     const QDateTime signedInAt = m_store.value(kSignedInAtKey).toDateTime();
     UPDATE_INFO(QStringLiteral("DiFluid refused the saved sign-in during %1%2; signing in again is needed")
                     .arg(during, signedInAt.isValid()
                                      ? QStringLiteral(", %1 hours after it was made")
                                            .arg(signedInAt.secsTo(QDateTime::currentDateTimeUtc()) / 3600)
                                      : QString()));
+    const bool renewedTokenRefused = m_tokenFromRenewal;
     setToken({});
     clearAvailability();
-    // A remembered sign-in renews the token without asking, once per rejection; if DiFluid
-    // refuses it too (a changed password), it is forgotten and the owner signs in again.
-    if (remembersSignIn() && !m_silentSignIn && !m_signingIn) {
+    // A remembered sign-in renews the token without asking, but not a renewed token DiFluid
+    // never accepted: that ends at the sign-in step rather than in a loop.
+    if (renewedTokenRefused) {
+        UPDATE_WARN(QStringLiteral("DiFluid refused the token a renewal had just issued; signing in again is needed"));
+    } else if (remembersSignIn() && !m_silentSignIn && !m_signingIn) {
         m_silentSignIn = true;
         UPDATE_INFO(QStringLiteral("Renewing the DiFluid sign-in with the remembered account"));
         postSignIn(m_store.value(kEmailKey).toString(), m_store.value(kPasswordKey).toString(),
-                   [this](const QString& error) {
+                   [this](const QString& error, bool refused) {
             m_silentSignIn = false;
-            if (!error.isEmpty()) forgetSavedSignIn();
+            if (error.isEmpty()) m_tokenFromRenewal = true;
+            // Forgotten only when DiFluid turned it down; a network failure keeps it for next time.
+            if (refused) forgetSavedSignIn();
             emit changed();
             if (error.isEmpty()) checkForUpdates();
         });

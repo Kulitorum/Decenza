@@ -8,6 +8,7 @@
 #include <QNetworkRequest>
 #include <QUrl>
 
+#define CLOUD_LOG(msg) REFRACTOMETER_LOG_STDERR_TAGGED("DiFluid Cloud", msg)
 #define CLOUD_INFO(msg) REFRACTOMETER_INFO_STDERR_TAGGED("DiFluid Cloud", msg)
 #define CLOUD_WARN(msg) REFRACTOMETER_WARN_STDERR_TAGGED("DiFluid Cloud", msg)
 
@@ -51,7 +52,7 @@ QNetworkReply* DiFluidCloudClient::post(const QString& path, const QJsonObject& 
     request.setTransferTimeout(TRANSFER_TIMEOUT_MS);
     if (!m_token.isEmpty() && path != QLatin1String(LOGIN_PATH))
         request.setRawHeader("authorization", "bearer " + m_token.toUtf8());
-    CLOUD_INFO(QStringLiteral("POST %1 with fields %2").arg(path, body.keys().join(QLatin1Char(','))));
+    CLOUD_LOG(QStringLiteral("POST %1 with fields %2").arg(path, body.keys().join(QLatin1Char(','))));
     QNetworkReply* reply = m_manager->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
     connect(reply, &QNetworkReply::finished, this, [reply, path, shownValues, onDone = std::move(callback)]() {
         reply->deleteLater();

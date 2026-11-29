@@ -1922,6 +1922,7 @@ set(QML_FILES
     qml/components/ProfileRefusedDialog.qml
     qml/components/ColoredIcon.qml
     qml/components/BatteryLevelIndicator.qml
+    qml/components/FirmwareReleaseNotes.qml
     qml/components/SearchKeywordChip.qml
     qml/components/CrtOverlay.qml
     qml/components/CrtShaderEffect.qml

@@ -31,9 +31,8 @@ public:
             return;
         m_aborted = true;
         setError(QNetworkReply::OperationCanceledError, QStringLiteral("Request canceled"));
-        // QNetworkReply::abort() reports finished asynchronously in the paths the
-        // controller cares about. Keeping that ordering makes stale-reply handling testable.
-        QTimer::singleShot(0, this, [this] { finish(); });
+        // Synchronous, as Qt's own abort() is (qnetworkreplyhttpimpl.cpp:287-292 in 6.12.1).
+        finish();
     }
 
     qint64 bytesAvailable() const override
@@ -100,7 +99,10 @@ protected:
         Q_UNUSED(operation);
         requests.append(request);
         requestBodies.append(outgoingData ? outgoingData->readAll() : QByteArray());
-        Q_ASSERT(!responses.isEmpty());
+        if (responses.isEmpty()) {
+            qWarning("ScriptedNam: unscripted request to %s", qPrintable(request.url().toString()));
+            return new ScriptedReply(request, {}, QNetworkReply::ConnectionRefusedError, 0, 0, this);
+        }
         const Response response = responses.takeFirst();
         return new ScriptedReply(request, response.body, response.error, response.delayMs,
                                  response.httpStatus, this);

@@ -15,6 +15,7 @@
 #include "ble/protocol/de1characteristics.h"
 #include "mocks/MockScaleBleTransport.h"
 #include "mocks/ScriptedNetworkAccessManager.h"
+#include "messagecapture.h"
 #include "core/difluidcloudclient.h"
 #include "core/difluidfirmwareupdatecontroller.h"
 #include "core/appsettings.h"
@@ -134,6 +135,10 @@ QByteArray rsDeviceFrame(const DiFluidFrame::Command& c, const QByteArray& paylo
 const QString kBleKey = QStringLiteral("00112233445566778899aabbccddeeff0123456789abcdef0123456789abcdef");
 const QString kRandom = QStringLiteral("abcdefghijklmnop");
 const QString kChallengeAnswer = QStringLiteral("ZYXWVUTSRQPONMLK");
+// The serial L21016C11A05018 and MAC A0:F2:62:73:D0:D4, as the device's 6/1 reply carries them.
+const QByteArray kSnAndMacReply = QByteArray("L21016C11A05018").leftJustified(16, '\0') + QByteArray::fromHex("a0f26273d0d4");
+// deriveLevel2(kBleKey, kRandom)'s proof, checked against openssl in deriveLevel2's own test.
+const QByteArray kKeyProofHex = "533b169735e31667e5947af80045815a";
 const QString kPassword = QStringLiteral("hunter2-secret");
 const QString kAccessToken = QStringLiteral("test-access-token-7f3a");
 
@@ -148,23 +153,6 @@ QByteArray versionReply(bool needsUpdate) {
                                   {QStringLiteral("deviceBinUrl"), QStringLiteral("https://fw.example/rs.bin")},
                                   {QStringLiteral("updateDescList"), QJsonArray{QStringLiteral("Fix A"), QStringLiteral("Fix B")}}});
 }
-
-// Every message logged while alive, for asserting what the update session may not log.
-struct LogCapture {
-    static inline QStringList lines;
-    static inline QtMessageHandler previous = nullptr;
-    LogCapture() {
-        lines.clear();
-        previous = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext& c, const QString& m) {
-            lines.append(m);
-            if (previous) previous(t, c, m);
-        });
-    }
-    ~LogCapture() { qInstallMessageHandler(previous); }
-    static bool contains(const QString& text) {
-        return std::any_of(lines.cbegin(), lines.cend(), [&](const QString& l) { return l.contains(text); });
-    }
-};
 
 } // namespace
 
@@ -338,12 +326,12 @@ private:
         rig.controller.startUpdate(QStringLiteral("CafeNet"), kPassword);
         QVERIFY(lastWrite(rig)->is(DiFluidFrame::GET_SN_AND_MAC));
         reply(rig, DiFluidFrame::SN_AND_MAC_REPLY,
-              QByteArray("L21016C11A05018").leftJustified(16, '\0') + QByteArray::fromHex("a0f26273d0d4"));
+              kSnAndMacReply);
         QTRY_VERIFY(lastWrite(rig)->is(DiFluidFrame::VERIFICATION_RANDOM));
         QCOMPARE(lastWrite(rig)->payload, kRandom.toUtf8());
         reply(rig, DiFluidFrame::CHALLENGE_ANSWER_REPLY, kChallengeAnswer.toLatin1());
         QTRY_VERIFY(lastWrite(rig)->is(DiFluidFrame::CHECK_2_LEVEL_KEY));
-        QCOMPARE(lastWrite(rig)->payload.toHex(), QByteArray("533b169735e31667e5947af80045815a"));
+        QCOMPARE(lastWrite(rig)->payload.toHex(), kKeyProofHex);
         reply(rig, DiFluidFrame::KEY_CHECK_REPLY, QByteArray(1, '\1'));
         QVERIFY(lastWrite(rig)->is(DiFluidFrame::OTA_WIFI_WITH_CONNECT));
         QCOMPARE(rig.controller.stateName(), QStringLiteral("connecting"));
@@ -2182,7 +2170,7 @@ private slots:
                  QByteArray("00112233445566778899aabbccddeeff"));
         QCOMPARE(QByteArray(reinterpret_cast<const char*>(unlock->cipher.iv.data()), 16).toHex(),
                  QByteArray("f39dac6cbaba535e2c207cd0cd8f1549"));
-        QCOMPARE(unlock->proof.toHex(), QByteArray("533b169735e31667e5947af80045815a"));
+        QCOMPARE(unlock->proof.toHex(), kKeyProofHex);
 
         QVERIFY(!DiFluidFrame::deriveLevel2(QStringLiteral("abc"), QStringLiteral("r"),
                                             DiFluidFrame::Padding::Zeros, &whyNot));
@@ -2204,8 +2192,7 @@ private slots:
     }
 
     void parseSnAndMac_readsSerialAndMac() {
-        const QByteArray payload = QByteArray("L21016C11A05018").leftJustified(16, '\0')
-                                   + QByteArray::fromHex("a0f26273d0d4");
+        const QByteArray payload = kSnAndMacReply;
         const auto id = DiFluidFrame::parseSnAndMac(payload);
         QVERIFY(id);
         QCOMPARE(id->serial, QStringLiteral("L21016C11A05018"));
@@ -2258,9 +2245,10 @@ private slots:
     }
 
     void updateSession_runsToBegunWithoutLoggingSecrets() {
-        LogCapture log;
+        MessageCapture log;
         UpdateRig rig;
         bringUpdateRigToAvailable(rig);
+        if (QTest::currentTestFailed()) return;
         QCOMPARE(rig.controller.availableVersion(), QStringLiteral("V003-019"));
         QCOMPARE(rig.controller.releaseNotes(), QStringLiteral("Fix A\nFix B"));
         QCOMPARE(QJsonDocument::fromJson(rig.nam.requestBodies.first()).object(),
@@ -2268,6 +2256,7 @@ private slots:
                               {QStringLiteral("deviceVersion"), QStringLiteral("V003-018")}}));
 
         unlockSession(rig);
+        if (QTest::currentTestFailed()) return;
         const auto connect = lastWrite(rig);
         QCOMPARE(connect->keyLevel, DiFluidFrame::OTA_KEY_LEVEL);
         QCOMPARE(connect->payload.left(7), QByteArray("CafeNet"));
@@ -2282,6 +2271,7 @@ private slots:
         for (const QByteArray& body : std::as_const(rig.nam.requestBodies))
             QVERIFY(!body.contains(kPassword.toUtf8()));
 
+        reply(rig, DiFluidFrame::OTA_WIFI_WITH_CONNECT, connect->payload, true);  // the device's echo
         rig.controller.onPollTick();
         QVERIFY(lastWrite(rig)->is(DiFluidFrame::OTA_WIFI_ASK_STATE));
         QCOMPARE(lastWrite(rig)->keyLevel, DiFluidFrame::OTA_KEY_LEVEL);
@@ -2293,8 +2283,10 @@ private slots:
 
         QCOMPARE(rig.nam.requests.first().rawHeader("authorization"), "bearer " + kAccessToken.toUtf8());
         for (const QString& secret : {kPassword, kBleKey, kBleKey.left(32), kRandom, kChallengeAnswer, kAccessToken})
-            QVERIFY2(!LogCapture::contains(secret), qPrintable(secret));
-        QVERIFY(LogCapture::contains(QString::fromLatin1(DiFluidCloudClient::BLE_KEY_PATH)));
+            QVERIFY2(!log.count(secret), qPrintable(secret));
+        for (const QByteArray& hex : {kPassword.toUtf8().toHex(), kPassword.toUtf8().toHex(' ')})
+            QVERIFY2(!log.count(QString::fromLatin1(hex)), hex.constData());
+        QVERIFY(log.count(QString::fromLatin1(DiFluidCloudClient::BLE_KEY_PATH)));
     }
 
     void updateSession_reportsWhyItDidNotStart_data() {
@@ -2309,7 +2301,9 @@ private slots:
         QFETCH(QString, failure);
         UpdateRig rig;
         bringUpdateRigToAvailable(rig);
+        if (QTest::currentTestFailed()) return;
         unlockSession(rig);
+        if (QTest::currentTestFailed()) return;
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("did not start \\(" + failure + "\\)"));
         for (int i = 0; i < 5; ++i) {
             QCOMPARE(rig.controller.stateName(), QStringLiteral("connecting"));
@@ -2323,27 +2317,31 @@ private slots:
     void updateSession_stopsBeforeTheDeviceWhenTheCloudRefuses() {
         UpdateRig rig;
         bringUpdateRigToAvailable(rig);
+        if (QTest::currentTestFailed()) return;
         rig.nam.responses.append({cloudReply(QJsonValue(), 401, QStringLiteral("Unauthorized"))});
-        LogCapture log;
+        MessageCapture log;
         rig.controller.startUpdate(QStringLiteral("CafeNet"), kPassword);
         // A challenge answer left over from an earlier attempt: not taken as the serial
         // reply, and its bytes not logged.
         reply(rig, DiFluidFrame::CHALLENGE_ANSWER_REPLY, kChallengeAnswer.toLatin1());
         QCOMPARE(rig.controller.stateName(), QStringLiteral("unlocking"));
-        QVERIFY(!LogCapture::contains(QString::fromLatin1(kChallengeAnswer.toLatin1().toHex(' '))));
+        QVERIFY(!log.count(QString::fromLatin1(kChallengeAnswer.toLatin1().toHex(' '))));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("random: HTTP 200|result code 401"));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("did not start \\(serverRefused\\)"));
         reply(rig, DiFluidFrame::SN_AND_MAC_REPLY,
-              QByteArray("L21016C11A05018").leftJustified(16, '\0') + QByteArray::fromHex("a0f26273d0d4"));
+              kSnAndMacReply);
         QTRY_COMPARE(rig.controller.failureName(), QStringLiteral("serverRefused"));
         QCOMPARE(rig.controller.serverMessage(), QStringLiteral("Unauthorized"));
         QVERIFY(lastWrite(rig)->is(DiFluidFrame::GET_SN_AND_MAC));  // nothing after it
+        QVERIFY(rig.controller.signInRequired());
+        QVERIFY(!AppSettings().contains(QStringLiteral("difluid/accessToken")));
     }
 
     void updateSession_endsWhenTheDeviceGoesQuietOrAway() {
         {
             UpdateRig rig;
             bringUpdateRigToAvailable(rig);
+            if (QTest::currentTestFailed()) return;
             rig.controller.m_replyTimer.setInterval(10);
             QTest::ignoreMessage(QtWarningMsg, QRegularExpression("did not start \\(noAnswer\\).*no reply within"));
             rig.controller.startUpdate(QStringLiteral("CafeNet"), kPassword);
@@ -2352,11 +2350,41 @@ private slots:
         {
             UpdateRig rig;
             bringUpdateRigToAvailable(rig);
+            if (QTest::currentTestFailed()) return;
             unlockSession(rig);
+            if (QTest::currentTestFailed()) return;
             QTest::ignoreMessage(QtWarningMsg, QRegularExpression("did not start \\(deviceLost\\)"));
             rig.rs.disconnectFromDevice();
             QCOMPARE(rig.controller.failureName(), QStringLiteral("deviceLost"));
             QCOMPARE(rig.controller.stateName(), QStringLiteral("failed"));
+        }
+        {
+            UpdateRig rig;
+            bringUpdateRigToAvailable(rig);
+            unlockSession(rig);
+            if (QTest::currentTestFailed()) return;
+            for (int i = 0; i < 5; ++i) rig.controller.onPollTick();
+            QCOMPARE(rig.controller.stateName(), QStringLiteral("connecting"));
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("did not start \\(noAnswer\\).*no reply to 5 state queries"));
+            rig.controller.onPollTick();
+            QCOMPARE(rig.controller.failureName(), QStringLiteral("noAnswer"));
+        }
+        {
+            UpdateRig rig;
+            bringUpdateRigToAvailable(rig);
+            if (QTest::currentTestFailed()) return;
+            rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("random"), kRandom}})});
+            rig.controller.startUpdate(QStringLiteral("CafeNet"), kPassword);
+            QVERIFY(lastWrite(rig)->is(DiFluidFrame::GET_SN_AND_MAC));
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("did not start \\(deviceLost\\)"));
+            rig.rs.disconnectFromDevice();
+            QCOMPARE(rig.controller.failureName(), QStringLiteral("deviceLost"));
+            const qsizetype writes = rig.transport->m_writes.size();
+            const qsizetype requests = rig.nam.requests.size();
+            reply(rig, DiFluidFrame::SN_AND_MAC_REPLY, kSnAndMacReply);
+            QTest::qWait(0);
+            QCOMPARE(rig.transport->m_writes.size(), writes);
+            QCOMPARE(rig.nam.requests.size(), requests);
         }
     }
 
@@ -2381,8 +2409,8 @@ private slots:
         rig.nam.responses.append({QByteArray(), QNetworkReply::HostNotFoundError});
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("tool/version: HTTP 0.*failed"));
         rig.controller.checkForUpdates();
-        QTRY_COMPARE(rig.nam.requests.size(), 3);
-        QTest::qWait(10);
+        QTRY_VERIFY(rig.controller.checkFailed());
+        QVERIFY(!rig.controller.checking());
         QVERIFY(rig.controller.updateAvailable());
 
         QCOMPARE(rig.controller.startRefusal(QString(), {}), QStringLiteral("noNetworkName"));
@@ -2394,10 +2422,10 @@ private slots:
 
 #ifndef QT_NO_DEBUG
         qputenv("DECENZA_DIFLUID_REPORT_VERSION", "V001-000");
+        const auto unsetVersion = qScopeGuard([] { qunsetenv("DECENZA_DIFLUID_REPORT_VERSION"); });
         rig.nam.responses.append({versionReply(true)});
         bringToReady(rig.rs);
         QTRY_COMPARE(rig.nam.requests.size(), 4);
-        qunsetenv("DECENZA_DIFLUID_REPORT_VERSION");
         QCOMPARE(QJsonDocument::fromJson(rig.nam.requestBodies.last()).object()
                      .value(QStringLiteral("deviceVersion")).toString(), QStringLiteral("V001-000"));
 #endif
@@ -2405,7 +2433,7 @@ private slots:
 
 
     void difluidSignIn_isOnceAndKeepsOnlyTheToken() {
-        LogCapture log;
+        MessageCapture log;
         UpdateRig rig;
         bringToReady(rig.rs);
         rig.proxy.setTarget(&rig.rs);
@@ -2440,7 +2468,7 @@ private slots:
         QVERIFY(rig.nam.requests.at(1).rawHeader("authorization").isEmpty());
         QCOMPARE(rig.nam.requests.at(2).rawHeader("authorization"), "bearer " + jwt.toUtf8());
         QCOMPARE(AppSettings().value(QStringLiteral("difluid/accessToken")).toString(), jwt);
-        QVERIFY(LogCapture::contains(QStringLiteral("a lifetime of 720 hours")));
+        QVERIFY(log.count(QStringLiteral("a lifetime of 720 hours")));
 
         // A later 401 drops the token and asks for the sign-in again.
         rig.nam.responses.append({cloudReply(QJsonValue(), 401, QStringLiteral("Log in to experience the full functionality"))});
@@ -2449,7 +2477,7 @@ private slots:
         QTRY_VERIFY(rig.controller.signInRequired());
         QVERIFY(!rig.controller.updateAvailable());
         QVERIFY(!AppSettings().contains(QStringLiteral("difluid/accessToken")));
-        QVERIFY(LogCapture::contains(QStringLiteral("0 hours after it was made")));
+        QVERIFY(log.count(QStringLiteral("0 hours after it was made")));
         QVERIFY(!AppSettings().contains(QStringLiteral("difluid/password")));
 
         // Remembered: a later 401 signs in again without asking, and the check goes on.
@@ -2476,8 +2504,39 @@ private slots:
         QTRY_VERIFY(rig.controller.signInRequired());
         QVERIFY(!rig.controller.remembersSignIn());
 
+        // A renewed token DiFluid refuses at once ends at the sign-in step, not in a loop.
+        rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("accessToken"), jwt}})});
+        rig.nam.responses.append({versionReply(false)});
+        rig.controller.signIn(QStringLiteral("jeff@example.com"), kPassword, true);
+        QTRY_VERIFY(rig.controller.upToDate());
+        qsizetype sent = rig.nam.requests.size();
+        rig.nam.responses.append({cloudReply(QJsonValue(), 401, QStringLiteral("Log in"))});
+        rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("accessToken"), jwt}})});
+        rig.nam.responses.append({cloudReply(QJsonValue(), 401, QStringLiteral("Log in"))});
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("tool/version: HTTP 200, code 401"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("tool/version: HTTP 200, code 401"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("refused the token a renewal had just issued"));
+        rig.controller.checkForUpdates();
+        QTRY_VERIFY(rig.controller.signInRequired());
+        QCOMPARE(rig.nam.requests.size(), sent + 3);
+        QVERIFY(rig.nam.responses.isEmpty());
+
+        // A renewal that cannot reach DiFluid keeps the remembered sign-in for next time.
+        rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("accessToken"), jwt}})});
+        rig.nam.responses.append({versionReply(false)});
+        rig.controller.signIn(QStringLiteral("jeff@example.com"), kPassword, true);
+        QTRY_VERIFY(rig.controller.upToDate());
+        rig.nam.responses.append({cloudReply(QJsonValue(), 401, QStringLiteral("Log in"))});
+        rig.nam.responses.append({QByteArray(), QNetworkReply::HostNotFoundError});
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("tool/version: HTTP 200, code 401"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("user/login: HTTP 0"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("DiFluid sign-in failed"));
+        rig.controller.checkForUpdates();
+        QTRY_VERIFY(rig.controller.signInRequired());
+        QVERIFY(rig.controller.remembersSignIn());
+
         for (const QString& secret : {kPassword, jwt, QString::fromLatin1(claims)})
-            QVERIFY2(!LogCapture::contains(secret), qPrintable(secret));
+            QVERIFY2(!log.count(secret), qPrintable(secret));
         for (const QByteArray& body : std::as_const(rig.nam.requestBodies))
             QVERIFY(body.contains(kPassword.toUtf8()) == body.contains("\"email\""));
     }
