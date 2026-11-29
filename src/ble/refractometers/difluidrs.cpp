@@ -17,6 +17,10 @@ DiFluidRS::DiFluidRS(ScaleBleTransport* transport, QObject* parent)
     , m_transport(transport)
     , m_channel(DiFluidFrame::RS_CIPHER, Refractometer::DiFluidRS::SERVICE,
                 Refractometer::DiFluidRS::CHARACTERISTIC)
+    , m_updateLink(&m_channel,
+                   [this](const DiFluidFrame::Command& c, const QByteArray& p, quint8 level) {
+                       return send(c, p, level);
+                   }, this)
 {
     // No reply to the device-info query means the link cannot be used; there is no
     // event to wait on instead, so this is a timeout, not a guard. It starts when the
@@ -92,6 +96,7 @@ void DiFluidRS::resetLinkState() {
     m_identityTimer.stop();
     m_measurementTimer.stop();
     m_channel.clear();
+    m_updateLink.setNotReady();
     const bool wasReady = (m_phase == Phase::Ready);
     const bool wasMeasuring = m_measuring;
     m_phase = Phase::Disconnected;
@@ -200,6 +205,10 @@ void DiFluidRS::handleNotification(const QByteArray& value) {
 }
 
 void DiFluidRS::handleMessage(const DiFluidFrame::Message& message) {
+    if (DiFluidUpdateLink::isUpdateReply(message)) {
+        m_updateLink.deliver(message);
+        return;
+    }
     RS_LOG(QString("Frame func=%1 reg=%2 payload=%3")
                .arg(message.func).arg(message.reg)
                .arg(QString(message.payload.toHex(' '))));
@@ -249,6 +258,7 @@ void DiFluidRS::handleDeviceProps(const DiFluidFrame::Message& message) {
     RS_INFO(QString("Connected and ready for measurements (serial %1, model %2, firmware %3)")
                 .arg(props->serial, props->model, props->firmware));
     emit connectedChanged();
+    m_updateLink.setReady(QString::fromLatin1(DiFluidFrame::RS_PRODUCT_CODE), props->firmware);
 
     send(DiFluidFrame::BATTERY_STATUS);
     // Disconnecting turns an R2 off; the RS stays on until its own timer runs out, and
@@ -307,14 +317,15 @@ void DiFluidRS::finishMeasurement() {
     }
 }
 
-void DiFluidRS::send(const DiFluidFrame::Command& command, const QByteArray& payload) {
+bool DiFluidRS::send(const DiFluidFrame::Command& command, const QByteArray& payload, quint8 keyLevel) {
     if (!m_transport || m_phase == Phase::Disconnected) {
         RS_WARN(QString("Dropping command func=%1 reg=%2 — not connected")
                     .arg(command.func).arg(command.reg));
-        return;
+        return false;
     }
     bool sent = false;
-    const QString line = m_channel.send(*m_transport, command, payload, &sent);
+    const QString line = m_channel.sendAtLevel(*m_transport, command, payload, keyLevel, &sent);
     if (sent) RS_LOG(line);
     else RS_WARN(line);
+    return sent;
 }

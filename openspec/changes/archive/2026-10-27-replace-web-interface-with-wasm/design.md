@@ -440,6 +440,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/FastLineTraceLayer.qml` | 26 | native + Wasm | presentation; `EspressoPage.qml` (14/17) |
 | `qml/components/FavoritesListView.qml` | 18 / 26 | native + Wasm | presentation; `ProfileSelectorPage.qml` (18) |
 | `qml/components/FavoritesRowAction.qml` | 18 / 26 | native + Wasm | presentation; `ProfileSelectorPage.qml` (18) |
+| `qml/components/FirmwareReleaseNotes.qml` | 26 | native + Wasm | presentation; `SettingsConnectionsTab.qml` HDS and refractometer firmware dialogs |
 | `qml/components/FlipClockScreensaver.qml` | 25 | native + Wasm | presentation; `ScreensaverPage.qml` (25) |
 | `qml/components/FocusIndicator.qml` | 26 | native + Wasm | presentation; `SettingsPage.qml` (20/24) |
 | `qml/components/FormControlStyle.qml` | 26 | native + Wasm | state/style/interaction producer; `RecipeWizardPage.qml` (26.2) |

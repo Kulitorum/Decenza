@@ -4,7 +4,9 @@
 #include "refractometerdevice.h"
 #include "../transport/scalebletransport.h"
 
+#include <QCryptographicHash>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QtEndian>
 
 #include <algorithm>
@@ -105,12 +107,29 @@ QByteArray encode(const Message& message, const Cipher& cipher, quint8 levelByte
     return wire;
 }
 
-QByteArray encode(const Message& message, const Cipher& cipher) {
+QByteArray encodeAtLevel(const Message& message, const Cipher& cipher, quint8 keyLevel) {
     const quint8 random = quint8(QRandomGenerator::global()->bounded(256));
-    return encode(message, cipher, quint8((random & 0xFC) | KEY_LEVEL));
+    return encode(message, cipher, quint8((random & 0xFC) | (keyLevel & 0x03)));
+}
+
+QByteArray encode(const Message& message, const Cipher& cipher) {
+    return encodeAtLevel(message, cipher, KEY_LEVEL);
+}
+
+std::optional<quint8> keyLevelOf(const QByteArray& wire) {
+    const qsizetype n = wire.size();
+    if (n < 4 || quint8(wire[0]) != FRAME_START || quint8(wire[1]) != FRAME_START) return std::nullopt;
+    const QByteArray raw = unescapeBody(wire);
+    if (!bodyLengthIsWhole(raw.size())) return std::nullopt;
+    return quint8(raw[raw.size() - 2]) & 0x03;
 }
 
 std::optional<Message> decode(const QByteArray& wire, const Cipher& cipher, QString* whyNot) {
+    return decodeAtLevel(wire, cipher, KEY_LEVEL, whyNot);
+}
+
+std::optional<Message> decodeAtLevel(const QByteArray& wire, const Cipher& cipher, quint8 keyLevel,
+                                     QString* whyNot) {
     const qsizetype n = wire.size();
     if (n < 4 || quint8(wire[0]) != FRAME_START || quint8(wire[1]) != FRAME_START
         || quint8(wire[n - 2]) != FRAME_END || quint8(wire[n - 1]) != FRAME_END) {
@@ -127,7 +146,7 @@ std::optional<Message> decode(const QByteArray& wire, const Cipher& cipher, QStr
         return fail(whyNot, QStringLiteral("frame checksum mismatch"));
     }
     const quint8 level = quint8(raw[raw.size() - 2]) & 0x03;
-    if (level != KEY_LEVEL) {
+    if (level != keyLevel) {
         return fail(whyNot, QStringLiteral("unsupported key level %1").arg(level));
     }
 
@@ -153,6 +172,7 @@ std::optional<Message> decode(const QByteArray& wire, const Cipher& cipher, QStr
     m.func = quint8(p[1]);
     m.reg = qFromLittleEndian<quint16>(p + 2);
     m.payload = pt.mid(HEADER_BYTES, len);
+    m.keyLevel = level;
     return m;
 }
 
@@ -225,11 +245,11 @@ QList<QByteArray> Assembler::feed(const QByteArray& chunk, QString* dropped) {
     const bool startsFrame = chunk.size() >= 2 && quint8(chunk[0]) == FRAME_START
                              && quint8(chunk[1]) == FRAME_START;
     if (m_buffer.isEmpty() && !startsFrame) {
-        *dropped = QStringLiteral("bytes outside a frame: %1").arg(QString(chunk.toHex(' ')));
+        *dropped = QStringLiteral("bytes outside a frame: %1").arg(describe(chunk));
         return {};
     }
     if (startsFrame && !m_buffer.isEmpty()) {
-        *dropped = QStringLiteral("incomplete frame: %1").arg(QString(m_buffer.toHex(' ')));
+        *dropped = QStringLiteral("incomplete frame: %1").arg(describe(m_buffer));
         m_buffer.clear();
     }
     m_buffer.append(chunk);
@@ -252,14 +272,45 @@ QList<QByteArray> Assembler::feed(const QByteArray& chunk, QString* dropped) {
     return frames;
 }
 
+QString Assembler::describe(const QByteArray& bytes) const {
+    return m_describe ? m_describe(bytes) : QString(bytes.toHex(' '));
+}
+
+QString loggableBytes(const QByteArray& bytes, const Cipher& cipher) {
+    const QString withheld = QStringLiteral("%1 bytes, contents withheld").arg(bytes.size());
+    if (bytes.size() < 4 || quint8(bytes[0]) != FRAME_START || quint8(bytes[1]) != FRAME_START)
+        return withheld;  // a fragment: its blocks may decrypt to anything
+    const QByteArray raw = unescapeBody(bytes + QByteArrayLiteral("\x0a\x0a"));
+    if (raw.size() < 16) return withheld;
+    uint8_t block[16];
+    if (!decenza::aes128::decryptCbc(cipher.key, cipher.iv, reinterpret_cast<const uint8_t*>(raw.constData()),
+                                     block, 16))
+        return withheld;
+    return isUpdateRegister(block[1]) ? withheld : QString(bytes.toHex(' '));
+}
+
 QString Channel::send(ScaleBleTransport& transport, const Command& command, const QByteArray& payload,
                       bool* sent) {
+    return sendAtLevel(transport, command, payload, KEY_LEVEL, sent);
+}
+
+QString Channel::sendAtLevel(ScaleBleTransport& transport, const Command& command, const QByteArray& payload,
+                             quint8 keyLevel, bool* sent) {
     Q_ASSERT(sent);
-    const QByteArray wire = encode({ADDR_REQUEST, command.func, command.reg, payload}, m_cipher);
+    *sent = false;
+    const Cipher* cipher = keyLevel == KEY_LEVEL ? &m_cipher : (m_level2 ? &*m_level2 : nullptr);
+    if (!cipher)
+        return QStringLiteral("Not sent: no level-%1 key for FF01 func=%2 reg=%3")
+            .arg(keyLevel).arg(command.func).arg(command.reg);
+    const QByteArray wire = encodeAtLevel({ADDR_REQUEST, command.func, command.reg, payload}, *cipher, keyLevel);
     *sent = !wire.isEmpty();
     if (!*sent)
         return QStringLiteral("Not sent: encrypting FF01 func=%1 reg=%2 failed").arg(command.func).arg(command.reg);
     transport.writeCharacteristic(m_service, m_characteristic, wire);
+    // A level-1 frame is readable by anyone with the app's key: log update frames by length.
+    if (isUpdateRegister(command.func))
+        return QStringLiteral("Write FF01 func=%1 reg=%2 level %3: %4 bytes")
+            .arg(command.func).arg(command.reg).arg(keyLevel).arg(wire.size());
     return QStringLiteral("Write FF01 func=%1 reg=%2: %3")
         .arg(command.func).arg(command.reg).arg(QString(wire.toHex(' ')));
 }
@@ -272,11 +323,13 @@ QList<Message> Channel::receive(const QByteArray& notification, QStringList* pro
     QList<Message> messages;
     for (const QByteArray& frame : frames) {
         QString whyNot;
-        if (auto message = decode(frame, m_cipher, &whyNot))
+        const quint8 level = keyLevelOf(frame).value_or(KEY_LEVEL);
+        const Cipher* cipher = level == OTA_KEY_LEVEL && m_level2 ? &*m_level2 : &m_cipher;
+        if (auto message = decodeAtLevel(frame, *cipher, cipher == &m_cipher ? KEY_LEVEL : level, &whyNot))
             messages.append(std::move(*message));
         else
             problems->append(QStringLiteral("FF01: dropping frame (%1): %2")
-                                 .arg(whyNot, QString(frame.toHex(' '))));
+                                 .arg(whyNot, loggableBytes(frame, m_cipher)));
     }
     return messages;
 }
@@ -316,6 +369,70 @@ QString r2ErrorReason(const R2Result& result) {
     if (result.detResult == 3)
         return QStringLiteral("Error 0x%1").arg(result.errorCode, 2, 16, QLatin1Char('0'));
     return QStringLiteral("Measurement failed (code %1/%2)").arg(result.detResult).arg(result.errorCode);
+}
+
+std::optional<SnAndMac> parseSnAndMac(const QByteArray& payload) {
+    if (payload.size() < 22) return std::nullopt;
+    SnAndMac out;
+    out.serial = latin1UpToNul(payload.mid(0, 16));
+    out.mac = QString::fromLatin1(payload.mid(16, 6).toHex()).toUpper();
+    return out;
+}
+
+std::optional<QByteArray> fixedField(const QByteArray& bytes, qsizetype size) {
+    if (bytes.size() > size) return std::nullopt;
+    QByteArray out = bytes;
+    out.append(QByteArray(size - bytes.size(), '\0'));
+    return out;
+}
+
+std::optional<Level2Unlock> deriveLevel2(const QString& bleKey, const QString& random, Padding padding,
+                                         QString* whyNot) {
+    static const QRegularExpression kHex64(QStringLiteral("^[0-9A-Fa-f]{64}$"));
+    if (!kHex64.match(bleKey).hasMatch()) {
+        if (whyNot) *whyNot = QStringLiteral("bleKey is %1 characters, not 64 hex digits").arg(bleKey.size());
+        return std::nullopt;
+    }
+    const QByteArray key = QByteArray::fromHex(bleKey.left(bleKey.size() / 2).toLatin1());
+    const QByteArray iv = QByteArray::fromHex(
+        QCryptographicHash::hash(random.toUtf8(), QCryptographicHash::Sha256).toHex().left(32));
+
+    Level2Unlock out;
+    out.cipher.padding = padding;
+    std::copy(key.cbegin(), key.cend(), out.cipher.key.begin());
+    std::copy(iv.cbegin(), iv.cend(), out.cipher.iv.begin());
+
+    static const QByteArray kPlain = QByteArrayLiteral("000102030405060708090a0b0c0d0e0f");
+    QByteArray encrypted(kPlain.size(), Qt::Uninitialized);
+    if (!decenza::aes128::encryptCbc(out.cipher.key, out.cipher.iv,
+                                     reinterpret_cast<const uint8_t*>(kPlain.constData()),
+                                     reinterpret_cast<uint8_t*>(encrypted.data()), size_t(kPlain.size()))) {
+        if (whyNot) *whyNot = QStringLiteral("encrypting the key proof failed");
+        return std::nullopt;
+    }
+    out.proof = encrypted.left(16);
+    return out;
+}
+
+std::optional<QByteArray> otaWifiConnectPayload(const QString& ssid, const QString& password,
+                                                const QString& firmwareUrl) {
+    QString url = firmwareUrl;
+    if (url.startsWith(QLatin1String("https"), Qt::CaseInsensitive)) url.replace(0, 5, QStringLiteral("http"));
+    const auto s = fixedField(ssid.toUtf8(), 32);
+    const auto p = fixedField(password.toUtf8(), 64);
+    const auto u = fixedField(url.toUtf8(), 256);
+    if (!s || !p || !u) return std::nullopt;
+    return *s + *p + *u;
+}
+
+OtaWifiState classifyOtaWifiState(quint8 value) {
+    switch (value) {
+    case 1:
+    case 2: return OtaWifiState::Connecting;
+    case 6: return OtaWifiState::Begun;
+    case 3: return OtaWifiState::WifiFailed;
+    default: return OtaWifiState::NetworkFailed;
+    }
 }
 
 } // namespace DiFluidFrame

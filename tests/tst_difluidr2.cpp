@@ -1,5 +1,8 @@
 #include <QtTest>
 #include <QSignalSpy>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QtEndian>
 
@@ -11,6 +14,11 @@
 #include "ble/refractometers/refractometerproxy.h"
 #include "ble/protocol/de1characteristics.h"
 #include "mocks/MockScaleBleTransport.h"
+#include "mocks/ScriptedNetworkAccessManager.h"
+#include "messagecapture.h"
+#include "core/difluidcloudclient.h"
+#include "core/difluidfirmwareupdatecontroller.h"
+#include "core/appsettings.h"
 #include "ble/refractometerrecovery.h"
 #include "remote/shotreviewsessions.h"
 
@@ -119,6 +127,31 @@ QByteArray measResultPayload(quint8 errorCode, float brix, float tempC, quint32 
 
 QByteArray rsDeviceFrame(const DiFluidFrame::Command& c, const QByteArray& payload) {
     return DiFluidFrame::encode({DiFluidFrame::ADDR_RESPONSE, c.func, c.reg, payload}, DiFluidFrame::RS_CIPHER);
+}
+
+
+// --- WiFi firmware update fixtures ---
+
+const QString kBleKey = QStringLiteral("00112233445566778899aabbccddeeff0123456789abcdef0123456789abcdef");
+const QString kRandom = QStringLiteral("abcdefghijklmnop");
+const QString kChallengeAnswer = QStringLiteral("ZYXWVUTSRQPONMLK");
+// The serial L21016C11A05018 and MAC A0:F2:62:73:D0:D4, as the device's 6/1 reply carries them.
+const QByteArray kSnAndMacReply = QByteArray("L21016C11A05018").leftJustified(16, '\0') + QByteArray::fromHex("a0f26273d0d4");
+// deriveLevel2(kBleKey, kRandom)'s proof, checked against openssl in deriveLevel2's own test.
+const QByteArray kKeyProofHex = "533b169735e31667e5947af80045815a";
+const QString kPassword = QStringLiteral("hunter2-secret");
+const QString kAccessToken = QStringLiteral("test-access-token-7f3a");
+
+QByteArray cloudReply(const QJsonValue& data, int code = 200, const QString& msg = QStringLiteral("success")) {
+    return QJsonDocument(QJsonObject{{QStringLiteral("code"), code}, {QStringLiteral("message"), msg},
+                                     {QStringLiteral("data"), data}}).toJson(QJsonDocument::Compact);
+}
+
+QByteArray versionReply(bool needsUpdate) {
+    return cloudReply(QJsonObject{{QStringLiteral("isNeedUpdate"), needsUpdate},
+                                  {QStringLiteral("deviceVersion"), QStringLiteral("V003-019")},
+                                  {QStringLiteral("deviceBinUrl"), QStringLiteral("https://fw.example/rs.bin")},
+                                  {QStringLiteral("updateDescList"), QJsonArray{QStringLiteral("Fix A"), QStringLiteral("Fix B")}}});
 }
 
 } // namespace
@@ -242,6 +275,68 @@ private:
         QVERIFY(rs.isConnected());
     }
 
+
+    // A connected RS with the update controller following it, and the version check
+    // answered. Timers are shortened so a test runs in milliseconds.
+    struct UpdateRig {
+        MockScaleBleTransport* transport = new MockScaleBleTransport;
+        DiFluidRS rs{transport};
+        ScriptedNam nam;
+        RefractometerProxy proxy;
+        DiFluidFirmwareUpdateController controller{&nam};
+    };
+
+    static void bringUpdateRigToAvailable(UpdateRig& rig) {
+        // Polls are driven by hand (onPollTick) so no wait can starve the device of replies.
+        rig.controller.m_pollTimer.setInterval(60000);
+        rig.controller.m_replyTimer.setInterval(2000);
+        rig.controller.setToken(kAccessToken);
+        rig.nam.responses.append({versionReply(true)});
+        bringToReady(rig.rs);
+        rig.proxy.setTarget(&rig.rs);
+        rig.controller.setRefractometer(&rig.proxy);
+        QTRY_VERIFY(rig.controller.updateAvailable());
+    }
+
+    static std::optional<DiFluidFrame::Message> lastWrite(const UpdateRig& rig) {
+        const QByteArray wire = rig.transport->m_writes.last();
+        if (DiFluidFrame::keyLevelOf(wire) == DiFluidFrame::OTA_KEY_LEVEL) {
+            const auto unlock = DiFluidFrame::deriveLevel2(kBleKey, kRandom, DiFluidFrame::Padding::Zeros, nullptr);
+            return DiFluidFrame::decodeAtLevel(wire, unlock->cipher, DiFluidFrame::OTA_KEY_LEVEL, nullptr);
+        }
+        return DiFluidFrame::decode(wire, DiFluidFrame::RS_CIPHER);
+    }
+
+    static void reply(UpdateRig& rig, const DiFluidFrame::Command& c, const QByteArray& payload, bool level2 = false) {
+        QByteArray wire;
+        if (level2) {
+            const auto unlock = DiFluidFrame::deriveLevel2(kBleKey, kRandom, DiFluidFrame::Padding::Zeros, nullptr);
+            wire = DiFluidFrame::encodeAtLevel({DiFluidFrame::ADDR_RESPONSE, c.func, c.reg, payload},
+                                               unlock->cipher, DiFluidFrame::OTA_KEY_LEVEL);
+        } else {
+            wire = rsDeviceFrame(c, payload);
+        }
+        rig.rs.onCharacteristicChanged(Refractometer::DiFluidRS::CHARACTERISTIC, wire);
+    }
+
+    // Walks a started session through the cloud and key steps to the WiFi request.
+    static void unlockSession(UpdateRig& rig) {
+        rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("random"), kRandom}})});
+        rig.nam.responses.append({cloudReply(kBleKey)});  // a bare string, the other accepted form
+        rig.controller.startUpdate(QStringLiteral("CafeNet"), kPassword);
+        QVERIFY(lastWrite(rig)->is(DiFluidFrame::GET_SN_AND_MAC));
+        reply(rig, DiFluidFrame::SN_AND_MAC_REPLY,
+              kSnAndMacReply);
+        QTRY_VERIFY(lastWrite(rig)->is(DiFluidFrame::VERIFICATION_RANDOM));
+        QCOMPARE(lastWrite(rig)->payload, kRandom.toUtf8());
+        reply(rig, DiFluidFrame::CHALLENGE_ANSWER_REPLY, kChallengeAnswer.toLatin1());
+        QTRY_VERIFY(lastWrite(rig)->is(DiFluidFrame::CHECK_2_LEVEL_KEY));
+        QCOMPARE(lastWrite(rig)->payload.toHex(), kKeyProofHex);
+        reply(rig, DiFluidFrame::KEY_CHECK_REPLY, QByteArray(1, '\1'));
+        QVERIFY(lastWrite(rig)->is(DiFluidFrame::OTA_WIFI_WITH_CONNECT));
+        QCOMPARE(rig.controller.stateName(), QStringLiteral("connecting"));
+    }
+
 private slots:
     void proxyTargetAnnouncementsAreNotMeasurementReadings() {
         RefractometerProxy proxy;
@@ -266,7 +361,10 @@ private slots:
         QCOMPARE(finishes.count(), 0);
     }
 
-    void init() { QTest::failOnWarning(); }
+    void init() {
+        QTest::failOnWarning();
+        AppSettings().remove(QStringLiteral("difluid"));  // the update controller's sign-in
+    }
 
     void firmwareResumeRestoresRecoveryAfterScanError()
     {
@@ -2033,6 +2131,424 @@ private slots:
         QString whyNot;
         QVERIFY(!DiFluidFrame::decode(wire, DiFluidFrame::RS_CIPHER, &whyNot));
         QVERIFY2(whyNot.contains(reason), qPrintable(whyNot));
+    }
+
+    // === WiFi firmware update: level-2 frames and payloads ===
+
+    void level2_roundTripsOnlyAtItsOwnLevel() {
+        QString whyNot;
+        const auto unlock = DiFluidFrame::deriveLevel2(QString(64, QLatin1Char('a')), QStringLiteral("r"),
+                                                       DiFluidFrame::Padding::Zeros, &whyNot);
+        QVERIFY2(unlock, qPrintable(whyNot));
+        const DiFluidFrame::Message m{DiFluidFrame::ADDR_RESPONSE, 0, 6, QByteArray::fromHex("06")};
+        const QByteArray wire = DiFluidFrame::encodeAtLevel(m, unlock->cipher, DiFluidFrame::OTA_KEY_LEVEL);
+        QCOMPARE(DiFluidFrame::keyLevelOf(wire), std::optional<quint8>(2));
+
+        const auto back = DiFluidFrame::decodeAtLevel(wire, unlock->cipher, DiFluidFrame::OTA_KEY_LEVEL, &whyNot);
+        QVERIFY2(back, qPrintable(whyNot));
+        QCOMPARE(back->keyLevel, DiFluidFrame::OTA_KEY_LEVEL);
+        QVERIFY(back->is(DiFluidFrame::OTA_WIFI_ASK_STATE));
+        QCOMPARE(back->payload, m.payload);
+
+        QVERIFY(!DiFluidFrame::decode(wire, unlock->cipher, &whyNot));
+        QVERIFY2(whyNot.contains(QStringLiteral("key level")), qPrintable(whyNot));
+        const QByteArray level3 = DiFluidFrame::encodeAtLevel(m, unlock->cipher, 3);
+        QVERIFY(!DiFluidFrame::decodeAtLevel(level3, unlock->cipher, DiFluidFrame::OTA_KEY_LEVEL, &whyNot));
+    }
+
+    // Vector computed outside Decenza (shell, 2026-11-29):
+    //   B=00112233445566778899aabbccddeeff0123456789abcdef0123456789abcdef R=abcdefghijklmnop
+    //   IV=$(printf %s "$R" | shasum -a 256 | cut -c1-32)
+    //   printf %s 000102030405060708090a0b0c0d0e0f | openssl enc -aes-128-cbc -nopad -K ${B:0:32} -iv $IV
+    void deriveLevel2_matchesAnIndependentComputation() {
+        QString whyNot;
+        const auto unlock = DiFluidFrame::deriveLevel2(
+            QStringLiteral("00112233445566778899aabbccddeeff0123456789abcdef0123456789abcdef"),
+            QStringLiteral("abcdefghijklmnop"), DiFluidFrame::Padding::Zeros, &whyNot);
+        QVERIFY2(unlock, qPrintable(whyNot));
+        QCOMPARE(QByteArray(reinterpret_cast<const char*>(unlock->cipher.key.data()), 16).toHex(),
+                 QByteArray("00112233445566778899aabbccddeeff"));
+        QCOMPARE(QByteArray(reinterpret_cast<const char*>(unlock->cipher.iv.data()), 16).toHex(),
+                 QByteArray("f39dac6cbaba535e2c207cd0cd8f1549"));
+        QCOMPARE(unlock->proof.toHex(), kKeyProofHex);
+
+        QVERIFY(!DiFluidFrame::deriveLevel2(QStringLiteral("abc"), QStringLiteral("r"),
+                                            DiFluidFrame::Padding::Zeros, &whyNot));
+        QVERIFY2(whyNot.contains(QStringLiteral("3 characters")), qPrintable(whyNot));
+    }
+
+    void otaWifiConnectPayload_fillsTheThreeSlots() {
+        const auto p = DiFluidFrame::otaWifiConnectPayload(QStringLiteral("Café"), QStringLiteral("pw"),
+                                                           QStringLiteral("https://h/fw.bin"));
+        QVERIFY(p);
+        QCOMPARE(p->size(), 352);
+        QCOMPARE(p->left(5), QStringLiteral("Café").toUtf8());
+        QCOMPARE(quint8(p->at(5)), quint8(0));
+        QCOMPARE(p->mid(32, 3), QByteArray("pw\0", 3));
+        QCOMPARE(p->mid(96, 15), QByteArray("http://h/fw.bin"));
+        QCOMPARE(quint8(p->at(96 + 15)), quint8(0));
+
+        QVERIFY(!DiFluidFrame::otaWifiConnectPayload(QString(33, QLatin1Char('s')), {}, {}));
+    }
+
+    void parseSnAndMac_readsSerialAndMac() {
+        const QByteArray payload = kSnAndMacReply;
+        const auto id = DiFluidFrame::parseSnAndMac(payload);
+        QVERIFY(id);
+        QCOMPARE(id->serial, QStringLiteral("L21016C11A05018"));
+        QCOMPARE(id->mac, QStringLiteral("A0F26273D0D4"));
+        QVERIFY(!DiFluidFrame::parseSnAndMac(payload.chopped(1)));
+    }
+
+    void classifyOtaWifiState_data() {
+        QTest::addColumn<int>("value");
+        QTest::addColumn<int>("state");
+        using S = DiFluidFrame::OtaWifiState;
+        QTest::newRow("1 connecting") << 1 << int(S::Connecting);
+        QTest::newRow("2 connecting") << 2 << int(S::Connecting);
+        QTest::newRow("6 begun") << 6 << int(S::Begun);
+        QTest::newRow("3 wifi failed") << 3 << int(S::WifiFailed);
+        QTest::newRow("9 no internet") << 9 << int(S::NetworkFailed);
+        QTest::newRow("0 no internet") << 0 << int(S::NetworkFailed);
+    }
+
+    void classifyOtaWifiState() {
+        QFETCH(int, value);
+        QFETCH(int, state);
+        QCOMPARE(int(DiFluidFrame::classifyOtaWifiState(quint8(value))), state);
+    }
+
+
+    // === WiFi firmware update: driver hook and session ===
+
+    void updateLink_isReadyOnlyOnTheEncryptedChannel() {
+        DiFluidRS rs(new MockScaleBleTransport);
+        DiFluidUpdateLink* link = rs.difluidUpdateLink();
+        QVERIFY(!link->isReady());
+        bringToReady(rs);
+        QVERIFY(link->isReady());
+        QCOMPARE(link->deviceModel(), QStringLiteral("ZG301-C"));
+        QCOMPARE(link->firmwareVersion(), QStringLiteral("V003-018"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("no level-2 key"));
+        QVERIFY2(!link->send(DiFluidFrame::OTA_WIFI_ASK_STATE, {}, DiFluidFrame::OTA_KEY_LEVEL),
+                 "a level-2 write needs the session key");
+        rs.disconnectFromDevice();
+        QVERIFY(!link->isReady());
+
+        // An R2 on DF DF only: connected, but its link never becomes ready.
+        auto* transport = new MockScaleBleTransport;
+        DiFluidR2 r2(transport);
+        r2.m_characteristicsReady = true;
+        r2.m_initTimer.start(0);
+        QTRY_VERIFY(r2.isConnected());
+        QVERIFY(!r2.difluidUpdateLink()->isReady());
+    }
+
+    void updateSession_runsToBegunWithoutLoggingSecrets() {
+        MessageCapture log;
+        UpdateRig rig;
+        bringUpdateRigToAvailable(rig);
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(rig.controller.availableVersion(), QStringLiteral("V003-019"));
+        QCOMPARE(rig.controller.releaseNotes(), QStringLiteral("Fix A\nFix B"));
+        QCOMPARE(QJsonDocument::fromJson(rig.nam.requestBodies.first()).object(),
+                 (QJsonObject{{QStringLiteral("deviceModel"), QStringLiteral("ZG301-C")},
+                              {QStringLiteral("deviceVersion"), QStringLiteral("V003-018")}}));
+
+        unlockSession(rig);
+        if (QTest::currentTestFailed()) return;
+        const auto connect = lastWrite(rig);
+        QCOMPARE(connect->keyLevel, DiFluidFrame::OTA_KEY_LEVEL);
+        QCOMPARE(connect->payload.left(7), QByteArray("CafeNet"));
+        QCOMPARE(connect->payload.mid(32, kPassword.size()), kPassword.toUtf8());
+        QCOMPARE(connect->payload.mid(96, 25), QByteArray("http://fw.example/rs.bin\0", 25));
+
+        const QJsonObject keyRequest = QJsonDocument::fromJson(rig.nam.requestBodies.last()).object();
+        QCOMPARE(keyRequest.value(QStringLiteral("mac")).toString(), QStringLiteral("A0F26273D0D4"));
+        QCOMPARE(keyRequest.value(QStringLiteral("sn")).toString(), QStringLiteral("L21016C11A05018"));
+        QCOMPARE(keyRequest.value(QStringLiteral("cipher")).toString(),
+                 QString::fromLatin1(kChallengeAnswer.toLatin1().toHex()));
+        for (const QByteArray& body : std::as_const(rig.nam.requestBodies))
+            QVERIFY(!body.contains(kPassword.toUtf8()));
+
+        reply(rig, DiFluidFrame::OTA_WIFI_WITH_CONNECT, connect->payload, true);  // the device's echo
+        rig.controller.onPollTick();
+        QVERIFY(lastWrite(rig)->is(DiFluidFrame::OTA_WIFI_ASK_STATE));
+        QCOMPARE(lastWrite(rig)->keyLevel, DiFluidFrame::OTA_KEY_LEVEL);
+        reply(rig, DiFluidFrame::OTA_WIFI_ASK_STATE, QByteArray(1, '\2'), true);
+        QCOMPARE(rig.controller.stateName(), QStringLiteral("connecting"));
+        reply(rig, DiFluidFrame::OTA_WIFI_ASK_STATE, QByteArray(1, '\6'), true);
+        QCOMPARE(rig.controller.stateName(), QStringLiteral("begun"));
+        QVERIFY(rig.controller.updateAvailable());  // begun is not installed
+
+        QCOMPARE(rig.nam.requests.first().rawHeader("authorization"), "bearer " + kAccessToken.toUtf8());
+        for (const QString& secret : {kPassword, kBleKey, kBleKey.left(32), kRandom, kChallengeAnswer, kAccessToken})
+            QVERIFY2(!log.count(secret), qPrintable(secret));
+        for (const QByteArray& hex : {kPassword.toUtf8().toHex(), kPassword.toUtf8().toHex(' ')})
+            QVERIFY2(!log.count(QString::fromLatin1(hex)), hex.constData());
+        QVERIFY(log.count(QString::fromLatin1(DiFluidCloudClient::BLE_KEY_PATH)));
+    }
+
+    void updateSession_reportsWhyItDidNotStart_data() {
+        QTest::addColumn<int>("stateValue");
+        QTest::addColumn<QString>("failure");
+        QTest::newRow("wrong password") << 3 << QStringLiteral("wrongPassword");
+        QTest::newRow("no internet") << 9 << QStringLiteral("noInternet");
+    }
+
+    void updateSession_reportsWhyItDidNotStart() {
+        QFETCH(int, stateValue);
+        QFETCH(QString, failure);
+        UpdateRig rig;
+        bringUpdateRigToAvailable(rig);
+        if (QTest::currentTestFailed()) return;
+        unlockSession(rig);
+        if (QTest::currentTestFailed()) return;
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("did not start \\(" + failure + "\\)"));
+        for (int i = 0; i < 5; ++i) {
+            QCOMPARE(rig.controller.stateName(), QStringLiteral("connecting"));
+            reply(rig, DiFluidFrame::OTA_WIFI_ASK_STATE, QByteArray(1, char(stateValue)), true);
+        }
+        QCOMPARE(rig.controller.stateName(), QStringLiteral("failed"));
+        QCOMPARE(rig.controller.failureName(), failure);
+        QCOMPARE(rig.controller.startRefusal(QStringLiteral("CafeNet"), {}), QString());  // can try again
+    }
+
+    void updateSession_stopsBeforeTheDeviceWhenTheCloudRefuses() {
+        UpdateRig rig;
+        bringUpdateRigToAvailable(rig);
+        if (QTest::currentTestFailed()) return;
+        rig.nam.responses.append({cloudReply(QJsonValue(), 401, QStringLiteral("Unauthorized"))});
+        MessageCapture log;
+        rig.controller.startUpdate(QStringLiteral("CafeNet"), kPassword);
+        // A challenge answer left over from an earlier attempt: not taken as the serial
+        // reply, and its bytes not logged.
+        reply(rig, DiFluidFrame::CHALLENGE_ANSWER_REPLY, kChallengeAnswer.toLatin1());
+        QCOMPARE(rig.controller.stateName(), QStringLiteral("unlocking"));
+        QVERIFY(!log.count(QString::fromLatin1(kChallengeAnswer.toLatin1().toHex(' '))));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("random: HTTP 200|result code 401"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("did not start \\(serverRefused\\)"));
+        reply(rig, DiFluidFrame::SN_AND_MAC_REPLY,
+              kSnAndMacReply);
+        QTRY_COMPARE(rig.controller.failureName(), QStringLiteral("serverRefused"));
+        QCOMPARE(rig.controller.serverMessage(), QStringLiteral("Unauthorized"));
+        QVERIFY(lastWrite(rig)->is(DiFluidFrame::GET_SN_AND_MAC));  // nothing after it
+        QVERIFY(rig.controller.signInRequired());
+        QVERIFY(!AppSettings().contains(QStringLiteral("difluid/accessToken")));
+    }
+
+    void updateSession_endsWhenTheDeviceGoesQuietOrAway() {
+        {
+            UpdateRig rig;
+            bringUpdateRigToAvailable(rig);
+            if (QTest::currentTestFailed()) return;
+            rig.controller.m_replyTimer.setInterval(10);
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("did not start \\(noAnswer\\).*no reply within"));
+            rig.controller.startUpdate(QStringLiteral("CafeNet"), kPassword);
+            QTRY_COMPARE(rig.controller.failureName(), QStringLiteral("noAnswer"));
+        }
+        {
+            UpdateRig rig;
+            bringUpdateRigToAvailable(rig);
+            if (QTest::currentTestFailed()) return;
+            unlockSession(rig);
+            if (QTest::currentTestFailed()) return;
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("did not start \\(deviceLost\\)"));
+            rig.rs.disconnectFromDevice();
+            QCOMPARE(rig.controller.failureName(), QStringLiteral("deviceLost"));
+            QCOMPARE(rig.controller.stateName(), QStringLiteral("failed"));
+        }
+        {
+            UpdateRig rig;
+            bringUpdateRigToAvailable(rig);
+            unlockSession(rig);
+            if (QTest::currentTestFailed()) return;
+            for (int i = 0; i < 5; ++i) rig.controller.onPollTick();
+            QCOMPARE(rig.controller.stateName(), QStringLiteral("connecting"));
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("did not start \\(noAnswer\\).*no reply to 5 state queries"));
+            rig.controller.onPollTick();
+            QCOMPARE(rig.controller.failureName(), QStringLiteral("noAnswer"));
+        }
+        {
+            UpdateRig rig;
+            bringUpdateRigToAvailable(rig);
+            if (QTest::currentTestFailed()) return;
+            rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("random"), kRandom}})});
+            rig.controller.startUpdate(QStringLiteral("CafeNet"), kPassword);
+            QVERIFY(lastWrite(rig)->is(DiFluidFrame::GET_SN_AND_MAC));
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("did not start \\(deviceLost\\)"));
+            rig.rs.disconnectFromDevice();
+            QCOMPARE(rig.controller.failureName(), QStringLiteral("deviceLost"));
+            const qsizetype writes = rig.transport->m_writes.size();
+            const qsizetype requests = rig.nam.requests.size();
+            reply(rig, DiFluidFrame::SN_AND_MAC_REPLY, kSnAndMacReply);
+            QTest::qWait(0);
+            QCOMPARE(rig.transport->m_writes.size(), writes);
+            QCOMPARE(rig.nam.requests.size(), requests);
+        }
+    }
+
+    void updateAvailability_followsTheCloudAndTheLink() {
+        UpdateRig rig;
+        rig.controller.setToken(kAccessToken);
+        rig.nam.responses.append({versionReply(false)});
+        rig.proxy.setTarget(&rig.rs);
+        rig.controller.setRefractometer(&rig.proxy);
+        QVERIFY2(rig.nam.requests.isEmpty(), "no cloud contact before the link is ready");
+
+        bringToReady(rig.rs);
+        QTRY_COMPARE(rig.nam.requests.size(), 1);
+        QTRY_VERIFY(rig.controller.upToDate());
+        QVERIFY(!rig.controller.updateAvailable());
+
+        rig.nam.responses.append({versionReply(true)});
+        rig.controller.checkForUpdates();
+        QTRY_VERIFY(rig.controller.updateAvailable());
+
+        // An offer with no firmware link ends the check as failed rather than leaving it running.
+        QSignalSpy changed(&rig.controller, &DiFluidFirmwareUpdateController::changed);
+        rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("isNeedUpdate"), true},
+                                                         {QStringLiteral("deviceVersion"), QStringLiteral("V003-019")}})});
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("no firmware link"));
+        rig.controller.checkForUpdates();
+        QTRY_VERIFY(rig.controller.checkFailed());
+        QVERIFY(!rig.controller.checking());
+        QCOMPARE(changed.size(), 2);  // started, then ended
+
+        // A failed refresh keeps the last result for the same device and version.
+        rig.nam.responses.append({QByteArray(), QNetworkReply::HostNotFoundError});
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("tool/version: HTTP 0.*failed"));
+        rig.controller.checkForUpdates();
+        QTRY_VERIFY(rig.controller.checkFailed());
+        QVERIFY(!rig.controller.checking());
+        QVERIFY(rig.controller.updateAvailable());
+
+        QCOMPARE(rig.controller.startRefusal(QString(), {}), QStringLiteral("noNetworkName"));
+        QCOMPARE(rig.controller.startRefusal(QString(33, QLatin1Char('s')), {}), QStringLiteral("tooLong"));
+
+        rig.rs.disconnectFromDevice();
+        QVERIFY(!rig.controller.updateAvailable());
+        QCOMPARE(rig.controller.startRefusal(QStringLiteral("CafeNet"), {}), QStringLiteral("unavailable"));
+
+#ifndef QT_NO_DEBUG
+        qputenv("DECENZA_DIFLUID_REPORT_VERSION", "V001-000");
+        const auto unsetVersion = qScopeGuard([] { qunsetenv("DECENZA_DIFLUID_REPORT_VERSION"); });
+        rig.nam.responses.append({versionReply(true)});
+        bringToReady(rig.rs);
+        QTRY_COMPARE(rig.nam.requests.size(), 5);
+        QCOMPARE(QJsonDocument::fromJson(rig.nam.requestBodies.last()).object()
+                     .value(QStringLiteral("deviceVersion")).toString(), QStringLiteral("V001-000"));
+#endif
+    }
+
+
+    void difluidSignIn_isOnceAndKeepsOnlyTheToken() {
+        MessageCapture log;
+        UpdateRig rig;
+        bringToReady(rig.rs);
+        rig.proxy.setTarget(&rig.rs);
+        rig.controller.setRefractometer(&rig.proxy);
+        QVERIFY(rig.controller.signInRequired());
+        QVERIFY2(rig.nam.requests.isEmpty(), "no update check without a sign-in");
+
+        // A refused sign-in shows DiFluid's message and keeps nothing.
+        rig.nam.responses.append({cloudReply(QJsonValue(), 500, QStringLiteral("Incorrect password"))});
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("user/login: HTTP 200, code 500"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("DiFluid sign-in failed: result code 500"));
+        rig.controller.signIn(QStringLiteral("jeff@example.com"), kPassword, false);
+        QTRY_VERIFY(!rig.controller.signingIn());
+        QCOMPARE(rig.controller.signInError(), QStringLiteral("Incorrect password"));
+        QVERIFY(rig.controller.signInRequired());
+
+        // A JWT whose claims say it lasts 30 days from its issue time.
+        const qint64 iat = QDateTime::currentSecsSinceEpoch();
+        const QByteArray claims = QJsonDocument(QJsonObject{{QStringLiteral("iat"), double(iat)},
+                                                            {QStringLiteral("exp"), double(iat + 30 * 86400)}})
+                                      .toJson(QJsonDocument::Compact)
+                                      .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+        const QString jwt = QStringLiteral("eyJhbGciOiJIUzI1NiJ9.") + QString::fromLatin1(claims) + QStringLiteral(".c2ln");
+        rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("accessToken"), jwt}})});
+        rig.nam.responses.append({versionReply(true)});
+        rig.controller.signIn(QStringLiteral("jeff@example.com"), kPassword, false);
+        QTRY_VERIFY(rig.controller.updateAvailable());
+        QVERIFY(!rig.controller.signInRequired());
+        const QJsonObject login = QJsonDocument::fromJson(rig.nam.requestBodies.at(1)).object();
+        QCOMPARE(login.value(QStringLiteral("analyticsAppId")).toString(), QStringLiteral("coffeeos"));
+        QCOMPARE(login.value(QStringLiteral("deviceId")), login.value(QStringLiteral("installedId")));
+        QVERIFY(rig.nam.requests.at(1).rawHeader("authorization").isEmpty());
+        QCOMPARE(rig.nam.requests.at(2).rawHeader("authorization"), "bearer " + jwt.toUtf8());
+        QCOMPARE(AppSettings().value(QStringLiteral("difluid/accessToken")).toString(), jwt);
+        QVERIFY(log.count(QStringLiteral("a lifetime of 720 hours")));
+
+        // A later 401 drops the token and asks for the sign-in again.
+        rig.nam.responses.append({cloudReply(QJsonValue(), 401, QStringLiteral("Log in to experience the full functionality"))});
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("tool/version: HTTP 200, code 401"));
+        rig.controller.checkForUpdates();
+        QTRY_VERIFY(rig.controller.signInRequired());
+        QVERIFY(!rig.controller.updateAvailable());
+        QVERIFY(!AppSettings().contains(QStringLiteral("difluid/accessToken")));
+        QVERIFY(log.count(QStringLiteral("0 hours after it was made")));
+        QVERIFY(!AppSettings().contains(QStringLiteral("difluid/password")));
+
+        // Remembered: a later 401 signs in again without asking, and the check goes on.
+        rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("accessToken"), jwt}})});
+        rig.nam.responses.append({versionReply(false)});
+        rig.controller.signIn(QStringLiteral("jeff@example.com"), kPassword, true);
+        QTRY_VERIFY(rig.controller.upToDate());
+        QVERIFY(rig.controller.remembersSignIn());
+        rig.nam.responses.append({cloudReply(QJsonValue(), 401, QStringLiteral("Log in"))});
+        rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("accessToken"), jwt}})});
+        rig.nam.responses.append({versionReply(true)});
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("tool/version: HTTP 200, code 401"));
+        rig.controller.checkForUpdates();
+        QTRY_VERIFY(rig.controller.updateAvailable());
+        QVERIFY(!rig.controller.signInRequired());
+
+        // A remembered sign-in DiFluid refuses (a changed password) is forgotten.
+        rig.nam.responses.append({cloudReply(QJsonValue(), 401, QStringLiteral("Log in"))});
+        rig.nam.responses.append({cloudReply(QJsonValue(), 500, QStringLiteral("Incorrect password"))});
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("tool/version: HTTP 200, code 401"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("user/login: HTTP 200, code 500"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("DiFluid sign-in failed"));
+        rig.controller.checkForUpdates();
+        QTRY_VERIFY(rig.controller.signInRequired());
+        QVERIFY(!rig.controller.remembersSignIn());
+
+        // A renewed token DiFluid refuses at once ends at the sign-in step, not in a loop.
+        rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("accessToken"), jwt}})});
+        rig.nam.responses.append({versionReply(false)});
+        rig.controller.signIn(QStringLiteral("jeff@example.com"), kPassword, true);
+        QTRY_VERIFY(rig.controller.upToDate());
+        qsizetype sent = rig.nam.requests.size();
+        rig.nam.responses.append({cloudReply(QJsonValue(), 401, QStringLiteral("Log in"))});
+        rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("accessToken"), jwt}})});
+        rig.nam.responses.append({cloudReply(QJsonValue(), 401, QStringLiteral("Log in"))});
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("tool/version: HTTP 200, code 401"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("tool/version: HTTP 200, code 401"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("refused the token a renewal had just issued"));
+        rig.controller.checkForUpdates();
+        QTRY_VERIFY(rig.controller.signInRequired());
+        QCOMPARE(rig.nam.requests.size(), sent + 3);
+        QVERIFY(rig.nam.responses.isEmpty());
+
+        // A renewal that cannot reach DiFluid keeps the remembered sign-in for next time.
+        rig.nam.responses.append({cloudReply(QJsonObject{{QStringLiteral("accessToken"), jwt}})});
+        rig.nam.responses.append({versionReply(false)});
+        rig.controller.signIn(QStringLiteral("jeff@example.com"), kPassword, true);
+        QTRY_VERIFY(rig.controller.upToDate());
+        rig.nam.responses.append({cloudReply(QJsonValue(), 401, QStringLiteral("Log in"))});
+        rig.nam.responses.append({QByteArray(), QNetworkReply::HostNotFoundError});
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("tool/version: HTTP 200, code 401"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("user/login: HTTP 0"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("DiFluid sign-in failed"));
+        rig.controller.checkForUpdates();
+        QTRY_VERIFY(rig.controller.signInRequired());
+        QVERIFY(rig.controller.remembersSignIn());
+
+        for (const QString& secret : {kPassword, jwt, QString::fromLatin1(claims)})
+            QVERIFY2(!log.count(secret), qPrintable(secret));
+        for (const QByteArray& body : std::as_const(rig.nam.requestBodies))
+            QVERIFY(body.contains(kPassword.toUtf8()) == body.contains("\"email\""));
     }
 
     // === Name matching (every DiFluid model, one classifier) ===

@@ -67,6 +67,7 @@
 #include "../core/databasebackupmanager.h"
 
 
+class DiFluidFirmwareUpdateController;
 class QNetworkAccessManager;
 class Settings;
 class DE1Device;
@@ -334,6 +335,7 @@ public:
     MqttClient* mqttClient() const { return m_mqttClient; }
     UpdateChecker* updateChecker() const { return m_updateChecker; }
     HdsFirmwareUpdateController* hdsFirmwareUpdate() const { return m_hdsFirmwareUpdate; }
+    DiFluidFirmwareUpdateController* difluidFirmwareUpdate() const { return m_difluidFirmwareUpdate; }
     // Single "check for updates now" entry point covering both software kinds
     // this app tracks — the Decenza app release and the HDS scale firmware —
     // so a caller (manual button, app resume) triggers both instead of
@@ -1049,6 +1051,7 @@ private:
     bool m_mqttWantsMostRecentShot = false;
     UpdateChecker* m_updateChecker = nullptr;
     HdsFirmwareUpdateController* m_hdsFirmwareUpdate = nullptr;
+    DiFluidFirmwareUpdateController* m_difluidFirmwareUpdate = nullptr;
     DE1::Firmware::FirmwareAssetCache* m_firmwareAssetCache = nullptr;
     FirmwareUpdater* m_firmwareUpdater = nullptr;
     QTimer* m_firmwareCheckTimer = nullptr;   // weekly recurring check

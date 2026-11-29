@@ -1,6 +1,7 @@
 #pragma once
 
 #include "difluidframe.h"
+#include "difluidupdatelink.h"
 #include "refractometerdevice.h"
 
 #include <QBluetoothDeviceInfo>
@@ -40,6 +41,7 @@ public:
     void connectToDevice(const QBluetoothDeviceInfo& device) override;
     void disconnectFromDevice() override;
     void requestMeasurement() override;
+    DiFluidUpdateLink* difluidUpdateLink() override { return &m_updateLink; }
 
 private slots:
     void onTransportConnected();
@@ -66,7 +68,8 @@ private:
     void failConnect(const QString& reason);
     void abandonSetup(const QString& reason);
     void resetLinkState();
-    void send(const DiFluidFrame::Command& command, const QByteArray& payload = {});
+    bool send(const DiFluidFrame::Command& command, const QByteArray& payload = {},
+              quint8 keyLevel = DiFluidFrame::KEY_LEVEL);
 
 #ifdef DECENZA_TESTING
     friend class tst_DiFluidR2;
@@ -83,6 +86,7 @@ private:
     int m_batteryLevel = -1;
     bool m_batteryCharging = false;
     DiFluidFrame::Channel m_channel;
+    DiFluidUpdateLink m_updateLink;
     QTimer m_identityTimer;
     QTimer m_measurementTimer;
 };

@@ -729,6 +729,8 @@ set(SOURCES
     src/core/githubreleaseclient.cpp
     src/core/hdsfirmwarecatalog.cpp
     src/core/hdsfirmwareupdatecontroller.cpp
+    src/core/difluidcloudclient.cpp
+    src/core/difluidfirmwareupdatecontroller.cpp
     src/core/firmwareassetcache.cpp
     src/core/fileshare.cpp
     src/core/permissionrequests.cpp
@@ -759,6 +761,7 @@ set(SOURCES
     src/ble/refractometers/difluidr1.cpp
     src/ble/refractometers/difluidrs.cpp
     src/ble/refractometers/difluidframe.cpp
+    src/ble/refractometers/difluidupdatelink.cpp
     src/ble/refractometers/aes128.cpp
     src/ble/scales/eurekaprecisascale.cpp
     src/ble/scales/solobaristascale.cpp
@@ -1919,6 +1922,7 @@ set(QML_FILES
     qml/components/ProfileRefusedDialog.qml
     qml/components/ColoredIcon.qml
     qml/components/BatteryLevelIndicator.qml
+    qml/components/FirmwareReleaseNotes.qml
     qml/components/SearchKeywordChip.qml
     qml/components/CrtOverlay.qml
     qml/components/CrtShaderEffect.qml
