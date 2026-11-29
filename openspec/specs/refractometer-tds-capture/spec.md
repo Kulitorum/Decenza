@@ -4,6 +4,7 @@
 Governs when DiFluid R2 refractometer `tdsChanged` readings are allowed to populate shot review fields: only while `PostShotReviewPage` is the active page and the reading is at or above the 3.0% plausible-espresso threshold, with `editDrinkEy` recomputed from the page's current dose/yield. The BLE signal path itself stays non-mutating everywhere else, and `Settings.dyeDrinkTds`/`dyeDrinkEy` remain in-memory session-scratch values that never persist across restarts or backups.
 
 ## Requirements
+
 ### Requirement: Refractometer readings only populate the active shot review page
 
 Refractometer TDS readings from the DiFluid R2 (received via the BLE `tdsChanged` signal) SHALL populate shot review fields only when the PostShotReviewPage is the active page in the QML navigation stack. When the review page is not active, the system SHALL silently drop any incoming `tdsChanged` signal without modifying `Settings.dyeDrinkTds`, `Settings.dyeDrinkEy`, any shot record, or any other persisted state.
@@ -96,3 +97,16 @@ When a `tdsChanged` signal is accepted by the PostShotReviewPage, the page SHALL
 - **THEN** `editDrinkEy` is set to 0 (no division-by-zero), or left at its previous value, with a debug log entry
 - **AND** `editDrinkTds` is still updated
 
+### Requirement: The sample temperature is saved with a refractometer reading
+
+When a refractometer reading populates the shot review page, the system SHALL save the device's sample temperature with that TDS on the shot and SHALL show it beside EY. A TDS the user enters by hand SHALL clear the saved temperature, because it no longer describes that value.
+
+#### Scenario: A reading records its temperature
+- **WHEN** a refractometer reading populates the active shot review page
+- **THEN** the shot SHALL store the sample temperature reported with that reading
+- **AND** the review page SHALL show it, in the user's temperature unit, beside EY
+
+#### Scenario: A typed TDS has no temperature
+- **WHEN** the user enters a TDS by hand on the review page
+- **THEN** the saved sample temperature SHALL be cleared
+- **AND** the review page SHALL show no temperature
