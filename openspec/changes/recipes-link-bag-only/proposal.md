@@ -25,6 +25,7 @@ None.
 
 - `recipe-model`: the bag link is the only bean data; writes name a bean only by bag; the migration and import rules.
 - `recipe-bag-lifecycle`: roll-on-finish and restock share `sameBean` (with kind); deleting a bag unlinks its recipes.
+- `coffee-bag-model`: the active bag's successor uses `sameBean`.
 - `recipe-list-organization`: recipe search matches the linked bag's roaster and coffee.
 
 ## Impact

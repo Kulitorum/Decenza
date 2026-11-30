@@ -31,7 +31,7 @@ Recipe create, update and clone, from MCP, the web and the app, SHALL set a reci
 - **THEN** the call is refused, names those fields, and says to pick or create a bag and pass its `bagId`
 
 ### Requirement: Existing recipes keep their bean when the copy is removed
-On upgrade, each recipe that stored a bean identity but had no bag SHALL link a bag of the recipe's kind holding that bean, preferring an open bag, then the most recently used; when none does, a finished bag of that kind and bean SHALL be created for it. The kind SHALL be tea when the recipe's drink type, derived if not stored, is a tea type, else coffee.
+On upgrade, each recipe that stored a bean identity but had no bag SHALL link a bag of the recipe's kind holding that bean, preferring an open bag, then the most recently used; when none does, a finished bag of that kind and bean SHALL be created for it. The kind SHALL be tea when the recipe's stored drink type is a tea type; when none is stored, the kind of the bags its shots used, else of its embedded profile, else coffee.
 
 #### Scenario: Identity-only recipe gains its bag
 - **WHEN** the database migrates with a recipe that names roaster "Onyx" and coffee "Geometry" but has no bag, and a finished Onyx Geometry bag exists
@@ -46,15 +46,19 @@ On upgrade, each recipe that stored a bean identity but had no bag SHALL link a 
 - **THEN** it counts as having no bag: with a stored identity it is linked like any identity-only recipe, and without one it is left bean-less
 
 #### Scenario: Tea recipe with no stored drink type keeps a tea bag
-- **WHEN** the database migrates with an identity-only recipe on a `tea_portafilter` profile and no stored drink type, whose bean also matches a coffee bag
+- **WHEN** the database migrates with an identity-only recipe with no stored drink type whose shots used tea bags, and whose bean also matches a coffee bag
 - **THEN** the recipe links a tea bag of that bean, created finished if none exists
 
 ### Requirement: Recipe import matches on name and profile
-Importing recipes (device transfer, backup restore) SHALL treat a source recipe as already present when a destination recipe has the same name and profile title, case-insensitive, preferring one with the same archived state, then an active one, then the newest. A source recipe with a stored bean identity and no mapped bag SHALL be given a bag only when it is inserted, by the upgrade's rule.
+Importing recipes (device transfer, backup restore) SHALL treat a source recipe as already present when a destination recipe has the same name and profile title, case-insensitive, preferring one with the same archived state, then an active one, then the highest id. A recipe the same import inserted SHALL never be matched. A source recipe with a stored bean identity and no mapped bag SHALL be given a bag only when it is inserted, by the upgrade's rule.
 
 #### Scenario: Restoring a backup after a roll
 - **WHEN** a backup is restored after one of its recipes rolled from its bag to the successor bag
 - **THEN** the recipe is not duplicated, and its shots point at the existing recipe
+
+#### Scenario: Archived and active recipes of one name
+- **WHEN** a source with an archived "Daily" and an active "Daily" on the same profile is transferred to a device with no "Daily"
+- **THEN** both are imported, each keeping its archived state, and each shot points at its own recipe
 
 #### Scenario: Two devices share a recipe name
 - **WHEN** a recipe named "Daily" on the same profile but a different bean is transferred to a device that already has "Daily"
