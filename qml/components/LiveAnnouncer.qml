@@ -77,18 +77,19 @@ QtObject {
     }
 
     function _onWeightChanged(): void {
-        if (announcer.readoutLive || !announcer._extractionOn || !announcer._milestones)
-            return
+        // Track milestones even while silent, so leaving a focused readout or
+        // turning announcements on never speaks a stale catch-up value.
         const w = announcer.operation.weight
         if (w < 1) {  // tared
             announcer._milestoneWeight = 0
             return
         }
-        if (Math.floor(w / 10) > Math.floor(announcer._milestoneWeight / 10)) {
-            announcer._milestoneWeight = w
+        if (Math.floor(w / 10) <= Math.floor(announcer._milestoneWeight / 10))
+            return
+        announcer._milestoneWeight = w
+        if (!announcer.readoutLive && announcer._extractionOn && announcer._milestones)
             AccessibilityManager.announce(Math.floor(w) + " "
                 + TranslationManager.translate("espresso.accessibility.grams", "grams"))
-        }
     }
 
     property Timer _tick: Timer {
