@@ -33,8 +33,8 @@ LayoutWidgetItem {
     onActiveFocusChanged: LiveAnnouncer.readoutFocusChanged(root)
     Accessible.role: Accessible.StaticText
     Accessible.name: root.heaterOff
-                     ? TranslationManager.translate("steamtemp.accessible.heater", "Steam heater:") + " " + root.offLabel
-                     : TranslationManager.translate("steamtemp.accessible.current", "Steam temperature:") + " " + Theme.cToDisplay(root.currentTemp).toFixed(0)
+                     ? TranslationManager.translate("steamTemp.accessible.heater", "Steam heater:") + " " + root.offLabel
+                     : TranslationManager.translate("steamTemp.accessible.current", "Steam temperature:") + " " + Theme.cToDisplay(root.currentTemp).toFixed(0)
                        + " " + TranslationManager.translate("temperature.accessible.degrees", "degrees") + ", "
                        + TranslationManager.translate("temperature.accessible.target", "target:") + " " + Theme.cToDisplay(root.targetTemp).toFixed(0)
                        + " " + TranslationManager.translate("temperature.accessible.degrees", "degrees")
@@ -62,8 +62,8 @@ LayoutWidgetItem {
             }
 
             Text {
-                Accessible.ignored: true
                 id: compactTemp
+                Accessible.ignored: true
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.readoutText
                 color: root.readoutColor
