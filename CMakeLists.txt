@@ -153,7 +153,6 @@ find_package(Qt6 ${DECENZA_QT_VERSION} REQUIRED COMPONENTS
     Qml
     QmlIntegration
     Quick
-    QuickPrivate
     QuickControls2
     Bluetooth
     Graphs
@@ -1042,7 +1041,6 @@ set(SOURCES
     src/core/popupcloser.cpp
     src/core/settingssearch.cpp
     src/core/comboboxselection.cpp
-    src/core/wheeljumpprobe.cpp
     src/core/accessiblevaluechange.cpp
     src/weather/weathermanager.cpp
 )
@@ -1139,7 +1137,6 @@ set(HEADERS
     src/core/widgetlibrary.h
     src/core/batterymanager.h
     src/core/uiworkprobe.h
-    src/core/wheeljumpprobe.h
     src/core/uiworkstats.h
     src/core/memorymonitor.h
     src/core/fddiagnostics.h
@@ -1435,7 +1432,6 @@ target_link_libraries(Decenza PRIVATE
     Qt6::Widgets
     Qt6::Qml
     Qt6::Quick
-    Qt6::QuickPrivate
     Qt6::QuickControls2
     Qt6::Bluetooth
     Qt6::Graphs

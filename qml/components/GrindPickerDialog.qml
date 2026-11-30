@@ -188,11 +188,10 @@ DecenzaDialog {
         return null
     }
 
-    function _snapTo(tumbler: Tumbler, probe: WheelJumpProbe, index: int): void {
+    function _snapTo(tumbler: Tumbler, index: int): void {
         // An empty wheel has nothing to snap to (assigning would force -1).
         if (tumbler.count <= 0)
             return
-        probe.beginSnap()
         if (index < 0)
             index = 0
         // Kill the highlight animation BEFORE moving: ListView's default
@@ -224,20 +223,15 @@ DecenzaDialog {
         // StrictlyEnforceRange re-animates — a visible tug-of-war. Positioned
         // first, the currentIndex assignment is a zero-distance move.
         //
-        // The assignment is the expensive line, not the positioning. Timed on a
-        // Samsung SM-X210 it ran 629-643 ms against 16 ms for the traversal, and
-        // the disarm above was confirmed applied and never re-armed
-        // (highlightMoveDuration 0, highlightMoveVelocity -1, read back after the
-        // call). What made it cheap was shrinking the model — see
-        // GrindRowSource.grindWindowSteps. Measure there, not here.
+        // The assignment was the expensive line: 629-643 ms on a Samsung SM-X210
+        // against 16 ms for the traversal. It built ~197 rows at zero height
+        // (see wheelDelegate's implicitHeight); with rows sized, a Qt-only
+        // repro builds one. Not yet re-timed on the tablet.
         if (lv)
             lv.positionViewAtIndex(index, ListView.Center)
         tumbler.currentIndex = index
         if (lv)
             lv.positionViewAtIndex(index, ListView.Center)
-        probe.endSnap()
-        if (lv)
-            probe.attach(lv)
     }
 
     // Centre each wheel on its current row. A wheel with no current value (an
@@ -246,7 +240,7 @@ DecenzaDialog {
     // row is no longer the anchor.
     function _centerWheels() {
         var gi = root._currentIndex(root._grindRows)
-        root._snapTo(grindTumbler, grindJumpProbe, gi >= 0 ? gi : Math.floor(root._grindRows.length / 2))
+        root._snapTo(grindTumbler, gi >= 0 ? gi : Math.floor(root._grindRows.length / 2))
         var ri = root._currentIndex(root._rpmRows)
         if (ri < 0 && root.rowSource) {
             let anchor = String(root.rowSource.rpmDefaultAnchor)
@@ -254,7 +248,7 @@ DecenzaDialog {
                 if (root._rpmRows[i].value === anchor) { ri = i; break }
         }
         const rpmIndex = ri >= 0 ? ri : Math.floor(root._rpmRows.length / 2)
-        root._snapTo(rpmTumbler, rpmJumpProbe, rpmIndex)
+        root._snapTo(rpmTumbler, rpmIndex)
         // Remember where we parked it, so a later currentIndex that differs is
         // proof the user moved it themselves.
         root._rpmSnapIndex = rpmTumbler.count > 0 ? rpmIndex : -1
@@ -367,10 +361,6 @@ DecenzaDialog {
         border.color: Theme.borderColor
     }
 
-    // #2253 diagnostics: log a wheel that jumps many rows in one step.
-    WheelJumpProbe { id: grindJumpProbe; label: "grind" }
-    WheelJumpProbe { id: rpmJumpProbe; label: "rpm" }
-
     // Shared wheel-row delegate: the centred item (displacement ~0) is bold and
     // accent-coloured; the rest fade with distance from the selection band.
     Component {
@@ -379,6 +369,14 @@ DecenzaDialog {
             id: wheelRow
             required property var modelData
             required property int index
+            // Tumbler sizes its rows, except those created inside its own
+            // currentIndex assignment (ignoreSignals, qquicktumbler.cpp:142,
+            // :773-775). With _snapTo's highlightMoveDuration 0 and a fractional
+            // row height (57.4 px on Mark's tablet) that call builds ~197 rows;
+            // at height 0 they later grow under the finger and the selection
+            // jumps ~197 rows (#2253, QTBUG-152903).
+            implicitHeight: Tumbler.tumbler
+                ? Tumbler.tumbler.availableHeight / Tumbler.tumbler.visibleItemCount : 0
             readonly property real _dist: Math.abs(Tumbler.displacement)
             readonly property bool _centered: _dist < 0.5
             // An un-committed RPM anchor renders muted rather than accented —
