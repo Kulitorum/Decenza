@@ -188,10 +188,11 @@ DecenzaDialog {
         return null
     }
 
-    function _snapTo(tumbler, index) {
+    function _snapTo(tumbler: Tumbler, probe: WheelJumpProbe, index: int): void {
         // An empty wheel has nothing to snap to (assigning would force -1).
         if (tumbler.count <= 0)
             return
+        probe.beginSnap()
         if (index < 0)
             index = 0
         // Kill the highlight animation BEFORE moving: ListView's default
@@ -234,6 +235,9 @@ DecenzaDialog {
         tumbler.currentIndex = index
         if (lv)
             lv.positionViewAtIndex(index, ListView.Center)
+        probe.endSnap()
+        if (lv)
+            probe.attach(lv)
     }
 
     // Centre each wheel on its current row. A wheel with no current value (an
@@ -242,7 +246,7 @@ DecenzaDialog {
     // row is no longer the anchor.
     function _centerWheels() {
         var gi = root._currentIndex(root._grindRows)
-        root._snapTo(grindTumbler, gi >= 0 ? gi : Math.floor(root._grindRows.length / 2))
+        root._snapTo(grindTumbler, grindJumpProbe, gi >= 0 ? gi : Math.floor(root._grindRows.length / 2))
         var ri = root._currentIndex(root._rpmRows)
         if (ri < 0 && root.rowSource) {
             let anchor = String(root.rowSource.rpmDefaultAnchor)
@@ -250,7 +254,7 @@ DecenzaDialog {
                 if (root._rpmRows[i].value === anchor) { ri = i; break }
         }
         const rpmIndex = ri >= 0 ? ri : Math.floor(root._rpmRows.length / 2)
-        root._snapTo(rpmTumbler, rpmIndex)
+        root._snapTo(rpmTumbler, rpmJumpProbe, rpmIndex)
         // Remember where we parked it, so a later currentIndex that differs is
         // proof the user moved it themselves.
         root._rpmSnapIndex = rpmTumbler.count > 0 ? rpmIndex : -1
@@ -362,6 +366,10 @@ DecenzaDialog {
         border.width: 1
         border.color: Theme.borderColor
     }
+
+    // #2253 diagnostics: log a wheel that jumps many rows in one step.
+    WheelJumpProbe { id: grindJumpProbe; label: "grind" }
+    WheelJumpProbe { id: rpmJumpProbe; label: "rpm" }
 
     // Shared wheel-row delegate: the centred item (displacement ~0) is bold and
     // accent-coloured; the rest fade with distance from the selection band.

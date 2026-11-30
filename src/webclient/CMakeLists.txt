@@ -22,7 +22,7 @@ if(DECENZA_QTMULTIMEDIA_PREFIX)
     list(PREPEND CMAKE_PREFIX_PATH "${DECENZA_QTMULTIMEDIA_PREFIX}/lib/cmake")
     list(PREPEND CMAKE_FIND_ROOT_PATH "${DECENZA_QTMULTIMEDIA_PREFIX}")
 endif()
-find_package(Qt6 ${DECENZA_QT_VERSION} EXACT REQUIRED COMPONENTS Quick Qml Network QuickControls2 Graphs WebSockets QuickEffects RemoteObjects ShaderTools Multimedia Quick3D CanvasPainter)
+find_package(Qt6 ${DECENZA_QT_VERSION} EXACT REQUIRED COMPONENTS Quick QuickPrivate Qml Network QuickControls2 Graphs WebSockets QuickEffects RemoteObjects ShaderTools Multimedia Quick3D CanvasPainter)
 # This stock module is installed beside the SDK. Qt6Qml was already loaded by
 # the kit, so explicitly discover its additional static QML plugin.
 find_package(Qt6quickmultimediaplugin ${DECENZA_QT_VERSION} EXACT CONFIG REQUIRED
@@ -298,6 +298,8 @@ qt_add_qml_module(decenza-web
         ../core/markdownrenderer.cpp
         ../core/comboboxselection.h
         ../core/comboboxselection.cpp
+        ../core/wheeljumpprobe.h
+        ../core/wheeljumpprobe.cpp
         ../core/accessiblevaluechange.h
         ../core/accessiblevaluechange.cpp
         ${DECENZA_SHARED_REMOTE_SOURCES}
@@ -559,4 +561,4 @@ add_custom_target(decenza-web-package ALL DEPENDS "${_web_package_stamp}")
 
 
 
-target_link_libraries(decenza-web PRIVATE Qt6::CorePrivate)
+target_link_libraries(decenza-web PRIVATE Qt6::CorePrivate Qt6::QuickPrivate)

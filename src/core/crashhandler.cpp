@@ -833,6 +833,24 @@ static void writeBacktraceToFile(FILE* f)
 }
 #endif
 
+QString CrashHandler::currentBacktrace()
+{
+#if defined(Q_OS_ANDROID) || defined(Q_OS_LINUX) || defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+    char* data = nullptr;
+    size_t size = 0;
+    FILE* f = open_memstream(&data, &size);
+    if (!f)
+        return QStringLiteral("(backtrace not captured: open_memstream failed)");
+    writeBacktraceToFile(f);
+    fclose(f);
+    const QString text = QString::fromUtf8(data, qsizetype(size)).trimmed();
+    free(data);
+    return text;
+#else
+    return QStringLiteral("(no backtrace on this platform)");
+#endif
+}
+
 void CrashHandler::writeCrashLog(int signal, const char* signalName, void* faultPc)
 {
     // Open crash log file (using raw C file I/O - safer in signal handler)

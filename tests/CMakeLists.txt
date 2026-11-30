@@ -1207,6 +1207,16 @@ target_compile_definitions(tst_blefidelity PRIVATE
 # library leaves its undefined references to the final executable link, where
 # each target already supplies what it needs.
 # ---------------------------------------------------------------------------
+# CrashHandler, for tst_webdebuglogger and for ProfileManager's blocked-upload stack
+# (CrashHandler::currentBacktrace). Its other dependencies are header-only;
+# version_code.cpp supplies versionCode() to consumers that do not compile it.
+add_library(decenza_crashhandlerlib STATIC
+    ${CMAKE_SOURCE_DIR}/src/core/crashhandler.cpp
+    ${CMAKE_BINARY_DIR}/version_code.cpp
+)
+target_include_directories(decenza_crashhandlerlib PRIVATE ${CMAKE_BINARY_DIR})
+target_link_libraries(decenza_crashhandlerlib PUBLIC decenza_testlib)
+
 add_library(decenza_profilelib STATIC
     ${CMAKE_SOURCE_DIR}/src/controllers/profilemanager.cpp
     ${CMAKE_SOURCE_DIR}/src/controllers/profilemanager_editors.cpp
@@ -1217,7 +1227,7 @@ set_target_properties(decenza_profilelib PROPERTIES AUTOMOC ON AUTOMOC_PATH_PREF
 # ProfileManager's catalog scan resolves each profile by shape when its title
 # misses; profileshapeindex.cpp is compiled into decenza_testlib, so that
 # comes with the testlib link.
-target_link_libraries(decenza_profilelib PUBLIC decenza_testlib)
+target_link_libraries(decenza_profilelib PUBLIC decenza_testlib decenza_crashhandlerlib)
 
 # --- The rest of the narrow libraries, same rule: consumer set no wider than
 # the targets that need the sources. Each replaced a source list pasted into
@@ -1874,12 +1884,12 @@ target_include_directories(tst_mcptools_presets PRIVATE ${CMAKE_BINARY_DIR})
 
 # --- tst_webdebuglogger: WebDebugLogger session-index cache (improve-mcp-debug-log-search),
 # plus CrashHandler::getDebugLogTail()/selectCrashNarrative(), which read the debug.log
-# WebDebugLogger writes and produce the crash report's debug_log_tail. crashhandler.cpp
-# is compiled into this target alone — no other test needs it, so no intermediate
-# library. It includes version.h and calls versionCode(), hence version_code.cpp. ---
+# WebDebugLogger writes and produce the crash report's debug_log_tail, and the #2253
+# WheelJumpProbe. CrashHandler comes from decenza_crashhandlerlib. ---
 add_decenza_test(tst_webdebuglogger
     tst_webdebuglogger.cpp
-    ${CMAKE_SOURCE_DIR}/src/core/crashhandler.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/wheeljumpprobe.h
+    ${CMAKE_SOURCE_DIR}/src/core/wheeljumpprobe.cpp
     ${CMAKE_BINARY_DIR}/version_code.cpp
     ${CMAKE_SOURCE_DIR}/src/remote/systemlogservicesource.h
     ${CMAKE_SOURCE_DIR}/src/remote/systemlogservicesource.cpp
@@ -1888,8 +1898,10 @@ add_library(decenza_systemlogwiretestlib STATIC)
 qt6_add_repc_sources(decenza_systemlogwiretestlib ${CMAKE_SOURCE_DIR}/src/remote/systemlogservice.rep)
 target_link_libraries(decenza_systemlogwiretestlib PUBLIC Qt6::RemoteObjects)
 target_include_directories(decenza_systemlogwiretestlib PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(tst_webdebuglogger PRIVATE decenza_webdebugloggerlib
-    decenza_serviceoperationtestlib decenza_filebundletestlib decenza_systemlogwiretestlib Qt6::RemoteObjects decenza_zip)
+find_package(Qt6 REQUIRED COMPONENTS QuickPrivate)
+target_link_libraries(tst_webdebuglogger PRIVATE decenza_webdebugloggerlib decenza_crashhandlerlib
+    decenza_serviceoperationtestlib decenza_filebundletestlib decenza_systemlogwiretestlib Qt6::RemoteObjects decenza_zip
+    Qt6::Qml Qt6::QuickPrivate)
 target_include_directories(tst_webdebuglogger PRIVATE ${CMAKE_BINARY_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 
 add_decenza_test(tst_systemlogservice
