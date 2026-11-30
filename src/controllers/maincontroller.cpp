@@ -1073,16 +1073,11 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     m_updateChecker = new UpdateChecker(m_networkManager, m_settings, this);
     m_hdsFirmwareUpdate = new HdsFirmwareUpdateController(m_networkManager, this);
 
-    // Ride the app-update checker's existing hourly timer (and its 30s
-    // post-startup kick, both gated on Settings.app().autoCheckUpdates and
-    // Qt::ApplicationActive, and both compiled out entirely on iOS — see
-    // UpdateChecker::periodicCheckTriggered()) to also refresh the HDS
-    // firmware catalog, rather than HDS inventing a second, unwatched cadence
-    // of its own. Previously HdsFirmwareUpdateController only ever re-fetched
-    // at construction and on app resume-from-suspend, so a release published
-    // while the app stayed open in the foreground was never noticed short of
-    // a restart. On iOS, resume-from-suspend remains HDS's only refresh
-    // trigger beyond construction, same as before this change.
+    // The firmware catalogs refresh on the app-update checker's cadence: its
+    // hourly timer and 30 s post-startup kick (gated on autoCheckUpdates and an
+    // active app, compiled out on iOS; see UpdateChecker::periodicCheckTriggered())
+    // plus resume (checkForSoftwareUpdates). Each controller fetches only while
+    // its device is connected.
     connect(m_updateChecker, &UpdateChecker::periodicCheckTriggered,
             m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::checkForUpdates);
     m_difluidFirmwareUpdate = new DiFluidFirmwareUpdateController(m_networkManager, this);
