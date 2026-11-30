@@ -21,7 +21,7 @@ Markers that record work done on a bag (link-check verdicts, AI page-search mark
 - **THEN** no bean values row is created and the bag's shots are unchanged
 
 ### Requirement: Finding a bag for a bean
-Where a bean must be placed in a bag (a typed bean on save, an import, an AI correction, a Bean Base re-link on a past shot, the upgrade), the system SHALL use a bag of the same kind holding the same bean (`sameBean`, shared with roll-on-finish and restock) and the same roast date, creating a finished bag when none exists, and within it the row holding exactly those values, creating a row when none does. A row found this way need not be the bag's current row.
+Where a bean must be placed in a bag (a typed bean on save, an import, an AI correction, a Bean Base re-link on a past shot, the upgrade), the system SHALL use a bag of the same kind holding the same bean (`sameBean`, shared with roll-on-finish and restock) and the same roast date, creating a finished bag when none exists, and within it the row holding exactly those values and bean notes, creating a row when none does. A row found this way need not be the bag's current row.
 
 #### Scenario: Correcting a roast level
 - **WHEN** an AI correction says a shot from a bag was a dark roast, and the bag's current values say medium
@@ -107,7 +107,7 @@ Changing the bean of a single saved shot SHALL link the shot to the current bean
 - **THEN** only that shot now belongs to the other bag
 
 ### Requirement: Existing shots keep the bean they recorded
-On upgrade, every bag SHALL get a current bean values row from its own values, and every shot that recorded a bean SHALL link a row holding exactly what it recorded: its bag's row when they match, else another row of its bag, else a row placed by "Finding a bag for a bean", keeping any bean notes it recorded. Shots of one bag that recorded identical values SHALL share a row. A shot whose bag no longer exists SHALL be treated as having no bag.
+On upgrade, every bag SHALL get a current bean values row from its own values, and every shot that recorded a bean SHALL link a row holding exactly what it recorded: its bag's row when they match, else another row of its bag, else a row placed by "Finding a bag for a bean", keeping any bean notes it recorded. Shots of one bag that recorded identical values and bean notes SHALL share a row. A shot whose bag no longer exists SHALL be treated as having no bag.
 
 #### Scenario: Shots from before bags existed
 - **WHEN** the database migrates with shots that recorded a bean but no bag

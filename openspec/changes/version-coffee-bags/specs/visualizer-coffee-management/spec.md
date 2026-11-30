@@ -38,6 +38,10 @@ No push to a Visualizer bag (an edit, a retry or a pending push) SHALL carry roa
 - **WHEN** the user renames a synced bag whose shots are on visualizer.coffee
 - **THEN** no name is pushed, the earlier shots there keep the old name, and the next uploaded shot is filed by Visualizer under a bag with the new name
 
+#### Scenario: A roast-level change is an accepted gap
+- **WHEN** only a synced bag's roast level changes and a shot is then uploaded
+- **THEN** Visualizer files the shot under the same Visualizer bag (it matches on roaster, name and roast date) and shows that bag's original roast level on visualizer.coffee, while Decenza shows the new one; this difference is accepted
+
 #### Scenario: A later push after a roast-level edit
 - **WHEN** the user edits a synced bag's roast level, a shot is uploaded, and the user then edits its tasting notes
 - **THEN** the PATCH carries the tasting notes only
