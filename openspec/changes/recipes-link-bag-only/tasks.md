@@ -2,9 +2,9 @@
 
 ## 1. Schema
 
-- [ ] 1.1 Add the next migration: backfill `bag_id` for identity-only recipes (canonical id, then case-insensitive roaster + coffee; open before finished; `last_used DESC, id DESC`), creating a finished bag when none matches; drop `beanbase_id`/`roaster_name`/`coffee_name` guarded by `columnPresent`; stamp; one transaction
+- [ ] 1.1 Add the next migration: backfill `bag_id` for identity-only recipes, matching only bags of the recipe's kind (`tea`/`tea_hotwater` → tea, else coffee) and creating with that kind (canonical id, then case-insensitive roaster + coffee; open before finished; `last_used DESC, id DESC`), creating a finished bag when none matches; drop `beanbase_id`/`roaster_name`/`coffee_name` guarded by `columnPresent`; stamp; one transaction
 - [ ] 1.2 Remove the three rows from `kCols` and the fields from `Recipe`; leave `ensureTableStatic` creating the schema-41 shape
-- [ ] 1.3 `tst_dbmigration`: identity-only recipe links a finished bag; unmatched one gets a created finished bag and wakes when a matching bag is added; linked recipe unchanged; columns gone on an upgraded and on a fresh database
+- [ ] 1.3 `tst_dbmigration`: identity-only recipe links a finished bag; unmatched one gets a created finished bag and wakes when a matching bag is added; a tea recipe never links a coffee bag; linked recipe unchanged; columns gone on an upgraded and on a fresh database
 
 ## 2. Storage
 
@@ -12,7 +12,7 @@
 - [ ] 2.2 Save-time normalisation: bean input keys resolve to an open bag's id and are stripped; `resolveOpenBagStatic` takes an identity
 - [ ] 2.3 Wake-on-restock matches through the stale recipe's own bag row
 - [ ] 2.4 Bag delete clears `recipes.bag_id` in the same transaction; after commit, emit `RecipeStorage::recipesChanged` and reconcile the active-recipe cache when its bag was the deleted one
-- [ ] 2.5 Import: dedup on name + profile + remapped bag identity; a pre-change source row with identity and no mapped bag resolves a destination bag by identity
+- [ ] 2.5 Import: dedup on name + profile + remapped bag identity; a pre-change source row with identity and no mapped bag resolves a destination bag of the recipe's kind by identity
 - [ ] 2.6 Promote-from-shot links `shots.bag_id`
 - [ ] 2.7 `recipewiringcontroller`: "has a bean" is `bagId > 0`
 - [ ] 2.8 `tst_recipestorage`: rename shows on read; restock after renaming a finished bag wakes its recipe; deleting a bag unlinks; bean inputs resolve and are not stored

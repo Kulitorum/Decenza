@@ -28,7 +28,7 @@ A recipe SHALL link a specific bag via a `bag_id` column, riding transfer and ba
 ## ADDED Requirements
 
 ### Requirement: Existing recipes keep their bean when the copy is removed
-On upgrade, each recipe that stored a bean identity but had no bag SHALL link a bag with that identity, preferring an open bag, then the most recently used. When no bag has that identity, a finished bag with it SHALL be created for the recipe to link.
+On upgrade, each recipe that stored a bean identity but had no bag SHALL link a bag of the recipe's kind (tea for tea drink types, else coffee) with that identity, preferring an open bag, then the most recently used. When none matches, a finished bag of that kind and identity SHALL be created for the recipe to link.
 
 #### Scenario: Identity-only recipe gains its bag
 - **WHEN** the database migrates with a recipe that names roaster "Onyx" and coffee "Geometry" but has no bag, and a finished Onyx Geometry bag exists
@@ -41,3 +41,7 @@ On upgrade, each recipe that stored a bean identity but had no bag SHALL link a 
 #### Scenario: Linked recipe is unchanged
 - **WHEN** the database migrates with a recipe already linked to a bag
 - **THEN** the recipe keeps that link and shows that bag's current name
+
+#### Scenario: Tea recipe keeps a tea bag
+- **WHEN** the database migrates with an identity-only tea recipe whose identity also matches a coffee bag
+- **THEN** the recipe links a tea bag with that identity, created finished if none exists
