@@ -70,7 +70,7 @@ jobs:
           persist-credentials: false
 
       - name: Prepare requested fix
-        uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         with:
           anthropic_federation_rule_id: fdrl_01845VJkqDXmxfEeoz22VNyg
           anthropic_organization_id: e3971c6d-a39b-46fc-a5e9-d152d5f5d476
