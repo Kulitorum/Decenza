@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QJsonDocument>
+#include <QJSEngine>
 #include <QQmlEngine>
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -1299,10 +1300,14 @@ private slots:
             ? QStringLiteral("DESC") : QStringLiteral("ASC");
         const quint64 beforeBagSort = service->revision();
         const QString bagSortId = service->newRequestId();
+        // A JS object from QML can reach the facade as a QJSValue (#2253); it must be
+        // accepted as the map it holds.
+        QJSEngine js;
+        QJSValue bagSortObject = js.newObject();
+        bagSortObject.setProperty(QStringLiteral("field"), bagField);
+        bagSortObject.setProperty(QStringLiteral("direction"), bagDirection);
         service->setPreference(bagSortId, QStringLiteral("bagSort"),
-                               QVariantMap{{QStringLiteral("field"), bagField},
-                                           {QStringLiteral("direction"), bagDirection}},
-                               beforeBagSort);
+                               QVariant::fromValue(bagSortObject), beforeBagSort);
         QTRY_COMPARE(preferenceSpy.count(), 7);
         QCOMPARE(preferenceSpy.last().at(0).toString(), bagSortId);
         QVERIFY(preferenceSpy.last().at(2).toBool());

@@ -968,6 +968,7 @@ set(SOURCES
     src/remote/settingsconnectionsservicesource.h
     src/remote/settingsconnectionsservicesource.cpp
     src/remote/servicevalue.h
+    src/remote/qmlvariant.h
     src/remote/historyservicesource.h
     src/remote/historyservicesource.cpp
     src/remote/shotreviewactionssource.h
