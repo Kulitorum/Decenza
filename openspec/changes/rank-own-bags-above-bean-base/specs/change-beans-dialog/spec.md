@@ -7,7 +7,7 @@
 ## ADDED Requirements
 
 ### Requirement: Search results ranked by quality, the user's own coffees first
-Results SHALL be ranked by data quality and recency in six tiers: 0, bags in inventory (`inInventory = true`), labelled "In inventory"; 1, in both shot history and Bean Base canonical (matched on `beanBaseId` or case-insensitive roaster and name), with both labels; 2, shot history with a `beanBaseId` not in current results; 3, shot history with no canonical link; 4, Bean Base canonical only; 5, manual entry, always last. A coffee the user has brewed SHALL rank above one they have not.
+Results SHALL be ranked by data quality and recency in six tiers: 0, bags in inventory (`inInventory = true`), labelled "In inventory"; 1, in both shot history and Bean Base canonical (matched on `beanBaseId` or case-insensitive roaster and name), with both labels; 2, shot history with a `beanBaseId` not in current results; 3, shot history with no canonical link; 4, Bean Base canonical only; 5, manual entry, last once a query is typed (it heads the list while the query is empty). A coffee the user has brewed SHALL rank above one they have not.
 
 #### Scenario: Switching to a bag already in inventory (non-inventory contexts)
 - **WHEN** the dialog is opened from brew settings, the idle page, post-shot review, or a historical shot, and the user picks a Tier 0 inventory bag
