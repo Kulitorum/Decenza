@@ -4,7 +4,7 @@
 
 - [ ] 1.1 Migration per design.md (clear dangling links, backfill by kind with `sameBean`, create finished bags, guarded drop), one transaction
 - [ ] 1.2 Remove the three rows from `kCols` and the fields from `Recipe`; `ensureTableStatic` keeps the schema-41 shape
-- [ ] 1.3 `tst_dbmigration`: identity-only recipe links a finished bag; two identity-only recipes of one bean share one created bag; unmatched one wakes when a matching bag is added; a recipe with no stored drink type whose shots mostly used tea bags gets a tea bag; a dangling link with an identity is relinked, one without is cleared; columns gone on upgraded and fresh databases
+- [ ] 1.3 `tst_dbmigration`: identity-only recipe links a finished bag; two identity-only recipes of one bean share one created bag; unmatched one wakes when a matching bag is added; a recipe with no stored drink type whose shots mostly used tea bags, or with no profile and a hot-water block, gets a tea bag; a finished same-Bean-Base-id bag wins over an open name match; a dangling link with an identity is relinked, one without is cleared; columns gone on upgraded and fresh databases
 
 ## 2. Storage
 
