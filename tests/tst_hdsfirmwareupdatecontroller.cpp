@@ -69,7 +69,7 @@ class tst_HdsFirmwareUpdateController : public QObject {
 private slots:
     void init() { QTest::failOnWarning(); }
 
-    void launchCheckCachesManifestAndFollowsActiveScale();
+    void firstHdsFetchesManifestAndCacheFollowsActiveScale();
     void manifestRequestUsesSharedGithubPolicy();
     void resumeRefreshesTheCatalog();
     void cancellationIgnoresTheSupersededReply();
@@ -82,7 +82,7 @@ private slots:
     void swappingScaleClearsStaleStartedAndError();
 };
 
-void tst_HdsFirmwareUpdateController::launchCheckCachesManifestAndFollowsActiveScale()
+void tst_HdsFirmwareUpdateController::firstHdsFetchesManifestAndCacheFollowsActiveScale()
 {
     ScriptedNam nam;
     nam.responses = {{manifest("3.1.14")}};
@@ -135,33 +135,34 @@ void tst_HdsFirmwareUpdateController::startUpdateNamesTheResolvedRelease()
     QCOMPARE(scale.updateRequests, 1);
 }
 
-// The transport that made this necessary: a WiFi scale is connected and selected
-// before it has reported a version, so availability can only come from the
-// firmwareVersionChanged notification. Nothing else in this suite covers a
-// version that is unknown at setScaleDevice() time.
+// No HDS, no fetch: a scale that reports no firmware version (a Skale, or a WiFi HDS
+// before its first status frame) costs nothing, and the hourly check is a no-op
+// (#2253). The fetch waits for the version, which is also the WiFi ordering: the
+// scale is selected first and only says what it runs afterwards.
 void tst_HdsFirmwareUpdateController::aVersionArrivingLateMakesTheScaleEligible()
 {
     ScriptedNam nam;
     nam.responses = {{manifest("3.1.14")}};
     HdsFirmwareUpdateController controller(&nam);
+    controller.checkForUpdates();
     FakeHdsScale scale({});
     scale.setTestConnected(true);
     controller.setScaleDevice(&scale);
-
-    // Wait for the catalog to be PARSED, not merely requested, so the version
-    // genuinely arrives last. Waiting on the request alone leaves the catalog
-    // in flight and the assertion below racing its arrival rather than testing
-    // the ordering this exists for.
-    QTRY_VERIFY(!controller.checking());
+    controller.checkForUpdates();
+    QCOMPARE(nam.requests.size(), 0);
     QVERIFY(!controller.updateAvailable());
 
     scale.setTestVersion(QStringLiteral("3.1.13"));
-    QVERIFY(controller.updateAvailable());
+    QTRY_VERIFY(controller.updateAvailable());
     QCOMPARE(controller.availableVersion(), QStringLiteral("3.1.14"));
 
-    // And it goes away again when the scale stops reporting one.
+    // It goes away when the scale stops reporting one, and comes back from the
+    // cached catalog rather than a second fetch.
     scale.setTestVersion({});
     QVERIFY(!controller.updateAvailable());
+    scale.setTestVersion(QStringLiteral("3.1.13"));
+    QVERIFY(controller.updateAvailable());
+    QCOMPARE(nam.requests.size(), 1);
 }
 
 // The one channel that lets Decenza tell the user "this specific request
@@ -269,6 +270,9 @@ void tst_HdsFirmwareUpdateController::manifestRequestUsesSharedGithubPolicy()
     ScriptedNam nam;
     nam.responses = {{manifest("3.1.14")}};
     HdsFirmwareUpdateController controller(&nam);
+    FakeHdsScale scale(QStringLiteral("3.1.13"));
+    scale.setTestConnected(true);
+    controller.setScaleDevice(&scale);
 
     QTRY_COMPARE(nam.requests.size(), 1);
     const QNetworkRequest request = nam.requests.first();
