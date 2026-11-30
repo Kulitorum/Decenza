@@ -12,7 +12,7 @@ Depends on `recipes-link-bag-only` (recipes already hold only `bag_id`).
 - Two bags of one bean are never merged by an edit.
 - An edit addressed to a retired version applies to the current one, and one user action creates at most one version.
 - **Shots store only `bag_id` for their bean.** `bean_brand`, `bean_type`, `roast_date`, `roast_level`, `bean_notes`, `beanbase_id`, `beanbase_json`, `frozen_date`, `defrost_date`, `storage_hint` and `opened_date` are removed from `shots`. **BREAKING** for the schema and for anything reading those columns.
-- **Every shot with a bean has a bag.** Saving with a typed bean and no active bag, and every import (shot files, de1app, Visualizer download), find a bag with the same roaster, coffee and roast date or create a finished one. Device transfer imports versions as their own rows.
+- **Every shot with a bean has a bag.** Saving with a typed bean and no active bag, and every import (shot files, de1app, Visualizer download), reuse a bag only when every value a shot shows matches, else create a finished one. Device transfer imports versions as their own rows.
 - **Correcting one shot's bean re-points it to a bag.** The review page, Change Beans on a shot, MCP `shots_update` and the AI conversation correction stop writing bean text.
 - **Uploads match the shot.** Visualizer and Decent are built from the one shot record, with no upload copy. With Coffee Management on, each bag version has its own Visualizer coffee bag (Visualizer rewrites a linked shot's bean from its bag), and re-pointing a shot re-links it there. A bag edit sends no shot.
 - The migration links every existing shot to a bag showing what it recorded (its bag, a retired version of it, or a found or created finished bag).

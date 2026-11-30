@@ -90,18 +90,22 @@ A shot SHALL record its bean only as a link to a bag. The shot record read by th
 - **THEN** the shot shows the name the bag had when the shot was pulled
 
 ### Requirement: A shot saved with a typed bean gets a bag
-Saving a shot while a bean is set but no bag is active SHALL link a bag with that roaster, coffee and roast date, creating a finished bag when none exists.
+Saving a shot while a bean is set but no bag is active SHALL link a bag whose every shot-visible value equals the set bean, creating a finished bag when none exists.
 
 #### Scenario: Shot after loading a bagless shot's bean
 - **WHEN** the user loads the settings of a shot whose bean matches no bag and pulls a shot
 - **THEN** the new shot links a bag with that bean
 
 ### Requirement: Imported shots link a bag
-Importing a shot that names a bean (shot file, de1app history, Visualizer download, device transfer) SHALL link a bag with the same roaster, coffee and roast date, case-insensitive, creating a finished bag when none exists. Device transfer SHALL import retired versions as their own rows with their supersession preserved, and SHALL merge a current source bag into a destination bag only when every value a shot shows matches; otherwise it imports as its own row.
+Importing a shot that names a bean (shot file, de1app history, Visualizer download, device transfer) SHALL link a bag whose every shot-visible value equals what the shot recorded, creating a finished bag when none exists. Device transfer SHALL import retired versions as their own rows with their supersession preserved, and SHALL merge a current source bag into a destination bag only when every value a shot shows matches; otherwise it imports as its own row.
 
 #### Scenario: Importing two shots of one coffee
-- **WHEN** two imported shot files name the same roaster, coffee and roast date and no such bag exists
+- **WHEN** two imported shot files record the same bean values and no such bag exists
 - **THEN** one finished bag is created and both shots link it
+
+#### Scenario: Importing two roast levels of one coffee
+- **WHEN** two imported shot files name the same roaster, coffee and roast date but different roast levels
+- **THEN** each links a bag with its own roast level
 
 #### Scenario: Same coffee, different roast level on each device
 - **WHEN** both devices have a bag with the same roaster, coffee and roast date but different roast levels, and one is transferred to the other
