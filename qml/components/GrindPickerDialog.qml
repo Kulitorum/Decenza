@@ -188,6 +188,13 @@ DecenzaDialog {
         return null
     }
 
+    // Screen-reader swipe up/down on a wheel: the one-row move a sighted user
+    // gets by tapping. QQuickTumbler implements no increase/decrease action of
+    // its own, so without these the Slider role is read-only.
+    function _nudge(tumbler: Tumbler, delta: int): void {
+        tumbler.currentIndex = Math.max(0, Math.min(tumbler.count - 1, tumbler.currentIndex + delta))
+    }
+
     function _snapTo(tumbler: Tumbler, index: int): void {
         // An empty wheel has nothing to snap to (assigning would force -1).
         if (tumbler.count <= 0)
@@ -510,6 +517,8 @@ DecenzaDialog {
                         delegate: wheelDelegate
                         Accessible.role: Accessible.Slider
                         Accessible.name: TranslationManager.translate("grind.quickSelect.label", "Grind")
+                        Accessible.onIncreaseAction: root._nudge(grindTumbler, 1)
+                        Accessible.onDecreaseAction: root._nudge(grindTumbler, -1)
                         // Announce the SELECTED value, not just the column
                         // name (see the RPM wheel below).
                         Accessible.description: (root._grindRows.length > 0
@@ -533,6 +542,8 @@ DecenzaDialog {
                         onMovingChanged: if (rpmTumbler.moving) root._rpmTouched = true
                         Accessible.role: Accessible.Slider
                         Accessible.name: TranslationManager.translate("grind.quickSelect.rpmLabel", "RPM")
+                        Accessible.onIncreaseAction: root._nudge(rpmTumbler, 1)
+                        Accessible.onDecreaseAction: root._nudge(rpmTumbler, -1)
                         // Announce the SELECTED value, not just the column
                         // name — a screen-reader user spinning the wheel is
                         // otherwise told nothing about what they landed on.
