@@ -19,14 +19,8 @@ class CoffeeBagStorage;
 // list merging three lanes — inventory bags, Visualizer canonical
 // autocomplete, and distinct coffees from the local shot history.
 //
-// Tiers (quality ranking, lower = better):
-//   0  In inventory — selecting applies immediately, no details form
-//   1  History + canonical (merged: grinder/dose from history, attrs from
-//      Bean Base)
-//   2  Canonical only
-//   3  History with a canonical link
-//   4  History free text only
-//   (5 Manual entry — a static QML row, not a model entry)
+// Ranked by the Tier enum below (lower = better). Manual entry is a static
+// QML row, not a model entry.
 //
 // Merge rules: a history/canonical result matching an inventory bag (on
 // beanBaseId or case-insensitive roaster+name) is absorbed into the bag's
