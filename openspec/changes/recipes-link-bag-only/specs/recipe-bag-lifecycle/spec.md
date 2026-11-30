@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Roll-on-finish relinks recipes to the successor bag
-When a bag is marked finished and a newer open bag of the same bean exists (`sameBean`, below), the system SHALL relink the finished bag's recipes to the newest open bag, except any whose relink would duplicate a recipe on the target (same profile and drink type). Skipped recipes SHALL stay on the finished bag. The relink SHALL be silent and announced by a toast giving the count.
+When a bag is marked finished and a newer open bag of the same bean exists (`sameBean`, below), the system SHALL relink the finished bag's recipes to the open bag `sameBean` prefers (the newest with the same Bean Base id, else the newest matching by name), except any whose relink would duplicate a recipe on the target (same profile and drink type). Skipped recipes SHALL stay on the finished bag. The relink SHALL be silent and announced by a toast giving the count.
 
 #### Scenario: Single successor bag
 - **WHEN** a bag with two linked recipes is marked finished and one newer open bag of the same bean exists
@@ -47,7 +47,7 @@ When a new bag is added — or an existing bag returns to inventory — the syst
 ## ADDED Requirements
 
 ### Requirement: One same-bean rule
-Two bags SHALL hold the same bean (`sameBean`) when they are the same kind and have the same Bean Base id when both have one, else the same non-blank roaster and coffee ignoring case. Where several bags qualify, one with the same Bean Base id SHALL be preferred over one matching by names. Roll-on-finish, wake-on-restock and the active bag's successor SHALL all use this rule.
+Two bags SHALL hold the same bean (`sameBean`) when they are the same kind and have the same Bean Base id when both have one, else the same roaster and coffee ignoring case, at least one of them non-blank. Where several bags qualify, one with the same Bean Base id SHALL be preferred over one matching by names. Roll-on-finish, wake-on-restock and the active bag's successor SHALL all use this rule.
 
 #### Scenario: Blank names never match
 - **WHEN** two bags have no Bean Base id and blank roaster and coffee
