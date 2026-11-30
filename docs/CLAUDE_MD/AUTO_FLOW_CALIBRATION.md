@@ -167,8 +167,8 @@ harness (it reproduces the device log's ideals exactly).
   the 10 s floor. A chooser that requires flat cup flow (`pick_candidate` in the harness) moves
   windows to ~17 s, lifts the median ~8% and finds more on-target windows, but the spread stays
   ~±10% and pressure (~2.4%/bar) becomes the largest term. Replayed on this one flow profile only.
-- **No drift with the coffee.** An earlier version of this section put a ~18% rise over one bag
-  down to bean age. A replay of 162 shots ([#1884](https://github.com/Kulitorum/Decenza/issues/1884),
+- **No bean-age drift detected.** An earlier version of this section put a ~18% rise over one bag
+  down to bean age. Other coffee effects were not tested. A replay of 162 shots ([#1884](https://github.com/Kulitorum/Decenza/issues/1884),
   2026-11-30) does not support it: the same bag read 0.744 at roast days 11–13 and 0.768 at days
   75–83, and calendar time fits ~0%/day.
 - **A `C` dependence is not established.** An earlier version of this section put it at
