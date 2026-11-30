@@ -16,7 +16,7 @@ Depends on `recipes-link-bag-only` (recipes hold only `bag_id`).
 - Correcting one shot's bean points it at a bag's current values; no bean text is edited on a shot.
 - Loading a shot's settings writes nothing back to the bag. One action's bean edits land together.
 - Uploads to Visualizer and Decent build from the one shot record; a bag edit re-sends no shot.
-- **Visualizer:** Coffee Management stays. Roaster, name, roast date and roast level edits are not pushed to a Visualizer bag that has uploaded shots, because Visualizer rewrites linked shots from those fields; its upload parser files new shots under a matching bag. A pulled change is an ordinary bag edit.
+- **Visualizer Coffee Management is unchanged:** one Visualizer bag per bag, updated on every change as today. A shot pointed at another bag is re-linked to that bag's Visualizer bag.
 - One shared shot/bag read path replaces the per-site reads; fixes `bag_id = -1` being stored for a cleared bag.
 
 ## Capabilities
@@ -33,7 +33,7 @@ Depends on `recipes-link-bag-only` (recipes hold only `bag_id`).
 - `history-bag-filter`: filters through the shot's bean values; the no-schema-change requirement is removed.
 - `mcp-server`: `shots_update` sets a shot's bean only by `bagId`.
 - `shot-uploads`: uploads carry the shot's bean; bag edits send no shot.
-- `visualizer-coffee-management`: identity edits are not pushed once shots are uploaded.
+- `visualizer-coffee-management`: a re-pointed shot is re-linked on Visualizer.
 - `visualizer-edit-pull`: a pulled change is a bag edit.
 
 Several main-spec Purposes still say "snapshot" (`bag-inventory-view`, `coffee-bag-model`, `change-beans-dialog`). A delta cannot change a Purpose and `openspec/specs` is never edited by hand, so they stay as they are; their effect (a saved shot never changes) still holds.
