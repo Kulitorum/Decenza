@@ -8,13 +8,13 @@ Equipment is the model: `superseded_by`, `isEnrichmentOf`, recipes moved in the 
 
 ## Goals / Non-Goals
 
-**Goals:** one source for a shot's bean; a saved shot's bean changes only through an in-place edit (blank fill, descriptive detail, Bean Base unlink); Decenza, Visualizer and Decent show the same bean for a shot; a small number of shared read paths.
+**Goals:** one source for a shot's bean; a saved shot's bean changes only when that shot is edited (re-pointed); Decenza, Visualizer and Decent show the same bean for a shot; a small number of shared read paths.
 
 **Non-Goals:** a version-history UI for bags; renaming recipes; merging duplicate bags.
 
 ## Decisions
 
-**Classification.** Identity fields (roaster, coffee, roast date, roast level, Bean Base link): filling a blank is in place, any other change versions (equipment's rule). Lifecycle fields (freeze, defrost, opened, storage) are events: any change versions, so filling in a frozen date after some shots does not make those shots look frozen. Descriptive details (Bean Base descriptive blob fields, photo, URL) are in place: they describe the coffee, and they change from background paths (AI fill, Revert, link checks, pulls) that must not churn versions. Bags with no shots are always in place. No merge: two bags may share an identity by design (`recipe-wizard`, two open bags of one bean).
+**Classification.** The shot is the benchmark, so on a bag with shots every change to a value a shot shows creates a version: identity fields, descriptive details and photo, and lifecycle fields, filling a blank included. This is stricter than equipment's enrichment rule on purpose: no bag edit ever changes a saved shot. Fields no shot shows (dose, yield, notes, remaining weight, inventory state, last used, Visualizer sync state, link-check status) edit in place. Bags with no shots are always in place. A write whose values equal the current ones is a no-op, so background paths (AI fill, Revert, link checks, pulls) version only on a real change. No merge: two bags may share an identity by design (`recipe-wizard`, two open bags of one bean).
 
 **One storage entry point.** A `CoffeeBagStorage` identity-edit function takes the whole field map for one action, resolves the id to the newest version (`currentBagIdStatic`, like `EquipmentStorage::currentPackageIdStatic`), classifies, and in one `DbWriteTxn` creates the version (copying inventory state, `visualizer_bag_id`, `visualizer_seen`), sets `superseded_by` and `in_inventory = 0` on the old row, and moves `recipes.bag_id`. It returns the resulting id; `SettingsDye` moves `activeBagId` to it without treating it as a bag change (no recipe deactivation, no brew reset). Every writer goes through it: bag editor, Bag Details form, card Freeze/Thaw, MCP `bag_update`, web, Visualizer pull, AI fill.
 
@@ -26,7 +26,7 @@ Equipment is the model: `superseded_by`, `isEnrichmentOf`, recipes moved in the 
 
 **Shot reads go through one join.** `bagjoin.h` (modelled on `equipmentjoin.h`) provides the SELECT fragment and row mapping. `loadShotRecordStatic` and the list query use it; display, MCP, export, both uploads and the bean-repair pass consume the record. One bean-identity SQL predicate (canonical id, else case-folded roaster + coffee) replaces the per-site `COALESCE`/`LOWER` copies; one C++ label helper plus `BagName.js` replace hand-built labels.
 
-**Uploads.** No upload keeps a copy; both destinations take the shot record. All versions share one Visualizer bag: the version inherits `visualizer_bag_id`, and edits push to it as today. An in-place bag edit changes what its shots show, so it marks the bag's uploaded shots edited for both destinations (`ShotUploads::noteEdited`), sent per the automatic-update setting.
+**Uploads.** No upload keeps a copy; both destinations take the shot record. With Coffee Management on, Visualizer rewrites a linked shot's bean from its coffee bag (`VISUALIZER.md:77-79`), so each version gets its own remote bag: a version starts with no `visualizer_bag_id`, and find-or-create skips remote bags another local bag already links. Re-pointing a shot is a shot edit; its update PATCHes `coffee_bag_id` to the new version's remote bag. A bag edit sends no shot; bags without shots still push their edits as today. The Bean Base unlink versions like any edit and keeps flagging uploaded shots for repair, so their uploads match the shots.
 
 **Search.** `shots_fts` is rebuilt without bean text; free-text history search adds an `EXISTS` on `coffee_bags` roaster/coffee, like the existing `bag:` and grinder filters. User-felt cost to guard: typing a coffee name in Shot History search must stay as quick as today; measured in the task, and if it regresses the fallback is an FTS table over `coffee_bags` joined by id, not bean text on shots.
 
@@ -40,8 +40,8 @@ Equipment is the model: `superseded_by`, `isEnrichmentOf`, recipes moved in the 
 
 - [Frozen bags accumulate versions, one per thaw] → Expected: each portion's shots show their own thaw date. Versions are hidden from every list.
 - [Bags created for imported history] → One per coffee and roast date, finished, visible only in history and the finished list.
-- [In-place edits re-send many uploaded shots] → Same paced queue as today's uploads; only blank fills, descriptive edits and the unlink do it.
-- [Decent replace is answered `duplicate` server-side (`DECENT_UPLOAD.md`)] → Pre-existing; re-sends stay replace-pending as any edit does.
+- [More bags, local and on visualizer.coffee] → Versions are hidden locally; remote bags appear only for versions whose shots are uploaded with Coffee Management on.
+- [Decent replace is answered `duplicate` server-side (`DECENT_UPLOAD.md`)] → Pre-existing; a re-pointed shot stays replace-pending for Decent as any edited shot does.
 - [A missed reader of a dropped column] → It fails a query loudly in tests rather than showing stale data.
 - [Migration length on large histories] → Runs once before `m_ready`; measured on a large copy.
 

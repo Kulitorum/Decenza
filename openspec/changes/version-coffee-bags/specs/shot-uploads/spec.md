@@ -17,13 +17,9 @@ Every upload or update of a shot, to Visualizer and to Decent, SHALL be built fr
 - **WHEN** a shot is uploaded to Visualizer and to Decent
 - **THEN** the roaster, coffee, roast date and roast level each receives are identical and equal to what the shot page shows
 
-### Requirement: A bag edit that changes what shots show updates them
-A bag edit made in place on a bag with uploaded shots (filling in a blank field, or the Bean Base unlink) SHALL count as an edit of each of those shots, handled exactly as any shot edit: each destination holding a shot SHALL be sent an update when automatic update is on, and a shot whose update is not taken SHALL stay pending and be offered by Upload missing shots. An edit that creates a version changes no shot and SHALL send none.
+### Requirement: Editing a bag sends no shot
+A bag edit SHALL NOT change or re-send any saved shot, since it never changes what a saved shot shows (`bag-versioning`). A shot's uploads SHALL change only when that shot is edited, by the existing shot-edit rules.
 
-#### Scenario: Adding a roast date to a bag with uploaded shots
-- **WHEN** the user fills in a missing roast date on a bag whose shots are on Visualizer and Decent, with automatic update on
-- **THEN** each of those shots is sent as an update to both destinations
-
-#### Scenario: Decent keeps its earlier copy
-- **WHEN** Decent answers such an update by keeping its earlier copy
-- **THEN** the shot stays replace-pending for Decent and is offered by Upload missing shots, as for any edited shot
+#### Scenario: Renaming a bag with uploaded shots
+- **WHEN** the user renames a bag whose shots are on Visualizer and Decent
+- **THEN** nothing is sent for those shots, and each destination still shows the name the shot shows

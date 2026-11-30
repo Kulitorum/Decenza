@@ -13,22 +13,8 @@ An edit to a bag that no shot links SHALL update that bag row, whatever fields c
 - **WHEN** the user renames a bag that has no shots
 - **THEN** the same bag row holds the new name and no version is created
 
-### Requirement: Filling in a blank identity field changes the bag in place
-On a bag with shots, an edit whose only shot-visible changes fill in roaster, coffee, roast date, roast level or Bean Base link where they were blank SHALL update the bag in place, so its shots show the added detail.
-
-#### Scenario: Adding a roast date later
-- **WHEN** the user adds a roast date to a bag with shots that had none
-- **THEN** the bag is updated in place and its shots show the roast date
-
-### Requirement: Descriptive details change the bag in place
-Changes to a bag's descriptive details (origin, variety, process, tasting notes, producer, elevation, product URL, photo, and other Bean Base descriptive fields) SHALL update the bag in place on every path (bag editor, AI fill, Revert, link checks, Visualizer pull), because they describe the coffee rather than the bag's state.
-
-#### Scenario: AI fills tasting notes on a bag with shots
-- **WHEN** an AI fill adds tasting notes to a bag that has shots
-- **THEN** no version is created and the bag's shots show the tasting notes
-
-### Requirement: Other shot-visible changes create a new version
-On a bag with shots, an edit that changes a non-blank roaster, coffee, roast date, roast level or Bean Base link, or that changes any freeze, defrost, opened or storage value including filling one in, SHALL create a new bag with the edited values and retire the old one as superseded by it. The old bag's shots SHALL keep linking the old bag.
+### Requirement: Editing a bag never changes a saved shot
+On a bag with shots, any change to a value a shot shows (roaster, coffee, roast date, roast level, Bean Base link and descriptive details, photo, freeze, defrost, opened or storage), filling in a blank included, SHALL create a new bag with the edited values and retire the old one as superseded by it. The old bag's shots SHALL keep linking the old bag, so a saved shot changes only when that shot is edited.
 
 #### Scenario: Renaming a bag with shots
 - **WHEN** the user renames a bag that has shots from "Peru Honey" to "Peru Honey V2"
@@ -38,12 +24,20 @@ On a bag with shots, an edit that changes a non-blank roaster, coffee, roast dat
 - **WHEN** the user thaws a portion of a frozen bag that has shots
 - **THEN** a new version carries the defrost date and the earlier shots show no defrost date
 
+#### Scenario: Adding a roast date later
+- **WHEN** the user adds a roast date to a bag with shots that had none
+- **THEN** a new version carries the roast date, and the earlier shots still show none
+
+#### Scenario: AI fills tasting notes on a bag with shots
+- **WHEN** an AI fill adds tasting notes to a bag that has shots
+- **THEN** a new version carries them, and the earlier shots are unchanged
+
 #### Scenario: Non-identity edits never version
 - **WHEN** the user changes a bag's dose, yield, notes, remaining weight, or marks it finished or back in stock
 - **THEN** the bag is updated in place
 
 ### Requirement: A version continues the bag
-A new version SHALL take the old bag's inventory state and Visualizer link. In the same write, every recipe linked to the old bag SHALL move to the new one, and the new one SHALL become the active bag if the old one was. Creating a version SHALL NOT count as adding or restocking a bag.
+A new version SHALL take the old bag's inventory state, and SHALL NOT take its Visualizer link. In the same write, every recipe linked to the old bag SHALL move to the new one, and the new one SHALL become the active bag if the old one was. Creating a version SHALL NOT count as adding or restocking a bag.
 
 #### Scenario: Active bag follows a rename
 - **WHEN** the active bag has shots and is renamed

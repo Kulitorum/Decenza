@@ -12,7 +12,7 @@
 ## 2. PR 2 — versioned bags, shots hold only `bag_id`
 
 - [ ] 2.1 Migration: `coffee_bags.superseded_by`; `CoffeeBag::supersededBy`; `currentBagIdStatic`
-- [ ] 2.2 Identity-edit entry point: resolve to newest version, classify (no shots / blank fill / descriptive / version), copy inventory state and Visualizer link, move recipes, one transaction, return the id
+- [ ] 2.2 Identity-edit entry point: resolve to newest version, classify (no shots or no shot-visible change → in place; otherwise version), copy inventory state (not the Visualizer link), move recipes, one transaction, return the id
 - [ ] 2.3 Route every bag writer through it: bag editor, Bag Details form, card Freeze/Thaw, MCP `bag_update`, web, Visualizer pull, AI fill, `baglinkcontroller`
 - [ ] 2.4 Batch DYE write-through per action (`settings_dye.cpp`, shot load `maincontroller.cpp:1336-1373`, `recipecontextservicesource.cpp`); `activeBagId` follows a version without recipe deactivation or brew reset
 - [ ] 2.5 Shot save: stamp the opened date through the entry point, then save with the returned id; a typed bean with no active bag find-or-creates a bag
@@ -20,9 +20,9 @@
 - [ ] 2.7 Find-or-create by normalised identity; use it in `importShotRecordStatic`, `visualizerimporter.cpp`, the Change Beans history pick and AI correction
 - [ ] 2.8 Device transfer: retired rows import as new rows; two-pass `superseded_by` remap; older sources go through the migration grouping
 - [ ] 2.9 Shot edits: `updateShotMetadataInTransaction` takes only `bagId` for the bean, ≤ 0 → NULL; review page and `ChangeBeansDialog` send `bagId`; MCP `shots_update` refuses bean text and storage dates
-- [ ] 2.10 Uploads: in-place bag edits mark the bag's uploaded shots edited for both destinations
+- [ ] 2.10 Visualizer: versions start with no `visualizer_bag_id`; find-or-create skips remote bags linked to another local bag; a re-pointed shot's update PATCHes `coffee_bag_id`
 - [ ] 2.11 Migration: group by (`bag_id`, normalised tuple); link own bag / retired version / found-or-created bag; `-1` → NULL; drop 11 columns and 2 indexes; rebuild `shots_fts`; one transaction
-- [ ] 2.12 `bagjoin.h` reads from `coffee_bags`; remove `propagateBeanBaseStatic`; Bean Base unlink edits in place and keeps flagging uploaded shots
+- [ ] 2.12 `bagjoin.h` reads from `coffee_bags`; remove `propagateBeanBaseStatic`; Bean Base unlink goes through the entry point and keeps flagging uploaded shots
 - [ ] 2.13 Measure the migration and Shot History bean search on a realistic and a 4× database; record median and worst case at the call sites
 - [ ] 2.14 Tests: each classification; retired-id edit; one version per shot load; opened-date ordering; delete guard; find-or-create; transfer with versions; migration branches (incl. legacy roast-date format); upload record equals shot page; `tst_mcptools_write`; `tests/data/shots/` fixtures
 - [ ] 2.15 Bump `McpSurfaceVersion`

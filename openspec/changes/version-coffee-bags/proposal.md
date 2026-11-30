@@ -8,13 +8,13 @@ Depends on `recipes-link-bag-only` (recipes already hold only `bag_id`).
 
 ## What Changes
 
-- **Bags are versioned.** On a bag with shots, filling in a blank roaster, coffee, roast date, roast level or Bean Base link, and any change to descriptive details, edits in place. Changing one of those identity fields, or any change to freeze, defrost, opened or storage (filling one in included), creates a new version; the old row is retired with `superseded_by`. Recipes, the active bag and the Visualizer link move to the new version; shots stay. Dose, yield, notes, remaining weight and finished/in-stock never version.
+- **The shot is the benchmark: editing a bag never changes a saved shot.** On a bag with shots, any change to a value a shot shows (roaster, coffee, roast date, roast level, Bean Base link and descriptive details, photo, freeze, defrost, opened, storage), filling a blank included, creates a new version; the old row is retired with `superseded_by`. Recipes and the active bag move to the new version; shots stay. Dose, yield, notes, remaining weight and finished/in-stock never version. A saved shot's bean changes only when that shot is edited.
 - Two bags of one bean are never merged by an edit.
 - An edit addressed to a retired version applies to the current one, and one user action creates at most one version.
 - **Shots store only `bag_id` for their bean.** `bean_brand`, `bean_type`, `roast_date`, `roast_level`, `bean_notes`, `beanbase_id`, `beanbase_json`, `frozen_date`, `defrost_date`, `storage_hint` and `opened_date` are removed from `shots`. **BREAKING** for the schema and for anything reading those columns.
 - **Every shot with a bean has a bag.** Saving with a typed bean and no active bag, and every import (shot files, de1app, Visualizer download), find a bag with the same roaster, coffee and roast date or create a finished one. Device transfer imports versions as their own rows.
 - **Correcting one shot's bean re-points it to a bag.** The review page, Change Beans on a shot, MCP `shots_update` and the AI conversation correction stop writing bean text.
-- **Uploads read the shot's bag.** Visualizer and Decent are built from the one shot record, with no upload copy; all versions of a bag share one Visualizer bag. An in-place bag edit re-sends that bag's uploaded shots.
+- **Uploads match the shot.** Visualizer and Decent are built from the one shot record, with no upload copy. With Coffee Management on, each bag version has its own Visualizer coffee bag (Visualizer rewrites a linked shot's bean from its bag), and re-pointing a shot re-links it there. A bag edit sends no shot.
 - The migration links every existing shot to a bag showing what it recorded (its bag, a retired version of it, or a found or created finished bag).
 - One shared bag join and one bean label and identity helper replace the per-site reads.
 - Fixes clearing a shot's bag storing `bag_id = -1` instead of NULL.
@@ -23,11 +23,11 @@ Depends on `recipes-link-bag-only` (recipes already hold only `bag_id`).
 
 ### New Capabilities
 
-- `bag-versioning`: when a bag edit changes it in place or creates a version, what follows the version, and how shots, imports and the migration reach a bag.
+- `bag-versioning`: when a bag edit creates a version, what follows the version, and how shots, imports and the migration reach a bag.
 
 ### Modified Capabilities
 
-- `coffee-bag-model`: removes the shot snapshot requirements and shot bean columns; the active bag follows its versions; the Bean Base unlink edits in place.
+- `coffee-bag-model`: removes the shot snapshot requirements and shot bean columns; the active bag follows its versions; the Bean Base unlink versions like any edit.
 - `bag-freeze-lifecycle`: the shot links the bag version that carries its opened date; removes the freeze snapshot requirement.
 - `bag-inventory-view`: editing and finishing bags under versioning.
 - `change-beans-dialog`: shot contexts re-point the shot to a bag.
@@ -37,8 +37,8 @@ Depends on `recipes-link-bag-only` (recipes already hold only `bag_id`).
 - `recipe-activation`: a version becoming the active bag does not deactivate the recipe.
 - `mcp-server`: `shots_update` sets a shot's bean only by `bagId`.
 - `shot-metadata-capture`: an AI bean correction re-points the shot.
-- `shot-uploads`: uploads carry the bean of the shot's bag; in-place bag edits re-send uploaded shots.
-- `visualizer-coffee-management`: versions share one Visualizer bag.
+- `shot-uploads`: uploads carry the bean of the shot's bag; a bag edit sends no shot.
+- `visualizer-coffee-management`: each version has its own Visualizer bag; re-pointing a shot re-links it.
 - `visualizer-edit-pull`: a pulled change is a bag edit under versioning.
 
 ## Impact

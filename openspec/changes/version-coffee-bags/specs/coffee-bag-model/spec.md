@@ -55,15 +55,15 @@ that write travels back to the bag, it would replace the dose the bean actually 
 - **THEN** the bean summary SHALL display "No beans selected" and prompt the user to select a bag
 
 ### Requirement: The unlink propagates to each bag's shots
-The unlink SHALL change the bag it fixes in place, never creating a version, because it corrects which coffee the bag always was; that bag's shots therefore show the corrected bean through their bag link. Uploaded shots of those bags SHALL additionally be flagged for repair.
+The unlink SHALL be a bag edit under `bag-versioning`: on a bag with shots it creates a version without the borrowed link, and the saved shots keep the record they were pulled with. Uploaded shots of those bags SHALL additionally be flagged for repair, so their uploads match the shots.
 
 #### Scenario: Uploaded shots are queued for repair
 - **WHEN** an unlinked bag has shots that were already uploaded
 - **THEN** those shots are flagged for repair
 
-#### Scenario: Unlink corrects past shots
+#### Scenario: Unlink leaves saved shots as they were
 - **WHEN** a bag with shots loses a borrowed Bean Base link that named another coffee
-- **THEN** the bag is not versioned and its past shots no longer show the borrowed record
+- **THEN** a new version has no link, and the saved shots are unchanged
 
 ## REMOVED Requirements
 
