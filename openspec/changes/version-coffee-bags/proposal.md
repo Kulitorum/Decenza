@@ -36,7 +36,7 @@ Depends on `recipes-link-bag-only` (recipes hold only `bag_id`).
 - `visualizer-coffee-management`: identity edits are not pushed once shots are uploaded.
 - `visualizer-edit-pull`: a pulled change is a bag edit.
 
-Several main-spec Purposes still say "snapshot" (`bag-inventory-view`, `coffee-bag-model`, `change-beans-dialog`). A delta cannot change a Purpose; they are reworded at archive with the maintainer's approval.
+Several main-spec Purposes still say "snapshot" (`bag-inventory-view`, `coffee-bag-model`, `change-beans-dialog`). A delta cannot change a Purpose and `openspec/specs` is never edited by hand, so they stay as they are; their effect (a saved shot never changes) still holds.
 
 ## Impact
 

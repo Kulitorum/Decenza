@@ -7,7 +7,7 @@ The system SHALL store bags in a `coffee_bags` SQLite table created by migration
 
 #### Scenario: Migration from presets
 - **WHEN** the app launches after upgrade and the `bean/presets` QSettings key is present
-- **THEN** each preset SHALL be converted to a bag row with `inInventory = true` and lifecycle fields null, mapping `brand` → `roasterName`, `type` → `coffeeName`, and `roastDate`/`roastLevel`/`beanBaseId`/`beanBaseData` directly; legacy grind and equipment are not stored on bags
+- **THEN** each preset SHALL be converted to a bag row with `inInventory = true` and lifecycle fields null, mapping `brand` → `roasterName`, `type` → `coffeeName`, and `roastDate`/`roastLevel`/`beanBaseId`/`beanBaseData` directly into the bag's current bean values row; legacy grind and equipment are not stored on bags
 - **AND** the preset's `name` SHALL be stored in the bag's `notes` when it differs from "{brand} {type}"; `barista` and `showOnIdle` are intentionally dropped (barista is per-shot and already snapshot on every shot; idle visibility is now "in inventory")
 - **AND** `bean/selectedPreset` (index) SHALL map to `activeBagId` (the DB id of the corresponding converted row)
 - **AND** the `bean/presets` and `bean/selectedPreset` QSettings keys SHALL be removed only after the DB transaction commits successfully
@@ -83,13 +83,6 @@ that write travels back to the bag, it would replace the dose the bean actually 
 - **WHEN** no bag is selected (`activeBagId` is null or references a deleted bag)
 - **THEN** the bean summary SHALL display "No beans selected" and prompt the user to select a bag
 
-### Requirement: The unlink propagates to each bag's shots
-The unlink SHALL be a bag edit under `bean-values`, so saved shots keep the record they were pulled with. Uploaded shots of those bags SHALL be flagged for repair, so their uploads match the shots.
-
-#### Scenario: Uploaded shots are queued for repair
-- **WHEN** an unlinked bag has shots that were already uploaded
-- **THEN** those shots are flagged for repair
-
 ### Requirement: A linked blob carries a pristine canonical snapshot
 A linked `beanBaseData` blob SHALL additionally carry a `canonical` sub-object, the pristine entry snapshot used for revert. Consumers of the flat working keys SHALL ignore it, and bean values rows SHALL carry it unchanged.
 
@@ -97,7 +90,20 @@ A linked `beanBaseData` blob SHALL additionally carry a `canonical` sub-object, 
 - **WHEN** the user reverts a linked bag
 - **THEN** the working keys are restored from the `canonical` sub-object
 
+## ADDED Requirements
+
+### Requirement: The Bean Base unlink leaves saved shots and corrects their uploads
+Dropping a bag's borrowed Bean Base link SHALL be a bag edit under `bean-values`, so saved shots keep the record they were pulled with locally. Uploaded shots of that bag SHALL be flagged for Visualizer bean repair, whose sends withhold a canonical id that names another coffee.
+
+#### Scenario: Unlink on a bag with uploaded shots
+- **WHEN** a bag with uploaded shots loses a borrowed Bean Base link
+- **THEN** its saved shots are unchanged in Decenza, and those shots are flagged for repair
+
 ## REMOVED Requirements
+
+### Requirement: The unlink propagates to each bag's shots
+**Reason**: Saved shots never change (`bean-values`); the unlink is a bag edit, and the uploads of affected shots are corrected by the repair queue instead.
+**Migration**: Replaced by "The Bean Base unlink leaves saved shots and corrects their uploads".
 
 ### Requirement: Shot snapshot includes bag lifecycle fields
 **Reason**: Shots no longer copy bag values; they link the bean values row that holds them (`bean-values`).

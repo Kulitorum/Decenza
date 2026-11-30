@@ -17,3 +17,12 @@
 - **WHEN** a client sends `bagId` together with `beanBrand` or a storage date
 - **THEN** the update is refused and names the clashing fields
 
+## ADDED Requirements
+
+### Requirement: The bag tool links a Bean Base entry
+The `bag` tool's create and update actions SHALL accept a Bean Base entry (`beanBase`, as `bean_search` returns it) and the storage dates, so an MCP client can link or correct a bean by choosing or creating a bag. `bean_search` SHALL point clients at the `bag` tool for linking.
+
+#### Scenario: Linking a past shot to a Bean Base entry
+- **WHEN** a client creates a bag with a `beanBase` entry and then calls `shots_update` with that `bagId`
+- **THEN** the shot shows the linked entry
+

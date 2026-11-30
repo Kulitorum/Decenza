@@ -7,11 +7,25 @@ Keeps what each shot was pulled with exactly as it was while a coffee bag stays 
 ## ADDED Requirements
 
 ### Requirement: Shot-visible values are defined once
-A bag's shot-visible values SHALL be its roaster, coffee, roast date, roast level, Bean Base link and descriptive details, product link, and its freeze, defrost, opened and storage values. A bag's photo, link-check marks, notes, dose, yield, remaining weight, inventory state, kind and sync state SHALL NOT be shot-visible. Every rule that compares or stores "shot-visible values" SHALL use this one definition.
+A bag's shot-visible values SHALL be its roaster, coffee, roast date, roast level, Bean Base link and descriptive details, product link, and its freeze, defrost, opened and storage values. A bag's photo, link-check and AI-search markers, notes, dose, yield, remaining weight, inventory state, kind and sync state SHALL NOT be shot-visible. Every rule that compares or stores "shot-visible values" SHALL use this one definition.
 
 #### Scenario: Notes are not shot-visible
 - **WHEN** two bags differ only in their notes
 - **THEN** they hold the same shot-visible values
+
+### Requirement: Bag markers are not part of the bean values
+Markers that record work done on a bag (link-check verdicts, AI page-search marks) SHALL be stored on the bag, not in its bean values, and SHALL never create a bean values row or affect a values comparison.
+
+#### Scenario: A link check on a bag with shots
+- **WHEN** the link checker marks a bag's product link dead
+- **THEN** no bean values row is created and the bag's shots are unchanged
+
+### Requirement: Finding a bag for a bean
+Where a bean must be placed in a bag (a typed bean on save, an import, an AI correction, a Bean Base re-link on a past shot, the upgrade), the system SHALL use a bag of the same kind holding the same bean (`sameBean`, shared with roll-on-finish and restock) and the same roast date, creating a finished bag when none exists, and within it the row holding exactly those values, creating a row when none does. A row found this way need not be the bag's current row.
+
+#### Scenario: Correcting a roast level
+- **WHEN** an AI correction says a shot from a bag was a dark roast, and the bag's current values say medium
+- **THEN** the shot links a row of that same bag holding the dark roast, and no new bag is created
 
 ### Requirement: Imported bean notes are kept with the shot's values
 A bean values row SHALL also carry the bean notes an imported shot recorded; no bag edit sets them.
@@ -68,14 +82,14 @@ Loading a saved shot's settings SHALL make the shot's bag the active bag and SHA
 - **THEN** that bag becomes active and keeps its new name
 
 ### Requirement: A shot saved with a typed bean gets a bag
-Saving a shot while a bean is set but no bag is active SHALL link a bag of the same kind whose current shot-visible values equal the set bean, creating a finished bag when none exists.
+Saving a shot while a bean is set but no bag is active SHALL place the bean by "Finding a bag for a bean", with the kind taken from the shot's profile.
 
 #### Scenario: Typed bean
 - **WHEN** the user types a bean with no bag selected and pulls a shot
 - **THEN** the shot belongs to a bag with that bean
 
 ### Requirement: Imported shots get a bag
-Importing a shot that names a bean (shot file, de1app history, Visualizer download) SHALL record its values in a bean values row of a bag of the same kind with the same roaster, coffee and roast date, creating a finished bag when none exists. A bag SHALL keep one row per distinct set of values its shots recorded.
+Importing a shot that names a bean (shot file, de1app history, Visualizer download) SHALL place them by "Finding a bag for a bean", the kind taken from the shot's profile. A bag SHALL keep one row per distinct set of values its shots recorded.
 
 #### Scenario: Two shots of one coffee
 - **WHEN** two imported shot files record the same bean values and no such bag exists
@@ -93,15 +107,19 @@ Changing the bean of a single saved shot SHALL link the shot to the current bean
 - **THEN** only that shot now belongs to the other bag
 
 ### Requirement: Existing shots keep the bean they recorded
-On upgrade, every bag SHALL get a current bean values row from its own values, and every shot that recorded a bean SHALL link a row holding exactly what it recorded: its bag's row when they match, else another row of its bag, else a row of a found or created finished bag, keeping any bean notes it recorded. Shots of one bag that recorded identical values SHALL share a row. A shot whose bag no longer exists SHALL be treated as having no bag.
+On upgrade, every bag SHALL get a current bean values row from its own values, and every shot that recorded a bean SHALL link a row holding exactly what it recorded: its bag's row when they match, else another row of its bag, else a row placed by "Finding a bag for a bean", keeping any bean notes it recorded. Shots of one bag that recorded identical values SHALL share a row. A shot whose bag no longer exists SHALL be treated as having no bag.
+
+#### Scenario: Shots from before bags existed
+- **WHEN** the database migrates with shots that recorded a bean but no bag
+- **THEN** they are placed in finished bags, which are listed with the other finished bags
 
 #### Scenario: Shot recorded before a rename
 - **WHEN** the database migrates with a shot recording "Peru Honey" whose bag is now named "Peru Honey V2"
 - **THEN** the shot links a row of that bag holding "Peru Honey", and the bag's current row holds "Peru Honey V2"
 
 #### Scenario: Roast date written in another format
-- **WHEN** a shot recorded its bag's roast date in a legacy format that names the same day
-- **THEN** the shot links its bag's current row
+- **WHEN** a shot recorded its bag's roast date in a legacy format that names the same day, and its other values equal the bag's
+- **THEN** the values are equal after normalising the roast date, and the shot links its bag's current row
 
 ### Requirement: Device transfer keeps each shot's values
 Device transfer SHALL import bean values rows with their bag and shot links remapped; a source from before bean values rows SHALL have its rows built from its legacy bean columns by the upgrade's rule. It SHALL merge a source bag into a destination bag only when kind and current shot-visible values all match.
@@ -113,3 +131,11 @@ Device transfer SHALL import bean values rows with their bag and shot links rema
 #### Scenario: Same coffee, different roast level on each device
 - **WHEN** both devices have a bag with the same roaster, coffee and roast date but different roast levels, and one is transferred to the other
 - **THEN** the transferred shots still show their own roast level
+
+### Requirement: Deleting a bag deletes its bean values
+Deleting a bag, which is allowed only while no shot links any of its rows, SHALL delete its bean values rows in the same write.
+
+#### Scenario: Deleting an unused bag
+- **WHEN** the user deletes a bag none of whose rows a shot links
+- **THEN** the bag and all its bean values rows are gone
+

@@ -24,7 +24,7 @@ coffee SHALL be excluded.
 
 #### Scenario: Pre-bag shots are excluded
 
-- **WHEN** the history contains shots recorded before bags existed, carrying no bag id, and a bag filter is active
+- **WHEN** the history contains shots that recorded no bean, and so belong to no bag, and a bag filter is active
 - **THEN** those shots are absent rather than matching every bag
 
 #### Scenario: Filter banner names the bag
