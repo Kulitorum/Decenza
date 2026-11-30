@@ -26,7 +26,7 @@ Equipment is the model to copy: `recipes.equipment_id` only, with recipes repoin
 
 **Bag delete clears links in the same write.** `requestDeleteBagImpl` runs `UPDATE recipes SET bag_id = NULL WHERE bag_id = :id` before the delete, in one transaction. Today such a recipe keeps a dangling id and falls back to its copy; without the copy, clearing is the honest state.
 
-**Import.** Dedup identity becomes case-insensitive name + profile title + the remapped bag's identity. A source database from before this change still has the three columns: for a source row with no `bag_id` (or an unmapped one) but a stored identity, the importer resolves a destination bag by that identity with the same rule as the migration, then ignores the columns. The importer already builds its SELECT from `PRAGMA table_info`, so a source without the columns needs nothing.
+**Import.** Dedup identity becomes case-insensitive name + profile title + the remapped `bag_id`, so two same-named recipes on different bags of one bean both survive, and a repeat import still maps onto the same rows because bag import maps repeat bags to the same destination ids. A source database from before this change still has the three columns: for a source row with no `bag_id` (or an unmapped one) but a stored identity, the importer resolves a destination bag by that identity with the same rule as the migration, then ignores the columns. The importer already builds its SELECT from `PRAGMA table_info`, so a source without the columns needs nothing.
 
 **Promote-from-shot links `shots.bag_id`.** No identity copy; a shot with no bag promotes a bean-less recipe.
 
