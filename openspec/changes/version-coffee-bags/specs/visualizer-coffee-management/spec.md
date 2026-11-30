@@ -10,7 +10,7 @@ When a saved shot on Visualizer is pointed at a bag's current values and that ba
 - **THEN** the shot on visualizer.coffee links bag B's Visualizer bag and shows bag B's bean
 
 ### Requirement: A re-pointed shot Visualizer cannot hold is unlinked
-When a saved shot on Visualizer loses its bean, is pointed at values that are not its bag's current values or at a bag with no Visualizer bag, or Visualizer refuses the link (the 422 "Coffee bag must belong to the shot's owner"), the update SHALL unlink it from its coffee bag and send its bean fields and canonical id, so Visualizer keeps the values the shot shows.
+When a saved shot on Visualizer loses its bean, is pointed at values that are not its bag's current values or at a bag with no Visualizer bag or with a push pending, or Visualizer refuses the link (the 422 "Coffee bag must belong to the shot's owner"), the update SHALL unlink it from its coffee bag and send its bean fields and canonical id, so Visualizer keeps the values the shot shows.
 
 #### Scenario: Re-pointing to a bag Visualizer does not have
 - **WHEN** the user changes an uploaded shot to a bag with no Visualizer bag

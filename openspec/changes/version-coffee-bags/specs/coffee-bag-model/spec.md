@@ -92,8 +92,8 @@ A linked `beanBaseData` blob SHALL additionally carry a `canonical` sub-object, 
 
 ## ADDED Requirements
 
-### Requirement: The Bean Base unlink leaves saved shots and corrects their uploads
-Dropping a bag's borrowed Bean Base link SHALL be a bag edit under `bean-values`, so saved shots keep the record they were pulled with locally. Uploaded shots of that bag SHALL be flagged for Visualizer bean repair, whose sends withhold a canonical id that names another coffee.
+### Requirement: The Bean Base unlink leaves saved shots and queues bean repair
+Dropping a bag's borrowed Bean Base link SHALL be a bag edit under `bean-values`, so saved shots keep the record they were pulled with locally. Uploaded shots of that bag SHALL be flagged for Visualizer bean repair, which works exactly as today, including writing nothing for a shot linked to a Visualizer coffee bag (`visualizer-coffee-management` "What the repair may write to a shot").
 
 #### Scenario: Unlink on a bag with uploaded shots
 - **WHEN** a bag with uploaded shots loses a borrowed Bean Base link
@@ -103,7 +103,7 @@ Dropping a bag's borrowed Bean Base link SHALL be a bag edit under `bean-values`
 
 ### Requirement: The unlink propagates to each bag's shots
 **Reason**: Saved shots never change (`bean-values`); the unlink is a bag edit, and the uploads of affected shots are corrected by the repair queue instead.
-**Migration**: Replaced by "The Bean Base unlink leaves saved shots and corrects their uploads".
+**Migration**: Replaced by "The Bean Base unlink leaves saved shots and queues bean repair".
 
 ### Requirement: Shot snapshot includes bag lifecycle fields
 **Reason**: Shots no longer copy bag values; they link the bean values row that holds them (`bean-values`).

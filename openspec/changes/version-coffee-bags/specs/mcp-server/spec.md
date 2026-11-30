@@ -4,18 +4,18 @@
 
 ### Requirement: Bags are creatable via MCP with kind stamped at creation
 
-The MCP server SHALL provide `bag_create` at the write access level, with kind `coffee` (default) or `tea` and at least one of roasterName or coffeeName required. Kind-gated fields SHALL be rejected in both directions, and details SHALL land in the bag blob via the shared merge helper. The created bag SHALL enter the inventory unless created with `inInventory: false`, and SHALL NOT become the active bag; `bag_select` activates it.
+The MCP server SHALL provide bag creation through the `bag` tool's `create` action at the write access level, with kind `coffee` (default) or `tea` and at least one of roasterName or coffeeName required. Kind-gated fields SHALL be rejected in both directions, and details SHALL land in the bag blob via the shared merge helper. The created bag SHALL enter the inventory unless created with `inInventory: false`, and SHALL NOT become the active bag; the `select` action activates it.
 
 #### Scenario: Create a tea bag with brewing data
-- **WHEN** an MCP client calls `bag_create` with kind "tea", a brand/name, teaType, and brewTempC
-- **THEN** the bag appears in `bag_list` with kind "tea" and its brewing fields, and the active bag is unchanged
+- **WHEN** an MCP client calls `bag action=create` with kind "tea", a brand/name, teaType, and brewTempC
+- **THEN** the bag appears in `bag action=list` with kind "tea" and its brewing fields, and the active bag is unchanged
 
 #### Scenario: Kind-gated create
-- **WHEN** an MCP client calls `bag_create` with kind "coffee" and a teaType
+- **WHEN** an MCP client calls `bag action=create` with kind "coffee" and a teaType
 - **THEN** the create is rejected with an error naming the tea-only fields
 
 #### Scenario: Coffee-only fields rejected on tea
-- **WHEN** an MCP client calls `bag_create` with kind "tea" and a roastLevel or grinderSetting
+- **WHEN** an MCP client calls `bag action=create` with kind "tea" and a roastLevel or grinderSetting
 - **THEN** the create is rejected with an error naming the coffee-only fields
 
 ### Requirement: shots_update reaches every field the shot pages edit
