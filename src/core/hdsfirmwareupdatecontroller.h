@@ -79,6 +79,7 @@ private slots:
     void onFirmwareUpdateRejected(const QString& reason);
 
 private:
+    bool hdsConnected() const;
     void reportManifest(const QString& text, bool failure);
     void cancelReleaseNotesRequest();
     void reevaluateAvailability();
