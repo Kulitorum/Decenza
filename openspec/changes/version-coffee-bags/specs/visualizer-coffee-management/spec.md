@@ -2,23 +2,30 @@
 
 ## ADDED Requirements
 
+### Requirement: A bag has one Visualizer bag
+A bag SHALL keep one Visualizer bag, updated on every change as today, and every uploaded shot of the bag SHALL be linked to it, so older shots on visualizer.coffee show the bag's latest values. After an upload, when the bag already has a Visualizer bag and Visualizer linked the shot to a different one (the shot recorded older values), the system SHALL re-link the shot to the bag's Visualizer bag and SHALL NOT move the bag's link.
+
+#### Scenario: Uploading a shot from before a rename
+- **WHEN** a shot pulled before its bag was renamed is uploaded afterwards and Visualizer files it under a bag with the old name
+- **THEN** the shot is re-linked to the bag's Visualizer bag, and the bag's link is unchanged
+
+#### Scenario: First upload of a bag
+- **WHEN** a shot is uploaded from a bag that has no Visualizer bag yet
+- **THEN** the bag adopts the Visualizer bag the upload was linked to, as today
+
 ### Requirement: Changing a shot's bag re-links it on Visualizer
-When a saved shot on Visualizer is pointed at a bag's current values and that bag has a Visualizer bag last seen holding the same roaster, name, roast date, roast level and Bean Base link, the shot's update SHALL link it to that Visualizer bag (`coffee_bag_id`) and send the bean's fields and canonical id, so Visualizer stops overwriting it from the old bag.
+When a saved shot on Visualizer is pointed at another bag that has a Visualizer bag, its update SHALL link it to that Visualizer bag (`coffee_bag_id`), so the shot follows its new bag.
 
 #### Scenario: Re-pointing to a synced bag
 - **WHEN** the user changes an uploaded shot from bag A to bag B, which has a Visualizer bag
-- **THEN** the shot on visualizer.coffee links bag B's Visualizer bag and shows bag B's bean
+- **THEN** the shot on visualizer.coffee links bag B's Visualizer bag
 
-### Requirement: A re-pointed shot Visualizer cannot hold is unlinked
-When a saved shot on Visualizer loses its bean, is pointed at values that are not its bag's current values or at a bag with no Visualizer bag or one not last seen holding those values, or Visualizer refuses the link (the 422 "Coffee bag must belong to the shot's owner"), the update SHALL unlink it from its coffee bag and send its bean fields and canonical id, so Visualizer keeps the values the shot shows.
+### Requirement: A shot with no Visualizer bag to follow is unlinked
+When a saved shot on Visualizer loses its bean, or is pointed at a bag with no Visualizer bag, or Visualizer refuses the link (the 422 "Coffee bag must belong to the shot's owner"), the update SHALL unlink it from its coffee bag and send its bean fields and canonical id, so Visualizer shows the shot's own bean.
 
 #### Scenario: Re-pointing to a bag Visualizer does not have
 - **WHEN** the user changes an uploaded shot to a bag with no Visualizer bag
 - **THEN** the shot on visualizer.coffee is unlinked from its coffee bag and shows the new bean, not bag A's
-
-#### Scenario: Correcting to an older values row
-- **WHEN** an uploaded shot is corrected to a values row of bag B that is not B's current row
-- **THEN** the shot on visualizer.coffee is unlinked from its coffee bag and shows the values the shot records
 
 #### Scenario: Clearing an uploaded shot's bean
 - **WHEN** the user clears the bean of a shot that is on Visualizer and linked to a coffee bag there
@@ -30,4 +37,3 @@ An unlink SHALL send `coffee_bag_id: null` only while Coffee Management is on or
 #### Scenario: Unlinking a shot whose new bean has no Bean Base link
 - **WHEN** a shot linked to bag A is re-pointed to a bag with no Visualizer bag and no Bean Base link
 - **THEN** the update sends `coffee_bag_id: null` and `canonical_coffee_bag_id: null`, and the shot shows its own bean, not bag A's
-
