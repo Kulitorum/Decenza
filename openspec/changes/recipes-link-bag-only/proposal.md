@@ -10,7 +10,7 @@ A recipe stores its bag as `bag_id` and also keeps its own copy of the bean iden
 - Every surface showing, searching, sorting or matching a recipe's bean reads the linked bag: cards, idle pills, recipe search and sort, MCP and web reads (the MCP `bag` object gains `beanBaseId`; the `bean` object goes).
 - **Recipe writes name a bean only by `bagId`.** MCP, web and app recipe writes that name `beanBaseId`/`roasterName`/`coffeeName` are refused with a pointer to the bag tools. **BREAKING** for MCP clients that created a recipe by naming a bean in one step; they now pick or create a bag first.
 - Recipe import treats a recipe as present when one with the same name and profile exists. A backup restored after renames or rolls does not duplicate recipes; two devices' same-named recipes on the same profile merge into one.
-- Roll-on-finish and wake-on-restock share one "same bean" rule, which now also requires the same bag kind.
+- Roll-on-finish and wake-on-restock share one "same bean" rule. It now requires the same bag kind, and two bags with different Bean Base ids never match by name (today they can); both narrow current behaviour.
 - The migration links identity-only recipes to a bag of their kind (tea or coffee, from the drink type, derived when not stored), creating a finished bag when none matches, and clears links to deleted bags.
 - Deleting a bag unlinks its recipes; a bag change refreshes recipe views.
 - Recipe display names are untouched.
@@ -33,7 +33,7 @@ None.
 - `src/history/recipestorage.{h,cpp}`: `Recipe` and `kCols`, the inventory and single reads (join the bag), import dedup, restock matching, removal of write-time bean resolution.
 - `src/history/coffeebagstorage.cpp`: `sameBean` shared with `successorBagStatic`; bag delete clears recipe links.
 - `src/history/shothistorystorage.cpp`: the migration.
-- `src/core/recipeeditfields.h` and its users (`recipeservicesource.cpp`, `recipeservice.cpp`, `recipestorage.cpp:775`); `recipepromotion.cpp`; `recipewiringcontroller.cpp`; `maincontroller.cpp` (`applyCommunitySuggestion`).
+- `src/core/recipeeditfields.h` and its users (`recipeservicesource.cpp`, `recipeservice.cpp`, `recipestorage.cpp:773`); `recipepromotion.cpp`; `recipewiringcontroller.cpp`; `maincontroller.cpp` (`applyCommunitySuggestion`).
 - `src/mcp/mcptools_recipes.cpp`, `resources/ai/tools/recipe_create.md`; `McpSurfaceVersion` bump.
 - QML: `RecipeCardText.js`, `RecipeDrinkCard.qml`, `RecipeSearch.js`, `RecipesPage.qml`, `RecipeWizardPage.qml`, `BrowserRouteHistory.js`.
 - Tests: `tst_recipestorage`, `tst_recipesearch`, `tst_mcptools_write`, `tst_recipepromotion`, `tst_recipewiringcontroller`, `tst_recipeservicesource`, `tst_dbmigration`.
