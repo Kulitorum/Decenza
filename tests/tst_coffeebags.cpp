@@ -2103,7 +2103,7 @@ private slots:
         QVariantList rows;
         rows.append(QVariant(QVariantMap{{"coffeeName", "inventory-dead"}, {"tier", 0},
                                          {"beanBaseData", "{\"link\":\"https://r.example/d\"}"}}));
-        rows.append(QVariant(QVariantMap{{"coffeeName", "canonical-live"}, {"tier", 2},
+        rows.append(QVariant(QVariantMap{{"coffeeName", "canonical-live"}, {"tier", static_cast<int>(Tier::CanonicalOnly)},
                                          {"beanBaseData", "{\"link\":\"https://r.example/l\"}"}}));
         QHash<QString, QString> states;
         states.insert("https://r.example/d", "none");
@@ -2196,35 +2196,34 @@ private slots:
         QCOMPARE(merged[0].toMap().value("roasterName").toString(), QString("Alpha"));
     }
 
-    // The previous test deliberately has "No tier2" and no standalone tier3.
-    // Cover both: a canonical-only result (tier 2) and a linked-history result
-    // that matches neither inventory nor a canonical result (tier 3), alongside
-    // a free-text history row (tier 4). Order is tier0+tier1+tier2+tier34.
-    void mergeLanesTier2AndTier3() {
-        QVariantList canonical;  // canonical-only X → tier 2
+    // The previous test has no Bean Base-only row and no unabsorbed linked
+    // history. Cover both, alongside a free-text history row: the user's own
+    // coffees (linked, then free-text) rank above Bean Base-only (#1993).
+    void mergeLanesOwnHistoryAboveCanonicalOnly() {
+        QVariantList canonical;  // Bean Base only
         canonical.append(QVariantMap{{"id", "canon-X"}, {"roasterName", "R"}, {"roastName", "X"}});
 
         QVariantList history;
-        history.append(QVariantMap{  // linked but unabsorbed → tier 3
+        history.append(QVariantMap{  // linked but unabsorbed
             {"roasterName", "R"}, {"coffeeName", "Y"}, {"beanBaseId", "canon-Y"},
             {"lastUsedEpoch", 200}});
-        history.append(QVariantMap{  // free text → tier 4
+        history.append(QVariantMap{  // free text: a name the user typed
             {"roasterName", "R"}, {"coffeeName", "Z"}, {"beanBaseId", ""},
             {"lastUsedEpoch", 100}});
 
         const QVariantList merged = UnifiedBeanSearchModel::mergeLanes({}, canonical, history, QString());
         QCOMPARE(merged.size(), 3);
 
-        QCOMPARE(tierOf(merged[0]), Tier::CanonicalOnly);
-        QCOMPARE(merged[0].toMap().value("coffeeName").toString(), QString("X"));
-        QCOMPARE(merged[0].toMap().value("sources").toString(), QString("beanbase"));
+        QCOMPARE(tierOf(merged[0]), Tier::HistoryLinked);
+        QCOMPARE(merged[0].toMap().value("coffeeName").toString(), QString("Y"));
+        QCOMPARE(merged[0].toMap().value("sources").toString(), QString("history"));
 
-        QCOMPARE(tierOf(merged[1]), Tier::HistoryLinked);  // HistoryLinked before HistoryFreeText
-        QCOMPARE(merged[1].toMap().value("coffeeName").toString(), QString("Y"));
-        QCOMPARE(merged[1].toMap().value("sources").toString(), QString("history"));
+        QCOMPARE(tierOf(merged[1]), Tier::HistoryFreeText);
+        QCOMPARE(merged[1].toMap().value("coffeeName").toString(), QString("Z"));
 
-        QCOMPARE(tierOf(merged[2]), Tier::HistoryFreeText);
-        QCOMPARE(merged[2].toMap().value("coffeeName").toString(), QString("Z"));
+        QCOMPARE(tierOf(merged[2]), Tier::CanonicalOnly);
+        QCOMPARE(merged[2].toMap().value("coffeeName").toString(), QString("X"));
+        QCOMPARE(merged[2].toMap().value("sources").toString(), QString("beanbase"));
     }
 
     // Bean Base's canonical DB holds near-duplicate submissions: same roaster+
@@ -2287,16 +2286,16 @@ private slots:
         QCOMPARE(tier1Blob.value("degree").toString(), QString("Dark"));
         QCOMPARE(merged[0].toMap().value("detail").toString(), QString("Dark"));
 
-        // Tier 2 (canon-X): blob is the entry itself — id, identity, attrs, link.
+        // CanonicalOnly (canon-X): blob is the entry itself — id, identity, attrs, link.
         QCOMPARE(tierOf(merged[1]), Tier::CanonicalOnly);
-        const QVariantMap tier2Blob = QJsonDocument::fromJson(
+        const QVariantMap canonicalBlob = QJsonDocument::fromJson(
             merged[1].toMap().value("beanBaseData").toString().toUtf8()).object().toVariantMap();
-        QCOMPARE(tier2Blob.value("id").toString(), QString("canon-X"));
-        QCOMPARE(tier2Blob.value("roastName").toString(), QString("Hometown"));
-        QCOMPARE(tier2Blob.value("roasterName").toString(), QString("Sweet Bloom"));
-        QCOMPARE(tier2Blob.value("degree").toString(), QString("Light"));
-        QCOMPARE(tier2Blob.value("origin").toString(), QString("Colombia"));
-        QCOMPARE(tier2Blob.value("link").toString(),
+        QCOMPARE(canonicalBlob.value("id").toString(), QString("canon-X"));
+        QCOMPARE(canonicalBlob.value("roastName").toString(), QString("Hometown"));
+        QCOMPARE(canonicalBlob.value("roasterName").toString(), QString("Sweet Bloom"));
+        QCOMPARE(canonicalBlob.value("degree").toString(), QString("Light"));
+        QCOMPARE(canonicalBlob.value("origin").toString(), QString("Colombia"));
+        QCOMPARE(canonicalBlob.value("link").toString(),
                  QString("https://sweetbloomcoffee.com/product/hometown/"));
     }
 
@@ -2358,17 +2357,11 @@ private slots:
         QCOMPARE(merged[1].toMap().value("coffeeName").toString(), QString("Old"));
     }
 
-    // The TierRole int values are a hard cross-language contract: the emitted
-    // role is the raw enum value and ChangeBeansDialog.qml compares it against
-    // these literals (notably `model.tier === 0` for Inventory). Pin the
-    // numbers so a future enumerator reorder can't silently break QML — the
-    // enum-vs-enum assertions elsewhere would not catch that.
+    // TierRole emits the raw enum value and ChangeBeansDialog.qml compares
+    // `model.tier === 0` for Inventory. Enum-vs-enum assertions elsewhere
+    // would not catch that number moving.
     void tierEnumValuesMatchQmlContract() {
         QCOMPARE(static_cast<int>(Tier::Inventory), 0);
-        QCOMPARE(static_cast<int>(Tier::HistoryCanonical), 1);
-        QCOMPARE(static_cast<int>(Tier::CanonicalOnly), 2);
-        QCOMPARE(static_cast<int>(Tier::HistoryLinked), 3);
-        QCOMPARE(static_cast<int>(Tier::HistoryFreeText), 4);
     }
 
     // BagIdRole must expose the real bag id for an inventory row (mirrored from

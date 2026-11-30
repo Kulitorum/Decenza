@@ -319,7 +319,7 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
                                                 const QVariantList& historyEntries,
                                                 const QString& query)
 {
-    QVariantList tier0, tier1, tier2, tier34;
+    QVariantList tier0, tier1, historyOnly, canonicalOnly;
 
     // Identity indexes of inventory bags for absorption.
     QHash<QString, int> invByCanonicalId;  // beanBaseId -> tier0 index
@@ -419,11 +419,11 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
             row["beanBaseData"] = entryJson;
             row["tier"] = static_cast<int>(Tier::CanonicalOnly);
             row["sources"] = QStringLiteral("beanbase");
-            tier2.append(row);
+            canonicalOnly.append(row);
         }
     }
 
-    // Remaining history entries: absorbed by inventory, else tier 3/4.
+    // Remaining history entries: absorbed by inventory, else HistoryLinked / HistoryFreeText.
     for (qsizetype i = 0; i < historyEntries.size(); i++) {
         if (histConsumed[i])
             continue;
@@ -440,27 +440,27 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
         h["tier"] = static_cast<int>(canonicalId.isEmpty() ? Tier::HistoryFreeText
                                                             : Tier::HistoryLinked);
         h["sources"] = QStringLiteral("history");
-        tier34.append(h);
+        historyOnly.append(h);
     }
 
     // Within-tier ordering: MRU for everything history-backed; canonical-only
-    // keeps the API's relevance order. Tier 3 before tier 4.
+    // keeps the API's relevance order. Linked history before free-text.
     auto byEpochDesc = [](const QVariant& a, const QVariant& b) {
         return a.toMap().value("lastUsedEpoch").toLongLong()
              > b.toMap().value("lastUsedEpoch").toLongLong();
     };
     std::stable_sort(tier0.begin(), tier0.end(), byEpochDesc);
     std::stable_sort(tier1.begin(), tier1.end(), byEpochDesc);
-    std::stable_sort(tier34.begin(), tier34.end(), [](const QVariant& a, const QVariant& b) {
+    std::stable_sort(historyOnly.begin(), historyOnly.end(), [](const QVariant& a, const QVariant& b) {
         const QVariantMap ma = a.toMap(), mb = b.toMap();
         const auto ta = static_cast<Tier>(ma.value("tier").toInt());
         const auto tb = static_cast<Tier>(mb.value("tier").toInt());
         if (ta != tb)
-            return ta < tb;  // HistoryLinked (3) before HistoryFreeText (4)
+            return ta < tb;  // HistoryLinked before HistoryFreeText
         return ma.value("lastUsedEpoch").toLongLong() > mb.value("lastUsedEpoch").toLongLong();
     });
 
-    const QVariantList merged = tier0 + tier1 + tier2 + tier34;
+    const QVariantList merged = tier0 + tier1 + historyOnly + canonicalOnly;
 #ifndef QT_NO_DEBUG
     // A positive bagId must only ever ride on a Tier::Inventory row: inventory
     // rows mirror the bag's id into "bagId" above, every other lane sets it to
