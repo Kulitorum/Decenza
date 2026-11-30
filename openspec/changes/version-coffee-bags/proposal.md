@@ -39,9 +39,10 @@ Depends on `recipes-link-bag-only` (recipes already hold only `bag_id`).
 - `shot-metadata-capture`: an AI bean correction re-points the shot.
 - `shot-uploads`: uploads carry the bean of the shot's bag; a bag edit sends no shot.
 - `visualizer-coffee-management`: each version has its own Visualizer bag; re-pointing a shot re-links it.
-- `visualizer-edit-pull`: a pulled change applies in place to its own version and re-sends its shots to Decent.
+- `visualizer-edit-pull`: a pulled change reaches only the shots Visualizer changed and re-sends them to Decent.
 - `shot-save-filter`: shot save links the active bag and copies no bean field.
-- `bean-base-search`: correcting a past shot's Bean Base link re-points it to a bag.
+- `bean-base-search`: correcting a past shot's Bean Base link re-points it to a bag; past-shot details read the shot's bag.
+- `bag-detail-editing`: edited details reach later shots through the bag they link.
 
 ## Impact
 

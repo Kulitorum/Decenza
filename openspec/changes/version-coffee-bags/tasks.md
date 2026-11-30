@@ -20,7 +20,7 @@
 - [ ] 2.7 Find-or-create by normalised identity; use it in `importShotRecordStatic`, `visualizerimporter.cpp`, the Change Beans history pick and AI correction
 - [ ] 2.8 Device transfer: retired rows import as new rows; two-pass `superseded_by` remap; current rows merge only on a full shot-visible match; older sources go through the migration grouping
 - [ ] 2.9 Shot edits: `updateShotMetadataInTransaction` takes only `bagId` for the bean, ≤ 0 → NULL; review page and `ChangeBeansDialog` send `bagId`; MCP `shots_update` refuses bean text and storage dates
-- [ ] 2.10 Visualizer: versions start with no `visualizer_bag_id`; find-or-create skips remote bags linked to another local bag; a re-pointed shot's update PATCHes `coffee_bag_id`
+- [ ] 2.10 Visualizer: versions start with no `visualizer_bag_id`; find-or-create adopts a remote bag only on a full mapped-field match not linked elsewhere; a re-pointed shot's update PATCHes `coffee_bag_id`, a cleared one unlinks it (verify the API accepts a null `coffee_bag_id`); a pull reaches only the linked shots, splitting a version when some were never uploaded
 - [ ] 2.11 Migration: group by (`bag_id`, normalised tuple); link own bag / retired version / found-or-created bag; `-1` → NULL; drop 11 columns and 2 indexes; rebuild `shots_fts`; one transaction
 - [ ] 2.12 `bagjoin.h` reads from `coffee_bags`; remove `propagateBeanBaseStatic`; Bean Base unlink goes through the entry point and keeps flagging uploaded shots
 - [ ] 2.13 Measure the migration and Shot History bean search on a realistic and a 4× database; record median and worst case at the call sites
@@ -30,7 +30,7 @@
 
 ## 3. Docs and verification
 
-- [ ] 3.1 Update `BEAN_BASE.md`, `VISUALIZER.md`, `DECENT_UPLOAD.md`, `DATA_MIGRATION.md`, `RECIPES.md`, `PROJECT_STRUCTURE.md` where they describe shot bean snapshots
+- [ ] 3.1 Update `BEAN_BASE.md`, `VISUALIZER.md`, `DECENT_UPLOAD.md`, `DATA_MIGRATION.md`, `RECIPES.md`, `PROJECT_STRUCTURE.md` and `MCP_SERVER.md` (shot reads' `beanBase`, `shots_update`'s `beanBase` input, `MCP_SERVER.md:1383-1384`) where they describe shot bean snapshots
 - [ ] 3.2 Manual: at most one sentence, only if users need telling that past shots keep a bag's old name
 - [ ] 3.3 Each PR: Qt Creator build and full test suite
 - [ ] 3.4 Manual check on a copy of a real database: rename and thaw a bag with shots; old and new shots, Shot History bag filter and search, and an upload to each destination show matching beans

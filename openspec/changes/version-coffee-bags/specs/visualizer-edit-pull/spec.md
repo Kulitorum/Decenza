@@ -2,13 +2,17 @@
 
 ## ADDED Requirements
 
-### Requirement: A pulled change applies to its own version
-A change pulled from a Visualizer bag SHALL apply in place to the exact local bag version linked to that Visualizer bag, current or retired, never following supersession and never creating a version. Visualizer has already applied the change to its shots, so the version's shots in Decenza SHALL show it too, and their Decent uploads SHALL be sent as edited shots.
+### Requirement: A pulled change reaches only the shots Visualizer changed
+A change pulled from a Visualizer bag SHALL reach exactly the local shots linked to that Visualizer bag, never following supersession. When every shot of that bag version is on Visualizer, the version SHALL take the change in place. Otherwise a new version with the change SHALL take the Visualizer link and those shots, and the shots never uploaded SHALL keep the old version. The affected shots SHALL be sent to Decent as edited.
 
 #### Scenario: Roast date changed on Visualizer for a bag with shots
-- **WHEN** a pass pulls a new roast date for a synced bag version that has uploaded shots
+- **WHEN** a pass pulls a new roast date for a synced bag version whose shots are all on Visualizer
 - **THEN** that version takes the new roast date in place, its shots show it in Decenza as on visualizer.coffee, and they are sent to Decent as edited shots
+
+#### Scenario: Some shots were never uploaded
+- **WHEN** a pulled change arrives for a bag version with some uploaded and some never-uploaded shots
+- **THEN** the uploaded shots move to a new version with the change, and the never-uploaded shots still show the old values
 
 #### Scenario: A pull for a version that was retired meanwhile
 - **WHEN** a pull for a Visualizer bag arrives after its local version was superseded by a rename
-- **THEN** the pulled change applies to the retired version it belongs to, and the current version is unchanged
+- **THEN** the pulled change reaches that retired version's uploaded shots, and the current version is unchanged
