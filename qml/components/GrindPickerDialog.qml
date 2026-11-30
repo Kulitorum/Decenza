@@ -384,6 +384,13 @@ DecenzaDialog {
             // delegate can stay shared between both wheels.
             readonly property bool _placeholder:
                 Tumbler.tumbler === rpmTumbler && root._rpmPlaceholder
+            // Tap a visible row to select it (#2254). A drag past the threshold
+            // cancels the tap, so the wheel still scrolls. Done's RPM gate sees
+            // the move through _rpmSnapIndex, as it does for a keyboard step.
+            TapHandler {
+                onTapped: if (wheelRow.Tumbler.tumbler)
+                              wheelRow.Tumbler.tumbler.currentIndex = wheelRow.index
+            }
             Text {
                 anchors.centerIn: parent
                 text: String(wheelRow.modelData.value)
