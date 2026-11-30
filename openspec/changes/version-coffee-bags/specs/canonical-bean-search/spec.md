@@ -29,7 +29,7 @@ The search path SHALL remain keyless. An entry's `id` and `visualizerCanonicalId
 - **THEN** the link SHALL be treated as conflicted and withheld, because the permissive answer exports an unverified identity claim into the user's cloud history
 
 ### Requirement: Export withholds a borrowed id
-A shot's bean values are historical and SHALL NOT be rewritten. The export path SHALL apply the same check independently and SHALL withhold a borrowed id at upload time.
+A shot's bean values are historical and SHALL NOT be rewritten. The export path SHALL apply the same check independently and SHALL withhold a borrowed id at upload time; an update that unlinks a shot sends it as null instead (`visualizer-coffee-management` "How an unlink is sent").
 
 #### Scenario: Snapshot is left unchanged but its id is withheld
 

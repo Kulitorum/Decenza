@@ -3,14 +3,14 @@
 ## ADDED Requirements
 
 ### Requirement: Changing a shot's bag re-links it on Visualizer
-When a saved shot on Visualizer is pointed at a bag's current values and that bag has a Visualizer bag with no push pending, the shot's update SHALL link it to that Visualizer bag (`coffee_bag_id`) and send the bean's fields and canonical id, so Visualizer stops overwriting it from the old bag.
+When a saved shot on Visualizer is pointed at a bag's current values and that bag has a Visualizer bag last seen holding the same roaster, name, roast date and roast level, the shot's update SHALL link it to that Visualizer bag (`coffee_bag_id`) and send the bean's fields and canonical id, so Visualizer stops overwriting it from the old bag.
 
 #### Scenario: Re-pointing to a synced bag
 - **WHEN** the user changes an uploaded shot from bag A to bag B, which has a Visualizer bag
 - **THEN** the shot on visualizer.coffee links bag B's Visualizer bag and shows bag B's bean
 
 ### Requirement: A re-pointed shot Visualizer cannot hold is unlinked
-When a saved shot on Visualizer loses its bean, is pointed at values that are not its bag's current values or at a bag with no Visualizer bag or with a push pending, or Visualizer refuses the link (the 422 "Coffee bag must belong to the shot's owner"), the update SHALL unlink it from its coffee bag and send its bean fields and canonical id, so Visualizer keeps the values the shot shows.
+When a saved shot on Visualizer loses its bean, is pointed at values that are not its bag's current values or at a bag with no Visualizer bag or one not last seen holding those values, or Visualizer refuses the link (the 422 "Coffee bag must belong to the shot's owner"), the update SHALL unlink it from its coffee bag and send its bean fields and canonical id, so Visualizer keeps the values the shot shows.
 
 #### Scenario: Re-pointing to a bag Visualizer does not have
 - **WHEN** the user changes an uploaded shot to a bag with no Visualizer bag
