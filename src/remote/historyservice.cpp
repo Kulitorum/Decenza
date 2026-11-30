@@ -1,4 +1,5 @@
 #include "historyservice.h"
+#include "qmlvariant.h"
 
 #include <QJSEngine>
 #include <QQmlEngine>
@@ -275,7 +276,7 @@ QString HistoryService::setPreference(const QString& name, const QVariant& value
 {
     return send(QStringLiteral("preference"), [name, value, expectedRevision](HistoryStateReplica* state,
                                                                                const QString& id) {
-        state->setPreference(id, name, value, expectedRevision);
+        state->setPreference(id, name, QmlVariant::unwrap(value), expectedRevision);
     });
 }
 

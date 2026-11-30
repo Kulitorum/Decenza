@@ -1,6 +1,8 @@
 #include "recipecontextservicesource.h"
 #include "servicevalue.h"
 
+#include "core/diagnosticlogging.h"
+
 #include "core/settings.h"
 #include "core/settings_app.h"
 #include "core/settings_brew.h"
@@ -253,10 +255,24 @@ void NativeRecipeContextSource::refresh()
 {
     setReady(m_settings != nullptr);
     const QVariantMap preferences = capturePreferences();
-    if (this->preferences() == preferences)
+    const QVariantMap previous = this->preferences();
+    if (previous == preferences)
         return;
+    // A write sent against the old revision is refused as stalePreferences; name what
+    // moved it.
+    QStringList changed;
+    for (auto it = preferences.cbegin(); it != preferences.cend(); ++it) {
+        if (previous.value(it.key()) != it.value())
+            changed.append(it.key());
+    }
+    for (auto it = previous.cbegin(); it != previous.cend(); ++it) {
+        if (!preferences.contains(it.key()))
+            changed.append(it.key());
+    }
     setPreferences(preferences);
     setRevision(revision() + 1);
+    DIAG_DEBUG(RECIPES, "NativeRecipeContextSource")
+        << "preferences revision" << revision() << "changed:" << changed.join(QStringLiteral(", "));
 }
 
 QVariantMap NativeRecipeContextSource::capturePreferences() const
@@ -360,6 +376,9 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
         return;
     }
     if (expectedRevision != revision()) {
+        DIAG_DEBUG(RECIPES, "NativeRecipeContextSource")
+            << "setPreference" << name << "refused: sent revision" << expectedRevision
+            << "but the host is at" << revision();
         refresh();
         fail(QStringLiteral("stalePreferences"));
         return;
@@ -605,6 +624,16 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
     }
 
     if (!accepted) {
+        // Types only, never values: some preferences carry bag data.
+        QStringList fields;
+        if (value.metaType().id() == QMetaType::QVariantMap) {
+            const QVariantMap map = value.toMap();
+            for (auto it = map.cbegin(); it != map.cend(); ++it)
+                fields.append(it.key() + QLatin1Char(':') + QString::fromLatin1(it.value().metaType().name()));
+        }
+        DIAG_DEBUG(RECIPES, "NativeRecipeContextSource")
+            << "setPreference" << name << "refused as invalid: value type"
+            << value.metaType().name() << (fields.isEmpty() ? QString() : fields.join(QStringLiteral(", ")));
         fail(QStringLiteral("invalidPreference"));
         return;
     }

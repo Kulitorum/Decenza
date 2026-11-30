@@ -1,4 +1,5 @@
 #include "settingspreferencesservice.h"
+#include "qmlvariant.h"
 
 #include "serviceoperation.h"
 
@@ -151,7 +152,7 @@ void SettingsPreferencesService::setPreference(const QString& requestId,
         failPending(QStringLiteral("disconnected"));
         return;
     }
-    requested->setPreference(requestId, domain, name, value, expectedRevision);
+    requested->setPreference(requestId, domain, name, QmlVariant::unwrap(value), expectedRevision);
 }
 
 void SettingsPreferencesService::finishPending(const QString& requestId,

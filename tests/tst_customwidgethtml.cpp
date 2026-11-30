@@ -2112,8 +2112,8 @@ void TestCustomWidgetHtml::grindDialInUsesOneCombinedPreferenceRequest()
         };
         var HomePresetActions = { failed: function() { throw new Error("unexpected failure"); } };
         var TranslationManager = { translate: function(_key, fallback) { return fallback; } };
-        var root = { _pendingPreferenceNames: {} };
-        var _pendingPreferenceNames = root._pendingPreferenceNames;
+        var root = { _pendingPreferenceRevisions: {} };
+        var _pendingPreferenceRevisions = root._pendingPreferenceRevisions;
         %1
         root.setGrindPreference = setGrindPreference;
         (function() {

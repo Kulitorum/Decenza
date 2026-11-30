@@ -18,39 +18,47 @@ LayoutWidgetItem {
     id: root
     readonly property string labelText:
         TranslationManager.translate("grind.quickSelect.label", "Grind")
-    property var _pendingPreferenceNames: ({})
+    // requestId -> the revision it was sent against, for the #2253 refusal log.
+    property var _pendingPreferenceRevisions: ({})
 
     function setGrindPreference(fields: var): void {
         if (!RecipeContext.ready) {
+            WebDebugLogger.warn("Recipes", "GrindQuickSelectItem", "grind change refused: RecipeContext not ready")
             HomePresetActions.failed(TranslationManager.translate(
                 "idle.operationFailed", "The selection could not be changed. Please try again."))
             return
         }
         const requestId = RecipeContext.newRequestId()
-        const pending = Object.assign({}, _pendingPreferenceNames)
-        pending[requestId] = "grindDialIn"
-        _pendingPreferenceNames = pending
+        const revision = RecipeContext.revision
+        const pending = Object.assign({}, _pendingPreferenceRevisions)
+        pending[requestId] = revision
+        _pendingPreferenceRevisions = pending
         const values = { "dyeGrinderSetting": fields.grindSetting }
         if (Object.prototype.hasOwnProperty.call(fields, "rpm"))
             values.dyeGrinderRpm = fields.rpm
-        RecipeContext.setPreference(requestId, "grindDialIn", values, RecipeContext.revision)
+        RecipeContext.setPreference(requestId, "grindDialIn", values, revision)
     }
 
-    function finishGrindPreference(requestId: string, name: string, success: bool): void {
-        if (_pendingPreferenceNames[requestId] !== name)
+    function finishGrindPreference(requestId: string, name: string, success: bool, reason: string): void {
+        if (name !== "grindDialIn" || !Object.prototype.hasOwnProperty.call(_pendingPreferenceRevisions, requestId))
             return
-        const pending = Object.assign({}, _pendingPreferenceNames)
+        const sentRevision = _pendingPreferenceRevisions[requestId]
+        const pending = Object.assign({}, _pendingPreferenceRevisions)
         delete pending[requestId]
-        _pendingPreferenceNames = pending
-        if (!success)
+        _pendingPreferenceRevisions = pending
+        if (!success) {
+            WebDebugLogger.warn("Recipes", "GrindQuickSelectItem",
+                ["grind change refused:", reason, "- sent revision", sentRevision,
+                 "now", RecipeContext.revision].map(String).join(" "))
             HomePresetActions.failed(TranslationManager.translate(
                 "idle.operationFailed", "The selection could not be changed. Please try again."))
+        }
     }
 
     Connections {
         target: RecipeContext
         function onPreferenceCompleted(requestId, name, success, preferences, reason) {
-            root.finishGrindPreference(requestId, name, success)
+            root.finishGrindPreference(requestId, name, success, reason)
         }
     }
 

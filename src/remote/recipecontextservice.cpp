@@ -1,4 +1,5 @@
 #include "recipecontextservice.h"
+#include "qmlvariant.h"
 #include "core/wateramount.h"
 #include "core/brewbaseline.h"
 
@@ -185,7 +186,7 @@ void RecipeContextService::setPreference(const QString& requestId, const QString
         return;
     }
     m_pendingPreferences.insert(requestId, name);
-    m_state->setPreference(requestId, name, value, expectedRevision);
+    m_state->setPreference(requestId, name, QmlVariant::unwrap(value), expectedRevision);
 }
 
 void RecipeContextService::executePresetEdit(const QString& requestId, const QString& domain,
