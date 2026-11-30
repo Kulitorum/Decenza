@@ -18,7 +18,7 @@ Every upload or update of a shot, to Visualizer and to Decent, SHALL be built fr
 - **THEN** the roaster, coffee, roast date and roast level each receives are identical and equal to what the shot page shows
 
 ### Requirement: Editing a bag sends no shot
-A bag edit SHALL NOT change or re-send any saved shot, since it never changes what a saved shot shows (`bag-versioning`). A shot's uploads SHALL change only when that shot is edited, by the existing shot-edit rules.
+A bag edit SHALL NOT change or re-send any saved shot, since it never changes what a saved shot shows (`bag-versioning`). A shot's uploads SHALL change only when that shot is edited, by the existing shot-edit rules, or when a Visualizer pull changes its bag version (`visualizer-edit-pull`).
 
 #### Scenario: Renaming a bag with uploaded shots
 - **WHEN** the user renames a bag whose shots are on Visualizer and Decent

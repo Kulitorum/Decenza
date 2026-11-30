@@ -14,7 +14,7 @@ An edit to a bag that no shot links SHALL update that bag row, whatever fields c
 - **THEN** the same bag row holds the new name and no version is created
 
 ### Requirement: Editing a bag never changes a saved shot
-On a bag with shots, any change to a value a shot shows (roaster, coffee, roast date, roast level, Bean Base link and descriptive details, photo, freeze, defrost, opened or storage), filling in a blank included, SHALL create a new bag with the edited values and retire the old one as superseded by it. The old bag's shots SHALL keep linking the old bag, so a saved shot changes only when that shot is edited.
+On a bag with shots, any change to a value a shot shows (roaster, coffee, roast date, roast level, Bean Base link and descriptive details, freeze, defrost, opened or storage), filling in a blank included, SHALL create a new bag with the edited values and retire the old one as superseded by it. The old bag's shots SHALL keep linking the old bag, so a saved shot changes only when that shot is edited.
 
 #### Scenario: Renaming a bag with shots
 - **WHEN** the user renames a bag that has shots from "Peru Honey" to "Peru Honey V2"
@@ -36,6 +36,13 @@ On a bag with shots, any change to a value a shot shows (roaster, coffee, roast 
 - **WHEN** the user changes a bag's dose, yield, notes, remaining weight, or marks it finished or back in stock
 - **THEN** the bag is updated in place
 
+### Requirement: A bag photo is not versioned
+A bag's photo SHALL NOT create a version: it is a best-effort cache keyed by the coffee, so every version of a bag, and every shot, shows the current photo.
+
+#### Scenario: Photo replaced on a bag with shots
+- **WHEN** a bag with shots gets a new photo
+- **THEN** no version is created and its shots show the new photo
+
 ### Requirement: A version continues the bag
 A new version SHALL take the old bag's inventory state, and SHALL NOT take its Visualizer link. In the same write, every recipe linked to the old bag SHALL move to the new one, and the new one SHALL become the active bag if the old one was. Creating a version SHALL NOT count as adding or restocking a bag.
 
@@ -55,7 +62,7 @@ An edit SHALL NOT merge a bag into another bag that has the same roaster, coffee
 - **THEN** both bags remain, each with its own recipes and shots
 
 ### Requirement: An edit addressed to a retired version applies to the current one
-An edit naming a retired version (an open editor, a delayed write-through, an MCP or web client holding an old id, a Visualizer pull) SHALL apply to the newest version of that bag. Several field writes from one action SHALL be applied as one edit, so one action creates at most one version.
+An edit naming a retired version (an open editor, a delayed write-through, an MCP or web client holding an old id) SHALL apply to the newest version of that bag. A Visualizer pull is the exception: it applies to the exact version linked to the edited Visualizer bag (`visualizer-edit-pull`). Several field writes from one action SHALL be applied as one edit, so one action creates at most one version.
 
 #### Scenario: Loading an old shot's bean onto a renamed bag
 - **WHEN** the user loads a shot's settings whose bag has since been renamed
@@ -90,11 +97,15 @@ Saving a shot while a bean is set but no bag is active SHALL link a bag with tha
 - **THEN** the new shot links a bag with that bean
 
 ### Requirement: Imported shots link a bag
-Importing a shot that names a bean (shot file, de1app history, Visualizer download, device transfer) SHALL link a bag with the same roaster, coffee and roast date, case-insensitive, creating a finished bag when none exists. Device transfer SHALL import retired versions as their own rows with their supersession preserved, never merged into another bag.
+Importing a shot that names a bean (shot file, de1app history, Visualizer download, device transfer) SHALL link a bag with the same roaster, coffee and roast date, case-insensitive, creating a finished bag when none exists. Device transfer SHALL import retired versions as their own rows with their supersession preserved, and SHALL merge a current source bag into a destination bag only when every value a shot shows matches; otherwise it imports as its own row.
 
 #### Scenario: Importing two shots of one coffee
 - **WHEN** two imported shot files name the same roaster, coffee and roast date and no such bag exists
 - **THEN** one finished bag is created and both shots link it
+
+#### Scenario: Same coffee, different roast level on each device
+- **WHEN** both devices have a bag with the same roaster, coffee and roast date but different roast levels, and one is transferred to the other
+- **THEN** the transferred shots link a bag with their own roast level
 
 #### Scenario: Transfer keeps a renamed bag's history
 - **WHEN** a database with a renamed bag and shots from before and after the rename is transferred to another device

@@ -8,7 +8,7 @@ Depends on `recipes-link-bag-only` (recipes already hold only `bag_id`).
 
 ## What Changes
 
-- **The shot is the benchmark: editing a bag never changes a saved shot.** On a bag with shots, any change to a value a shot shows (roaster, coffee, roast date, roast level, Bean Base link and descriptive details, photo, freeze, defrost, opened, storage), filling a blank included, creates a new version; the old row is retired with `superseded_by`. Recipes and the active bag move to the new version; shots stay. Dose, yield, notes, remaining weight and finished/in-stock never version. A saved shot's bean changes only when that shot is edited.
+- **The shot is the benchmark: editing a bag never changes a saved shot.** On a bag with shots, any change to a value a shot shows (roaster, coffee, roast date, roast level, Bean Base link and descriptive details, freeze, defrost, opened, storage; not the photo, which is a shared cache), filling a blank included, creates a new version; the old row is retired with `superseded_by`. Recipes and the active bag move to the new version; shots stay. Dose, yield, notes, remaining weight and finished/in-stock never version. A saved shot's bean changes only when that shot is edited, or when the user edits its bag on visualizer.coffee, where Visualizer has already changed those shots.
 - Two bags of one bean are never merged by an edit.
 - An edit addressed to a retired version applies to the current one, and one user action creates at most one version.
 - **Shots store only `bag_id` for their bean.** `bean_brand`, `bean_type`, `roast_date`, `roast_level`, `bean_notes`, `beanbase_id`, `beanbase_json`, `frozen_date`, `defrost_date`, `storage_hint` and `opened_date` are removed from `shots`. **BREAKING** for the schema and for anything reading those columns.
@@ -39,7 +39,9 @@ Depends on `recipes-link-bag-only` (recipes already hold only `bag_id`).
 - `shot-metadata-capture`: an AI bean correction re-points the shot.
 - `shot-uploads`: uploads carry the bean of the shot's bag; a bag edit sends no shot.
 - `visualizer-coffee-management`: each version has its own Visualizer bag; re-pointing a shot re-links it.
-- `visualizer-edit-pull`: a pulled change is a bag edit under versioning.
+- `visualizer-edit-pull`: a pulled change applies in place to its own version and re-sends its shots to Decent.
+- `shot-save-filter`: shot save links the active bag and copies no bean field.
+- `bean-base-search`: correcting a past shot's Bean Base link re-points it to a bag.
 
 ## Impact
 

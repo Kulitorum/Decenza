@@ -11,7 +11,7 @@ A recipe SHALL link a specific bag via a `bag_id` column, riding transfer and ba
 
 #### Scenario: Bean-less recipe unaffected
 - **WHEN** a recipe with no bag link is activated
-- **THEN** the active bag is unchanged and recipe-local grind applies, exactly as before
+- **THEN** the active bag is cleared and recipe-local grind applies, as `recipe-activation` requires
 
 #### Scenario: Renaming a bag renames it on its recipes
 - **WHEN** the user renames a bag's roaster or coffee and opens the recipe list

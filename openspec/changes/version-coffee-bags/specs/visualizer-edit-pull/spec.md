@@ -2,9 +2,13 @@
 
 ## ADDED Requirements
 
-### Requirement: A pulled change is a bag edit
-A change pulled from Visualizer SHALL be applied as a bag edit under `bag-versioning`, so on a bag with shots it creates a version (applied to the current version, never a retired one) and earlier shots keep the bean they were pulled with.
+### Requirement: A pulled change applies to its own version
+A change pulled from a Visualizer bag SHALL apply in place to the exact local bag version linked to that Visualizer bag, current or retired, never following supersession and never creating a version. Visualizer has already applied the change to its shots, so the version's shots in Decenza SHALL show it too, and their Decent uploads SHALL be sent as edited shots.
 
 #### Scenario: Roast date changed on Visualizer for a bag with shots
-- **WHEN** a pass pulls a new roast date for a synced bag that has shots
-- **THEN** a new version carries the pulled roast date, and the earlier shots still show the old one
+- **WHEN** a pass pulls a new roast date for a synced bag version that has uploaded shots
+- **THEN** that version takes the new roast date in place, its shots show it in Decenza as on visualizer.coffee, and they are sent to Decent as edited shots
+
+#### Scenario: A pull for a version that was retired meanwhile
+- **WHEN** a pull for a Visualizer bag arrives after its local version was superseded by a rename
+- **THEN** the pulled change applies to the retired version it belongs to, and the current version is unchanged
