@@ -58,15 +58,15 @@ class UnifiedBeanSearchModel : public QAbstractListModel {
 
 public:
     // Search-result tier — the model's core ranking invariant (lower = better).
-    // Emitted as the integer TierRole value; the QML consumers in
-    // ChangeBeansDialog.qml compare against these exact numbers, so the
-    // underlying values must not change.
+    // orderByLinkState() re-sorts by this number, so the values ARE the order.
+    // Emitted as the integer TierRole value; ChangeBeansDialog.qml compares
+    // against Inventory == 0, so that one must not move.
     enum class Tier {
         Inventory       = 0,  // In inventory — selecting applies immediately, no details form
         HistoryCanonical = 1, // History + canonical, merged (grinder/dose from history, attrs from Bean Base)
-        CanonicalOnly   = 2,  // Bean Base autocomplete only
-        HistoryLinked   = 3,  // History with a canonical link, unabsorbed
-        HistoryFreeText = 4,  // History free text only
+        HistoryLinked   = 2,  // History with a canonical link, unabsorbed
+        HistoryFreeText = 3,  // History free text only — a coffee the user named, above Bean Base (#1993)
+        CanonicalOnly   = 4,  // Bean Base autocomplete only
     };
     Q_ENUM(Tier)
 
