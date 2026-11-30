@@ -125,8 +125,11 @@ away is changing what the algorithm solves for, not how fast it gets there.
 
 The v6 expression is invariant under `C` on a **pressure** profile, so there the same EMA settles
 on `e` itself, halving the gap each batch — inside the 3% deadband within two or three batches from
-a 20% error. On a **flow** profile the reading also moves with window placement and pour pressure,
-and scatters ~±12% per shot beyond them, so there is no single value to land on. See "Convergence on flow profiles" below.
+a 20% error. `e` itself still moves with the coffee's operating point: a Cremina pressure profile's
+multiplier ranged 0.855–1.051 over three months, shifting bag to bag. On a **flow** profile the
+reading also moves with window placement and pour pressure, and scatters per shot beyond them (±4%
+to ±12% on the two machines measured), so there is no single value to land on. See "Convergence on
+flow profiles" below.
 
 Measured across four machines, each landing on what its branch's formula solves for:
 
@@ -179,11 +182,13 @@ months. Read a batch median as that batch's conditions, never as the machine's a
 
 The wander follows how widely the profile is poured, not the scale. A second machine on D-Flow / 42,
 poured at 6.0–8.6 bar (p10–p90) against 2.4–10.1 here, scattered a third as much (sd of ln ideal
-0.042 against 0.115–0.133) and held 0.883–0.911. Scale jitter was the same on both, and the same
-scale over Bluetooth and WiFi scattered alike. A batch of 10 halved this repo's wander but cut a
-pressure profile's (Cremina) only ~25% and took 2–2.7× the shots to correct a 25% error, so the
-batch stays at 5 ([#1884](https://github.com/Kulitorum/Decenza/issues/1884)). A faster Newton-style step is not taken: there is
-no measured exponent to tune it to, and on pressure profiles (where `C` drops out) it would overshoot.
+0.042 against 0.115–0.133) and held 0.883–0.911. Scale jitter was the same on both. The same scale
+over WiFi scattered ~16% more than over Bluetooth, on 25 WiFi shots not separated from date. A
+batch of 10 halved this repo's wander but cut a pressure profile's (Cremina) only ~25% and took
+2–2.7× the shots to correct a 25% error, so the batch stays at 5
+([#1884](https://github.com/Kulitorum/Decenza/issues/1884)). A faster Newton-style step is not
+taken: there is no measured exponent to tune it to, and on pressure profiles (where `C` drops out)
+it would overshoot.
 
 Flow-branch machines sit within ~2.5% of √e and roughly **16-19% away from e**;
 pressure-branch machines sit within ~1% of e. That gap is the defect.
