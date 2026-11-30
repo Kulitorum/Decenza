@@ -19,10 +19,10 @@
 - [ ] 2.7 Find-or-create (kind + identity, then full tuple) for imports, `visualizerimporter.cpp`, AI correction, Change Beans history pick
 - [ ] 2.8 Shot edits take only `bagId` for the bean (≤ 0 → none); review page and `ChangeBeansDialog` send it; MCP `shots_update` refuses bean fields, `beanBase` and storage dates; `bean_search` stops pointing at `beanBase` (`mcptools_beansearch.cpp:75,209`)
 - [ ] 2.9 Device transfer: import `bean_values`; merge bags only on kind and current values
-- [ ] 2.10 Visualizer: withhold roaster/name/roast date/roast level pushes for bags with uploaded shots; pulls go through the edit rule; remove `propagateBeanBaseStatic` (unlink keeps flagging uploaded shots)
+- [ ] 2.10 Visualizer: for bags with uploaded shots, a roaster/name/roast date/roast level change clears `visualizer_bag_id` and seen state instead of pushing; pulls go through the edit rule; remove `propagateBeanBaseStatic` (unlink keeps flagging uploaded shots)
 - [ ] 2.11 History bag filter and `bag:` search through the join
 - [ ] 2.12 Measure the migration and Shot History bean search on a realistic and a 4× database; record median and worst case at the call sites
-- [ ] 2.13 Tests: edit rule (used/unused row), one action one row, shot load writes nothing, stamp order, find-or-create, migration branches (incl. legacy roast-date format, missing bag), transfer, upload record equals shot page, MCP refusals
+- [ ] 2.13 Tests: imported bean notes survive the migration; edit rule (used/unused row), one action one row, shot load writes nothing, stamp order, find-or-create, migration branches (incl. legacy roast-date format, missing bag), transfer, upload record equals shot page, MCP refusals
 - [ ] 2.14 Bump `McpSurfaceVersion`
 
 ## 3. Docs and verification

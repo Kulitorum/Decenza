@@ -7,11 +7,18 @@ Keeps what each shot was pulled with exactly as it was while a coffee bag stays 
 ## ADDED Requirements
 
 ### Requirement: Shot-visible values are defined once
-A bag's shot-visible values SHALL be its roaster, coffee, roast date, roast level, Bean Base link and descriptive details, product link, and its freeze, defrost, opened and storage values. Its photo, link-check marks, notes, dose, yield, remaining weight, inventory state, kind and sync state SHALL NOT be shot-visible. Every rule that compares or stores "shot-visible values" SHALL use this one definition.
+A bag's shot-visible values SHALL be its roaster, coffee, roast date, roast level, Bean Base link and descriptive details, product link, and its freeze, defrost, opened and storage values. A bag's photo, link-check marks, notes, dose, yield, remaining weight, inventory state, kind and sync state SHALL NOT be shot-visible. Every rule that compares or stores "shot-visible values" SHALL use this one definition.
 
 #### Scenario: Notes are not shot-visible
 - **WHEN** two bags differ only in their notes
 - **THEN** they hold the same shot-visible values
+
+### Requirement: Imported bean notes are kept with the shot's values
+A bean values row SHALL also carry the bean notes an imported shot recorded; no bag edit sets them.
+
+#### Scenario: A shot file with bean notes
+- **WHEN** a `.shot` file whose bean has a description is imported
+- **THEN** the shot's bean values row holds that description
 
 ### Requirement: Shot-visible values live in a bean values row
 A bag's shot-visible values SHALL be stored in a bean values row that belongs to that bag, and the bag SHALL name its current row. A bean values row SHALL belong to exactly one bag.
@@ -86,7 +93,7 @@ Changing the bean of a single saved shot SHALL link the shot to the current bean
 - **THEN** only that shot now belongs to the other bag
 
 ### Requirement: Existing shots keep the bean they recorded
-On upgrade, every bag SHALL get a current bean values row from its own values, and every shot that recorded a bean SHALL link a row holding exactly what it recorded: its bag's row when they match, else another row of its bag, else a row of a found or created finished bag. Shots of one bag that recorded identical values SHALL share a row. A shot whose bag no longer exists SHALL be treated as having no bag.
+On upgrade, every bag SHALL get a current bean values row from its own values, and every shot that recorded a bean SHALL link a row holding exactly what it recorded: its bag's row when they match, else another row of its bag, else a row of a found or created finished bag, keeping any bean notes it recorded. Shots of one bag that recorded identical values SHALL share a row. A shot whose bag no longer exists SHALL be treated as having no bag.
 
 #### Scenario: Shot recorded before a rename
 - **WHEN** the database migrates with a shot recording "Peru Honey" whose bag is now named "Peru Honey V2"

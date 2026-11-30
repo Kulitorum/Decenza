@@ -17,11 +17,11 @@ gate).
 ## ADDED Requirements
 
 ### Requirement: Identity edits are not pushed once shots are uploaded
-A bag edit SHALL NOT push its roaster, name, roast date or roast level to a Visualizer bag that has uploaded shots, because Visualizer rewrites every linked shot from those four fields. The next upload of a shot with the new values SHALL be filed by Visualizer under a bag matching them. Other mapped fields SHALL push as before.
+A bag edit SHALL NOT push its roaster, name, roast date or roast level to a Visualizer bag that has uploaded shots, because Visualizer rewrites every linked shot from those four fields. Such an edit SHALL instead clear the bag's Visualizer link and seen state, so the next upload is linked by Visualizer's own parser to a bag matching the new values and that link is read back. Other mapped fields SHALL push as before.
 
 #### Scenario: Renaming a synced bag with uploaded shots
 - **WHEN** the user renames a synced bag whose shots are on visualizer.coffee
-- **THEN** no name is pushed, the earlier shots there keep the old name, and the next uploaded shot shows the new one
+- **THEN** no name is pushed, the earlier shots there keep the old name, and the next uploaded shot is linked to a Visualizer bag with the new name, not the old one
 
 #### Scenario: Tasting notes still push
 - **WHEN** the user edits the tasting notes of a synced bag with uploaded shots

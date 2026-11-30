@@ -2,6 +2,14 @@
 
 ## MODIFIED Requirements
 
+### Requirement: Bags survive restore and transfer with remapped ids
+The DB import path (`ShotHistoryStorage::importDatabaseStatic`) SHALL migrate `coffee_bags` and `bean_values` rows and remap `bean_values.bag_id`, `coffee_bags.current_values_id` and `shots.bean_values_id` to the new row ids (`bean-values`). `dye/activeBagId` SHALL be excluded from settings export/import.
+
+#### Scenario: Restoring a backup with bags
+- **WHEN** a backup containing a `coffee_bags` table is restored
+- **THEN** all bags SHALL be imported with new row ids
+- **AND** imported shots SHALL point at the corresponding imported bean values rows, and through them at the imported bags
+
 ### Requirement: Selecting an active bag
 The system SHALL maintain a single global `activeBagId` in `SettingsDye`, replacing the `bean/selectedPreset` index. The next shot SHALL record the active bag's current bean values (`bean-values`).
 
@@ -89,3 +97,7 @@ A linked `beanBaseData` blob SHALL additionally carry a `canonical` sub-object, 
 ### Requirement: Every freeze-column path carries the new columns
 **Reason**: No shot path reads or writes freeze columns any more.
 **Migration**: None beyond the column drop.
+
+### Requirement: coffee_bags table gains storage_hint and opened_date columns
+**Reason**: Storage hint and opened date are shot-visible values and live in `bean_values` (`bean-values`).
+**Migration**: The upgrade moves each bag's values, including these two, into its current bean values row and drops the bag columns; transfer carries them with `bean_values`.
