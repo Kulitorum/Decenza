@@ -13,6 +13,10 @@ A bag SHALL keep one Visualizer bag, updated on every change as today, and every
 - **WHEN** a shot is uploaded from a bag that has no Visualizer bag yet
 - **THEN** the bag adopts the Visualizer bag the upload was linked to, as today
 
+#### Scenario: First upload is a shot from before a rename
+- **WHEN** a bag's first uploaded shot recorded older values and Visualizer files it under a bag with the old name
+- **THEN** the bag adopts that Visualizer bag and pushes its current values to it, name, roast date and roast level included, so the one Visualizer bag holds the latest values
+
 ### Requirement: Changing a shot's bag re-links it on Visualizer
 When a saved shot on Visualizer is pointed at another bag that has a Visualizer bag, its update SHALL link it to that Visualizer bag (`coffee_bag_id`), so the shot follows its new bag.
 
