@@ -24,3 +24,24 @@ Saving the bag editor SHALL merge edited fields into the bag's existing `beanBas
 
 - **WHEN** the user enters a farm, a quality score and a place of purchase and saves
 - **THEN** the blob SHALL carry the `farm`, `qualityScore` and `placeOfPurchase` keys
+
+### Requirement: Revert to Bean Base data
+
+When a bag is linked and its working values differ from the `canonical` snapshot, the editor SHALL offer a "Revert to Bean Base data" action. Reverting SHALL restore every canonical-supplied value (identity, roast level, details) over the working keys and remove working detail keys the canonical entry lacked — including a user-added URL — after a confirmation stating that local edits are discarded. A revert is a save: it persists like any edit under `bag-versioning`.
+
+#### Scenario: Revert restores canonical values
+- **WHEN** the user edited a linked bag's coffee name and tasting notes, then taps Revert and confirms
+- **THEN** the name and tasting notes SHALL return to the canonical entry's values
+- **AND** the bag row, blob working keys, and display surfaces SHALL all reflect the canonical values
+
+#### Scenario: Revert removes user additions canonical lacked
+- **WHEN** the user added a URL the canonical entry did not carry, then reverts
+- **THEN** the `link` key SHALL be removed along with the other local edits
+
+#### Scenario: Revert hidden when nothing differs
+- **WHEN** a linked bag's working values equal its `canonical` snapshot
+- **THEN** no revert affordance SHALL be shown
+
+#### Scenario: Manual bag has no revert
+- **WHEN** the bag has no canonical link
+- **THEN** no revert affordance SHALL be shown

@@ -65,6 +65,15 @@ The unlink SHALL be a bag edit under `bag-versioning`: on a bag with shots it cr
 - **WHEN** a bag with shots loses a borrowed Bean Base link that named another coffee
 - **THEN** a new version has no link, and the saved shots are unchanged
 
+## ADDED Requirements
+
+### Requirement: coffee_bags records supersession
+A schema migration SHALL add a nullable `superseded_by` column to `coffee_bags`, set only on a retired version and naming the bag that replaced it, and the `CoffeeBag` value type SHALL carry it.
+
+#### Scenario: A rename records the replacement
+- **WHEN** a bag with shots is renamed
+- **THEN** the old row's `superseded_by` names the new version, and the new version's is empty
+
 ## REMOVED Requirements
 
 ### Requirement: Shot snapshot includes bag lifecycle fields

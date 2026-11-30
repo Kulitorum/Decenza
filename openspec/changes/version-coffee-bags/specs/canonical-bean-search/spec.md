@@ -28,3 +28,10 @@ The search path SHALL remain keyless. An entry's `id` and `visualizerCanonicalId
 - **WHEN** the bag's stored record cannot be parsed
 - **THEN** the link SHALL be treated as conflicted and withheld, because the permissive answer exports an unverified identity claim into the user's cloud history
 
+### Requirement: Export withholds a borrowed id
+A shot's bag version is historical and SHALL NOT be rewritten. The export path SHALL apply the same check independently and SHALL withhold a borrowed id at upload time.
+
+#### Scenario: Snapshot is left unchanged but its id is withheld
+
+- **WHEN** a shot's bag version holds a borrowed canonical id
+- **THEN** the version is not rewritten, and the id is withheld from the upload

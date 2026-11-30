@@ -12,8 +12,8 @@ The system SHALL provide a "Bag finished" action on each bag card. Activating it
 
 #### Scenario: Active bag marked empty
 - **WHEN** the user finishes the currently active bag
-- **THEN** `activeBagId` SHALL be cleared
-- **AND** the bean summary in shot contexts SHALL show "No beans selected"
+- **THEN** the active bag SHALL move to that bag's successor as `coffee-bag-model` describes, and SHALL be cleared when there is none
+- **AND** when it is cleared, the bean summary in shot contexts SHALL show "No beans selected"
 
 ### Requirement: Bags are editable in place
 Each bag SHALL be editable from its card via an Edit action, opening the Bag Details form in edit mode. All bag fields are editable (roaster, coffee name, roast date, roast level, notes, startWeightG, freeze dates, canonical link). Saving SHALL follow `bag-versioning`: the card keeps its place and shows the edited values whether the edit changed the bag in place or created a version, and `activeBagId` follows the card.
