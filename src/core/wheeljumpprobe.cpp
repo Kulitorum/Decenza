@@ -173,12 +173,10 @@ void WheelJumpProbe::report(const QString& reason)
     ++m_reports;
     ++s_totalReports;
 #ifndef Q_OS_WASM
-    QString stack = CrashHandler::currentBacktrace();
+    const QString stack = CrashHandler::currentBacktrace();
 #else
-    QString stack;
+    const QString stack = QStringLiteral("(no backtrace in the browser client)");
 #endif
-    if (stack.isEmpty())
-        stack = QStringLiteral("(no backtrace on this platform)");
     DIAG_WARN(APP, "WheelJumpProbe")
         << QStringLiteral("%1 %2 (#2253). Last %3 records, oldest first:\n%4\n%5")
                .arg(m_label, reason).arg(m_ring.size())

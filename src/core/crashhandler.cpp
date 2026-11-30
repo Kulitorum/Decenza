@@ -840,14 +840,14 @@ QString CrashHandler::currentBacktrace()
     size_t size = 0;
     FILE* f = open_memstream(&data, &size);
     if (!f)
-        return {};
+        return QStringLiteral("(backtrace not captured: open_memstream failed)");
     writeBacktraceToFile(f);
     fclose(f);
     const QString text = QString::fromUtf8(data, qsizetype(size)).trimmed();
     free(data);
     return text;
 #else
-    return {};
+    return QStringLiteral("(no backtrace on this platform)");
 #endif
 }
 

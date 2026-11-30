@@ -24,6 +24,7 @@
 #include "../profile/temperaturedisplay.h"
 #include "../ai/shotsummarizer.h"
 #include "../ai/profileshapeindex.h"
+#include "../core/crashhandler.h"
 #include <QDir>
 #include <QFile>
 #include <QStandardPaths>
@@ -37,35 +38,6 @@
 #include <algorithm>
 #include <cmath>
 #include <tuple>
-
-#ifndef Q_OS_WIN
-#include <dlfcn.h>   // For dladdr() to resolve caller symbols
-#include <unwind.h>  // For _Unwind_Backtrace stack walking
-
-// Helper for stack unwinding
-struct BacktraceState {
-    void** current;
-    void** end;
-};
-
-static _Unwind_Reason_Code unwindCallback(struct _Unwind_Context* context, void* arg) {
-    BacktraceState* state = static_cast<BacktraceState*>(arg);
-    uintptr_t pc = _Unwind_GetIP(context);
-    if (pc) {
-        if (state->current == state->end) {
-            return _URC_END_OF_STACK;
-        }
-        *state->current++ = reinterpret_cast<void*>(pc);
-    }
-    return _URC_NO_REASON;
-}
-
-static size_t captureBacktrace(void** buffer, size_t maxFrames) {
-    BacktraceState state = {buffer, buffer + maxFrames};
-    _Unwind_Backtrace(unwindCallback, &state);
-    return state.current - buffer;
-}
-#endif
 
 // Auto-retry constants for failed profile uploads (see profilemanager.h for
 // the full design note). The backoff is 1s, 2s, 4s, 8s between the 4 retries,
@@ -2439,32 +2411,10 @@ void ProfileManager::uploadCurrentProfile() {
     // Guard: Don't upload profile during active operations - this corrupts the running shot!
     if (m_machineState) {
         if (m_machineState->isOperating()) {
-            DIAG_WARN(PROFILES, "ProfileManager") << "uploadCurrentProfile() BLOCKED during active phase:"
-                       << m_machineState->phaseString();
-
-            QString stackTrace = "Stack trace:\n";
-#ifndef Q_OS_WIN
-            void* stack[15];
-            size_t frameCount = captureBacktrace(stack, 15);
-            for (size_t i = 0; i < frameCount; i++) {
-                Dl_info info;
-                QString frameLine;
-                if (dladdr(stack[i], &info) && info.dli_sname) {
-                    frameLine = QString("  #%1: %2 (+%3)")
-                        .arg(i)
-                        .arg(info.dli_sname)
-                        .arg(reinterpret_cast<quintptr>(stack[i]) - reinterpret_cast<quintptr>(info.dli_saddr));
-                } else {
-                    frameLine = QString("  #%1: 0x%2")
-                        .arg(i)
-                        .arg(reinterpret_cast<quintptr>(stack[i]), 0, 16);
-                }
-                stackTrace += frameLine + "\n";
-                DIAG_WARN(PROFILES, "ProfileManager").noquote() << frameLine;
-            }
-#else
-            stackTrace += "  (not available on Windows)\n";
-#endif
+            const QString stackTrace = CrashHandler::currentBacktrace();
+            DIAG_WARN(PROFILES, "ProfileManager")
+                << QStringLiteral("uploadCurrentProfile() BLOCKED during active phase: %1\n%2")
+                       .arg(m_machineState->phaseString(), stackTrace);
             emit profileUploadBlocked(m_machineState->phaseString(), stackTrace);
             m_profileUploadPending = true;
             return;  // Don't upload!

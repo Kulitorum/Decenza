@@ -136,8 +136,8 @@ public:
 #endif
 
     /// The calling thread's stack, formatted as the crash report's backtrace section,
-    /// for a diagnostic logged by a running app. Empty on Windows, which has no
-    /// in-memory FILE stream.
+    /// for a diagnostic logged by a running app. On Windows, which has no in-memory
+    /// FILE stream, a one-line note saying so.
     static QString currentBacktrace();
 
 private:
