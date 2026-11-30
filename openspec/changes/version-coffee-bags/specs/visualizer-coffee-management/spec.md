@@ -3,12 +3,19 @@
 ## ADDED Requirements
 
 ### Requirement: Changing a shot's bag re-links it on Visualizer
-When a saved shot on Visualizer is pointed at another bag, its update SHALL link it to that bag's Visualizer bag (`coffee_bag_id`) and send the new bean's fields and canonical id, so Visualizer stops overwriting it from the old bag. When the new bag has no Visualizer bag, or Visualizer refuses the link, the update SHALL unlink the shot from its coffee bag (`coffee_bag_id: null`) and send its bean fields with the new canonical id or a cleared one.
+When a saved shot on Visualizer is pointed at a bag's current values and that bag has a Visualizer bag, the shot's update SHALL link it to that Visualizer bag (`coffee_bag_id`) and send the bean's fields and canonical id, so Visualizer stops overwriting it from the old bag.
 
 #### Scenario: Re-pointing to a synced bag
 - **WHEN** the user changes an uploaded shot from bag A to bag B, which has a Visualizer bag
 - **THEN** the shot on visualizer.coffee links bag B's Visualizer bag and shows bag B's bean
 
+### Requirement: A re-pointed shot Visualizer cannot hold is unlinked
+When a saved shot on Visualizer is pointed at values that are not its bag's current values, at a bag with no Visualizer bag, or Visualizer refuses the link, the update SHALL unlink it from its coffee bag (`coffee_bag_id: null`) and send its bean fields with the new canonical id or a cleared one, so Visualizer keeps the values the shot shows.
+
 #### Scenario: Re-pointing to a bag Visualizer does not have
 - **WHEN** the user changes an uploaded shot to a bag with no Visualizer bag
 - **THEN** the shot on visualizer.coffee is unlinked from its coffee bag and shows the new bean, not bag A's
+
+#### Scenario: Correcting to an older values row
+- **WHEN** an uploaded shot is corrected to a values row of bag B that is not B's current row
+- **THEN** the shot on visualizer.coffee is unlinked from its coffee bag and shows the values the shot records
