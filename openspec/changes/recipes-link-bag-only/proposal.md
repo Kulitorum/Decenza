@@ -36,5 +36,5 @@ None.
 - `src/history/recipepromotion.cpp`, `src/controllers/recipewiringcontroller.cpp`, `src/core/recipeeditfields.h`.
 - `src/mcp/mcptools_recipes.cpp`: reads drop the `bean` object (the `bag` object carries the bean); write inputs resolve to a bag; `McpSurfaceVersion` bump if the schema text changes.
 - QML: `RecipeCardText.js`, `RecipeDrinkCard.qml`, `RecipeSearch.js`, `RecipesPage.qml`, `RecipeWizardPage.qml` (prefill from the bag, not the recipe).
-- Tests: `tst_recipestorage`, `tst_recipesearch`, `tst_mcptools_write`, `tst_recipepromotion`, `tst_dbmigration`.
+- Tests: `tst_recipestorage`, `tst_recipesearch`, `tst_mcptools_write`, `tst_recipepromotion`, `tst_recipewiringcontroller`, `tst_recipeservicesource`, `tst_dbmigration`.
 - Docs: `docs/CLAUDE_MD/RECIPES.md` (the bag-link bullet). No user-manual change: the manual never described the copy.

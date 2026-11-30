@@ -19,7 +19,11 @@ A recipe SHALL link a specific bag via a `bag_id` column, riding transfer and ba
 
 #### Scenario: A bean named on a recipe write resolves to a bag
 - **WHEN** an MCP or web client creates or updates a recipe naming a bean by Bean Base id or roaster and coffee, with no bag id
-- **THEN** the recipe links that bean's most recently used open bag, the bean fields are not stored on the recipe, and a bean with no open bag leaves the recipe bean-less
+- **THEN** the recipe links that bean's most recently used open bag of the recipe's kind and the bean fields are not stored on the recipe; a create naming a bean with no open bag is bean-less and says so
+
+#### Scenario: A partial bean edit keeps the link
+- **WHEN** an MCP client updates only a linked recipe's coffee name
+- **THEN** the name is merged over the recipe's current bag before resolving, and if no bag matches the recipe keeps its existing bag and the response says nothing matched
 
 #### Scenario: Promoting a shot links the shot's bag
 - **WHEN** the user promotes a shot that recorded a bag to a recipe
