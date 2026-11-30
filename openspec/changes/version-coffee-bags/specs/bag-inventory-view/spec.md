@@ -2,6 +2,18 @@
 
 ## MODIFIED Requirements
 
+### Requirement: One removal action per card, following the bag's life
+Each bag card SHALL show exactly ONE removal action, chosen by whether shots reference the bag or any earlier version of it (`shotCount` from the inventory query, counted across the chain): a delete (trash) action while no shot references it (a mistaken creation — removes the row entirely), and "Bag finished" once shots exist (leaves inventory, history kept). Storage SHALL still refuse deleting a referenced bag as a stale-count safety net.
+
+#### Scenario: Deleting a mistakenly created bag
+- **WHEN** a bag and every earlier version of it have zero linked shots
+- **THEN** the card SHALL show the delete action (and not "Bag finished")
+- **AND** activating it SHALL remove the bag row from the database entirely
+
+#### Scenario: First shot converts the action
+- **WHEN** the first shot is saved against a bag
+- **THEN** the card SHALL show "Bag finished" instead of delete (inventory refreshes via bagsChanged)
+
 ### Requirement: "Bag finished" removes bag from inventory
 The system SHALL provide a "Bag finished" action on each bag card. Activating it SHALL set `inInventory = false`, removing the bag from the inventory view. Historical shots referencing the bag SHALL be unaffected.
 

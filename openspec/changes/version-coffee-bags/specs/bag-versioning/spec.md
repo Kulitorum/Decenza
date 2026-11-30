@@ -7,7 +7,7 @@ Keeps a coffee bag's history true for the shots pulled from it while letting rec
 ## ADDED Requirements
 
 ### Requirement: Shot-visible values are defined once
-A bag's shot-visible values SHALL be its roaster, coffee, roast date, roast level, Bean Base link and descriptive details, and its freeze, defrost, opened and storage values. Its photo, product link, notes, dose, yield, remaining weight, inventory state and sync state SHALL NOT be shot-visible. Every rule in this capability that compares or versions "shot-visible values" SHALL use this one definition.
+A bag's shot-visible values SHALL be its roaster, coffee, roast date, roast level, Bean Base link, descriptive details and product link, and its freeze, defrost, opened and storage values. Its photo, link-check marks, notes, dose, yield, remaining weight, inventory state and sync state SHALL NOT be shot-visible. Every rule in this capability that compares or versions "shot-visible values" SHALL use this one definition.
 
 #### Scenario: Notes are not shot-visible
 - **WHEN** two bags differ only in their notes
@@ -40,11 +40,11 @@ On a bag with shots, any change to a shot-visible value, filling in a blank incl
 - **THEN** a new version carries them, and the earlier shots are unchanged
 
 #### Scenario: Non-identity edits never version
-- **WHEN** the user changes a bag's dose, yield, notes, remaining weight, product link or photo, or marks it finished or back in stock
+- **WHEN** the user changes a bag's dose, yield, notes, remaining weight or photo, or marks it finished or back in stock
 - **THEN** the bag is updated in place
 
 ### Requirement: A bag photo is shared by its versions
-A bag's photo SHALL be found by the bag's chain (its first version) or its Bean Base link, never by one version's row, so every version of a bag, and every shot, shows the current photo.
+Every version of a bag, and every shot linking any of them, SHALL show the photo of the chain's current version.
 
 #### Scenario: Photo replaced on a bag with shots
 - **WHEN** a bag with shots gets a new photo
@@ -52,7 +52,7 @@ A bag's photo SHALL be found by the bag's chain (its first version) or its Bean 
 
 #### Scenario: Renaming a manual bag keeps its photo
 - **WHEN** a bag with no Bean Base link and a photo from its product link is renamed after it has shots
-- **THEN** the new version shows the same photo without fetching it again
+- **THEN** the old and new versions and all their shots show the same photo
 
 ### Requirement: A version continues the bag
 A new version SHALL take the old bag's inventory state, and SHALL NOT take its Visualizer link. In the same write, every recipe linked to the old bag SHALL move to the new one, and the new one SHALL become the active bag if the old one was. Creating a version SHALL NOT count as adding or restocking a bag.

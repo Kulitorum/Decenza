@@ -39,14 +39,13 @@ Depends on `recipes-link-bag-only` (recipes already hold only `bag_id`).
 - `shot-metadata-capture`: an AI bean correction re-points the shot.
 - `shot-uploads`: uploads carry the bean of the shot's bag; a bag edit sends no shot.
 - `shot-review-carry-forward`: a bean correction in review links the shot to the selected bag.
-- `bag-detail-editing` and `canonical-bean-search` also lose their Visualizer-push and snapshot wording.
-
-`bag-inventory-view`'s Purpose still speaks of "immutable bean snapshots". A delta cannot change a Purpose; it stays true in effect (saved shots never change), and the wording is updated at archive with the maintainer's approval.
 - `visualizer-coffee-management`: each version has its own Visualizer bag; re-pointing a shot re-links it.
 - `visualizer-edit-pull`: a pulled change reaches only the shots Visualizer changed and re-sends them to Decent.
 - `shot-save-filter`: shot save links the active bag and copies no bean field.
 - `bean-base-search`: correcting a past shot's Bean Base link re-points it to a bag; past-shot details read the shot's bag.
 - `bag-detail-editing`: edited details reach later shots through the bag they link.
+
+`bag-inventory-view`'s Purpose still speaks of "immutable bean snapshots". A delta cannot change a Purpose; it stays true in effect (saved shots never change), and the wording is updated at archive with the maintainer's approval.
 
 ## Impact
 

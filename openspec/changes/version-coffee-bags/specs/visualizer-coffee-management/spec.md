@@ -59,7 +59,7 @@ SHALL be sent.
 - **THEN** no PATCH SHALL be sent — the existing upload-time find-or-create covers it on the next shot upload
 
 #### Scenario: Dose or grind write-through does not push
-- **WHEN** the user adjusts dose or grind setting (bean setters writing through to the bag row)
+- **WHEN** the user adjusts the dose (written through to the bag row)
 - **THEN** no Visualizer PATCH SHALL be sent
 
 ### Requirement: A bag edit is pushed without waiting for a shot upload

@@ -20,17 +20,17 @@
 - [ ] 2.7 Find-or-create by normalised identity; use it in `importShotRecordStatic`, `visualizerimporter.cpp`, the Change Beans history pick and AI correction
 - [ ] 2.8 Device transfer: retired rows import as new rows; two-pass `superseded_by` remap; current rows merge only on a full shot-visible match; older sources go through the migration grouping
 - [ ] 2.9 Shot edits: `updateShotMetadataInTransaction` takes only `bagId` for the bean, ≤ 0 → NULL; review page and `ChangeBeansDialog` send `bagId`; MCP `shots_update` refuses bean text and storage dates
-- [ ] 2.10 Visualizer: versions start with no `visualizer_bag_id`; find-or-create adopts a remote bag only on a full mapped-field match not linked elsewhere; a re-pointed shot's update PATCHes `coffee_bag_id`, a cleared one unlinks it (verify the API accepts a null `coffee_bag_id`); record per shot which Visualizer coffee bag its link was confirmed to; a pull reaches only those shots, splitting a version when others share it
-- [ ] 2.11 Migration: treat a missing bag row as NULL; group by (`bag_id`, normalised tuple); link own bag / retired version / found-or-created bag; `-1` → NULL; drop the FTS triggers and `shots_fts`, then 11 columns and 2 indexes, then recreate FTS without bean text; one transaction
+- [ ] 2.10 Visualizer: versions start with no `visualizer_bag_id`; find-or-create adopts a remote bag only on a full mapped-field match not linked elsewhere; a re-pointed shot's update PATCHes `coffee_bag_id`, a cleared one unlinks it (verify the API accepts a null `coffee_bag_id`); record per shot which Visualizer coffee bag its link was confirmed to; read a version's remote bag only when the bag list shows it changed (verify the list exposes that); a pull reaches only those shots, splitting a version when others share it
+- [ ] 2.11 Migration: treat a missing bag row as NULL; group by (`bag_id`, normalised tuple); link own bag / retired version / found-or-created bag; `-1` → NULL; drop the FTS triggers and `shots_fts`, then the 2 indexes, then the 11 columns, then recreate FTS without bean text; one transaction
 - [ ] 2.12 `bagjoin.h` reads from `coffee_bags`; remove `propagateBeanBaseStatic`; Bean Base unlink goes through the entry point and keeps flagging uploaded shots
 - [ ] 2.13 Measure the migration and Shot History bean search on a realistic and a 4× database; record median and worst case at the call sites
-- [ ] 2.14 Tests: each classification; retired-id edit; one version per shot load; opened-date ordering; delete guard; find-or-create; transfer with versions; migration branches (incl. legacy roast-date format); upload record equals shot page; `tst_mcptools_write`; `tests/data/shots/` fixtures
+- [ ] 2.14 Tests: each classification; retired-id edit; no version on shot load; opened-date ordering; delete guard; find-or-create; transfer with versions; migration branches (incl. legacy roast-date format); upload record equals shot page; `tst_mcptools_write`; `tests/data/shots/` fixtures
 - [ ] 2.15 Bump `McpSurfaceVersion`
-- [ ] 2.17 Shot-visible flag on the `coffee_bags` column table, read by the classifier, find-or-create, transfer merge and migration
-- [ ] 2.18 Photo cache key by chain root (`bag-<root id>`) for manual bags
-- [ ] 2.19 Carry-forward offer compares `currentBagIdStatic` of both sides (`shotreviewbaseline.h:31`)
-- [ ] 2.20 Delete `findBagForShotStatic`'s name fallback; the transfer manifest counts only current bags
 - [ ] 2.16 Shot edit page's Bean Base search re-points the shot (find-or-create a bag with that link) instead of writing `beanbase_json`
+- [ ] 2.17 One shot-visible field table (columns and `beanbase_json` keys), read by the classifier, find-or-create, transfer merge and migration
+- [ ] 2.18 A shot's and a retired version's photo resolve through the chain's current version
+- [ ] 2.19 Carry-forward treats a version created by the shot's own save as the same bag, and any other version as a bag change (`shotreviewbaseline.h:31`)
+- [ ] 2.20 Delete `findBagForShotStatic`'s name fallback; the transfer manifest counts only current bags
 
 ## 3. Docs and verification
 

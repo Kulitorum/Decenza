@@ -53,7 +53,7 @@ recorded. Pulled changes SHALL NOT be pushed back.
 ## ADDED Requirements
 
 ### Requirement: A pulled change reaches only the shots Visualizer changed
-A change pulled from a Visualizer bag SHALL reach exactly the local shots confirmed linked to that Visualizer bag (the link to it succeeded), never following supersession. When every shot of the bag version is so confirmed, the version SHALL take the change in place. Otherwise a new version with the change SHALL take the Visualizer link and the confirmed shots, and every other shot SHALL keep the old version. The affected shots SHALL be sent to Decent as edited.
+A pulled change to a shot-visible value (`bag-versioning`) SHALL reach exactly the local shots confirmed linked to that Visualizer bag (the link to it succeeded), never following supersession. When every shot of the bag version is so confirmed, the version SHALL take the change in place. Otherwise a new version with the change SHALL take the Visualizer link and the confirmed shots, and every other shot SHALL keep the old version. The affected shots SHALL be sent to Decent as edited.
 
 #### Scenario: Roast date changed on Visualizer for a bag with shots
 - **WHEN** a pass pulls a new roast date for a synced bag version whose shots are all on Visualizer
@@ -70,3 +70,10 @@ A change pulled from a Visualizer bag SHALL reach exactly the local shots confir
 #### Scenario: A pull for a version that was retired meanwhile
 - **WHEN** a pull for a Visualizer bag arrives after its local version was superseded by a rename
 - **THEN** the pulled change reaches that retired version's uploaded shots, and the current version is unchanged
+
+### Requirement: A pulled value no shot shows applies in place
+A pulled change to a value no shot shows (`bag-versioning`), such as the bag's notes, SHALL apply in place to the version linked to that Visualizer bag, without creating a version.
+
+#### Scenario: Notes changed on Visualizer
+- **WHEN** a pass pulls new notes for a synced bag version whose shots are only partly uploaded
+- **THEN** that version takes the notes in place and no version is created
