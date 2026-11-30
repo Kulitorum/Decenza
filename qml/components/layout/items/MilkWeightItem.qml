@@ -37,6 +37,7 @@ LayoutWidgetItem {
         width: parent.width
         spacing: 0
         Text {
+            Accessible.ignored: true
             visible: root.displayMode !== "icon"
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
@@ -53,6 +54,7 @@ LayoutWidgetItem {
             color: WidgetColor.resolve(root.colorChoice, root.zoneTextColor)
         }
         Text {
+            Accessible.ignored: true
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight

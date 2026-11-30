@@ -64,11 +64,16 @@ QtObject {
             }
             return
         }
+        // The interval counts from when there is something to say (preinfusion,
+        // not preheating), so the first summary comes a full interval in.
+        if (announcer.operation === null || announcer.operation.summary === "") {
+            announcer._ticksSinceSummary = 0
+            return
+        }
         if (++announcer._ticksSinceSummary < AccessibilityManager.extractionAnnouncementInterval)
             return
         announcer._ticksSinceSummary = 0
-        if (announcer.operation !== null && announcer.operation.summary !== "")
-            AccessibilityManager.announce(announcer.operation.summary)
+        AccessibilityManager.announce(announcer.operation.summary)
     }
 
     function _onWeightChanged(): void {

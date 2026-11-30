@@ -62,6 +62,7 @@ LayoutWidgetItem {
             }
 
             Text {
+                Accessible.ignored: true
                 id: compactTemp
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.readoutText
@@ -106,11 +107,13 @@ LayoutWidgetItem {
                 Layout.alignment: Qt.AlignHCenter
                 spacing: Theme.scaled(4)
                 Text {
+                    Accessible.ignored: true
                     text: root.readoutText
                     color: root.readoutColor
                     font: Theme.valueFont
                 }
                 Text {
+                    Accessible.ignored: true
                     anchors.baseline: parent.children[0].baseline
                     text: "/ " + Theme.formatTemperature(root.targetTemp, 0)
                     color: Theme.textSecondaryColor
@@ -120,6 +123,7 @@ LayoutWidgetItem {
             }
 
             Text {
+                Accessible.ignored: true
                 Layout.alignment: Qt.AlignHCenter
                 text: TranslationManager.translate("steamTemp.steamTemp", "Steam Temp")
                 color: Theme.textSecondaryColor
