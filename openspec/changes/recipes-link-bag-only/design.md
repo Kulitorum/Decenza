@@ -30,7 +30,7 @@ Equipment is the model to copy: `recipes.equipment_id` only, with recipes repoin
 
 **Promote-from-shot links `shots.bag_id`.** No identity copy; a shot with no bag promotes a bean-less recipe.
 
-**MCP.** Reads drop the `bean` object; the existing `bag` display object (`mcptools_recipes.cpp:117-162`) already carries roaster, coffee and Bean Base id, so a second object would be the flat copy again. `bagStale` unchanged. The `beanBaseId`/`roasterName`/`coffeeName` input descriptions say "names a bean; resolved to its open bag". Bump `McpSurfaceVersion` if the tool schema text changes.
+**MCP.** Reads drop the `bean` object, and the existing `bag` display object (`mcptools_recipes.cpp:156-162`, today roaster, coffee, roast date and status) gains `beanBaseId`, which until now only `bean` carried (`:117-122`). One object, not a flat second copy. `bagStale` unchanged. The `beanBaseId`/`roasterName`/`coffeeName` input descriptions say "names a bean; resolved to its open bag". Bump `McpSurfaceVersion` if the tool schema text changes.
 
 ## Risks / Trade-offs
 
