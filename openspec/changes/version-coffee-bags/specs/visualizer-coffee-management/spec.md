@@ -27,3 +27,10 @@ A bag edit SHALL NOT push its roaster, name, roast date or roast level to a Visu
 - **WHEN** the user edits the tasting notes of a synced bag with uploaded shots
 - **THEN** the notes reach its Visualizer bag
 
+### Requirement: Changing a shot's bag re-links it on Visualizer
+When a saved shot that is on Visualizer is pointed at another bag, its update SHALL link the Visualizer shot to the new bag's Visualizer bag (creating that link as an upload would), or unlink it from its coffee bag when the shot no longer has a bag, so Visualizer's bag cannot overwrite the corrected bean.
+
+#### Scenario: Fixing the wrong bag on an uploaded shot
+- **WHEN** the user changes an uploaded shot from bag A to bag B with Coffee Management on
+- **THEN** the shot on visualizer.coffee links bag B's Visualizer bag and shows bag B's roaster, coffee and roast date
+

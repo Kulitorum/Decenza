@@ -104,7 +104,11 @@ On upgrade, every bag SHALL get a current bean values row from its own values, a
 - **THEN** the shot links its bag's current row
 
 ### Requirement: Device transfer keeps each shot's values
-Device transfer SHALL import bean values rows with their bag and shot links remapped, and SHALL merge a source bag into a destination bag only when kind and current shot-visible values all match.
+Device transfer SHALL import bean values rows with their bag and shot links remapped; a source from before bean values rows SHALL have its rows built from its legacy bean columns by the upgrade's rule. It SHALL merge a source bag into a destination bag only when kind and current shot-visible values all match.
+
+#### Scenario: Transfer from a device on an older version
+- **WHEN** a database from before bean values rows, whose shots still hold their own bean columns, is transferred in
+- **THEN** each imported shot gets a bean values row holding what it recorded, by the same rule as the upgrade, and no bean history is lost
 
 #### Scenario: Same coffee, different roast level on each device
 - **WHEN** both devices have a bag with the same roaster, coffee and roast date but different roast levels, and one is transferred to the other

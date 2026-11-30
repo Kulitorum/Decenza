@@ -15,7 +15,7 @@ coffee SHALL be excluded.
 #### Scenario: Only that bag's shots are listed
 
 - **WHEN** Shot History is filtered to a bag id
-- **THEN** only shots whose `bag_id` equals that id are listed
+- **THEN** only shots whose bean values row belongs to that bag (`bean_values.bag_id` through the shot's `bean_values_id`) are listed
 
 #### Scenario: Same coffee, different bag, excluded
 

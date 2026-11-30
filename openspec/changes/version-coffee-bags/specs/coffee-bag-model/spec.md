@@ -2,6 +2,27 @@
 
 ## MODIFIED Requirements
 
+### Requirement: coffee_bags database table
+The system SHALL store bags in a `coffee_bags` SQLite table created by migration 19 in `src/history/shothistorystorage.cpp` (current schema version is 18). The table SHALL include every CoffeeBag field except the shot-visible values, which live in the bag's current `bean_values` row (`bean-values`). All lifecycle fields SHALL be nullable. DB access SHALL follow the `withTempDb()` background-thread pattern.
+
+#### Scenario: Migration from presets
+- **WHEN** the app launches after upgrade and the `bean/presets` QSettings key is present
+- **THEN** each preset SHALL be converted to a bag row with `inInventory = true` and lifecycle fields null, mapping `brand` → `roasterName`, `type` → `coffeeName`, and `roastDate`/`roastLevel`/`beanBaseId`/`beanBaseData` directly; legacy grind and equipment are not stored on bags
+- **AND** the preset's `name` SHALL be stored in the bag's `notes` when it differs from "{brand} {type}"; `barista` and `showOnIdle` are intentionally dropped (barista is per-shot and already snapshot on every shot; idle visibility is now "in inventory")
+- **AND** `bean/selectedPreset` (index) SHALL map to `activeBagId` (the DB id of the corresponding converted row)
+- **AND** the `bean/presets` and `bean/selectedPreset` QSettings keys SHALL be removed only after the DB transaction commits successfully
+
+#### Scenario: Migration failure
+- **WHEN** the DB transaction fails during preset migration
+- **THEN** the app SHALL log the error and leave QSettings intact
+- **AND** the app SHALL start with an empty bag inventory rather than crashing
+
+#### Scenario: Presets reappear after migration (device transfer / backup restore)
+- **WHEN** the `bean/presets` QSettings key is present AND the `coffee_bags` table is non-empty
+- **THEN** presets that do not match an existing bag (case-insensitive `roasterName` + `coffeeName` + `roastDate`) SHALL be imported as new bags; matching presets SHALL be skipped
+- **AND** the merge outcome SHALL be logged and the QSettings keys cleared after commit
+- **AND** the import SHALL never be skipped wholesale merely because bags already exist
+
 ### Requirement: Bags survive restore and transfer with remapped ids
 The DB import path (`ShotHistoryStorage::importDatabaseStatic`) SHALL migrate `coffee_bags` and `bean_values` rows and remap `bean_values.bag_id`, `coffee_bags.current_values_id` and `shots.bean_values_id` to the new row ids (`bean-values`). `dye/activeBagId` SHALL be excluded from settings export/import.
 

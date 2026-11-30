@@ -18,8 +18,8 @@
 - [ ] 2.6 Shot save: stamp, then save with the resulting `current_values_id`; typed bean with no bag find-or-creates
 - [ ] 2.7 Find-or-create (kind + identity, then full tuple) for imports, `visualizerimporter.cpp`, AI correction, Change Beans history pick
 - [ ] 2.8 Shot edits take only `bagId` for the bean (≤ 0 → none); review page and `ChangeBeansDialog` send it; MCP `shots_update` refuses bean fields, `beanBase` and storage dates; `bean_search` stops pointing at `beanBase` (`mcptools_beansearch.cpp:75,209`)
-- [ ] 2.9 Device transfer: import `bean_values`; merge bags only on kind and current values
-- [ ] 2.10 Visualizer: for bags with uploaded shots, a roaster/name/roast date/roast level change clears `visualizer_bag_id` and seen state instead of pushing; pulls go through the edit rule; remove `propagateBeanBaseStatic` (unlink keeps flagging uploaded shots)
+- [ ] 2.9 Device transfer: import `bean_values`; a pre-bean-values source builds its rows from its legacy columns with the migration's grouping; merge bags only on kind and current values
+- [ ] 2.10 Visualizer: a re-pointed shot's update sends `coffee_bag_id` for its new bag's Visualizer bag (`buildShotUpdateBody`, `visualizeruploader.cpp:261`, sends none today), or unlinks it when the shot has no bag (verify the API accepts null); for bags with uploaded shots, a roaster/name/roast date/roast level change clears `visualizer_bag_id` and seen state instead of pushing; pulls go through the edit rule; remove `propagateBeanBaseStatic` (unlink keeps flagging uploaded shots)
 - [ ] 2.11 History bag filter and `bag:` search through the join
 - [ ] 2.12 Measure the migration and Shot History bean search on a realistic and a 4× database; record median and worst case at the call sites
 - [ ] 2.13 Tests: imported bean notes survive the migration; edit rule (used/unused row), one action one row, shot load writes nothing, stamp order, find-or-create, migration branches (incl. legacy roast-date format, missing bag), transfer, upload record equals shot page, MCP refusals
