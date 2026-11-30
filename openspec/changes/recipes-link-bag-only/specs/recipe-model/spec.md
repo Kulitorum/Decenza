@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Recipes link a specific bag
-A recipe SHALL link a specific bag via a `bag_id` column, riding transfer and backup import with id remapping like `equipment_id`. The bag link SHALL be the recipe's only bean data: a recipe SHALL NOT store its own bean identity, and every surface showing or matching a recipe's bean SHALL read the linked bag. Activation SHALL use the linked bag directly, never most-recently-used resolution. A recipe MAY have no bag.
+A recipe SHALL link a specific bag via a `bag_id` column, riding transfer and backup import with id remapping like `equipment_id`. The bag link SHALL be the recipe's only bean data: a recipe SHALL NOT store its own bean identity, and every surface showing, searching or sorting a recipe's bean SHALL read the linked bag. Activation SHALL use the linked bag directly, never most-recently-used resolution. A recipe MAY have no bag.
 
 #### Scenario: Two open bags of the same bean
 - **WHEN** two recipes link two different open bags of the same bean and each is activated in turn
@@ -17,22 +17,21 @@ A recipe SHALL link a specific bag via a `bag_id` column, riding transfer and ba
 - **WHEN** the user renames a bag's roaster or coffee and opens the recipe list
 - **THEN** every recipe linked to that bag shows the new name, and the recipes' own names are unchanged
 
-#### Scenario: A bean named on a recipe write resolves to a bag
-- **WHEN** an MCP or web client creates or updates a recipe naming a bean by Bean Base id or roaster and coffee, with no bag id
-- **THEN** the recipe links that bean's most recently used open bag of the recipe's kind and the bean fields are not stored on the recipe; a create naming a bean with no open bag is bean-less and says so
-
-#### Scenario: A partial bean edit keeps the link
-- **WHEN** an MCP client updates only a linked recipe's coffee name
-- **THEN** the name is merged over the recipe's current bag before resolving, and if no bag matches the recipe keeps its existing bag and the response says nothing matched
-
 #### Scenario: Promoting a shot links the shot's bag
 - **WHEN** the user promotes a shot that recorded a bag to a recipe
-- **THEN** the recipe links that same bag
+- **THEN** the recipe links that same bag, and a shot with no bag promotes a bean-less recipe
 
 ## ADDED Requirements
 
+### Requirement: Recipe writes name a bean only by bag
+Recipe create, update and clone, from MCP, the web and the app, SHALL set a recipe's bean only through `bagId`. A write naming `beanBaseId`, `roasterName` or `coffeeName` SHALL be refused with the field's name and a pointer to the bag tools.
+
+#### Scenario: An MCP client names a bean
+- **WHEN** an MCP client calls `recipe_create` with `roasterName` and `coffeeName`
+- **THEN** the call is refused, names those fields, and says to pick or create a bag and pass its `bagId`
+
 ### Requirement: Existing recipes keep their bean when the copy is removed
-On upgrade, each recipe that stored a bean identity but had no bag SHALL link a bag of the recipe's kind (tea for tea drink types, else coffee) with that identity, preferring an open bag, then the most recently used. When none matches, a finished bag of that kind and identity SHALL be created for the recipe to link.
+On upgrade, each recipe that stored a bean identity but had no bag SHALL link a bag of the recipe's kind holding that bean, preferring an open bag, then the most recently used; when none does, a finished bag of that kind and bean SHALL be created for it. The kind SHALL be tea when the recipe's drink type, derived if not stored, is a tea type, else coffee. A link to a bag that no longer exists SHALL be cleared.
 
 #### Scenario: Identity-only recipe gains its bag
 - **WHEN** the database migrates with a recipe that names roaster "Onyx" and coffee "Geometry" but has no bag, and a finished Onyx Geometry bag exists
@@ -42,10 +41,17 @@ On upgrade, each recipe that stored a bean identity but had no bag SHALL link a 
 - **WHEN** the database migrates with a recipe naming a bean no bag has, and the user later adds a bag of that bean
 - **THEN** the recipe showed the bag-finished state until then, and relinks to the new bag
 
-#### Scenario: Linked recipe is unchanged
-- **WHEN** the database migrates with a recipe already linked to a bag
-- **THEN** the recipe keeps that link and shows that bag's current name
+#### Scenario: Tea recipe with no stored drink type keeps a tea bag
+- **WHEN** the database migrates with an identity-only recipe on a `tea_portafilter` profile and no stored drink type, whose bean also matches a coffee bag
+- **THEN** the recipe links a tea bag of that bean, created finished if none exists
 
-#### Scenario: Tea recipe keeps a tea bag
-- **WHEN** the database migrates with an identity-only tea recipe whose identity also matches a coffee bag
-- **THEN** the recipe links a tea bag with that identity, created finished if none exists
+### Requirement: Recipe import matches on name and profile
+Importing recipes (device transfer, backup restore) SHALL treat a source recipe as already present when a destination recipe has the same name and profile title, case-insensitive, preferring one with the same archived state, then an active one, then the newest. A source recipe with a stored bean identity and no mapped bag SHALL be given a bag only when it is inserted, by the upgrade's rule.
+
+#### Scenario: Restoring a backup after a roll
+- **WHEN** a backup is restored after one of its recipes rolled from its bag to the successor bag
+- **THEN** the recipe is not duplicated, and its shots point at the existing recipe
+
+#### Scenario: Two devices share a recipe name
+- **WHEN** a recipe named "Daily" on the same profile but a different bean is transferred to a device that already has "Daily"
+- **THEN** the transferred shots point at the destination's "Daily"; each shot keeps its own bag
