@@ -19,8 +19,9 @@
 
 ## 3. Surfaces
 
-- [ ] 3.1 QML: `RecipeCardText.beanLine`, `RecipeDrinkCard` thumbnail fallback, `RecipesPage` image key, `RecipeSearch.js` and `RecipeWizardPage` edit prefill read `recipe.bag`
-- [ ] 3.2 `tst_recipesearch`: search follows a bag rename
+- [ ] 3.1 QML: `RecipeCardText.beanLine`, `RecipeDrinkCard` thumbnail fallback, `RecipesPage` image key, `RecipeSearch.js` search haystack and `recipeSortKey("coffee")` (`RecipeSearch.js:37`), and `RecipeWizardPage` edit prefill read `recipe.bag`
+- [ ] 3.2 `tst_recipesearch`: search and the coffee sort follow a bag rename
+- [ ] 3.5 Stop sending bean keys alongside a `bagId`: the wizard's save payload (`RecipeWizardPage.qml:445-447, 972-974`) and `applyCommunitySuggestion` when it has a bag (`maincontroller.cpp:1532-1534`)
 - [ ] 3.3 MCP `recipe_*`: remove the `bean` object (the `bag` object carries the bean); input descriptions say the bean resolves to a bag; bump `McpSurfaceVersion` if the surface fingerprint moves; update `tst_mcptools_write`
 - [ ] 3.4 Web recipe pages (shared QML in Wasm): confirm the card and search read the same `bag` map through the remote recipe service
 

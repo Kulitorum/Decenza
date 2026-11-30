@@ -15,7 +15,7 @@ The recipes page SHALL provide a search field filtering recipe cards by name, co
 
 #### Scenario: Search follows a bag rename
 - **WHEN** a bag is renamed and the user searches the recipes page for the new name
-- **THEN** the recipes linked to that bag match, and a search for only the old name no longer matches them
+- **THEN** the recipes linked to that bag match, and a search for the old name matches them only through text still in another field, such as a recipe name that contains it
 
 #### Scenario: Filtering by drink type
 - **WHEN** the user types a drink-type word (for example `latte` or `tea`)
