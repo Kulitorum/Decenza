@@ -13,7 +13,7 @@ Because users forget to update the bean when opening a new bag, the Bean Base li
 
 #### Scenario: Fixing a historical shot that carried the wrong bean
 - **WHEN** the user opens a past shot in edit mode and uses the search bar to link a different Bean Base entry (or unlink)
-- **THEN** the edited shot records a bag carrying the chosen entry (or none), found or created like any shot re-point, and shows that bag's bean
+- **THEN** the edited shot records a values row carrying the chosen entry (or none), found or created like any shot re-point, and shows that bag's bean
 - **AND** the change affects only that shot — the current DYE session state and other shots are untouched
 - **AND** a subsequent Visualizer re-upload of that shot carries the corrected bean data
 

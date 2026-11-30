@@ -8,7 +8,7 @@ The Shot History search field SHALL accept a `bag:` keyword that restricts resul
 #### Scenario: Keyword narrows by coffee name
 
 - **WHEN** a user searches `bag:ethiopia`
-- **THEN** only shots whose bag's coffee name, roaster name or roast date contains "ethiopia" are listed
+- **THEN** only shots whose recorded coffee name, roaster name or roast date contains "ethiopia" are listed
 
 #### Scenario: Quoted multi-word term
 

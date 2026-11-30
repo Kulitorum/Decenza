@@ -10,20 +10,20 @@
 
 ## 2. PR 2 — bean values
 
-- [ ] 2.1 Migration per design.md, one transaction
-- [ ] 2.2 `bean_values` descriptor; bag loaders join; `bags_current` view for raw readers; bag markers (`linkChecked`/`linkDead`/`aiPageSearched`) move to a bag column; `shots.bag_id` readers (`coffeebagstorage.cpp:1234,1400`, `visualizeruploader.cpp:1569`) move to the join; bag delete removes its rows; index `shots.bean_values_id`; shared test helper for bag tables
+- [ ] 2.1 Migration per design.md, one transaction: markers extracted from bag and shot blobs before rows are compared; FTS triggers and table dropped first, then recreated without bean text and rebuilt
+- [ ] 2.2 `bean_values` descriptor; bag loaders join; `bags_current` view for raw readers; bag markers (`linkChecked`/`linkDead`/`aiPageSearched`) move to a bag column; `shots.bag_id` readers (`coffeebagstorage.cpp:1234,1400`, `visualizeruploader.cpp:1569`) move to the join; bag delete removes its rows; index `shots.bean_values_id`; shared test helper for bag tables; also `coffeebagstorage.cpp:1624,1683`, `shothistorystorage_queries.cpp:348,571,985`, `shothistorystorage.cpp:2223,2245`, `unifiedbeansearchmodel.cpp:248`, `mcptools_write.cpp:325`; markers read and written at `ChangeBeansDialog.qml:483,625-627`, `baglinkcontroller.cpp:90-92,218-229`, `RecipeSearch.js:64`
 - [ ] 2.3 Edit rule in `CoffeeBagStorage` (in place unless a shot uses the row); every bag writer goes through it
 - [ ] 2.4 `SettingsDye` pending map with one queued flush per event-loop turn
-- [ ] 2.5 Shot load activates the bag and writes no bean value
-- [ ] 2.6 Shot save: stamp, then save with the resulting `current_values_id`; typed bean with no bag find-or-creates
-- [ ] 2.7 "Finding a bag for a bean" via #2283's `sameBean` + roast date, then the full tuple; used by imports, `visualizerimporter.cpp`, AI correction, Bean Base re-link and the Change Beans history pick (after its details form); kind from the profile for bag-less shots
+- [ ] 2.5 Shot load activates the bag (its current values become the DYE bean) and writes no bean value; a bean-less shot clears the active bag and bean
+- [ ] 2.6 Shot save: stamp, then insert the shot reading `current_values_id` inside the INSERT's write transaction; typed bean with no bag find-or-creates
+- [ ] 2.7 "Finding a bag for a bean" via #2283's `sameBean` + roast date, then the full tuple; shot's own bag first, #2283's order; used by imports, `visualizerimporter.cpp`, AI correction, Bean Base re-link and the Change Beans history pick (after its details form); kind from the profile for bag-less shots
 - [ ] 2.8 Shot edits take only `bagId` for the bean (≤ 0 → none); review page and `ChangeBeansDialog` send it; MCP `shots_update` refuses bean fields, `beanBase` and storage dates; `bean_search` stops pointing at `beanBase` (`mcptools_beansearch.cpp:75,209`)
-- [ ] 2.9 Device transfer: import `bean_values`; a pre-bean-values source builds its rows from its legacy columns with the migration's grouping; merge bags only on kind and current values
+- [ ] 2.9 Device transfer: import `bean_values`; merge bags on kind + `sameBean` + roast date, importing differing values as rows of the merged bag; a pre-bean-values source builds its rows from its legacy columns with the migration's grouping
 - [ ] 2.10 Visualizer: push/pull and read-back unchanged except that bag values come from the current row and pulls go through the edit rule; a shot pointed at a bag's current values sends that bag's `coffee_bag_id` plus bean fields and canonical id; it sends `coffee_bag_id: null` with its bean fields and the canonical id sent or cleared when it points at a non-current row, its bean is cleared, the bag has no Visualizer bag, or the link returns 422; remove `propagateBeanBaseStatic` (unlink keeps flagging uploaded shots)
 - [ ] 2.11 History bag filter and `bag:` search through the join
 - [ ] 2.12 Compare per-column `DROP COLUMN` against one `shots` rebuild; measure the migration and Shot History bean search on a realistic and a 4× database; record median and worst case at the call sites
 - [ ] 2.13 Tests: imported bean notes survive the migration; edit rule (used/unused row), one action one row, shot load writes nothing, stamp order, find-or-create, migration branches (incl. legacy roast-date format, missing bag), transfer, upload record equals shot page, MCP refusals
-- [ ] 2.14 MCP: the `bag` tool's create and update accept `beanBase` and storage dates; `bean_search` points at it; bump `McpSurfaceVersion`
+- [ ] 2.14 MCP: the `bag` tool's create and update accept `beanBase` and storage dates (create today forces `inInventory` true and refuses `defrostDate`/`openedDate`, `mcptools_write.cpp:2108-2113,2122`), create accepts `inInventory: false`; `bean_search` points at it; bump `McpSurfaceVersion`
 
 ## 3. Docs and verification
 

@@ -2,6 +2,22 @@
 
 ## MODIFIED Requirements
 
+### Requirement: Bags are creatable via MCP with kind stamped at creation
+
+The MCP server SHALL provide `bag_create` at the write access level, with kind `coffee` (default) or `tea` and at least one of roasterName or coffeeName required. Kind-gated fields SHALL be rejected in both directions, and details SHALL land in the bag blob via the shared merge helper. The created bag SHALL enter the inventory unless created with `inInventory: false`, and SHALL NOT become the active bag; `bag_select` activates it.
+
+#### Scenario: Create a tea bag with brewing data
+- **WHEN** an MCP client calls `bag_create` with kind "tea", a brand/name, teaType, and brewTempC
+- **THEN** the bag appears in `bag_list` with kind "tea" and its brewing fields, and the active bag is unchanged
+
+#### Scenario: Kind-gated create
+- **WHEN** an MCP client calls `bag_create` with kind "coffee" and a teaType
+- **THEN** the create is rejected with an error naming the tea-only fields
+
+#### Scenario: Coffee-only fields rejected on tea
+- **WHEN** an MCP client calls `bag_create` with kind "tea" and a roastLevel or grinderSetting
+- **THEN** the create is rejected with an error naming the coffee-only fields
+
 ### Requirement: shots_update reaches every field the shot pages edit
 `shots_update` SHALL accept every shot field the app and web shot pages can set, including a bag pick (`bagId`), the equipment package and the taste axes. A shot's bean, Bean Base link and storage dates SHALL be set only by `bagId` (the shot records that bag's current bean values); a `bagId` of 0 or less SHALL clear it. A request naming a bean field, `beanBase` or a storage date SHALL be refused with the field's name and a pointer to `bagId`.
 
@@ -20,7 +36,7 @@
 ## ADDED Requirements
 
 ### Requirement: The bag tool links a Bean Base entry
-The `bag` tool's create and update actions SHALL accept a Bean Base entry (`beanBase`, as `bean_search` returns it) and the storage dates, and create SHALL accept `inInventory: false`, so an MCP client can link or correct a past shot's bean with a finished bag that stays out of live inventory. `bean_search` SHALL point clients at the `bag` tool for linking.
+The `bag` tool's create and update actions SHALL accept a Bean Base entry (`beanBase`, as `bean_search` returns it) and the storage dates, so an MCP client can link or correct a past shot's bean with a finished bag that stays out of live inventory. `bean_search` SHALL point clients at the `bag` tool for linking.
 
 #### Scenario: Linking a past shot to a Bean Base entry
 - **WHEN** a client creates a finished bag (`inInventory: false`) with a `beanBase` entry and then calls `shots_update` with that `bagId`
