@@ -34,7 +34,7 @@ None.
 - `src/history/coffeebagstorage.cpp`: bag delete clears recipe links.
 - `src/history/shothistorystorage.cpp`: new migration (backfill links, drop three columns).
 - `src/history/recipepromotion.cpp`, `src/controllers/recipewiringcontroller.cpp`, `src/core/recipeeditfields.h`.
-- `src/mcp/mcptools_recipes.cpp`: read shape (`bean` object built from the bag) and write inputs; `McpSurfaceVersion` bump if the schema text changes.
+- `src/mcp/mcptools_recipes.cpp`: reads drop the `bean` object (the `bag` object carries the bean); write inputs resolve to a bag; `McpSurfaceVersion` bump if the schema text changes.
 - QML: `RecipeCardText.js`, `RecipeDrinkCard.qml`, `RecipeSearch.js`, `RecipesPage.qml`, `RecipeWizardPage.qml` (prefill from the bag, not the recipe).
 - Tests: `tst_recipestorage`, `tst_recipesearch`, `tst_mcptools_write`, `tst_recipepromotion`, `tst_dbmigration`.
 - Docs: `docs/CLAUDE_MD/RECIPES.md` (the bag-link bullet). No user-manual change: the manual never described the copy.

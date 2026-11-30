@@ -2,6 +2,13 @@
 
 ## MODIFIED Requirements
 
+### Requirement: A linked blob carries a pristine canonical snapshot
+A linked `beanBaseData` blob SHALL additionally carry a `canonical` sub-object, the pristine entry snapshot used for revert. Consumers of the flat working keys SHALL ignore it, and a bag version SHALL carry it unchanged, so a shot reads it through its bag.
+
+#### Scenario: Revert restores the canonical snapshot
+- **WHEN** the user reverts a linked bag
+- **THEN** the working keys are restored from the `canonical` sub-object
+
 ### Requirement: Selecting an active bag
 The system SHALL maintain a single global `activeBagId` in `SettingsDye`, replacing the `bean/selectedPreset` index. The next shot SHALL link the active bag, and the active bag's fields SHALL be the bean that shot shows. When a bag edit creates a version of the active bag, the new version SHALL become the active bag.
 
