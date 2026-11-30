@@ -20,9 +20,9 @@
 ## ADDED Requirements
 
 ### Requirement: The bag tool links a Bean Base entry
-The `bag` tool's create and update actions SHALL accept a Bean Base entry (`beanBase`, as `bean_search` returns it) and the storage dates, so an MCP client can link or correct a bean by choosing or creating a bag. `bean_search` SHALL point clients at the `bag` tool for linking.
+The `bag` tool's create and update actions SHALL accept a Bean Base entry (`beanBase`, as `bean_search` returns it) and the storage dates, and create SHALL accept `inInventory: false`, so an MCP client can link or correct a past shot's bean with a finished bag that stays out of live inventory. `bean_search` SHALL point clients at the `bag` tool for linking.
 
 #### Scenario: Linking a past shot to a Bean Base entry
-- **WHEN** a client creates a bag with a `beanBase` entry and then calls `shots_update` with that `bagId`
-- **THEN** the shot shows the linked entry
+- **WHEN** a client creates a finished bag (`inInventory: false`) with a `beanBase` entry and then calls `shots_update` with that `bagId`
+- **THEN** the shot shows the linked entry and the bag is not in the live inventory
 

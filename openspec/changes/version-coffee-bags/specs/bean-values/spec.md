@@ -100,7 +100,7 @@ Importing a shot that names a bean (shot file, de1app history, Visualizer downlo
 - **THEN** both belong to one bag and each links its own row
 
 ### Requirement: Correcting one shot's bean re-points it
-Changing the bean of a single saved shot SHALL link the shot to the current bean values row of a chosen bag, existing or newly created. It SHALL NOT edit any bean values row or change any other shot.
+Picking a bag for a single saved shot SHALL link the shot to that bag's current bean values row; a correction that names values instead (an AI correction, a Bean Base re-link) SHALL link the row "Finding a bag for a bean" returns. It SHALL NOT edit any bean values row or change any other shot.
 
 #### Scenario: Wrong bag on one shot
 - **WHEN** the user changes one past shot's bean to another bag
