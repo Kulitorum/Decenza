@@ -308,7 +308,6 @@ T.Page {
     onIsSteamingChanged: {
         if (isSteaming) {
             debugSteamSoftStopped = false
-            _lastAnnouncedSteamWeight = 0
             // Same for the post-session modal warning. A new session takes
             // precedence; the dialog's onClosed checks isSteaming and skips
             // the navigation back to idle so we stay on the steam page.
@@ -2251,47 +2250,15 @@ T.Page {
         Rectangle { anchors.fill: parent; z: -1; color: Theme.cardBackgroundColor; radius: Theme.cardRadius }
     }
 
-    // Accessibility: announce scale weight at intervals while weighing milk (settings view, not steaming)
-    property real _lastAnnouncedSteamWeight: 0
-
-    Connections {
-        target: SteamService.state
-        enabled: !steamPage.isSteaming && !steamPage.steamSoftStopped
-                 && steamPage.realScaleConnected
-                 && typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled
-                 && AccessibilityManager.extractionAnnouncementsEnabled
-        function onScaleWeightChanged() {
-            var w = SteamService.state.scaleWeight
-            // Reset milestone tracker after taring
-            if (w < 1.0) { steamPage._lastAnnouncedSteamWeight = 0; return }
-            var mode = AccessibilityManager.extractionAnnouncementMode
-            if (mode !== "milestones_only" && mode !== "both") return
-            // Announce every 10g milestone while weighing milk
-            if (Math.floor(w / 10) > Math.floor(steamPage._lastAnnouncedSteamWeight / 10)) {
-                AccessibilityManager.announce(Math.floor(w) + " " +
-                    TranslationManager.translate("espresso.accessibility.grams", "grams"))
-                steamPage._lastAnnouncedSteamWeight = w
-            }
-        }
-    }
-
-    Timer {
-        id: steamWeightAnnounceTimer
-        interval: AccessibilityManager.extractionAnnouncementInterval * 1000
-        repeat: true
-        running: !steamPage.isSteaming && !steamPage.steamSoftStopped
-                 && steamPage.realScaleConnected
-                 && typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled
-                 && AccessibilityManager.extractionAnnouncementsEnabled
-                 && (AccessibilityManager.extractionAnnouncementMode === "timed" ||
-                     AccessibilityManager.extractionAnnouncementMode === "both")
-        onTriggered: {
-            if (SteamService.state.scaleWeight < 1.0) return
-            var weight = SteamService.state.scaleWeight.toFixed(0)
-            AccessibilityManager.announce(
-                TranslationManager.translate("espresso.accessibility.weight", "weight") + " " + weight + " " +
-                TranslationManager.translate("espresso.accessibility.grams", "grams"))
-        }
+    // Extraction announcements while weighing milk (settings view, not steaming):
+    // the weight every interval and every 10 g.
+    LiveOperation {
+        active: !steamPage.isSteaming && !steamPage.steamSoftStopped && steamPage.realScaleConnected
+        weight: SteamService.state.scaleWeight
+        summary: SteamService.state.scaleWeight < 1.0 ? ""
+            : TranslationManager.translate("espresso.accessibility.weight", "weight") + " "
+              + SteamService.state.scaleWeight.toFixed(0) + " "
+              + TranslationManager.translate("espresso.accessibility.grams", "grams")
     }
 
     // Hidden translation helper for "No pitcher"

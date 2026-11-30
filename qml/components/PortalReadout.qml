@@ -41,5 +41,6 @@ Rectangle {
             : "PORTAL · " + readout.statusText
         Accessible.role: Accessible.StaticText
         Accessible.name: text
+        onActiveFocusChanged: LiveAnnouncer.readoutFocusChanged(valueText)
     }
 }

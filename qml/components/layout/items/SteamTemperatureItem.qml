@@ -29,11 +29,15 @@ LayoutWidgetItem {
     implicitWidth: isCompact ? compactContent.implicitWidth : fullContent.implicitWidth
     implicitHeight: isCompact ? compactContent.implicitHeight : fullContent.implicitHeight
 
+    // Re-read the value while TalkBack sits on it (LiveAnnouncer).
+    onActiveFocusChanged: LiveAnnouncer.readoutFocusChanged(root)
     Accessible.role: Accessible.StaticText
     Accessible.name: root.heaterOff
-                     ? "Steam heater: " + root.offLabel
-                     : "Steam temperature: " + Theme.cToDisplay(root.currentTemp).toFixed(0) +
-                       " degrees, target: " + Theme.cToDisplay(root.targetTemp).toFixed(0) + " degrees"
+                     ? TranslationManager.translate("steamTemp.accessible.heater", "Steam heater:") + " " + root.offLabel
+                     : TranslationManager.translate("steamTemp.accessible.current", "Steam temperature:") + " " + Theme.cToDisplay(root.currentTemp).toFixed(0)
+                       + " " + TranslationManager.translate("temperature.accessible.degrees", "degrees") + ", "
+                       + TranslationManager.translate("temperature.accessible.target", "target:") + " " + Theme.cToDisplay(root.targetTemp).toFixed(0)
+                       + " " + TranslationManager.translate("temperature.accessible.degrees", "degrees")
     Accessible.focusable: true
 
     // --- COMPACT MODE (bar / status bar rendering) ---
@@ -59,6 +63,7 @@ LayoutWidgetItem {
 
             Text {
                 id: compactTemp
+                Accessible.ignored: true
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.readoutText
                 color: root.readoutColor
@@ -102,11 +107,13 @@ LayoutWidgetItem {
                 Layout.alignment: Qt.AlignHCenter
                 spacing: Theme.scaled(4)
                 Text {
+                    Accessible.ignored: true
                     text: root.readoutText
                     color: root.readoutColor
                     font: Theme.valueFont
                 }
                 Text {
+                    Accessible.ignored: true
                     anchors.baseline: parent.children[0].baseline
                     text: "/ " + Theme.formatTemperature(root.targetTemp, 0)
                     color: Theme.textSecondaryColor
@@ -116,6 +123,7 @@ LayoutWidgetItem {
             }
 
             Text {
+                Accessible.ignored: true
                 Layout.alignment: Qt.AlignHCenter
                 text: TranslationManager.translate("steamTemp.steamTemp", "Steam Temp")
                 color: Theme.textSecondaryColor

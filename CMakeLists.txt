@@ -1620,6 +1620,7 @@ set_source_files_properties(qml/components/SettingsSearchRegistry.qml PROPERTIES
 set_source_files_properties(qml/components/layout/WidgetColor.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/components/layout/LayoutActions.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/components/DrinkType.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/components/LiveAnnouncer.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/components/HomePresetActions.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/components/SteamLabels.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/components/BagLifecycleLabels.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -1856,6 +1857,8 @@ set(QML_FILES
     qml/components/RecipeField.qml
     qml/components/RecipeResolver.qml
     qml/components/DrinkType.qml
+    qml/components/LiveAnnouncer.qml
+    qml/components/LiveOperation.qml
     qml/components/HomePresetActions.qml
     qml/components/SharedPresetDraft.qml
     qml/components/SteamLabels.qml

@@ -476,7 +476,9 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/LastShotChartRenderer.qml` | 26 | native + Wasm | presentation; `qml/main.qml` (16/24) |
 | `qml/components/LastShotChartSource.qml` | 26 | native + Wasm | state/style/interaction producer; `AISettingsPage.qml` (16/24) |
 | `qml/components/LinkBeanBaseDialog.qml` | 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
+| `qml/components/LiveAnnouncer.qml` | 17 | native + Wasm | state/style/interaction producer; `EspressoPage.qml` (14/17) |
 | `qml/components/LiveCoachingBanner.qml` | 17 | native + Wasm | presentation; `SteamPage.qml` (10 / 17) |
+| `qml/components/LiveOperation.qml` | 17 | native + Wasm | state/style/interaction producer; `EspressoPage.qml` (14/17) |
 | `qml/components/McpConfirmDialog.qml` | 24 / 26 | native + Wasm | presentation; `qml/main.qml` (16/24) |
 | `qml/components/MilkCapture.qml` | 14 / 17 | native + Wasm | presentation; `IdlePage.qml` (14) |
 | `qml/components/NativeBottomBarStyle.qml` | 26 | native + Wasm | state/style/interaction producer; `AISettingsPage.qml` (16/24) |
