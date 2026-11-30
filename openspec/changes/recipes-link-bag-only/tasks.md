@@ -21,8 +21,8 @@
 
 - [ ] 3.1 QML: `CommunitySuggestionsCard._prefill` (`:260-277`) sends a `bag` map describing `_recipeBagId`'s bag (which falls back to the active bag, `:44`), not the card's bean text; card bean line, thumbnail fallback, `RecipesPage` image key, `RecipeSearch.js` haystack and `recipeSortKey("coffee")`, wizard edit prefill, `previewMap` (nest as `bag`), save payload (only `bagId`), the bag-match fallback (`RecipeWizardPage.qml:2154-2158`)
 - [ ] 3.2 `BrowserRouteHistory._copyRecipePrefill` keeps and validates the `bag` map; test a web clone of a linked recipe
-- [ ] 3.3 `RecipeEditFields::keys()` loses the three keys; update every user named in design.md; test create, update and a precondition update
-- [ ] 3.4 MCP `recipe_*`: refuse the bean keys; reads and write responses drop `bean`; `bag` gains `beanBaseId`; drop `bagStale`'s identity branch; update tool descriptions and `resources/ai/tools/recipe_create.md`; bump `McpSurfaceVersion`; `tst_mcptools_write`
+- [ ] 3.3 `RecipeEditFields::keys()` loses the three keys; update every user named in design.md; the app/web service path (`validCreateFields`, `validUpdatePatch`) checks for the three keys first and returns an error naming the field and pointing to the bag tools, not the generic `invalidRequest`; test create, update, a precondition update and that diagnostic
+- [ ] 3.4 MCP `recipe_*`: refuse the bean keys; reads and write responses drop `bean`; `bag` gains `beanBaseId`; the `recipe_create`, `recipe_create_from_shot` and `recipe_clone` responses load the linked bag (today `recipeToJson(..., nullptr)`, `mcptools_recipes.cpp:537,737,789`) so they carry the `bag` object, tested on all three; drop `bagStale`'s identity branch; update tool descriptions and `resources/ai/tools/recipe_create.md`; bump `McpSurfaceVersion`; `tst_mcptools_write`
 - [ ] 3.5 `RecipesPage.onBagsChanged` also refreshes the recipe inventory
 - [ ] 3.6 `tst_recipesearch`: search and coffee sort follow a bag rename
 
