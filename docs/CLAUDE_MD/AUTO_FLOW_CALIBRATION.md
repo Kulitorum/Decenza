@@ -125,8 +125,11 @@ away is changing what the algorithm solves for, not how fast it gets there.
 
 The v6 expression is invariant under `C` on a **pressure** profile, so there the same EMA settles
 on `e` itself, halving the gap each batch — inside the 3% deadband within two or three batches from
-a 20% error. On a **flow** profile the reading also moves with window placement, pour pressure and
-the coffee, so there is no single value to land on. See "Convergence on flow profiles" below.
+a 20% error. `e` itself still moves with the coffee's operating point: a Cremina pressure profile's
+multiplier ranged 0.855–1.051 over three months, shifting bag to bag. On a **flow** profile the
+reading also moves with window placement and pour pressure, and scatters per shot beyond them (±4%
+to ±12% on the two machines measured), so there is no single value to land on. See "Convergence on
+flow profiles" below.
 
 Measured across four machines, each landing on what its branch's formula solves for:
 
@@ -143,7 +146,7 @@ populations differing, not a disagreement.
 | mcastaldelli | pressure | **1.303** | 1.141 | 1.30 |
 
 The flow-row `e` values are one period's conditions on that machine: on a flow profile `e` moves with
-window placement, pressure and the coffee (next section).
+window placement and pressure (next section).
 
 ### Convergence on flow profiles
 
@@ -164,18 +167,29 @@ harness (it reproduces the device log's ideals exactly).
   the 10 s floor. A chooser that requires flat cup flow (`pick_candidate` in the harness) moves
   windows to ~17 s, lifts the median ~8% and finds more on-target windows, but the spread stays
   ~±10% and pressure (~2.4%/bar) becomes the largest term. Replayed on this one flow profile only.
-- **The reading drifts with the coffee.** At fixed low pressure and grind it rose ~18% (0.72 to
-  0.85) over four weeks of one bag, day 11 to day 37 off roast; bean age is the likely cause, not
-  yet separated from calendar time.
+- **No bean-age drift detected.** An earlier version of this section put a ~18% rise over one bag
+  down to bean age. A replay of 162 shots ([#1884](https://github.com/Kulitorum/Decenza/issues/1884),
+  2026-11-30) does not support it: the same bag read 0.744 at roast days 11–13 and 0.768 at days
+  75–83, and calendar time fits ~0%/day. Other coffee effects are not ruled out: see the bag-to-bag
+  shifts on a pressure profile above.
 - **A `C` dependence is not established.** An earlier version of this section put it at
   `ideal ≈ A · C^p`, `p ≈ 0.4–0.6`, from consecutive batch medians. Those batches differed in window
   placement and pressure, which explain them without `C`. The puck-sim run above (48% on C, 22% on
   water) still allows some dependence; the field data can neither confirm nor exclude it.
 
 So on a flow profile poured across a wide pressure range there is no fixed point: the multiplier
-follows window placement, pressure and the coffee, and wanders ~±10%. Read a batch median as that
-batch's conditions, never as the machine's answer. A faster Newton-style step is not taken: there is
-no measured exponent to tune it to, and on pressure profiles (where `C` drops out) it would overshoot.
+follows window placement, pressure and per-shot scatter: 0.652–0.886 on this repo's DE1 over three
+months. Read a batch median as that batch's conditions, never as the machine's answer.
+
+The wander follows how widely the profile is poured, not the scale. A second machine on D-Flow / 42,
+poured at 6.0–8.6 bar (p10–p90) against 2.4–10.1 here, scattered a third as much (sd of ln ideal
+0.042 against 0.115–0.133) and held 0.883–0.911. Scale jitter was the same on both. The same scale
+over WiFi scattered ~16% more than over Bluetooth, on 25 WiFi shots not separated from date. A
+batch of 10 halved this repo's wander but cut a pressure profile's (Cremina) only ~25% and took
+2–2.7× the shots to correct a 25% error, so the batch stays at 5
+([#1884](https://github.com/Kulitorum/Decenza/issues/1884)). A faster Newton-style step is not
+taken: there is no measured exponent to tune it to, and on pressure profiles (where `C` drops out)
+it would overshoot.
 
 Flow-branch machines sit within ~2.5% of √e and roughly **16-19% away from e**;
 pressure-branch machines sit within ~1% of e. That gap is the defect.
