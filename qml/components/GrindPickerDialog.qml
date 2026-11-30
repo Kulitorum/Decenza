@@ -189,8 +189,8 @@ DecenzaDialog {
     }
 
     // Screen-reader swipe up/down on a wheel: the one-row move a sighted user
-    // gets by tapping. QQuickTumbler implements no increase/decrease action of
-    // its own, so without these the Slider role is read-only.
+    // gets by tapping. QQuickTumbler implements no accessibility at all
+    // (QTBUG-124263), so without these the hand-set Slider role is read-only.
     function _nudge(tumbler: Tumbler, delta: int): void {
         tumbler.currentIndex = Math.max(0, Math.min(tumbler.count - 1, tumbler.currentIndex + delta))
     }
