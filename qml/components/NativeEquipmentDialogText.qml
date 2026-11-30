@@ -49,20 +49,5 @@ EquipmentDialogText {
     inventoryAddButton: TranslationManager.translate("equipment.inventory.addButton", "Equipment")
     inventoryAccessibleAdd: TranslationManager.translate("equipment.inventory.accessible.add",
         "Add a new equipment package")
-    cardRemove: TranslationManager.translate("equipment.card.remove", "Remove")
-    cardRemoveAccessibleName: TranslationManager.translate("equipment.card.accessible.remove",
-        "Remove this equipment from inventory; history is kept")
-    cardEditAccessibleName: TranslationManager.translate("equipment.card.accessible.edit",
-        "Edit equipment details")
-    cardDeleteAccessibleName: TranslationManager.translate("equipment.card.accessible.delete",
-        "Delete equipment")
-    cardDeleteAccessibleDescription: TranslationManager.translate("equipment.card.accessible.deleteHint",
-        "Deletes this unused equipment package entirely")
-    cardDeleteRefused: TranslationManager.translate("equipment.card.deleteRefused",
-        "This package is used by bags or shots — use Remove instead")
-    cardBasketTemplate: TranslationManager.translate("equipment.card.basket", "Basket: %1")
-    cardPrepTemplate: TranslationManager.translate("equipment.card.puckPrep", "Prep: %1")
-    cardLastGrindTemplate: TranslationManager.translate("equipment.card.lastGrind", "Grind %1")
-    cardLastRpmTemplate: TranslationManager.translate("equipment.card.lastRpm", "%1 rpm")
     puckPrepLabels: PuckPrepLabels.labelsByKey
 }

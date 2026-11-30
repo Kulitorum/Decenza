@@ -45,16 +45,6 @@ QtObject {
     property string inventoryEmptyHint: "Add your grinder to track its model, burrs and last-used grind."
     property string inventoryAddButton: "Equipment"
     property string inventoryAccessibleAdd: "Add a new equipment package"
-    property string cardRemove: "Remove"
-    property string cardRemoveAccessibleName: "Remove this equipment from inventory; history is kept"
-    property string cardEditAccessibleName: "Edit equipment details"
-    property string cardDeleteAccessibleName: "Delete equipment"
-    property string cardDeleteAccessibleDescription: "Deletes this unused equipment package entirely"
-    property string cardDeleteRefused: "This package is used by bags or shots — use Remove instead"
-    property string cardBasketTemplate: "Basket: %1"
-    property string cardPrepTemplate: "Prep: %1"
-    property string cardLastGrindTemplate: "Grind %1"
-    property string cardLastRpmTemplate: "%1 rpm"
     property var puckPrepLabels: ({
         wdt: "WDT",
         shaker: "Shaker",
