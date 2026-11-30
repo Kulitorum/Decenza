@@ -454,12 +454,12 @@ response files retain their purpose; a file-write receipt is not an operation ve
 
 ## A temporary probe with a backtrace
 
-When a bug only happens on a user's device, a temporary probe can find its cause from one submitted log. The grind-wheel jump in #2253 was solved this way: `WheelJumpProbe` (added in #2273 as `7cdf38cb0`, removed with the fix; restore it with `git show 7cdf38cb0 -- src/core/wheeljumpprobe.h src/core/wheeljumpprobe.cpp`) had this shape:
+When a bug only happens on a user's device, a temporary probe can find its cause from one submitted log. The grind-wheel jump in #2253 was solved this way: `WheelJumpProbe` (added in #2273 as `7cdf38cb0`, removed with the fix; `git show 7cdf38cb0` has it with its QML and CMake wiring) had this shape:
 - It keeps a ring of the last 40 records: the view's public and private state (it links `Qt6::QuickPrivate` to read `QQuickItemViewPrivate`) and the pointer events reaching it.
 - The app's own moves are bracketed so they stay silent.
 - On the anomaly it logs one WARN with the ring and `CrashHandler::currentBacktrace()`, capped per session.
 
-Frames print as `module+offset`. To name a Decenza frame, run the NDK's `llvm-symbolizer --obj=libDecenza_arm64-v8a.so <offset>` against the unstripped library from the same commit: the `Decenza-Android-arm64-symbols` artifact of a `release.yml` run with `qml_profiling`, kept one day. The Qt Android libraries installed under `~/Qt/<version>/android_arm64_v8a` are stripped, but `dladdr` still names their exported functions. That stack (`QQuickTimeLine` → `setViewportY` → `QQuickListView::viewportMoved`), together with the ring's `contentHeight` jumping from 1101.6 to 22861, pinned the cause. Remove a probe in the same change as the fix it found.
+Frames print as `module+offset`, named by `dladdr` where the function is exported, which covered both the Decenza and the Qt frames in #2253. A normal build keeps no unstripped library; the `Decenza-Android-arm64-symbols` artifact matches only the `qml_profiling` build it came from, which compiles with `QT_QML_DEBUG`. That stack (`QQuickTimeLine` → `setViewportY` → `QQuickListView::viewportMoved`), together with the ring's `contentHeight` jumping from 1101.6 to 22861, pinned the cause. Remove a probe in the same change as the fix it found.
 
 ## Enforcement
 
