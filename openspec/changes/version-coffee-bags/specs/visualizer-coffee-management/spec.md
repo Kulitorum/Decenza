@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Changing a shot's bag re-links it on Visualizer
-When a saved shot on Visualizer is pointed at a bag's current values and that bag has a Visualizer bag last seen holding the same roaster, name, roast date and roast level, the shot's update SHALL link it to that Visualizer bag (`coffee_bag_id`) and send the bean's fields and canonical id, so Visualizer stops overwriting it from the old bag.
+When a saved shot on Visualizer is pointed at a bag's current values and that bag has a Visualizer bag last seen holding the same roaster, name, roast date, roast level and Bean Base link, the shot's update SHALL link it to that Visualizer bag (`coffee_bag_id`) and send the bean's fields and canonical id, so Visualizer stops overwriting it from the old bag.
 
 #### Scenario: Re-pointing to a synced bag
 - **WHEN** the user changes an uploaded shot from bag A to bag B, which has a Visualizer bag
