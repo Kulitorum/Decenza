@@ -4,7 +4,7 @@
 
 - [ ] 1.1 Migration per design.md (clear dangling links, backfill by kind with `sameBean`, create finished bags, guarded drop), one transaction
 - [ ] 1.2 Remove the three rows from `kCols` and the fields from `Recipe`; `ensureTableStatic` keeps the schema-41 shape
-- [ ] 1.3 `tst_dbmigration`: identity-only recipe links a finished bag; two identity-only recipes of one bean share one created bag; unmatched one wakes when a matching bag is added; a tea recipe with no stored drink type gets a tea bag; dangling link cleared; columns gone on upgraded and fresh databases
+- [ ] 1.3 `tst_dbmigration`: identity-only recipe links a finished bag; two identity-only recipes of one bean share one created bag; unmatched one wakes when a matching bag is added; a tea recipe with no stored drink type gets a tea bag; a dangling link with an identity is relinked, one without is cleared; columns gone on upgraded and fresh databases
 
 ## 2. Storage
 
@@ -15,7 +15,7 @@
 - [ ] 2.5 Import: dedup on name + profile with the ordering in design.md; legacy source rows read with an explicit select and given a bag only on insert
 - [ ] 2.6 Promote-from-shot (`recipepromotion.cpp`, wizard `prefillFromShot`) and `applyCommunitySuggestion` send only `bagId`
 - [ ] 2.7 `recipewiringcontroller`: "has a bean" is `bagId > 0`
-- [ ] 2.8 `tst_recipestorage`: rename shows on read; restock after renaming a finished bag; restock never crosses kind; bag delete unlinks; restore after a roll does not duplicate; archived and active same-named recipes import deterministically
+- [ ] 2.8 `tst_recipestorage`: rename shows on read; restock after renaming a finished bag; restock never crosses kind; different Bean Base ids with the same names never match; bag delete unlinks; restore after a roll does not duplicate; archived and active same-named recipes import deterministically
 
 ## 3. Surfaces
 

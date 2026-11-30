@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Roll-on-finish relinks recipes to the successor bag
-When a bag is marked finished and a newer open bag of the same bean exists (`sameBean`: the same kind, and the same Bean Base id or the same roaster and coffee ignoring case), the system SHALL relink the finished bag's recipes to the newest open bag, except any whose relink would duplicate a recipe on the target (same profile and drink type). Skipped recipes SHALL stay on the finished bag. The relink SHALL be silent and announced by a toast giving the count.
+When a bag is marked finished and a newer open bag of the same bean exists (`sameBean`: the same kind, and the same Bean Base id when both have one, else the same roaster and coffee ignoring case), the system SHALL relink the finished bag's recipes to the newest open bag, except any whose relink would duplicate a recipe on the target (same profile and drink type). Skipped recipes SHALL stay on the finished bag. The relink SHALL be silent and announced by a toast giving the count.
 
 #### Scenario: Single successor bag
 - **WHEN** a bag with two linked recipes is marked finished and one newer open bag of the same bean exists
@@ -37,8 +37,12 @@ When a new bag is added — or an existing bag returns to inventory — the syst
 - **THEN** the recipes linked to the finished bag relink to the new bag
 
 #### Scenario: Either identity matches, same kind only
-- **WHEN** a stale recipe's bag and a restocked bag share a Bean Base id, or share roaster and coffee ignoring case, and are the same kind
+- **WHEN** a stale recipe's bag and a restocked bag are the same kind and share a Bean Base id, or, when either lacks one, share roaster and coffee ignoring case
 - **THEN** the recipe is a candidate for the restocked bag; a bag of the other kind never is
+
+#### Scenario: Different Bean Base ids with the same names
+- **WHEN** a stale recipe's bag and a restocked bag carry different Bean Base ids but the same roaster and coffee names
+- **THEN** they are not the same bean and the recipe is not relinked
 
 ## ADDED Requirements
 

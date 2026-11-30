@@ -31,7 +31,7 @@ Recipe create, update and clone, from MCP, the web and the app, SHALL set a reci
 - **THEN** the call is refused, names those fields, and says to pick or create a bag and pass its `bagId`
 
 ### Requirement: Existing recipes keep their bean when the copy is removed
-On upgrade, each recipe that stored a bean identity but had no bag SHALL link a bag of the recipe's kind holding that bean, preferring an open bag, then the most recently used; when none does, a finished bag of that kind and bean SHALL be created for it. The kind SHALL be tea when the recipe's drink type, derived if not stored, is a tea type, else coffee. A link to a bag that no longer exists SHALL be cleared.
+On upgrade, each recipe that stored a bean identity but had no bag SHALL link a bag of the recipe's kind holding that bean, preferring an open bag, then the most recently used; when none does, a finished bag of that kind and bean SHALL be created for it. The kind SHALL be tea when the recipe's drink type, derived if not stored, is a tea type, else coffee.
 
 #### Scenario: Identity-only recipe gains its bag
 - **WHEN** the database migrates with a recipe that names roaster "Onyx" and coffee "Geometry" but has no bag, and a finished Onyx Geometry bag exists
@@ -40,6 +40,10 @@ On upgrade, each recipe that stored a bean identity but had no bag SHALL link a 
 #### Scenario: Unmatched recipe still wakes on restock
 - **WHEN** the database migrates with a recipe naming a bean no bag has, and the user later adds a bag of that bean
 - **THEN** the recipe showed the bag-finished state until then, and relinks to the new bag
+
+#### Scenario: Link to a deleted bag
+- **WHEN** the database migrates with a recipe whose `bag_id` names a bag that no longer exists
+- **THEN** it counts as having no bag: with a stored identity it is linked like any identity-only recipe, and without one it is left bean-less
 
 #### Scenario: Tea recipe with no stored drink type keeps a tea bag
 - **WHEN** the database migrates with an identity-only recipe on a `tea_portafilter` profile and no stored drink type, whose bean also matches a coffee bag
