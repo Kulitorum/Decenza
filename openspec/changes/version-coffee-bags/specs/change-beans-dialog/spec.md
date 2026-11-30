@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Created bag added to inventory; activation follows context semantics
-When the user confirms a bag in the details form (Tier 1–5 paths), the bag SHALL be created and added to inventory. Whether it becomes the active bag, or is applied to a shot, follows the context-dependent selection semantics below — creation never unconditionally changes `activeBagId`.
+When the user confirms a bag in the details form (Tier 1–5 paths), the bag SHALL be created and added to inventory, except when the dialog was opened from a historical shot: then the confirmed bean is placed by "Finding a bag for a bean" (`bean-values`), so a bag it creates is finished and stays out of the live inventory. Whether it becomes the active bag, or is applied to a shot, follows the context-dependent selection semantics below — creation never unconditionally changes `activeBagId`.
 
 #### Scenario: Bag creation from brew settings
 - **WHEN** the user confirms a bag details form having opened the dialog from brew settings
@@ -13,7 +13,7 @@ When the user confirms a bag in the details form (Tier 1–5 paths), the bag SHA
 
 #### Scenario: Bag creation from a historical shot
 - **WHEN** the user confirms a bag details form having opened the dialog from a historical shot's detail page
-- **THEN** the new bag SHALL be created and that shot SHALL record its values
+- **THEN** the bean SHALL be placed by "Finding a bag for a bean", creating a finished bag only when none matches, and that shot SHALL record its values
 - **AND** `activeBagId` SHALL remain unchanged
 
 ### Requirement: Selection semantics depend on opening context

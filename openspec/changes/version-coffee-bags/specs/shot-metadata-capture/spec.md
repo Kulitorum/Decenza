@@ -4,7 +4,7 @@
 
 ### Requirement: Conversational bean-metadata write-back
 
-When a bean correction is parsed AND the conversation turn is anchored to a known shot, the system SHALL point that shot at a bag of the same kind whose current values equal the shot's bean with the correction applied, creating a finished bag when none matches. It SHALL NOT edit any bag.
+When a bean correction is parsed AND the conversation turn is anchored to a known shot, the system SHALL place the shot's bean with the correction applied by "Finding a bag for a bean" (`bean-values`). It SHALL NOT edit any bag.
 
 #### Scenario: Correction persists on anchored turn
 - **WHEN** the user reply parses to a non-empty `BeanCorrection` AND the active turn has a non-zero `shotId`
