@@ -362,6 +362,10 @@ pairs the two scroll adjustments. Compare a failed tap on a scrolled row with a
 successful tap after narrowing the search. Records include geometry, refresh reasons
 and text lengths, but omit draft contents; scroll movement is logged at its boundaries.
 
+For the grind wheel that jumps rows at a touch (#2253), filter by `[App][WheelJumpProbe]`.
+A DEBUG `armed` line confirms the probe ran; a WARN carries the wheel's last 40 state and
+pointer records (Flickable's private drag bounds included) and the stack that moved it.
+
 Android's `DiagnosticLog` bridge sends each runtime record through Qt once the logger
 is installed. Before Qt is available, receivers and services write prefixed logcat
 lines only. Uncaught-exception handlers and crash-report writers retain their

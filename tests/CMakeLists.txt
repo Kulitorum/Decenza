@@ -1880,6 +1880,8 @@ target_include_directories(tst_mcptools_presets PRIVATE ${CMAKE_BINARY_DIR})
 add_decenza_test(tst_webdebuglogger
     tst_webdebuglogger.cpp
     ${CMAKE_SOURCE_DIR}/src/core/crashhandler.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/wheeljumpprobe.h
+    ${CMAKE_SOURCE_DIR}/src/core/wheeljumpprobe.cpp
     ${CMAKE_BINARY_DIR}/version_code.cpp
     ${CMAKE_SOURCE_DIR}/src/remote/systemlogservicesource.h
     ${CMAKE_SOURCE_DIR}/src/remote/systemlogservicesource.cpp
@@ -1888,8 +1890,10 @@ add_library(decenza_systemlogwiretestlib STATIC)
 qt6_add_repc_sources(decenza_systemlogwiretestlib ${CMAKE_SOURCE_DIR}/src/remote/systemlogservice.rep)
 target_link_libraries(decenza_systemlogwiretestlib PUBLIC Qt6::RemoteObjects)
 target_include_directories(decenza_systemlogwiretestlib PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
+find_package(Qt6 REQUIRED COMPONENTS QuickPrivate)
 target_link_libraries(tst_webdebuglogger PRIVATE decenza_webdebugloggerlib
-    decenza_serviceoperationtestlib decenza_filebundletestlib decenza_systemlogwiretestlib Qt6::RemoteObjects decenza_zip)
+    decenza_serviceoperationtestlib decenza_filebundletestlib decenza_systemlogwiretestlib Qt6::RemoteObjects decenza_zip
+    Qt6::Qml Qt6::QuickPrivate)
 target_include_directories(tst_webdebuglogger PRIVATE ${CMAKE_BINARY_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 
 add_decenza_test(tst_systemlogservice

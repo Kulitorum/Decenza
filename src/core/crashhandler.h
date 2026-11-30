@@ -135,6 +135,11 @@ public:
     static int describeCodeAddress(void* pc, char* out, size_t size);
 #endif
 
+    /// The calling thread's stack, formatted as the crash report's backtrace section,
+    /// for a diagnostic logged by a running app. Empty on Windows, which has no
+    /// in-memory FILE stream.
+    static QString currentBacktrace();
+
 private:
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
     // SA_SIGINFO, for the interrupted pc: backtrace() inside a handler starts from

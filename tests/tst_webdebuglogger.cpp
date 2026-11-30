@@ -14,8 +14,14 @@
 #include "remote/serviceoperation.h"
 #include "remote/filebundlepolicy.h"
 
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QtQuick/private/qquickitemview_p.h>
+#include <memory>
+
 #include "core/crashhandler.h"
 #include "core/diagnosticlogging.h"
+#include "core/wheeljumpprobe.h"
 #include "mcp/mcplogfilter.h"
 #include "network/webdebuglogger.h"
 #include "remote/systemlogservicesource.h"
@@ -1803,7 +1809,49 @@ private slots:
         QVERIFY(QByteArray(out).contains("(not in a loaded image)"));
     }
 #endif
+
+    // #2253: a snap stays silent; a jump the probe did not bracket is reported with
+    // the stack that moved the view.
+    void wheelJumpProbeReportsOnlyUnbracketedJumps()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+ListView {
+    width: 100; height: 100; model: 400
+    delegate: Item { width: 100; height: 20 }
+    highlightRangeMode: ListView.StrictlyEnforceRange
+    preferredHighlightBegin: 40; preferredHighlightEnd: 60
+})", QUrl());
+        std::unique_ptr<QQuickItemView> view(qobject_cast<QQuickItemView*>(component.create()));
+        QVERIFY2(view, qPrintable(component.errorString()));
+        view->forceLayout();
+
+        WheelJumpProbe probe;
+        probe.setLabel(QStringLiteral("grind"));
+        const auto snap = [&](int index) {
+            probe.beginSnap();
+            view->positionViewAtIndex(index, QQuickItemView::Center);
+            view->setCurrentIndex(index);
+            probe.endSnap();
+        };
+        snap(200);
+        probe.attach(view.get());
+        snap(50);
+        QCOMPARE(view->currentIndex(), 50);
+
+#ifdef Q_OS_WIN
+        const char* stack = R"(\(no backtrace on this platform\))";
+#else
+        const char* stack = "Backtrace \\(";
+#endif
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(
+            QStringLiteral(R"(^\[App\]\[WheelJumpProbe\] grind selected row jumped 50 -> \d+ in one step.*)")
+                + QLatin1String(stack), QRegularExpression::DotMatchesEverythingOption));
+        view->setContentY(view->contentY() + 100 * 20);
+        QVERIFY(view->currentIndex() >= 50 + 5);
+    }
 };
 
-QTEST_GUILESS_MAIN(tst_WebDebugLogger)
+QTEST_MAIN(tst_WebDebugLogger)
 #include "tst_webdebuglogger.moc"
