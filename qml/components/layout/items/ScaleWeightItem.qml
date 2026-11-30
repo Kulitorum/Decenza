@@ -74,7 +74,6 @@ LayoutWidgetItem {
     implicitHeight: isCompact ? compactContent.implicitHeight : fullContent.implicitHeight
 
     // Accessibility: expose weight/status to screen readers
-    // Reactive computed property so TalkBack re-announces when scale state or weight changes.
     readonly property string _accessibleName: {
         if (root.showScaleWarning)
             return BLEManager.scaleConnectionFailed
@@ -88,6 +87,8 @@ LayoutWidgetItem {
         return TranslationManager.translate("idle.accessible.scale.none", "No scale connected")
     }
 
+    // Re-read the value while TalkBack sits on it (LiveAnnouncer).
+    onActiveFocusChanged: LiveAnnouncer.readoutFocusChanged(root)
     Accessible.role: Accessible.Button
     Accessible.name: root._accessibleName
     // Long-press for brew settings is only available in compact mode (scaleMouseArea).

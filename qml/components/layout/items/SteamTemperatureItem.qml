@@ -29,11 +29,15 @@ LayoutWidgetItem {
     implicitWidth: isCompact ? compactContent.implicitWidth : fullContent.implicitWidth
     implicitHeight: isCompact ? compactContent.implicitHeight : fullContent.implicitHeight
 
+    // Re-read the value while TalkBack sits on it (LiveAnnouncer).
+    onActiveFocusChanged: LiveAnnouncer.readoutFocusChanged(root)
     Accessible.role: Accessible.StaticText
     Accessible.name: root.heaterOff
-                     ? "Steam heater: " + root.offLabel
-                     : "Steam temperature: " + Theme.cToDisplay(root.currentTemp).toFixed(0) +
-                       " degrees, target: " + Theme.cToDisplay(root.targetTemp).toFixed(0) + " degrees"
+                     ? TranslationManager.translate("steamtemp.accessible.heater", "Steam heater:") + " " + root.offLabel
+                     : TranslationManager.translate("steamtemp.accessible.current", "Steam temperature:") + " " + Theme.cToDisplay(root.currentTemp).toFixed(0)
+                       + " " + TranslationManager.translate("temperature.accessible.degrees", "degrees") + ", "
+                       + TranslationManager.translate("temperature.accessible.target", "target:") + " " + Theme.cToDisplay(root.targetTemp).toFixed(0)
+                       + " " + TranslationManager.translate("temperature.accessible.degrees", "degrees")
     Accessible.focusable: true
 
     // --- COMPACT MODE (bar / status bar rendering) ---

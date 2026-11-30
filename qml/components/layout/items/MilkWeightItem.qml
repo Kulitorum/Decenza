@@ -25,6 +25,8 @@ LayoutWidgetItem {
     implicitWidth: col.implicitWidth
     implicitHeight: col.implicitHeight
 
+    // Re-read the value while TalkBack sits on it (LiveAnnouncer).
+    onActiveFocusChanged: LiveAnnouncer.readoutFocusChanged(root)
     Accessible.role: Accessible.StaticText
     Accessible.name: root.labelText + ": " + root.valueText
     Accessible.focusable: true

@@ -25,10 +25,14 @@ LayoutWidgetItem {
     implicitWidth: isCompact ? compactContent.implicitWidth : fullContent.implicitWidth
     implicitHeight: isCompact ? compactContent.implicitHeight : fullContent.implicitHeight
 
+    // Re-read the value while TalkBack sits on it (LiveAnnouncer).
+    onActiveFocusChanged: LiveAnnouncer.readoutFocusChanged(root)
     Accessible.role: Accessible.StaticText
     Accessible.name: {
-        var text = "Group temperature: " + Theme.cToDisplay(DE1Device.temperature).toFixed(1) + " degrees, target: " + Theme.cToDisplay(root.effectiveTargetTemp).toFixed(0) + " degrees"
-        if (root.isRealOverride) text += " (override active)"
+        var degrees = " " + TranslationManager.translate("temperature.accessible.degrees", "degrees")
+        var text = TranslationManager.translate("temperature.accessible.group", "Group temperature:") + " " + Theme.cToDisplay(DE1Device.temperature).toFixed(1) + degrees
+            + ", " + TranslationManager.translate("temperature.accessible.target", "target:") + " " + Theme.cToDisplay(root.effectiveTargetTemp).toFixed(0) + degrees
+        if (root.isRealOverride) text += " (" + TranslationManager.translate("temperature.accessible.override", "override active") + ")"
         return text
     }
     Accessible.focusable: true
