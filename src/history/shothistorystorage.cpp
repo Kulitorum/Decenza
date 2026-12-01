@@ -564,32 +564,49 @@ qint64 recordedBeanRow(QSqlDatabase& db, qint64 bagId, const CoffeeBag& bean, co
     return CoffeeBagStorage::placeBeanStatic(db, bean, beanNotes);
 }
 
-// The legacy shot bean columns, in the order legacyShotBean() reads them.
+// The legacy shot bean columns: BagJoin's, which kept the shot column names.
+// bean_notes is last.
 const QStringList& legacyShotBeanColumns()
 {
-    static const QStringList columns{
-        QStringLiteral("bean_brand"), QStringLiteral("bean_type"), QStringLiteral("roast_date"),
-        QStringLiteral("roast_level"), QStringLiteral("beanbase_id"), QStringLiteral("beanbase_json"),
-        QStringLiteral("frozen_date"), QStringLiteral("defrost_date"), QStringLiteral("storage_hint"),
-        QStringLiteral("opened_date"), QStringLiteral("bean_notes")};
+    static const QStringList columns = []() {
+        QStringList c;
+        for (const BagJoin::Column& col : BagJoin::columns())
+            if (col.field != BagJoin::Field::BagId)
+                c << QLatin1String(col.column);
+        return c;
+    }();
     return columns;
 }
 
-// A legacy shot row's recorded bean; `valueAt(i)` reads legacyShotBeanColumns()[i].
-CoffeeBag legacyShotBean(const std::function<QVariant(int)>& valueAt, QString* beanNotes)
+// A legacy shot row's recorded bean; `valueOf(column)` reads one of
+// legacyShotBeanColumns().
+CoffeeBag legacyShotBean(const std::function<QVariant(const QString&)>& valueOf, QString* beanNotes)
+{
+    QVariantMap shot;
+    for (const BagJoin::Column& col : BagJoin::columns())
+        if (col.field != BagJoin::Field::BagId)
+            shot.insert(QLatin1String(col.key), valueOf(QLatin1String(col.column)).toString());
+    *beanNotes = shot.value(QLatin1String(BagJoin::column(BagJoin::Field::BeanNotes).key)).toString();
+    return CoffeeBag::fromVariantMap(CoffeeBagStorage::bagFieldsFromShotFields(shot));
+}
+
+// A saved or imported shot's typed bean. The Bean Base id follows the blob.
+template <typename Shot>
+CoffeeBag typedShotBean(const Shot& shot, const QString& beanBrand, const QString& beanType,
+                        const QString& beverageType)
 {
     CoffeeBag bean;
-    bean.roasterName = valueAt(0).toString();
-    bean.coffeeName = valueAt(1).toString();
-    bean.roastDate = valueAt(2).toString();
-    bean.roastLevel = valueAt(3).toString();
-    bean.beanBaseId = valueAt(4).toString();
-    bean.beanBaseData = valueAt(5).toString();
-    bean.frozenDate = valueAt(6).toString();
-    bean.defrostDate = valueAt(7).toString();
-    bean.storageHint = valueAt(8).toString();
-    bean.openedDate = valueAt(9).toString();
-    *beanNotes = valueAt(10).toString();
+    bean.roasterName = beanBrand;
+    bean.coffeeName = beanType;
+    bean.roastDate = shot.roastDate;
+    bean.roastLevel = shot.roastLevel;
+    bean.beanBaseData = shot.beanBaseJson;
+    bean.beanBaseId = BeanBaseBlob::canonicalId(shot.beanBaseJson);
+    bean.frozenDate = shot.frozenDate;
+    bean.defrostDate = shot.defrostDate;
+    bean.storageHint = shot.storageHint;
+    bean.openedDate = shot.openedDate;
+    bean.kind = BeverageType::bagKind(beverageType);
     return bean;
 }
 
@@ -642,19 +659,8 @@ qint64 savedShotBeanRow(QSqlDatabase& db, const ShotSaveData& data)
             return CoffeeBagStorage::currentValuesIdStatic(db, data.bagId);
         }
     }
-    CoffeeBag bean;
-    bean.roasterName = data.beanBrand;
-    bean.coffeeName = data.beanType;
-    bean.roastDate = data.roastDate;
-    bean.roastLevel = data.roastLevel;
-    bean.beanBaseData = data.beanBaseJson;
-    bean.beanBaseId = BeanBaseBlob::canonicalId(data.beanBaseJson);
-    bean.frozenDate = data.frozenDate;
-    bean.defrostDate = data.defrostDate;
-    bean.storageHint = data.storageHint;
-    bean.openedDate = data.openedDate;
-    bean.kind = BeverageType::bagKind(data.beverageType);
-    return CoffeeBagStorage::placeBeanStatic(db, bean, QString());
+    return CoffeeBagStorage::placeBeanStatic(
+        db, typedShotBean(data, data.beanBrand, data.beanType, data.beverageType), QString());
 }
 
 } // namespace
@@ -1127,7 +1133,7 @@ bool ShotHistoryStorage::runMigrations()
                                 .arg(legacyShotBeanColumns().join(QStringLiteral(", s."))));
             while (ok && query.next()) {
                 QString notes;
-                CoffeeBag bean = legacyShotBean([&](int i) { return query.value(4 + i); }, &notes);
+                CoffeeBag bean = legacyShotBean([&](const QString& column) { return query.value(column); }, &notes);
                 const qint64 bagId = query.value(1).toLongLong();
                 if (bagId <= 0 && !CoffeeBagStorage::hasBeanIdentity(bean))
                     continue;
@@ -1196,12 +1202,11 @@ bool ShotHistoryStorage::runMigrations()
                 ok = false;
             }
         }
-        if (ok) {
-            step = {"index shots.bean_values_id", {}};
-            ok = query.exec("CREATE INDEX IF NOT EXISTS idx_shots_bean_values ON shots(bean_values_id)");
-            if (!ok)
-                step.error = query.lastError().text();
-        }
+        // A speed aid, not a schema fact: its failure must not hold the version.
+        if (ok && !query.exec("CREATE INDEX IF NOT EXISTS idx_shots_bean_values ON shots(bean_values_id)"))
+            DIAG_WARN(STORAGE, "ShotHistoryStorage") << "migration 56: idx_shots_bean_values not created -"
+                                                     << query.lastError().text()
+                                                     << "- bag edits and deletes scan shots until it exists";
         for (const char* sql : kShotsFtsStatements) {
             if (!ok)
                 break;
@@ -3221,34 +3226,33 @@ const QList<QPair<QString, QString>>& shotMetadataFieldMap()
 }
 
 // bean-values "Correcting one shot's bean re-points it": a bag pick (bagId)
-// links the bag's current row; these keys name values instead, and the shot
-// links the row "Finding a bag for a bean" returns for its bean with them
-// applied. No bean text is written to a shot or a bag.
-const QList<QPair<QString, QString>>& beanCorrectionKeys()
+// links the bag's current row; these keys (the shot's bean fields but its
+// notes) name values instead, and the shot links the row "Finding a bag for a
+// bean" returns for its bean with them applied. No bean text is written to a
+// shot or a bag.
+const QStringList& beanCorrectionKeys()
 {
-    static const QList<QPair<QString, QString>> keys{
-        {QStringLiteral("beanBrand"), QStringLiteral("roasterName")},
-        {QStringLiteral("beanType"), QStringLiteral("coffeeName")},
-        {QStringLiteral("roastDate"), QStringLiteral("roastDate")},
-        {QStringLiteral("roastLevel"), QStringLiteral("roastLevel")},
-        {QStringLiteral("beanBaseJson"), QStringLiteral("beanBaseData")},
-        {QStringLiteral("beanBaseId"), QStringLiteral("beanBaseId")},
-        {QStringLiteral("frozenDate"), QStringLiteral("frozenDate")},
-        {QStringLiteral("defrostDate"), QStringLiteral("defrostDate")},
-        {QStringLiteral("storageHint"), QStringLiteral("storageHint")},
-        {QStringLiteral("openedDate"), QStringLiteral("openedDate")}};
+    static const QStringList keys = []() {
+        QStringList k;
+        for (const BagJoin::Column& c : BagJoin::columns())
+            if (c.field != BagJoin::Field::BeanNotes && c.field != BagJoin::Field::BagId)
+                k << QLatin1String(c.key);
+        return k;
+    }();
     return keys;
 }
 
 // The row a value-naming correction links: the shot's recorded bean with
-// `corrections` applied, placed from its own bag. 0 = no bean, -1 = failure,
-// nullopt = no such shot.
-std::optional<qint64> correctedBeanRow(QSqlDatabase& db, qint64 shotId, const QVariantMap& corrections)
+// `corrections` applied, placed from its own bag. 0 = no bean, -1 = failure
+// (`refusal` set when the corrected bean fails CoffeeBag::writeError), nullopt
+// = no such shot.
+std::optional<qint64> correctedBeanRow(QSqlDatabase& db, qint64 shotId, const QVariantMap& corrections,
+                                       QString* refusal)
 {
     using BagJoin::Field;
-    const QList<Field> fields{Field::Roaster, Field::Coffee, Field::RoastDate, Field::RoastLevel,
-                              Field::BeanBaseJson, Field::BeanBaseId, Field::FrozenDate, Field::DefrostDate,
-                              Field::StorageHint, Field::OpenedDate, Field::BeanNotes, Field::BagId};
+    QList<Field> fields;
+    for (const BagJoin::Column& c : BagJoin::columns())
+        fields << c.field;
     QSqlQuery q(db);
     q.prepare(QStringLiteral("SELECT %1, s.beverage_type, b.kind FROM shots s %2 "
                              "LEFT JOIN coffee_bags b ON b.id = %3 WHERE s.id = ?")
@@ -3262,21 +3266,31 @@ std::optional<qint64> correctedBeanRow(QSqlDatabase& db, qint64 shotId, const QV
         return std::nullopt;
     QVariantMap recorded;
     BagJoin::readInto(q, fields, recorded);
-    QVariantMap applied;
-    for (const auto& [metaKey, bagKey] : beanCorrectionKeys())
-        applied.insert(bagKey, corrections.contains(metaKey) ? corrections.value(metaKey).toString()
-                                                              : recorded.value(metaKey).toString());
+    QVariantMap corrected;
+    for (const QString& key : beanCorrectionKeys())
+        if (corrections.contains(key))
+            corrected.insert(key, corrections.value(key).toString());
     // The Bean Base id follows a new blob unless the correction names one.
     if (corrections.contains(QStringLiteral("beanBaseJson")) && !corrections.contains(QStringLiteral("beanBaseId")))
-        applied.insert(QStringLiteral("beanBaseId"),
-                       BeanBaseBlob::canonicalId(corrections.value(QStringLiteral("beanBaseJson")).toString()));
-    CoffeeBag bean = CoffeeBag::fromVariantMap(applied);
+        corrected.insert(QStringLiteral("beanBaseId"),
+                         BeanBaseBlob::canonicalId(corrections.value(QStringLiteral("beanBaseJson")).toString()));
     const qint64 ownBag = q.value(QLatin1String(BagJoin::column(Field::BagId).column)).toLongLong();
-    const QString kind = q.value(QStringLiteral("kind")).toString();
-    bean.kind = !kind.isEmpty() ? kind : BeverageType::bagKind(q.value(QStringLiteral("beverage_type")).toString());
+    const QString bagKind = q.value(QStringLiteral("kind")).toString();
+    QVariantMap stored = CoffeeBagStorage::bagFieldsFromShotFields(recorded);
+    stored.insert(QStringLiteral("kind"), !bagKind.isEmpty()
+                      ? bagKind : BeverageType::bagKind(q.value(QStringLiteral("beverage_type")).toString()));
     const QString notes = recorded.value(QStringLiteral("beanNotes")).toString();
     q.finish();
-    return CoffeeBagStorage::placeBeanStatic(db, bean, notes, ownBag);
+    // The check a bag edit of the same values passes (frozen before roast, ...).
+    const QVariantMap changes = CoffeeBagStorage::bagFieldsFromShotFields(corrected);
+    if (const QString why = CoffeeBag::writeError(stored, changes, QDate::currentDate()); !why.isEmpty()) {
+        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "shot" << shotId << "bean correction refused:" << why;
+        if (refusal)
+            *refusal = why;
+        return -1;
+    }
+    stored.insert(changes);
+    return CoffeeBagStorage::placeBeanStatic(db, CoffeeBag::fromVariantMap(stored), notes, ownBag);
 }
 
 // A re-point marks the bean fields and the shot's Visualizer coffee bag link.
@@ -3299,8 +3313,7 @@ bool ShotHistoryStorage::validateShotMetadataRequest(const QVariantMap& metadata
     for (auto it = metadata.cbegin(); it != metadata.cend(); ++it) {
         const auto field = std::find_if(shotMetadataFieldMap().cbegin(), shotMetadataFieldMap().cend(),
             [&it](const auto& pair) { return pair.first == it.key(); });
-        const bool beanKey = std::any_of(beanCorrectionKeys().cbegin(), beanCorrectionKeys().cend(),
-                                         [&it](const auto& pair) { return pair.first == it.key(); });
+        const bool beanKey = beanCorrectionKeys().contains(it.key());
         if (field == shotMetadataFieldMap().cend() && it.key() != QLatin1String("bagId") && !beanKey)
             return fail(QStringLiteral("invalidFields"));
         const int type = it.value().metaType().id();
@@ -3353,9 +3366,9 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
     // through untouched.
     QVariantMap metadata = metadataIn;
     QVariantMap corrections;
-    for (const auto& pair : beanCorrectionKeys())
-        if (metadata.contains(pair.first))
-            corrections.insert(pair.first, metadata.take(pair.first));
+    for (const QString& key : beanCorrectionKeys())
+        if (metadata.contains(key))
+            corrections.insert(key, metadata.take(key));
     // A bag links its current values row and wins over values sent with it;
     // bagId <= 0 with no values is no bean, and with values (a bean seen in
     // history, not a bag) places them.
@@ -3363,7 +3376,7 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
     if (!corrections.isEmpty()
         && !bagIdIsSet(metadata.value(QStringLiteral("bagId"), -1).toLongLong())) {
         metadata.remove(QStringLiteral("bagId"));
-        const std::optional<qint64> row = correctedBeanRow(db, shotId, corrections);
+        const std::optional<qint64> row = correctedBeanRow(db, shotId, corrections, refusal);
         if (!row) {
             DIAG_WARN(STORAGE, "ShotHistoryStorage") << "No shot with id" << shotId << "to update";
             return false;
@@ -4533,9 +4546,9 @@ bool ShotHistoryStorage::importDatabaseStatic(const QString& destDbPath, const Q
                 // "Device transfer keeps each shot's values").
                 if (srcLegacyBean) {
                     QString beanNotes;
-                    // A source before migration 32 lacks some of these columns.
-                    CoffeeBag bean = legacyShotBean([&](int i) {
-                        const int index = srcRecord.indexOf(legacyShotBeanColumns().at(i));
+                    // A missing column reads as empty, as the shot copy above treats one.
+                    CoffeeBag bean = legacyShotBean([&](const QString& column) {
+                        const int index = srcRecord.indexOf(column);
                         return index >= 0 ? srcShots.value(index) : QVariant();
                     }, &beanNotes);
                     const int srcBag = srcRecord.indexOf(QStringLiteral("bag_id"));
@@ -4543,11 +4556,15 @@ bool ShotHistoryStorage::importDatabaseStatic(const QString& destDbPath, const Q
                     bean.kind = BeverageType::bagKind(srcShots.value(QStringLiteral("beverage_type")).toString());
                     const qint64 valuesId = bagId > 0 || CoffeeBagStorage::hasBeanIdentity(bean)
                         ? recordedBeanRow(destDb, bagId, bean, beanNotes) : 0;
+                    if (valuesId < 0) {
+                        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "importDatabaseStatic: could not place the bean of shot"
+                                                                 << uuid << "(see above)";
+                        destDb.rollback();
+                        goto cleanup;
+                    }
                     QSqlQuery link(destDb);
-                    if (valuesId < 0 || (valuesId > 0 && !(link.prepare(QStringLiteral(
-                                                               "UPDATE shots SET bean_values_id = ? WHERE id = ?"))
-                                                           && (link.addBindValue(valuesId), link.addBindValue(newId),
-                                                               link.exec())))) {
+                    if (valuesId > 0 && !(link.prepare(QStringLiteral("UPDATE shots SET bean_values_id = ? WHERE id = ?"))
+                                          && (link.addBindValue(valuesId), link.addBindValue(newId), link.exec()))) {
                         DIAG_WARN(STORAGE, "ShotHistoryStorage") << "importDatabaseStatic: could not link the bean of shot"
                                                                  << uuid << ":" << link.lastError().text();
                         destDb.rollback();
@@ -4590,6 +4607,12 @@ bool ShotHistoryStorage::importDatabaseStatic(const QString& destDbPath, const Q
                 }
 
                 imported++;
+            }
+            if (srcShots.lastError().isValid()) {  // next() ends on an error as at the last row
+                DIAG_WARN(STORAGE, "ShotHistoryStorage") << "importDatabaseStatic: source shot scan failed:"
+                                                         << srcShots.lastError().text();
+                destDb.rollback();
+                goto cleanup;
             }
 
             // After the shot loop: anchors reference shots, so both id maps must be complete.
@@ -4905,18 +4928,8 @@ qint64 ShotHistoryStorage::importShotRecordStatic(QSqlDatabase& db, const ShotRe
     }
 
     // bean-values "Imported shots get a bag".
-    CoffeeBag importBean;
-    importBean.roasterName = record.summary.beanBrand;
-    importBean.coffeeName = record.summary.beanType;
-    importBean.roastDate = record.roastDate;
-    importBean.roastLevel = record.roastLevel;
-    importBean.beanBaseData = record.beanBaseJson;
-    importBean.beanBaseId = BeanBaseBlob::canonicalId(record.beanBaseJson);
-    importBean.frozenDate = record.frozenDate;
-    importBean.defrostDate = record.defrostDate;
-    importBean.storageHint = record.storageHint;
-    importBean.openedDate = record.openedDate;
-    importBean.kind = BeverageType::bagKind(record.summary.beverageType);
+    const CoffeeBag importBean = typedShotBean(record, record.summary.beanBrand, record.summary.beanType,
+                                               record.summary.beverageType);
     query.finish();
     const qint64 importBeanValuesId = CoffeeBagStorage::placeBeanStatic(db, importBean, record.beanNotes);
     if (importBeanValuesId < 0) {

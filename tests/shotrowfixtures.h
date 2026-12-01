@@ -29,6 +29,7 @@
 #include "history/shotprojection.h"
 #include "history/equipmentstorage.h"
 #include "history/coffeebagstorage.h"
+#include "network/beanbase_blob.h"
 #include "profile/beveragetype.h"
 #include "history/upgradefloor.h"
 
@@ -141,31 +142,43 @@ inline qint64 beanValuesFor(QSqlDatabase& db, qint64 bagId, CoffeeBag bean,
     return id;
 }
 
-// Re-point one shot at the bean it recorded with `edit` applied, as a
-// correction does (bean-values): the row "Finding a bag for a bean" returns.
+// Re-point one shot at the bean it recorded with `edit` applied, through the
+// production correction (ShotHistoryStorage::updateShotMetadataStatic).
 // Replaces a raw `UPDATE shots SET bean_brand = ...` from before bean values.
 template<typename Edit>
 inline bool editShotBean(QSqlDatabase& db, qint64 shotId, Edit&& edit)
 {
     const ShotRecord record = ShotHistoryStorage::loadShotRecordStatic(db, shotId);
+    const auto fields = [](const CoffeeBag& b) {
+        return QVariantMap{{"beanBrand", b.roasterName}, {"beanType", b.coffeeName},
+                           {"roastDate", b.roastDate}, {"roastLevel", b.roastLevel},
+                           {"beanBaseJson", b.beanBaseData}, {"beanBaseId", b.beanBaseId},
+                           {"frozenDate", b.frozenDate}, {"defrostDate", b.defrostDate},
+                           {"storageHint", b.storageHint}, {"openedDate", b.openedDate}};
+    };
     CoffeeBag bean;
     bean.roasterName = record.summary.beanBrand;
     bean.coffeeName = record.summary.beanType;
     bean.roastDate = record.roastDate;
     bean.roastLevel = record.roastLevel;
     bean.beanBaseData = record.beanBaseJson;
+    bean.beanBaseId = BeanBaseBlob::canonicalId(record.beanBaseJson);
     bean.frozenDate = record.frozenDate;
     bean.defrostDate = record.defrostDate;
     bean.storageHint = record.storageHint;
     bean.openedDate = record.openedDate;
+    const QVariantMap before = fields(bean);
     edit(bean);
-    const qint64 valuesId = beanValuesFor(db, 0, bean, record.summary.beverageType, record.beanNotes);
-    QSqlQuery q(db);
-    q.prepare(QStringLiteral("UPDATE shots SET bean_values_id = ? WHERE id = ?"));
-    q.addBindValue(valuesId > 0 ? QVariant(valuesId) : QVariant());
-    q.addBindValue(shotId);
-    if (valuesId < 0 || !q.exec()) {
-        qWarning() << "editShotBean failed:" << q.lastError().text();
+    QVariantMap corrections;
+    const QVariantMap after = fields(bean);
+    for (auto it = after.cbegin(); it != after.cend(); ++it)
+        if (it.value() != before.value(it.key()))
+            corrections.insert(it.key(), it.value());
+    if (corrections.isEmpty())
+        return true;
+    QString refusal;
+    if (!ShotHistoryStorage::updateShotMetadataStatic(db, shotId, corrections, &refusal)) {
+        qWarning() << "editShotBean failed:" << refusal;
         return false;
     }
     return true;
@@ -378,6 +391,7 @@ inline bool restoreLegacyBeanShape(QSqlDatabase& db)
     }
     statements << QStringLiteral("DROP VIEW IF EXISTS bags_current")
                << QStringLiteral("DROP INDEX IF EXISTS idx_shots_bean_values")
+               << QStringLiteral("DROP TABLE IF EXISTS bean_values_fts")
                << QStringLiteral("DROP TABLE bean_values")
                << QStringLiteral("ALTER TABLE shots DROP COLUMN bean_values_id")
                << QStringLiteral("ALTER TABLE coffee_bags DROP COLUMN current_values_id")

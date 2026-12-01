@@ -413,7 +413,9 @@ public:
 
     // Persist a parsed BeanCorrection back to the anchored shot via
     // ShotHistoryStorage, which re-points that shot to the row "Finding a bag
-    // for a bean" returns (bean-values); no bag or other shot changes. No-op when ANY of:
+    // for a bean" returns (bean-values), which may add a finished bag or a
+    // values row but changes no existing bag's current values and no other
+    // shot. No-op when ANY of:
     //   - shotId is 0,
     //   - m_shotHistory is unset,
     //   - parser returns std::nullopt,

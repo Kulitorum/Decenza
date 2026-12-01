@@ -1077,6 +1077,10 @@ private slots:
             shot("renamed-b", bagId, "Peru Honey", "2026-01-05", R"({"origin":"Peru"})", {});
             shot("gone-bag", 999, "Geometry", "", {}, "Imported notes");
             shot("no-bean", QVariant(), "", "", {}, {});
+            // The coffee bag's names on a bag-less tea shot: a tea bag of its own.
+            QVERIFY(q.exec("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, beverage_type, "
+                           "bean_brand, bean_type, roast_date) VALUES ('tea', 1000, 'P', 30, 'tea', "
+                           "'Prodigal', 'Peru Honey V2', '2026-01-05')"));
         });
         { ShotHistoryStorage s; initAndClose(path, s); }
 
@@ -1106,6 +1110,9 @@ private slots:
             QCOMPARE(gone.value(3).toString(), QString("Imported notes"));
             QVERIFY(!CoffeeBagStorage::loadBagStatic(db, gone.value(1).toLongLong()).inInventory);
             QVERIFY(row("no-bean").value(0).isNull());
+            const qint64 teaBag = row("tea").value(1).toLongLong();
+            QVERIFY(teaBag > 0 && teaBag != bagId);
+            QCOMPARE(CoffeeBagStorage::loadBagStatic(db, teaBag).kind, QString("tea"));
             // The marker stayed on the bag, out of its values.
             QVERIFY(!row("same").value(4).toString().contains("link"));
             QVERIFY(CoffeeBagStorage::loadBagStatic(db, bagId).beanBaseData.contains("linkDead"));
@@ -1837,6 +1844,26 @@ private slots:
         QVERIFY(spy.wait(3000));
         QCOMPARE(spy.last().at(2).toInt(), 3);
         QCOMPARE(spy.last().at(0).toList().size(), 3);
+
+        // Bean words fold case and accents as shots_fts does: "cafe" finds
+        // "Café", "RÖSTEREI" finds "Rösterei".
+        withRawDb(path, "bag_accent_seed", [&](QSqlDatabase& db) {
+            CoffeeBag bag;
+            bag.roasterName = QString::fromUtf8("Rösterei");
+            bag.coffeeName = QString::fromUtf8("Café Kiambu");
+            const qint64 bagId = CoffeeBagStorage::insertBagStatic(db, bag);
+            QSqlQuery sh(db);
+            sh.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bean_values_id) "
+                       "VALUES ('b-accent', 5000, 'P', 30, ?)");
+            sh.addBindValue(CoffeeBagStorage::currentValuesIdStatic(db, bagId));
+            QVERIFY(sh.exec());
+        });
+        s.requestShotsFiltered({{"searchText", "cafe"}}, 0, 50);
+        QVERIFY(spy.wait(3000));
+        QCOMPARE(spy.last().at(2).toInt(), 1);
+        s.requestShotsFiltered({{"searchText", QString::fromUtf8("RÖSTEREI kiambu")}}, 0, 50);
+        QVERIFY(spy.wait(3000));
+        QCOMPARE(spy.last().at(2).toInt(), 1);
 
         s.close();
     }

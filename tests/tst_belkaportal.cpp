@@ -1894,6 +1894,18 @@ private slots:
             QVERIFY(!analysis.value("measurementReliable").toBool());
             QVERIFY(analysis.value("uncertaintyReasons").toStringList().contains(QStringLiteral("cup_mass_mismatch")));
         });
+        // Another roast date is another bag: with none of its own references it
+        // falls back to the same coffee's.
+        auto otherRoast = makePortalRecord(QStringLiteral("target-other-roast"), 1700001000, 32.0, 7.6, 0.0);
+        otherRoast.roastDate = QStringLiteral("2023-11-15");
+        const qint64 otherRoastId = storage.importShotRecord(otherRoast, true);
+        QVERIFY(otherRoastId > 0);
+        withTempDb(dbPath, "portal_other_roast", [&](QSqlDatabase& db) {
+            const auto analysis = ShotHistoryStorage::convertShotRecord(
+                ShotHistoryStorage::loadShotRecordStatic(db, otherRoastId)).portalAnalysis;
+            QCOMPARE(analysis.value(QStringLiteral("calibrated")).toBool(), true);
+            QCOMPARE(analysis.value(QStringLiteral("calibrationScope")).toString(), QStringLiteral("bean"));
+        });
         storage.close();
         QTRY_VERIFY(storage.isDbWorkIdle());
 

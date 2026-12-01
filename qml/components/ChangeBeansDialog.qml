@@ -48,6 +48,9 @@ DecenzaDialog {
     property string mode: "search"
     // "create" -> requestCreateBag on confirm; "edit" -> requestUpdateBag
     property string formMode: "create"
+    // A history pick places the bean in a finished bag, so the bag's own dose,
+    // yield and notes would be discarded: the form does not offer them.
+    readonly property bool formHasBagOnlyFields: !(context === "historicalShot" && formMode !== "edit")
     // Bag kind (add-recipe-wizard-tea): stamped by the entry point ("Bag of
     // Coffee" / "Bag of Tea" / edit's bag row) and immutable after creation.
     // Tea mode is SUBTRACTION over the coffee form: the Visualizer canonical
@@ -2534,6 +2537,7 @@ DecenzaDialog {
                     }
 
                     FieldRow {
+                        visible: root.formHasBagOnlyFields
                         labelKey: "changebeans.form.dose"
                         labelFallback: "Dose"
 
@@ -2607,8 +2611,8 @@ DecenzaDialog {
                         }
                     }
 
-                    // Notes — always visible.
                     ColumnLayout {
+                        visible: root.formHasBagOnlyFields
                         Layout.fillWidth: true
                         spacing: Theme.scaled(10)
 

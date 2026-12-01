@@ -1369,7 +1369,7 @@ private slots:
 
         const QString metadataId = service->newRequestId();
         service->requestShotMetadataUpdate(metadataId, firstShotId,
-                                           {{QStringLiteral("espressoNotes"), QStringLiteral("Coffee B")} });
+                                           {{QStringLiteral("beanType"), QStringLiteral("Coffee B")} });
         QTRY_COMPARE(historySpy.count(), 3);
         QCOMPARE(historySpy.last().at(0).toString(), metadataId);
         QCOMPARE(historySpy.last().at(1).toString(), QStringLiteral("updateShotMetadata"));
@@ -1384,7 +1384,9 @@ private slots:
             db.setDatabaseName(directory.filePath(QStringLiteral("recipe-context.db")));
             QVERIFY(db.open());
             QSqlQuery query(db);
-            query.prepare(QStringLiteral("SELECT espresso_notes FROM shots WHERE id = ?"));
+            // A bean correction re-points the shot to a row holding it.
+            query.prepare(QStringLiteral("SELECT v.coffee_name FROM shots s "
+                                         "JOIN bean_values v ON v.id = s.bean_values_id WHERE s.id = ?"));
             query.addBindValue(firstShotId);
             QVERIFY(query.exec());
             QVERIFY(query.next());
@@ -1408,7 +1410,7 @@ private slots:
         QTRY_VERIFY(service->historyReady());
         historySpy.clear();
         const QVariantMap grindQuery{{QStringLiteral("beanBrand"), QStringLiteral("Roaster")},
-                                    {QStringLiteral("beanType"), QStringLiteral("Coffee A")},
+                                    {QStringLiteral("beanType"), QStringLiteral("Coffee B")},
                                     {QStringLiteral("roastLevel"), QString()},
                                     {QStringLiteral("equipmentId"), 0}};
         const QString unscopedId = service->newRequestId();
@@ -1441,7 +1443,7 @@ private slots:
         service->requestHistory(defaultId, QStringLiteral("recipeGrindDefault"),
                                 {{QStringLiteral("beanBaseId"), QString()},
                                  {QStringLiteral("beanBrand"), QStringLiteral("Roaster")},
-                                 {QStringLiteral("beanType"), QStringLiteral("Coffee A")}});
+                                 {QStringLiteral("beanType"), QStringLiteral("Coffee B")}});
         QTRY_COMPARE(historySpy.count(), 4);
         QCOMPARE(historySpy.last().at(0).toString(), defaultId);
         QVERIFY(historySpy.last().at(2).toBool());

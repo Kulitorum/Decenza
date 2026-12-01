@@ -2633,7 +2633,7 @@ private slots:
                          QStringLiteral("TestBean"), QString(), kbOf(QStringLiteral("Adaptive v2")))
                          .value(QStringLiteral("reason")).toString(), QStringLiteral("noEquipment"));
 
-            // A bag with no roaster: its shots store '' and the caller passes a null
+            // A bag with no roaster: its shots' rows store NULL and the caller passes a null
             // QString, which binds SQL NULL. It must still find the bag's shots.
             QSqlQuery all(db);
             QVERIFY(all.exec(QStringLiteral("SELECT id FROM shots")));

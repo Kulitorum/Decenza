@@ -327,7 +327,7 @@ public:
     // The bag holding the same bean as `probe`, Bean Base id matches first.
     // NewestFirst orders by id (roll-on-finish); OpenThenRecent prefers open
     // bags, then last_used (the recipe upgrade). With `roastDate`, only bags
-    // whose roast date names the same day (RoastDate::toIso). 0 when none, -1
+    // whose roast date names the same day (RoastDate::dayKey). 0 when none, -1
     // when the query fails.
     enum class SameBeanOrder { NewestFirst, OpenThenRecent };
     static qint64 findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag& probe, qint64 excludeId,
@@ -335,8 +335,8 @@ public:
                                         const std::optional<QString>& roastDate = std::nullopt);
 
     // bean-values "Finding a bag for a bean": `bean` (its shot-visible values
-    // and kind) placed in `ownBagId` when that bag holds the same bean and roast
-    // date, else in the same-bean bag of its kind with that roast date, else in
+    // and kind) placed in `ownBagId` when any of its rows holds the same bean
+    // and roast date, else in the same-bean bag of its kind with that roast date, else in
     // a new finished bag; returns the row of that bag holding exactly those
     // values and `beanNotes`, inserted when none does. 0 when `bean` names no
     // bean, -1 on failure. Inside the caller's transaction.
@@ -371,12 +371,17 @@ public:
     // Create the coffee_bags table if missing, in its schema-41 shape. Used by
     // the createTables() baseline and tests.
     static bool ensureTableStatic(QSqlDatabase& db);
-    // The bag half of migration 56 (version-coffee-bags): bean_values, each
+    // The bag half of migration 56 (version-coffee-bags): bean_values and its
+    // search index bean_values_fts, each
     // bag's current row from its own columns (markers split out to
     // beanbase_markers), the moved columns dropped, and the bags_current view.
     // Idempotent; runs inside the caller's transaction. Tests that build bag
     // tables directly run it after ensureTableStatic.
     static bool migrateBagValuesStatic(QSqlDatabase& db, QString* error = nullptr);
+
+    // A shot's bean fields (BagJoin keys: beanBrand, beanType, ...) under their
+    // bag keys (roasterName, coffeeName, ...); keys with no bag value are dropped.
+    static QVariantMap bagFieldsFromShotFields(const QVariantMap& shotFields);
 
     // Inserts the bag and its current bean_values row (holding `beanNotes`).
     static qint64 insertBagStatic(QSqlDatabase& db, const CoffeeBag& bag, const QString& beanNotes = {});

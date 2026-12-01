@@ -87,7 +87,6 @@ struct BagCol {
     const char* key;                              // camelCase CoffeeBag / QVariantMap key
     bool visualizer;                              // Visualizer stores this on its bean record
     bool writable;                                // in INSERT + the update map (false only for autoincrement id)
-    bool values;                                  // shot-visible: lives in the bag's current bean_values row
     void (*read)(CoffeeBag&, const QVariant&);    // SELECT row value -> field (read positionally)
     QVariant (*bind)(const CoffeeBag&);           // field -> INSERT bind (NULL-collapsing); null when !writable
     QVariant (*get)(const CoffeeBag&);            // field -> QVariantMap value
@@ -114,57 +113,52 @@ void setYieldMode(CoffeeBag& b, const QVariant& v) { b.yieldMode = YieldSpec::no
 // strings sync; storage_hint/opened_date and the visualizer_* strings do not).
 // The numeric/bool columns are local-only, except in_inventory, spelled out below.
 #define COL_STR(sqlName, member, viz) \
-    BagCol{ sqlName, #member, viz, true, false, \
-            &readStr<&CoffeeBag::member>, &bindStr<&CoffeeBag::member>, \
-            &getMember<&CoffeeBag::member>, &setStr<&CoffeeBag::member> }
-// A shot-visible string (bean-values "Shot-visible values are defined once").
-#define COL_VAL(sqlName, member, viz) \
-    BagCol{ sqlName, #member, viz, true, true, \
+    BagCol{ sqlName, #member, viz, true, \
             &readStr<&CoffeeBag::member>, &bindStr<&CoffeeBag::member>, \
             &getMember<&CoffeeBag::member>, &setStr<&CoffeeBag::member> }
 #define COL_DBL(sqlName, member) \
-    BagCol{ sqlName, #member, false, true, false, \
+    BagCol{ sqlName, #member, false, true, \
             &readDbl<&CoffeeBag::member>, &bindDbl<&CoffeeBag::member>, \
             &getMember<&CoffeeBag::member>, &setDbl<&CoffeeBag::member> }
 #define COL_BOOL(sqlName, member) \
-    BagCol{ sqlName, #member, false, true, false, \
+    BagCol{ sqlName, #member, false, true, \
             &readBool<&CoffeeBag::member>, &bindBool<&CoffeeBag::member>, \
             &getMember<&CoffeeBag::member>, &setBool<&CoffeeBag::member> }
 #define COL_EPOCH(sqlName, member) \
-    BagCol{ sqlName, #member, false, true, false, \
+    BagCol{ sqlName, #member, false, true, \
             &readI64<&CoffeeBag::member>, &bindEpoch<&CoffeeBag::member>, \
             &getMember<&CoffeeBag::member>, &setI64<&CoffeeBag::member> }
 #define COL_ID(sqlName, member) \
-    BagCol{ sqlName, #member, false, false, false, \
+    BagCol{ sqlName, #member, false, false, \
             &readI64<&CoffeeBag::member>, nullptr, \
             &getMember<&CoffeeBag::member>, &setI64<&CoffeeBag::member> }
 
 const BagCol kCols[] = {
     COL_ID   ("id",                    id),
-    COL_VAL  ("roaster_name",          roasterName,         true),
-    COL_VAL  ("coffee_name",           coffeeName,          true),
-    COL_VAL  ("roast_date",            roastDate,           true),
-    COL_VAL  ("roast_level",           roastLevel,          true),
-    BagCol   { "kind", "kind", false, true, false,
+    COL_STR  ("roaster_name",          roasterName,         true),
+    COL_STR  ("coffee_name",           coffeeName,          true),
+    COL_STR  ("roast_date",            roastDate,           true),
+    COL_STR  ("roast_level",           roastLevel,          true),
+    BagCol   { "kind", "kind", false, true,
                &readStr<&CoffeeBag::kind>, &bindKind,
                &getMember<&CoffeeBag::kind>, &setStr<&CoffeeBag::kind> },
-    COL_VAL  ("beanbase_id",           beanBaseId,          true),
-    COL_VAL  ("beanbase_json",         beanBaseData,        true),
-    COL_VAL  ("frozen_date",           frozenDate,          true),
-    COL_VAL  ("defrost_date",          defrostDate,         true),
+    COL_STR  ("beanbase_id",           beanBaseId,          true),
+    COL_STR  ("beanbase_json",         beanBaseData,        true),
+    COL_STR  ("frozen_date",           frozenDate,          true),
+    COL_STR  ("defrost_date",          defrostDate,         true),
     // Non-frozen storage lifecycle (bean-freshness-followup). Local-only
     // (visualizer=false): the AI reads them, but Visualizer's coffee-bag
     // record has no equivalent field, so an edit touching only these two
     // must NOT trigger a bag PATCH (touchesVisualizerFields stays false).
     // Unlike frozen_date/defrost_date above (visualizer=true — they map to
     // Visualizer's frozen_date/defrosted_date), these have no remote home.
-    COL_VAL  ("storage_hint",          storageHint,         false),
-    COL_VAL  ("opened_date",           openedDate,          false),
+    COL_STR  ("storage_hint",          storageHint,         false),
+    COL_STR  ("opened_date",           openedDate,          false),
     COL_STR  ("notes",                 notes,               true),
     COL_DBL  ("start_weight_g",        startWeightG),
     // Visualizer-synced since its API takes archived_at: finishing a bag
     // archives it there (VisualizerSync::bagArchiveForPush).
-    BagCol   { "in_inventory", "inInventory", true, true, false,
+    BagCol   { "in_inventory", "inInventory", true, true,
                &readBool<&CoffeeBag::inInventory>, &bindBool<&CoffeeBag::inInventory>,
                &getMember<&CoffeeBag::inInventory>, &setBool<&CoffeeBag::inInventory> },
     COL_DBL  ("dose_weight_g",         doseWeightG),
@@ -176,7 +170,7 @@ const BagCol kCols[] = {
     // "none". The legacy yield_override_g column is dead in place
     // (migration 34).
     COL_DBL  ("yield_value",           yieldValue),
-    BagCol   { "yield_mode", "yieldMode", false, true, false,
+    BagCol   { "yield_mode", "yieldMode", false, true,
                &readYieldMode, &bindYieldMode,
                &getMember<&CoffeeBag::yieldMode>, &setYieldMode },
     COL_STR  ("visualizer_bag_id",     visualizerBagId,     false),
@@ -187,13 +181,26 @@ const BagCol kCols[] = {
 };
 
 #undef COL_STR
-#undef COL_VAL
 #undef COL_DBL
 #undef COL_BOOL
 #undef COL_EPOCH
 #undef COL_ID
 
 constexpr int kColCount = static_cast<int>(std::size(kCols));
+
+// bean-values "Shot-visible values are defined once": a bag column is
+// shot-visible, living in the bag's current bean_values row, when the shot
+// join reads it from bean_values.
+bool isValueCol(const BagCol& c)
+{
+    static const QSet<QString> names = []() {
+        QSet<QString> n;
+        for (const BagJoin::Column& j : BagJoin::columns())
+            n.insert(QLatin1String(j.values));
+        return n;
+    }();
+    return names.contains(QLatin1String(c.sql));
+}
 
 // The bag read: coffee_bags `b` joined to its current bean_values row `v`. The
 // SELECT list follows kCols' order, so bagFromQueryRow reads it positionally;
@@ -202,7 +209,7 @@ const QString& bagSelectList() {
     static const QString cols = []() {
         QStringList names;
         for (const BagCol& c : kCols)
-            names << (c.values ? QStringLiteral("v.") : QStringLiteral("b.")) + QLatin1String(c.sql);
+            names << (isValueCol(c) ? QStringLiteral("v.") : QStringLiteral("b.")) + QLatin1String(c.sql);
         names << QStringLiteral("b.beanbase_markers");
         return names.join(QStringLiteral(", "));
     }();
@@ -217,7 +224,7 @@ const QStringList& valueColumnNames() {
     static const QStringList names = []() {
         QStringList n;
         for (const BagCol& c : kCols)
-            if (c.values)
+            if (isValueCol(c))
                 n << QLatin1String(c.sql);
         return n;
     }();
@@ -327,7 +334,7 @@ QVariantList valueBinds(const CoffeeBag& bag)
 {
     QVariantList binds;
     for (const BagCol& c : kCols)
-        if (c.values)
+        if (isValueCol(c))
             binds << c.bind(bag);
     return binds;
 }
@@ -347,7 +354,7 @@ bool sameValues(const CoffeeBag& a, const QString& notesA, const CoffeeBag& b, c
     if (notesA != notesB)
         return false;
     for (const BagCol& c : kCols) {
-        if (!c.values)
+        if (!isValueCol(c))
             continue;
         const QString x = c.get(a).toString();
         const QString y = c.get(b).toString();
@@ -393,7 +400,7 @@ std::optional<QVector<ValuesRow>> loadValuesRows(QSqlDatabase& db, qint64 bagId,
         row.id = q.value(1).toLongLong();
         int i = 2;
         for (const BagCol& c : kCols)
-            if (c.values)
+            if (isValueCol(c))
                 c.read(row.values, q.value(i++));
         row.beanNotes = q.value(i).toString();
         rows.append(row);
@@ -1502,12 +1509,25 @@ qint64 CoffeeBagStorage::placeBeanStatic(QSqlDatabase& db, const CoffeeBag& bean
     const QString roast = RoastDate::dayKey(bean.roastDate);
     qint64 bagId = 0;
     if (ownBagId > 0) {
+        // Any row the bag ever held counts, not only its current one: a value
+        // correction on a shot from before a rename stays in its bag.
         QString readError;
         const CoffeeBag own = loadBagStatic(db, ownBagId, &readError);
         if (!readError.isEmpty())
             return -1;
-        if (own.isValid() && sameBeanMatch(own, bean) > 0 && RoastDate::dayKey(own.roastDate) == roast)
-            bagId = ownBagId;
+        if (own.isValid()) {
+            const auto rows = loadValuesRows(db, ownBagId, nullptr);
+            if (!rows)
+                return -1;
+            for (const ValuesRow& row : *rows) {
+                CoffeeBag held = row.values;
+                held.kind = own.kind;
+                if (sameBeanMatch(held, bean) > 0 && RoastDate::dayKey(held.roastDate) == roast) {
+                    bagId = ownBagId;
+                    break;
+                }
+            }
+        }
     }
     if (bagId == 0)
         bagId = findSameBeanBagStatic(db, bean, 0, /*openOnly*/ false, SameBeanOrder::OpenThenRecent, bean.roastDate);
@@ -1520,12 +1540,15 @@ qint64 CoffeeBagStorage::placeBeanStatic(QSqlDatabase& db, const CoffeeBag& bean
     created.kind = bean.kind;
     created.inInventory = false;
     for (const BagCol& c : kCols)
-        if (c.values)
+        if (isValueCol(c))
             c.set(created, c.get(bean));
-    const qint64 createdId = insertBagStatic(db, created, beanNotes);
+    // The bag's current row may lose a conflicting Bean Base link
+    // (insertBagStatic) and never carries bean notes; the shot links the row
+    // holding exactly what it recorded.
+    const qint64 createdId = insertBagStatic(db, created);
     if (createdId <= 0)
         return -1;
-    return currentValuesIdStatic(db, createdId);
+    return valuesRowForStatic(db, createdId, bean, beanNotes);
 }
 
 void CoffeeBagStorage::requestTouchLastUsed(qint64 bagId)
@@ -1711,6 +1734,23 @@ bool CoffeeBagStorage::ensureTableStatic(QSqlDatabase& db)
 }
 
 
+QVariantMap CoffeeBagStorage::bagFieldsFromShotFields(const QVariantMap& shotFields)
+{
+    QVariantMap bag;
+    for (const BagJoin::Column& j : BagJoin::columns()) {
+        const auto it = shotFields.constFind(QLatin1String(j.key));
+        if (it == shotFields.cend())
+            continue;
+        for (const BagCol& c : kCols) {
+            if (qstrcmp(c.sql, j.values) == 0) {
+                bag.insert(QLatin1String(c.key), *it);
+                break;
+            }
+        }
+    }
+    return bag;
+}
+
 CoffeeBag CoffeeBagStorage::bagFromQueryRow(const QSqlQuery& query)
 {
     // Positional, from the table bagSelectList() is built from; the markers
@@ -1740,7 +1780,7 @@ qint64 CoffeeBagStorage::insertBagStatic(QSqlDatabase& db, const CoffeeBag& inBa
     QStringList columns, placeholders;
     QVariantList binds;
     for (const BagCol& c : kCols) {
-        if (!c.writable || c.values)
+        if (!c.writable || isValueCol(c))
             continue;
         columns << QString::fromLatin1(c.sql);
         placeholders << QStringLiteral("?");
@@ -1822,6 +1862,13 @@ QVector<InventoryBag> CoffeeBagStorage::loadInventoryStatic(QSqlDatabase& db, bo
         if (shotCountCol >= 0)
             entry.shotCount = query.value(shotCountCol).toLongLong();
         bags.append(entry);
+    }
+    if (query.lastError().isValid()) {  // next() ends on an error as at the last row
+        DIAG_WARN(BEANBASE, "CoffeeBagStorage") << (finished ? "finished-bag" : "inventory")
+                                                 << "scan failed:" << query.lastError().text();
+        if (readError)
+            *readError = query.lastError().text();
+        return {};
     }
     return bags;
 }
@@ -1940,7 +1987,7 @@ bool CoffeeBagStorage::updateBagFieldsInTransaction(QSqlDatabase& db, qint64 bag
             DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "ignoring unknown field" << it.key();
             continue;
         }
-        if (col->values) {
+        if (isValueCol(*col)) {
             valueChanges.insert(it.key(), it.value());
             continue;
         }
@@ -2102,7 +2149,7 @@ bool CoffeeBagStorage::importBagsStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
     QStringList selectCols;
     for (const BagCol& c : kCols) {
         const QString col = QLatin1String(c.sql);
-        if (c.values && srcHasValues)
+        if (isValueCol(c) && srcHasValues)
             selectCols << QStringLiteral("v.") + col;
         else
             selectCols << (srcColumns.contains(col) ? QStringLiteral("b.") + col : QStringLiteral("NULL"));
@@ -2141,6 +2188,10 @@ bool CoffeeBagStorage::importBagsStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
         }
         outIdMap.insert(bag.id, destId);
     }
+    if (srcBags.lastError().isValid()) {  // next() ends on an error as at the last row
+        DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "source bag scan failed:" << srcBags.lastError().text();
+        return false;
+    }
 
     if (srcHasValues && outValuesIdMap) {
         QSqlQuery srcValues(srcDb);
@@ -2157,12 +2208,17 @@ bool CoffeeBagStorage::importBagsStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
             CoffeeBag values;
             int i = 2;
             for (const BagCol& c : kCols)
-                if (c.values)
+                if (isValueCol(c))
                     c.read(values, srcValues.value(i++));
             const qint64 destValues = valuesRowForStatic(destDb, destBag, values, srcValues.value(i).toString());
             if (destValues < 0)
                 return false;
             outValuesIdMap->insert(srcValues.value(0).toLongLong(), destValues);
+        }
+        if (srcValues.lastError().isValid()) {
+            DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "source bean values scan failed:"
+                                                    << srcValues.lastError().text();
+            return false;
         }
     }
 
@@ -2179,16 +2235,38 @@ bool CoffeeBagStorage::migrateBagValuesStatic(QSqlDatabase& db, QString* error)
         return false;
     };
 
+    const QStringList moved = valueColumnNames();
     if (!q.exec(QStringLiteral(
             "CREATE TABLE IF NOT EXISTS bean_values ("
             "id INTEGER PRIMARY KEY AUTOINCREMENT, "
             "bag_id INTEGER NOT NULL REFERENCES coffee_bags(id) ON DELETE CASCADE, "
-            "roaster_name TEXT, coffee_name TEXT, roast_date TEXT, roast_level TEXT, "
-            "beanbase_id TEXT, beanbase_json TEXT, frozen_date TEXT, defrost_date TEXT, "
-            "storage_hint TEXT, opened_date TEXT, bean_notes TEXT)")))
+            "%1 TEXT, bean_notes TEXT)").arg(moved.join(QStringLiteral(" TEXT, ")))))
         return fail(QStringLiteral("create bean_values"));
     if (!q.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_bean_values_bag ON bean_values(bag_id)")))
         return fail(QStringLiteral("index bean_values"));
+
+    // Free-text history search matches bean words here, with shots_fts's
+    // tokenizer (unicode61: case and diacritics folded), so "cafe" finds "Café".
+    static const char* const kFts[] = {
+        "CREATE VIRTUAL TABLE IF NOT EXISTS bean_values_fts USING fts5("
+        "roaster_name, coffee_name, content='bean_values', content_rowid='id')",
+        "CREATE TRIGGER IF NOT EXISTS bean_values_ai AFTER INSERT ON bean_values BEGIN "
+        "INSERT INTO bean_values_fts(rowid, roaster_name, coffee_name) "
+        "VALUES (new.id, new.roaster_name, new.coffee_name); END",
+        "CREATE TRIGGER IF NOT EXISTS bean_values_ad AFTER DELETE ON bean_values BEGIN "
+        "INSERT INTO bean_values_fts(bean_values_fts, rowid, roaster_name, coffee_name) "
+        "VALUES ('delete', old.id, old.roaster_name, old.coffee_name); END",
+        "CREATE TRIGGER IF NOT EXISTS bean_values_au AFTER UPDATE ON bean_values BEGIN "
+        "INSERT INTO bean_values_fts(bean_values_fts, rowid, roaster_name, coffee_name) "
+        "VALUES ('delete', old.id, old.roaster_name, old.coffee_name); "
+        "INSERT INTO bean_values_fts(rowid, roaster_name, coffee_name) "
+        "VALUES (new.id, new.roaster_name, new.coffee_name); END",
+        "INSERT INTO bean_values_fts(bean_values_fts) VALUES('rebuild')",
+    };
+    for (const char* sql : kFts) {
+        if (!q.exec(QString::fromLatin1(sql)))
+            return fail(QStringLiteral("bean_values_fts"));
+    }
 
     QSet<QString> columns;
     if (!q.exec(QStringLiteral("PRAGMA table_info(coffee_bags)")))
@@ -2204,7 +2282,6 @@ bool CoffeeBagStorage::migrateBagValuesStatic(QSqlDatabase& db, QString* error)
             return fail(QStringLiteral("add coffee_bags.%1").arg(name));
     }
 
-    const QStringList moved = valueColumnNames();
     if (columns.contains(QStringLiteral("roaster_name"))) {
         if (!q.exec(QStringLiteral("SELECT id, %1 FROM coffee_bags WHERE current_values_id IS NULL")
                         .arg(moved.join(QStringLiteral(", ")))))
@@ -2215,7 +2292,7 @@ bool CoffeeBagStorage::migrateBagValuesStatic(QSqlDatabase& db, QString* error)
             Legacy row{q.value(0).toLongLong(), {}};
             int i = 1;
             for (const BagCol& c : kCols)
-                if (c.values)
+                if (isValueCol(c))
                     c.read(row.values, q.value(i++));
             legacy.append(row);
         }

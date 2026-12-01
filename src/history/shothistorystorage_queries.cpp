@@ -353,9 +353,9 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
     // ONE concatenated identity expression rather than three OR'd columns, so
     // word-order independence works ACROSS fields: bag:"guji 2026-07" matches a
     // coffee named Guji roasted in July, which a per-column OR would miss
-    // (neither column holds both terms). Roast dates are stored ISO
-    // (YYYY-MM-DD), so the date half of such a term is a numeric prefix —
-    // "july" appears nowhere and would match nothing. Same construction as
+    // (neither column holds both terms). Roast dates are matched as stored —
+    // usually ISO (YYYY-MM-DD), though a migrated shot keeps whatever form it
+    // recorded — so "july" matches nothing. Same construction as
     // grinderIdentityExpr in requestShotsFiltered.
     //
     // It matches what each shot recorded — its own bean values row — so a
@@ -535,25 +535,25 @@ void ShotHistoryStorage::requestShotsFilteredImpl(const QString& requestId,
     }
 
     // Nor is the bean (migration 56): it lives in the bean values row the shot
-    // links. Each typed word matches shots_fts OR that bean, and every word must
-    // match, so "ethiopia fruity" still finds an Ethiopia shot noted fruity, as
-    // it did while the bean was in shots_fts. Request to results, 50-row page,
-    // M5 Max debug build, median / worst: 6,111 shots 7 / 18 ms (no text 4 /
-    // 6 ms); 24,444 shots 13-37 / 39 ms. Off the main thread, so no FTS table
-    // over bean_values.
+    // links, indexed by bean_values_fts with shots_fts's tokenizer, so case and
+    // accents fold alike ("cafe" finds "Café"). Each typed word matches
+    // shots_fts OR that bean, and every word must match, so "ethiopia fruity"
+    // still finds an Ethiopia shot noted fruity. Request to results, 50-row
+    // page, M5 Max debug build, median / worst over five searches: 6,111 shots
+    // 8-14 / 21 ms (no text 4 / 6 ms); 24,444 shots 11-37 / 42 ms, level with
+    // the LIKE match it replaced, measured alongside.
     QString textMatchClause;
     if (!ftsQuery.isEmpty()) {
-        const QString beanExpr = QStringLiteral(
-            "LOWER(IFNULL(bean_values.roaster_name,'') || ' ' || IFNULL(bean_values.coffee_name,''))");
         QStringList perWord;
         for (const QString& word : filter.searchText.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
-            QString either = QStringLiteral("shots.bean_values_id IN (SELECT id FROM bean_values WHERE ")
-                + likeAllTermsLiteral(beanExpr, word) + QStringLiteral(")");
             const QString wordFts = formatFtsQuery(word);
-            if (!wordFts.isEmpty())
-                either = QStringLiteral("shots.id IN (SELECT rowid FROM shots_fts WHERE shots_fts MATCH '")
-                    + wordFts + QStringLiteral("') OR ") + either;
-            perWord << QStringLiteral("(") + either + QStringLiteral(")");
+            if (wordFts.isEmpty())
+                continue;
+            perWord << QStringLiteral("(shots.id IN (SELECT rowid FROM shots_fts WHERE shots_fts MATCH '")
+                    + wordFts
+                    + QStringLiteral("') OR shots.bean_values_id IN "
+                                     "(SELECT rowid FROM bean_values_fts WHERE bean_values_fts MATCH '")
+                    + wordFts + QStringLiteral("'))");
         }
         textMatchClause = QStringLiteral("(") + perWord.join(QStringLiteral(" AND ")) + QStringLiteral(")");
     }

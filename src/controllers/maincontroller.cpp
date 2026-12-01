@@ -2212,29 +2212,18 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
     if (m_settings) {
         auto* dye = m_settings->dye();
 
-        // Bag: select keep-fields (deterministic — no async applyActiveBag
-        // racing our values below), then apply the bag's OWN bean fields from
-        // the bundle's snapshot. Write-throughs write the bag's values back
-        // into it: no-ops. An EMPTY bag map with a positive linkedBagId is
-        // the same-id re-activation contract (see activateRecipe): the bag is
-        // already the active bag with live identity fields, so nothing must
-        // be re-applied — applying an empty map here would write empty
-        // strings THROUGH to the bag row, destroying its identity. A
-        // bean-less recipe (linkedBagId <= 0) CLEARS the active bag: the
-        // session must not stay attributed to — or write its grind into —
-        // whatever bag happened to be laying around
-        // (fix-recipe-grind-integrity). The deactivation watcher is guarded
-        // by m_applyingRecipe, so the clear can't self-deactivate us.
+        // Bag: select keep-fields. Its bagReady applies the bag's bean from
+        // the row, without writing it back, and keeps the session fields set
+        // below. Writing the bundle's snapshot here instead would write it
+        // through to the bag, reverting any edit made since the bundle was
+        // read. An already-active bag keeps its live fields. A bean-less
+        // recipe (linkedBagId <= 0) CLEARS the active bag: the session must
+        // not stay attributed to — or write its grind into — whatever bag
+        // happened to be laying around (fix-recipe-grind-integrity). The
+        // deactivation watcher is guarded by m_applyingRecipe, so the clear
+        // can't self-deactivate us.
         if (linkedBagId > 0) {
             dye->setActiveBagKeepFields(static_cast<int>(linkedBagId));
-            if (!linkedBag.isEmpty()) {
-                dye->setDyeBeanBrand(linkedBag.value("roasterName").toString());
-                dye->setDyeBeanType(linkedBag.value("coffeeName").toString());
-                dye->setDyeRoastDate(linkedBag.value("roastDate").toString());
-                dye->setDyeRoastLevel(linkedBag.value("roastLevel").toString());
-                dye->setDyeBeanBaseData(linkedBag.value("beanBaseData").toString());
-                dye->setDyeBeanBaseId(linkedBag.value("beanBaseId").toString());
-            }
         } else {
             dye->setActiveBagId(-1);
         }

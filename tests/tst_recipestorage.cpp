@@ -2042,7 +2042,6 @@ private slots:
             QVERIFY(RecipeStorage::ensureTableStatic(db));
             QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
-            QVERIFY(QSqlQuery(db).exec("ALTER TABLE shots ADD COLUMN bag_id INTEGER"));
         });
         withRawDb(srcPath, "imp_twin_src2", [&](QSqlDatabase& srcDb) {
             createMinimalShots(srcDb);
@@ -2791,7 +2790,6 @@ private slots:
             QVERIFY(RecipeStorage::ensureTableStatic(db));
             QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
-            QVERIFY(QSqlQuery(db).exec("ALTER TABLE shots ADD COLUMN bag_id INTEGER"));
             CoffeeBag bag; bag.roasterName = "Roaster"; bag.coffeeName = "Guji";
             bagId = CoffeeBagStorage::insertBagStatic(db, bag);
             Recipe r = sampleRecipe(); r.bagId = bagId;

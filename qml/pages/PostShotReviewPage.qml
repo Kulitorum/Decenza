@@ -1007,8 +1007,8 @@ T.Page {
                             return Object.prototype.hasOwnProperty.call(retryMetadata, spec.meta)
                         })
                         if (fullRetry) postShotReviewPage._saveFailed = false
-                        if (["beanBrand", "beanType", "roastDate", "roastLevel", "beanBaseJson"].some(
-                                function(key) { return retryMetadata[key] !== undefined }))
+                        if (postShotReviewPage._fieldSpecs.some(
+                                function(spec) { return spec.bean && retryMetadata[spec.meta] !== undefined }))
                             postShotReviewPage._refreshShotBag()
                         postShotReviewPage.refreshShotOutcome(metadataShotId)
                         if (Object.keys(postShotReviewPage._pendingMetadataWrites).length === 0
@@ -1423,12 +1423,13 @@ T.Page {
 
     // The fields this page saves: the metadata key, the captureEditState()
     // key, and the shot-record property it mirrors. `pulled` marks the ones a
-    // Visualizer pull can change underneath an open page.
+    // Visualizer pull can change underneath an open page; `bean` the ones that
+    // re-point the shot's bag.
     readonly property var _fieldSpecs: [
-        { meta: "beanBrand",      state: "beanBrand",      shot: "beanBrand",       def: "" },
-        { meta: "beanType",       state: "beanType",       shot: "beanType",        def: "" },
-        { meta: "roastDate",      state: "roastDate",      shot: "roastDate",       def: "",  date: true },
-        { meta: "roastLevel",     state: "roastLevel",     shot: "roastLevel",      def: "" },
+        { meta: "beanBrand",      state: "beanBrand",      shot: "beanBrand",       def: "",  bean: true },
+        { meta: "beanType",       state: "beanType",       shot: "beanType",        def: "",  bean: true },
+        { meta: "roastDate",      state: "roastDate",      shot: "roastDate",       def: "",  date: true, bean: true },
+        { meta: "roastLevel",     state: "roastLevel",     shot: "roastLevel",      def: "",  bean: true },
         { meta: "grinderSetting", state: "grinderSetting", shot: "grinderSetting",  def: "",  pulled: true },
         { meta: "rpm",            state: "rpm",            shot: "rpm",             def: 0,   pulled: true },
         { meta: "equipmentId",    state: "equipmentId",    shot: "equipmentId",     def: -1,  orDef: true },
@@ -1440,7 +1441,7 @@ T.Page {
         { meta: "drinkEy",        state: "drinkEy",        shot: "drinkEyPct",      def: 0,   pulled: true },
         { meta: "espressoNotes",  state: "notes",          shot: "espressoNotes",   def: "",  pulled: true },
         { meta: "beverageType",   state: "beverageType",   shot: "beverageType",    def: "espresso" },
-        { meta: "beanBaseJson",   state: "beanBaseJson",   shot: "beanBaseJson",    def: "" },
+        { meta: "beanBaseJson",   state: "beanBaseJson",   shot: "beanBaseJson",    def: "",  bean: true },
         { meta: "enjoyment",      state: "enjoyment",      shot: "enjoyment0to100", def: 0,   pulled: true },
         { meta: "tasteBalance",   state: "tasteBalance",   shot: "tasteBalance",    def: "",  pulled: true },
         { meta: "tasteBody",      state: "tasteBody",      shot: "tasteBody",       def: "",  pulled: true }
