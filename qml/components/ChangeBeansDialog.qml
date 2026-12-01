@@ -895,9 +895,9 @@ DecenzaDialog {
                 "changebeans.selection.shotUpdateFailed", "Could not update the shot's bean details. Please try again.")
             return
         }
-        // An inventory bag: the server writes the snapshot from the bag
-        // (CoffeeBag::shotSnapshot), as for the web page's picker. A row that is
-        // not a bag (a bean seen in history, bagId -1) has only its own fields.
+        // An inventory bag: the shot links the bag's current values, as for the
+        // web page's picker. A row that is not a bag (a bean seen in history,
+        // bagId -1) names values, which the storage places in a bag.
         var metadata = bagId > 0 ? { "bagId": bagId } : {
             "beanBrand": bag.roasterName || "",
             "beanType": bag.coffeeName || "",

@@ -31,7 +31,8 @@ static void createMinimalShots(QSqlDatabase& db) {
         CREATE TABLE shots (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             recipe_id INTEGER,
-            steam_json TEXT
+            steam_json TEXT,
+            bean_values_id INTEGER
         )
     )");
 }
@@ -453,7 +454,7 @@ private slots:
         withRawDb(freshDbPath(), "recipe_fork", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
             QVERIFY(EquipmentStorage::ensureTablesStatic(db));
-            QVERIFY(QSqlQuery(db).exec("CREATE TABLE shots (id INTEGER PRIMARY KEY, equipment_id INTEGER)"));
+            QVERIFY(QSqlQuery(db).exec("CREATE TABLE shots (id INTEGER PRIMARY KEY, equipment_id INTEGER, bean_values_id INTEGER)"));
 
             EquipmentPackage base;
             const qint64 P = EquipmentStorage::createPackageWithGrinderStatic(db, base, "Turin", "DF83V", "83mm flat steel");
@@ -907,7 +908,7 @@ private slots:
         qint64 referencedId = 0;
         withRawDb(path, "recipe_scoped_crud", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
             Recipe recipe = sampleRecipe();
             recipe.name = QStringLiteral("Scoped original");
@@ -1256,7 +1257,7 @@ private slots:
     void profileDoseRecommendationParticipatesInWaterValidation() {
         withRawDb(freshDbPath(), "water_profile_dose", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             Recipe recipe;
             recipe.name = "Profile dose water";
             recipe.profileTitle = "Recommended dose profile";
@@ -1569,7 +1570,7 @@ private slots:
         QFETCH(bool, profileFallback);
         withRawDb(freshDbPath(), "water_fallback_change", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             CoffeeBag bag;
             bag.roasterName = "Roaster";
             bag.coffeeName = "Coffee";
@@ -1855,7 +1856,7 @@ private slots:
     void inventoryFiltersAndOrders() {
         withRawDb(freshDbPath(), "inv", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
 
             Recipe a = sampleRecipe(); a.name = "A"; a.lastUsedEpoch = 100;
@@ -1887,7 +1888,7 @@ private slots:
     void inventoryStaleFlag() {
         withRawDb(freshDbPath(), "inv_stale", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
 
             CoffeeBag open; open.roasterName = "Roaster"; open.coffeeName = "Guji";
@@ -1938,7 +1939,7 @@ private slots:
     void placeLegacyIdentity() {
         withRawDb(freshDbPath(), "place_legacy", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             CoffeeBag finishedCanon; finishedCanon.roasterName = "Roaster"; finishedCanon.coffeeName = "Guji";
             finishedCanon.beanBaseId = "bb-1"; finishedCanon.inInventory = false;
             const qint64 canonId = CoffeeBagStorage::insertBagStatic(db, finishedCanon);
@@ -2039,7 +2040,7 @@ private slots:
         });
         withRawDb(destPath, "imp_twin_dest", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
             QVERIFY(QSqlQuery(db).exec("ALTER TABLE shots ADD COLUMN bag_id INTEGER"));
         });
@@ -2085,7 +2086,7 @@ private slots:
         });
         withRawDb(destPath, "imp_roll_dest", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             Recipe r = sampleRecipe(); r.name = "DAILY"; r.bagId = 9;  // rolled since the backup
             destId = RecipeStorage::insertRecipeStatic(db, r);
         });
@@ -2112,7 +2113,7 @@ private slots:
         qint64 bagId = 0;
         withRawDb(path, "create_grind_setup", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             CoffeeBag bag; bag.roasterName = "Roaster"; bag.coffeeName = "Guji";
             bag.beanBaseId = "bb-uuid-1"; bag.inInventory = true;
             bagId = CoffeeBagStorage::insertBagStatic(db, bag);
@@ -2295,7 +2296,7 @@ private slots:
             QVERIFY(RecipeStorage::ensureTableStatic(db));
             // See importLegacyTempSourceStagesAndConverts: the post-import
             // grind-ownership backfill queries coffee_bags on the dest DB.
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
         });
         withRawDb(srcPath, "unc_src2", [&](QSqlDatabase& srcDb) {
             withRawDb(destPath, "unc_dest2", [&](QSqlDatabase& destDb) {
@@ -2335,7 +2336,7 @@ private slots:
             QVERIFY(RecipeStorage::ensureTableStatic(db));
             // See importLegacyTempSourceStagesAndConverts: the post-import
             // grind-ownership backfill queries coffee_bags on the dest DB.
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
         });
         withRawDb(srcPath, "cur_src2", [&](QSqlDatabase& srcDb) {
             withRawDb(destPath, "cur_dest2", [&](QSqlDatabase& destDb) {
@@ -2372,7 +2373,7 @@ private slots:
         });
         withRawDb(destPath, "imp_dest", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
         });
         withRawDb(srcPath, "imp_src2", [&](QSqlDatabase& srcDb) {
             withRawDb(destPath, "imp_dest2", [&](QSqlDatabase& destDb) {
@@ -2402,7 +2403,7 @@ private slots:
         qint64 openBagId = 0;
         withRawDb(path, "create_norm_setup", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             CoffeeBag bag; bag.roasterName = "Roaster"; bag.coffeeName = "Guji";
             bag.beanBaseId = "bb-uuid-1"; bag.inInventory = true;
             openBagId = CoffeeBagStorage::insertBagStatic(db, bag);
@@ -2481,7 +2482,7 @@ private slots:
         qint64 recipeId = 0, bagAId = 0, bagBId = 0;
         withRawDb(path, "update_patch_setup", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             CoffeeBag a; a.roasterName = "Roaster"; a.coffeeName = "Guji";
             a.beanBaseId = "bb-uuid-1"; a.inInventory = true;
             bagAId = CoffeeBagStorage::insertBagStatic(db, a);
@@ -2542,7 +2543,7 @@ private slots:
     void rollOnFinishHappyPath() {
         withRawDb(freshDbPath(), "roll_happy", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             qint64 finishedId = 0, openId = 0;
             insertBeanPair(db, &finishedId, &openId);
             QVERIFY(finishedId > 0 && openId > 0);
@@ -2566,7 +2567,7 @@ private slots:
     void rollOnFinishDupGuard() {
         withRawDb(freshDbPath(), "roll_dup", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             qint64 finishedId = 0, openId = 0;
             insertBeanPair(db, &finishedId, &openId);
 
@@ -2587,7 +2588,7 @@ private slots:
     void rollDifferentDrinkTypeIsNotDup() {
         withRawDb(freshDbPath(), "roll_type", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             qint64 finishedId = 0, openId = 0;
             insertBeanPair(db, &finishedId, &openId);
 
@@ -2609,7 +2610,7 @@ private slots:
     void rollNoSuccessorKeepsLink() {
         withRawDb(freshDbPath(), "roll_none", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             CoffeeBag only; only.roasterName = "Roaster"; only.coffeeName = "Guji";
             only.beanBaseId = "bb-uuid-1"; only.inInventory = false;
             const qint64 bagId = CoffeeBagStorage::insertBagStatic(db, only);
@@ -2628,7 +2629,7 @@ private slots:
     void wakeOnRestock() {
         withRawDb(freshDbPath(), "wake", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             CoffeeBag gone; gone.roasterName = "Roaster"; gone.coffeeName = "Guji";
             gone.beanBaseId = "bb-uuid-1"; gone.inInventory = false;
             const qint64 goneId = CoffeeBagStorage::insertBagStatic(db, gone);
@@ -2663,7 +2664,7 @@ private slots:
     void wakeTwinsMruFirst() {
         withRawDb(freshDbPath(), "wake_twins", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             // Two stale TWINS (same profile + drink type) of the same bean:
             // only the most recently used one wakes; the dup-guard holds the
             // other back for the next restock.
@@ -2695,7 +2696,7 @@ private slots:
     void rollIdentityFallbackPicksNewest() {
         withRawDb(freshDbPath(), "roll_ident", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             CoffeeBag finished; finished.roasterName = "ROASTER"; finished.coffeeName = "guji";
             finished.inInventory = false;   // no beanBaseId anywhere
             const qint64 finishedId = CoffeeBagStorage::insertBagStatic(db, finished);
@@ -2723,7 +2724,7 @@ private slots:
     void wakeGuardsAndCaseInsensitivity() {
         withRawDb(freshDbPath(), "wake_guards", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             CoffeeBag gone; gone.roasterName = "ROASTER"; gone.coffeeName = "GUJI";
             gone.inInventory = false;
             const qint64 goneId = CoffeeBagStorage::insertBagStatic(db, gone);
@@ -2752,7 +2753,7 @@ private slots:
     void restockFollowsBagRenameKindAndCanonicalId() {
         withRawDb(freshDbPath(), "wake_rename", [](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             CoffeeBag gone; gone.roasterName = "Roaster"; gone.coffeeName = "Gujii";  // typo
             gone.beanBaseId = "bb-1"; gone.inInventory = false;
             const qint64 goneId = CoffeeBagStorage::insertBagStatic(db, gone);
@@ -2760,8 +2761,8 @@ private slots:
             const qint64 staleId = RecipeStorage::insertRecipeStatic(db, stale);
 
             QSqlQuery fix(db);
-            QVERIFY(fix.exec(QString("UPDATE coffee_bags SET coffee_name = 'Guji', beanbase_id = NULL "
-                                     "WHERE id = %1").arg(goneId)));
+            QVERIFY(fix.exec(QString("UPDATE bean_values SET coffee_name = 'Guji', beanbase_id = NULL "
+                                     "WHERE bag_id = %1").arg(goneId)));
             QCOMPARE(RecipeStorage::loadRecipeStatic(db, staleId).bag.value("coffeeName").toString(),
                      QString("Guji"));
 
@@ -2769,7 +2770,7 @@ private slots:
             const qint64 teaId = CoffeeBagStorage::insertBagStatic(db, tea);
             QVERIFY(RecipeStorage::relinkForRestockedBagStatic(db, teaId).isEmpty());
 
-            QVERIFY(fix.exec(QString("UPDATE coffee_bags SET beanbase_id = 'bb-1' WHERE id = %1").arg(goneId)));
+            QVERIFY(fix.exec(QString("UPDATE bean_values SET beanbase_id = 'bb-1' WHERE bag_id = %1").arg(goneId)));
             CoffeeBag otherRecord; otherRecord.roasterName = "Roaster"; otherRecord.coffeeName = "Guji";
             otherRecord.beanBaseId = "bb-2";
             const qint64 otherRecordId = CoffeeBagStorage::insertBagStatic(db, otherRecord);
@@ -2788,7 +2789,7 @@ private slots:
         qint64 bagId = 0, recipeId = 0;
         withRawDb(path, "bag_delete_setup", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
             QVERIFY(QSqlQuery(db).exec("ALTER TABLE shots ADD COLUMN bag_id INTEGER"));
             CoffeeBag bag; bag.roasterName = "Roaster"; bag.coffeeName = "Guji";
@@ -2818,7 +2819,7 @@ private slots:
         qint64 finishedId = 0, openId = 0, recipeId = 0;
         withRawDb(path, "wrap_setup", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);  // the drain read below joins shot counts
             insertBeanPair(db, &finishedId, &openId);
             Recipe r = sampleRecipe(); r.bagId = finishedId;
@@ -3122,7 +3123,7 @@ private slots:
         qint64 linkedBagId = 0, finishedBagId = 0;
         withRawDb(path, "act_setup", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             // Two open bags of the same bean: the recipe links the OLDER,
             // less recently used one — activation must apply exactly it (no
             // MRU resolution, the whole point of the hard bag link).
@@ -3216,7 +3217,7 @@ private slots:
         qint64 usedId = 0, unusedId = 0;
         withRawDb(path, "life_setup", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
             Recipe used = sampleRecipe(); used.name = "Used";
             Recipe unused = sampleRecipe(); unused.name = "Unused";

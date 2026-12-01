@@ -305,11 +305,9 @@ public:
     // Active bag
     int activeBagId() const;
     void setActiveBagId(int bagId);
-    // Select a bag WITHOUT copying its stored fields into the dye cache —
-    // for callers about to apply field values of their own (loading a
-    // historical shot's setup, where the shot's dose should win over the
-    // bag's; the subsequent setters write through, so the bag adopts it).
-    // Lifecycle display fields still refresh.
+    // Select a bag taking only its bean from the row (applied when it lands,
+    // never written back) and keeping the session fields — dose, yield — for
+    // callers that set their own (loading a historical shot's setup).
     Q_INVOKABLE void setActiveBagKeepFields(int bagId);
     // Publish an already-approved review patch without bag/package write-through.
     // The owner must suppress recipe and brew-reset observers around this call.
@@ -448,7 +446,7 @@ private:
     EquipmentStorage* m_equipmentStorage = nullptr; // Non-owning; attached post-init.
 
     bool m_applyingBag = false;  // Suppress write-through echo during applyActiveBag
-    bool m_keepFieldsOnNextApply = false;  // setActiveBagKeepFields: next bagReady only refreshes lifecycle
+    bool m_keepFieldsOnNextApply = false;  // setActiveBagKeepFields: next bagReady applies only the bean and lifecycle
     int m_reviewProtectedBagId = -1; // Ignore pre-publication bag reads for a review selection.
     QVariantMap m_reviewProtectedBag;
     void refreshReviewProtectedBag(qint64 bagId);

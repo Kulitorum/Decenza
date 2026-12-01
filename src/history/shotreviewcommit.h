@@ -36,7 +36,7 @@ inline bool restoreShotReviewWrites(QSqlDatabase& db, const QVariantMap& plan,
     for (auto it = equipmentFields.cbegin(); it != equipmentFields.cend(); ++it)
         if (currentEquipment.value(it.key()) == it.value()) equipmentUndo.insert(it.key(), originalEquipment.value(it.key()));
     if (!equipmentUndo.isEmpty() && !EquipmentStorage::updatePackageFieldsStatic(db, equipmentId, equipmentUndo)) return false;
-    if (!bagUndo.isEmpty() && !CoffeeBagStorage::updateBagFieldsStatic(db, bagId, bagUndo)) return false;
+    if (!bagUndo.isEmpty() && !CoffeeBagStorage::updateBagFieldsInTransaction(db, bagId, bagUndo)) return false;
     if (!recipeUndo.isEmpty() && !RecipeStorage::updateRecipeFieldsStatic(db, recipeId, recipeUndo)) return false;
     return transaction.commit();
 }
@@ -157,7 +157,7 @@ inline QString stageShotReviewWrites(QSqlDatabase& db, const DbWriteTxn& transac
     }
     if (!equipmentPatch.isEmpty() && !EquipmentStorage::updatePackageFieldsStatic(db, equipmentId, equipmentPatch))
         return QStringLiteral("equipmentWriteFailed");
-    if (!bagPatch.isEmpty() && !CoffeeBagStorage::updateBagFieldsStatic(db, bagId, bagPatch))
+    if (!bagPatch.isEmpty() && !CoffeeBagStorage::updateBagFieldsInTransaction(db, bagId, bagPatch))
         return QStringLiteral("bagWriteFailed");
     if (!recipePatch.isEmpty() && !RecipeStorage::updateRecipeFieldsStatic(db, recipeId, recipePatch))
         return QStringLiteral("recipeWriteFailed");

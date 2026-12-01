@@ -54,22 +54,39 @@ using ShotRowFixtures::restoreLegacyBagColumns;
 static qint64 insertShot(QSqlDatabase& db, const QString& brand, const QString& type,
                          qint64 timestamp, const QString& beanBaseId = QString(),
                          qint64 bagId = -1, const QString& beanBaseJson = QString()) {
+    CoffeeBag bean;
+    bean.roasterName = brand;
+    bean.coffeeName = type;
+    bean.beanBaseId = beanBaseId;
+    bean.beanBaseData = beanBaseJson;
+    const qint64 valuesId = ShotRowFixtures::beanValuesFor(db, bagId, bean);
     QSqlQuery q(db);
     q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
-              "bean_brand, bean_type, beanbase_id, beanbase_json, bag_id, grinder_setting, dose_weight) "
-              "VALUES (:uuid, :ts, 'Test', 30, :brand, :type, :bbid, :bbjson, :bag, '12', 18.0)");
+              "bean_values_id, grinder_setting, dose_weight) "
+              "VALUES (:uuid, :ts, 'Test', 30, :values, '12', 18.0)");
     q.bindValue(":uuid", QUuid::createUuid().toString(QUuid::WithoutBraces));
     q.bindValue(":ts", timestamp);
-    q.bindValue(":brand", brand);
-    q.bindValue(":type", type);
-    q.bindValue(":bbid", beanBaseId.isEmpty() ? QVariant() : beanBaseId);
-    q.bindValue(":bbjson", beanBaseJson.isEmpty() ? QVariant() : beanBaseJson);
-    q.bindValue(":bag", bagId > 0 ? QVariant(bagId) : QVariant());
+    q.bindValue(":values", valuesId > 0 ? QVariant(valuesId) : QVariant());
     if (!q.exec()) {
         qWarning() << "insertShot failed:" << q.lastError().text();
         return -1;
     }
     return q.lastInsertId().toLongLong();
+}
+
+// The bean_values row for a shot that recorded these values: a row of `bagId`
+// holding them, or the bag "Finding a bag for a bean" places them in.
+static QVariant recordedRow(QSqlDatabase& db, qint64 bagId, const QString& brand, const QString& type,
+                            const QString& roastLevel = {}, const QString& beanBaseId = {}) {
+    CoffeeBag bean;
+    bean.roasterName = brand;
+    bean.coffeeName = type;
+    bean.roastLevel = roastLevel;
+    bean.beanBaseId = beanBaseId;
+    bean.kind = QStringLiteral("coffee");
+    const qint64 id = bagId > 0 ? CoffeeBagStorage::valuesRowForStatic(db, bagId, bean, {})
+                                : CoffeeBagStorage::placeBeanStatic(db, bean, {});
+    return id > 0 ? QVariant(id) : QVariant();
 }
 
 class tst_CoffeeBags : public QObject {
@@ -193,10 +210,10 @@ private slots:
         QVERIFY(!path.isEmpty());
         withRawDb(path, "schema_check", [&](QSqlDatabase& db) {
             QVERIFY(hasTable(db, "coffee_bags"));
-            QVERIFY(hasColumn(db, "shots", "bag_id"));
-            QVERIFY(hasColumn(db, "shots", "frozen_date"));
-            QVERIFY(hasColumn(db, "shots", "defrost_date"));
-            QVERIFY(hasColumn(db, "shots", "beanbase_id"));
+            QVERIFY(hasTable(db, "bean_values"));
+            QVERIFY(hasColumn(db, "shots", "bean_values_id"));
+            QVERIFY(hasColumn(db, "coffee_bags", "current_values_id"));
+            QVERIFY(hasColumn(db, "coffee_bags", "beanbase_markers"));
         });
     }
 
@@ -283,42 +300,166 @@ private slots:
         });
     }
 
-    void propagateBeanBaseFixesLinkedShots() {
-        // Linking a bag to Bean Base in the edit dialog rewrites the
-        // canonical snapshot of every shot pulled with that bag; clearing
-        // the link propagates the unlink the same way.
+    static qint64 valuesRowCount(QSqlDatabase& db, qint64 bagId) {
+        QSqlQuery q(db);
+        q.prepare("SELECT COUNT(*) FROM bean_values WHERE bag_id = ?");
+        q.addBindValue(bagId);
+        return q.exec() && q.next() ? q.value(0).toLongLong() : -1;
+    }
+
+    // bean-values "Editing a bag never changes a saved shot": a used row is
+    // never edited, an unused one is edited in place, and values no shot shows
+    // (or a link-check marker) create no row.
+    void editRuleKeepsUsedRowsAndEditsUnusedInPlace() {
         const QString path = freshDb();
-        withRawDb(path, "propagate", [&](QSqlDatabase& db) {
+        withRawDb(path, "edit_rule", [&](QSqlDatabase& db) {
             CoffeeBag bag;
             bag.roasterName = "Prodigal";
-            bag.coffeeName = "Espresso Milk Blend";
+            bag.coffeeName = "Peru Honey";
             const qint64 bagId = CoffeeBagStorage::insertBagStatic(db, bag);
-            const qint64 linkedShot = insertShot(db, "Prodigal", "Espresso Milk Blend", 1000, QString(), bagId);
-            const qint64 otherShot = insertShot(db, "Other", "Coffee", 1001);
+            const qint64 firstRow = CoffeeBagStorage::currentValuesIdStatic(db, bagId);
 
-            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, bagId, {
-                {"beanBaseId", "canon-77"},
-                {"beanBaseData", R"({"id":"canon-77","origin":"Colombia"})"}}));
-            QCOMPARE(CoffeeBagStorage::propagateBeanBaseStatic(db, bagId), 1);
+            // No shot yet: in place.
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, bagId, {{"roastLevel", "Light"}}));
+            QCOMPARE(CoffeeBagStorage::currentValuesIdStatic(db, bagId), firstRow);
+            QCOMPARE(valuesRowCount(db, bagId), qint64(1));
 
+            const qint64 shot = insertShot(db, "Prodigal", "Peru Honey", 1000, QString(), bagId);
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, bagId, {{"notes", "x"}, {"doseWeightG", 19.0}}));
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(
+                db, bagId, {{"beanBaseData", R"({"linkDead":true,"linkChecked":true})"}}));
+            QCOMPARE(valuesRowCount(db, bagId), qint64(1));
+            QCOMPARE(CoffeeBagStorage::loadBagStatic(db, bagId).beanBaseData,
+                     QString(R"({"linkChecked":true,"linkDead":true})"));
+
+            // Used: a new current row; two edits before the next shot share it.
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, bagId, {{"coffeeName", "Peru Honey V2"}}));
+            const qint64 secondRow = CoffeeBagStorage::currentValuesIdStatic(db, bagId);
+            QVERIFY(secondRow != firstRow);
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, bagId, {{"roastDate", "2026-01-05"}}));
+            QCOMPARE(CoffeeBagStorage::currentValuesIdStatic(db, bagId), secondRow);
+            QCOMPARE(valuesRowCount(db, bagId), qint64(2));
+
+            const ShotRecord record = ShotHistoryStorage::loadShotRecordStatic(db, shot);
+            QCOMPARE(record.summary.beanType, QString("Peru Honey"));
+            QCOMPARE(record.roastLevel, QString("Light"));
+            QCOMPARE(record.bagId, bagId);
+            const CoffeeBag edited = CoffeeBagStorage::loadBagStatic(db, bagId);
+            QCOMPARE(edited.coffeeName, QString("Peru Honey V2"));
+            QCOMPARE(edited.roastDate, QString("2026-01-05"));
+            QCOMPARE(edited.roastLevel, QString("Light"));
+        });
+    }
+
+    // bag-freeze-lifecycle "A shot stamps the current portion's opened date":
+    // the stamp lands on the bag through the edit rule before the save reads
+    // the bag's row, so the shot shows it and an earlier shot does not.
+    void savedShotRecordsTheStampedRow() {
+        const QString path = freshDb();
+        qint64 bagId = -1, earlierShot = -1;
+        withRawDb(path, "stamp_seed", [&](QSqlDatabase& db) {
+            CoffeeBag bag;
+            bag.roasterName = "Stamp";
+            bag.coffeeName = "Bag";
+            bag.roastDate = "2026-01-01";
+            bagId = CoffeeBagStorage::insertBagStatic(db, bag);
+            earlierShot = insertShot(db, "Stamp", "Bag", 1000, QString(), bagId);
+        });
+        QVERIFY(bagId > 0 && earlierShot > 0);
+
+        ShotSaveData data;
+        data.uuid = QStringLiteral("stamp-shot");
+        data.timestamp = QDateTime(QDate(2026, 2, 3), QTime(9, 0)).toSecsSinceEpoch();
+        data.profileName = QStringLiteral("P");
+        data.beverageType = QStringLiteral("espresso");
+        data.duration = 30;
+        data.compressedSamples = QByteArray("x");
+        data.bagId = bagId;
+        data.stampOpenedDate = true;
+        const qint64 shotId = ShotHistoryStorage::saveShotStatic(path, data);
+        QVERIFY(shotId > 0);
+
+        // A typed bean with no bag gets one.
+        ShotSaveData typed = data;
+        typed.uuid = QStringLiteral("typed-shot");
+        typed.timestamp += 60;
+        typed.bagId = -1;
+        typed.beanBrand = QStringLiteral("Typed");
+        typed.beanType = QStringLiteral("Bean");
+        const qint64 typedId = ShotHistoryStorage::saveShotStatic(path, typed);
+        QVERIFY(typedId > 0);
+
+        withRawDb(path, "stamp_check", [&](QSqlDatabase& db) {
+            // (Read through the join: these shots carry no real sample blob.)
+            const auto bean = [&](qint64 id) {
+                QSqlQuery q(db);
+                q.prepare(QStringLiteral("SELECT %1 FROM shots s %2 WHERE s.id = ?")
+                              .arg(BagJoin::selectList({BagJoin::Field::OpenedDate, BagJoin::Field::Roaster,
+                                                        BagJoin::Field::BagId}),
+                                   BagJoin::joins()));
+                q.addBindValue(id);
+                QVariantMap m;
+                if (q.exec() && q.next()) {
+                    BagJoin::readInto(q, {BagJoin::Field::OpenedDate, BagJoin::Field::Roaster}, m);
+                    m.insert("bagId", q.value("bag_id"));
+                }
+                return m;
+            };
+            QCOMPARE(CoffeeBagStorage::loadBagStatic(db, bagId).openedDate, QString("2026-02-03"));
+            QCOMPARE(bean(shotId).value("openedDate").toString(), QString("2026-02-03"));
+            QCOMPARE(bean(shotId).value("bagId").toLongLong(), bagId);
+            QVERIFY(bean(earlierShot).value("openedDate").toString().isEmpty());
+            QCOMPARE(valuesRowCount(db, bagId), qint64(2));
+            QCOMPARE(bean(typedId).value("beanBrand").toString(), QString("Typed"));
+            const qint64 typedBag = bean(typedId).value("bagId").toLongLong();
+            QVERIFY(typedBag > 0 && typedBag != bagId);
+        });
+    }
+
+    // bean-values "Finding a bag for a bean".
+    void placeBeanFindsOrCreatesTheBagAndRow() {
+        const QString path = freshDb();
+        withRawDb(path, "place_bean", [&](QSqlDatabase& db) {
+            CoffeeBag finished;
+            finished.roasterName = "Roaster";
+            finished.coffeeName = "Coffee";
+            finished.roastDate = "2026-03-01";
+            finished.inInventory = false;
+            const qint64 finishedId = CoffeeBagStorage::insertBagStatic(db, finished);
+            CoffeeBag open = finished;
+            open.inInventory = true;
+            const qint64 openId = CoffeeBagStorage::insertBagStatic(db, open);
+
+            // Same bean and roast date (written another way): the open bag's current row.
+            CoffeeBag bean;
+            bean.kind = "coffee";
+            bean.roasterName = "Roaster";
+            bean.coffeeName = "Coffee";
+            bean.roastDate = "2026/03/01";
+            QCOMPARE(CoffeeBagStorage::placeBeanStatic(db, bean, {}),
+                     CoffeeBagStorage::currentValuesIdStatic(db, openId));
+            // Its own bag first, even when finished.
+            QCOMPARE(CoffeeBagStorage::placeBeanStatic(db, bean, {}, finishedId),
+                     CoffeeBagStorage::currentValuesIdStatic(db, finishedId));
+            // Another roast level: another row of the same bag, shared by the next one.
+            bean.roastLevel = "Dark";
+            const qint64 darkRow = CoffeeBagStorage::placeBeanStatic(db, bean, {});
+            QVERIFY(darkRow > 0 && darkRow != CoffeeBagStorage::currentValuesIdStatic(db, openId));
+            QCOMPARE(CoffeeBagStorage::placeBeanStatic(db, bean, {}), darkRow);
+            QCOMPARE(valuesRowCount(db, openId), qint64(2));
+            // Another roast date: a new finished bag holding exactly those values.
+            bean.roastDate = "2026-04-01";
+            const qint64 newRow = CoffeeBagStorage::placeBeanStatic(db, bean, "Imported notes");
             QSqlQuery q(db);
-            q.prepare("SELECT beanbase_id, beanbase_json FROM shots WHERE id = :id");
-            q.bindValue(":id", linkedShot);
-            QVERIFY(q.exec() && q.next());
-            QCOMPARE(q.value(0).toString(), QString("canon-77"));
-            QVERIFY(q.value(1).toString().contains("Colombia"));
-
-            q.bindValue(":id", otherShot);
-            QVERIFY(q.exec() && q.next());
-            QVERIFY(q.value(0).isNull());  // unrelated shot untouched
-
-            // Unlink propagates the clear.
-            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, bagId, {
-                {"beanBaseId", ""}, {"beanBaseData", ""}}));
-            QCOMPARE(CoffeeBagStorage::propagateBeanBaseStatic(db, bagId), 1);
-            q.bindValue(":id", linkedShot);
-            QVERIFY(q.exec() && q.next());
-            QVERIFY(q.value(0).isNull());
+            QVERIFY(q.exec(QStringLiteral("SELECT v.bag_id, b.in_inventory, v.bean_notes, v.roast_level "
+                                          "FROM bean_values v JOIN coffee_bags b ON b.id = v.bag_id "
+                                          "WHERE v.id = %1").arg(newRow)) && q.next());
+            QVERIFY(q.value(0).toLongLong() != openId && q.value(0).toLongLong() != finishedId);
+            QCOMPARE(q.value(1).toInt(), 0);
+            QCOMPARE(q.value(2).toString(), QString("Imported notes"));
+            QCOMPARE(q.value(3).toString(), QString("Dark"));
+            // No bean, no row.
+            QCOMPARE(CoffeeBagStorage::placeBeanStatic(db, CoffeeBag(), {}), qint64(0));
         });
     }
 
@@ -392,31 +533,6 @@ private slots:
         QVERIFY(actionsByRoaster.value("Used").contains("bagFinished"));
         QVERIFY(!actionsByRoaster.value("Used").contains("delete"));
         QVERIFY(actionsByRoaster.value("Fresh").contains("delete"));
-    }
-
-    void findBagForShotPrefersLinkThenIdentity() {
-        const QString path = freshDb();
-        withRawDb(path, "findbag", [&](QSqlDatabase& db) {
-            CoffeeBag bagA;
-            bagA.roasterName = "Roaster";
-            bagA.coffeeName = "Coffee";
-            bagA.inInventory = false;  // older bag of the same coffee
-            const qint64 bagAId = CoffeeBagStorage::insertBagStatic(db, bagA);
-            CoffeeBag bagB = bagA;
-            bagB.inInventory = true;
-            const qint64 bagBId = CoffeeBagStorage::insertBagStatic(db, bagB);
-
-            // Linked shot -> its own bag wins even if not in inventory.
-            const qint64 linkedShot = insertShot(db, "Roaster", "Coffee", 1000, QString(), bagAId);
-            QCOMPARE(CoffeeBagStorage::findBagForShotStatic(db, linkedShot, "Roaster", "Coffee"), bagAId);
-
-            // Pre-bag shot -> identity match, in-inventory bag preferred.
-            const qint64 legacyShot = insertShot(db, "Roaster", "Coffee", 1001);
-            QCOMPARE(CoffeeBagStorage::findBagForShotStatic(db, legacyShot, "Roaster", "Coffee"), bagBId);
-
-            // No match at all.
-            QCOMPARE(CoffeeBagStorage::findBagForShotStatic(db, -1, "Unknown", "Bean"), qint64(-1));
-        });
     }
 
     // ==========================================
@@ -601,7 +717,8 @@ private slots:
             insertShot(db, "R", "C", 1000, QString(), usedId);
 
             QSqlQuery count(db);
-            count.prepare("SELECT COUNT(*) FROM shots WHERE bag_id = :id");
+            count.prepare("SELECT COUNT(*) FROM shots s JOIN bean_values v ON v.id = s.bean_values_id "
+                          "WHERE v.bag_id = :id");
             count.bindValue(":id", usedId);
             QVERIFY(count.exec() && count.next());
             QCOMPARE(count.value(0).toInt(), 1);  // guard precondition holds
@@ -650,6 +767,9 @@ private slots:
         withRawDb(path, "delete_check", [&](QSqlDatabase& db) {
             QVERIFY(CoffeeBagStorage::loadBagStatic(db, usedBagId).isValid());
             QVERIFY(!CoffeeBagStorage::loadBagStatic(db, freshBagId).isValid());
+            // Its bean values rows went with it (bean-values "Deleting a bag").
+            QCOMPARE(valuesRowCount(db, freshBagId), qint64(0));
+            QCOMPARE(valuesRowCount(db, usedBagId), qint64(1));
         });
     }
 
@@ -671,19 +791,23 @@ private slots:
             bag.openedDate = "2026-06-05";
             srcBagId = CoffeeBagStorage::insertBagStatic(db, bag);
             QVERIFY(srcBagId > 0);
-            // Shot linked to the bag, carrying the once-dropped columns plus the
-            // out-of-freezer storage lifecycle snapshot (bean-freshness-followup).
+            // The shot links a row of the bag that is not its current one: it
+            // recorded the Bean Base link, and the bag was renamed since.
+            CoffeeBag recorded = bag;
+            recorded.beanBaseId = "canon-9";
+            recorded.beanBaseData = "{\"id\":\"canon-9\"}";
+            const qint64 recordedRow = CoffeeBagStorage::valuesRowForStatic(db, srcBagId, recorded, {});
+            QVERIFY(recordedRow > 0);
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, srcBagId, {{"coffeeName", "Roast V2"}}));
             QSqlQuery q(db);
             q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
-                      "bean_brand, bean_type, bag_id, stopped_by, beanbase_json, beanbase_id, frozen_date, "
-                      "storage_hint, opened_date, taste_balance, taste_body, decent_uploaded_at, decent_shot_id, "
+                      "bean_values_id, stopped_by, taste_balance, taste_body, decent_uploaded_at, decent_shot_id, "
                       "decent_serial, decent_replace_pending, decent_rejected_status, decent_rejected_at, "
                       "visualizer_dirty, visualizer_dirty_seq, decent_failed_at, visualizer_failed_at, "
                       "visualizer_rejected_status, visualizer_rejected_at) "
-                      "VALUES ('src-uuid-1', 2000, 'P', 30, 'Transfer', 'Roast', :bag, 'weight', "
-                      "'{\"id\":\"canon-9\"}', 'canon-9', '2026-06-01', 'airtight', '2026-06-05', 'sour', 'heavy', "
+                      "VALUES ('src-uuid-1', 2000, 'P', 30, :values, 'weight', 'sour', 'heavy', "
                       "1790000000, 'srv-7', '1812', 1, 400, 1790000100, 3, 7, 1790000200, 1790000300, 422, 1790000400)");
-            q.bindValue(":bag", srcBagId);
+            q.bindValue(":values", recordedRow);
             QVERIFY(q.exec());
         });
 
@@ -700,13 +824,14 @@ private slots:
 
         withRawDb(destPath, "imp_check", [&](QSqlDatabase& db) {
             QSqlQuery q(db);
-            QVERIFY(q.exec("SELECT s.bag_id, s.stopped_by, s.beanbase_json, s.beanbase_id, s.frozen_date, "
-                           "b.roaster_name, s.storage_hint, s.opened_date, b.storage_hint, b.opened_date, "
+            QVERIFY(q.exec("SELECT v.bag_id, s.stopped_by, v.beanbase_json, v.beanbase_id, v.frozen_date, "
+                           "b.coffee_name, v.storage_hint, v.opened_date, b.storage_hint, b.opened_date, "
                            "s.taste_balance, s.taste_body, s.decent_uploaded_at, s.decent_shot_id, s.decent_serial, "
                            "s.decent_replace_pending, s.decent_rejected_status, s.decent_rejected_at, "
                            "s.visualizer_dirty, s.visualizer_dirty_seq, s.decent_failed_at, s.visualizer_failed_at, "
-                           "s.visualizer_rejected_status, s.visualizer_rejected_at "
-                           "FROM shots s JOIN coffee_bags b ON b.id = s.bag_id "
+                           "s.visualizer_rejected_status, s.visualizer_rejected_at, v.coffee_name "
+                           "FROM shots s JOIN bean_values v ON v.id = s.bean_values_id "
+                           "JOIN bags_current b ON b.id = v.bag_id "
                            "WHERE s.uuid = 'src-uuid-1'"));
             QVERIFY(q.next());
             QVERIFY(q.value(0).toLongLong() != srcBagId);          // remapped
@@ -714,7 +839,8 @@ private slots:
             QCOMPARE(q.value(2).toString(), QString("{\"id\":\"canon-9\"}"));
             QCOMPARE(q.value(3).toString(), QString("canon-9"));
             QCOMPARE(q.value(4).toString(), QString("2026-06-01")); // frozen_date carried
-            QCOMPARE(q.value(5).toString(), QString("Transfer"));   // joined to the imported bag
+            QCOMPARE(q.value(5).toString(), QString("Roast V2"));   // the imported bag's current values
+            QCOMPARE(q.value(24).toString(), QString("Roast"));     // the shot's own values
             QCOMPARE(q.value(6).toString(), QString("airtight"));   // shot storage_hint carried
             QCOMPARE(q.value(7).toString(), QString("2026-06-05")); // shot opened_date carried
             QCOMPARE(q.value(8).toString(), QString("airtight"));   // bag storage_hint carried
@@ -791,9 +917,11 @@ private slots:
         withRawDb(destPath, "dedup_check", [&](QSqlDatabase& db) {
             QCOMPARE(CoffeeBagStorage::loadInventoryStatic(db).size(), 1);  // no duplicate
             QSqlQuery q(db);
-            QVERIFY(q.exec("SELECT bag_id FROM shots LIMIT 1"));
+            QVERIFY(q.exec("SELECT v.bag_id, v.roaster_name FROM shots s "
+                           "JOIN bean_values v ON v.id = s.bean_values_id LIMIT 1"));
             QVERIFY(q.next());
             QCOMPARE(q.value(0).toLongLong(), destBagId);  // remapped to the existing bag
+            QCOMPARE(q.value(1).toString(), QString("Same")); // keeping what it recorded
         });
     }
 
@@ -1029,14 +1157,16 @@ private slots:
         const QString srcPath = freshDb();
         const QString destPath = freshDb();
         withRawDb(srcPath, "old_src", [&](QSqlDatabase& db) {
-            // Pre-52 backups still carry the bag dial columns.
+            // Pre-52 backups still carry the bag dial columns, and keep the
+            // bean on the bag and the shot themselves (before bean values).
             QVERIFY(restoreLegacyBagColumns(db));
-            CoffeeBag bag;
-            bag.roasterName = "Old Backup";
-            bag.coffeeName = "Roast";
-            QVERIFY(CoffeeBagStorage::insertBagStatic(db, bag) > 0);
-            insertShot(db, "Old Backup", "Roast", 4000, QString(), 1);
             QSqlQuery q(db);
+            QVERIFY(q.exec("INSERT INTO coffee_bags (roaster_name, coffee_name) VALUES ('Old Backup', 'Roast')"));
+            const qint64 bagId = q.lastInsertId().toLongLong();
+            QVERIFY(q.exec(QStringLiteral("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
+                                          "bean_brand, bean_type, bean_notes, bag_id) VALUES "
+                                          "('old-1', 4000, 'P', 30, 'Old Backup', 'Roast', 'From the bag', %1)")
+                               .arg(bagId)));
             // Strip columns newer than the pretend source version.
             QVERIFY(q.exec("ALTER TABLE coffee_bags DROP COLUMN visualizer_sync_pending"));
             // kind is NOT NULL DEFAULT 'coffee' in the dest: the missing
@@ -1065,12 +1195,17 @@ private slots:
             // The new lifecycle fields land on their empty defaults.
             QVERIFY(bags.first().bag.storageHint.isEmpty());
             QVERIFY(bags.first().bag.openedDate.isEmpty());
-            // The shot imported cleanly (no per-row warning) with both columns NULL.
+            // The shot imported cleanly (no per-row warning), linked to a row of
+            // the imported bag holding what it recorded, notes included.
             QSqlQuery q(db);
-            QVERIFY(q.exec("SELECT storage_hint, opened_date FROM shots LIMIT 1"));
+            QVERIFY(q.exec("SELECT v.storage_hint, v.opened_date, v.bag_id, v.roaster_name, v.bean_notes "
+                           "FROM shots s JOIN bean_values v ON v.id = s.bean_values_id"));
             QVERIFY(q.next());
             QVERIFY(q.value(0).isNull());
             QVERIFY(q.value(1).isNull());
+            QCOMPARE(q.value(2).toLongLong(), bags.first().bag.id);
+            QCOMPARE(q.value(3).toString(), QString("Old Backup"));
+            QCOMPARE(q.value(4).toString(), QString("From the bag"));
         });
     }
 
@@ -1267,15 +1402,13 @@ private slots:
             QSqlQuery q(db);
             const auto shot = [&](const QString& profile, qint64 ts, const QString& brand,
                                   const QString& type, const QString& roast, qint64 bagId = -1) {
+                const QVariant values = recordedRow(db, bagId, brand, type, roast);
                 q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
-                          "bean_brand, bean_type, roast_level, bag_id) VALUES (?,?,?,30,?,?,?,?)");
+                          "bean_values_id) VALUES (?,?,?,30,?)");
                 q.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
                 q.addBindValue(ts);
                 q.addBindValue(profile);
-                q.addBindValue(brand);
-                q.addBindValue(type);
-                q.addBindValue(roast);
-                q.addBindValue(bagId > 0 ? QVariant(bagId) : QVariant());
+                q.addBindValue(values);
                 QVERIFY(q.exec());
             };
 
@@ -1336,12 +1469,14 @@ private slots:
             QSqlQuery q(db);
             const auto shot = [&](qint64 ts, double dose, const QVariant& yieldOverride,
                                   double finalW, const QString& grind) {
+                const QVariant values = recordedRow(db, -1, "R", "Ethiopia");
                 q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
-                          "bean_brand, bean_type, dose_weight, yield_override, final_weight, "
+                          "bean_values_id, dose_weight, yield_override, final_weight, "
                           "temperature_override, grinder_setting, rpm) "
-                          "VALUES (?,?,'P',30,'R','Ethiopia',?,?,?,92.5,?,90)");
+                          "VALUES (?,?,'P',30,?,?,?,?,92.5,?,90)");
                 q.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
                 q.addBindValue(ts);
+                q.addBindValue(values);
                 q.addBindValue(dose);
                 q.addBindValue(yieldOverride);
                 q.addBindValue(finalW);
@@ -1502,7 +1637,8 @@ private slots:
             QCOMPARE(bag.doseWeightG, 18.5);
             QCOMPARE(bag.yieldValue, 40.0);
             QSqlQuery q(db);
-            QVERIFY(q.exec("SELECT bag_id, grinder_setting, rpm, equipment_id FROM shots WHERE uuid = 'm52-shot'"));
+            QVERIFY(q.exec("SELECT v.bag_id, s.grinder_setting, s.rpm, s.equipment_id FROM shots s "
+                           "LEFT JOIN bean_values v ON v.id = s.bean_values_id WHERE s.uuid = 'm52-shot'"));
             QVERIFY(q.next());
             QCOMPARE(q.value(0).toLongLong(), bagId);
             QCOMPARE(q.value(1).toString(), QString("6.5"));
@@ -1666,11 +1802,20 @@ private slots:
             m_identityDb = freshDb();  // one migrated schema for every row
         withRawDb(m_identityDb, "bean_identity", [&](QSqlDatabase& db) {
             QVERIFY(QSqlQuery(db).exec("DELETE FROM shots"));
+            QVERIFY(QSqlQuery(db).exec("DELETE FROM bean_values"));
+            QVERIFY(QSqlQuery(db).exec("DELETE FROM coffee_bags"));
+            const qint64 bagId = CoffeeBagStorage::insertBagStatic(db, CoffeeBag());
             QSqlQuery ins(db);
-            ins.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bean_brand, bean_type) "
-                        "VALUES ('identity', 1, 'P', 25, ?, ?)");
+            // Raw values, as written: the comparison under test is the SQL one.
+            ins.prepare("INSERT INTO bean_values (bag_id, roaster_name, coffee_name) VALUES (?, ?, ?)");
+            ins.addBindValue(bagId);
             ins.addBindValue(aBrand);
             ins.addBindValue(aType);
+            QVERIFY2(ins.exec(), qPrintable(ins.lastError().text()));
+            const qint64 valuesId = ins.lastInsertId().toLongLong();
+            ins.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bean_values_id) "
+                        "VALUES ('identity', 1, 'P', 25, ?)");
+            ins.addBindValue(valuesId);
             QVERIFY2(ins.exec(), qPrintable(ins.lastError().text()));
             QSqlQuery q(db);
             QVERIFY(q.prepare(QStringLiteral("SELECT %1, %2 FROM shots s %3")
@@ -1689,13 +1834,14 @@ private slots:
         const QString path = freshDb();
         withRawDb(path, "recipe_grind_default", [&](QSqlDatabase& db) {
             auto shot = [&](qint64 timestamp, const QString& id, const QString& grind, int rpm) {
+                const QVariant values = recordedRow(db, -1, "Roaster", "Coffee", {}, id);
                 QSqlQuery q(db);
                 q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
-                          "bean_brand, bean_type, beanbase_id, grinder_setting, rpm) "
-                          "VALUES (?, ?, 'Profile', 30, 'Roaster', 'Coffee', ?, ?, ?)");
+                          "bean_values_id, grinder_setting, rpm) "
+                          "VALUES (?, ?, 'Profile', 30, ?, ?, ?)");
                 q.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
                 q.addBindValue(timestamp);
-                q.addBindValue(id);
+                q.addBindValue(values);
                 q.addBindValue(grind);
                 q.addBindValue(rpm);
                 QVERIFY(q.exec());
@@ -1737,7 +1883,7 @@ private slots:
             QCOMPARE(result.value("profileName").toString(), QString("Profile"));
             QCOMPARE(result.value("equipmentName").toString(), QString("Kitchen grinder"));
             QCOMPARE(result.value("timestamp").toLongLong(), qint64(600));
-            QVERIFY(context.exec("ALTER TABLE coffee_bags RENAME TO coffee_bags_unavailable"));
+            QVERIFY(context.exec("DROP VIEW bags_current"));
             QString error;
             QTest::ignoreMessage(QtWarningMsg, QRegularExpression("recipe grind default: .* query failed"));
             QVERIFY(ShotHistoryStorage::loadRecipeGrindDefaultStatic(
@@ -1749,18 +1895,22 @@ private slots:
         // roaster/coffee carry different Bean Base ids, and no shot says so.
         withRawDb(freshDb(), "recipe_grind_default_bags", [&](QSqlDatabase& db) {
             QSqlQuery q(db);
-            QVERIFY(q.exec("INSERT INTO coffee_bags (roaster_name, coffee_name, beanbase_id) "
-                           "VALUES ('Roaster', 'Coffee', 'X'), ('Roaster', 'Coffee', 'Y')"));
+            for (const char* id : {"X", "Y"}) {
+                CoffeeBag bag;
+                bag.roasterName = "Roaster";
+                bag.coffeeName = "Coffee";
+                bag.beanBaseId = QLatin1String(id);
+                QVERIFY(CoffeeBagStorage::insertBagStatic(db, bag) > 0);
+            }
             auto shot = [&](qint64 timestamp, const QString& brand, const QString& type,
                             const QString& id, const QString& grind) {
+                const QVariant values = recordedRow(db, -1, brand, type, {}, id);
                 q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
-                          "bean_brand, bean_type, beanbase_id, grinder_setting) "
-                          "VALUES (?, ?, 'Profile', 30, ?, ?, ?, ?)");
+                          "bean_values_id, grinder_setting) "
+                          "VALUES (?, ?, 'Profile', 30, ?, ?)");
                 q.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
                 q.addBindValue(timestamp);
-                q.addBindValue(brand);
-                q.addBindValue(type);
-                q.addBindValue(id);
+                q.addBindValue(values);
                 q.addBindValue(grind);
                 QVERIFY(q.exec());
             };
@@ -1782,15 +1932,14 @@ private slots:
             const auto shot = [&](qint64 ts, const QString& brand, const QString& type,
                                   const QString& roast, const QString& grind,
                                   const QString& profile) {
+                const QVariant values = recordedRow(db, -1, brand, type, roast);
                 q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
-                          "bean_brand, bean_type, roast_level, grinder_setting, rpm) "
-                          "VALUES (?,?,?,30,?,?,?,?,90)");
+                          "bean_values_id, grinder_setting, rpm) "
+                          "VALUES (?,?,?,30,?,?,90)");
                 q.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
                 q.addBindValue(ts);
                 q.addBindValue(profile);
-                q.addBindValue(brand);
-                q.addBindValue(type);
-                q.addBindValue(roast);
+                q.addBindValue(values);
                 q.addBindValue(grind.isEmpty() ? QVariant() : QVariant(grind));
                 QVERIFY(q.exec());
             };
@@ -1847,16 +1996,15 @@ private slots:
             const auto shot = [&](qint64 ts, const QString& brand, const QString& type,
                                   const QString& roast, const QString& grind,
                                   const QString& profile, qint64 equip) {
+                const QVariant values = recordedRow(db, -1, brand, type, roast);
                 QSqlQuery q(db);
                 q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
-                          "bean_brand, bean_type, roast_level, grinder_setting, rpm, equipment_id) "
-                          "VALUES (?,?,?,30,?,?,?,?,90,?)");
+                          "bean_values_id, grinder_setting, rpm, equipment_id) "
+                          "VALUES (?,?,?,30,?,?,90,?)");
                 q.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
                 q.addBindValue(ts);
                 q.addBindValue(profile);
-                q.addBindValue(brand);
-                q.addBindValue(type);
-                q.addBindValue(roast);
+                q.addBindValue(values);
                 q.addBindValue(grind.isEmpty() ? QVariant() : QVariant(grind));
                 q.addBindValue(equip > 0 ? QVariant(equip) : QVariant());
                 QVERIFY(q.exec());
@@ -3031,6 +3179,8 @@ private slots:
         SettingsDye dye;
         dye.setBagStorage(&storage);
         dye.setDyeBeanWeight(21.0);              // the replay's own dose
+        dye.setDyeBeanBrand("Typed");            // no bag active: written nowhere
+        QSignalSpy bagWrites(&storage, &CoffeeBagStorage::bagUpdateFinished);
 
         dye.setActiveBagKeepFields(static_cast<int>(bagId));
         QTRY_VERIFY(dye.doseLadderResolved());
@@ -3038,10 +3188,15 @@ private slots:
         // the caller — but the rung knows the bag has one.
         QCOMPARE(dye.dyeBeanWeight(), 21.0);
         QCOMPARE(dye.doseOwner(), SettingsDye::DoseOwner::Bag);
+        // bean-values "Loading a shot's settings writes no bean value": the bean
+        // is the bag's own, and nothing is written back to it.
+        QCOMPARE(dye.dyeBeanBrand(), QString("R"));
+        QCOMPARE(dye.dyeBeanType(), QString("Kept"));
 
         // setActiveBagKeepFields posts the same requestBag + requestTouchLastUsed
         // pair, and only the first is waited on above.
         drainDbWork(storage);
+        QCOMPARE(bagWrites.count(), 0);
     }
 
     // Selecting a bag leaves the live dial alone; switching equipment applies
@@ -3507,10 +3662,9 @@ private slots:
             const CoffeeBag stored = CoffeeBagStorage::loadBagStatic(db, bagId);
             QCOMPARE(stored.beanBaseId, QStringLiteral("canon-coava"));
 
-            // An uploaded shot of that bag, and a local-only one: the rename must
-            // reach the first (its snapshot re-asserts the id on every upload)
-            // and queue only the first (the server can only have renamed what it
-            // has).
+            // An uploaded shot of that bag, and a local-only one: the rename
+            // leaves both as they were pulled and queues only the first for
+            // Visualizer repair (the server can only have renamed what it has).
             ShotRowFixtures::ShotRow uploaded;
             uploaded.uuid = "rename-uploaded";
             uploaded.timestamp = QDateTime::currentSecsSinceEpoch();
@@ -3524,12 +3678,10 @@ private slots:
             const qint64 localOnlyId = ShotRowFixtures::insertShot(db, localOnly);
             QVERIFY(uploadedId > 0 && localOnlyId > 0);
             QSqlQuery bind(db);
-            bind.prepare("UPDATE shots SET bag_id = :bag, beanbase_id = :id, beanbase_json = :blob, "
+            bind.prepare("UPDATE shots SET bean_values_id = :values, "
                          "visualizer_id = CASE WHEN id = :uploaded THEN 'viz-rename' ELSE '' END "
                          "WHERE id IN (:uploaded, :local)");
-            bind.bindValue(":bag", bagId);
-            bind.bindValue(":id", QStringLiteral("canon-coava"));
-            bind.bindValue(":blob", linkedBlob);
+            bind.bindValue(":values", CoffeeBagStorage::currentValuesIdStatic(db, bagId));
             bind.bindValue(":uploaded", uploadedId);
             bind.bindValue(":local", localOnlyId);
             QVERIFY(bind.exec());
@@ -3547,19 +3699,19 @@ private slots:
             QCOMPARE(blob.value("process").toString(), QStringLiteral("Washed"));
             QVERIFY(!blob.contains("canonicalRoasterId"));
 
-            // The unlink reached the shots' own snapshots — without this the
-            // uploader keeps re-asserting the borrowed id from the shot — and
-            // queued the uploaded one alone.
+            // Saved shots keep the record they were pulled with (coffee-bag-model
+            // "The Bean Base unlink leaves saved shots and queues bean repair"),
+            // and only the uploaded one is queued.
             QSqlQuery shots(db);
-            shots.prepare("SELECT COALESCE(beanbase_id,''), bean_repair_pending FROM shots "
-                          "WHERE id = :id");
+            shots.prepare("SELECT COALESCE(v.beanbase_id,''), s.bean_repair_pending FROM shots s "
+                          "JOIN bean_values v ON v.id = s.bean_values_id WHERE s.id = :id");
             shots.bindValue(":id", uploadedId);
             QVERIFY(shots.exec() && shots.next());
-            QVERIFY(shots.value(0).toString().isEmpty());
+            QCOMPARE(shots.value(0).toString(), QStringLiteral("canon-coava"));
             QCOMPARE(shots.value(1).toInt(), 1);
             shots.bindValue(":id", localOnlyId);
             QVERIFY(shots.exec() && shots.next());
-            QVERIFY(shots.value(0).toString().isEmpty());
+            QCOMPARE(shots.value(0).toString(), QStringLiteral("canon-coava"));
             QCOMPARE(shots.value(1).toInt(), 0);
         });
         QVERIFY(bagId > 0);
@@ -3608,11 +3760,10 @@ private slots:
             {QStringLiteral("Stavanger Kaffebrenneri"), QStringLiteral("Las Capucas")}));
     }
 
-    // Guards the numRowsAffected() ordering in updateBagFieldsStatic. It has to
-    // be a bag with NO shots: the propagation that follows the update runs on the
-    // same connection, and sqlite3_changes() is read live, so a post-propagation
-    // read returns 0 here and the save reports failure. A fixture with shots
-    // returns a non-zero count either way and stays green on the bug.
+    // Guards the numRowsAffected() ordering in updateBagFieldsStatic: the
+    // bean values edit and repair queueing that follow the bag UPDATE run on the
+    // same connection, and sqlite3_changes() is read live, so a late read of a
+    // bag with no shots returns 0 and the save reports failure.
     void renamingABagWithNoShotsStillReportsSuccess() {
         const QString path = freshDb();
         QVERIFY(!path.isEmpty());

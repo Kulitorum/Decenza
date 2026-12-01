@@ -62,6 +62,8 @@ struct ShotMetadata {
     // not part of the Visualizer upload payload.
     QString storageHint;  // counter/airtight/vacuum-sealed/fridge, "" = unset
     QString openedDate;   // ISO yyyy-MM-dd, "" = not opened
+    // A real shot opens the bag: the save stamps the bag's opened date first.
+    bool stampOpenedDate = false;
 
     // Recipe provenance (add-recipes): the recipe active at shot start
     // (<= 0 = none) and compact-JSON snapshots of the steam and hot-water specs

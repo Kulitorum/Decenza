@@ -110,6 +110,16 @@ void SettingsDye::applyBagRow(qint64 bagId, const QVariantMap& bag)
     }
     if (m_keepFieldsOnNextApply) {
         m_keepFieldsOnNextApply = false;
+        // The bean is the bag's current values (bean-values); only the session
+        // fields are kept. Applied, not written through.
+        m_applyingBag = true;
+        setDyeBeanBrand(bag.value("roasterName").toString());
+        setDyeBeanType(bag.value("coffeeName").toString());
+        setDyeRoastDate(bag.value("roastDate").toString());
+        setDyeRoastLevel(bag.value("roastLevel").toString());
+        setDyeBeanBaseId(bag.value("beanBaseId").toString());
+        setDyeBeanBaseData(bag.value("beanBaseData").toString());
+        m_applyingBag = false;
         const QString frozen = bag.value("frozenDate").toString();
         const QString defrost = bag.value("defrostDate").toString();
         const QString storageHint = bag.value("storageHint").toString();

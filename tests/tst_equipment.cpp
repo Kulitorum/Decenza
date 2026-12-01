@@ -22,7 +22,7 @@ static void createMinimalShots(QSqlDatabase& db) {
         CREATE TABLE shots (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             grinder_brand TEXT, grinder_model TEXT, grinder_burrs TEXT,
-            grinder_setting TEXT, equipment_id INTEGER, rpm INTEGER
+            grinder_setting TEXT, equipment_id INTEGER, rpm INTEGER, bean_values_id INTEGER
         )
     )");
 }
@@ -468,7 +468,7 @@ private slots:
         qint64 packageId = 0;
         withRawDb(path, "eq_scoped_crud_cas", [&](QSqlDatabase& db) {
             QVERIFY(EquipmentStorage::ensureTablesStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
             EquipmentPackage pkg;
             pkg.name = "Basket setup";
@@ -542,7 +542,7 @@ private slots:
         qint64 packageId = 0;
         withRawDb(path, "eq_delete_reference_guard", [&](QSqlDatabase& db) {
             QVERIFY(EquipmentStorage::ensureTablesStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
             EquipmentPackage package;
             package.name = QStringLiteral("Referenced grinder");
@@ -575,7 +575,7 @@ private slots:
         const QString path = freshDbPath();
         withRawDb(path, "eq_cow", [](QSqlDatabase& db) {
             QVERIFY(EquipmentStorage::ensureTablesStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
 
             auto shotEq = [&](qint64 id) {
@@ -695,7 +695,7 @@ private slots:
         const QString path = freshDbPath();
         withRawDb(path, "eq_merge_ids", [](QSqlDatabase& db) {
             QVERIFY(EquipmentStorage::ensureTablesStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
             auto addShot = [&](qint64 eq) {
                 QSqlQuery q(db); q.prepare("INSERT INTO shots (equipment_id) VALUES (?)");
@@ -800,7 +800,7 @@ private slots:
         const QString path = freshDbPath();
         withRawDb(path, "eq_edges", [](QSqlDatabase& db) {
             QVERIFY(EquipmentStorage::ensureTablesStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
             auto addShot = [&](qint64 eq) {
                 QSqlQuery q(db); q.prepare("INSERT INTO shots (equipment_id) VALUES (?)");
@@ -916,7 +916,7 @@ private slots:
         const QString path = freshDbPath();
         withRawDb(path, "eq_basket_id", [](QSqlDatabase& db) {
             QVERIFY(EquipmentStorage::ensureTablesStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
             auto addShot = [&](qint64 eq) {
                 QSqlQuery q(db); q.prepare("INSERT INTO shots (equipment_id) VALUES (?)");
@@ -1038,7 +1038,7 @@ private slots:
         const QString path = freshDbPath();
         withRawDb(path, "eq_puck_id", [](QSqlDatabase& db) {
             QVERIFY(EquipmentStorage::ensureTablesStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             createMinimalShots(db);
             auto addShot = [&](qint64 eq) {
                 QSqlQuery q(db); q.prepare("INSERT INTO shots (equipment_id) VALUES (?)");

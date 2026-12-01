@@ -358,7 +358,7 @@ void VisualizerShotSync::startBags()
             QSqlQuery q(db);
             if (!q.exec("SELECT id, visualizer_bag_id, IFNULL(beanbase_id, ''), in_inventory, "
                         "json_type(visualizer_seen, '$.archived_at'), "
-                        "IFNULL(json_extract(visualizer_seen, '$.archived_at'), '') FROM coffee_bags "
+                        "IFNULL(json_extract(visualizer_seen, '$.archived_at'), '') FROM bags_current "
                         "WHERE IFNULL(visualizer_bag_id, '') != ''")) {
                 error = q.lastError().text();
                 return;
@@ -486,7 +486,7 @@ void VisualizerShotSync::refreshBag(qint64 bagId)
         withTempDb(dbPath, "viz_refresh_bag", [&](QSqlDatabase& db) {
             QSqlQuery q(db);
             q.prepare(QStringLiteral("SELECT IFNULL(visualizer_bag_id, ''), IFNULL(beanbase_id, ''), in_inventory "
-                                     "FROM coffee_bags WHERE id = :id"));
+                                     "FROM bags_current WHERE id = :id"));
             q.bindValue(QStringLiteral(":id"), bagId);
             if (!q.exec())
                 error = q.lastError().text();

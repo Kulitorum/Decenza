@@ -1272,12 +1272,8 @@ void MainController::loadShotWithMetadataImpl(qint64 shotId, double doseOverride
         bool sameGrinder = false;
         if (!withTempDb(dbPath, "load_meta", [&](QSqlDatabase& db) {
             record = ShotHistoryStorage::loadShotRecordStatic(db, shotId, nullptr, Q_FUNC_INFO);
-            // Resolve the shot's bag (its bag_id link, or an identity match
-            // for pre-bag shots) while the connection is open — the apply
-            // step must select it BEFORE writing dye fields, or those writes
-            // would write through into whatever bag is currently active.
-            matchedBagId = CoffeeBagStorage::findBagForShotStatic(
-                db, shotId, record.summary.beanBrand, record.summary.beanType);
+            // The shot's bag is its bean values row's bag (bean-values).
+            matchedBagId = record.bagId;
             if (record.equipmentId > 0)
                 equipmentId = EquipmentStorage::currentPackageIdStatic(db, record.equipmentId);
             // A fork can change the grinder itself (burrs, or a different
@@ -1334,16 +1330,23 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
 
     // Copy metadata to DYE settings
     if (m_settings) {
-        // Select the shot's bag FIRST, keeping fields — the setters below
-        // write through to the active bag, so the bag must be the right one
-        // (or none) before any field is written. The shot's values win over
-        // the bag's last-used values; via write-through the bag adopts them.
-        m_settings->dye()->setActiveBagKeepFields(matchedBagId > 0 ? static_cast<int>(matchedBagId) : -1);
-
-        m_settings->dye()->setDyeBeanBrand(shotRecord.summary.beanBrand);
-        m_settings->dye()->setDyeBeanType(shotRecord.summary.beanType);
-        m_settings->dye()->setDyeRoastDate(shotRecord.roastDate);
-        m_settings->dye()->setDyeRoastLevel(shotRecord.roastLevel);
+        // bean-values "Loading a shot's settings writes no bean value": the
+        // shot's bag becomes active and its current values are the bean; a
+        // bean-less shot clears the bag and the bean. Selected FIRST, keeping
+        // the session fields, so the dial writes below land on the right bag.
+        if (matchedBagId > 0) {
+            m_settings->dye()->setActiveBagKeepFields(static_cast<int>(matchedBagId));
+        } else {
+            m_settings->dye()->setActiveBagId(-1);
+            // Already bag-less: setActiveBagId(-1) returns early, and a typed
+            // bean would survive. No bag is active, so nothing writes through.
+            m_settings->dye()->setDyeBeanBrand(QString());
+            m_settings->dye()->setDyeBeanType(QString());
+            m_settings->dye()->setDyeRoastDate(QString());
+            m_settings->dye()->setDyeRoastLevel(QString());
+            m_settings->dye()->setDyeBeanBaseId(QString());
+            m_settings->dye()->setDyeBeanBaseData(QString());
+        }
         // The grinder is the active equipment package; the dye grinder
         // identity setters are only its display cache. Switch BEFORE the dial
         // writes, which also land on the active package's last dial. The dial
@@ -1366,11 +1369,6 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
                                        QString::number(shotRecord.equipmentId), where));
         }
         m_settings->dye()->setDyeBarista(shotRecord.barista);
-        // Bean Base link follows the shot's snapshot — and clears when the
-        // shot was unlinked, so the previous bag's link can't leak onto a
-        // guest bean.
-        m_settings->dye()->setDyeBeanBaseData(shotRecord.beanBaseJson);
-        m_settings->dye()->setDyeBeanBaseId(BeanBaseBlob::canonicalId(shotRecord.beanBaseJson));
 
         // Restore dose (input parameter, not a result). When loading an auto-favorite,
         // `doseOverride` holds the bucketed dose shown on the card — apply that instead
@@ -5007,8 +5005,22 @@ void MainController::onShotEnded() {
             // Connect to shotSavedWithUuid for completion (single-shot, auto-disconnects)
             connect(m_shotHistory, &ShotHistoryStorage::shotSavedWithUuid, this,
                     [this, finalWeight, shotDateTime, showPostShot, duration,
-                     completedOperationId, reviewSetup,
+                     completedOperationId, reviewSetup, doseWeight, stampBagId = metadata.bagId,
                      waterResultIncluded = !metadata.hotWaterResultJson.isEmpty()](qint64 shotId, const QString& uuid) {
+                // Stamp the actual dose onto the active bag ("last used with
+                // this bag" — the dose may come from SAW/profile settings rather
+                // than a manual edit). Independent of save success: a failed
+                // stamp is logged inside storage and never blocks the shot save.
+                // Sent after the save so its committed row also carries the
+                // opened date the save stamped. The yield is never stamped
+                // (add-yield-ratio-anchor): it changes only through "Update Bag".
+                if (m_bagStorage && bagIdIsSet(stampBagId)) {
+                    QVariantMap stamp;
+                    if (doseWeight > 0)
+                        stamp.insert(QStringLiteral("doseWeightG"), doseWeight);
+                    stamp.insert(QStringLiteral("lastUsedEpoch"), QDateTime::currentSecsSinceEpoch());
+                    m_bagStorage->requestUpdateBag(stampBagId, stamp);
+                }
                 const auto waterWrite = m_waterResultJoin.saved(completedOperationId, shotId, uuid);
                 if (!waterResultIncluded) persistWaterResult(waterWrite);
                 if (shotId <= 0) m_drinkSequence->discardWaterForOperation(completedOperationId);
@@ -5070,15 +5082,9 @@ void MainController::onShotEnded() {
                 }
             }, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
 
-            // Pulling a shot is what opens the bag, so the shot's own snapshot
-            // already carries the date it stamps below.
-            const QString openedNow = bagIdIsSet(metadata.bagId)
-                ? CoffeeBag::openedDateForShot(metadata.roastDate, metadata.frozenDate,
-                                               metadata.defrostDate, metadata.openedDate,
-                                               QDate::currentDate())
-                : QString();
-            if (!openedNow.isEmpty())
-                metadata.openedDate = openedNow;
+            // Pulling a shot is what opens the bag: the save stamps the bag's
+            // opened date before it records the bag's values.
+            metadata.stampOpenedDate = true;
 
             waterSaveDispatched = true;
             m_shotHistory->saveShot(
@@ -5087,28 +5093,6 @@ void MainController::onShotEnded() {
                 metadata, debugLog,
                 shotTemperatureOverride, shotTargetWeight, stoppedBy);
 
-            // Stamp the actual dose onto the active bag ("last used with
-            // this bag" — the dose may come from SAW/profile settings rather
-            // than a manual edit). Independent of save success: a failed
-            // stamp is logged inside storage and never blocks the shot save.
-            // No user prompt (bean-bag-inventory).
-            //
-            // The YIELD half of this stamp is gone (add-yield-ratio-anchor):
-            // a shot is a measurement, the bag's yield spec is intent — it
-            // changes only via the explicit "Update Bag" action. The old
-            // per-shot yield stamp was the second, easy-to-miss auto-writer
-            // that kept the bean silently learning its yield, and the
-            // mechanism that drifted the stored dose/yield pair into a
-            // ratio nobody chose.
-            if (m_bagStorage && bagIdIsSet(metadata.bagId)) {
-                QVariantMap stamp;
-                if (doseWeight > 0)
-                    stamp.insert(QStringLiteral("doseWeightG"), doseWeight);
-                stamp.insert(QStringLiteral("lastUsedEpoch"), QDateTime::currentSecsSinceEpoch());
-                if (!openedNow.isEmpty())
-                    stamp.insert(QStringLiteral("openedDate"), openedNow);
-                m_bagStorage->requestUpdateBag(metadata.bagId, stamp);
-            }
 
             // Pulling a shot with a recipe active bumps its MRU standing
             // (the idle pills order by last use, add-recipes).

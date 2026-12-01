@@ -65,7 +65,7 @@ public:
     // the version IT introduces, which must not move when a later migration is
     // added. This is not their source — it is the total they must reach, and
     // freshDbCreatesSchema() is what checks that they do.
-    static constexpr int kCurrentSchemaVersion = 55;
+    static constexpr int kCurrentSchemaVersion = 56;
 
     enum class UpgradeFloorProbe { NoDatabase, Supported, BelowFloor, Unknown };
     // Reads the schema version at `path` through its own connection and writes
@@ -190,7 +190,7 @@ public:
     // step (add-recipe-wizard-tea). Emits rankedProfilesForBeanReady() with
     // {"withBean": [...], "similar": [...]}, each entry {profileName, lastUsed},
     // recency-ordered, similar deduped against withBean. Similarity is
-    // teaType (bag-blob JOIN via shots.bag_id) when teaType is non-empty, else
+    // teaType (the shot's bag's blob) when teaType is non-empty, else
     // roast level. Beverage-type filtering is NOT done here — the wizard
     // intersects these names with its drink-type-filtered profile list.
     Q_INVOKABLE void requestRankedProfilesForBean(const QString& beanBrand,

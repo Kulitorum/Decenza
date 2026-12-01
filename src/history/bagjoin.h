@@ -6,12 +6,9 @@
 #include <QStringList>
 #include <QVariantMap>
 
-// A shot's bean, read in one place.
-//
-// Every SQL reader of a shot's bean names it through col() and adds joins() to
-// its FROM, so moving the bean off the shots table (version-coffee-bags) changes
-// this header and nothing that reads through it. Writers (save, import, edits)
-// do not use it.
+// A shot's bean, read in one place: the bean_values row its bean_values_id
+// links (version-coffee-bags). Every SQL reader names a field through col() and
+// adds joins() to its FROM. Writers do not use it.
 namespace BagJoin {
 
 enum class Field {
@@ -21,25 +18,26 @@ enum class Field {
 
 struct Column {
     Field field;
-    const char* column;  // column on the shots table today; also the SELECT alias
+    const char* column;  // SELECT alias, and the name the shot map / filter allow-list use
     const char* key;     // shot map / ShotProjection key
+    const char* values;  // column on bean_values
 };
 
 inline const QList<Column>& columns()
 {
     static const QList<Column> cols = {
-        { Field::Roaster,      "bean_brand",    "beanBrand" },
-        { Field::Coffee,       "bean_type",     "beanType" },
-        { Field::RoastDate,    "roast_date",    "roastDate" },
-        { Field::RoastLevel,   "roast_level",   "roastLevel" },
-        { Field::BeanBaseJson, "beanbase_json", "beanBaseJson" },
-        { Field::BeanBaseId,   "beanbase_id",   "beanBaseId" },
-        { Field::FrozenDate,   "frozen_date",   "frozenDate" },
-        { Field::DefrostDate,  "defrost_date",  "defrostDate" },
-        { Field::StorageHint,  "storage_hint",  "storageHint" },
-        { Field::OpenedDate,   "opened_date",   "openedDate" },
-        { Field::BeanNotes,    "bean_notes",    "beanNotes" },
-        { Field::BagId,        "bag_id",        "bagId" },
+        { Field::Roaster,      "bean_brand",    "beanBrand",    "roaster_name" },
+        { Field::Coffee,       "bean_type",     "beanType",     "coffee_name" },
+        { Field::RoastDate,    "roast_date",    "roastDate",    "roast_date" },
+        { Field::RoastLevel,   "roast_level",   "roastLevel",   "roast_level" },
+        { Field::BeanBaseJson, "beanbase_json", "beanBaseJson", "beanbase_json" },
+        { Field::BeanBaseId,   "beanbase_id",   "beanBaseId",   "beanbase_id" },
+        { Field::FrozenDate,   "frozen_date",   "frozenDate",   "frozen_date" },
+        { Field::DefrostDate,  "defrost_date",  "defrostDate",  "defrost_date" },
+        { Field::StorageHint,  "storage_hint",  "storageHint",  "storage_hint" },
+        { Field::OpenedDate,   "opened_date",   "openedDate",   "opened_date" },
+        { Field::BeanNotes,    "bean_notes",    "beanNotes",    "bean_notes" },
+        { Field::BagId,        "bag_id",        "bagId",        "bag_id" },
     };
     return cols;
 }
@@ -52,20 +50,25 @@ inline const Column& column(Field f)
     Q_UNREACHABLE();
 }
 
+inline QString valuesAlias(const QString& shotAlias)
+{
+    return shotAlias + QStringLiteral("_bv");
+}
+
 // The SQL expression for one bean field of the shot aliased `shotAlias`.
 inline QString col(Field f, const QString& shotAlias = QStringLiteral("s"))
 {
-    return shotAlias + QLatin1Char('.') + QLatin1String(column(f).column);
+    return valuesAlias(shotAlias) + QLatin1Char('.') + QLatin1String(column(f).values);
 }
 
-// What a reader adds to its FROM after the shots table. Empty while the bean
-// lives on the shot. Every table it adds is aliased from `shotAlias`, never by a
-// bare table name: callers join `coffee_bags b`/`cb` themselves and correlate on
-// an outer `coffee_bags.id`, which a bare inner name would capture.
+// What a reader adds to its FROM after the shots table. Every table it adds is
+// aliased from `shotAlias`, never by a bare table name: callers join
+// `coffee_bags b`/`cb` themselves and correlate on an outer `coffee_bags.id`,
+// which a bare inner name would capture.
 inline QString joins(const QString& shotAlias = QStringLiteral("s"))
 {
-    Q_UNUSED(shotAlias);
-    return {};
+    return QStringLiteral(" LEFT JOIN bean_values %1 ON %1.id = %2.bean_values_id ")
+        .arg(valuesAlias(shotAlias), shotAlias);
 }
 
 // `fields`, each under its column name, comma-separated, for a SELECT list.

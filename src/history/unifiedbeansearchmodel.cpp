@@ -243,7 +243,7 @@ QVariantList UnifiedBeanSearchModel::queryHistoryStatic(QSqlDatabase& db, const 
         "LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder' "
         "WHERE (COALESCE(%1,'') <> '' OR COALESCE(%2,'') <> '') "
         "  AND (:filter = '' OR %1 LIKE :like OR %2 LIKE :like) "
-        "  AND (COALESCE(:kind,'') = '' OR EXISTS (SELECT 1 FROM coffee_bags cb "
+        "  AND (COALESCE(:kind,'') = '' OR EXISTS (SELECT 1 FROM bags_current cb "
         "       WHERE COALESCE(cb.kind,'coffee') = :kind AND (cb.id = %7 OR (%8)))) "
         "GROUP BY COALESCE(%3, %9) "
         "ORDER BY last_ts DESC LIMIT :limit")

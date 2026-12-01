@@ -12,6 +12,7 @@
 #include "core/settings.h"
 #include "core/settings_hardware.h"
 #include "core/settingsserializer.h"
+#include "history/coffeebagstorage.h"
 #include "history/shothistorystorage.h"
 #include "history/shotprojection.h"
 #include "machine/machinestate.h"
@@ -1617,15 +1618,20 @@ private slots:
 
         // Newer measurements from other coffees cannot evict this coffee's references.
         withTempDb(dbPath, "portal_other_coffee", [&](QSqlDatabase& db) {
+            CoffeeBag other;
+            other.roasterName = QStringLiteral("Other");
+            other.coffeeName = QStringLiteral("Coffee");
+            const qint64 otherValues = CoffeeBagStorage::placeBeanStatic(db, other, {});
+            QVERIFY(otherValues > 0);
             QSqlQuery q(db);
-            QVERIFY(q.exec(R"(
+            QVERIFY(q.exec(QStringLiteral(R"(
                 WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<201)
-                INSERT INTO shots(uuid,timestamp,profile_name,duration_seconds,bean_brand,bean_type,
+                INSERT INTO shots(uuid,timestamp,profile_name,duration_seconds,bean_values_id,
                                   dose_weight,final_weight,drink_tds,portal_mean_ec,portal_estimate_reliable,
                                   portal_mounting_mode,weight_source,portal_present)
-                SELECT 'other-'||i,1800000000+i,'Espresso',25,'Other','Coffee',16,32,10,8,1,
+                SELECT 'other-'||i,1800000000+i,'Espresso',25,%1,16,32,10,8,1,
                        'onScale','physical_scale',1 FROM n
-            )"));
+            )").arg(otherValues)));
         });
         ShotRecord loaded4;
         withTempDb(dbPath, "portal_cal_reload", [&](QSqlDatabase& db) {
@@ -1897,7 +1903,9 @@ private slots:
         QCOMPARE(proj4.portalAnalysis.value(QStringLiteral("valid")).toBool(), true);
         QCOMPARE(proj4.portalAnalysis.value(QStringLiteral("mountingMode")).toString(), QStringLiteral("onScale"));
         QCOMPARE(proj4.portalAnalysis.value(QStringLiteral("calibrated")).toBool(), true);
-        QCOMPARE(proj4.portalAnalysis.value(QStringLiteral("calibrationScope")).toString(), QStringLiteral("bean"));
+        // Every shot with a bean belongs to a bag (bean-values), so the same coffee's
+        // references are one bag's.
+        QCOMPARE(proj4.portalAnalysis.value(QStringLiteral("calibrationScope")).toString(), QStringLiteral("bag"));
         QCOMPARE(proj4.portalAnalysis.value(QStringLiteral("calibrationShotCount")).toInt(), 3);
         QVERIFY(std::abs(proj4.portalAnalysis.value(QStringLiteral("estimatedTdsPct")).toDouble() - 9.5) < 0.05);
         QVERIFY(std::abs(proj4.portalAnalysis.value(QStringLiteral("estimatedEyPct")).toDouble() - 19.0) < 0.15);

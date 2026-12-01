@@ -9,6 +9,7 @@
 #include "ble/protocol/de1characteristics.h"
 #include "core/dbutils.h"
 #include "core/settings_visualizer.h"
+#include "history/bagjoin.h"
 #include "history/shothistorystorage.h"
 #include "history/coffeebagstorage.h"
 #include "history/equipmentstorage.h"
@@ -1471,32 +1472,35 @@ private slots:
             args["shotId"] = shotId;
             return f.callAsyncTool("shots_update", args);
         };
+        // Bean fields read through the shot's bean values row, as every reader does.
         auto column = [&](const char* col) {
             QString v;
             withTempDb(storage.databasePath(), "updfields_read", [&](QSqlDatabase& db) {
+                QString expr = QStringLiteral("s.") + QLatin1String(col);
+                for (const BagJoin::Column& c : BagJoin::columns())
+                    if (QLatin1String(col) == QLatin1String(c.column))
+                        expr = BagJoin::col(c.field);
                 QSqlQuery q(db);
-                q.exec(QStringLiteral("SELECT %1 FROM shots WHERE id = %2").arg(QLatin1String(col)).arg(shotId));
+                q.exec(QStringLiteral("SELECT %1 FROM shots s %2 WHERE s.id = %3")
+                           .arg(expr, BagJoin::joins()).arg(shotId));
                 if (q.next()) v = q.value(0).toString();
             });
             return v;
         };
 
-        // A bag pick copies the bag's snapshot, and refuses fields it would overwrite.
+        // A bag pick links the bag's current values, and refuses fields it would overwrite.
         QVERIFY(update({{"bagId", bagId}})["success"].toBool());
         QCOMPARE(column("bean_brand"), QString("Hometown"));
         QCOMPARE(column("frozen_date"), QString("2026-09-03"));
         QVERIFY(update({{"bagId", bagId}, {"beanBrand", "x"}}).contains("error"));
         QVERIFY(update({{"bagId", 99999}}).contains("error"));
-        // -1 unlinks, keeping the bean fields sent with it (a bean not in the inventory).
-        QVERIFY(update({{"bagId", -1}, {"beanBrand", "Elsewhere"}})["success"].toBool());
-        QCOMPARE(column("bag_id"), QString("-1"));
-        QCOMPARE(column("bean_brand"), QString("Elsewhere"));
+        // -1 is no bean: no bag, nothing stored as -1.
+        QVERIFY(update({{"bagId", -1}})["success"].toBool());
+        QCOMPARE(column("bean_values_id"), QString());
+        QCOMPARE(column("bag_id"), QString());
 
-        // Storage dates, checked by the bag rules against the shot's own dates.
-        QJsonObject dates{{"defrostDate", "2026-09-09"}, {"openedDate", "2026-09-10"}, {"storageHint", "vacuum-sealed"}};
-        QVERIFY(update(dates)["success"].toBool());
-        QCOMPARE(column("defrost_date"), QString("2026-09-09"));
-        QCOMPARE(column("opened_date"), QString("2026-09-10"));
+        // Storage dates are still checked against the shot's own dates.
+        QVERIFY(update({{"bagId", bagId}})["success"].toBool());
         QVERIFY(update({{"defrostDate", "2026-09-02"}}).contains("error"));   // before the freeze
         QVERIFY(update({{"openedDate", "2999-01-01"}}).contains("error"));    // future
         QVERIFY(update({{"storageHint", "jar"}}).contains("error"));
@@ -1507,9 +1511,6 @@ private slots:
         QCOMPARE(column("taste_balance"), QString("balanced"));
 
         QVERIFY(update({{"equipmentId", 99999}}).contains("error"));
-
-        QVERIFY(update({{"beanBase", QJsonObject{{"id", "canon-7"}}}})["success"].toBool());
-        QCOMPARE(column("beanbase_id"), QString("canon-7"));
 
         drainDbWorkAndClose(storage);
     }

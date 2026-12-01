@@ -11,6 +11,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "core/coffeebagfields.h"
 #include "network/visualizersync.h"
@@ -31,7 +32,7 @@ struct CanonicalLink;
 
 // A coffee bag: the single bean concept that replaced bean presets
 // (openspec change bean-bag-inventory). A bag IS the active bean state —
-// shots snapshot its fields at save time, edits write through to it, and
+// shots link its current bean values at save time, edits write through to it, and
 // "in inventory" doubles as idle-page visibility (no showOnIdle flag).
 // All string dates are ISO yyyy-MM-dd; empty string = unset (stored NULL).
 // Structured tea brewing data carried in a tea bag's beanBaseData blob
@@ -81,8 +82,8 @@ struct CoffeeBag {
     //     so the two answer different questions and cannot disagree.
     //   Use: openedDate is when the current portion left airtight storage —
     //     the sibling of defrostDate, not its non-frozen substitute.
-    // All describe the CURRENT portion only; full history lives in per-shot
-    // snapshots. All are local-only (never synced to Visualizer).
+    // All describe the CURRENT portion only; full history lives in the
+    // bean_values rows shots link. All are local-only (never synced to Visualizer).
     QString frozenDate;
     QString defrostDate;
     QString storageHint;
@@ -121,10 +122,6 @@ struct CoffeeBag {
     bool isValid() const { return id > 0; }
     QVariantMap toVariantMap() const;
     static CoffeeBag fromVariantMap(const QVariantMap& map);
-    // What a shot pulled from this bag records, as ShotHistoryStorage metadata keys:
-    // the bean fields, the Bean Base snapshot and the bag link. One definition for
-    // the app's Change Beans and the web page's bean picker.
-    QVariantMap shotSnapshot() const;
 
     bool isTea() const { return kind == QLatin1String("tea"); }
 
@@ -201,7 +198,7 @@ struct CoffeeBag {
 };
 
 // An inventory row: a bag plus its shot count. The count is NOT a CoffeeBag
-// field — it is a per-query aggregate (a subquery on shots.bag_id) that only
+// field — it is a per-query aggregate (shots linking the bag's bean_values) that only
 // the inventory listing computes, and it drives the card's delete-vs-finished
 // action (0 shots = mistaken creation, trashable; >0 = history, "Bag finished").
 // Keeping it out of CoffeeBag makes "this count is inventory-view-only" a type
@@ -278,12 +275,9 @@ public:
     Q_INVOKABLE void requestCreateBag(const QVariantMap& bag);          // bagCreated()
     void requestCreateBagWithCompletion(const QVariantMap& bag, QObject* context,
                                         BagCreateCompletion completion);
-    // propagateBeanBase: after the update, copy the bag's (possibly empty)
-    // canonical link onto ALL shots referencing it — the edit-dialog
-    // "upgrade this bag to Bean Base" flow, where linking the bag fixes its
-    // whole history. Runs in the same background job so it cannot race the
-    // field update. Default off: routine edits and write-throughs must not
-    // rewrite shot snapshots.
+    // propagateBeanBase is ignored: an edit never changes a saved shot
+    // (bean-values). Its callers and the remote protocol go with
+    // version-coffee-bags task 2.10.
     Q_INVOKABLE void requestUpdateBag(qint64 bagId, const QVariantMap& fields,
                                       bool propagateBeanBase = false); // bagUpdated()
     void requestUpdateBagWithCompletion(qint64 bagId, const QVariantMap& fields,
@@ -308,18 +302,19 @@ public:
     // Records remote values in coffee_bags.visualizer_seen, keyed by API name.
     static bool mergeVisualizerSeenStatic(QSqlDatabase& db, qint64 bagId, const QVariantMap& seen);
     // Stamp "the AI product-page search already ran for this bag" into the
-    // stored blob (add-beanbase-archive-link-fallback). Its own key, not
+    // bag's markers (add-beanbase-archive-link-fallback). Its own key, not
     // linkDead: a bag whose URL died is precisely the one the search must
-    // still be allowed to run for. Read-modify-write of the STORED blob, so a
-    // caller holding unsaved form edits cannot persist them through this.
+    // still be allowed to run for. Read-modify-write of the STORED markers, so
+    // a caller holding unsaved form edits cannot persist them through this.
     Q_INVOKABLE void requestMarkAiPageSearched(qint64 bagId);
     void requestMarkAiPageSearchedWithCompletion(qint64 bagId, QObject* context,
                                                  BagSimpleCompletion completion);
     Q_INVOKABLE void requestTouchLastUsed(qint64 bagId);                // bump MRU timestamp (no bagUpdated)
     void requestTouchLastUsedWithCompletion(qint64 bagId, QObject* context,
                                             BagSimpleCompletion completion);
-    // Deletes only when no shot references the bag (shots.bag_id count = 0);
-    // emits bagDeleted(bagId, success) — success false when shots exist.
+    // Deletes only when no shot links any of the bag's bean_values rows, and
+    // deletes those rows with it; emits bagDeleted(bagId, success) — success
+    // false when shots exist.
     Q_INVOKABLE void requestDeleteBag(qint64 bagId);
     void requestDeleteBagWithCompletion(qint64 bagId, QObject* context,
                                         BagDeleteCompletion completion);
@@ -336,11 +331,31 @@ public:
     static int sameBeanMatch(const CoffeeBag& a, const CoffeeBag& b);
     // The bag holding the same bean as `probe`, Bean Base id matches first.
     // NewestFirst orders by id (roll-on-finish); OpenThenRecent prefers open
-    // bags, then last_used (the recipe upgrade). 0 when none, -1 when the
-    // query fails.
+    // bags, then last_used (the recipe upgrade). With `roastDate`, only bags
+    // whose roast date names the same day (RoastDate::toIso). 0 when none, -1
+    // when the query fails.
     enum class SameBeanOrder { NewestFirst, OpenThenRecent };
     static qint64 findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag& probe, qint64 excludeId,
-                                        bool openOnly, SameBeanOrder order);
+                                        bool openOnly, SameBeanOrder order,
+                                        const std::optional<QString>& roastDate = std::nullopt);
+
+    // bean-values "Finding a bag for a bean": `bean` (its shot-visible values
+    // and kind) placed in `ownBagId` when that bag holds the same bean and roast
+    // date, else in the same-bean bag of its kind with that roast date, else in
+    // a new finished bag; returns the row of that bag holding exactly those
+    // values and `beanNotes`, inserted when none does. 0 when `bean` names no
+    // bean, -1 on failure. Inside the caller's transaction.
+    static qint64 placeBeanStatic(QSqlDatabase& db, const CoffeeBag& bean, const QString& beanNotes,
+                                  qint64 ownBagId = 0);
+    // The row of `bagId` holding exactly `values` and `beanNotes` (roast dates
+    // compared as the day they name), the current row first; inserted when none
+    // does. -1 on failure.
+    static qint64 valuesRowForStatic(QSqlDatabase& db, qint64 bagId, const CoffeeBag& values,
+                                     const QString& beanNotes);
+    // The bag's current bean_values row; 0 when the bag does not exist, -1 on failure.
+    static qint64 currentValuesIdStatic(QSqlDatabase& db, qint64 bagId);
+    // A roaster, coffee or Bean Base id is set.
+    static bool hasBeanIdentity(const CoffeeBag& bean);
 
     // QML bridges to the CoffeeBag rules the web page uses too.
     Q_INVOKABLE QVariantList storageHintOptions() const { return CoffeeBag::storageHintOptions(); }
@@ -358,10 +373,18 @@ public:
 
     // --- Synchronous static helpers (caller provides the connection) ---
 
-    // Create the coffee_bags table if missing. Used by the createTables() baseline and tests.
+    // Create the coffee_bags table if missing, in its schema-41 shape. Used by
+    // the createTables() baseline and tests.
     static bool ensureTableStatic(QSqlDatabase& db);
+    // The bag half of migration 56 (version-coffee-bags): bean_values, each
+    // bag's current row from its own columns (markers split out to
+    // beanbase_markers), the moved columns dropped, and the bags_current view.
+    // Idempotent; runs inside the caller's transaction. Tests that build bag
+    // tables directly run it after ensureTableStatic.
+    static bool migrateBagValuesStatic(QSqlDatabase& db, QString* error = nullptr);
 
-    static qint64 insertBagStatic(QSqlDatabase& db, const CoffeeBag& bag);
+    // Inserts the bag and its current bean_values row (holding `beanNotes`).
+    static qint64 insertBagStatic(QSqlDatabase& db, const CoffeeBag& bag, const QString& beanNotes = {});
     // An invalid bag means not found, unless `readError` is set: a failed query
     // is not a missing row. A failure is logged here.
     static CoffeeBag loadBagStatic(QSqlDatabase& db, qint64 bagId, QString* readError = nullptr);
@@ -369,11 +392,16 @@ public:
     // sets `readError`, so a caller can tell it from an empty shelf.
     static QVector<InventoryBag> loadInventoryStatic(QSqlDatabase& db, bool finished = false,
                                                      QString* readError = nullptr);
-    // Update only the columns named in `fields` (camelCase CoffeeBag keys).
-    // `refusal`, when given, receives why CoffeeBag::writeError refused the
-    // write, "" for any other failure.
+    // Update only the columns named in `fields` (camelCase CoffeeBag keys);
+    // shot-visible values go through the edit rule (bean-values "Editing a bag
+    // never changes a saved shot"). `refusal`, when given, receives why
+    // CoffeeBag::writeError refused the write, "" for any other failure. The
+    // Static form takes its own write transaction; InTransaction runs in the
+    // caller's.
     static bool updateBagFieldsStatic(QSqlDatabase& db, qint64 bagId, const QVariantMap& fields,
                                       QString* refusal = nullptr);
+    static bool updateBagFieldsInTransaction(QSqlDatabase& db, qint64 bagId, const QVariantMap& fields,
+                                             QString* refusal = nullptr);
 
     // Enforce the canonical-link invariant on a bag about to be written: a bag
     // may carry a canonical id only while its own roaster/coffee still name the
@@ -407,26 +435,15 @@ public:
     // local-key → Visualizer-field mapping.
     static bool touchesVisualizerFields(const QVariantMap& fields);
 
-    // Copy the bag's canonical link (beanbase_id + beanbase_json, possibly
-    // empty = unlink) onto every shot whose bag_id references it. Returns
-    // the number of shots updated, -1 on failure.
-    static int propagateBeanBaseStatic(QSqlDatabase& db, qint64 bagId);
-
-    // Resolve which bag a historical shot belongs to: the shot's own bag_id
-    // link when it exists (snapshot from save time), else the best identity
-    // match (case-insensitive roaster+coffee; in-inventory and most recently
-    // used first — covers pre-bag shots). Returns -1 when nothing matches.
-    static qint64 findBagForShotStatic(QSqlDatabase& db, qint64 shotId,
-                                       const QString& roasterName, const QString& coffeeName);
-
     // Copy coffee_bags rows from srcDb into destDb (device transfer / backup
-    // restore). Row ids change on insert — outIdMap records old->new so the
-    // caller can remap shots.bag_id. Merge mode maps a source bag matching an
-    // existing dest bag (case-insensitive roaster+coffee+roastDate) to the
-    // existing row instead of inserting a duplicate; replace mode clears
-    // dest bags first. Runs inside the caller's destDb transaction.
+    // restore). Row ids change on insert — outIdMap records old->new bag ids,
+    // outValuesIdMap old->new bean_values ids (a source with bean_values rows
+    // only). Merge mode maps a source bag of the same kind, bean and roast date
+    // as a dest bag to it; replace mode clears dest bags first. Runs inside
+    // the caller's destDb transaction.
     static bool importBagsStatic(QSqlDatabase& srcDb, QSqlDatabase& destDb, bool merge,
-                                 QHash<qint64, qint64>& outIdMap);
+                                 QHash<qint64, qint64>& outIdMap,
+                                 QHash<qint64, qint64>* outValuesIdMap = nullptr);
 
 signals:
     void inventoryReady(const QVariantList& bags);
@@ -497,7 +514,7 @@ private:
                                        BagSimpleCompletion completion);
     void requestTouchLastUsedImpl(qint64 bagId, QObject* context,
                                   BagSimpleCompletion completion);
-    void updateBag(qint64 bagId, const QVariantMap& fields, bool propagateBeanBase,
+    void updateBag(qint64 bagId, const QVariantMap& fields,
                    QObject* context = nullptr, BagUpdateCompletion completion = {},
                    bool emitLegacySignals = true,
                    std::optional<QString> expectedBeanBaseData = std::nullopt,

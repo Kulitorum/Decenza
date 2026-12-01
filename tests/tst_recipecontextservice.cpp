@@ -16,6 +16,7 @@
 
 #include "../src/core/settings.h"
 #include "../src/core/settings_graph.h"
+#include "../src/history/coffeebagstorage.h"
 #include "../src/history/shothistorystorage.h"
 #include "../src/remote/recipecontextservice.h"
 #include "../src/remote/recipecontextservice_qml.h"
@@ -1048,16 +1049,20 @@ private slots:
             QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
             db.setDatabaseName(directory.filePath(QStringLiteral("recipe-context.db")));
             QVERIFY(db.open());
+            CoffeeBag bean;
+            bean.roasterName = QStringLiteral("Roaster");
+            bean.coffeeName = QStringLiteral("Coffee A");
+            const qint64 beanValuesId = CoffeeBagStorage::placeBeanStatic(db, bean, {});
+            QVERIFY(beanValuesId > 0);
             QSqlQuery insert(db);
             insert.prepare(QStringLiteral(
-                "INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bean_brand, bean_type, grinder_setting) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)"));
+                "INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bean_values_id, grinder_setting) "
+                "VALUES (?, ?, ?, ?, ?, ?)"));
             insert.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
             insert.addBindValue(QDateTime::currentSecsSinceEpoch());
             insert.addBindValue(QStringLiteral("Test profile"));
             insert.addBindValue(30.0);
-            insert.addBindValue(QStringLiteral("Roaster"));
-            insert.addBindValue(QStringLiteral("Coffee A"));
+            insert.addBindValue(beanValuesId);
             insert.addBindValue(QStringLiteral("12"));
             QVERIFY2(insert.exec(), qPrintable(insert.lastError().text()));
             firstShotId = insert.lastInsertId().toLongLong();
@@ -1364,7 +1369,7 @@ private slots:
 
         const QString metadataId = service->newRequestId();
         service->requestShotMetadataUpdate(metadataId, firstShotId,
-                                           {{QStringLiteral("beanType"), QStringLiteral("Coffee B")} });
+                                           {{QStringLiteral("espressoNotes"), QStringLiteral("Coffee B")} });
         QTRY_COMPARE(historySpy.count(), 3);
         QCOMPARE(historySpy.last().at(0).toString(), metadataId);
         QCOMPARE(historySpy.last().at(1).toString(), QStringLiteral("updateShotMetadata"));
@@ -1379,7 +1384,7 @@ private slots:
             db.setDatabaseName(directory.filePath(QStringLiteral("recipe-context.db")));
             QVERIFY(db.open());
             QSqlQuery query(db);
-            query.prepare(QStringLiteral("SELECT bean_type FROM shots WHERE id = ?"));
+            query.prepare(QStringLiteral("SELECT espresso_notes FROM shots WHERE id = ?"));
             query.addBindValue(firstShotId);
             QVERIFY(query.exec());
             QVERIFY(query.next());
@@ -1403,7 +1408,7 @@ private slots:
         QTRY_VERIFY(service->historyReady());
         historySpy.clear();
         const QVariantMap grindQuery{{QStringLiteral("beanBrand"), QStringLiteral("Roaster")},
-                                    {QStringLiteral("beanType"), QStringLiteral("Coffee B")},
+                                    {QStringLiteral("beanType"), QStringLiteral("Coffee A")},
                                     {QStringLiteral("roastLevel"), QString()},
                                     {QStringLiteral("equipmentId"), 0}};
         const QString unscopedId = service->newRequestId();
@@ -1436,7 +1441,7 @@ private slots:
         service->requestHistory(defaultId, QStringLiteral("recipeGrindDefault"),
                                 {{QStringLiteral("beanBaseId"), QString()},
                                  {QStringLiteral("beanBrand"), QStringLiteral("Roaster")},
-                                 {QStringLiteral("beanType"), QStringLiteral("Coffee B")}});
+                                 {QStringLiteral("beanType"), QStringLiteral("Coffee A")}});
         QTRY_COMPARE(historySpy.count(), 4);
         QCOMPARE(historySpy.last().at(0).toString(), defaultId);
         QVERIFY(historySpy.last().at(2).toBool());

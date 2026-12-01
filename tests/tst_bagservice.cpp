@@ -16,6 +16,7 @@
 #include "core/settings.h"
 #include "core/settings_dye.h"
 #include "history/coffeebagstorage.h"
+#include "shotrowfixtures.h"
 #include "remote/bagservice_qml.h"
 #include "remote/bagservicesource.h"
 #include "rep_bagservice_source.h"
@@ -32,17 +33,18 @@ bool prepareBagDatabase(const QString& path, qint64* linkedBagId)
         if (ok) {
             QSqlQuery shots(db);
             // A bag delete unlinks recipes, so the fixture carries the table it writes.
-            ok = shots.exec(QStringLiteral("CREATE TABLE shots (id INTEGER PRIMARY KEY, bag_id INTEGER)"))
+            ok = shots.exec(QStringLiteral("CREATE TABLE shots (id INTEGER PRIMARY KEY, bean_values_id INTEGER)"))
                 && shots.exec(QStringLiteral("CREATE TABLE recipes (id INTEGER PRIMARY KEY, bag_id INTEGER)"))
-                && CoffeeBagStorage::ensureTableStatic(db);
+                && ShotRowFixtures::createBagTables(db);
             if (ok && linkedBagId) {
                 CoffeeBag bag;
                 bag.roasterName = QStringLiteral("Fixture roaster");
                 bag.coffeeName = QStringLiteral("Linked bag");
                 *linkedBagId = CoffeeBagStorage::insertBagStatic(db, bag);
                 QSqlQuery shot(db);
-                shot.prepare(QStringLiteral("INSERT INTO shots (bag_id) VALUES (:bagId)"));
-                shot.bindValue(QStringLiteral(":bagId"), *linkedBagId);
+                shot.prepare(QStringLiteral("INSERT INTO shots (bean_values_id) VALUES (:valuesId)"));
+                shot.bindValue(QStringLiteral(":valuesId"),
+                               CoffeeBagStorage::currentValuesIdStatic(db, *linkedBagId));
                 ok = *linkedBagId > 0 && shot.exec();
             }
         }
