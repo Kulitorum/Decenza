@@ -37,7 +37,7 @@ When a saved shot on Visualizer is pointed at another bag that has a Visualizer 
 - **THEN** the shot on visualizer.coffee links bag B's Visualizer bag
 
 ### Requirement: A shot with no Visualizer bag to follow is unlinked
-When a saved shot on Visualizer loses its bean, or is pointed at a bag with no Visualizer bag, or Visualizer refuses the link (the 422 "Coffee bag must belong to the shot's owner"), the update SHALL unlink it from its coffee bag and send its bean fields and canonical id, so Visualizer shows the shot's own bean.
+When a saved shot on Visualizer loses its bean, or is pointed at a bag with no Visualizer bag, or Visualizer refuses the link (the 422 "Coffee bag must belong to the shot's owner", which is also what a Visualizer bag deleted on visualizer.coffee returns), the update SHALL unlink it from its coffee bag and send its bean fields and canonical id, so Visualizer shows the shot's own bean.
 
 #### Scenario: Re-pointing to a bag Visualizer does not have
 - **WHEN** the user changes an uploaded shot to a bag with no Visualizer bag
