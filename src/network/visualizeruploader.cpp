@@ -1832,7 +1832,9 @@ VisualizerUploader::ShotLinkCheck VisualizerUploader::checkShotLinkStatic(QSqlDa
     q.addBindValue(dbShotId);
     if (!q.exec())
         return ShotLinkCheck::Unreadable;
-    return q.next() && q.value(0).toLongLong() == bagId ? ShotLinkCheck::Send : ShotLinkCheck::Moved;
+    if (!q.next())
+        return q.lastError().isValid() ? ShotLinkCheck::Unreadable : ShotLinkCheck::Moved;
+    return q.value(0).toLongLong() == bagId ? ShotLinkCheck::Send : ShotLinkCheck::Moved;
 }
 
 void VisualizerUploader::whenShotStillOnBag(qint64 dbShotId, qint64 localBagId, std::function<void()> send)

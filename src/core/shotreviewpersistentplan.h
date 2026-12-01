@@ -48,7 +48,8 @@ inline QVariantMap shotReviewPersistentPlan(const ShotReviewSetup& setup,
                                    {QStringLiteral("after"), after}});
     };
     // The next shot records the bag's current values, so a carried bean is a bag
-    // edit: stageShotReviewWrites makes the reviewed shot's bean the bag's.
+    // edit: stageShotReviewWrites copies the corrected keys (the identity group
+    // together) from the reviewed shot's row to the bag.
     QStringList beanKeys;
     if (bagId > 0) {
         add(QStringLiteral("bag"), bag, bagPatch, QStringLiteral("doseWeight"), QStringLiteral("doseWeightG"));
