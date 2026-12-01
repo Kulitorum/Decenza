@@ -1342,6 +1342,10 @@ QString RecipeStorage::legacyRecipeKindStatic(QSqlDatabase& shotsDb, const Recip
         }
         while (query.next())
             (query.value(0).toString() == tea ? teaShots : coffeeShots) += query.value(1).toLongLong();
+        if (query.lastError().isValid()) {  // a scan that stopped early undercounts
+            DIAG_WARN(RECIPES, "RecipeStorage") << "legacy kind shot scan failed:" << query.lastError().text();
+            return {};
+        }
         if (teaShots + coffeeShots > 0)
             return teaShots > coffeeShots ? tea : coffee;
     }
@@ -2000,6 +2004,9 @@ bool RecipeStorage::importRecipesStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
                     matched++;
                     break;
                 }
+                if (destId < 0 && dupQuery.lastError().isValid())
+                    DIAG_WARN(RECIPES, "RecipeStorage") << "import dedup scan failed (may insert a duplicate):"
+                               << dupQuery.lastError().text();
             }
         }
 
@@ -2060,6 +2067,10 @@ bool RecipeStorage::importRecipesStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
         }
         usedDestIds.insert(destId);
         outIdMap.insert(recipe.id, destId);
+    }
+    if (srcRecipes.lastError().isValid()) {  // the scan stopped early: recipes would be missing
+        DIAG_WARN(RECIPES, "RecipeStorage") << "source recipe scan failed:" << srcRecipes.lastError().text();
+        return false;
     }
 
     DIAG_DEBUG(RECIPES, "RecipeStorage") << "recipe import -" << imported << "imported," << matched << "matched existing";

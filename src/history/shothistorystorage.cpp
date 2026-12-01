@@ -888,6 +888,9 @@ bool ShotHistoryStorage::runMigrations()
                 row.identity.coffeeName = query.value(3).toString();
                 legacy.append(row);
             }
+            // next() ends a scan the same way on an error as at the last row.
+            if (ok && query.lastError().isValid())
+                ok = false;
             if (!ok)
                 step.error = query.lastError().text();
             query.finish();
