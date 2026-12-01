@@ -159,8 +159,8 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
                             shot["durationSec"] = query.value("duration_seconds").toDouble();
                             const int enjoyment = query.value("enjoyment").toInt();
                             shot["enjoyment0to100"] = enjoyment > 0 ? QJsonValue(enjoyment) : QJsonValue(QJsonValue::Null);
-                            shot["beanBrand"] = query.value("bean_brand").toString();
-                            shot["beanType"] = query.value("bean_type").toString();
+                            shot["beanBrand"] = BagJoin::value(query, BagJoin::Field::Roaster);
+                            shot["beanType"] = BagJoin::value(query, BagJoin::Field::Coffee);
                             shots.append(shot);
                         }
                     }

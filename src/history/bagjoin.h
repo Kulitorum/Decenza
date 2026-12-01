@@ -59,7 +59,9 @@ inline QString col(Field f, const QString& shotAlias = QStringLiteral("s"))
 }
 
 // What a reader adds to its FROM after the shots table. Empty while the bean
-// lives on the shot.
+// lives on the shot. Every table it adds is aliased from `shotAlias`, never by a
+// bare table name: callers join `coffee_bags b`/`cb` themselves and correlate on
+// an outer `coffee_bags.id`, which a bare inner name would capture.
 inline QString joins(const QString& shotAlias = QStringLiteral("s"))
 {
     Q_UNUSED(shotAlias);
@@ -75,15 +77,19 @@ inline QString selectList(const QList<Field>& fields, const QString& shotAlias =
     return parts.join(QStringLiteral(", "));
 }
 
+// One text field read by selectList(), by its alias.
+inline QString value(const QSqlQuery& query, Field f)
+{
+    return query.value(QLatin1String(column(f).column)).toString();
+}
+
 // Text fields read by selectList(), copied into `shot` under their map keys.
 // bagId is left to the caller: its NULL reading (-1) is the caller's convention.
 inline void readInto(const QSqlQuery& query, const QList<Field>& fields, QVariantMap& shot)
 {
     for (Field f : fields) {
-        if (f == Field::BagId)
-            continue;
-        const Column& c = column(f);
-        shot[QLatin1String(c.key)] = query.value(QLatin1String(c.column)).toString();
+        if (f != Field::BagId)
+            shot[QLatin1String(column(f).key)] = value(query, f);
     }
 }
 
@@ -96,11 +102,18 @@ inline QString identityKeySql(const QString& shotAlias = QStringLiteral("s"))
         .arg(col(Field::Roaster, shotAlias), col(Field::Coffee, shotAlias));
 }
 
-// One bean text field equals the value bound at `param`, by the same rule.
+// Two SQL text expressions (columns or placeholders) equal by the same rule. Both
+// sides are COALESCEd: a null QString binds as SQL NULL (qsql_sqlite.cpp:506,
+// qsqlresult.cpp:604-605), which equals nothing.
+inline QString sameTextSql(const QString& lhs, const QString& rhs)
+{
+    return QStringLiteral("LOWER(TRIM(COALESCE(%1,''))) = LOWER(TRIM(COALESCE(%2,'')))").arg(lhs, rhs);
+}
+
+// One bean text field equals `param` (a placeholder or an expression).
 inline QString fieldMatchSql(Field f, const QString& param, const QString& shotAlias = QStringLiteral("s"))
 {
-    return QStringLiteral("LOWER(TRIM(COALESCE(%1,''))) = LOWER(TRIM(COALESCE(%2,'')))")
-        .arg(col(f, shotAlias), param);
+    return sameTextSql(col(f, shotAlias), param);
 }
 
 // The shot's bean equals the bean bound at the two placeholders.

@@ -1622,7 +1622,7 @@ private slots:
 
         // Same coffee, no bag scope: all four, spanning both bags AND the
         // pre-bag shot. This is the widening the bean action deliberately keeps.
-        s.requestShotsFiltered({{"beanBrand", "Roaster"}, {"beanType", "Ethiopia Guji"}}, 0, 50);
+        s.requestShotsFiltered({{"beanBrand", " roaster"}, {"beanType", "ETHIOPIA GUJI"}}, 0, 50);
         QVERIFY(spy.wait(3000));
         QCOMPARE(spy.last().at(2).toInt(), 4);
 

@@ -324,7 +324,7 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
 
     // Identity indexes of inventory bags for absorption.
     QHash<QString, int> invByCanonicalId;  // beanBaseId -> tier0 index
-    QHash<QString, int> invByName;         // roaster|coffee -> tier0 index
+    QHash<QString, int> invByName;         // BagJoin::identityKey -> tier0 index
     for (const QVariant& v : inventoryBags) {
         QVariantMap bag = v.toMap();
         if (!matchesQuery(bag, query))

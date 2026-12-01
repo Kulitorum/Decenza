@@ -1391,8 +1391,8 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
         const QString profName  = q.value(1).toString().trimmed();
         const QString setStr    = q.value(2).toString().trimmed();
         const qint64  ts        = q.value(3).toLongLong();
-        const QString bBrand    = q.value(4).toString().trimmed();
-        const QString bType     = q.value(5).toString().trimmed();
+        const QString bBrand    = q.value(4).toString();
+        const QString bType     = q.value(5).toString();
         const QString roast     = q.value(6).toString().trimmed();
         const double  finalW    = q.value(7).toDouble();
         const int     enj       = q.value(8).toInt();
@@ -1875,8 +1875,6 @@ QVariantMap grindSuggestionFor(QSqlDatabase& db, qint64 packageId, const QString
         return refuse(QStringLiteral("profileNotOnChart"));
     if (beanBrand.trimmed().isEmpty() && beanType.trimmed().isEmpty())
         return refuse(QStringLiteral("noBean"));
-    // A bag with no roaster can pass a null QString, which QSQLITE binds as SQL NULL
-    // (qsql_sqlite.cpp:506, qsqlresult.cpp:604-605) and which equals nothing.
     // A dated bag is its own roast date; an undated one never resolves to a dated
     // bag's shot, which would make that bag current.
     const bool dated = !roastDate.trimmed().isEmpty() && roastDate.trimmed() != QLatin1String("--");

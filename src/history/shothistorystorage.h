@@ -443,7 +443,6 @@ public:
     Q_INVOKABLE QStringList getDistinctBaristas();
 
     // Get filter options with parent-based filtering (live reads)
-    Q_INVOKABLE QStringList getDistinctBeanTypesForBrand(const QString& beanBrand);
     Q_INVOKABLE QStringList getDistinctGrinderBrands();
     Q_INVOKABLE QStringList getDistinctGrinderModelsForBrand(const QString& grinderBrand);
     Q_INVOKABLE QStringList getDistinctGrinderBurrsForModel(const QString& grinderBrand, const QString& grinderModel);

@@ -1749,10 +1749,10 @@ qint64 CoffeeBagStorage::findBagForShotStatic(QSqlDatabase& db, qint64 shotId,
 
     QSqlQuery identityQuery(db);
     identityQuery.prepare(
-        "SELECT id FROM coffee_bags WHERE "
-        "LOWER(TRIM(COALESCE(roaster_name,''))) = LOWER(TRIM(COALESCE(:roaster,''))) AND "
-        "LOWER(TRIM(COALESCE(coffee_name,''))) = LOWER(TRIM(COALESCE(:coffee,''))) "
-        "ORDER BY in_inventory DESC, last_used DESC, id DESC LIMIT 1");
+        QStringLiteral("SELECT id FROM coffee_bags WHERE %1 AND %2 "
+                       "ORDER BY in_inventory DESC, last_used DESC, id DESC LIMIT 1")
+            .arg(BagJoin::sameTextSql(QStringLiteral("roaster_name"), QStringLiteral(":roaster")),
+                 BagJoin::sameTextSql(QStringLiteral("coffee_name"), QStringLiteral(":coffee"))));
     identityQuery.bindValue(":roaster", roasterName);
     identityQuery.bindValue(":coffee", coffeeName);
     if (identityQuery.exec() && identityQuery.next())

@@ -359,7 +359,7 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
     // grinderIdentityExpr in requestShotsFiltered.
     //
     // Every column QUALIFIED, like the shots.* rule above and for the same
-    // reason: `roast_date` also exists on `shots` (shothistorystorage.cpp:295).
+    // reason: `roast_date` also exists on `shots` (shothistorystorage.cpp:401).
     // Unqualified it resolves to the inner scope and is correct today, but a
     // rename or drop of the bags column would silently turn this into a
     // correlated subquery matching the shot's own denormalised date — a
@@ -868,14 +868,10 @@ QVariantList ShotHistoryStorage::loadRecentShotsByKbIdStatic(QSqlDatabase& db, c
             // field stays absent from the map (ShotProjection::fromVariantMap
             // defaults it empty), matching the toVariantMap sparse convention.
             {
-                const QString fd = query.value("frozen_date").toString();
-                if (!fd.isEmpty()) shot["frozenDate"] = fd;
-                const QString dd = query.value("defrost_date").toString();
-                if (!dd.isEmpty()) shot["defrostDate"] = dd;
-                const QString sh = query.value("storage_hint").toString();
-                if (!sh.isEmpty()) shot["storageHint"] = sh;
-                const QString od = query.value("opened_date").toString();
-                if (!od.isEmpty()) shot["openedDate"] = od;
+                for (Field f : {Field::FrozenDate, Field::DefrostDate, Field::StorageHint, Field::OpenedDate}) {
+                    const QString v = BagJoin::value(query, f);
+                    if (!v.isEmpty()) shot[QLatin1String(BagJoin::column(f).key)] = v;
+                }
             }
             // #1161: sparse-emit (see ShotProjection::toVariantMap) so a
             // future consumer of this map can't surface "profileEnd"/"".
@@ -2320,8 +2316,8 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
                     entry["recipeDrinkType"] = query.value("recipe_drink_type").toString();
                     entry["recipeArchived"] = query.value("recipe_archived").toInt() != 0;
                     entry["profileName"] = query.value("profile_name").toString();
-                    entry["beanBrand"] = query.value("bean_brand").toString();
-                    entry["beanType"] = query.value("bean_type").toString();
+                    entry["beanBrand"] = BagJoin::value(query, BagJoin::Field::Roaster);
+                    entry["beanType"] = BagJoin::value(query, BagJoin::Field::Coffee);
                     // The bucket this group was keyed on. The card hands it back
                     // to requestAutoFavoriteGroupDetails so the stats scope to the
                     // same package the group boundary used.
@@ -2516,20 +2512,6 @@ void ShotHistoryStorage::requestAutoFavoriteGroupDetails(const QString& groupBy,
 
 }
 
-
-QStringList ShotHistoryStorage::getDistinctBeanTypesForBrand(const QString& beanBrand)
-{
-    if (beanBrand.isEmpty())
-        return getDistinctBeanTypes();
-
-    return queryDistinctList(
-        QStringLiteral("SELECT DISTINCT %1 FROM shots s %2 "
-                       "WHERE %3 AND %1 IS NOT NULL AND %1 != '' "
-                       "ORDER BY %1")
-            .arg(BagJoin::col(BagJoin::Field::Coffee), BagJoin::joins(),
-                 BagJoin::fieldMatchSql(BagJoin::Field::Roaster, QStringLiteral("?"))),
-        {beanBrand});
-}
 
 QStringList ShotHistoryStorage::getDistinctGrinderBrands()
 {

@@ -19,6 +19,7 @@
 #include "history/equipmentstorage.h"
 #include "history/recipestorage.h"
 #include "history/shotreviewcommit.h"
+#include "history/bagjoin.h"
 #include "core/shotreviewpersistentplan.h"
 #include "core/dbutils.h"
 #include "history/unifiedbeansearchmodel.h"
@@ -1629,6 +1630,56 @@ private slots:
         ShotHistoryStorage restarted;
         QVERIFY(initAndClose(path, restarted));
         QVERIFY(!restarted.bagGrindNoticePending());
+    }
+
+    // BagJoin's SQL and C++ halves of "same bean" are one rule: a query that
+    // matches in SQL and filters in C++ must not disagree.
+    void beanIdentitySqlAgreesWithCpp_data() {
+        QTest::addColumn<QVariant>("aBrand");
+        QTest::addColumn<QString>("aType");
+        QTest::addColumn<QString>("bBrand");
+        QTest::addColumn<QString>("bType");
+        QTest::addColumn<bool>("same");
+        QTest::newRow("spaces and ASCII case") << QVariant(QStringLiteral(" CAFé ")) << QStringLiteral("åBø")
+                                               << QStringLiteral("café") << QStringLiteral(" åbø ") << true;
+        QTest::newRow("non-ASCII case differs") << QVariant(QStringLiteral("CAFÉ")) << QStringLiteral("x")
+                                                << QStringLiteral("café") << QStringLiteral("x") << false;
+        QTest::newRow("tab is not trimmed") << QVariant(QStringLiteral("\tR")) << QStringLiteral("C")
+                                            << QStringLiteral("R") << QStringLiteral("C") << false;
+        QTest::newRow("separator in a name") << QVariant(QStringLiteral("A|B")) << QStringLiteral("C")
+                                             << QStringLiteral("A") << QStringLiteral("B|C") << false;
+        QTest::newRow("NULL reads as empty") << QVariant() << QStringLiteral("C")
+                                             << QString() << QStringLiteral("C") << true;
+    }
+    void beanIdentitySqlAgreesWithCpp() {
+        QFETCH(QVariant, aBrand);
+        QFETCH(QString, aType);
+        QFETCH(QString, bBrand);
+        QFETCH(QString, bType);
+        QFETCH(bool, same);
+        const QString aBrandText = aBrand.toString();
+        QCOMPARE(BagJoin::sameBean(aBrandText, aType, bBrand, bType), same);
+        QCOMPARE(BagJoin::identityKey(aBrandText, aType) == BagJoin::identityKey(bBrand, bType), same);
+
+        const QString path = freshDb();
+        withRawDb(path, "bean_identity", [&](QSqlDatabase& db) {
+            QSqlQuery ins(db);
+            ins.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bean_brand, bean_type) "
+                        "VALUES ('identity', 1, 'P', 25, ?, ?)");
+            ins.addBindValue(aBrand);
+            ins.addBindValue(aType);
+            QVERIFY2(ins.exec(), qPrintable(ins.lastError().text()));
+            QSqlQuery q(db);
+            QVERIFY(q.prepare(QStringLiteral("SELECT %1, %2 FROM shots s %3")
+                                  .arg(BagJoin::identityKeySql(),
+                                       BagJoin::identityMatchSql(QStringLiteral("?"), QStringLiteral("?")),
+                                       BagJoin::joins())));
+            q.addBindValue(bBrand);
+            q.addBindValue(bType);
+            QVERIFY2(q.exec() && q.next(), qPrintable(q.lastError().text()));
+            QCOMPARE(q.value(0).toString(), BagJoin::identityKey(aBrandText, aType));
+            QCOMPARE(q.value(1).toBool(), same);
+        });
     }
 
     void recipeGrindDefaultMatchesBeanIdentity() {

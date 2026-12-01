@@ -1806,44 +1806,42 @@ private slots:
             QVERIFY(q.exec("DROP TRIGGER portal_pull_failure"));
         });
 
-        auto unicodeReference = makePortalRecord(QStringLiteral("unicode-reference"), 1700001100, 32.0, 8.0, 10.0);
-        unicodeReference.summary.beanBrand = QStringLiteral(" CAFé ");
-        unicodeReference.summary.beanType = QStringLiteral("åBø");
-        const qint64 unicodeId = storage.importShotRecord(unicodeReference, true);
-        QVERIFY(unicodeId > 0);
-        auto secondUnicodeReference = makePortalRecord(QStringLiteral("unicode-reference-2"), 1700001120, 32.0, 9.0, 11.25);
-        secondUnicodeReference.summary.beanBrand = unicodeReference.summary.beanBrand;
-        secondUnicodeReference.summary.beanType = unicodeReference.summary.beanType;
-        QVERIFY(storage.importShotRecord(secondUnicodeReference, true) > 0);
-        auto unicodeTarget = unicodeReference;
-        unicodeTarget.summary.uuid = QStringLiteral("unicode-target");
-        unicodeTarget.summary.timestamp += 60;
-        unicodeTarget.summary.beanBrand = QStringLiteral("café");
-        unicodeTarget.summary.beanType = QStringLiteral(" åbø ");
-        unicodeTarget.drinkTds = unicodeTarget.drinkEy = 0.0;
-        const qint64 unicodeTargetId = storage.importShotRecord(unicodeTarget, true);
-        QVERIFY(unicodeTargetId > 0);
-        const auto targetRow = [unicodeTargetId](const QVariantList& rows) {
+        auto variantReference = makePortalRecord(QStringLiteral("variant-reference"), 1700001100, 32.0, 8.0, 10.0);
+        variantReference.summary.beanBrand = QStringLiteral(" CAFé ");
+        variantReference.summary.beanType = QStringLiteral("åBø");
+        const qint64 variantId = storage.importShotRecord(variantReference, true);
+        QVERIFY(variantId > 0);
+        auto secondVariantReference = makePortalRecord(QStringLiteral("variant-reference-2"), 1700001120, 32.0, 9.0, 11.25);
+        secondVariantReference.summary.beanBrand = variantReference.summary.beanBrand;
+        secondVariantReference.summary.beanType = variantReference.summary.beanType;
+        QVERIFY(storage.importShotRecord(secondVariantReference, true) > 0);
+        auto variantTarget = variantReference;
+        variantTarget.summary.uuid = QStringLiteral("variant-target");
+        variantTarget.summary.timestamp += 60;
+        variantTarget.summary.beanBrand = QStringLiteral("café");
+        variantTarget.summary.beanType = QStringLiteral(" åbø ");
+        variantTarget.drinkTds = variantTarget.drinkEy = 0.0;
+        const qint64 variantTargetId = storage.importShotRecord(variantTarget, true);
+        QVERIFY(variantTargetId > 0);
+        const auto targetRow = [variantTargetId](const QVariantList& rows) {
             for (const QVariant& row : rows)
-                if (row.toMap().value("id").toLongLong() == unicodeTargetId)
+                if (row.toMap().value("id").toLongLong() == variantTargetId)
                     return row.toMap();
             return QVariantMap();
         };
-        storage.requestPortalCalibration(QStringLiteral("unicode-coffee"), -1,
+        storage.requestPortalCalibration(QStringLiteral("variant-coffee"), -1,
             QStringLiteral("Café"), QStringLiteral("åbø"), PortalTailAnalyzer::MountingMode::OnScale);
         QTRY_COMPARE(calibrationReady.size(), 3);
-        const auto unicodeFit = calibrationReady.last().at(1).toMap();
-        QCOMPARE(unicodeFit.value("shotCount").toInt(), 2);
-        QVERIFY(std::abs(unicodeFit.value("proportionalK").toDouble() - 1.25) < 0.001);
+        const auto variantFit = calibrationReady.last().at(1).toMap();
+        QCOMPARE(variantFit.value("shotCount").toInt(), 2);
+        QVERIFY(std::abs(variantFit.value("proportionalK").toDouble() - 1.25) < 0.001);
         storage.requestShotsFiltered({{QStringLiteral("beanBrand"), QStringLiteral("café")}}, 0, 50);
         QTRY_COMPARE(listed.size(), 2);
-        const auto unicodeRows = listed.last().at(0).toList();
-        QCOMPARE(unicodeRows.size(), 3);  // " CAFé " is the same brand as "café"
-        auto retainedHistoryRow = targetRow(unicodeRows);
+        const auto variantRows = listed.last().at(0).toList();
+        QCOMPARE(variantRows.size(), 3);  // " CAFé " is the same brand as "café"
+        auto retainedHistoryRow = targetRow(variantRows);
         QVERIFY(std::abs(retainedHistoryRow.value("portalEstEyPct").toDouble() - 20.0) < 0.02);
-
-        QVERIFY(retainedHistoryRow.value("portalEstEyPct").toDouble() > 0.0);
-        storage.requestUpdateShotMetadata(unicodeId, {{QStringLiteral("drinkTds"), 0.0}});
+        storage.requestUpdateShotMetadata(variantId, {{QStringLiteral("drinkTds"), 0.0}});
         QTRY_COMPARE(metadataSaved.size(), 7);
         QVERIFY(metadataSaved.last().at(1).toBool());
         storage.requestShotsFiltered({{QStringLiteral("beanBrand"), QStringLiteral("café")}}, 0, 50);

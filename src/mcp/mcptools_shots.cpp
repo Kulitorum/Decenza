@@ -284,8 +284,8 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                                 shot["recipeName"] = recipeName;
                             }
                             shot["notes"] = query.value("espresso_notes").toString();
-                            shot["beanBrand"] = query.value("bean_brand").toString();
-                            shot["beanType"] = query.value("bean_type").toString();
+                            shot["beanBrand"] = BagJoin::value(query, BagJoin::Field::Roaster);
+                            shot["beanType"] = BagJoin::value(query, BagJoin::Field::Coffee);
                             // #1161: why the shot ended. Sparse-emit the
                             // meaningful values; omit "profileEnd"/"" (the
                             // AI falls back to yield-vs-targetWeightG).

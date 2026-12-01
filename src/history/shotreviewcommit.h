@@ -62,19 +62,18 @@ inline QString stageShotReviewWrites(QSqlDatabase& db, const DbWriteTxn& transac
     // The confirmation is for a saved correction, so verify the approved
     // fields against the row under the same write lock as the record updates.
     using BagJoin::Field;
-    static const QMap<QString, QString> columns{
-        {QStringLiteral("bagId"), BagJoin::col(Field::BagId)},
-        {QStringLiteral("beanBrand"), BagJoin::col(Field::Roaster)},
-        {QStringLiteral("beanType"), BagJoin::col(Field::Coffee)},
-        {QStringLiteral("roastDate"), BagJoin::col(Field::RoastDate)},
-        {QStringLiteral("roastLevel"), BagJoin::col(Field::RoastLevel)},
-        {QStringLiteral("beanBaseId"), BagJoin::col(Field::BeanBaseId)},
-        {QStringLiteral("beanBaseJson"), BagJoin::col(Field::BeanBaseJson)},
-        {QStringLiteral("doseWeight"), QStringLiteral("s.dose_weight")},
-        {QStringLiteral("grinderSetting"), QStringLiteral("s.grinder_setting")},
-        {QStringLiteral("rpm"), QStringLiteral("s.rpm")},
-        {QStringLiteral("equipmentId"), QStringLiteral("s.equipment_id")},
-        {QStringLiteral("barista"), QStringLiteral("s.barista")}};
+    static const QMap<QString, QString> columns = [] {
+        QMap<QString, QString> map;
+        for (Field f : {Field::BagId, Field::Roaster, Field::Coffee, Field::RoastDate, Field::RoastLevel,
+                        Field::BeanBaseId, Field::BeanBaseJson})
+            map.insert(QLatin1String(BagJoin::column(f).key), BagJoin::col(f));
+        map.insert(QStringLiteral("doseWeight"), QStringLiteral("s.dose_weight"));
+        map.insert(QStringLiteral("grinderSetting"), QStringLiteral("s.grinder_setting"));
+        map.insert(QStringLiteral("rpm"), QStringLiteral("s.rpm"));
+        map.insert(QStringLiteral("equipmentId"), QStringLiteral("s.equipment_id"));
+        map.insert(QStringLiteral("barista"), QStringLiteral("s.barista"));
+        return map;
+    }();
     if (approvedPatch.isEmpty()) return QStringLiteral("invalid");
     QStringList selectedColumns;
     for (auto it = approvedPatch.cbegin(); it != approvedPatch.cend(); ++it) {

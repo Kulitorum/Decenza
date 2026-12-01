@@ -11,7 +11,7 @@ function shortName(bag) {
 
 function fullName(bag) {
     bag = bag || ({})
-    return (String(bag.roasterName || "") + " " + String(bag.coffeeName || "")).trim()
+    return (String(bag.roasterName || "").trim() + " " + String(bag.coffeeName || "").trim()).trim()
 }
 
 // A saved shot's bean, by the same rule (beanBrand is the roaster, beanType the coffee).
