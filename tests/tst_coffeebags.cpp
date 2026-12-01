@@ -698,6 +698,9 @@ private slots:
         const QVariantMap patch{{"roastLevel", "Dark"}};
         QVariantMap committed;
         withRawDb(path, "carry_apply", [&](QSqlDatabase& db) {
+            // Linked after the shots: carrying the roast level must not revert it.
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, bagId, {{"beanBaseId", "bb-1"},
+                {"beanBaseData", R"({"id":"bb-1","roasterName":"R","roastName":"C"})"}}));
             QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, latest, patch));
             QVERIFY(shotBean(db, latest).value("bagId").toLongLong() == bagId);
             const QVariantMap originalBag = CoffeeBagStorage::loadBagStatic(db, bagId).toVariantMap();
@@ -725,6 +728,7 @@ private slots:
             QCOMPARE(shotBean(db, latest).value("roastLevel").toString(), QStringLiteral("Dark"));
             QCOMPARE(shotBean(db, earlier).value("roastLevel").toString(), QStringLiteral("Medium"));
             QCOMPARE(CoffeeBagStorage::loadBagStatic(db, bagId).roastLevel, QStringLiteral("Dark"));
+            QCOMPARE(CoffeeBagStorage::loadBagStatic(db, bagId).beanBaseId, QStringLiteral("bb-1"));
         });
         clearDyeSettings();
     }
@@ -740,22 +744,31 @@ private slots:
             bag.roastDate = "2026-01-01"; bag.openedDate = "2026-02-01";
             bag.beanBaseId = "bb-1";
             bag.beanBaseData = R"({"id":"bb-1","roasterName":"Prodigal","roastName":"Peru"})";
+            bag.doseWeightG = 18.0;
             bagId = CoffeeBagStorage::insertBagStatic(db, bag);
         });
         QVERIFY(bagId > 0);
         CoffeeBagStorage storage;
         storage.initialize(path);
         SettingsDye dye;
+        // Connected before the dye's handler, so a dose is pending when it re-reads the refused bag.
+        bool dialDoseOnRefusal = false;
+        connect(&storage, &CoffeeBagStorage::bagUpdateFinished, &storage, [&](qint64, bool success) {
+            if (!success && std::exchange(dialDoseOnRefusal, false)) dye.setDyeBeanWeight(20.0);
+        });
         dye.setBagStorage(&storage);
         dye.setActiveBagId(int(bagId));
         QTRY_COMPARE(dye.dyeBeanBaseId(), QStringLiteral("bb-1"));
         drainDbWork(storage);
 
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(".*update refused:.*roast date.*"));
+        dialDoseOnRefusal = true;
         dye.setDyeRoastDate(QStringLiteral("2026-03-01"));   // after the opened date
         QCOMPARE(dye.dyeRoastDate(), QStringLiteral("2026-03-01"));
         QTRY_COMPARE(dye.dyeRoastDate(), QStringLiteral("2026-01-01"));
         drainDbWork(storage);
+        QVERIFY(!dialDoseOnRefusal);
+        QCOMPARE(dye.dyeBeanWeight(), 20.0);   // the re-read saw the pending dose
 
         dye.setDyeBeanBrand(QStringLiteral("Other Roaster"));   // the borrowed link is dropped
         QTRY_COMPARE(dye.dyeBeanBaseId(), QString());
@@ -806,6 +819,12 @@ private slots:
             QVERIFY(VisualizerUploader::persistBagFieldsStatic(
                 db, bagId, VisualizerUploader::bagSyncFields(QString(), QString(), nullptr), 0));
             QCOMPARE(dirty(earlier), 0u);
+
+            // Codex: the post-upload link is not sent for a shot moved to another bag meanwhile.
+            using Check = VisualizerUploader::ShotLinkCheck;
+            QCOMPARE(VisualizerUploader::checkShotLinkStatic(db, trigger, bagId), Check::Send);
+            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, trigger, {{"bagId", otherBag}}));
+            QCOMPARE(VisualizerUploader::checkShotLinkStatic(db, trigger, bagId), Check::Moved);
         });
     }
 

@@ -76,8 +76,12 @@ void SettingsDye::setBagStorage(CoffeeBagStorage* storage)
                     m_pendingSelfWrites--;
                     // A refused edit left the bag as it was: show its row again.
                     if (!success) {
-                        if (bagId == m_reviewProtectedBagId) refreshReviewProtectedBag(bagId);
-                        else m_bagStorage->requestBag(bagId);
+                        if (bagId == m_reviewProtectedBagId) {
+                            refreshReviewProtectedBag(bagId);
+                        } else {
+                            flushBagWrites();  // the read must see them
+                            m_bagStorage->requestBag(bagId);
+                        }
                     }
                     return;
                 }

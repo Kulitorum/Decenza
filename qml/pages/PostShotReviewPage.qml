@@ -228,7 +228,7 @@ T.Page {
         if (_carryLeaveIntent === -1 || _carryPreviewRequest !== "" || _carryApplyRequest !== ""
             || _carryProposal.proposalId || carryForwardDialog.opened
             || Object.keys(_pendingMetadataWrites).length > 0) return
-        if (_bagSelectionPending) return
+        if (_bagSelectionPending || _bagRefreshRequestId !== "") return
         if (_saveFailed) {
             _carryLeaveIntent = -1
             reviewActionError.show(TranslationManager.translate("postshotreview.saveBeforeLeaving", "Could not save your shot changes. Please try again."))

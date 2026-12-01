@@ -398,6 +398,11 @@ public:
     // unlinked while the bag had none follows it on its next update.
     static bool persistBagFieldsStatic(QSqlDatabase& db, qint64 localBagId, const QVariantMap& fields,
                                        qint64 linkedShotId);
+    // Whether a reconciliation PATCH may still link the shot to `bagId`'s
+    // Visualizer bag: the user may have moved the shot to another bag since, and
+    // that update carries the shot's link. Moved too when the shot is gone.
+    enum class ShotLinkCheck { Send, Moved, Unreadable };
+    static ShotLinkCheck checkShotLinkStatic(QSqlDatabase& db, qint64 dbShotId, qint64 bagId);
 
     // Pages of a list read in one pass (100 items each).
     static constexpr int kMaxListPages = 50;
@@ -439,7 +444,12 @@ private:
     void relinkShotToOwnBag(qint64 dbShotId, const QString& visualizerShotId, const QVariantMap& bag,
                             const QString& serverBagId, const QString& serverRoasterId,
                             const QVariantMap& uploaded);
-    void linkShotToVisualizerBag(const QString& visualizerShotId, const QString& visualizerBagId,
+    // Each PATCH that links the shot goes through this: `send` runs only while
+    // the shot is still `localBagId`'s, read after the queued writes.
+    void whenShotStillOnBag(qint64 dbShotId, qint64 localBagId, std::function<void()> send);
+    // `done` is not called when the link is not sent (see whenShotStillOnBag).
+    void linkShotToVisualizerBag(qint64 dbShotId, qint64 localBagId, const QString& visualizerShotId,
+                                 const QString& visualizerBagId,
                                  std::function<void(bool linked, bool refused)> done);
     // Marks the shot's link change unsent, so its next update sends the link.
     void keepShotLinkUnsent(qint64 dbShotId);
@@ -466,7 +476,8 @@ private:
     void enrichRemoteRoaster(const QString& roasterId, const QString& canonicalRoasterId);
     // PATCH the shot's canonical_coffee_bag_id (not CM-gated). Canonical-only
     // mode: attaches a known coffee to a shot with no personal bag.
-    void linkShotCanonical(const QString& visualizerShotId, const QString& canonicalId);
+    void linkShotCanonical(qint64 dbShotId, qint64 localBagId, const QString& visualizerShotId,
+                           const QString& canonicalId);
     // Find-or-create a Visualizer roaster by name; calls onResolved(roasterId)
     // on success (not called on empty name or HTTP/parse failure). Creates only
     // while CM is Active; otherwise an unmatched name resolves to "". Carries the
