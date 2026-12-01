@@ -440,7 +440,8 @@ public:
     // pre-change import source): its bag kind, "tea" or "coffee", from the
     // stored drink type, else a profile-less hot-water block, else most of
     // its shots' bags (coffee on a tie; read from `shotsDb`), else a tea-type
-    // embedded profile, else coffee. Installed profiles cannot be read here.
+    // embedded profile, else coffee; empty when the shot query fails.
+    // Installed profiles cannot be read here.
     static QString legacyRecipeKindStatic(QSqlDatabase& shotsDb, const Recipe& recipe);
     // Place a legacy recipe's stored bean identity into a bag in `db`: the
     // bag of the recipe's kind (legacyRecipeKindStatic over `shotsDb`)

@@ -619,28 +619,32 @@ private slots:
         QCOMPARE(afterRelink.value(QStringLiteral("grindPinned")).toString(), QStringLiteral("4.2"));
         QCOMPARE(afterRelink.value(QStringLiteral("rpmPinned")).toLongLong(), 780);
 
-        // A retired bean key is refused with an error naming it, on create, on
-        // an update patch, and in an update's precondition snapshot.
-        auto expectRetired = [&](const QString& operation, const QString& key) {
+        // A retired bean key is refused with an error naming every one sent and
+        // pointing at bagId, on create, on an update patch, and in an update's
+        // precondition snapshot.
+        auto expectRetired = [&](const QString& operation, const QStringList& keys) {
             QTRY_VERIFY_WITH_TIMEOUT(!operations.isEmpty(), 5000);
             const QList<QVariant> refusedOp = operations.takeFirst();
             QCOMPARE(refusedOp.at(1).toString(), operation);
             QVERIFY(!refusedOp.at(2).toBool());
-            QVERIFY2(refusedOp.at(4).toString().contains(key), qPrintable(refusedOp.at(4).toString()));
+            const QString error = refusedOp.at(4).toString();
+            for (const QString& key : keys + QStringList{QStringLiteral("bagId")})
+                QVERIFY2(error.contains(key), qPrintable(error));
         };
         QVariantMap createFields = service->editableSnapshot(afterRelink);
         createFields.remove(QStringLiteral("archived"));
         createFields.insert(QStringLiteral("name"), QStringLiteral("Retired key"));
         createFields.insert(QStringLiteral("roasterName"), QStringLiteral("Old"));
+        createFields.insert(QStringLiteral("coffeeName"), QStringLiteral("Older"));
         service->requestCreateRecipe(createFields);
-        expectRetired(QStringLiteral("create"), QStringLiteral("roasterName"));
+        expectRetired(QStringLiteral("create"), {QStringLiteral("roasterName"), QStringLiteral("coffeeName")});
         const QVariantMap expected = service->editableSnapshot(afterRelink);
         service->requestUpdateRecipe(recipeId, {{QStringLiteral("coffeeName"), QStringLiteral("X")}}, expected);
-        expectRetired(QStringLiteral("update"), QStringLiteral("coffeeName"));
+        expectRetired(QStringLiteral("update"), {QStringLiteral("coffeeName")});
         QVariantMap oldExpected = expected;
         oldExpected.insert(QStringLiteral("beanBaseId"), QString());
         service->requestUpdateRecipe(recipeId, {{QStringLiteral("doseG"), 19.0}}, oldExpected);
-        expectRetired(QStringLiteral("update"), QStringLiteral("beanBaseId"));
+        expectRetired(QStringLiteral("update"), {QStringLiteral("beanBaseId")});
     }
 
     void recipeDisconnectDoesNotReplayAcceptedMutation()

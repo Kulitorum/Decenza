@@ -887,7 +887,8 @@ private slots:
             QCOMPARE(bag["roasterName"].toString(), QString("Onyx"));
             QCOMPARE(bag["coffeeName"].toString(), QString("Geometry"));
             QCOMPARE(bag["beanBaseId"].toString(), QString("bb-geometry"));
-            QCOMPARE(bag["status"].toString(), QString("open"));
+            QCOMPARE(bag["bagId"].toInteger(), bagId);
+            QCOMPARE(bag["inInventory"].toBool(), true);
         };
 
         recipes.requestCreateRecipe({{"name", "Geometry shot"}, {"profileTitle", "P"},

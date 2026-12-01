@@ -883,7 +883,7 @@ bool ShotHistoryStorage::runMigrations()
                             "(SELECT 1 FROM coffee_bags b WHERE b.id = recipes.bag_id)");
             while (ok && query.next()) {
                 Legacy row{query.value(0).toLongLong(), {}};
-                row.identity.beanBaseId = query.value(1).toString().trimmed();
+                row.identity.beanBaseId = query.value(1).toString();
                 row.identity.roasterName = query.value(2).toString();
                 row.identity.coffeeName = query.value(3).toString();
                 legacy.append(row);
@@ -895,8 +895,11 @@ bool ShotHistoryStorage::runMigrations()
                 if (!ok)
                     break;
                 step = {"place identity", QStringLiteral("recipe %1 (see above)").arg(row.id)};
-                const qint64 bagId = RecipeStorage::placeLegacyIdentityStatic(
-                    m_db, m_db, RecipeStorage::loadRecipeStatic(m_db, row.id), row.identity);
+                bool loaded = false;
+                const Recipe recipe = RecipeStorage::loadRecipeStatic(m_db, row.id, &loaded);
+                const qint64 bagId = loaded
+                    ? RecipeStorage::placeLegacyIdentityStatic(m_db, m_db, recipe, row.identity)
+                    : -1;
                 if (bagId < 0) {
                     ok = false;
                 } else if (bagId > 0) {
@@ -904,9 +907,10 @@ bool ShotHistoryStorage::runMigrations()
                     query.bindValue(":bag", bagId);
                     query.bindValue(":id", row.id);
                     ok = query.exec();
-                    if (!ok)
+                    if (ok)
+                        ++linked;
+                    else
                         step.error = query.lastError().text();
-                    ++linked;
                 }
             }
         }

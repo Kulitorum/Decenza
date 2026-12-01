@@ -1,8 +1,11 @@
 #include "mcprecipejson.h"
 
+#include "mcpbagjson.h"
+
 #include "../core/settings.h"
 #include "../core/settings_dye.h"
 #include "../core/wateramount.h"
+#include "../history/coffeebagstorage.h"
 #include "../history/recipestorage.h"
 
 #include <QDateTime>
@@ -108,17 +111,17 @@ QJsonObject recipeToJson(const Recipe& r, Settings* settings, qint64 shotCount,
             grind["rpm"] = r.rpmPinned;
     }
     if (!r.bag.isEmpty()) {
-        // The recipe's bean: its linked bag, read live.
+        // The recipe's bean: its linked bag, read live, as a selection of the
+        // bag tool's own rendering.
+        const QJsonObject full = McpBagJson::bagToJson(CoffeeBag::fromVariantMap(r.bag), settings);
         QJsonObject bagO;
-        for (const char* key : {"roasterName", "coffeeName", "beanBaseId", "roastDate"}) {
-            const QString value = r.bag.value(QLatin1String(key)).toString();
-            if (!value.isEmpty())
-                bagO[QLatin1String(key)] = value;
+        for (const char* key : {"bagId", "kind", "roasterName", "coffeeName", "beanBaseId",
+                                "roastDate", "inInventory"}) {
+            if (full.contains(QLatin1String(key)))
+                bagO[QLatin1String(key)] = full.value(QLatin1String(key));
         }
-        const bool open = r.bag.value(QStringLiteral("inInventory")).toBool();
-        bagO["status"] = open ? QStringLiteral("open") : QStringLiteral("finished");
         o["bag"] = bagO;
-        if (!open)
+        if (!bagO.value("inInventory").toBool())
             o["bagStale"] = QStringLiteral(
                 "The linked bag is finished (no longer in inventory). The recipe "
                 "still activates fully with its own grind; adding a new bag of this "

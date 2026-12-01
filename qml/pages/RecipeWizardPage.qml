@@ -832,7 +832,7 @@ T.Page {
             profileTitle: shot.profileName || "",
             profileJson: shot.profileJson || "",
             // The shot's bag is the recipe's bean; a pre-bag shot gives none.
-            // Its names show until the inventory read fills the bag's own.
+            // Its names show until the bag read below fills the bag's own.
             bagId: shot.bagId > 0 ? shot.bagId : 0,
             bag: shot.bagId > 0 ? { roasterName: shot.beanBrand || "", coffeeName: shot.beanType || "" } : undefined,
             equipmentId: shot.equipmentId || 0,
@@ -862,6 +862,9 @@ T.Page {
             createdFromShotId: promoteShotId
         })
         applyRecipeMap(prefill)
+        // The inventory match never sees a finished bag, the usual case for an older shot.
+        if (shot.bagId > 0)
+            BagService.requestBag(shot.bagId)
         // Promote-from-shot conversion (recipe-relative-temp-offset): offset =
         // the shot's absolute override − the SHOT's profile snapshot
         // temperature — the profile as it was when the shot was pulled, which
@@ -2124,6 +2127,25 @@ T.Page {
     StatusToast { id: equipmentDefaultError; error: true; durationMs: 5000 }
 
     property var _bags: []
+    // The linked bag's own fields replace whatever the wizard showed; the grind
+    // hint, latest-shot lookup and suggested name are keyed on them.
+    function _applyLinkedBag(b) {
+        const namesChanged = (b.roasterName || "") !== fRoaster || (b.coffeeName || "") !== fCoffee
+        const levelChanged = (b.roastLevel || "") !== _selectedBagRoastLevel
+        fBeanBaseId = b.beanBaseId || ""
+        fRoaster = b.roasterName || ""
+        fCoffee = b.coffeeName || ""
+        _selectedBagRoastLevel = b.roastLevel || ""
+        _selectedBagRoastDate = b.roastDate || ""
+        if (fBagBlob === "")
+            fBagBlob = b.beanBaseData || ""
+        if (namesChanged) {
+            requestLatestShotForSelection()
+            suggestName()
+        }
+        if (namesChanged || levelChanged)
+            requestGrindHint()
+    }
     property var _packages: []
     // The full flattened map of the recipe's linked equipment package (from
     // EquipmentPackageView.toVariantMap) — feeds the summary Equipment card's
@@ -2135,23 +2157,16 @@ T.Page {
             wizardPage._bags = bags
             if (wizardPage.hasBean) {
                 for (let i = 0; i < bags.length; ++i) {
-                    let b = bags[i]
-                    if (b.id === wizardPage.fBagId) {
-                        wizardPage.fBeanBaseId = b.beanBaseId || ""
-                        wizardPage.fRoaster = b.roasterName || ""
-                        wizardPage.fCoffee = b.coffeeName || ""
-                        // A loaded recipe learns its roast level here; the hint is keyed on it.
-                        const levelChanged = (b.roastLevel || "") !== wizardPage._selectedBagRoastLevel
-                        wizardPage._selectedBagRoastLevel = b.roastLevel || ""
-                        wizardPage._selectedBagRoastDate = b.roastDate || ""
-                        if (wizardPage.fBagBlob === "")
-                            wizardPage.fBagBlob = b.beanBaseData || ""
-                        if (levelChanged)
-                            wizardPage.requestGrindHint()
+                    if (bags[i].id === wizardPage.fBagId) {
+                        wizardPage._applyLinkedBag(bags[i])
                         return
                     }
                 }
             }
+        }
+        function onBagReady(bagId, bag) {
+            if (wizardPage.hasBean && bagId === wizardPage.fBagId && bag && bag.id)
+                wizardPage._applyLinkedBag(bag)
         }
     }
     Connections {

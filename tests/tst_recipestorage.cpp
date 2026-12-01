@@ -1951,9 +1951,13 @@ private slots:
             Recipe tea; tea.drinkType = "tea";
             CoffeeBag identity; identity.roasterName = "Roaster"; identity.coffeeName = "Guji";
             identity.beanBaseId = "bb-1";
+            identity.beanBaseId = " bb-1 ";  // legacy copies were stored untrimmed
             QCOMPARE(RecipeStorage::placeLegacyIdentityStatic(db, db, coffee, identity), canonId);
             identity.beanBaseId.clear();
             QCOMPARE(RecipeStorage::placeLegacyIdentityStatic(db, db, coffee, identity), nameId);
+            CoffeeBag recentByName = openByName; recentByName.lastUsedEpoch = 1000;
+            const qint64 recentId = CoffeeBagStorage::insertBagStatic(db, recentByName);
+            QCOMPARE(RecipeStorage::placeLegacyIdentityStatic(db, db, coffee, identity), recentId);
             const qint64 created = RecipeStorage::placeLegacyIdentityStatic(db, db, tea, identity);
             QVERIFY(created > 0 && created != canonId && created != nameId);
             const CoffeeBag createdBag = CoffeeBagStorage::loadBagStatic(db, created);
@@ -1961,6 +1965,13 @@ private slots:
             QVERIFY(!createdBag.inInventory);
             QCOMPARE(RecipeStorage::placeLegacyIdentityStatic(db, db, tea, identity), created);
             QCOMPARE(RecipeStorage::placeLegacyIdentityStatic(db, db, tea, CoffeeBag()), (qint64)0);
+
+            // A tea profile's beverage_type is read the way BeverageType reads it.
+            Recipe teaProfile; teaProfile.profileTitle = "Leaf";
+            teaProfile.profileJson = R"({"beverage_type":" Tea_Portafilter"})";
+            CoffeeBag leaf; leaf.roasterName = "Leaf Co"; leaf.coffeeName = "Oolong";
+            const qint64 leafId = RecipeStorage::placeLegacyIdentityStatic(db, db, teaProfile, leaf);
+            QCOMPARE(CoffeeBagStorage::loadBagStatic(db, leafId).kind, QString("tea"));
         });
     }
 
@@ -2054,18 +2065,25 @@ private slots:
     }
 
     // A backup restored after one of its recipes rolled to a successor bag
-    // matches the existing recipe by name + profile: no duplicate.
+    // matches the existing recipe by name + profile: no duplicate, and its
+    // legacy bean copy places no bag. An archived source recipe of that name
+    // never takes the active match.
     void importAfterRollMatchesByNameAndProfile() {
         const QString srcPath = freshDbPath();
         const QString destPath = freshDbPath();
-        qint64 srcId = 0, destId = 0;
+        qint64 srcId = 0, srcArchivedId = 0, destId = 0;
         withRawDb(srcPath, "imp_roll_src", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
             Recipe r = sampleRecipe(); r.name = "Daily"; r.bagId = 5;
             srcId = RecipeStorage::insertRecipeStatic(db, r);
+            QVERIFY(QSqlQuery(db).exec(QStringLiteral(
+                "UPDATE recipes SET roaster_name = 'Roaster', coffee_name = 'Guji' WHERE id = %1").arg(srcId)));
+            Recipe old = sampleRecipe(); old.name = "Daily"; old.archived = true;
+            srcArchivedId = RecipeStorage::insertRecipeStatic(db, old);
         });
         withRawDb(destPath, "imp_roll_dest", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
+            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
             Recipe r = sampleRecipe(); r.name = "DAILY"; r.bagId = 9;  // rolled since the backup
             destId = RecipeStorage::insertRecipeStatic(db, r);
         });
@@ -2075,9 +2093,13 @@ private slots:
                 QVERIFY(RecipeStorage::importRecipesStatic(srcDb, destDb, /*merge=*/true,
                                                            idMap, {}, {}));
                 QCOMPARE(idMap.value(srcId), destId);
+                QVERIFY(idMap.value(srcArchivedId) > 0 && idMap.value(srcArchivedId) != destId);
+                QVERIFY(RecipeStorage::loadRecipeStatic(destDb, idMap.value(srcArchivedId)).archived);
                 QSqlQuery q(destDb);
                 QVERIFY(q.exec("SELECT COUNT(*) FROM recipes") && q.next());
-                QCOMPARE(q.value(0).toInt(), 1);
+                QCOMPARE(q.value(0).toInt(), 2);
+                QVERIFY(q.exec("SELECT COUNT(*) FROM coffee_bags") && q.next());
+                QCOMPARE(q.value(0).toInt(), 0);
             });
         });
     }

@@ -1496,7 +1496,7 @@ QString MainController::communityRecipeName(const QString& coffee, const QString
 // Bean Search: apply a community suggestion as a NEW recipe, then activate it —
 // recipes are the single activation path, so the user's existing recipe and bag
 // are never rewritten. `s` is the top profile row (title/doseG/ratio/grind/
-// grinderMatched, plus the card's bag/roaster/coffee/beanBaseId) and the fetched
+// grinderMatched, plus the card's bagId and coffee name) and the fetched
 // profileJson. The profile is the anchor: if it is neither installed nor fetched,
 // nothing is created. The recipe uses the profile's own temperature (the
 // suggestion's temperature IS that profile's), links the card's bag and the active

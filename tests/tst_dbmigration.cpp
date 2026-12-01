@@ -973,6 +973,7 @@ private slots:
             // m55-tea-water: no stored type, no profile, a hot-water block.
             // m55-dangling-id: bag 99 is gone, identity present.
             // m55-dangling-bare: bag 98 is gone, no identity.
+            // m55-live: a live link keeps it, whatever identity was copied.
             QVERIFY(q.exec("INSERT INTO recipes (name, profile_title, drink_type, bag_id, beanbase_id, roaster_name, coffee_name, hot_water_json) VALUES "
                            "('m55-canon', 'P', 'espresso', NULL, 'bb-geo', 'Onyx', 'Geometry', NULL), "
                            "('m55-new-a', 'P', 'espresso', NULL, NULL, 'Roaster', 'Kenya', NULL), "
@@ -980,11 +981,28 @@ private slots:
                            "('m55-tea-shots', 'P', NULL, NULL, NULL, 'Leaf', 'Sencha', NULL), "
                            "('m55-tea-water', '', NULL, NULL, NULL, 'Leaf', 'Gyokuro', '{\"hasWater\":true}'), "
                            "('m55-dangling-id', 'P', 'espresso', 99, NULL, 'Onyx', 'Geometry', NULL), "
-                           "('m55-dangling-bare', 'P', 'espresso', 98, NULL, NULL, NULL, NULL)"));
+                           "('m55-dangling-bare', 'P', 'espresso', 98, NULL, NULL, NULL, NULL), "
+                           "('m55-live', 'P', 'espresso', 2, NULL, 'Leaf', 'Sencha', NULL)"));
             QVERIFY(q.exec("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, recipe_id, bag_id) "
                            "SELECT 'm55-shot', 1000, 'P', 20.0, id, 3 FROM recipes WHERE name = 'm55-tea-shots'"));
+            // SQLite refuses to drop an indexed column, so the first upgrade fails at its last drop.
+            QVERIFY(q.exec("CREATE INDEX m55_blocker ON recipes(coffee_name)"));
         });
 
+        {
+            ShotHistoryStorage s;
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("migration 55 incomplete at coffee_name"));
+            initAndClose(path, s);
+        }
+        withRawDb(path, "v55_rolled_back", [&](QSqlDatabase& db) {
+            QCOMPARE(getSchemaVersion(db), 54);
+            QSqlQuery q(db);
+            QVERIFY(q.exec("SELECT COUNT(*) FROM coffee_bags") && q.next());
+            QCOMPARE(q.value(0).toInt(), 3);
+            QVERIFY(q.exec("SELECT bag_id FROM recipes WHERE name = 'm55-canon'") && q.next());
+            QVERIFY(q.value(0).isNull());
+            QVERIFY(q.exec("DROP INDEX m55_blocker"));
+        });
         { ShotHistoryStorage s; initAndClose(path, s); }
 
         withRawDb(path, "v55_verify", [&](QSqlDatabase& db) {
@@ -1001,6 +1019,7 @@ private slots:
             QCOMPARE(bagOf.value("m55-canon"), qint64(1));
             QCOMPARE(bagOf.value("m55-dangling-id"), qint64(2));
             QCOMPARE(bagOf.value("m55-dangling-bare"), qint64(0));
+            QCOMPARE(bagOf.value("m55-live"), qint64(2));
             QCOMPARE(bagOf.value("m55-tea-shots"), qint64(3));
             const qint64 created = bagOf.value("m55-new-a");
             QVERIFY(created > 3);

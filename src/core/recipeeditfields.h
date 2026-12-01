@@ -97,12 +97,17 @@ inline const QStringList& retiredBeanKeys()
 
 inline QString retiredBeanKeyError(const QVariantMap& fields)
 {
+    QStringList present;
     for (const QString& key : retiredBeanKeys()) {
         if (fields.contains(key))
-            return QStringLiteral("'%1' is no longer a recipe field: a recipe's bean is its bag. "
-                                  "Pass bagId (list or create a bag first).").arg(key);
+            present.append(QLatin1Char('\'') + key + QLatin1Char('\''));
     }
-    return {};
+    if (present.isEmpty())
+        return {};
+    return QStringLiteral("%1 %2 no longer recipe fields: a recipe's bean is its bag. "
+                          "Pass bagId (list or create a bag first).")
+        .arg(present.join(QStringLiteral(", ")),
+             present.size() == 1 ? QStringLiteral("is") : QStringLiteral("are"));
 }
 
 inline bool integerValue(const QVariant& value, qint64* out)

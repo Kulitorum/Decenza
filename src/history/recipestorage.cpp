@@ -8,6 +8,7 @@
 #include "referenceddelete.h"
 #include "core/yieldspec.h"
 #include "core/brewbaseline.h"
+#include "profile/beveragetype.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1335,18 +1336,18 @@ QString RecipeStorage::legacyRecipeKindStatic(QSqlDatabase& shotsDb, const Recip
                       "WHERE s.recipe_id = :id GROUP BY b.kind");
         query.bindValue(":id", recipe.id);
         qint64 teaShots = 0, coffeeShots = 0;
-        if (query.exec()) {
-            while (query.next())
-                (query.value(0).toString() == tea ? teaShots : coffeeShots) += query.value(1).toLongLong();
-        } else {
+        if (!query.exec()) {
             DIAG_WARN(RECIPES, "RecipeStorage") << "legacy kind shot query failed:" << query.lastError().text();
+            return {};
         }
+        while (query.next())
+            (query.value(0).toString() == tea ? teaShots : coffeeShots) += query.value(1).toLongLong();
         if (teaShots + coffeeShots > 0)
             return teaShots > coffeeShots ? tea : coffee;
     }
     const QString beverage = QJsonDocument::fromJson(recipe.profileJson.toUtf8())
         .object().value(QStringLiteral("beverage_type")).toString();
-    return (beverage == QLatin1String("tea_portafilter") || beverage == QLatin1String("tea")) ? tea : coffee;
+    return BeverageType::group(beverage) == tea ? tea : coffee;
 }
 
 qint64 RecipeStorage::placeLegacyIdentityStatic(QSqlDatabase& db, QSqlDatabase& shotsDb,
@@ -1355,7 +1356,10 @@ qint64 RecipeStorage::placeLegacyIdentityStatic(QSqlDatabase& db, QSqlDatabase& 
     if (identity.beanBaseId.trimmed().isEmpty() && identity.roasterName.trimmed().isEmpty()
         && identity.coffeeName.trimmed().isEmpty())
         return 0;
+    identity.beanBaseId = identity.beanBaseId.trimmed();
     identity.kind = legacyRecipeKindStatic(shotsDb, recipe);
+    if (identity.kind.isEmpty())
+        return -1;
     const qint64 found = CoffeeBagStorage::findSameBeanBagStatic(
         db, identity, 0, /*openOnly*/ false, CoffeeBagStorage::SameBeanOrder::OpenThenRecent);
     if (found != 0)
