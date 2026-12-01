@@ -148,8 +148,12 @@ void ShotUploads::noteEdited(qint64 shotId) {
         destination->noteEdited(shotId);
 }
 
+// The same policy as an edit: never with Auto-update off, and not while a page
+// holds the shot (its release sends it).
 void ShotUploads::sendEditsTo(ShotUploadDestination* destination, qint64 shotId) {
-    if (shotId > 0 && destination->isActive()) enqueueTo(destination, shotId, Send::UpdateOnly, true);
+    if (shotId <= 0 || !destination->isActive() || !m_settings->autoUpdate() || m_held.contains(shotId))
+        return;
+    enqueueTo(destination, shotId, Send::UpdateOnly, true);
 }
 
 void ShotUploads::enqueue(qint64 shotId, Send how) {

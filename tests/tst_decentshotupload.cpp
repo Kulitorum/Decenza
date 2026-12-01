@@ -944,6 +944,18 @@ private slots:
         ShotUploads uploads(settings.upload(), &storage, {&decent, &visualizer});
         uploads.setRetryDelayMs(0);
 
+        // A Visualizer link change released once Coffee Management is known waits for
+        // Auto-update like any other edit.
+        if (held) {
+            withTempDb(storage.databasePath(), "tst_both_dirty", [&](QSqlDatabase& db) {
+                QSqlQuery q(db);
+                QVERIFY(q.exec(QStringLiteral("UPDATE shots SET visualizer_dirty = 1 WHERE id = %1").arg(shotId)));
+            });
+            uploads.sendEditsTo(&visualizer, shotId);
+            settle();
+            QVERIFY(visualizerNam.requests.isEmpty());
+        }
+
         // An edit to a shot neither holds sends nothing, and each destination's queue moves on.
         if (!held) {
             settings.upload()->setAutoUpdate(true);
