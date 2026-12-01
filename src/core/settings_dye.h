@@ -432,9 +432,14 @@ private:
     void applyActiveBag(const QVariantMap& bag);
     void applyBagRow(qint64 bagId, const QVariantMap& bag);
     void refreshBagCaches(const QVariantMap& bag);
-    // Queue an async write of one field to the active bag (no-op while
-    // applyActiveBag is running or when no bag/storage is attached).
+    // Add one field to the active bag's pending write (no-op while
+    // applyActiveBag is running or when no bag/storage is attached). The
+    // fields written in one event-loop turn reach the bag as one edit
+    // (bean-values "One action's bean edits land together").
     void writeThroughToBag(const QString& field, const QVariant& value);
+    // Send the pending fields now. A bag read the storage serves after this
+    // sees them, since its worker runs requests in order.
+    void flushBagWrites();
     // Queue an async write of one field to the active equipment package (no-op
     // while applyActiveBag is running or when no package/storage is attached).
     void writeThroughToActivePackage(const QString& field, const QVariant& value);
@@ -452,6 +457,9 @@ private:
     void refreshReviewProtectedBag(qint64 bagId);
     void applyReviewProtectedBagUpdate(qint64 bagId, const QVariantMap& bag);
     int m_pendingSelfWrites = 0; // Outstanding write-throughs whose bagUpdated echo to skip
+    int m_pendingBagId = -1;          // The bag m_pendingBagFields go to
+    QVariantMap m_pendingBagFields;   // Write-throughs not yet sent
+    bool m_bagFlushPosted = false;    // A queued flushBagWrites() is waiting
     QHash<qint64, int> m_committedBagUpdateRows; // Matches committed-row events to bagUpdateFinished
     // The bag whose row was last applied; -1 once a switch is requested. A row
     // for another id applies as a switch. A reload of the SAME bag — the

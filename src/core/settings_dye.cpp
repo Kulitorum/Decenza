@@ -12,6 +12,8 @@
 #include <QDebug>
 #include <QScopedValueRollback>
 
+#include <utility>
+
 SettingsDye::SettingsDye(QObject* parent)
     : QObject(parent)
 {
@@ -77,6 +79,7 @@ void SettingsDye::setBagStorage(CoffeeBagStorage* storage)
     connect(m_bagStorage, &CoffeeBagStorage::bagPulledFromVisualizer, this,
             [this](qint64 bagId) {
                 if (bagId == activeBagId()) {
+                    flushBagWrites();  // the read must see them
                     if (bagId == m_reviewProtectedBagId) refreshReviewProtectedBag(bagId);
                     else m_bagStorage->requestBag(bagId);
                 }
@@ -796,6 +799,7 @@ void SettingsDye::setActiveBagId(int bagId) {
     m_keepFieldsOnNextApply = false;
 
     if (m_bagStorage) {
+        flushBagWrites();  // a read of a bag with pending fields must see them
         m_bagStorage->requestBag(bagId);     // applies via bagReady
         m_bagStorage->requestTouchLastUsed(bagId);
     }
@@ -833,6 +837,7 @@ void SettingsDye::setActiveBagKeepFields(int bagId)
 
     if (m_bagStorage) {
         m_keepFieldsOnNextApply = true;
+        flushBagWrites();  // see setActiveBagId
         m_bagStorage->requestBag(bagId);     // lifecycle-only via bagReady
         m_bagStorage->requestTouchLastUsed(bagId);
     }
@@ -841,6 +846,7 @@ void SettingsDye::setActiveBagKeepFields(int bagId)
 void SettingsDye::refreshReviewProtectedBag(qint64 bagId)
 {
     if (!m_bagStorage || bagId != m_reviewProtectedBagId) return;
+    flushBagWrites();
     m_bagStorage->requestBagWithCompletion(bagId, this,
         [this](qint64 id, bool success, const QVariantMap& bag, const QString&) {
             if (success && !bag.isEmpty() && id == m_reviewProtectedBagId && id == activeBagId())
@@ -993,8 +999,8 @@ void SettingsDye::refreshBagCaches(const QVariantMap& bag)
 void SettingsDye::persistYieldSpecToBag(double value, const QString& mode)
 {
     // The "Update Bag" write — SettingsDye's only path from yield to bag. Goes
-    // through writeThroughToBag per field (skips when no bag/storage is
-    // attached, and dodges the bagUpdated echo via m_pendingSelfWrites).
+    // through writeThroughToBag (skips when no bag/storage is attached, and
+    // dodges the bagUpdated echo via m_pendingSelfWrites).
     // Writing a spec whose mode is "none" clears the bag's anchor.
     m_activeBagYieldMode = YieldSpec::normalizedMode(mode);
     // Normalize to the range the session resolves within (YieldSpec::clampValue
@@ -1015,10 +1021,8 @@ void SettingsDye::persistYieldSpecToBag(double value, const QString& mode)
     // is attached to persist to.
     emit activeBagYieldSpecChanged();
     if (!m_applyingBag && m_bagStorage && bagIdIsSet(activeBagId())) {
-        m_pendingSelfWrites++;
-        m_bagStorage->requestUpdateBag(activeBagId(),
-                                       {{QStringLiteral("yieldValue"), m_activeBagYieldValue},
-                                        {QStringLiteral("yieldMode"), m_activeBagYieldMode}});
+        writeThroughToBag(QStringLiteral("yieldValue"), m_activeBagYieldValue);
+        writeThroughToBag(QStringLiteral("yieldMode"), m_activeBagYieldMode);
         // The bag's spec is a baseline rung — let listeners (the brew
         // baseline, idle widgets) re-evaluate against the new stored value.
         emit activeBagYieldSpecApplied(m_activeBagYieldValue, m_activeBagYieldMode);
@@ -1032,8 +1036,30 @@ void SettingsDye::writeThroughToBag(const QString& field, const QVariant& value)
     const int bagId = activeBagId();
     if (!bagIdIsSet(bagId))
         return;
-    m_pendingSelfWrites++;
-    m_bagStorage->requestUpdateBag(bagId, {{field, value}});
+    if (!m_pendingBagFields.isEmpty() && bagId != m_pendingBagId)
+        flushBagWrites();
+    if (m_pendingBagFields.isEmpty()) {
+        m_pendingBagId = bagId;
+        // Counted now, not at the flush: an echo of another writer's edit that
+        // lands first is then skipped instead of re-applying the row without
+        // these fields.
+        m_pendingSelfWrites++;
+    }
+    m_pendingBagFields.insert(field, value);
+    if (!m_bagFlushPosted) {
+        m_bagFlushPosted = true;
+        QMetaObject::invokeMethod(this, [this] {
+            m_bagFlushPosted = false;
+            flushBagWrites();
+        }, Qt::QueuedConnection);
+    }
+}
+
+void SettingsDye::flushBagWrites()
+{
+    if (m_pendingBagFields.isEmpty() || !m_bagStorage)
+        return;
+    m_bagStorage->requestUpdateBag(m_pendingBagId, std::exchange(m_pendingBagFields, {}));
 }
 
 void SettingsDye::writeThroughToActivePackage(const QString& field, const QVariant& value)

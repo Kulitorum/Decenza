@@ -139,6 +139,12 @@ T.Page {
     property string _baristaRequestId: ""
     property string _shotLoadRequestId: ""
     property string _deleteRequestId: ""
+    // A bean named by its values (a Bean Base link, a bean confirmed in Change
+    // Beans) is placed in a bag by the host; this reads back which.
+    property string _bagRefreshRequestId: ""
+    function _refreshShotBag() {
+        if (editShotId > 0) _bagRefreshRequestId = HistoryService.requestShot(editShotId)
+    }
     // Correlated metadata acknowledgements keep an optimistically advanced
     // local baseline from making an outstanding save look clean to beforeunload.
     property var _pendingMetadataWrites: ({})
@@ -1001,6 +1007,9 @@ T.Page {
                             return Object.prototype.hasOwnProperty.call(retryMetadata, spec.meta)
                         })
                         if (fullRetry) postShotReviewPage._saveFailed = false
+                        if (["beanBrand", "beanType", "roastDate", "roastLevel", "beanBaseJson"].some(
+                                function(key) { return retryMetadata[key] !== undefined }))
+                            postShotReviewPage._refreshShotBag()
                         postShotReviewPage.refreshShotOutcome(metadataShotId)
                         if (Object.keys(postShotReviewPage._pendingMetadataWrites).length === 0
                             && !postShotReviewPage._saveFailed)
@@ -1020,6 +1029,16 @@ T.Page {
                 if (pendingMetadata !== undefined) return
             }
             if (operation === "shot") {
+                if (requestId === postShotReviewPage._bagRefreshRequestId) {
+                    postShotReviewPage._bagRefreshRequestId = ""
+                    const shot = result.shot
+                    if (success && shot && Number(shot.id) === postShotReviewPage.editShotId) {
+                        const nb = postShotReviewPage.clonePersistedShot(postShotReviewPage.editShotData)
+                        nb.bagId = shot.bagId
+                        postShotReviewPage.editShotData = nb
+                    }
+                    return
+                }
                 postShotReviewPage._completeShotLoad(requestId, success, result, reason)
                 return
             }
@@ -3700,7 +3719,9 @@ T.Page {
                     postShotReviewPage.editRoastLevel = bag.roastLevel || ""
                     postShotReviewPage.editBeanBaseJson = bag.beanBaseData || ""
                     var nb = postShotReviewPage.clonePersistedShot(postShotReviewPage.editShotData)
-                    nb.bagId = bagId
+                    // A picked bag, or values the host placed in one it chose.
+                    if (bagId > 0) nb.bagId = bagId
+                    else postShotReviewPage._refreshShotBag()
                     nb.beanBrand = postShotReviewPage.editBeanBrand
                     nb.beanType = postShotReviewPage.editBeanType
                     nb.roastDate = postShotReviewPage.editRoastDate

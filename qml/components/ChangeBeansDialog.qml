@@ -895,9 +895,9 @@ DecenzaDialog {
                 "changebeans.selection.shotUpdateFailed", "Could not update the shot's bean details. Please try again.")
             return
         }
-        // An inventory bag: the shot links the bag's current values, as for the
-        // web page's picker. A row that is not a bag (a bean seen in history,
-        // bagId -1) names values, which the storage places in a bag.
+        // A picked bag: the shot links its current values. A bean confirmed in
+        // the form for a past shot (bagId -1) names values, which the host places
+        // in a bag (bean-values "Finding a bag for a bean").
         var metadata = bagId > 0 ? { "bagId": bagId } : {
             "beanBrand": bag.roasterName || "",
             "beanType": bag.coffeeName || "",
@@ -905,7 +905,6 @@ DecenzaDialog {
             "roastLevel": bag.roastLevel || "",
             "beanBaseJson": bag.beanBaseData || "",
             "beanBaseId": bag.beanBaseId ? String(bag.beanBaseId) : "",
-            "bagId": bagId,
             "frozenDate": bag.frozenDate || "",
             "defrostDate": bag.defrostDate || "",
             "storageHint": bag.storageHint || "",
@@ -998,6 +997,10 @@ DecenzaDialog {
             } else {
                 root.close()
             }
+        } else if (root.context === "historicalShot") {
+            // Placed, not created: a bag this makes is finished and stays out
+            // of the inventory (change-beans-dialog).
+            applySelection(-1, fields)
         } else {
             _awaitingCreate = true
             BagService.requestCreateBag(fields)
@@ -1289,12 +1292,14 @@ DecenzaDialog {
                         leftPadding: Theme.scaled(14)
                         rightPadding: Theme.scaled(14)
                         primary: true
-                        enabled: !root._awaitingCreate && !root._awaitingUpdate
-                        text: root.formMode === "edit"
+                        enabled: !root._awaitingCreate && !root._awaitingUpdate && !root._selectionPending
+                        text: root.formMode === "edit" || root.context === "historicalShot"
                             ? TranslationManager.translate("common.save", "Save")
                             : TranslationManager.translate("changebeans.form.create", "Add Bag")
                         accessibleName: root.formMode === "edit"
                             ? TranslationManager.translate("changebeans.form.accessible.save", "Save bag changes")
+                            : root.context === "historicalShot"
+                            ? TranslationManager.translate("changebeans.form.accessible.saveShotBean", "Save these beans to the shot")
                             : TranslationManager.translate("changebeans.form.accessible.create", "Create bag")
                         onClicked: root.confirmForm()
                     }
