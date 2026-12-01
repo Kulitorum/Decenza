@@ -43,6 +43,13 @@ When a saved shot on Visualizer loses its bean, or is pointed at a bag with no V
 - **WHEN** the user clears the bean of a shot that is on Visualizer and linked to a coffee bag there
 - **THEN** the shot is unlinked from that coffee bag and its bean fields and canonical id are cleared on visualizer.coffee
 
+### Requirement: A link change waits for confirmed Coffee Management
+While Coffee Management is unknown, a saved shot's pending link or unlink SHALL be kept and sent once Coffee Management is confirmed on, not dropped.
+
+#### Scenario: Re-pointing a shot right after launch
+- **WHEN** the user re-points an uploaded shot before any upload has confirmed Coffee Management
+- **THEN** the shot's bean fields are sent at once, and its link change is sent once Coffee Management is confirmed on
+
 ### Requirement: How an unlink is sent
 An unlink SHALL send `coffee_bag_id: null` only while Coffee Management is on, and SHALL always send `canonical_coffee_bag_id`: the shot's values row's id when it names the shot's coffee, else null. Visualizer otherwise refills a bag-less shot's name from its old canonical record.
 

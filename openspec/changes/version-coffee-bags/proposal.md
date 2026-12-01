@@ -2,7 +2,7 @@
 
 ## Why
 
-Shots keep their own copy of the bean (roaster, coffee, roast date and level, Bean Base link and blob, freeze, defrost, opened and storage) next to a `bag_id` pointer, so one fact lives in two places, read from one or the other at about 200 sites. Shots without a bag have only the copy, and single-shot edits let the copy drift from its bag. The goal: a saved shot shows exactly what it was pulled with, nothing is copied, and every upload of a shot, to Visualizer and to Decent, carries the bean that shot shows.
+Shots keep their own copy of the bean (roaster, coffee, roast date and level, Bean Base link and blob, freeze, defrost, opened and storage) next to a `bag_id` pointer, so one fact lives in two places, read from one or the other at about 200 sites. Shots without a bag have only the copy, and single-shot edits let the copy drift from its bag. The goal: a saved shot shows exactly what it was pulled with, nothing is copied, and every upload of a shot, to Visualizer and to Decent, carries the bean that shot shows (on visualizer.coffee a shot linked to a coffee bag then shows that bag's latest values, as Visualizer does).
 
 An earlier draft versioned the bag row itself, like equipment packages. Recipes, the active bag, inventory, the history filter, carry-forward, AI flags, photos, the Visualizer link and transfer all point at a bag row, so each needed to learn about versions; two independent reviews found that cost outweighed the benefit. This change versions the values instead and leaves the bag stable.
 
