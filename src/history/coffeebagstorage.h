@@ -275,13 +275,8 @@ public:
     Q_INVOKABLE void requestCreateBag(const QVariantMap& bag);          // bagCreated()
     void requestCreateBagWithCompletion(const QVariantMap& bag, QObject* context,
                                         BagCreateCompletion completion);
-    // propagateBeanBase is ignored: an edit never changes a saved shot
-    // (bean-values). Its callers and the remote protocol go with
-    // version-coffee-bags task 2.10.
-    Q_INVOKABLE void requestUpdateBag(qint64 bagId, const QVariantMap& fields,
-                                      bool propagateBeanBase = false); // bagUpdated()
-    void requestUpdateBagWithCompletion(qint64 bagId, const QVariantMap& fields,
-                                        bool propagateBeanBase, QObject* context,
+    Q_INVOKABLE void requestUpdateBag(qint64 bagId, const QVariantMap& fields); // bagUpdated()
+    void requestUpdateBagWithCompletion(qint64 bagId, const QVariantMap& fields, QObject* context,
                                         BagUpdateCompletion completion,
                                         const QVariantMap& expectedEditable = {});
     // Internal host workflow: compare and update the Bean Base snapshot in one

@@ -46,7 +46,6 @@ public:
     Q_INVOKABLE void requestBag(qint64 bagId);
     Q_INVOKABLE void requestCreateBag(const QVariantMap& bag);
     Q_INVOKABLE QString requestUpdateBag(qint64 bagId, const QVariantMap& fields,
-                                         bool propagateBeanBase = false,
                                          const QVariantMap& expectedEditable = {},
                                          qint64 expectedActiveBagId = -1);
     Q_INVOKABLE void requestMarkEmpty(qint64 bagId);
@@ -96,7 +95,7 @@ private:
     void changed();
     void failPending();
     QString send(const QString& operation, qint64 bagId, const QVariantMap& fields,
-                 bool propagateBeanBase, const QVariantMap& expectedEditable = {},
+                 const QVariantMap& expectedEditable = {},
                  qint64 expectedActiveBagId = -1);
     void report(const QString& requestId, const QString& operation, qint64 bagId,
                 bool success, const QVariantMap& result, const QString& reason);

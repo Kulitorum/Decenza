@@ -148,6 +148,10 @@ void ShotUploads::noteEdited(qint64 shotId) {
         destination->noteEdited(shotId);
 }
 
+void ShotUploads::sendEditsTo(ShotUploadDestination* destination, qint64 shotId) {
+    if (shotId > 0 && destination->isActive()) enqueueTo(destination, shotId, Send::UpdateOnly, true);
+}
+
 void ShotUploads::enqueue(qint64 shotId, Send how) {
     for (ShotUploadDestination* destination : std::as_const(m_destinations))
         if (destination->isActive()) enqueueTo(destination, shotId, how, false);

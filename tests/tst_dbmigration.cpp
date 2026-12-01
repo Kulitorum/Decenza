@@ -1831,6 +1831,13 @@ private slots:
         QVERIFY(spy.wait(3000));
         QCOMPARE(spy.last().at(2).toInt(), 4);
 
+        // Free text mixes a bean word with a shots_fts word: the bean is no
+        // longer in shots_fts, so each word may match either side.
+        s.requestShotsFiltered({{"searchText", "ristretto guji"}}, 0, 50);
+        QVERIFY(spy.wait(3000));
+        QCOMPARE(spy.last().at(2).toInt(), 3);
+        QCOMPARE(spy.last().at(0).toList().size(), 3);
+
         s.close();
     }
 

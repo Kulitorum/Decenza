@@ -533,15 +533,24 @@ void ShotHistoryStorage::requestShotsFilteredImpl(const QString& requestId,
     }
 
     // Nor is the bean (migration 56): it lives in the bean values row the shot
-    // links, matched the same way.
-    QString beanMatchClause;
+    // links. Each typed word matches shots_fts OR that bean, and every word must
+    // match, so "ethiopia fruity" still finds an Ethiopia shot noted fruity, as
+    // it did while the bean was in shots_fts.
+    QString textMatchClause;
     if (!ftsQuery.isEmpty()) {
-        const QString beanTerms = likeAllTermsLiteral(
-            QStringLiteral("LOWER(IFNULL(bean_values.roaster_name,'') || ' ' || IFNULL(bean_values.coffee_name,''))"),
-            filter.searchText);
-        if (!beanTerms.isEmpty())
-            beanMatchClause = QStringLiteral(" OR shots.bean_values_id IN (SELECT id FROM bean_values WHERE ")
-                + beanTerms + QStringLiteral(")");
+        const QString beanExpr = QStringLiteral(
+            "LOWER(IFNULL(bean_values.roaster_name,'') || ' ' || IFNULL(bean_values.coffee_name,''))");
+        QStringList perWord;
+        for (const QString& word : filter.searchText.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+            QString either = QStringLiteral("shots.bean_values_id IN (SELECT id FROM bean_values WHERE ")
+                + likeAllTermsLiteral(beanExpr, word) + QStringLiteral(")");
+            const QString wordFts = formatFtsQuery(word);
+            if (!wordFts.isEmpty())
+                either = QStringLiteral("shots.id IN (SELECT rowid FROM shots_fts WHERE shots_fts MATCH '")
+                    + wordFts + QStringLiteral("') OR ") + either;
+            perWord << QStringLiteral("(") + either + QStringLiteral(")");
+        }
+        textMatchClause = QStringLiteral("(") + perWord.join(QStringLiteral(" AND ")) + QStringLiteral(")");
     }
 
     // A recipe's name lives in `recipes`, not in shots_fts (which is external-
@@ -606,10 +615,8 @@ void ShotHistoryStorage::requestShotsFilteredImpl(const QString& requestId,
             extraConditions = whereClause;
             extraConditions.replace(extraConditions.indexOf("WHERE"), 5, "AND");
         }
-        const QString ftsMatch = QString("shots.id IN (SELECT rowid FROM shots_fts WHERE shots_fts MATCH '%1')")
-                                     .arg(ftsQuery);
         const QString freeTextMatch =
-            QStringLiteral("(") + ftsMatch + grinderMatchClause + beanMatchClause + recipeMatchClause
+            QStringLiteral("(") + textMatchClause + grinderMatchClause + recipeMatchClause
             + QStringLiteral(") ");
 
         sql = QStringLiteral("SELECT ") + kShotListColumns + kShotListFrom

@@ -132,6 +132,51 @@ private slots:
         QCOMPARE(body["espresso_notes"].toString(), QStringLiteral("<p>sour<br>try finer</p>"));
         QVERIFY(VisualizerUploader::buildShotUpdateBody(p, VisualizerSync::kAllFields).contains("bean_brand"));
     }
+
+    // A re-pointed shot follows its bag's Visualizer bag, or is unlinked with its
+    // own bean and canonical id; coffee_bag_id goes only with Coffee Management on.
+    void repointedShotLinksOrUnlinks() {
+        namespace VS = VisualizerSync;
+        ShotProjection p = baseProjection();
+        p.beanBrand = QStringLiteral("Onyx");
+        p.beanType = QStringLiteral("Geometry");
+        const QJsonObject relink = VisualizerUploader::buildShotUpdateBody(p, VS::CoffeeBag, true, "viz-b");
+        QCOMPARE(relink["coffee_bag_id"].toString(), QStringLiteral("viz-b"));
+        QVERIFY(!VisualizerUploader::buildShotUpdateBody(p, VS::kAllFields, true, "viz-b").contains("coffee_bag_id"));
+
+        const QJsonObject unlink = VisualizerUploader::buildShotUpdateBody(p, VS::CoffeeBag, true, QString());
+        QVERIFY(unlink.contains("coffee_bag_id") && unlink["coffee_bag_id"].isNull());
+        QCOMPARE(unlink["bean_brand"].toString(), QStringLiteral("Onyx"));
+        QCOMPARE(unlink["bean_type"].toString(), QStringLiteral("Geometry"));
+        QVERIFY(unlink.contains("canonical_coffee_bag_id") && unlink["canonical_coffee_bag_id"].isNull());
+
+        p.beanBaseJson = QStringLiteral(R"({"visualizerCanonicalId":"canon-1","roasterName":"Onyx","roastName":"Geometry"})");
+        const QJsonObject cmOff = VisualizerUploader::buildShotUpdateBody(p, VS::CoffeeBag, false, "viz-b");
+        QVERIFY(!cmOff.contains("coffee_bag_id"));
+        QCOMPARE(cmOff["canonical_coffee_bag_id"].toString(), QStringLiteral("canon-1"));
+        QCOMPARE(cmOff["bean_brand"].toString(), QStringLiteral("Onyx"));
+
+        // A cleared bean is sent cleared.
+        ShotProjection cleared = baseProjection();
+        const QJsonObject none = VisualizerUploader::buildShotUpdateBody(cleared, VS::CoffeeBag, true, QString());
+        QVERIFY(none["coffee_bag_id"].isNull() && none["bean_brand"].isNull() && none["canonical_coffee_bag_id"].isNull());
+    }
+
+    // The upload read-back keeps a bag's one Visualizer bag: a shot Visualizer
+    // filed elsewhere follows the bag, and a first link must match the bag's
+    // current values the way Visualizer matches (case, spacing, the same day).
+    void readBackKeepsTheBagsLink() {
+        using RB = VisualizerUploader::ReadBack;
+        const QVariantMap beforeRename{{"beanBrand", "Onyx"}, {"beanType", "Peru Honey"}, {"roastDate", "2026-07-04"}};
+        QVariantMap bag{{"roasterName", "Onyx"}, {"coffeeName", "Peru Honey V2"}, {"roastDate", "2026-07-04"},
+                        {"visualizerBagId", "viz-a"}};
+        QCOMPARE(VisualizerUploader::decideReadBack(bag, "viz-a", beforeRename), RB::Enrich);
+        QCOMPARE(VisualizerUploader::decideReadBack(bag, "viz-old", beforeRename), RB::RelinkShotToOwnBag);
+        bag["visualizerBagId"] = QString();
+        QCOMPARE(VisualizerUploader::decideReadBack(bag, "viz-old", beforeRename), RB::FindOrCreateMatching);
+        const QVariantMap current{{"beanBrand", " onyx"}, {"beanType", "peru  HONEY v2"}, {"roastDate", "2026-07-04"}};
+        QCOMPARE(VisualizerUploader::decideReadBack(bag, "viz-new", current), RB::LinkBagToServerBag);
+    }
 };
 
 QTEST_MAIN(tst_VisualizerMixGoal)

@@ -987,13 +987,11 @@ DecenzaDialog {
             // Visualizer (or another screen) changed meanwhile is not written back
             // over by the form's older copy. A link change replaces the blob whole.
             let changed = BagService.editChanges(_openedFields, fields, fLinkDirty)
-            // A link change fixes the whole bag: propagate the (new or
-            // cleared) canonical link onto every shot referencing it.
             if (Object.keys(changed).length > 0) {
                 _pendingUpdateBagId = editBagId
                 _pendingUpdateReason = ""
                 _awaitingUpdate = true
-                BagService.requestUpdateBag(editBagId, changed, fLinkDirty)
+                BagService.requestUpdateBag(editBagId, changed)
             } else {
                 root.close()
             }

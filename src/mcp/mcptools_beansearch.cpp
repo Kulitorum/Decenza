@@ -61,7 +61,7 @@ QJsonObject communitySummaryToJson(const QVariantMap& s)
 // open autocomplete (keyless, substring matching). Returns the canonical
 // UUID that both Decenza and visualizer.coffee store, with attributes
 // enriched per result via the two-stage canonical flow. Pairs with
-// shots_update's `beanBase` arg: search here, then link a shot.
+// the bag tool's `beanBase` arg: search here, link a bag, point a shot at it.
 // Standalone (not folded into registerAITools) so tests can register it
 // against a fake-server-backed BeanBaseClient without a MainController.
 void registerBeanSearchTool(McpToolRegistry* registry, BeanBaseClient* client,
@@ -72,7 +72,7 @@ void registerBeanSearchTool(McpToolRegistry* registry, BeanBaseClient* client,
         "Community coffee lookup. action=search (default): find Visualizer canonical beans by "
         "roaster/bean name (substring, keyless); returns id (canonical UUID shared with "
         "visualizer.coffee), roasterName, roastName, attributes, linkState — pass a result as "
-        "shots_update's beanBase arg to link a shot. action=community: summarise community shots "
+        "the bag tool's beanBase arg to link a bag (shots take it by bagId). action=community: summarise community shots "
         "for a bean (needs roaster+coffee, optional canonicalId); returns top profiles ranked by "
         "rating with dose/yield/ratio/time medians.",
         QJsonObject{
@@ -206,7 +206,7 @@ void registerBeanSearchTool(McpToolRegistry* registry, BeanBaseClient* client,
                         {"results", QJsonArray::fromVariantList(annotated)},
                         {"hint", entries.isEmpty()
                             ? "No matches — the bean may not be in the community database yet."
-                            : "To link a shot to one of these beans, pass the chosen result object as shots_update's beanBase argument."}
+                            : "To link a bean, pass the chosen result object as the bag tool's beanBase (action=create or update), then point shots at that bag with shots_update's bagId."}
                     });
                     deleteLater();
                 }

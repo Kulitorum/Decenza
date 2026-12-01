@@ -1036,19 +1036,15 @@ void CoffeeBagStorage::requestCreateBagImpl(const QVariantMap& bagMap, QObject* 
         });
 }
 
-void CoffeeBagStorage::requestUpdateBag(qint64 bagId, const QVariantMap& fields,
-                                        bool propagateBeanBase)
+void CoffeeBagStorage::requestUpdateBag(qint64 bagId, const QVariantMap& fields)
 {
-    Q_UNUSED(propagateBeanBase);
     updateBag(bagId, fields, nullptr, {}, true);
 }
 
-void CoffeeBagStorage::requestUpdateBagWithCompletion(qint64 bagId, const QVariantMap& fields,
-                                                       bool propagateBeanBase, QObject* context,
+void CoffeeBagStorage::requestUpdateBagWithCompletion(qint64 bagId, const QVariantMap& fields, QObject* context,
                                                        BagUpdateCompletion completion,
                                                        const QVariantMap& expectedEditable)
 {
-    Q_UNUSED(propagateBeanBase);
     updateBag(bagId, fields, context, std::move(completion), false,
               std::nullopt, std::nullopt, expectedEditable);
 }

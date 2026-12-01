@@ -196,25 +196,25 @@ void BagService::requestBag(qint64 bagId)
     m_state->requestBag(requestId, bagId);
 }
 
-void BagService::requestCreateBag(const QVariantMap& bag) { send(QStringLiteral("create"), -1, bag, false); }
-QString BagService::requestUpdateBag(qint64 bagId, const QVariantMap& fields, bool propagateBeanBase,
+void BagService::requestCreateBag(const QVariantMap& bag) { send(QStringLiteral("create"), -1, bag); }
+QString BagService::requestUpdateBag(qint64 bagId, const QVariantMap& fields,
                                      const QVariantMap& expectedEditable, qint64 expectedActiveBagId)
-{ return send(QStringLiteral("update"), bagId, fields, propagateBeanBase, expectedEditable, expectedActiveBagId); }
-void BagService::requestMarkEmpty(qint64 bagId) { send(QStringLiteral("markEmpty"), bagId, {}, false); }
+{ return send(QStringLiteral("update"), bagId, fields, expectedEditable, expectedActiveBagId); }
+void BagService::requestMarkEmpty(qint64 bagId) { send(QStringLiteral("markEmpty"), bagId, {}); }
 void BagService::requestMarkAiPageSearched(qint64 bagId)
-{ send(QStringLiteral("markAiPageSearched"), bagId, {}, false); }
-void BagService::requestTouchLastUsed(qint64 bagId) { send(QStringLiteral("touchLastUsed"), bagId, {}, false); }
-void BagService::requestActivateBag(qint64 bagId) { send(QStringLiteral("activate"), bagId, {}, false); }
-void BagService::requestDeleteBag(qint64 bagId) { send(QStringLiteral("delete"), bagId, {}, false); }
+{ send(QStringLiteral("markAiPageSearched"), bagId, {}); }
+void BagService::requestTouchLastUsed(qint64 bagId) { send(QStringLiteral("touchLastUsed"), bagId, {}); }
+void BagService::requestActivateBag(qint64 bagId) { send(QStringLiteral("activate"), bagId, {}); }
+void BagService::requestDeleteBag(qint64 bagId) { send(QStringLiteral("delete"), bagId, {}); }
 
 QString BagService::send(const QString& operation, qint64 bagId, const QVariantMap& fields,
-                         bool propagateBeanBase, const QVariantMap& expectedEditable,
+                         const QVariantMap& expectedEditable,
                          qint64 expectedActiveBagId)
 {
     const QString uiRequestId = ServiceOperation::newId();
     const QString requestId = m_operation.begin(operation, bagId, uiRequestId, ready());
     if (!requestId.isEmpty()) {
-        m_state->execute(requestId, operation, bagId, fields, propagateBeanBase,
+        m_state->execute(requestId, operation, bagId, fields,
                          expectedEditable, expectedActiveBagId);
     }
     return uiRequestId;

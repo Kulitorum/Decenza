@@ -1202,6 +1202,7 @@ private slots:
     void visualizerPullDecidesOnCurrentRowAndSignalsAsAPull() {
         const QString path = freshDb();
         qint64 bagId = 0;
+        qint64 shotId = 0;
         withRawDb(path, "pull_setup", [&](QSqlDatabase& db) {
             CoffeeBag bag; bag.roasterName = "R"; bag.coffeeName = "C";
             bag.notes = "local";
@@ -1209,6 +1210,12 @@ private slots:
             bag.frozenDate = "2026-09-03";
             bag.visualizerSeen = QStringLiteral(R"({"notes":"old"})");
             bagId = CoffeeBagStorage::insertBagStatic(db, bag);
+            QSqlQuery q(db);
+            QVERIFY(q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bean_values_id) "
+                              "VALUES ('pulled-bag-shot', 1000, 'P', 30, ?)"));
+            q.addBindValue(CoffeeBagStorage::currentValuesIdStatic(db, bagId));
+            QVERIFY(q.exec());
+            shotId = q.lastInsertId().toLongLong();
         });
         QVERIFY(bagId > 0);
 
@@ -1259,6 +1266,10 @@ private slots:
             QVERIFY(bag.defrostDate.isEmpty());
             QCOMPARE(bag.roastDate, QString("2026-10-01"));
             QCOMPARE(bag.frozenDate, QString("2026-10-03"));
+            // A pull is a bag edit: the shot keeps the values it recorded.
+            const QVariantMap shot = shotBean(db, shotId);
+            QCOMPARE(shot.value("roastDate").toString(), QString("2026-09-01"));
+            QCOMPARE(shot.value("bagId").toLongLong(), bagId);
             const QJsonObject seen = QJsonDocument::fromJson(bag.visualizerSeen.toUtf8()).object();
             QCOMPARE(seen.value("notes").toString(), QStringLiteral("old"));
             QCOMPARE(seen.value("archived_at").toString(), QStringLiteral("2026-10-01T09:00:00Z"));
@@ -2852,7 +2863,7 @@ private slots:
             QCOMPARE(stored.yieldValue, 39.0);
         });
         bool updateDone = false;
-        storage.requestUpdateBagWithCompletion(bag.id, {{"notes", "Changed elsewhere"}}, false, &storage,
+        storage.requestUpdateBagWithCompletion(bag.id, {{"notes", "Changed elsewhere"}}, &storage,
             [&](qint64, bool success, const QString&, const QString&) {
                 QVERIFY(success);
                 updateDone = true;
@@ -2862,7 +2873,7 @@ private slots:
         QCOMPARE(dye.dyeBeanWeight(), 19.0);
         QCOMPARE(dye.dyeGrinderSetting(), QStringLiteral("10"));
         updateDone = false;
-        storage.requestUpdateBagWithCompletion(bag.id, {{"doseWeightG", 17.0}}, false, &storage,
+        storage.requestUpdateBagWithCompletion(bag.id, {{"doseWeightG", 17.0}}, &storage,
             [&](qint64, bool success, const QString&, const QString&) {
                 QVERIFY(success);
                 updateDone = true;
@@ -3966,7 +3977,7 @@ private slots:
         bool relinkDone = false;
         bool relinkSuccess = false;
         storage.requestUpdateBagWithCompletion(bagId,
-            {{QStringLiteral("beanBaseId"), QStringLiteral("bean-new")}}, false, &storage,
+            {{QStringLiteral("beanBaseId"), QStringLiteral("bean-new")}}, &storage,
             [&](qint64 completedId, bool ok, const QString&, const QString&) {
                 QCOMPARE(completedId, bagId);
                 relinkSuccess = ok;

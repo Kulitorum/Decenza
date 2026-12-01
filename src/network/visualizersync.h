@@ -1,5 +1,6 @@
 #pragma once
 
+#include "roastdate.h"
 #include "tastecvamap.h"
 #include "visualizernotes.h"
 
@@ -42,7 +43,9 @@ enum Field : quint32 {
     Taste         = 1u << 13,  // acidity/bitterness/mouthfeel
     CanonicalBean = 1u << 14,
     ProfileTitle  = 1u << 15,  // no local edit path; sent only in a full update
+    CoffeeBag     = 1u << 16,  // the shot was re-pointed: its coffee_bag_id follows its bag
 };
+// What a full update sends. Not CoffeeBag: a link change goes only after a re-point.
 constexpr quint32 kAllFields = (ProfileTitle << 1) - 1;
 
 // The fields a shot update sends: all of them for the Upload button (the user
@@ -50,7 +53,23 @@ constexpr quint32 kAllFields = (ProfileTitle << 1) - 1;
 // read; otherwise only those edited here (0 = nothing to send).
 inline quint32 fieldsToSend(bool fullUpdate, bool dirtyKnown, quint32 dirty)
 {
-    return (fullUpdate || !dirtyKnown) ? kAllFields : dirty;
+    return (fullUpdate || !dirtyKnown) ? kAllFields | (dirty & CoffeeBag) : dirty;
+}
+
+// Visualizer finds a user's roaster and coffee bag by name lower-cased and
+// squished, and the bag by roast date (roaster.rb:20, coffee_bag.rb:29,49,
+// parsers/base.rb:103-104).
+inline QString visualizerNameKey(const QString& name)
+{
+    return name.simplified().toLower();
+}
+
+inline bool sameVisualizerBag(const QString& roasterA, const QString& nameA, const QString& roastDateA,
+                              const QString& roasterB, const QString& nameB, const QString& roastDateB)
+{
+    return visualizerNameKey(roasterA) == visualizerNameKey(roasterB)
+        && visualizerNameKey(nameA) == visualizerNameKey(nameB)
+        && RoastDate::toIso(roastDateA) == RoastDate::toIso(roastDateB);
 }
 
 // A shots column, the metadata key updateShotMetadataStatic takes for it, the

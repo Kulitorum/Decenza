@@ -3267,8 +3267,10 @@ std::optional<qint64> correctedBeanRow(QSqlDatabase& db, qint64 shotId, const QV
     return CoffeeBagStorage::placeBeanStatic(db, bean, notes, ownBag);
 }
 
+// A re-point marks the bean fields and the shot's Visualizer coffee bag link.
 constexpr quint32 kBeanVisualizerFields = VisualizerSync::BeanBrand | VisualizerSync::BeanType
-    | VisualizerSync::RoastDate | VisualizerSync::RoastLevel | VisualizerSync::CanonicalBean;
+    | VisualizerSync::RoastDate | VisualizerSync::RoastLevel | VisualizerSync::CanonicalBean
+    | VisualizerSync::CoffeeBag;
 } // namespace
 
 bool ShotHistoryStorage::validateShotMetadataRequest(const QVariantMap& metadata,
@@ -3618,20 +3620,15 @@ bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shot
 {
     written->clear();
     previous->clear();
-    // The bean is read through the shot's bean values row and never written
-    // here: a shot's bean changes only by re-pointing it (bean-values).
+    // The bean is read through the shot's bean values row. A pull never names
+    // it (VisualizerSync::remoteShotValues): a bag's bean is pulled from its
+    // Visualizer bag as a bag edit (CoffeeBagStorage::requestApplyVisualizerPull).
     QStringList columns;
-    QSet<QString> beanKeys;
     for (const VisualizerSync::Column& c : VisualizerSync::kColumns) {
         const QLatin1StringView name(c.column);
         const auto bean = std::find_if(BagJoin::columns().cbegin(), BagJoin::columns().cend(),
                                        [&](const BagJoin::Column& b) { return name == QLatin1StringView(b.column); });
-        if (bean != BagJoin::columns().cend()) {
-            columns << BagJoin::col(bean->field);
-            beanKeys.insert(QString::fromLatin1(c.key));
-        } else {
-            columns << QStringLiteral("s.") + name;
-        }
+        columns << (bean != BagJoin::columns().cend() ? BagJoin::col(bean->field) : QStringLiteral("s.") + name);
     }
 
     DbWriteTxn txn = DbWriteTxn::begin(db, "Visualizer pull");
@@ -3660,9 +3657,7 @@ bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shot
         tdsTempC = q.value(int(columns.size()) + 1);
     }
 
-    QVariantMap changes = VisualizerSync::shotPullChanges(remote, local, dirty);
-    for (const QString& key : beanKeys)
-        changes.remove(key);
+    const QVariantMap changes = VisualizerSync::shotPullChanges(remote, local, dirty);
     if (changes.isEmpty())
         return txn.commit();
 

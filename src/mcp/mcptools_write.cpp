@@ -12,7 +12,6 @@
 #include "../core/puckprep.h"
 #include "../core/yieldspec.h"
 #include "../history/bagid.h"
-#include "../history/bagjoin.h"
 #include "../network/beanbase_blob.h"
 
 namespace {
@@ -29,6 +28,54 @@ namespace {
 int scaledSettingValue(double realWorldValue, double scale)
 {
     return qRound(realWorldValue * scale);
+}
+
+// Keys shots_update no longer accepts (version-coffee-bags): a shot's bean,
+// Bean Base link and storage dates are its bag's values row. Refused by name.
+const QStringList& retiredShotBeanKeys()
+{
+    static const QStringList value{
+        QStringLiteral("beanBrand"), QStringLiteral("beanType"), QStringLiteral("roastLevel"),
+        QStringLiteral("roastDate"), QStringLiteral("beanBase"), QStringLiteral("frozenDate"),
+        QStringLiteral("defrostDate"), QStringLiteral("openedDate"), QStringLiteral("storageHint")};
+    return value;
+}
+
+QString retiredShotBeanKeyError(const QJsonObject& args)
+{
+    QStringList present;
+    for (const QString& key : retiredShotBeanKeys())
+        if (args.contains(key))
+            present << QLatin1Char('\'') + key + QLatin1Char('\'');
+    if (present.isEmpty())
+        return {};
+    return QStringLiteral("%1 %2: a shot's bean, Bean Base link and storage dates come from its bag. "
+                          "Pass bagId (bag action=create makes one; inInventory:false keeps it out of the inventory).")
+        .arg(present.join(QStringLiteral(", ")),
+             present.size() == 1 ? QStringLiteral("is no longer a shot field")
+                                 : QStringLiteral("are no longer shot fields"));
+}
+
+// The bag tool's `beanBase`: a bean_search result (an object with an id), or {}
+// to unlink. False with `error` set when it is neither.
+bool beanBaseEntryArg(const QJsonObject& args, QJsonObject* entry, QString* error)
+{
+    // A string here would coerce to {}, turning "link this bean" into "unlink".
+    if (!args.value(QStringLiteral("beanBase")).isObject()) {
+        *error = QStringLiteral("beanBase must be a JSON object (a bean_search result, or {} to unlink)");
+        return false;
+    }
+    *entry = args.value(QStringLiteral("beanBase")).toObject();
+    if (!entry->isEmpty() && entry->value(QStringLiteral("id")).toVariant().toString().isEmpty()) {
+        *error = QStringLiteral("beanBase must carry a non-empty id (pass a bean_search result)");
+        return false;
+    }
+    return true;
+}
+
+QString compactJson(const QJsonObject& object)
+{
+    return object.isEmpty() ? QString() : QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
 }  // namespace
 #include "../network/beanbaseclient.h"
@@ -125,9 +172,9 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
     registry->registerAsyncTool(
         "shots_update",
         "Update any metadata field on a shot: everything the app and web shot pages can change. "
-        "Rating, taste, notes, dose, yield, grind, barista, TDS, EY; the beans (bagId copies a bag's "
-        "details and dates, as the bean picker does; or set the fields and storage dates directly); "
-        "the equipment package; and the Bean Base snapshot (beanBase).",
+        "Rating, taste, notes, dose, yield, grind, barista, TDS, EY; the beans, set only by bagId "
+        "(the shot records that bag's bean, Bean Base link and storage dates; fix them on a bag "
+        "with the bag tool); and the equipment package.",
         QJsonObject{
             {"type", "object"},
             {"properties", QJsonObject{
@@ -136,10 +183,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 {"notes", QJsonObject{{"type", "string"}, {"description", "Tasting notes"}}},
                 {"doseWeight", QJsonObject{{"type", "number"}, {"description", "Dose weight in grams"}}},
                 {"drinkWeight", QJsonObject{{"type", "number"}, {"description", "Yield/drink weight in grams"}}},
-                {"beanBrand", QJsonObject{{"type", "string"}, {"description", "Bean brand"}}},
-                {"beanType", QJsonObject{{"type", "string"}, {"description", "Bean type/name"}}},
-                {"roastLevel", QJsonObject{{"type", "string"}, {"description", "Roast level"}}},
-                {"roastDate", QJsonObject{{"type", "string"}, {"description", "Roast date (YYYY-MM-DD)"}}},
                 // Grinder identity (brand/model/burrs) is owned by the shot's
                 // equipment package, not the shot row, so it is intentionally not
                 // editable here — change it via the equipment package. Only the
@@ -157,21 +200,9 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                     {"enum", QJsonArray::fromStringList(QStringList{QString()} + ShotHistoryStorage::tasteBodyValues())},
                     {"description", "Taste body; empty clears"}}},
                 {"bagId", QJsonObject{{"type", "integer"}, {"description",
-                    "Bag the shot used (bag action=list): copies its bean details and dates, like the bean picker; -1 unlinks"}}},
+                    "Bag the shot used (bag action=list): the shot records its current bean values; 0 or less clears the bean"}}},
                 {"equipmentId", QJsonObject{{"type", "integer"}, {"description",
                     "Equipment package the shot used (equipment tool); 0 clears"}}},
-                {"frozenDate", QJsonObject{{"type", "string"}, {"description", "When the beans went in the freezer (YYYY-MM-DD; empty clears)"}}},
-                {"defrostDate", QJsonObject{{"type", "string"}, {"description", "When this portion was thawed (YYYY-MM-DD; empty clears)"}}},
-                {"openedDate", QJsonObject{{"type", "string"}, {"description", "When this portion was opened (YYYY-MM-DD; empty clears)"}}},
-                {"storageHint", QJsonObject{{"type", "string"},
-                    {"enum", QJsonArray::fromStringList(QStringList{QString()} + CoffeeBag::storageHintValues())},
-                    {"description", "How the beans are kept out of the freezer; empty clears"}}},
-                {"beanBase", QJsonObject{{"type", "object"}, {"description",
-                    "Replace this shot's stored Bean Base snapshot (the canonical bean record the shot "
-                    "was pulled with — shown as `beanBase` in shots_get_detail). Pass a full entry object "
-                    "(e.g. copied from a correctly-linked shot's beanBase, with fields like id, roasterName, "
-                    "roastName, origin, variety, process, tastingTags). Pass an empty object {} to clear "
-                    "the link. Use this to fix shots recorded against the wrong bean."}}}
             }},
             {"required", QJsonArray{"shotId"}}
         },
@@ -187,6 +218,10 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 return;
             }
 
+            if (const QString retired = retiredShotBeanKeyError(args); !retired.isEmpty()) {
+                respond(QJsonObject{{"error", retired}});
+                return;
+            }
             // Keys must match what updateShotMetadataStatic() reads (camelCase)
             QVariantMap metadata;
             if (args.contains("enjoyment"))
@@ -197,14 +232,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 metadata["doseWeight"] = args["doseWeight"].toDouble();
             if (args.contains("drinkWeight"))
                 metadata["finalWeight"] = args["drinkWeight"].toDouble();
-            if (args.contains("beanBrand"))
-                metadata["beanBrand"] = args["beanBrand"].toString();
-            if (args.contains("beanType"))
-                metadata["beanType"] = args["beanType"].toString();
-            if (args.contains("roastLevel"))
-                metadata["roastLevel"] = args["roastLevel"].toString();
-            if (args.contains("roastDate"))
-                metadata["roastDate"] = args["roastDate"].toString();
             // grinderBrand/Model/Burrs are not accepted: grinder identity lives on
             // the equipment package, not the shot (updateShotMetadataStatic's field
             // map omits them). Only the per-shot grind setting is editable here.
@@ -235,58 +262,10 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 }
                 metadata[key] = v;
             }
-            static const QStringList kStorageKeys = {QStringLiteral("frozenDate"), QStringLiteral("defrostDate"),
-                                                     QStringLiteral("openedDate"), QStringLiteral("storageHint")};
-            for (const QString& key : kStorageKeys)
-                if (args.contains(key))
-                    metadata[key] = args[key].toString().trimmed();
             if (args.contains("equipmentId"))
                 metadata["equipmentId"] = args["equipmentId"].toInteger();
-            if (args.contains("bagId") && !bagIdIsSet(args["bagId"].toInteger())) {
-                // No bag: the shot keeps the bean fields sent with it, as the
-                // bean picker does for a bean that isn't in the inventory.
-                metadata["bagId"] = -1;
-            } else if (args.contains("bagId")) {
-                // The bag supplies the bean snapshot, so a value sent alongside
-                // would be silently overwritten by the bag's.
-                QStringList clashing;
-                for (const QString& key : QStringList{QStringLiteral("beanBrand"), QStringLiteral("beanType"),
-                                                      QStringLiteral("roastDate"), QStringLiteral("roastLevel"),
-                                                      QStringLiteral("beanBase")} + kStorageKeys)
-                    if (args.contains(key))
-                        clashing << key;
-                if (!clashing.isEmpty()) {
-                    respond(QJsonObject{{"error", QStringLiteral("bagId copies %1 from the bag; send them "
-                        "in a separate call to correct them").arg(clashing.join(QStringLiteral(", ")))}});
-                    return;
-                }
-                metadata["bagId"] = args["bagId"].toInteger();
-            }
-            if (args.contains("beanBase")) {
-                // Snapshot semantics: we store the data, not a reference —
-                // an empty object clears the link, anything else is saved
-                // verbatim as the shot's compact-JSON snapshot. Guard the
-                // coercion footguns: a STRING here (classic LLM mistake)
-                // would silently coerce to {} = the clear sentinel, turning
-                // "link this bean" into "unlink" with a success response.
-                if (!args["beanBase"].isObject()) {
-                    respond(QJsonObject{{"error",
-                        "beanBase must be a JSON object (pass {} to clear the link)"}});
-                    return;
-                }
-                const QJsonObject bean = args["beanBase"].toObject();
-                if (!bean.isEmpty() && bean.value("id").toVariant().toString().isEmpty()) {
-                    respond(QJsonObject{{"error",
-                        "beanBase object must carry a non-empty id (from bean_search or another shot's beanBase)"}});
-                    return;
-                }
-                metadata["beanBaseJson"] = bean.isEmpty()
-                    ? QString()
-                    : QString::fromUtf8(QJsonDocument(bean).toJson(QJsonDocument::Compact));
-                // The indexed id the history search reads; the app's shot page
-                // keeps it in step with the snapshot the same way.
-                metadata["beanBaseId"] = bean.value("id").toVariant().toString();
-            }
+            if (args.contains("bagId"))
+                metadata["bagId"] = bagIdIsSet(args["bagId"].toInteger()) ? args["bagId"].toInteger() : qint64(-1);
 
             if (metadata.isEmpty()) {
                 respond(QJsonObject{{"error", "Provide at least one field to update"}});
@@ -312,35 +291,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                             ? QStringLiteral("The shot database is busy; try again")
                             : QStringLiteral("The shot database could not start a write; see the app log");
                         return;
-                    }
-                    // Storage dates follow the bag rules, checked against the
-                    // shot's own dates (CoffeeBag::writeError).
-                    static const QStringList kDateKeys = {QStringLiteral("roastDate"), QStringLiteral("frozenDate"),
-                                                          QStringLiteral("defrostDate"), QStringLiteral("openedDate"),
-                                                          QStringLiteral("storageHint")};
-                    QVariantMap dateChanges;
-                    for (const QString& key : kDateKeys)
-                        if (metadata.contains(key))
-                            dateChanges.insert(key, metadata.value(key));
-                    if (!dateChanges.isEmpty()) {
-                        QSqlQuery q(db);
-                        q.prepare(QStringLiteral("SELECT %1, %2, %3, %4 FROM shots s %5 WHERE s.id = :id")
-                                      .arg(BagJoin::col(BagJoin::Field::RoastDate), BagJoin::col(BagJoin::Field::FrozenDate),
-                                           BagJoin::col(BagJoin::Field::DefrostDate), BagJoin::col(BagJoin::Field::OpenedDate),
-                                           BagJoin::joins()));
-                        q.bindValue(QStringLiteral(":id"), shotId);
-                        const bool found = q.exec() && q.next();
-                        if (!found && q.lastError().isValid()) {
-                            refusal = QStringLiteral("Could not read the shot's stored dates");
-                            return;
-                        }
-                        QVariantMap stored;
-                        if (found)
-                            stored = {{QStringLiteral("roastDate"), q.value(0)}, {QStringLiteral("frozenDate"), q.value(1)},
-                                      {QStringLiteral("defrostDate"), q.value(2)}, {QStringLiteral("openedDate"), q.value(3)}};
-                        refusal = CoffeeBag::writeError(stored, dateChanges, QDate::currentDate());
-                        if (!refusal.isEmpty())
-                            return;
                     }
                     const qint64 equipmentId = metadata.value(QStringLiteral("equipmentId"), 0).toLongLong();
                     if (equipmentId > 0 && EquipmentStorage::loadPackageStatic(db, equipmentId).id <= 0) {
@@ -2049,8 +1999,16 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 respond(QJsonObject{{"error", "kind must be 'coffee' or 'tea'"}});
                 return;
             }
-            const QString roaster = args["roasterName"].toString().trimmed();
-            const QString coffee = args["coffeeName"].toString().trimmed();
+            QJsonObject entry;
+            if (QString err; args.contains("beanBase") && !beanBaseEntryArg(args, &entry, &err)) {
+                respond(QJsonObject{{"error", err}});
+                return;
+            }
+            // A linked bag named only by its entry takes the entry's names.
+            const QString roaster = (args.contains("roasterName") ? args.value("roasterName")
+                                                                  : entry.value("roasterName")).toString().trimmed();
+            const QString coffee = (args.contains("coffeeName") ? args.value("coffeeName")
+                                                                : entry.value("roastName")).toString().trimmed();
             if (roaster.isEmpty() && coffee.isEmpty()) {
                 respond(QJsonObject{{"error", "at least one of roasterName / coffeeName is required"}});
                 return;
@@ -2074,23 +2032,21 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             bag.insert("kind", kind);
             if (!roaster.isEmpty()) bag.insert("roasterName", roaster);
             if (!coffee.isEmpty()) bag.insert("coffeeName", coffee);
-            // A new bag has no portion in use yet, so thaw and opened are update-only
-            // (the app and web create forms don't offer them either).
-            for (const char* key : {"defrostDate", "openedDate"}) {
-                if (args.contains(QLatin1String(key))) {
-                    respond(QJsonObject{{"error", QStringLiteral("%1 is set with action=update; a new bag "
-                        "has no portion in use yet").arg(QLatin1String(key))}});
-                    return;
-                }
-            }
+            // Every storage date is accepted, so a finished bag can record what a
+            // past shot was pulled with (a past shot's bean is set only by its bag).
             for (const QString& key : {QStringLiteral("roastDate"), QStringLiteral("roastLevel"),
-                                       QStringLiteral("frozenDate"), QStringLiteral("storageHint"),
+                                       QStringLiteral("frozenDate"), QStringLiteral("defrostDate"),
+                                       QStringLiteral("openedDate"), QStringLiteral("storageHint"),
                                        QStringLiteral("notes")})
                 if (args.contains(key)) bag.insert(key, args[key].toString());
             for (const QString& key : CoffeeBagFields::legacyDialKeys())
                 if (args.contains(key)) bag.insert(key, args[key].toVariant());
             if (args.contains("doseWeightG")) bag.insert("doseWeightG", args["doseWeightG"].toDouble());
-            bag.insert("inInventory", true);
+            bag.insert("inInventory", args.contains("inInventory") ? args["inInventory"].toBool() : true);
+            if (!entry.isEmpty()) {
+                bag.insert("beanBaseId", entry.value("id").toVariant().toString());
+                bag.insert("beanBaseData", compactJson(entry));
+            }
             if (const QString err = CoffeeBag::writeError({}, bag, QDate::currentDate()); !err.isEmpty()) {
                 respond(QJsonObject{{"error", err}});
                 return;
@@ -2106,7 +2062,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             for (const QString& key : kBlobKeys)
                 if (args.contains(key)) blobEdits.insert(key, args[key].toVariant());
             if (!blobEdits.isEmpty())
-                bag.insert("beanBaseData", BeanBaseBlob::mergeBeanDetails(QString(), blobEdits));
+                bag.insert("beanBaseData", BeanBaseBlob::mergeBeanDetails(bag.value("beanBaseData").toString(), blobEdits));
 
             // bagCreated is a broadcast with no request token, so a concurrent
             // create from another surface (in-app Add, web POST) would run this
@@ -2179,6 +2135,15 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             for (const QString& key : kEditable) {
                 if (args.contains(key))
                     fields.insert(key, args[key].toVariant());
+            }
+            if (args.contains("beanBase")) {
+                QJsonObject entry;
+                if (QString err; !beanBaseEntryArg(args, &entry, &err)) {
+                    respond(QJsonObject{{"error", err}});
+                    return;
+                }
+                fields.insert("beanBaseId", entry.value("id").toVariant().toString());
+                fields.insert("beanBaseData", compactJson(entry));
             }
             // Yield spec: writing one wire key IS setting the mode, which
             // implicitly clears the other (add-yield-ratio-anchor).
@@ -2404,7 +2369,9 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                         edits.insert("degree", fields.value("roastLevel", curLevel));
                     }
                     QVariantMap finalFields = fields;
-                    const QString merged = BeanBaseBlob::mergeBeanDetails(currentBlob, edits);
+                    // A beanBase in this call replaces the blob the details merge into.
+                    const QString merged = BeanBaseBlob::mergeBeanDetails(
+                        fields.value("beanBaseData", currentBlob).toString(), edits);
                     if (merged != currentBlob)
                         finalFields.insert("beanBaseData", merged);
 
@@ -2524,16 +2491,17 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 {"roastDate", QJsonObject{{"type", "string"}, {"description", "YYYY-MM-DD, '' to clear"}}},
                 {"roastLevel", QJsonObject{{"type", "string"}, {"description", "Coffee bags only"}}},
                 {"frozenDate", QJsonObject{{"type", "string"}, {"description", "YYYY-MM-DD, '' to clear (also clears defrostDate)"}}},
-                {"defrostDate", QJsonObject{{"type", "string"}, {"description", "update only: YYYY-MM-DD this portion left the freezer, '' to clear"}}},
+                {"defrostDate", QJsonObject{{"type", "string"}, {"description", "YYYY-MM-DD this portion left the freezer, '' to clear"}}},
                 {"storageHint", QJsonObject{{"type", "string"}, {"description", "counter/airtight/vacuum-sealed/fridge, '' to clear. Valid in any freeze state"}}},
-                {"openedDate", QJsonObject{{"type", "string"}, {"description", "update only: YYYY-MM-DD this portion was first used; a shot sets it"}}},
+                {"openedDate", QJsonObject{{"type", "string"}, {"description", "YYYY-MM-DD this portion was first used; a shot sets it"}}},
                 {"grinderSetting", QJsonObject{{"type", "string"}, {"description", "Legacy field; non-empty values are rejected"}}},
                 {"rpm", QJsonObject{{"type", "integer"}, {"description", "Legacy field; non-zero values are rejected"}}},
                 {"equipmentId", QJsonObject{{"type", "integer"}, {"description", "Legacy field; only 0 or -1 is accepted"}}},
                 {"doseWeightG", QJsonObject{{"type", "number"}, {"description", "Dose in grams"}}},
                 {"yieldG", QJsonObject{{"type", "number"}, {"description", "update only: absolute yield target in grams. Excludes yieldRatio; 0 clears"}}},
                 {"yieldRatio", QJsonObject{{"type", "number"}, {"description", "update only: yield as a multiple of dose (0.5-100). Excludes yieldG; 0 clears"}}},
-                {"inInventory", QJsonObject{{"type", "boolean"}, {"description", "update only: false marks the bag finished, true restores it to inventory"}}},
+                {"inInventory", QJsonObject{{"type", "boolean"}, {"description", "false: finished (create: made finished, for a past shot's bean); true restores it"}}},
+                {"beanBase", QJsonObject{{"type", "object"}, {"description", "A bean_search result to link the bag to; {} unlinks (update)"}}},
                 {"notes", QJsonObject{{"type", "string"}, {"description", "Free-text notes"}}},
                 {"origin", QJsonObject{{"type", "string"}, {"description", "Origin country, '' to clear"}}},
                 {"region", QJsonObject{{"type", "string"}, {"description", "Growing region"}}},

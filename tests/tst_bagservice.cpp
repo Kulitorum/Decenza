@@ -83,7 +83,7 @@ public:
     { finishedCountRequestIds.append(std::move(requestId)); }
     void requestBag(QString, qint64) override {}
     void execute(QString requestId, QString operation, qint64 bagId,
-                 QVariantMap, bool, QVariantMap expectedEditable,
+                 QVariantMap, QVariantMap expectedEditable,
                  qint64 expectedActiveBagId) override
     {
         calls.append({std::move(requestId), std::move(operation), bagId,
@@ -348,7 +348,7 @@ private slots:
         const qsizetype committedBeforeUpdate = committedRows.size();
         const QString successRequestId = service->requestUpdateBag(bagId,
             {{QStringLiteral("yieldValue"), 45.0}, {QStringLiteral("yieldMode"), QStringLiteral("ratio")}},
-            false, opened, bagId);
+            opened, bagId);
         QTRY_COMPARE_WITH_TIMEOUT(updated.size(), 1, 5000);
         QVERIFY(updated.last().at(1).toBool());
         QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 1, 5000);
@@ -365,7 +365,7 @@ private slots:
         // A stale dialog from the same selected bag cannot overwrite the new spec.
         const QString staleRequestId = service->requestUpdateBag(bagId,
             {{QStringLiteral("yieldValue"), 31.0}, {QStringLiteral("yieldMode"), QStringLiteral("absolute")}},
-            false, opened, bagId);
+            opened, bagId);
         QTRY_COMPARE_WITH_TIMEOUT(updated.size(), 2, 5000);
         QVERIFY(!updated.last().at(1).toBool());
         QCOMPARE(failed.last().at(2).toString(), QStringLiteral("staleData"));
@@ -379,7 +379,7 @@ private slots:
         dye.setActiveBagId(static_cast<int>(linkedBagId));
         const QString wrongActiveBagRequestId = service->requestUpdateBag(bagId,
             {{QStringLiteral("yieldValue"), 32.0}, {QStringLiteral("yieldMode"), QStringLiteral("absolute")}},
-            false, {{QStringLiteral("yieldValue"), 45.0},
+            {{QStringLiteral("yieldValue"), 45.0},
                     {QStringLiteral("yieldMode"), QStringLiteral("ratio")}}, bagId);
         QTRY_COMPARE_WITH_TIMEOUT(updated.size(), 3, 5000);
         QVERIFY(!updated.last().at(1).toBool());
