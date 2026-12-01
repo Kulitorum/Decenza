@@ -324,9 +324,23 @@ public:
     void requestDeleteBagWithCompletion(qint64 bagId, QObject* context,
                                         BagDeleteCompletion completion);
 
-    // The newest other in-inventory bag of the same coffee (canonical id, else
-    // roaster + coffee), or -1. Where a finished bag's recipes roll to.
+    // The newest other in-inventory bag holding the same bean (sameBeanMatch),
+    // or <= 0. Where a finished bag's recipes roll to.
     static qint64 successorBagStatic(QSqlDatabase& db, qint64 finishedBagId);
+
+    // The one same-bean rule (recipe-bag-lifecycle "One same-bean rule"):
+    // 2 = same kind and same Bean Base id, 1 = same kind and (when either
+    // lacks a Bean Base id) the same roaster and coffee ignoring case, at
+    // least one non-blank; 0 = not the same bean. Compared in C++ so
+    // non-ASCII names fold the same way on every path.
+    static int sameBeanMatch(const CoffeeBag& a, const CoffeeBag& b);
+    // The bag holding the same bean as `probe`, Bean Base id matches first.
+    // NewestFirst orders by id (roll-on-finish); OpenThenRecent prefers open
+    // bags, then last_used (the recipe upgrade). 0 when none, -1 when the
+    // query fails.
+    enum class SameBeanOrder { NewestFirst, OpenThenRecent };
+    static qint64 findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag& probe, qint64 excludeId,
+                                        bool openOnly, SameBeanOrder order);
 
     // QML bridges to the CoffeeBag rules the web page uses too.
     Q_INVOKABLE QVariantList storageHintOptions() const { return CoffeeBag::storageHintOptions(); }

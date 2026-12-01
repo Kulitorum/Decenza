@@ -6,7 +6,7 @@ Keeps recipes linked to a usable bag as bags are used up. A finished bag rolls i
 ## Requirements
 
 ### Requirement: Roll-on-finish relinks recipes to the successor bag
-When a bag is marked finished and a newer open bag of the same bean exists (by canonical id when available, else case-insensitive roaster and coffee), the system SHALL relink the finished bag's recipes to the newest open bag, except any whose relink would duplicate a recipe on the target (same profile and drink type). Skipped recipes SHALL stay on the finished bag. The relink SHALL be silent and announced by a toast giving the count.
+When a bag is marked finished and a newer open bag of the same bean exists (`sameBean`, below), the system SHALL relink the finished bag's recipes to the open bag `sameBean` prefers (the newest with the same Bean Base id, else the newest matching by name), except any whose relink would duplicate a recipe on the target (same profile and drink type). Skipped recipes SHALL stay on the finished bag. The relink SHALL be silent and announced by a toast giving the count.
 
 #### Scenario: Single successor bag
 - **WHEN** a bag with two linked recipes is marked finished and one newer open bag of the same bean exists
@@ -25,7 +25,7 @@ When a bag is marked finished and a newer open bag of the same bean exists (by c
 - **THEN** its recipes keep the finished bag link and show the bag-finished state
 
 ### Requirement: Wake-on-restock relinks stale recipes to the new bag
-When a new bag is added — or an existing bag returns to inventory — the system SHALL automatically relink stale recipes (recipes whose linked bag is no longer in inventory) matching that bag's bean identity, applying the same dup-guard. When multiple stale twins (same profile and drink type) match, they SHALL wake one at a time in most-recently-used order — the first relinks, the rest stay stale. The relink SHALL be silent and announced with a toast.
+When a new bag is added — or an existing bag returns to inventory — the system SHALL automatically relink stale recipes (recipes whose linked bag is no longer in inventory) whose linked bag holds the same bean (`sameBean`), applying the same dup-guard. When multiple stale twins (same profile and drink type) match, they SHALL wake one at a time in most-recently-used order — the first relinks, the rest stay stale. The relink SHALL be silent and announced with a toast.
 
 #### Scenario: Restock wakes a sleeping recipe
 - **WHEN** the user adds a new bag of a bean whose only recipe is stale
@@ -34,6 +34,18 @@ When a new bag is added — or an existing bag returns to inventory — the syst
 #### Scenario: Stale twins wake one at a time
 - **WHEN** two stale recipes with the same profile and drink type match a newly added bag
 - **THEN** only the most recently used one relinks; the other remains stale
+
+#### Scenario: A renamed finished bag still wakes its recipes
+- **WHEN** a finished bag is renamed and the user then adds a new bag with the new name
+- **THEN** the recipes linked to the finished bag relink to the new bag
+
+#### Scenario: Either identity matches, same kind only
+- **WHEN** a stale recipe's bag and a restocked bag are the same kind and share a Bean Base id, or, when either lacks one, share roaster and coffee ignoring case
+- **THEN** the recipe is a candidate for the restocked bag; a bag of the other kind never is
+
+#### Scenario: Different Bean Base ids with the same names
+- **WHEN** a stale recipe's bag and a restocked bag carry different Bean Base ids but the same roaster and coffee names
+- **THEN** they are not the same bean and the recipe is not relinked
 
 ### Requirement: Stale is a display state, never a lock
 A recipe whose linked bag is finished SHALL be fully usable: it SHALL appear in all lists and pills, and activation SHALL apply every stored component, including the recipe's own grind data (recipe-owned per recipe-model — never resolved from the bag, finished or otherwise). Surfaces SHALL show a "bag finished" indication (management card text state, dimmed or badged idle pill) rather than an error.
@@ -61,3 +73,17 @@ A recipe card (active or archived) whose linked bag exists but is finished SHALL
 - **GIVEN** a recipe linked to a finished bag of Saka Gran Bar
 - **WHEN** the user taps Restock on the recipe card, enters the new roast date and saves
 - **THEN** a new Saka Gran Bar bag is in inventory and the recipe is linked to it
+
+### Requirement: One same-bean rule
+Two bags SHALL hold the same bean (`sameBean`) when they are the same kind and have the same Bean Base id when both have one, else the same roaster and coffee ignoring case, at least one of them non-blank. Where several bags qualify, one with the same Bean Base id SHALL be preferred over one matching by names. Roll-on-finish, wake-on-restock and the active bag's successor SHALL all use this rule.
+
+#### Scenario: Blank names never match
+- **WHEN** two bags have no Bean Base id and blank roaster and coffee
+- **THEN** they do not hold the same bean
+
+### Requirement: Deleting a bag unlinks its recipes
+Deleting a bag SHALL clear the bag link on every recipe linked to it in the same write, leaving those recipes bean-less, and recipe views SHALL refresh. Bag deletion rules are otherwise unchanged.
+
+#### Scenario: Recipe on a deleted bag becomes bean-less
+- **WHEN** the user deletes a bag that has no shots and one linked recipe
+- **THEN** the recipe has no bag, shows no bean and no bag-finished state, and activates as a bean-less recipe

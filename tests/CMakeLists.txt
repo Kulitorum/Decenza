@@ -1862,6 +1862,9 @@ add_decenza_test(tst_mcptools_write
     tst_mcptools_write.cpp
     ${MCP_MOC_HEADERS}
     ${CMAKE_SOURCE_DIR}/src/mcp/mcptools_write.cpp
+    # The recipe tools' JSON, without mcptools_recipes.cpp and its MainController closure.
+    ${CMAKE_SOURCE_DIR}/src/mcp/mcprecipejson.cpp
+    ${CMAKE_SOURCE_DIR}/src/mcp/mcpbagjson.cpp
     ${CMAKE_BINARY_DIR}/version_code.cpp
 )
 target_link_libraries(tst_mcptools_write PRIVATE decenza_beanbaselib decenza_a11ylib decenza_appserviceslib decenza_profilelib decenza_shotlib Qt6::TextToSpeech Qt6::Multimedia)

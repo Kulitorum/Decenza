@@ -22,8 +22,9 @@ function tokenize(query) {
 // Searchable text for one recipe. The drink label is passed in because each
 // surface derives it its own way (the app localizes it via DrinkType).
 function buildHaystack(r, drinkLabel) {
-    return (r.name || "") + " " + (r.roasterName || "") + " "
-         + (r.coffeeName || "") + " " + (r.profileTitle || "") + " "
+    var bag = r.bag || ({})
+    return (r.name || "") + " " + (bag.roasterName || "") + " "
+         + (bag.coffeeName || "") + " " + (r.profileTitle || "") + " "
          + (drinkLabel || "")
 }
 
@@ -33,8 +34,10 @@ function buildHaystack(r, drinkLabel) {
 function recipeSortKey(recipe, field) {
     if (field === "dateCreated")
         return Number(recipe.createdEpoch) || 0
-    if (field === "coffee")
-        return ((recipe.roasterName || "") + " " + (recipe.coffeeName || "")).trim().toLowerCase()
+    if (field === "coffee") {
+        var bag = recipe.bag || ({})
+        return ((bag.roasterName || "") + " " + (bag.coffeeName || "")).trim().toLowerCase()
+    }
     if (field === "profile")
         return (recipe.profileTitle || "").toLowerCase()
     if (field === "name")

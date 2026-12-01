@@ -8,8 +8,8 @@ actually tracks.
 
 ## Linking a bag
 
-Pass `bagId` (from the `bag` tool's `list` action) to link a specific bag. Passing only bean
-identity fields instead resolves them to that bean's open bag ONCE, at save time.
+A recipe's bean is its bag. Pass `bagId` from the `bag` tool's `list` action, or create the bag
+with `action=create` first. `beanBaseId`, `roasterName` and `coffeeName` are refused.
 
 ## Grind lives on the recipe
 

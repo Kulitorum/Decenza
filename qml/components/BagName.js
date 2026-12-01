@@ -1,6 +1,6 @@
 .pragma library
 
-// A bag's name, or a recipe's bean, from its roasterName and coffeeName.
+// A bag's name from its roasterName and coffeeName (a recipe's bean: pass recipe.bag).
 // shortName: the coffee, else the roaster. fullName: "Roaster Coffee".
 
 function shortName(bag) {

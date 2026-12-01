@@ -24,7 +24,7 @@ function drinkLine(recipe, drinkType, steam, hotWater, isHotWaterOnly,
 function beanLine(recipe, shotsWord) {
     recipe = recipe || ({})
     var parts = []
-    var bean = BagName.fullName(recipe)
+    var bean = BagName.fullName(recipe.bag)
     if (bean !== "")
         parts.push(bean)
     if ((recipe.shotCount || 0) > 0)

@@ -76,8 +76,7 @@ inline const QStringList& keys()
     static const QStringList value{
         QStringLiteral("name"), QStringLiteral("profileTitle"),
         QStringLiteral("profileJson"), QStringLiteral("drinkType"),
-        QStringLiteral("bagId"), QStringLiteral("beanBaseId"),
-        QStringLiteral("roasterName"), QStringLiteral("coffeeName"),
+        QStringLiteral("bagId"),
         QStringLiteral("equipmentId"), QStringLiteral("doseG"),
         QStringLiteral("yieldValue"), QStringLiteral("yieldMode"),
         QStringLiteral("tempOffsetC"), QStringLiteral("grindPinned"),
@@ -85,6 +84,31 @@ inline const QStringList& keys()
         QStringLiteral("hotWaterJson"), QStringLiteral("archived")
     };
     return value;
+}
+
+// Bean keys a recipe no longer accepts (recipes-link-bag-only): its bean is
+// its bag. Writers that send one get an error naming it, not a silent drop.
+inline const QStringList& retiredBeanKeys()
+{
+    static const QStringList value{QStringLiteral("beanBaseId"), QStringLiteral("roasterName"),
+                                   QStringLiteral("coffeeName")};
+    return value;
+}
+
+inline QString retiredBeanKeyError(const QVariantMap& fields)
+{
+    QStringList present;
+    for (const QString& key : retiredBeanKeys()) {
+        if (fields.contains(key))
+            present.append(QLatin1Char('\'') + key + QLatin1Char('\''));
+    }
+    if (present.isEmpty())
+        return {};
+    return QStringLiteral("%1 %2: a recipe's bean is its bag. "
+                          "Pass bagId (list or create a bag first).")
+        .arg(present.join(QStringLiteral(", ")),
+             present.size() == 1 ? QStringLiteral("is no longer a recipe field")
+                                 : QStringLiteral("are no longer recipe fields"));
 }
 
 inline bool integerValue(const QVariant& value, qint64* out)
