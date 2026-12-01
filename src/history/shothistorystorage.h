@@ -738,8 +738,10 @@ signals:
     void shotMetadataUpdated(qint64 shotId, bool success);
     void shotWaterResultUpdated(qint64 shotId, const QVariantMap& result);
     void shotWaterResultUpdateFinished(qint64 shotId, bool success);
+    // `refused`: the bean the update named fails the bag rules, and `reason` says
+    // why (CoffeeBag::writeError); sending it again cannot succeed.
     void shotMetadataUpdateRequestFinished(const QString& requestId, qint64 shotId,
-                                           bool success, const QString& reason);
+                                           bool success, const QString& reason, bool refused = false);
     // A Visualizer pull changed these metadata keys (from `previous` to `written`).
     void shotPulledFromVisualizer(qint64 shotId, const QVariantMap& previous, const QVariantMap& written);
 

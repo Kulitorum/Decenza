@@ -139,7 +139,6 @@ public:
     // unit-tested. `visualizerBagId` is the shot's bag's Visualizer bag, used
     // when `fields` carries CoffeeBag.
     static QJsonObject buildShotUpdateBody(const ShotProjection& shotData, quint32 fields,
-                                           bool coffeeManagementOn = false,
                                            const QString& visualizerBagId = QString());
 
     // An authenticated JSON request to the Visualizer API path (shared with
@@ -276,9 +275,6 @@ signals:
     // is false when anything was left queued, which only happens on a real
     // failure — the shots stay flagged and a later boot retries them.
     void beanRepairFinished(int repaired, bool complete);
-    // Uploaded shots whose re-point waited for Coffee Management to be known
-    // (the CoffeeBag field): the caller sends each one's update.
-    void linkChangesWaiting(const QList<qint64>& shotIds);
 
 private slots:
     void onUploadFinished(QNetworkReply* reply);
@@ -379,8 +375,10 @@ public:
                                      const QVariantMap* seen);
     // A link to a Visualizer bag whose values were not read: nothing of it is
     // seen, so a pull only fills the bag's blanks instead of taking that bag's
-    // values over the bag's own.
-    static QVariantMap unreadLinkFields(const QString& visualizerBagId, const QString& visualizerRoasterId);
+    // values over the bag's own. Except the name, matched the way Visualizer
+    // matches, so it is seen as the bag's own (as adoptedBagSeen).
+    static QVariantMap unreadLinkFields(const QVariantMap& bag, const QString& visualizerBagId,
+                                        const QString& visualizerRoasterId);
     // Visualizer refused the shot's link to the bag's Visualizer bag (it is
     // gone): the one write to the bag, and whether the bag now links to the
     // Visualizer bag the upload was filed under (else one is found or created).
@@ -395,14 +393,6 @@ public:
     // The coffee_bag object that creates a bag's Visualizer bag: its roast day
     // as Visualizer reads it, and archived when the bag is finished.
     static QJsonObject buildBagCreateBody(const QVariantMap& bag, const QString& roasterId, const QDateTime& now);
-
-    // The fields a shot update sends, and of those the ones its success clears.
-    // While Coffee Management is unknown a link change goes as an unlink would
-    // without coffee_bag_id (bean fields and canonical id; shot.rb:56 permits
-    // coffee_bag_id only with it on) and stays marked for linkChangesWaiting.
-    // With the bag's Visualizer bag unreadable it is neither sent nor cleared.
-    struct UpdateFields { quint32 send; quint32 clear; };
-    static UpdateFields updateFieldsFor(quint32 fields, CmState state, bool bagLinkRead);
 
     // Pages of a list read in one pass (100 items each).
     static constexpr int kMaxListPages = 50;
@@ -508,9 +498,6 @@ private:
     // notoriously fiddly to debug; reads still use m_cmState / cmState()
     // directly. No-op when the state is unchanged.
     void setCmState(CmState state);
-    // Once Coffee Management is known: announces the shots whose link change
-    // waited for it (linkChangesWaiting).
-    void sendWaitingLinkChanges();
 
     Settings* m_settings;
     QNetworkAccessManager* m_networkManager;

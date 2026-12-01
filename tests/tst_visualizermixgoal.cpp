@@ -134,42 +134,33 @@ private slots:
         QVERIFY(VisualizerUploader::buildShotUpdateBody(p, VisualizerSync::kAllFields).contains("bean_brand"));
     }
 
-    // A re-pointed shot follows its bag's Visualizer bag, or is unlinked with its
-    // own bean and canonical id; coffee_bag_id goes only with Coffee Management on.
+    // A re-pointed shot follows its bag's Visualizer bag, or is unlinked, always
+    // with its own bean and canonical id: an account without Coffee Management
+    // (or one not yet known to have it) drops coffee_bag_id and keeps the bean.
     void repointedShotLinksOrUnlinks() {
         namespace VS = VisualizerSync;
         ShotProjection p = baseProjection();
         p.beanBrand = QStringLiteral("Onyx");
         p.beanType = QStringLiteral("Geometry");
-        const QJsonObject relink = VisualizerUploader::buildShotUpdateBody(p, VS::CoffeeBag, true, "viz-b");
+        const QJsonObject relink = VisualizerUploader::buildShotUpdateBody(p, VS::CoffeeBag, "viz-b");
         QCOMPARE(relink["coffee_bag_id"].toString(), QStringLiteral("viz-b"));
-        QVERIFY(!VisualizerUploader::buildShotUpdateBody(p, VS::kAllFields, true, "viz-b").contains("coffee_bag_id"));
+        QCOMPARE(relink["bean_brand"].toString(), QStringLiteral("Onyx"));
+        QVERIFY(relink.contains("canonical_coffee_bag_id") && relink["canonical_coffee_bag_id"].isNull());
+        QVERIFY(!VisualizerUploader::buildShotUpdateBody(p, VS::kAllFields, "viz-b").contains("coffee_bag_id"));
 
-        const QJsonObject unlink = VisualizerUploader::buildShotUpdateBody(p, VS::CoffeeBag, true, QString());
+        const QJsonObject unlink = VisualizerUploader::buildShotUpdateBody(p, VS::CoffeeBag, QString());
         QVERIFY(unlink.contains("coffee_bag_id") && unlink["coffee_bag_id"].isNull());
         QCOMPARE(unlink["bean_brand"].toString(), QStringLiteral("Onyx"));
         QCOMPARE(unlink["bean_type"].toString(), QStringLiteral("Geometry"));
         QVERIFY(unlink.contains("canonical_coffee_bag_id") && unlink["canonical_coffee_bag_id"].isNull());
 
         p.beanBaseJson = QStringLiteral(R"({"visualizerCanonicalId":"canon-1","roasterName":"Onyx","roastName":"Geometry"})");
-        const QJsonObject cmOff = VisualizerUploader::buildShotUpdateBody(p, VS::CoffeeBag, false, "viz-b");
-        QVERIFY(!cmOff.contains("coffee_bag_id"));
-        QCOMPARE(cmOff["canonical_coffee_bag_id"].toString(), QStringLiteral("canon-1"));
-        QCOMPARE(cmOff["bean_brand"].toString(), QStringLiteral("Onyx"));
-
-        // Coffee Management unknown: the shot goes out as cmOff does, its link kept unsent.
-        using S = VisualizerUploader::CmState;
-        const auto unknown = VisualizerUploader::updateFieldsFor(VS::CoffeeBag, S::Unknown, true);
-        QCOMPARE(unknown.clear, 0u);
-        QCOMPARE(VisualizerUploader::buildShotUpdateBody(p, unknown.send, false, "viz-b"), cmOff);
-        QCOMPARE(VisualizerUploader::updateFieldsFor(VS::CoffeeBag, S::Active, true).clear, quint32(VS::CoffeeBag));
-        const auto unreadable = VisualizerUploader::updateFieldsFor(VS::CoffeeBag | VS::Enjoyment, S::Active, false);
-        QCOMPARE(unreadable.send, quint32(VS::Enjoyment));
-        QCOMPARE(unreadable.clear, quint32(VS::Enjoyment));
+        QCOMPARE(VisualizerUploader::buildShotUpdateBody(p, VS::CoffeeBag, "viz-b")["canonical_coffee_bag_id"].toString(),
+                 QStringLiteral("canon-1"));
 
         // A cleared bean is sent cleared.
         ShotProjection cleared = baseProjection();
-        const QJsonObject none = VisualizerUploader::buildShotUpdateBody(cleared, VS::CoffeeBag, true, QString());
+        const QJsonObject none = VisualizerUploader::buildShotUpdateBody(cleared, VS::CoffeeBag, QString());
         QVERIFY(none["coffee_bag_id"].isNull() && none["bean_brand"].isNull() && none["canonical_coffee_bag_id"].isNull());
     }
 
@@ -210,6 +201,9 @@ private slots:
         QVariantMap relinked = bag;
         relinked.insert(plan.bagWrite);
         QVERIFY(!VS::bagFieldPullChanges(QJsonObject{{"roast_level", "Dark"}}, relinked).fields.contains("roastLevel"));
+        // The name matched Visualizer's way, so it is not pushed as a rename.
+        QVariantMap sent;
+        QVERIFY(!VS::bagPushBody(relinked, &sent).contains("name"));
 
         const QVariantMap older{{"beanBrand", "Onyx"}, {"beanType", "Peru Honey"}, {"roastDate", "2026-07-04"}};
         const auto unmatched = VisualizerUploader::planRefusedLink(bag, "viz-old", "roaster-1", older);
@@ -239,6 +233,12 @@ private slots:
             QJsonDocument(QJsonObject::fromVariantMap(VisualizerUploader::adoptedBagSeen(found, bag))).toJson());
         QVariantMap sent;
         QVERIFY(!VS::bagPushBody(bag, &sent).contains("name"));
+
+        // A legacy display date naming the day Visualizer holds is no edit; sent
+        // raw, Visualizer would cast it to nil and clear every linked shot's date.
+        bag["roastDate"] = QStringLiteral("12.15.2025");
+        bag["visualizerSeen"] = QStringLiteral(R"({"roast_date":"2025-12-15"})");
+        QVERIFY(!VS::bagPushBody(bag, &sent).contains("roast_date"));
     }
 };
 

@@ -6,6 +6,8 @@
 #include <limits>
 
 #include "mocks/McpTestFixture.h"
+#include "mocks/ScriptedNetworkAccessManager.h"
+#include "network/beanbaseclient.h"
 #include "ble/protocol/de1characteristics.h"
 #include "core/dbutils.h"
 #include "core/settings_visualizer.h"
@@ -1020,8 +1022,12 @@ private slots:
         McpTestFixture f;
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("bagupd_linked.db")));
+        ScriptedNam nam;
+        BeanBaseClient beanbase(&nam, &f.settings);
+        QTemporaryDir imageDir;
+        beanbase.setImageCacheDir(imageDir.path());
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &beanbase, nullptr);
 
         qint64 bagId = -1;
         withTempDb(storage.databasePath(), "bagupd_seed3", [&](QSqlDatabase& db) {
@@ -1081,6 +1087,21 @@ private slots:
         QVERIFY(!unlinked.contains("canonical"));
         QCOMPARE(unlinked["origin"].toString(), QString("Colombia"));
         QCOMPARE(unlinked["tastingNotes"].toString(), QString("plum"));
+
+        // Linking another record with a detail edit files the new page's photo
+        // under the new canonical id, not one other bags may still show.
+        nam.responses = {{"<html><meta property=\"og:image\" content=\"https://img.example/b2.png\"></html>"},
+                         {QByteArrayLiteral("\x89PNG\r\n\x1a\n") + QByteArray(64, 'x')}};
+        QSignalSpy photo(&beanbase, &BeanBaseClient::bagImageReady);
+        QJsonObject relinked;
+        relinked["bagId"] = bagId;
+        relinked["beanBase"] = QJsonObject{{"id", "uuid-2"}, {"roasterName", "Prodigal"},
+                                           {"roastName", "Second Batch"}, {"link", "https://roaster.example/second"}};
+        relinked["tastingNotes"] = "cherry";
+        const QJsonObject result4 = f.callAsyncTool("bag", withAction("update", relinked));
+        QVERIFY2(result4["success"].toBool(), qPrintable(QJsonDocument(result4).toJson()));
+        QTRY_COMPARE(photo.size(), 1);
+        QCOMPARE(photo.first().at(0).toString(), QString("uuid-2"));
 
         // Drain BEFORE close(). close() calls QSqlDatabase::removeDatabase(), which
         // qWarns "connection is still in use" if background work still holds one —

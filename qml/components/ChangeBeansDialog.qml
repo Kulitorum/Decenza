@@ -396,8 +396,11 @@ DecenzaDialog {
                 root._shotUpdateRequest = ""
                 if (!success) {
                     root._selectionPending = false
-                    root.errorMessage = TranslationManager.translate(
-                        "changebeans.selection.shotUpdateFailed", "Could not update the shot's bean details. Please try again.")
+                    root.errorMessage = result.refused
+                        ? TranslationManager.translate("changebeans.selection.shotUpdateRefused",
+                              "These bean details can't be saved: %1").arg(reason)
+                        : TranslationManager.translate("changebeans.selection.shotUpdateFailed",
+                              "Could not update the shot's bean details. Please try again.")
                     return
                 }
                 root.finishSelection()

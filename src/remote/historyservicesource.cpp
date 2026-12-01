@@ -119,9 +119,9 @@ NativeHistoryServiceSource::NativeHistoryServiceSource(ShotHistoryStorage* histo
                    {{QStringLiteral("baristas"), values}}, reason);
         });
         connect(m_history, &ShotHistoryStorage::shotMetadataUpdateRequestFinished, this,
-                [this](const QString& requestId, qint64 shotId, bool success, const QString& reason) {
+                [this](const QString& requestId, qint64 shotId, bool success, const QString& reason, bool refused) {
             finish(requestId, QStringLiteral("metadata"), success,
-                   {{QStringLiteral("shotId"), shotId}}, reason);
+                   {{QStringLiteral("shotId"), shotId}, {QStringLiteral("refused"), refused}}, reason);
         });
         connect(m_history, &ShotHistoryStorage::shotDeleteRequestFinished, this,
                 [this](const QString& requestId, qint64 shotId, bool success, const QString& reason) {

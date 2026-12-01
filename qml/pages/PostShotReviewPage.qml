@@ -1003,14 +1003,17 @@ T.Page {
                         // succeeded without including the failed fields.
                         const retryMetadata = pendingMetadata !== undefined
                             ? pendingMetadata.metadata : ({})
-                        const fullRetry = postShotReviewPage._fieldSpecs.every(function(spec) {
-                            return Object.prototype.hasOwnProperty.call(retryMetadata, spec.meta)
-                        })
-                        if (fullRetry) postShotReviewPage._saveFailed = false
+                        if (pendingMetadata !== undefined && pendingMetadata.fullRetry)
+                            postShotReviewPage._saveFailed = false
                         if (postShotReviewPage._fieldSpecs.some(
                                 function(spec) { return spec.bean && retryMetadata[spec.meta] !== undefined }))
                             postShotReviewPage._refreshShotBag()
                         postShotReviewPage.refreshShotOutcome(metadataShotId)
+                        if (Object.keys(postShotReviewPage._pendingMetadataWrites).length === 0
+                            && !postShotReviewPage._saveFailed)
+                            postShotReviewPage._sendPendingGrindAnchor()
+                    } else if (result.refused && pendingMetadata !== undefined) {
+                        postShotReviewPage._beanRefused(pendingMetadata, reason)
                         if (Object.keys(postShotReviewPage._pendingMetadataWrites).length === 0
                             && !postShotReviewPage._saveFailed)
                             postShotReviewPage._sendPendingGrindAnchor()
@@ -1029,6 +1032,12 @@ T.Page {
                 if (pendingMetadata !== undefined) return
             }
             if (operation === "shot") {
+                if (requestId === postShotReviewPage._beanRestoreRequestId) {
+                    postShotReviewPage._beanRestoreRequestId = ""
+                    if (success && result.shot && Number(result.shot.id) === postShotReviewPage.editShotId)
+                        postShotReviewPage._restoreRefusedBean(result.shot)
+                    return
+                }
                 if (requestId === postShotReviewPage._bagRefreshRequestId) {
                     postShotReviewPage._bagRefreshRequestId = ""
                     const shot = result.shot
@@ -1559,6 +1568,64 @@ T.Page {
         }
     }
 
+    // `fullRetry`: the write carries every field, so its success clears _saveFailed.
+    function _sendShotMetadata(metadata, fullRetry): bool {
+        const requestId = HistoryService.requestUpdateShotMetadata(editShotId, metadata)
+        if (requestId.length === 0) {
+            // HistoryService normally returns a UUID and posts a correlated
+            // refusal when it is unavailable. Keep the edit dirty if that
+            // contract is ever broken instead of advancing the baseline.
+            _saveFailed = true
+            return false
+        }
+        // Held while the page is open: this save reaches the destinations on close.
+        if (_heldShotId === editShotId) ShotReviewActions.expectHeldShotEdit(editShotId, _reviewSessionId)
+        pendingVisualizerUpdate = true
+        pendingDecentUpdate = true
+        const pending = Object.assign({}, _pendingMetadataWrites)
+        pending[requestId] = { shotId: editShotId, metadata: Object.assign({}, metadata), fullRetry: fullRetry }
+        _pendingMetadataWrites = pending
+        return true
+    }
+
+    // The host refused the bean a save carried (a frozen date before the roast,
+    // ...): no retry can save it. The rest of that save goes again without it,
+    // and each bean field still showing the refused value takes the stored one back.
+    property var _refusedBean: ({})
+    property string _beanRestoreRequestId: ""
+    function _beanRefused(sent, reason) {
+        const message = TranslationManager.translate("changebeans.selection.shotUpdateRefused",
+            "These bean details can't be saved: %1").arg(reason)
+        reviewActionError.show(message)
+        if (AccessibilityManager.enabled) AccessibilityManager.announce(message)
+        var rest = {}
+        var bean = {}
+        for (const key in sent.metadata) {
+            const spec = _fieldSpecs.find(function(s) { return s.meta === key })
+            if ((spec && spec.bean) || key === "beanBaseId") bean[key] = sent.metadata[key]
+            else rest[key] = sent.metadata[key]
+        }
+        _refusedBean = bean
+        _beanRestoreRequestId = HistoryService.requestShot(editShotId)
+        if (Object.keys(rest).length > 0) _sendShotMetadata(rest, sent.fullRetry)
+    }
+    function _restoreRefusedBean(shot) {
+        var state = captureEditState()
+        var nb = clonePersistedShot(editShotData)
+        nb.bagId = shot.bagId
+        for (let i = 0; i < _fieldSpecs.length; ++i) {
+            const spec = _fieldSpecs[i]
+            if (!spec.bean || _refusedBean[spec.meta] === undefined) continue
+            nb[spec.shot] = shot[spec.shot]
+            if (state[spec.state] === _asField(spec, _refusedBean[spec.meta]))
+                state[spec.state] = _stored(spec, shot)
+        }
+        _refusedBean = ({})
+        editShotData = nb
+        applyEditState(state)
+        _committedState = captureEditState()
+    }
+
     function saveEditedShot() {
         Keyboard.commit()
         if (editShotId <= 0) return
@@ -1585,21 +1652,7 @@ T.Page {
         // leave beanbase_id stale and break the history search lane.
         if (metadata.beanBaseJson !== undefined)
             metadata["beanBaseId"] = beanBaseLinked ? String(activeBeanBase.id) : ""
-        const requestId = HistoryService.requestUpdateShotMetadata(editShotId, metadata)
-        if (requestId.length === 0) {
-            // HistoryService normally returns a UUID and posts a correlated
-            // refusal when it is unavailable. Keep the edit dirty if that
-            // contract is ever broken instead of advancing the baseline.
-            _saveFailed = true
-            return
-        }
-        // Held while the page is open: this save reaches the destinations on close.
-        if (_heldShotId === editShotId) ShotReviewActions.expectHeldShotEdit(editShotId, _reviewSessionId)
-        pendingVisualizerUpdate = true
-        pendingDecentUpdate = true
-        const pending = Object.assign({}, _pendingMetadataWrites)
-        pending[requestId] = { shotId: editShotId, metadata: Object.assign({}, metadata) }
-        _pendingMetadataWrites = pending
+        if (!_sendShotMetadata(metadata, _saveFailed)) return
 
         // Advance the in-memory baseline so hasUnsavedChanges clears at once.
         // We deliberately do NOT reload from the DB on save success — an async

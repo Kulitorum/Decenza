@@ -303,13 +303,15 @@ inline bool bagArchiveForPush(const QVariantMap& bag, const QDateTime& now, QJso
 // The bag attributes synced both ways, as plain text keyed by API name ("" =
 // unset). Notes are plain here; each route converts them (visualizernotes.h).
 // Name and the canonical link are pushed but never pulled: locally they are the
-// bag's identity and carry the borrowed-record rules in BeanBaseBlob.
+// bag's identity and carry the borrowed-record rules in BeanBaseBlob. The roast
+// date is its ISO day: Visualizer casts a legacy display string to nil, which
+// clears it on every linked shot (coffee_bag.rb:27).
 inline QMap<QString, QString> bagLocalValues(const QVariantMap& bag)
 {
     QMap<QString, QString> v;
     auto text = [&](const char* key) { return bag.value(QLatin1StringView(key)).toString().trimmed(); };
     v.insert(QStringLiteral("name"), text("coffeeName"));
-    v.insert(QStringLiteral("roast_date"), text("roastDate"));
+    v.insert(QStringLiteral("roast_date"), RoastDate::dayKey(text("roastDate")));
     v.insert(QStringLiteral("roast_level"), text("roastLevel"));
     v.insert(QStringLiteral("frozen_date"), text("frozenDate"));
     v.insert(QStringLiteral("defrosted_date"), text("defrostDate"));

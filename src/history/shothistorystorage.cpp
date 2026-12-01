@@ -565,7 +565,6 @@ qint64 recordedBeanRow(QSqlDatabase& db, qint64 bagId, const CoffeeBag& bean, co
 }
 
 // The legacy shot bean columns: BagJoin's, which kept the shot column names.
-// bean_notes is last.
 const QStringList& legacyShotBeanColumns()
 {
     static const QStringList columns = []() {
@@ -1139,8 +1138,9 @@ bool ShotHistoryStorage::runMigrations()
                     continue;
                 bean.kind = bagId > 0 ? query.value(2).toString() : BeverageType::bagKind(query.value(3).toString());
                 QStringList key{QString::number(bagId), bean.kind, notes};
-                for (int i = 4; i < 4 + legacyShotBeanColumns().size() - 1; ++i)
-                    key << query.value(i).toString();
+                for (const QString& column : legacyShotBeanColumns())
+                    if (column != QLatin1String(BagJoin::column(BagJoin::Field::BeanNotes).column))
+                        key << query.value(column).toString();
                 const QString groupKey = key.join(QChar(0x1F));
                 Group& group = groups[groupKey];
                 if (group.shots.isEmpty()) {
@@ -1206,7 +1206,7 @@ bool ShotHistoryStorage::runMigrations()
         if (ok && !query.exec("CREATE INDEX IF NOT EXISTS idx_shots_bean_values ON shots(bean_values_id)"))
             DIAG_WARN(STORAGE, "ShotHistoryStorage") << "migration 56: idx_shots_bean_values not created -"
                                                      << query.lastError().text()
-                                                     << "- bag edits and deletes scan shots until it exists";
+                                                     << "- bag edits and deletes scan shots; nothing retries it";
         for (const char* sql : kShotsFtsStatements) {
             if (!ok)
                 break;
@@ -3887,12 +3887,13 @@ void ShotHistoryStorage::requestUpdateShotMetadataForRequest(const QString& requ
 
     runOnDbThread([this, dbPath, shotId, metadata, requestId, destroyed]() {
         bool success = false;
+        QString refusal;
         withTempDb(dbPath, "shs_rupd", [&](QSqlDatabase& db) {
-            success = updateShotMetadataStatic(db, shotId, metadata);
+            success = updateShotMetadataStatic(db, shotId, metadata, &refusal);
         });
 
         if (*destroyed) return;
-        QMetaObject::invokeMethod(this, [this, shotId, success, requestId, destroyed]() {
+        QMetaObject::invokeMethod(this, [this, shotId, success, refusal, requestId, destroyed]() {
             if (*destroyed) {
                 DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "updateMetadata callback dropped (object destroyed)";
                 return;
@@ -3901,15 +3902,19 @@ void ShotHistoryStorage::requestUpdateShotMetadataForRequest(const QString& requ
                 // A rating, note, bean or grind edit can move what the history
                 // getters and the grind-step derivation return.
                 emit historyDataChanged();
-            } else {
+            } else if (refusal.isEmpty()) {
                 // User-facing (surfaced as a toast): no internal shot id, no
                 // "metadata" jargon. The id + success are logged at qDebug below.
                 emit errorOccurred(QStringLiteral("Couldn't save your shot changes — please try again."));
+            } else if (requestId.isEmpty()) {
+                // A requester shows its own refusal; no retry can succeed.
+                emit errorOccurred(QStringLiteral("Couldn't save these bean details: %1").arg(refusal));
             }
             emit shotMetadataUpdated(shotId, success);
             if (!requestId.isEmpty())
                 emit shotMetadataUpdateRequestFinished(requestId, shotId, success,
-                    success ? QString() : QStringLiteral("writeFailed"));
+                    success ? QString() : refusal.isEmpty() ? QStringLiteral("writeFailed") : refusal,
+                    !success && !refusal.isEmpty());
             DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "Async updated metadata for shot" << shotId << "success:" << success;
         }, Qt::QueuedConnection);
     });

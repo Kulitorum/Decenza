@@ -666,6 +666,19 @@ private slots:
         QCOMPARE(completed.last().at(0).toString(), oversizedId);
         QVERIFY(!completed.last().at(2).toBool());
         QCOMPARE(completed.last().at(4).toString(), QStringLiteral("invalidFields"));
+
+        // A refused bean says why, as a refusal: no retry can save it, so no
+        // "please try again" toast either.
+        QSignalSpy storageErrors(&storage, &ShotHistoryStorage::errorOccurred);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("bean correction refused"));
+        const QString refusedId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        source.updateMetadata(refusedId, shotId,
+            {{QStringLiteral("beanBrand"), QStringLiteral("Onyx")}, {QStringLiteral("roastDate"), QStringLiteral("2999-01-01")}});
+        QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 4, 15000);
+        QVERIFY(!completed.last().at(2).toBool());
+        QVERIFY(completed.last().at(3).toMap().value(QStringLiteral("refused")).toBool());
+        QCOMPARE(completed.last().at(4).toString(), QStringLiteral("Roast date 2999-01-01 is in the future"));
+        QCOMPARE(storageErrors.size(), 0);
     }
 
     void requestScopedDeletePublishesDomainEventWithoutLegacyCompletion()

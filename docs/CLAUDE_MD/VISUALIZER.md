@@ -148,7 +148,8 @@ shot the parser filed under another Visualizer bag to the bag's own and never mo
 A bag with none links only to a Visualizer bag matching its current roaster, name and roast date:
 the upload's, else one found (`GET /api/coffee_bags?roaster_id=`) or created (`POST`); a
 mismatched one is left alone. A re-pointed shot PATCHes `coffee_bag_id` to its new bag's Visualizer
-bag, or `null` with its own bean fields and canonical id (`buildShotUpdateBody`), only while CM is on.
+bag, or `null`, always with its own bean fields and canonical id (`buildShotUpdateBody`), whatever the
+CM state: an account without CM drops `coffee_bag_id` and keeps the bean.
 
 
 **Optional series are omitted, never zero-filled.** `interpolateGoalData()`

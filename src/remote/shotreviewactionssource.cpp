@@ -134,12 +134,12 @@ NativeShotReviewActionSource::NativeShotReviewActionSource(MainController* contr
             if (success) invalidateCarryForShot(shotId);
         });
         connect(controller->shotHistory(), &ShotHistoryStorage::shotMetadataUpdateRequestFinished,
-                this, [this](const QString& id, qint64 shotId, bool success, const QString& reason) {
+                this, [this](const QString& id, qint64 shotId, bool success, const QString& reason, bool refused) {
             const auto it = m_pendingReviewShotWrites.find(id);
             if (it == m_pendingReviewShotWrites.end() || it.value() != shotId) return;
             m_pendingReviewShotWrites.erase(it);
             finish(id, QStringLiteral("updateReviewShot"), success,
-                   {{QStringLiteral("shotId"), shotId}}, reason);
+                   {{QStringLiteral("shotId"), shotId}, {QStringLiteral("refused"), refused}}, reason);
         });
     }
     if (controller->bagStorage()) {

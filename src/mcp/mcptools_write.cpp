@@ -2399,7 +2399,10 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                     const QString newLink = linkOf(merged);
                     std::function<void()> refreshPhoto;
                     if (safeBeanbase && !newLink.isEmpty() && newLink != linkOf(currentBlob)) {
-                        const QString imageKey = BeanBaseClient::imageKeyFor(bagId, curBeanBaseId);
+                        // The bag's id after this write: a photo filed under the
+                        // old canonical id would show on every bag still on it.
+                        const QString imageKey = BeanBaseClient::imageKeyFor(
+                            bagId, fields.value("beanBaseId", curBeanBaseId).toString());
                         const QString roastName = fields.value("coffeeName", curCoffee).toString();
                         refreshPhoto = [safeBeanbase, imageKey, roastName, newLink]() {
                             if (safeBeanbase)
