@@ -1116,12 +1116,14 @@ bool ShotHistoryStorage::runMigrations()
         int linkedShots = 0;
         if (ok && *legacy) {
             // Shots recording the same bean in the same bag share a row, so
-            // each distinct bean is placed once.
+            // each distinct bean is placed once, oldest shot first: two forms
+            // of one roast day share whichever was recorded first, every run.
             step = {"read shot beans", {}};
             struct Group { qint64 bagId; CoffeeBag bean; QString notes; QList<qint64> shots; };
             QHash<QString, Group> groups;
+            QStringList groupOrder;
             ok = query.exec(QStringLiteral("SELECT s.id, b.id, COALESCE(b.kind, ''), s.beverage_type, s.%1 "
-                                           "FROM shots s LEFT JOIN coffee_bags b ON b.id = s.bag_id")
+                                           "FROM shots s LEFT JOIN coffee_bags b ON b.id = s.bag_id ORDER BY s.id")
                                 .arg(legacyShotBeanColumns().join(QStringLiteral(", s."))));
             while (ok && query.next()) {
                 QString notes;
@@ -1133,8 +1135,10 @@ bool ShotHistoryStorage::runMigrations()
                 QStringList key{QString::number(bagId), bean.kind, notes};
                 for (int i = 4; i < 4 + legacyShotBeanColumns().size() - 1; ++i)
                     key << query.value(i).toString();
-                Group& group = groups[key.join(QChar(0x1F))];
+                const QString groupKey = key.join(QChar(0x1F));
+                Group& group = groups[groupKey];
                 if (group.shots.isEmpty()) {
+                    groupOrder.append(groupKey);
                     group.bagId = bagId;
                     group.bean = bean;
                     group.notes = notes;
@@ -1146,7 +1150,10 @@ bool ShotHistoryStorage::runMigrations()
             if (!ok)
                 step.error = query.lastError().text();
             query.finish();
-            for (auto it = groups.cbegin(); ok && it != groups.cend(); ++it) {
+            for (const QString& groupKey : groupOrder) {
+                if (!ok)
+                    break;
+                const auto it = groups.constFind(groupKey);
                 step = {"place shot bean", QStringLiteral("see the line above")};
                 const qint64 valuesId = recordedBeanRow(m_db, it->bagId, it->bean, it->notes);
                 ok = valuesId > 0;
@@ -1172,6 +1179,11 @@ bool ShotHistoryStorage::runMigrations()
             if (!ok)
                 step.error = query.lastError().text();
         }
+        // Twelve DROP COLUMNs rewrite shots twelve times. A single rebuild was
+        // ~5x faster but needs foreign_keys off outside the transaction, or DROP
+        // TABLE cascades into shot_samples. Whole 53->56 chain, M5 Max debug
+        // build, median / worst: 6,111 shots (95 MB) 1.18 / 1.35 s, drops 0.64 s;
+        // 24,444 shots (382 MB) 3.43 / 3.48 s, drops 2.49 s vs a rebuild's 0.52 s.
         for (const QString& column : legacyShotBeanColumns() + QStringList{QStringLiteral("bag_id")}) {
             if (!ok)
                 break;

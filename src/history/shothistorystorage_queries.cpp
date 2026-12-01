@@ -361,7 +361,9 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
     // It matches what each shot recorded — its own bean values row — so a
     // renamed bag's older shots keep answering to the old name. Every column
     // qualified, so a renamed column is a hard "no such column" the error path
-    // reports rather than a correlated match on some other table.
+    // reports rather than a correlated match on some other table. Request to
+    // results, M5 Max debug build, median / worst: 6,111 shots 5 / 7 ms;
+    // 24,444 shots 7 / 9 ms.
     identitySubquery(shotsTable + QStringLiteral(".bean_values_id"), QStringLiteral("bean_values"),
                      QStringLiteral("LOWER(IFNULL(bean_values.coffee_name,'') || ' ' "
                                     "|| IFNULL(bean_values.roaster_name,'') || ' ' "
@@ -535,7 +537,10 @@ void ShotHistoryStorage::requestShotsFilteredImpl(const QString& requestId,
     // Nor is the bean (migration 56): it lives in the bean values row the shot
     // links. Each typed word matches shots_fts OR that bean, and every word must
     // match, so "ethiopia fruity" still finds an Ethiopia shot noted fruity, as
-    // it did while the bean was in shots_fts.
+    // it did while the bean was in shots_fts. Request to results, 50-row page,
+    // M5 Max debug build, median / worst: 6,111 shots 7 / 18 ms (no text 4 /
+    // 6 ms); 24,444 shots 13-37 / 39 ms. Off the main thread, so no FTS table
+    // over bean_values.
     QString textMatchClause;
     if (!ftsQuery.isEmpty()) {
         const QString beanExpr = QStringLiteral(

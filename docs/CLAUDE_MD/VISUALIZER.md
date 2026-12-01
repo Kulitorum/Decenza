@@ -113,7 +113,8 @@ shots — come back to Decenza. `src/network/visualizershotsync.{h,cpp}`, rules 
     cached photo is uploaded as `coffee_bag[image]` multipart. Neither side's photo is replaced.
     A 403 stops photo uploads for the session.
   - Pulled values are decided and written on the bag worker against the row as it stands
-    (`CoffeeBagStorage::requestApplyVisualizerPull`), so a local edit queued first wins; it emits
+    (`CoffeeBagStorage::requestApplyVisualizerPull`), through the bean-values edit rule, so a
+    local edit queued first wins and shots keep what they recorded; it emits
     `bagsChanged`, `bagPulledFromVisualizer` and the finished/restocked lifecycle signals, and
     commits the fields with the `visualizer_seen` merge.
 - **Failures** are logged once at WARN per distinct message, repeats counted; the recovery is an
@@ -138,6 +139,16 @@ known to be off. While CM is unconfirmed a roaster rename re-points only to an e
 none is created. It used to wait for a shot upload to confirm CM, so on a device that never uploads
 a shot an edit never arrived. A parked (failed) push is retried after each upload and at the end of
 each sync pass.
+
+### One Visualizer bag per bag
+
+A bag keeps one Visualizer bag (`coffee_bags.visualizer_bag_id`), pushed from its current values,
+so older shots there take its latest name. The upload read-back (`reconcileShotBag`) re-links a
+shot the parser filed under another Visualizer bag to the bag's own and never moves the bag's link.
+A bag with none links only to a Visualizer bag matching its current roaster, name and roast date:
+the upload's, else one found (`GET /api/coffee_bags?roaster_id=`) or created (`POST`); a
+mismatched one is left alone. A re-pointed shot PATCHes `coffee_bag_id` to its new bag's Visualizer
+bag, or `null` with its own bean fields and canonical id (`buildShotUpdateBody`), only while CM is on.
 
 
 **Optional series are omitted, never zero-filled.** `interpolateGoalData()`
