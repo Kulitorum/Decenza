@@ -3863,8 +3863,8 @@ bool ShotHistoryStorage::importDatabaseStatic(const QString& destDbPath, const Q
             // (finish-recipes-first-class): recipe row ids change on insert,
             // exactly like bag ids. packageIdMap remaps each recipe's
             // equipment_id; bagIdMap remaps its bag_id (an unmatched source
-            // bag becomes NULL → stale); the bean identity fields carry
-            // verbatim as the relink matching key.
+            // bag becomes NULL); a pre-55 source's copied bean is placed into
+            // a bag on insert.
             QHash<qint64, qint64> recipeIdMap;
             if (!RecipeStorage::importRecipesStatic(srcDb, destDb, merge, recipeIdMap, packageIdMap,
                                                     bagIdMap)) {

@@ -2006,6 +2006,12 @@ bool RecipeStorage::importRecipesStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
                 identity.roasterName = srcRecipes.value(legacyIdentityCol + 1).toString();
                 identity.coffeeName = srcRecipes.value(legacyIdentityCol + 2).toString();
                 const qint64 placed = placeLegacyIdentityStatic(destDb, srcDb, recipe, identity);
+                if (placed < 0) {
+                    // The destination keeps no copy, so inserting bean-less would lose the bean.
+                    DIAG_WARN(RECIPES, "RecipeStorage") << "recipe import: could not place the bean of"
+                                                        << recipe.name;
+                    return false;
+                }
                 if (placed > 0)
                     recipe.bagId = placed;
             }
