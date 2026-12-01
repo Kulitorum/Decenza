@@ -231,16 +231,9 @@ const QStringList& valueColumnNames() {
     return names;
 }
 
-// Bag markers (bean-values "Bag markers are not part of the bean values"):
-// work done ON the bag, kept in coffee_bags.beanbase_markers. Callers still see
-// them inside beanBaseData; storage splits them out on write and merges them
-// back on read, so no marker reaches a bean_values row.
-const QStringList& markerKeys() {
-    static const QStringList keys{QStringLiteral("linkChecked"), QStringLiteral("linkDead"),
-                                  QStringLiteral("aiPageSearched")};
-    return keys;
-}
-
+// Callers see a bag's markers (BeanBaseBlob::markerKeys) inside beanBaseData;
+// storage splits them out on write and merges them back on read, so no marker
+// reaches a bean_values row.
 // `blob` without its markers, and the markers as their own object. A blob that
 // is not a JSON object is left whole: never rebuild what cannot be parsed.
 void splitMarkers(const QString& blob, QString* valuesBlob, QString* markers)
@@ -255,7 +248,7 @@ void splitMarkers(const QString& blob, QString* valuesBlob, QString* markers)
         return;
     QJsonObject obj = doc.object();
     QJsonObject marks;
-    for (const QString& key : markerKeys()) {
+    for (const QString& key : BeanBaseBlob::markerKeys()) {
         if (obj.contains(key))
             marks.insert(key, obj.take(key));
     }

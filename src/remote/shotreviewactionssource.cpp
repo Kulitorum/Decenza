@@ -19,6 +19,7 @@
 #include "ble/refractometers/refractometerproxy.h"
 #include "core/dbutils.h"
 #include "core/shotreviewproposal.h"
+#include "network/beanbase_blob.h"
 #include "core/shotreviewpersistentplan.h"
 #include "history/shotreviewcommit.h"
 #include "history/shothistorystorage.h"
@@ -500,6 +501,8 @@ void NativeShotReviewActionSource::finishCarryPreview(const QString& requestId,
                 return;
             }
         }
+        if (field.key() == QLatin1String("beanBaseJson"))
+            savedValue = BeanBaseBlob::valuesOnly(savedValue.toString());
         const bool numeric = field.key() == QLatin1String("doseWeight")
             || field.key() == QLatin1String("rpm") || field.key() == QLatin1String("bagId")
             || field.key() == QLatin1String("equipmentId");

@@ -378,6 +378,18 @@ private slots:
         saved = opening;
         saved.remove("grinderSetting");
         QVERIFY(!shotReviewProposal(setup, opening, saved).value("valid").toBool());
+
+        // A picked bag's blob carries its markers; the shot it was saved to holds
+        // the values only, and the preview checks the patch against that shot.
+        auto shotBlob = opening;
+        shotBlob.insert("beanBaseJson", QStringLiteral(R"({"id":"a","roastName":"Caturra"})"));
+        saved = shotBlob;
+        saved.insert("beanBaseJson", QStringLiteral(R"({"roastName":"Caturra","linkChecked":true,"id":"a"})"));
+        QVERIFY(!shotReviewProposal(setup, shotBlob, saved).value("patch").toMap().contains("beanBaseJson"));
+        saved.insert("bagId", 2);
+        saved.insert("beanBaseJson", QStringLiteral(R"({"id":"b","linkChecked":true,"roastName":"Milk Blend"})"));
+        QCOMPARE(shotReviewProposal(setup, shotBlob, saved).value("patch").toMap().value("beanBaseJson").toString(),
+                 QStringLiteral(R"({"id":"b","roastName":"Milk Blend"})"));
     }
     void reviewBaselineTracksShotStartAndRestoredValues()
     {
