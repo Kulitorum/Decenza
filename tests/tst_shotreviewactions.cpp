@@ -210,6 +210,7 @@ private slots:
             var _carryLeaveIntent=-1, _carryPreviewRequest="", _carryApplyRequest="", _carryProposal={};
             var _reviewActive=true;
             var _pendingMetadataWrites={save:{}}, _bagSelectionPending=false, _saveFailed=false;
+            var _bagRefreshRequestId="bag";
             var editShotId=5, _editLoaded=true, _leasedClientId="client", _reviewSessionId="review";
             var _reviewOpeningValues={doseWeight:18};
             var previews=0, backs=0, steps=[];
@@ -225,7 +226,9 @@ private slots:
         )JS"));
         QVERIFY2(!result.isError(), qPrintable(result.toString()));
         QCOMPARE(result.toString(), QStringLiteral("[0,0]"));
-        result = engine.evaluate(QStringLiteral("_pendingMetadataWrites={}; _continueReviewLeave(); _continueReviewLeave(); previews"));
+        // The preview waits for the shot's bag read-back, which a bag correction triggers.
+        QCOMPARE(engine.evaluate(QStringLiteral("_pendingMetadataWrites={}; _continueReviewLeave(); previews")).toInt(), 0);
+        result = engine.evaluate(QStringLiteral("_bagRefreshRequestId=''; _continueReviewLeave(); _continueReviewLeave(); previews"));
         QCOMPARE(result.toInt(), 1);
         QCOMPARE(engine.evaluate(QStringLiteral("backs")).toInt(), 0);
         engine.evaluate(QStringLiteral("_finishReviewLeave(); _finishReviewLeave();"));
@@ -375,6 +378,18 @@ private slots:
         saved = opening;
         saved.remove("grinderSetting");
         QVERIFY(!shotReviewProposal(setup, opening, saved).value("valid").toBool());
+
+        // A picked bag's blob carries its markers; the shot it was saved to holds
+        // the values only, and the preview checks the patch against that shot.
+        auto shotBlob = opening;
+        shotBlob.insert("beanBaseJson", QStringLiteral(R"({"id":"a","roastName":"Caturra"})"));
+        saved = shotBlob;
+        saved.insert("beanBaseJson", QStringLiteral(R"({"roastName":"Caturra","linkChecked":true,"id":"a"})"));
+        QVERIFY(!shotReviewProposal(setup, shotBlob, saved).value("patch").toMap().contains("beanBaseJson"));
+        saved.insert("bagId", 2);
+        saved.insert("beanBaseJson", QStringLiteral(R"({"id":"b","linkChecked":true,"roastName":"Milk Blend"})"));
+        QCOMPARE(shotReviewProposal(setup, shotBlob, saved).value("patch").toMap().value("beanBaseJson").toString(),
+                 QStringLiteral(R"({"id":"b","roastName":"Milk Blend"})"));
     }
     void reviewBaselineTracksShotStartAndRestoredValues()
     {

@@ -34,14 +34,13 @@ void createSearchTables(QSqlDatabase& db)
     QVERIFY(query.exec(R"(
         CREATE TABLE shots (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            bean_brand TEXT, bean_type TEXT, beanbase_id TEXT, beanbase_json TEXT,
-            roast_level TEXT, grinder_setting TEXT, dose_weight REAL, yield_override REAL,
+            grinder_setting TEXT, dose_weight REAL, yield_override REAL,
             timestamp INTEGER, yield_mode TEXT, yield_anchor_value REAL, rpm INTEGER,
-            bag_id INTEGER, equipment_id INTEGER
+            bean_values_id INTEGER, equipment_id INTEGER
         )
     )"));
     QVERIFY(EquipmentStorage::ensureTablesStatic(db));
-    QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+    QVERIFY(ShotRowFixtures::createBagTables(db));
 }
 
 qint64 insertTeaBag(QSqlDatabase& db, const QString& roaster, const QString& name)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "roastdate.h"
 #include "tastecvamap.h"
 #include "visualizernotes.h"
 
@@ -42,7 +43,9 @@ enum Field : quint32 {
     Taste         = 1u << 13,  // acidity/bitterness/mouthfeel
     CanonicalBean = 1u << 14,
     ProfileTitle  = 1u << 15,  // no local edit path; sent only in a full update
+    CoffeeBag     = 1u << 16,  // the shot was re-pointed: its coffee_bag_id follows its bag
 };
+// What a full update sends. Not CoffeeBag: a link change goes only after a re-point.
 constexpr quint32 kAllFields = (ProfileTitle << 1) - 1;
 
 // The fields a shot update sends: all of them for the Upload button (the user
@@ -50,7 +53,29 @@ constexpr quint32 kAllFields = (ProfileTitle << 1) - 1;
 // read; otherwise only those edited here (0 = nothing to send).
 inline quint32 fieldsToSend(bool fullUpdate, bool dirtyKnown, quint32 dirty)
 {
-    return (fullUpdate || !dirtyKnown) ? kAllFields : dirty;
+    return (fullUpdate || !dirtyKnown) ? kAllFields | (dirty & CoffeeBag) : dirty;
+}
+
+// Visualizer finds a user's roaster and coffee bag by name lower-cased and
+// squished, and the bag by roast date (roaster.rb:20, coffee_bag.rb:29,49,
+// parsers/base.rb:103-104).
+inline QString visualizerNameKey(const QString& name)
+{
+    return name.simplified().toLower();
+}
+
+// Visualizer reads de1app's "--" as no date (date_parseable.rb: Date.parse fails, nil).
+inline bool sameRoastDay(const QString& a, const QString& b)
+{
+    return RoastDate::dayKey(a) == RoastDate::dayKey(b);
+}
+
+inline bool sameVisualizerBag(const QString& roasterA, const QString& nameA, const QString& roastDateA,
+                              const QString& roasterB, const QString& nameB, const QString& roastDateB)
+{
+    return visualizerNameKey(roasterA) == visualizerNameKey(roasterB)
+        && visualizerNameKey(nameA) == visualizerNameKey(nameB)
+        && sameRoastDay(roastDateA, roastDateB);
 }
 
 // A shots column, the metadata key updateShotMetadataStatic takes for it, the
@@ -278,13 +303,15 @@ inline bool bagArchiveForPush(const QVariantMap& bag, const QDateTime& now, QJso
 // The bag attributes synced both ways, as plain text keyed by API name ("" =
 // unset). Notes are plain here; each route converts them (visualizernotes.h).
 // Name and the canonical link are pushed but never pulled: locally they are the
-// bag's identity and carry the borrowed-record rules in BeanBaseBlob.
+// bag's identity and carry the borrowed-record rules in BeanBaseBlob. The roast
+// date is its ISO day: Visualizer casts a legacy display string to nil, which
+// clears it on every linked shot (coffee_bag.rb:27).
 inline QMap<QString, QString> bagLocalValues(const QVariantMap& bag)
 {
     QMap<QString, QString> v;
     auto text = [&](const char* key) { return bag.value(QLatin1StringView(key)).toString().trimmed(); };
     v.insert(QStringLiteral("name"), text("coffeeName"));
-    v.insert(QStringLiteral("roast_date"), text("roastDate"));
+    v.insert(QStringLiteral("roast_date"), RoastDate::dayKey(text("roastDate")));
     v.insert(QStringLiteral("roast_level"), text("roastLevel"));
     v.insert(QStringLiteral("frozen_date"), text("frozenDate"));
     v.insert(QStringLiteral("defrosted_date"), text("defrostDate"));

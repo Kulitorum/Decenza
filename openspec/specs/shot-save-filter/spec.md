@@ -116,15 +116,15 @@ When a shot is saved, the snapshot SHALL record the active bag's `equipment_id` 
 - **THEN** the shot's `equipment_id` SHALL be null and grinder identity SHALL resolve as empty
 
 ### Requirement: Active bag fields written to shot snapshot
-Shot save SHALL snapshot the active bag's lifecycle fields (`bagId`, `frozenDate`, `defrostDate`) and populate the `shots.beanbase_id` column directly, in addition to the existing DYE-sourced snapshot fields (`beanBrand`, `beanType`, `beanNotes`, `roastDate`, `roastLevel`, `beanBaseId`, `beanBaseData`).
+Shot save SHALL record the active bag's current bean values (`bean-values`) and SHALL NOT copy any bean field onto the shot.
 
 #### Scenario: Shot saved with frozen bag active
 - **WHEN** a shot ends and the active bag has `frozenDate` and `defrostDate` set
-- **THEN** the shot record SHALL include `bagId`, `frozenDate`, and `defrostDate`
+- **THEN** the shot records that bag's values and shows its `frozenDate` and `defrostDate`
 
 #### Scenario: Shot saved with no active bag
 - **WHEN** a shot ends and `activeBagId` is null
-- **THEN** `bagId`, `frozenDate`, and `defrostDate` SHALL all be null in the shot record
+- **THEN** the shot has no bag and shows no storage dates, unless a bean was typed (`bean-values`)
 
 ### Requirement: Active bag dose/yield stamped on shot save
 On shot save with an active bag (`activeBagId` non-null), the system SHALL update the active bag's `doseWeightG` and `yieldTargetG` to the shot's actual values (which may originate from SAW/profile settings rather than a manual edit), on the background DB thread with no user prompt. The `beansModified` divergence mechanism (and `recomputeBeansModified()`) SHALL be removed from `SettingsDye`, since pre-shot grinder edits write through to the active bag directly.

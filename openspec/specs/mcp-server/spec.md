@@ -401,18 +401,18 @@ The recipe tools SHALL expose `drinkType` on `recipe_list` and `recipe_get`, and
 
 ### Requirement: Bags are creatable via MCP with kind stamped at creation
 
-The MCP server SHALL provide `bag_create` at the write access level, with kind `coffee` (default) or `tea` and at least one of roasterName or coffeeName required. Kind-gated fields SHALL be rejected in both directions, and details SHALL land in the bag blob via the shared merge helper. The created bag SHALL enter the inventory but SHALL NOT become the active bag; `bag_select` activates it.
+The MCP server SHALL provide bag creation through the `bag` tool's `create` action at the write access level, with kind `coffee` (default) or `tea` and at least one of roasterName or coffeeName required. Kind-gated fields SHALL be rejected in both directions, and details SHALL land in the bag blob via the shared merge helper. The created bag SHALL enter the inventory unless created with `inInventory: false`, and SHALL NOT become the active bag; the `select` action activates it.
 
 #### Scenario: Create a tea bag with brewing data
-- **WHEN** an MCP client calls `bag_create` with kind "tea", a brand/name, teaType, and brewTempC
-- **THEN** the bag appears in `bag_list` with kind "tea" and its brewing fields, and the active bag is unchanged
+- **WHEN** an MCP client calls `bag action=create` with kind "tea", a brand/name, teaType, and brewTempC
+- **THEN** the bag appears in `bag action=list` with kind "tea" and its brewing fields, and the active bag is unchanged
 
 #### Scenario: Kind-gated create
-- **WHEN** an MCP client calls `bag_create` with kind "coffee" and a teaType
+- **WHEN** an MCP client calls `bag action=create` with kind "coffee" and a teaType
 - **THEN** the create is rejected with an error naming the tea-only fields
 
 #### Scenario: Coffee-only fields rejected on tea
-- **WHEN** an MCP client calls `bag_create` with kind "tea" and a roastLevel or grinderSetting
+- **WHEN** an MCP client calls `bag action=create` with kind "tea" and a roastLevel or grinderSetting
 - **THEN** the create is rejected with an error naming the coffee-only fields
 
 ### Requirement: Page extraction is drivable and diagnosable via MCP
@@ -1145,15 +1145,15 @@ When the on-machine confirmation dialog for `machine_start` closes without an an
 - **THEN** after the dialog times out the reply's `error` says it was not confirmed before the dialog timed out, and nothing starts
 
 ### Requirement: shots_update reaches every field the shot pages edit
-`shots_update` SHALL accept every shot field the app and web shot pages can set, including a bag pick (`bagId`, copying the bag's snapshot), the equipment package, the taste axes and the storage dates. Storage dates SHALL be validated by the shared bag rules against the shot's own dates, and a refused value SHALL return its reason rather than be dropped.
+`shots_update` SHALL accept every shot field the app and web shot pages can set, including a bag pick (`bagId`), the equipment package and the taste axes. A shot's bean, Bean Base link and storage dates SHALL be set only by `bagId` (the shot records that bag's current bean values); a `bagId` of 0 or less SHALL clear it. A request naming a bean field, `beanBase` or a storage date SHALL be refused with the field's name and a pointer to `bagId`.
 
 #### Scenario: Correcting a shot's storage dates
-- **WHEN** a client sends `defrostDate` and `openedDate` that are in order and not in the future
-- **THEN** the shot stores them
+- **WHEN** a client needs a shot to show different storage dates
+- **THEN** it sends the `bagId` of a bag carrying those dates, and the shot records that bag's values
 
 #### Scenario: A thaw before the freeze is refused
-- **WHEN** a client sends a `defrostDate` earlier than the shot's `frozenDate`
-- **THEN** the update is refused with the reason and nothing is written
+- **WHEN** a client sends `defrostDate` or any other storage date
+- **THEN** the update is refused, names the field, and says to set the bean with `bagId`; nothing is written
 
 #### Scenario: A bag pick refuses fields it would overwrite
 - **WHEN** a client sends `bagId` together with `beanBrand` or a storage date
@@ -1194,3 +1194,10 @@ MCP bag writes SHALL refuse non-empty obsolete equipment, grind and RPM fields w
 #### Scenario: Obsolete bag grind write
 - **WHEN** a client submits a non-empty bag grind
 - **THEN** the write is refused with a reason
+
+### Requirement: The bag tool links a Bean Base entry
+The `bag` tool's create and update actions SHALL accept a Bean Base entry (`beanBase`, as `bean_search` returns it) and the storage dates, so an MCP client can link or correct a past shot's bean with a finished bag that stays out of live inventory. `bean_search` SHALL point clients at the `bag` tool for linking.
+
+#### Scenario: Linking a past shot to a Bean Base entry
+- **WHEN** a client creates a finished bag (`inInventory: false`) with a `beanBase` entry and then calls `shots_update` with that `bagId`
+- **THEN** the shot shows the linked entry and the bag is not in the live inventory

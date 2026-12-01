@@ -65,7 +65,7 @@ public:
     // the version IT introduces, which must not move when a later migration is
     // added. This is not their source — it is the total they must reach, and
     // freshDbCreatesSchema() is what checks that they do.
-    static constexpr int kCurrentSchemaVersion = 55;
+    static constexpr int kCurrentSchemaVersion = 56;
 
     enum class UpgradeFloorProbe { NoDatabase, Supported, BelowFloor, Unknown };
     // Reads the schema version at `path` through its own connection and writes
@@ -190,7 +190,7 @@ public:
     // step (add-recipe-wizard-tea). Emits rankedProfilesForBeanReady() with
     // {"withBean": [...], "similar": [...]}, each entry {profileName, lastUsed},
     // recency-ordered, similar deduped against withBean. Similarity is
-    // teaType (bag-blob JOIN via shots.bag_id) when teaType is non-empty, else
+    // teaType (the shot's bag's blob) when teaType is non-empty, else
     // roast level. Beverage-type filtering is NOT done here — the wizard
     // intersects these names with its drink-type-filtered profile list.
     Q_INVOKABLE void requestRankedProfilesForBean(const QString& beanBrand,
@@ -407,6 +407,14 @@ public:
     // edit's bits are not in the send being acknowledged.
     static bool clearVisualizerDirtyStatic(QSqlDatabase& db, qint64 shotId, quint32 fields, qint64 seq);
     void requestClearVisualizerDirty(qint64 shotId, quint32 fields, qint64 seq);
+    // Marks `fields` unsent as an edit does, seq included, so a send already
+    // in flight does not clear them: the shot's next update sends them.
+    static bool markVisualizerDirtyStatic(QSqlDatabase& db, qint64 shotId, quint32 fields);
+    // The same, for every uploaded shot of the bag but `exceptShotId`. The
+    // number marked, -1 on failure.
+    static int markBagShotsVisualizerDirtyStatic(QSqlDatabase& db, qint64 bagId, quint32 fields,
+                                                 qint64 exceptShotId);
+    void requestMarkVisualizerDirty(qint64 shotId, quint32 fields);
     // Writes a pull's values (VisualizerSync::remoteShotValues) where they
     // differ from the row and the field is not dirty, decided inside the write
     // transaction so an edit saved meanwhile still wins. Marks nothing dirty.
@@ -734,8 +742,10 @@ signals:
     void shotMetadataUpdated(qint64 shotId, bool success);
     void shotWaterResultUpdated(qint64 shotId, const QVariantMap& result);
     void shotWaterResultUpdateFinished(qint64 shotId, bool success);
+    // `refused`: the bean the update named fails the bag rules, and `reason` says
+    // why (CoffeeBag::writeError); sending it again cannot succeed.
     void shotMetadataUpdateRequestFinished(const QString& requestId, qint64 shotId,
-                                           bool success, const QString& reason);
+                                           bool success, const QString& reason, bool refused = false);
     // A Visualizer pull changed these metadata keys (from `previous` to `written`).
     void shotPulledFromVisualizer(qint64 shotId, const QVariantMap& previous, const QVariantMap& written);
 

@@ -5,9 +5,18 @@
 #include "recipestorage.h"
 #include "equipmentstorage.h"
 #include "core/dbutils.h"
+#include "core/shotreviewbaseline.h"
 
 #include <QSqlQuery>
 #include <cmath>
+
+// The bag keys of the plan's beanKeys: what a carried bean copies to the bag.
+inline QStringList shotReviewCarriedBagKeys(const QVariantMap& plan)
+{
+    QVariantMap shotKeys;
+    for (const QString& key : plan.value(QStringLiteral("beanKeys")).toStringList()) shotKeys.insert(key, QVariant());
+    return CoffeeBagStorage::bagFieldsFromShotFields(shotKeys).keys();
+}
 
 inline bool restoreShotReviewWrites(QSqlDatabase& db, const QVariantMap& plan,
                                     const QVariantMap& originalBag, const QVariantMap& originalRecipe,
@@ -17,7 +26,8 @@ inline bool restoreShotReviewWrites(QSqlDatabase& db, const QVariantMap& plan,
     if (!transaction.ok()) return false;
     const qint64 bagId = plan.value(QStringLiteral("bagId")).toLongLong();
     const qint64 recipeId = plan.value(QStringLiteral("recipeId")).toLongLong();
-    const QVariantMap bagFields = plan.value(QStringLiteral("bagPatch")).toMap();
+    QVariantMap bagFields = plan.value(QStringLiteral("bagPatch")).toMap();
+    for (const QString& key : shotReviewCarriedBagKeys(plan)) bagFields.insert(key, QVariant());
     const QVariantMap recipeFields = plan.value(QStringLiteral("recipePatch")).toMap();
     const qint64 equipmentId = plan.value(QStringLiteral("equipmentId")).toLongLong();
     const QVariantMap equipmentFields = plan.value(QStringLiteral("equipmentPatch")).toMap();
@@ -30,13 +40,15 @@ inline bool restoreShotReviewWrites(QSqlDatabase& db, const QVariantMap& plan,
     // Restore only our writes. A later edit to another field, or to one of
     // these fields, belongs to that editor and must survive cancellation.
     for (auto it = bagFields.cbegin(); it != bagFields.cend(); ++it)
-        if (currentBag.value(it.key()) == writtenBag.value(it.key())) bagUndo.insert(it.key(), originalBag.value(it.key()));
+        if (currentBag.value(it.key()) == writtenBag.value(it.key())
+            && writtenBag.value(it.key()) != originalBag.value(it.key()))
+            bagUndo.insert(it.key(), originalBag.value(it.key()));
     for (auto it = recipeFields.cbegin(); it != recipeFields.cend(); ++it)
         if (currentRecipe.value(it.key()) == writtenRecipe.value(it.key())) recipeUndo.insert(it.key(), originalRecipe.value(it.key()));
     for (auto it = equipmentFields.cbegin(); it != equipmentFields.cend(); ++it)
         if (currentEquipment.value(it.key()) == it.value()) equipmentUndo.insert(it.key(), originalEquipment.value(it.key()));
     if (!equipmentUndo.isEmpty() && !EquipmentStorage::updatePackageFieldsStatic(db, equipmentId, equipmentUndo)) return false;
-    if (!bagUndo.isEmpty() && !CoffeeBagStorage::updateBagFieldsStatic(db, bagId, bagUndo)) return false;
+    if (!bagUndo.isEmpty() && !CoffeeBagStorage::updateBagFieldsInTransaction(db, bagId, bagUndo)) return false;
     if (!recipeUndo.isEmpty() && !RecipeStorage::updateRecipeFieldsStatic(db, recipeId, recipeUndo)) return false;
     return transaction.commit();
 }
@@ -130,6 +142,11 @@ inline QString stageShotReviewWrites(QSqlDatabase& db, const DbWriteTxn& transac
     if (!followsApproval(bagPatch, bagSource) || !followsApproval(recipePatch, recipeSource)
         || !followsApproval(equipmentPatch, equipmentSource))
         return QStringLiteral("invalid");
+    const QStringList carriedKeys = bagId > 0 ? shotReviewCarriedBeanKeys(approvedPatch) : QStringList();
+    const bool beanFromShot = plan.value(QStringLiteral("beanFromShot")).toBool();
+    if (beanFromShot != !carriedKeys.isEmpty()
+        || plan.value(QStringLiteral("beanKeys")).toStringList() != carriedKeys)
+        return QStringLiteral("invalid");
     if ((!bagPatch.isEmpty() && bagId <= 0) || (!recipePatch.isEmpty() && recipeId <= 0)
         || (!equipmentPatch.isEmpty() && equipmentId <= 0)
         || (approvedPatch.contains(QStringLiteral("equipmentId")) && equipmentId > 0
@@ -157,8 +174,20 @@ inline QString stageShotReviewWrites(QSqlDatabase& db, const DbWriteTxn& transac
     }
     if (!equipmentPatch.isEmpty() && !EquipmentStorage::updatePackageFieldsStatic(db, equipmentId, equipmentPatch))
         return QStringLiteral("equipmentWriteFailed");
-    if (!bagPatch.isEmpty() && !CoffeeBagStorage::updateBagFieldsStatic(db, bagId, bagPatch))
+    if (!bagPatch.isEmpty() && !CoffeeBagStorage::updateBagFieldsInTransaction(db, bagId, bagPatch))
         return QStringLiteral("bagWriteFailed");
+    if (beanFromShot) {
+        QSqlQuery row(db);
+        if (!row.prepare(QStringLiteral("SELECT bean_values_id FROM shots WHERE id = ?")))
+            return QStringLiteral("unavailable");
+        row.addBindValue(shotId);
+        if (!row.exec() || !row.next()) return QStringLiteral("staleShot");
+        const qint64 valuesId = row.value(0).toLongLong();
+        row.finish();
+        if (valuesId <= 0 || !CoffeeBagStorage::carryValuesInTransaction(db, bagId, valuesId,
+                                                                         shotReviewCarriedBagKeys(plan)))
+            return QStringLiteral("bagWriteFailed");
+    }
     if (!recipePatch.isEmpty() && !RecipeStorage::updateRecipeFieldsStatic(db, recipeId, recipePatch))
         return QStringLiteral("recipeWriteFailed");
     return {};

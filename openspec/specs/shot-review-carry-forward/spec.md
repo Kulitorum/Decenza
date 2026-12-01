@@ -10,7 +10,7 @@ Edits in shot review SHALL save to the completed shot without changing the next-
 
 #### Scenario: Correcting the most recent shot's beans
 - **WHEN** the user selects different beans in the latest shot's review
-- **THEN** the shot's bean snapshot is corrected
+- **THEN** the shot records the selected bag's values
 - **AND** the next-shot bag, recipe, dose, grind, equipment, temperature and yield remain unchanged
 
 #### Scenario: Correcting grind before leaving
@@ -107,3 +107,11 @@ The system SHALL never apply a pending offer automatically. A new machine operat
 #### Scenario: Machine starts while the offer is visible
 - **WHEN** a machine operation starts before the user accepts
 - **THEN** the operation proceeds and the offer is dismissed without applying its changes
+
+### Requirement: An accepted bean correction edits the next shot's bag
+With a bag active, accepting a bean correction SHALL edit that bag, disclosed in the offer, so its current values hold the corrected bean and the next shot records it.
+
+#### Scenario: Corrected roast level
+- **WHEN** the user corrects the latest shot's roast level and accepts the offer
+- **THEN** the bag's current values hold the corrected roast level and the next shot records it
+- **AND** earlier shots keep the roast level they recorded

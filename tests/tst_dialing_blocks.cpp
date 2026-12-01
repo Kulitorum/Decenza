@@ -2564,8 +2564,7 @@ private slots:
                     QStringLiteral("Rao Allongé"), QStringLiteral("allonge"), QStringLiteral("18"));
             QCOMPARE(DialingBlocks::markGrindCalibrationAnchor(db, fine, QStringLiteral("fine")), QString());
             QCOMPARE(DialingBlocks::markGrindCalibrationAnchor(db, coarse, QStringLiteral("coarse")), QString());
-            QSqlQuery edit(db);
-            QVERIFY(edit.exec(QStringLiteral("UPDATE shots SET bean_brand = 'OtherRoaster' WHERE id = %1").arg(coarse)));
+            QVERIFY(ShotRowFixtures::editShotBean(db, coarse, [](CoffeeBag& b) { b.roasterName = "OtherRoaster"; }));
 
             const qint64 pkg = projectionForShot(db, fine).equipmentId;
             const QVariantMap status = DialingBlocks::grindCalibrationForPackage(db, pkg);
@@ -2634,16 +2633,21 @@ private slots:
                          QStringLiteral("TestBean"), QString(), kbOf(QStringLiteral("Adaptive v2")))
                          .value(QStringLiteral("reason")).toString(), QStringLiteral("noEquipment"));
 
-            // A bag with no roaster: its shots store '' and the caller passes a null
+            // A bag with no roaster: its shots' rows store NULL and the caller passes a null
             // QString, which binds SQL NULL. It must still find the bag's shots.
-            QSqlQuery blank(db);
-            QVERIFY(blank.exec(QStringLiteral("UPDATE shots SET bean_brand = ''")));
+            QSqlQuery all(db);
+            QVERIFY(all.exec(QStringLiteral("SELECT id FROM shots")));
+            QList<qint64> shotIds;
+            while (all.next())
+                shotIds << all.value(0).toLongLong();
+            for (qint64 shotId : shotIds)
+                QVERIFY(ShotRowFixtures::editShotBean(db, shotId, [](CoffeeBag& b) { b.roasterName.clear(); }));
             const QVariantMap noRoaster = DialingBlocks::grindSuggestionFor(db, pkg, QString(),
                 QStringLiteral("TestBean"), QString(), kbOf(QStringLiteral("Adaptive v2")));
             QCOMPARE(noRoaster.value(QStringLiteral("setting")).toString(), QStringLiteral("4.5"));
 
             // A package with no grinder gives no number.
-            QVERIFY(blank.exec(QStringLiteral("DELETE FROM equipment_items WHERE kind = 'grinder'")));
+            QVERIFY(all.exec(QStringLiteral("DELETE FROM equipment_items WHERE kind = 'grinder'")));
             QVERIFY(DialingBlocks::grindSuggestionFor(db, pkg, QString(), QStringLiteral("TestBean"),
                         QString(), kbOf(QStringLiteral("Adaptive v2"))).isEmpty());
         });
@@ -2880,9 +2884,8 @@ private slots:
             const qint64 own = ggSeed(db, QStringLiteral("dc"), 5200, QStringLiteral("Cremina"),
                                       QStringLiteral("cremina-lever-machine"), QStringLiteral("19"), 0,
                                       36.0, kDated);
-            QSqlQuery roast(db);
-            QVERIFY(roast.exec(QStringLiteral("UPDATE shots SET roast_date = '2025-10-01' WHERE id = %1").arg(otherRoast)));
-            QVERIFY(roast.exec(QStringLiteral("UPDATE shots SET roast_date = '2026-01-01' WHERE id = %1").arg(own)));
+            QVERIFY(ShotRowFixtures::editShotBean(db, otherRoast, [](CoffeeBag& b) { b.roastDate = "2025-10-01"; }));
+            QVERIFY(ShotRowFixtures::editShotBean(db, own, [](CoffeeBag& b) { b.roastDate = "2026-01-01"; }));
             r = DialingBlocks::grindSuggestionFor(db, pkg, QStringLiteral("TestRoaster"), kDated,
                                                   QStringLiteral("2026-01-01"), kbOf(QStringLiteral("Cremina")));
             QCOMPARE(r.value(QStringLiteral("startShotId")).toLongLong(), own);
@@ -4753,9 +4756,9 @@ private slots:
     // beanbase_json is read by POSITIONAL index in loadShotRecordStatic — a
     // future column inserted mid-SELECT would silently shift the read and
     // every consumer would treat the garbage as "unlinked". Round-trip via
-    // the production write path (updateShotMetadataStatic) pins the index,
-    // the sparse-emit contract, the ""-clears contract, and partial-update
-    // preservation in one go.
+    // the production write path (a bag pick through updateShotMetadataStatic)
+    // pins the index, the sparse-emit contract, the no-bean clear, and
+    // partial-update preservation in one go.
     void beanBaseJsonDbRoundTripAndClear()
     {
         const QString dbPath = freshDbPath();
@@ -4780,8 +4783,11 @@ private slots:
             QVERIFY(!projectionForShot(db, id).toVariantMap().contains("beanBaseJson"));
 
             // Link via the production edit path; byte-identical round-trip.
-            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(
-                db, id, {{"beanBaseJson", blob}}));
+            CoffeeBag bag;
+            bag.roasterName = "Prodigal Coffee";
+            bag.beanBaseData = blob;
+            const qint64 bagId = CoffeeBagStorage::insertBagStatic(db, bag);
+            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, id, {{"bagId", bagId}}));
             rec = ShotHistoryStorage::loadShotRecordStatic(db, id);
             QCOMPARE(rec.beanBaseJson, blob);
             QCOMPARE(projectionForShot(db, id).toVariantMap()
@@ -4793,9 +4799,8 @@ private slots:
             rec = ShotHistoryStorage::loadShotRecordStatic(db, id);
             QCOMPARE(rec.beanBaseJson, blob);
 
-            // "" clears (the unlink-in-edit-mode / MCP {} contract).
-            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(
-                db, id, {{"beanBaseJson", QString()}}));
+            // No bag clears it.
+            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, id, {{"bagId", -1}}));
             rec = ShotHistoryStorage::loadShotRecordStatic(db, id);
             QCOMPARE(rec.beanBaseJson, QString());
             QVERIFY(!projectionForShot(db, id).toVariantMap().contains("beanBaseJson"));

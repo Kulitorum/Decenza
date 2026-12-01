@@ -353,23 +353,21 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
     // ONE concatenated identity expression rather than three OR'd columns, so
     // word-order independence works ACROSS fields: bag:"guji 2026-07" matches a
     // coffee named Guji roasted in July, which a per-column OR would miss
-    // (neither column holds both terms). Roast dates are stored ISO
-    // (YYYY-MM-DD), so the date half of such a term is a numeric prefix —
-    // "july" appears nowhere and would match nothing. Same construction as
+    // (neither column holds both terms). Roast dates are matched as stored —
+    // usually ISO (YYYY-MM-DD), though a migrated shot keeps whatever form it
+    // recorded — so "july" matches nothing. Same construction as
     // grinderIdentityExpr in requestShotsFiltered.
     //
-    // Every column QUALIFIED, like the shots.* rule above and for the same
-    // reason: `roast_date` also exists on `shots` (shothistorystorage.cpp:401).
-    // Unqualified it resolves to the inner scope and is correct today, but a
-    // rename or drop of the bags column would silently turn this into a
-    // correlated subquery matching the shot's own denormalised date — a
-    // plausible wrong row set with NO SQL error, so none of the errorOccurred
-    // machinery would fire. Qualified, that same change is a hard "no such
-    // column" the error path reports.
-    identitySubquery(BagJoin::col(BagJoin::Field::BagId, shotsTable), QStringLiteral("coffee_bags"),
-                     QStringLiteral("LOWER(IFNULL(coffee_bags.coffee_name,'') || ' ' "
-                                    "|| IFNULL(coffee_bags.roaster_name,'') || ' ' "
-                                    "|| IFNULL(coffee_bags.roast_date,''))"),
+    // It matches what each shot recorded — its own bean values row — so a
+    // renamed bag's older shots keep answering to the old name. Every column
+    // qualified, so a renamed column is a hard "no such column" the error path
+    // reports rather than a correlated match on some other table. Request to
+    // results, M5 Max debug build, median / worst: 6,111 shots 5 / 7 ms;
+    // 24,444 shots 7 / 9 ms.
+    identitySubquery(shotsTable + QStringLiteral(".bean_values_id"), QStringLiteral("bean_values"),
+                     QStringLiteral("LOWER(IFNULL(bean_values.coffee_name,'') || ' ' "
+                                    "|| IFNULL(bean_values.roaster_name,'') || ' ' "
+                                    "|| IFNULL(bean_values.roast_date,''))"),
                      filter.bagTerm);
     if (filter.minEnjoyment >= 0) {
         conditions << "shots.enjoyment >= ?";
@@ -536,6 +534,30 @@ void ShotHistoryStorage::requestShotsFilteredImpl(const QString& requestId,
                 "WHERE kind = 'grinder' AND ") + grinderTerms + QStringLiteral(")");
     }
 
+    // Nor is the bean (migration 56): it lives in the bean values row the shot
+    // links, indexed by bean_values_fts with shots_fts's tokenizer, so case and
+    // accents fold alike ("cafe" finds "Café"). Each typed word matches
+    // shots_fts OR that bean, and every word must match, so "ethiopia fruity"
+    // still finds an Ethiopia shot noted fruity. Request to results, 50-row
+    // page, M5 Max debug build, median / worst over five searches: 6,111 shots
+    // 8-14 / 21 ms (no text 4 / 6 ms); 24,444 shots 11-37 / 42 ms, level with
+    // the LIKE match it replaced, measured alongside.
+    QString textMatchClause;
+    if (!ftsQuery.isEmpty()) {
+        QStringList perWord;
+        for (const QString& word : filter.searchText.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+            const QString wordFts = formatFtsQuery(word);
+            if (wordFts.isEmpty())
+                continue;
+            perWord << QStringLiteral("(shots.id IN (SELECT rowid FROM shots_fts WHERE shots_fts MATCH '")
+                    + wordFts
+                    + QStringLiteral("') OR shots.bean_values_id IN "
+                                     "(SELECT rowid FROM bean_values_fts WHERE bean_values_fts MATCH '")
+                    + wordFts + QStringLiteral("'))");
+        }
+        textMatchClause = QStringLiteral("(") + perWord.join(QStringLiteral(" AND ")) + QStringLiteral(")");
+    }
+
     // A recipe's name lives in `recipes`, not in shots_fts (which is external-
     // content on `shots` and so can only ever index shots columns), so a bare
     // search term reaches it the same way a grinder name does: resolve the term
@@ -598,10 +620,9 @@ void ShotHistoryStorage::requestShotsFilteredImpl(const QString& requestId,
             extraConditions = whereClause;
             extraConditions.replace(extraConditions.indexOf("WHERE"), 5, "AND");
         }
-        const QString ftsMatch = QString("shots.id IN (SELECT rowid FROM shots_fts WHERE shots_fts MATCH '%1')")
-                                     .arg(ftsQuery);
         const QString freeTextMatch =
-            QStringLiteral("(") + ftsMatch + grinderMatchClause + recipeMatchClause + QStringLiteral(") ");
+            QStringLiteral("(") + textMatchClause + grinderMatchClause + recipeMatchClause
+            + QStringLiteral(") ");
 
         sql = QStringLiteral("SELECT ") + kShotListColumns + kShotListFrom
               + QStringLiteral("WHERE ") + freeTextMatch
@@ -985,7 +1006,7 @@ QVariantMap ShotHistoryStorage::loadRankedProfilesForBeanStatic(QSqlDatabase& db
     if (!teaType.isEmpty()) {
         similar = runTier(QStringLiteral(
             "SELECT s.profile_name, MAX(s.timestamp) AS last_used FROM shots s %1 "
-            "JOIN coffee_bags b ON b.id = %2 "
+            "JOIN bags_current b ON b.id = %2 "
             "WHERE LOWER(COALESCE(json_extract(b.beanbase_json,'$.teaType'),'')) = LOWER(?) "
             "AND NOT (%3) "
             "AND COALESCE(s.profile_name,'') != '' "
@@ -1336,7 +1357,7 @@ QVariantMap ShotHistoryStorage::loadRecipeGrindDefaultStatic(QSqlDatabase& db,
     QSet<QString> identities;
     if (haveNames) {
         QSqlQuery bags(db);
-        if (!bags.exec(QStringLiteral("SELECT roaster_name, coffee_name, beanbase_id FROM coffee_bags")))
+        if (!bags.exec(QStringLiteral("SELECT roaster_name, coffee_name, beanbase_id FROM bags_current")))
             return failed("bag", bags);
         while (bags.next()) {
             const QString candidate = bags.value(2).toString().trimmed();

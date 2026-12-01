@@ -43,6 +43,16 @@ inline bool localePrefersMonthFirst()
 // the trailing group must be a 4-digit year and the lead two groups are
 // month/day: when only one order yields a valid calendar date we take it, and
 // when both do (e.g. 01.02.2025) we fall back to the locale's component order.
+inline QString toIso(const QString& raw);
+
+// The day a stored roast date names, for comparing two of them: de1app's "--"
+// is no date, the same as an empty one.
+inline QString dayKey(const QString& raw)
+{
+    const QString s = raw.trimmed();
+    return s == QLatin1String("--") ? QString() : toIso(s);
+}
+
 inline QString toIso(const QString& raw)
 {
     const QString s = raw.trimmed();

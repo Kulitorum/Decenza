@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shotreviewbaseline.h"
+#include "network/beanbase_blob.h"
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -8,9 +9,19 @@
 // between an old shot and the live dial. The caller supplies the opening and
 // last successfully saved values for this review session.
 inline QVariantMap shotReviewProposal(const ShotReviewSetup& setup,
-                                      const QVariantMap& opening,
-                                      const QVariantMap& saved)
+                                      const QVariantMap& openingState,
+                                      const QVariantMap& savedState)
 {
+    // A picked bag's blob carries the bag's markers; the shot it was saved to
+    // never does. Compare and carry the values only.
+    const auto valuesBlob = [](QVariantMap state) {
+        const QVariant blob = state.value(QStringLiteral("beanBaseJson"));
+        if (blob.metaType().id() == QMetaType::QString)
+            state.insert(QStringLiteral("beanBaseJson"), BeanBaseBlob::valuesOnly(blob.toString()));
+        return state;
+    };
+    const QVariantMap opening = valuesBlob(openingState);
+    const QVariantMap saved = valuesBlob(savedState);
     QVariantMap patch;
     QVariantList changes;
     bool valid = true;
@@ -63,7 +74,7 @@ inline QVariantMap shotReviewProposal(const ShotReviewSetup& setup,
     add(QStringLiteral("roastDate"), setup.roastDate);
     add(QStringLiteral("roastLevel"), setup.roastLevel);
     add(QStringLiteral("beanBaseId"), setup.beanBaseId);
-    add(QStringLiteral("beanBaseJson"), setup.beanBaseData);
+    add(QStringLiteral("beanBaseJson"), BeanBaseBlob::valuesOnly(setup.beanBaseData));
     add(QStringLiteral("doseWeight"), setup.brew.doseG, true);
     add(QStringLiteral("grinderSetting"), setup.brew.grindSetting);
     add(QStringLiteral("rpm"), setup.brew.grindRpm, true);

@@ -362,7 +362,7 @@ void NativeBagServiceSource::finishOperation(const QString& requestId, const QSt
 }
 
 void NativeBagServiceSource::execute(QString requestId, QString operation, qint64 bagId,
-                                     QVariantMap fields, bool propagateBeanBase,
+                                     QVariantMap fields,
                                      QVariantMap expectedEditable, qint64 expectedActiveBagId)
 {
     const RequestStart start = m_requests.begin(requestId);
@@ -385,7 +385,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
     }
     if (operation == QLatin1String("activate")) {
         if (!m_dye || (bagId != -1 && (bagId <= 0 || bagId > std::numeric_limits<int>::max()))
-            || !fields.isEmpty() || propagateBeanBase || !expectedEditable.isEmpty()
+            || !fields.isEmpty() || !expectedEditable.isEmpty()
             || expectedActiveBagId != -1) {
             reject(QStringLiteral("invalidRequest"));
             return;
@@ -408,7 +408,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
         return;
     }
     if (operation == QLatin1String("create")) {
-        if (bagId > 0 || propagateBeanBase || !expectedEditable.isEmpty() || expectedActiveBagId != -1
+        if (bagId > 0 || !expectedEditable.isEmpty() || expectedActiveBagId != -1
             || !validPatch(fields, true)
             || !CoffeeBag::writeError({}, fields, QDate::currentDate()).isEmpty()) {
             reject(QStringLiteral("invalidFields"));
@@ -424,7 +424,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
     if (operation == QLatin1String("update") || operation == QLatin1String("markEmpty")
         || operation == QLatin1String("restore")) {
         if (bagId <= 0 || (operation != QLatin1String("update") &&
-            (!fields.isEmpty() || propagateBeanBase || !expectedEditable.isEmpty() || expectedActiveBagId != -1))) {
+            (!fields.isEmpty() || !expectedEditable.isEmpty() || expectedActiveBagId != -1))) {
             reject(QStringLiteral("invalidRequest"));
             return;
         }
@@ -476,13 +476,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
             reject(QStringLiteral("invalidFields"));
             return;
         }
-        if (propagateBeanBase && !fields.contains(QStringLiteral("beanBaseId"))
-            && !fields.contains(QStringLiteral("beanBaseData"))
-            && !fields.contains(QStringLiteral("beanBaseDataPatch"))) {
-            reject(QStringLiteral("invalidRequest"));
-            return;
-        }
-        m_storage->requestUpdateBagWithCompletion(bagId, fields, propagateBeanBase, this,
+        m_storage->requestUpdateBagWithCompletion(bagId, fields, this,
             [this, requestId, operation](qint64 resultId, bool success,
                                          const QString& refusal, const QString& reason) {
                 finishOperation(requestId, operation, resultId, success,
@@ -491,7 +485,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
         return;
     }
     if (operation == QLatin1String("delete")) {
-        if (bagId <= 0 || !fields.isEmpty() || propagateBeanBase || !expectedEditable.isEmpty()
+        if (bagId <= 0 || !fields.isEmpty() || !expectedEditable.isEmpty()
             || expectedActiveBagId != -1) {
             reject(QStringLiteral("invalidRequest"));
             return;
@@ -503,7 +497,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
         return;
     }
     if (operation == QLatin1String("markAiPageSearched")) {
-        if (bagId <= 0 || !fields.isEmpty() || propagateBeanBase || !expectedEditable.isEmpty()
+        if (bagId <= 0 || !fields.isEmpty() || !expectedEditable.isEmpty()
             || expectedActiveBagId != -1) {
             reject(QStringLiteral("invalidRequest"));
             return;
@@ -515,7 +509,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
         return;
     }
     if (operation == QLatin1String("touchLastUsed")) {
-        if (bagId <= 0 || !fields.isEmpty() || propagateBeanBase || !expectedEditable.isEmpty()
+        if (bagId <= 0 || !fields.isEmpty() || !expectedEditable.isEmpty()
             || expectedActiveBagId != -1) {
             reject(QStringLiteral("invalidRequest"));
             return;

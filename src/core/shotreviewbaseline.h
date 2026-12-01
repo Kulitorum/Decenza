@@ -4,9 +4,38 @@
 #include "core/yieldspec.h"
 
 #include <QHash>
+#include <QStringList>
+#include <QVariantMap>
 #include <cmath>
 #include <optional>
 #include <utility>
+
+// The correction keys that name the next shot's bean. With a bag active they
+// reach it as a bag edit (bean-values), never the dial alone.
+inline const QStringList& shotReviewBeanKeys()
+{
+    static const QStringList keys{QStringLiteral("bagId"), QStringLiteral("beanBrand"),
+                                  QStringLiteral("beanType"), QStringLiteral("roastDate"),
+                                  QStringLiteral("roastLevel"), QStringLiteral("beanBaseId"),
+                                  QStringLiteral("beanBaseJson")};
+    return keys;
+}
+
+// The bean keys a review carries to the bag: the corrected ones, and the whole
+// identity when any of it was, so the canonical link stays the names'. A bag
+// switch alone carries none.
+inline QStringList shotReviewCarriedBeanKeys(const QVariantMap& patch)
+{
+    static const QStringList identity{QStringLiteral("beanBrand"), QStringLiteral("beanType"),
+                                      QStringLiteral("beanBaseId"), QStringLiteral("beanBaseJson")};
+    bool identityCorrected = false;
+    for (const QString& key : identity) identityCorrected = identityCorrected || patch.contains(key);
+    QStringList keys;
+    for (const QString& key : shotReviewBeanKeys())
+        if (key != QLatin1String("bagId") && (patch.contains(key) || (identityCorrected && identity.contains(key))))
+            keys.append(key);
+    return keys;
+}
 
 // The setup used to decide whether a review may offer changes. It is separate
 // from the shot record, which can be edited and can be assembled after the pour.

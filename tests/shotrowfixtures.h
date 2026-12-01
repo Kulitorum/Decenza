@@ -28,6 +28,9 @@
 #include "history/shothistorystorage.h"
 #include "history/shotprojection.h"
 #include "history/equipmentstorage.h"
+#include "history/coffeebagstorage.h"
+#include "network/beanbase_blob.h"
+#include "profile/beveragetype.h"
 #include "history/upgradefloor.h"
 
 namespace ShotRowFixtures {
@@ -78,9 +81,8 @@ struct ShotRow {
     // #1161: why the shot ended → shots.stopped_by. "" by default so
     // existing fixtures are unaffected (sparse-omitted from the blocks).
     QString stoppedBy{};
-    // Bean storage lifecycle snapshot (bean-freshness-followup) → shots
-    // frozen_date/defrost_date/storage_hint/opened_date. "" by default so
-    // existing fixtures are unaffected (sparse-omitted from the blocks).
+    // Bean storage lifecycle (bean-freshness-followup), recorded in the shot's
+    // bean values row with the names above. "" by default.
     QString frozenDate{};
     QString defrostDate{};
     QString storageHint{};
@@ -111,6 +113,75 @@ void withRawDb(const QString& path, const QString& connName, Work&& work)
     }
     QSqlDatabase::removeDatabase(connName);
     QVERIFY2(openError.isEmpty(), qPrintable(openError));
+}
+
+// The coffee bag tables as the app has them: the schema-41 baseline plus the
+// bag half of migration 56. The one way a test builds bag tables directly.
+inline bool createBagTables(QSqlDatabase& db)
+{
+    QString error;
+    if (CoffeeBagStorage::ensureTableStatic(db) && CoffeeBagStorage::migrateBagValuesStatic(db, &error))
+        return true;
+    qWarning() << "createBagTables:" << error;
+    return false;
+}
+
+// The bean_values row a fixture shot links, as the app's save and import link
+// it: the bag's current row, or the typed bean placed by "Finding a bag for a
+// bean". 0 when there is no bean.
+inline qint64 beanValuesFor(QSqlDatabase& db, qint64 bagId, CoffeeBag bean,
+                            const QString& beverageType = QStringLiteral("espresso"),
+                            const QString& beanNotes = {})
+{
+    if (bagId > 0)
+        return CoffeeBagStorage::currentValuesIdStatic(db, bagId);
+    bean.kind = BeverageType::bagKind(beverageType);
+    const qint64 id = CoffeeBagStorage::placeBeanStatic(db, bean, beanNotes);
+    if (id < 0)
+        qWarning() << "beanValuesFor: placing the bean failed";
+    return id;
+}
+
+// Re-point one shot at the bean it recorded with `edit` applied, through the
+// production correction (ShotHistoryStorage::updateShotMetadataStatic).
+// Replaces a raw `UPDATE shots SET bean_brand = ...` from before bean values.
+template<typename Edit>
+inline bool editShotBean(QSqlDatabase& db, qint64 shotId, Edit&& edit)
+{
+    const ShotRecord record = ShotHistoryStorage::loadShotRecordStatic(db, shotId);
+    const auto fields = [](const CoffeeBag& b) {
+        return QVariantMap{{"beanBrand", b.roasterName}, {"beanType", b.coffeeName},
+                           {"roastDate", b.roastDate}, {"roastLevel", b.roastLevel},
+                           {"beanBaseJson", b.beanBaseData}, {"beanBaseId", b.beanBaseId},
+                           {"frozenDate", b.frozenDate}, {"defrostDate", b.defrostDate},
+                           {"storageHint", b.storageHint}, {"openedDate", b.openedDate}};
+    };
+    CoffeeBag bean;
+    bean.roasterName = record.summary.beanBrand;
+    bean.coffeeName = record.summary.beanType;
+    bean.roastDate = record.roastDate;
+    bean.roastLevel = record.roastLevel;
+    bean.beanBaseData = record.beanBaseJson;
+    bean.beanBaseId = BeanBaseBlob::canonicalId(record.beanBaseJson);
+    bean.frozenDate = record.frozenDate;
+    bean.defrostDate = record.defrostDate;
+    bean.storageHint = record.storageHint;
+    bean.openedDate = record.openedDate;
+    const QVariantMap before = fields(bean);
+    edit(bean);
+    QVariantMap corrections;
+    const QVariantMap after = fields(bean);
+    for (auto it = after.cbegin(); it != after.cend(); ++it)
+        if (it.value() != before.value(it.key()))
+            corrections.insert(it.key(), it.value());
+    if (corrections.isEmpty())
+        return true;
+    QString refusal;
+    if (!ShotHistoryStorage::updateShotMetadataStatic(db, shotId, corrections, &refusal)) {
+        qWarning() << "editShotBean failed:" << refusal;
+        return false;
+    }
+    return true;
 }
 
 // Find-or-create the package for a fixture row's full equipment identity.
@@ -159,24 +230,32 @@ inline qint64 insertShot(QSqlDatabase& db, const ShotRow& r)
         uuid = QStringLiteral("fixture-auto-%1").arg(++autoUuid);
     }
 
+    CoffeeBag bean;
+    bean.roasterName = r.beanBrand;
+    bean.coffeeName = r.beanType;
+    bean.roastLevel = r.roastLevel;
+    bean.frozenDate = r.frozenDate;
+    bean.defrostDate = r.defrostDate;
+    bean.storageHint = r.storageHint;
+    bean.openedDate = r.openedDate;
+    const qint64 beanValuesId = beanValuesFor(db, 0, bean, r.beverageType);
+
     QSqlQuery q(db);
     q.prepare(QStringLiteral(R"(
         INSERT INTO shots (
             uuid, timestamp, profile_name, beverage_type,
             duration_seconds, final_weight, dose_weight,
-            bean_brand, bean_type, roast_level,
+            bean_values_id,
             grinder_setting, rpm, equipment_id,
             enjoyment, espresso_notes, profile_kb_id,
-            profile_json, yield_override, temperature_override, stopped_by,
-            frozen_date, defrost_date, storage_hint, opened_date
+            profile_json, yield_override, temperature_override, stopped_by
         ) VALUES (
             :uuid, :timestamp, :profile_name, :beverage_type,
             :duration, :final_weight, :dose_weight,
-            :bean_brand, :bean_type, :roast_level,
+            :bean_values_id,
             :grinder_setting, :rpm, :equipment_id,
             :enjoyment, :espresso_notes, :profile_kb_id,
-            :profile_json, :yield_override, :temperature_override, :stopped_by,
-            :frozen_date, :defrost_date, :storage_hint, :opened_date
+            :profile_json, :yield_override, :temperature_override, :stopped_by
         )
     )"));
     q.bindValue(":uuid", uuid);
@@ -186,9 +265,7 @@ inline qint64 insertShot(QSqlDatabase& db, const ShotRow& r)
     q.bindValue(":duration", r.duration);
     q.bindValue(":final_weight", r.finalWeight);
     q.bindValue(":dose_weight", r.doseWeight);
-    q.bindValue(":bean_brand", r.beanBrand);
-    q.bindValue(":bean_type", r.beanType);
-    q.bindValue(":roast_level", r.roastLevel);
+    q.bindValue(":bean_values_id", beanValuesId > 0 ? QVariant(beanValuesId) : QVariant());
     q.bindValue(":grinder_setting", r.grinderSetting);
     // NULL when unset, matching a shot with no recorded RPM — a 0 here
     // would still read as "not recorded" downstream, but NULL is what the
@@ -202,10 +279,6 @@ inline qint64 insertShot(QSqlDatabase& db, const ShotRow& r)
     q.bindValue(":yield_override", r.targetWeight);
     q.bindValue(":temperature_override", r.temperatureOverride);
     q.bindValue(":stopped_by", r.stoppedBy);
-    q.bindValue(":frozen_date", r.frozenDate.isEmpty() ? QVariant() : r.frozenDate);
-    q.bindValue(":defrost_date", r.defrostDate.isEmpty() ? QVariant() : r.defrostDate);
-    q.bindValue(":storage_hint", r.storageHint.isEmpty() ? QVariant() : r.storageHint);
-    q.bindValue(":opened_date", r.openedDate.isEmpty() ? QVariant() : r.openedDate);
     if (!q.exec ()) {
         qWarning() << "insertShot failed:" << q.lastError().text();
         return -1;
@@ -289,11 +362,58 @@ inline bool hasIndex(QSqlDatabase& db, const QString& indexName)
     return q.exec() && q.next();
 }
 
+// Migration 56 moved the bean onto bean_values rows. A test that rewinds a
+// current DB below 56 puts the bag and shot bean columns back, filled from the
+// rows, so the replayed chain sees the shape it ran on.
+inline bool restoreLegacyBeanShape(QSqlDatabase& db)
+{
+    static const char* const valueColumns[] = {
+        "roaster_name", "coffee_name", "roast_date", "roast_level", "beanbase_id", "beanbase_json",
+        "frozen_date", "defrost_date", "storage_hint", "opened_date"};
+    static const char* const shotColumns[] = {
+        "bean_brand", "bean_type", "roast_date", "roast_level", "beanbase_id", "beanbase_json",
+        "frozen_date", "defrost_date", "storage_hint", "opened_date", "bean_notes", "bag_id"};
+    QStringList statements;
+    for (const char* column : valueColumns)
+        statements << QStringLiteral("ALTER TABLE coffee_bags ADD COLUMN %1 TEXT").arg(QLatin1String(column));
+    for (const char* column : valueColumns)
+        statements << QStringLiteral("UPDATE coffee_bags SET %1 = (SELECT v.%1 FROM bean_values v "
+                                     "WHERE v.id = coffee_bags.current_values_id)").arg(QLatin1String(column));
+    for (const char* column : shotColumns)
+        statements << QStringLiteral("ALTER TABLE shots ADD COLUMN %1 %2")
+                          .arg(QLatin1String(column), QLatin1String(column) == QLatin1String("bag_id")
+                                                          ? QStringLiteral("INTEGER") : QStringLiteral("TEXT"));
+    for (int i = 0; i < 12; ++i) {
+        const QString source = i < 10 ? QLatin1String(valueColumns[i])
+                                      : QLatin1String(i == 10 ? "bean_notes" : "bag_id");
+        statements << QStringLiteral("UPDATE shots SET %1 = (SELECT v.%2 FROM bean_values v "
+                                     "WHERE v.id = shots.bean_values_id)").arg(QLatin1String(shotColumns[i]), source);
+    }
+    statements << QStringLiteral("DROP VIEW IF EXISTS bags_current")
+               << QStringLiteral("DROP INDEX IF EXISTS idx_shots_bean_values")
+               << QStringLiteral("DROP TABLE IF EXISTS bean_values_fts")
+               << QStringLiteral("DROP TABLE bean_values")
+               << QStringLiteral("ALTER TABLE shots DROP COLUMN bean_values_id")
+               << QStringLiteral("ALTER TABLE coffee_bags DROP COLUMN current_values_id")
+               << QStringLiteral("ALTER TABLE coffee_bags DROP COLUMN beanbase_markers");
+    QSqlQuery q(db);
+    for (const QString& sql : statements) {
+        if (!q.exec(sql)) {
+            qWarning() << "restoreLegacyBeanShape:" << sql << "-" << q.lastError().text();
+            return false;
+        }
+    }
+    return true;
+}
+
 // Migration 52 dropped coffee_bags' dial columns. A test that rewinds a current
 // DB below 52 puts them back so the replayed chain sees the shape it ran on
-// (migrations 30 and 52 read coffee_bags.grinder_setting).
+// (migrations 30 and 52 read coffee_bags.grinder_setting). Below 52 is below
+// 56 too, so the bean shape comes back first.
 inline bool restoreLegacyBagColumns(QSqlDatabase& db)
 {
+    if (hasColumn(db, QStringLiteral("shots"), QStringLiteral("bean_values_id")) && !restoreLegacyBeanShape(db))
+        return false;
     QSqlQuery q(db);
     for (const char* column : {"grinder_setting TEXT", "equipment_id INTEGER", "rpm INTEGER"}) {
         if (!q.exec(QStringLiteral("ALTER TABLE coffee_bags ADD COLUMN %1").arg(QLatin1String(column)))) {

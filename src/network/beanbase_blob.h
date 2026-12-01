@@ -29,6 +29,33 @@ inline bool isLinked(const QString& blob)
     return !obj.value(QStringLiteral("id")).toVariant().toString().isEmpty();
 }
 
+// Bag markers (bean-values "Bag markers are not part of the bean values"): work
+// done ON a bag, kept in coffee_bags.beanbase_markers and merged into the bag's
+// blob on read. A shot's values never hold them.
+inline const QStringList& markerKeys()
+{
+    static const QStringList keys{QStringLiteral("linkChecked"), QStringLiteral("linkDead"),
+                                  QStringLiteral("aiPageSearched")};
+    return keys;
+}
+
+// `blob` as a shot records it: markers removed, compact JSON, so a bag's blob
+// and a shot's compare equal when they hold the same values. A blob that is not
+// a JSON object is returned whole.
+inline QString valuesOnly(const QString& blob)
+{
+    if (blob.trimmed().isEmpty())
+        return QString();
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(blob.toUtf8(), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject())
+        return blob;
+    QJsonObject obj = doc.object();
+    for (const QString& key : markerKeys())
+        obj.remove(key);
+    return obj.isEmpty() ? QString() : QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+}
+
 // Visualizer canonical UUID for shot PATCH linkage, or "" when the blob is
 // empty, corrupt, or Bean-Base-sourced without a canonical id. The emit-only
 // contract lives on this emptiness: callers must NOT write the key (let

@@ -19,6 +19,7 @@
 #include "ble/refractometers/refractometerproxy.h"
 #include "core/dbutils.h"
 #include "core/shotreviewproposal.h"
+#include "network/beanbase_blob.h"
 #include "core/shotreviewpersistentplan.h"
 #include "history/shotreviewcommit.h"
 #include "history/shothistorystorage.h"
@@ -134,12 +135,12 @@ NativeShotReviewActionSource::NativeShotReviewActionSource(MainController* contr
             if (success) invalidateCarryForShot(shotId);
         });
         connect(controller->shotHistory(), &ShotHistoryStorage::shotMetadataUpdateRequestFinished,
-                this, [this](const QString& id, qint64 shotId, bool success, const QString& reason) {
+                this, [this](const QString& id, qint64 shotId, bool success, const QString& reason, bool refused) {
             const auto it = m_pendingReviewShotWrites.find(id);
             if (it == m_pendingReviewShotWrites.end() || it.value() != shotId) return;
             m_pendingReviewShotWrites.erase(it);
             finish(id, QStringLiteral("updateReviewShot"), success,
-                   {{QStringLiteral("shotId"), shotId}}, reason);
+                   {{QStringLiteral("shotId"), shotId}, {QStringLiteral("refused"), refused}}, reason);
         });
     }
     if (controller->bagStorage()) {
@@ -500,6 +501,8 @@ void NativeShotReviewActionSource::finishCarryPreview(const QString& requestId,
                 return;
             }
         }
+        if (field.key() == QLatin1String("beanBaseJson"))
+            savedValue = BeanBaseBlob::valuesOnly(savedValue.toString());
         const bool numeric = field.key() == QLatin1String("doseWeight")
             || field.key() == QLatin1String("rpm") || field.key() == QLatin1String("bagId")
             || field.key() == QLatin1String("equipmentId");
@@ -972,8 +975,13 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
                         && currentProposal->requestId == proposal.requestId)
                         self->m_reviewProposals.remove(reviewId);
                     if (error.isEmpty()) {
-                        if (!proposal.persistentPlan.value(QStringLiteral("bagPatch")).toMap().isEmpty())
+                        const QVariantMap& plan = proposal.persistentPlan;
+                        const bool beanCarried = plan.value(QStringLiteral("beanFromShot")).toBool();
+                        if (beanCarried || !plan.value(QStringLiteral("bagPatch")).toMap().isEmpty())
                             emit self->m_controller->bagStorage()->bagsChanged();
+                        if (beanCarried)
+                            emit self->m_controller->bagStorage()->bagVisualizerFieldsChanged(
+                                plan.value(QStringLiteral("bagId")).toLongLong());
                         if (!proposal.persistentPlan.value(QStringLiteral("recipePatch")).toMap().isEmpty())
                             emit self->m_controller->recipeStorage()->recipesChanged();
                         if (!proposal.persistentPlan.value(QStringLiteral("equipmentPatch")).toMap().isEmpty())

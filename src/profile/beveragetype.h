@@ -42,6 +42,11 @@ inline QString group(const QString& beverageType) {
     return QStringLiteral("espresso");
 }
 
+// The coffee_bags kind a shot of this beverage draws from.
+inline QString bagKind(const QString& beverageType) {
+    return group(beverageType) == QLatin1String("tea") ? QStringLiteral("tea") : QStringLiteral("coffee");
+}
+
 // The picker's Beverage chip bucket (profile-picker spec): espresso (incl.
 // empty/unknown), filter, tea, maintenance. NOT group() above — that
 // one leaves "manual" as espresso for the ratio rule, while the picker's

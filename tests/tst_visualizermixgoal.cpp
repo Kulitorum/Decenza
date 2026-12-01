@@ -2,6 +2,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QTimeZone>
 
 #include "network/visualizeruploader.h"
 #include "history/shotprojection.h"
@@ -131,6 +132,113 @@ private slots:
         QVERIFY(body["espresso_enjoyment"].isNull());
         QCOMPARE(body["espresso_notes"].toString(), QStringLiteral("<p>sour<br>try finer</p>"));
         QVERIFY(VisualizerUploader::buildShotUpdateBody(p, VisualizerSync::kAllFields).contains("bean_brand"));
+    }
+
+    // A re-pointed shot follows its bag's Visualizer bag, or is unlinked, always
+    // with its own bean and canonical id: an account without Coffee Management
+    // (or one not yet known to have it) drops coffee_bag_id and keeps the bean.
+    void repointedShotLinksOrUnlinks() {
+        namespace VS = VisualizerSync;
+        ShotProjection p = baseProjection();
+        p.beanBrand = QStringLiteral("Onyx");
+        p.beanType = QStringLiteral("Geometry");
+        const QJsonObject relink = VisualizerUploader::buildShotUpdateBody(p, VS::CoffeeBag, "viz-b");
+        QCOMPARE(relink["coffee_bag_id"].toString(), QStringLiteral("viz-b"));
+        QCOMPARE(relink["bean_brand"].toString(), QStringLiteral("Onyx"));
+        QVERIFY(relink.contains("canonical_coffee_bag_id") && relink["canonical_coffee_bag_id"].isNull());
+        QVERIFY(!VisualizerUploader::buildShotUpdateBody(p, VS::kAllFields, "viz-b").contains("coffee_bag_id"));
+
+        const QJsonObject unlink = VisualizerUploader::buildShotUpdateBody(p, VS::CoffeeBag, QString());
+        QVERIFY(unlink.contains("coffee_bag_id") && unlink["coffee_bag_id"].isNull());
+        QCOMPARE(unlink["bean_brand"].toString(), QStringLiteral("Onyx"));
+        QCOMPARE(unlink["bean_type"].toString(), QStringLiteral("Geometry"));
+        QVERIFY(unlink.contains("canonical_coffee_bag_id") && unlink["canonical_coffee_bag_id"].isNull());
+
+        p.beanBaseJson = QStringLiteral(R"({"visualizerCanonicalId":"canon-1","roasterName":"Onyx","roastName":"Geometry"})");
+        QCOMPARE(VisualizerUploader::buildShotUpdateBody(p, VS::CoffeeBag, "viz-b")["canonical_coffee_bag_id"].toString(),
+                 QStringLiteral("canon-1"));
+
+        // A cleared bean is sent cleared.
+        ShotProjection cleared = baseProjection();
+        const QJsonObject none = VisualizerUploader::buildShotUpdateBody(cleared, VS::CoffeeBag, QString());
+        QVERIFY(none["coffee_bag_id"].isNull() && none["bean_brand"].isNull() && none["canonical_coffee_bag_id"].isNull());
+    }
+
+    // The upload read-back keeps a bag's one Visualizer bag: a shot Visualizer
+    // filed elsewhere follows the bag, and a first link must match the bag's
+    // current values the way Visualizer matches (case, spacing, the same day).
+    void readBackKeepsTheBagsLink() {
+        using RB = VisualizerUploader::ReadBack;
+        const QVariantMap beforeRename{{"beanBrand", "Onyx"}, {"beanType", "Peru Honey"}, {"roastDate", "2026-07-04"}};
+        QVariantMap bag{{"roasterName", "Onyx"}, {"coffeeName", "Peru Honey V2"}, {"roastDate", "2026-07-04"},
+                        {"visualizerBagId", "viz-a"}};
+        QCOMPARE(VisualizerUploader::decideReadBack(bag, "viz-a", beforeRename), RB::Enrich);
+        QCOMPARE(VisualizerUploader::decideReadBack(bag, "viz-old", beforeRename), RB::RelinkShotToOwnBag);
+        bag["visualizerBagId"] = QString();
+        QCOMPARE(VisualizerUploader::decideReadBack(bag, "viz-old", beforeRename), RB::FindOrCreateMatching);
+        const QVariantMap current{{"beanBrand", " onyx"}, {"beanType", "peru  HONEY v2"}, {"roastDate", "2026-07-04"}};
+        QCOMPARE(VisualizerUploader::decideReadBack(bag, "viz-new", current), RB::LinkBagToServerBag);
+        // de1app's "--" is no roast date to Visualizer too (date_parseable.rb).
+        QVariantMap undated = bag;
+        undated["roastDate"] = QStringLiteral("--");
+        QCOMPARE(VisualizerUploader::decideReadBack(undated, "viz-new", QVariantMap{{"beanBrand", "Onyx"},
+                                                    {"beanType", "Peru Honey V2"}, {"roastDate", ""}}),
+                 RB::LinkBagToServerBag);
+    }
+
+    // A bag whose Visualizer bag is gone links the one the upload was filed
+    // under in a single write, nothing of it seen, so a pull fills only the
+    // bag's blanks rather than taking that bag's values over the bag's own.
+    void refusedLinkRelinksUnseen() {
+        namespace VS = VisualizerSync;
+        QVariantMap bag{{"id", 7}, {"roasterName", "Onyx"}, {"coffeeName", "Peru Honey V2"},
+                        {"roastDate", "2026-07-04"}, {"roastLevel", "Light"}, {"visualizerBagId", "viz-gone"},
+                        {"visualizerSeen", R"({"roast_level":"Light"})"}};
+        const QVariantMap current{{"beanBrand", "Onyx"}, {"beanType", "Peru Honey V2"}, {"roastDate", "2026-07-04"}};
+        const auto plan = VisualizerUploader::planRefusedLink(bag, "viz-new", "roaster-1", current);
+        QVERIFY(plan.linkServerBag);
+        QCOMPARE(plan.bagWrite.value("visualizerBagId").toString(), QStringLiteral("viz-new"));
+        QVariantMap relinked = bag;
+        relinked.insert(plan.bagWrite);
+        QVERIFY(!VS::bagFieldPullChanges(QJsonObject{{"roast_level", "Dark"}}, relinked).fields.contains("roastLevel"));
+        // The name matched Visualizer's way, so it is not pushed as a rename.
+        QVariantMap sent;
+        QVERIFY(!VS::bagPushBody(relinked, &sent).contains("name"));
+
+        const QVariantMap older{{"beanBrand", "Onyx"}, {"beanType", "Peru Honey"}, {"roastDate", "2026-07-04"}};
+        const auto unmatched = VisualizerUploader::planRefusedLink(bag, "viz-old", "roaster-1", older);
+        QVERIFY(!unmatched.linkServerBag);
+        QCOMPARE(unmatched.bagWrite.value("visualizerBagId").toString(), QString());
+    }
+
+    // Creating and adopting a bag's Visualizer bag: the roast day as Visualizer
+    // reads it, a finished bag archived, and a name matched Visualizer's way
+    // never pushed as a rename.
+    void bagCreateAndAdopt() {
+        namespace VS = VisualizerSync;
+        const QDateTime now(QDate(2026, 12, 1), QTime(17, 0), QTimeZone::UTC);
+        QVariantMap bag{{"roasterName", "Onyx"}, {"coffeeName", "Peru Honey V2"}, {"roastDate", "12.15.2025"},
+                        {"inInventory", true}, {"visualizerSeen", R"({"archived_at":"2026-01-01T00:00:00Z"})"}};
+        QJsonObject body = VisualizerUploader::buildBagCreateBody(bag, "roaster-1", now);
+        QCOMPARE(body["roast_date"].toString(), QStringLiteral("2025-12-15"));
+        QVERIFY(!body.contains("archived_at"));
+        bag["roastDate"] = QStringLiteral("--");
+        bag["inInventory"] = false;
+        body = VisualizerUploader::buildBagCreateBody(bag, "roaster-1", now);
+        QVERIFY(!body.contains("roast_date"));
+        QCOMPARE(body["archived_at"].toString(), QStringLiteral("2026-12-01T17:00:00Z"));
+
+        const QJsonObject found{{"name", "peru  honey v2"}, {"roast_date", QJsonValue::Null}};
+        bag["visualizerSeen"] = QString::fromUtf8(
+            QJsonDocument(QJsonObject::fromVariantMap(VisualizerUploader::adoptedBagSeen(found, bag))).toJson());
+        QVariantMap sent;
+        QVERIFY(!VS::bagPushBody(bag, &sent).contains("name"));
+
+        // A legacy display date naming the day Visualizer holds is no edit; sent
+        // raw, Visualizer would cast it to nil and clear every linked shot's date.
+        bag["roastDate"] = QStringLiteral("12.15.2025");
+        bag["visualizerSeen"] = QStringLiteral(R"({"roast_date":"2025-12-15"})");
+        QVERIFY(!VS::bagPushBody(bag, &sent).contains("roast_date"));
     }
 };
 

@@ -59,6 +59,8 @@ src/
 │   └── widgetlibrary.*     # Local library for layout items, zones, layouts, themes
 ├── history/                # Shot history storage and queries
 │   ├── shothistorystorage.* # SQLite CRUD, background-thread query helpers
+│   ├── coffeebagstorage.*  # Bags and their bean_values rows (a shot links one, shots.bean_values_id)
+│   ├── bagjoin.h           # The one shot -> bean_values read path every reader joins through
 │   ├── shotimporter.*      # Import shots from JSON files / migration
 │   ├── shotdebuglogger.*   # Per-shot BLE frame debug log writer
 │   ├── shotfileparser.*    # Parse legacy shot file formats

@@ -21,7 +21,7 @@ public:
     void refreshFinishedCount(QString requestId) override;
     void requestBag(QString requestId, qint64 bagId) override;
     void execute(QString requestId, QString operation, qint64 bagId,
-                 QVariantMap fields, bool propagateBeanBase,
+                 QVariantMap fields,
                  QVariantMap expectedEditable, qint64 expectedActiveBagId) override;
 
 private:

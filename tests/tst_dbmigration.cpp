@@ -93,12 +93,16 @@ private:
 
     // Run initialize, close, and let background DB work drain.
     void initAndClose(const QString& path, ShotHistoryStorage& storage) {
-        // A test that rewound a current DB replays the chain against the pre-52 shape.
+        // A test that rewound a current DB replays the chain against the shape
+        // it ran on: pre-56 bean columns, and pre-52 bag dial columns.
         withRawDb(path, "restore_legacy_bag_columns", [](QSqlDatabase& db) {
-            if (!hasTable(db, "schema_version") || getSchemaVersion(db) >= 52
-                || !hasTable(db, "coffee_bags") || hasColumn(db, "coffee_bags", "grinder_setting"))
+            if (!hasTable(db, "schema_version") || !hasTable(db, "coffee_bags"))
                 return;
-            QVERIFY(ShotRowFixtures::restoreLegacyBagColumns(db));
+            const int version = getSchemaVersion(db);
+            if (version < 52 && !hasColumn(db, "coffee_bags", "grinder_setting"))
+                QVERIFY(ShotRowFixtures::restoreLegacyBagColumns(db));
+            else if (version < 56 && hasColumn(db, "shots", "bean_values_id"))
+                QVERIFY(ShotRowFixtures::restoreLegacyBeanShape(db));
         });
         ShotRowFixtures::initAndCloseStorage(path, storage);
     }
@@ -131,12 +135,16 @@ private:
             seed.archivedId = addRecipe("Vacation Blend", "filter", 1);
             QVERIFY(seed.mondayId > 0 && seed.tuesdayId > 0 && seed.archivedId > 0);
 
+            CoffeeBag bean;
+            bean.roasterName = "Roaster";
+            bean.coffeeName = "Beans";
+            const qint64 valuesId = ShotRowFixtures::beanValuesFor(db, 0, bean);
             auto addShot = [&](const QString& uuid, qint64 ts, qint64 recipeId) {
                 QSqlQuery sh(db);
                 sh.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
-                           "bean_brand, bean_type, recipe_id) "
-                           "VALUES (?, ?, 'P', 30, 'Roaster', 'Beans', ?)");
-                sh.addBindValue(uuid); sh.addBindValue(ts);
+                           "bean_values_id, recipe_id) "
+                           "VALUES (?, ?, 'P', 30, ?, ?)");
+                sh.addBindValue(uuid); sh.addBindValue(ts); sh.addBindValue(valuesId);
                 if (recipeId > 0) sh.addBindValue(recipeId); else sh.addBindValue(QVariant());
                 QVERIFY(sh.exec());
             };
@@ -147,20 +155,19 @@ private:
         });
     }
 
-    // Two bags of the SAME coffee, plus a pre-bag shot. Every shot here carries
-    // identical bean_brand/bean_type, so a bean filter cannot separate them —
-    // which is the whole reason the bag filter exists (history-bag-filter).
+    // Two bags of the SAME coffee, plus a shot with no bean. Every bagged shot
+    // records the same roaster and coffee, so a bean filter cannot separate
+    // them — which is the whole reason the bag filter exists (history-bag-filter).
     struct BagSeed { qint64 julyId = 0; qint64 augustId = 0; };
     void seedBagShots(const QString& path, BagSeed& seed) {
         withRawDb(path, "bag_seed", [&](QSqlDatabase& db) {
             auto addBag = [&](const QString& roaster, const QString& coffee,
                               const QString& roastDate) -> qint64 {
-                QSqlQuery b(db);
-                b.prepare("INSERT INTO coffee_bags (roaster_name, coffee_name, roast_date) "
-                          "VALUES (?, ?, ?)");
-                b.addBindValue(roaster); b.addBindValue(coffee); b.addBindValue(roastDate);
-                if (!b.exec()) return 0;
-                return b.lastInsertId().toLongLong();
+                CoffeeBag bag;
+                bag.roasterName = roaster;
+                bag.coffeeName = coffee;
+                bag.roastDate = roastDate;
+                return std::max<qint64>(0, CoffeeBagStorage::insertBagStatic(db, bag));
             };
             seed.julyId   = addBag("Roaster", "Ethiopia Guji", "2026-07-04");
             seed.augustId = addBag("Roaster", "Ethiopia Guji", "2026-08-11");
@@ -173,25 +180,17 @@ private:
                 // column and in no bag column, and single letters do not
                 // qualify — "P" is inside "EthioPia", which is how the first
                 // version of that assertion failed.
-                // shots.roast_date is set DELIBERATELY, and to a value no bag
-                // has. `roast_date` exists on both tables, so if the bag
-                // subquery's columns are ever left unqualified and resolve to
-                // the outer scope, this seed turns it into a correlated query
-                // that returns the wrong rows — with no SQL error to report.
-                // With every shot carrying the same date as its bag, that
-                // regression would pass green.
                 sh.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
-                           "bean_brand, bean_type, roast_date, bag_id) "
-                           "VALUES (?, ?, 'Londinium Ristretto', 30, 'Roaster', 'Ethiopia Guji', "
-                           "'1999-01-01', ?)");
+                           "bean_values_id) VALUES (?, ?, 'Londinium Ristretto', 30, ?)");
                 sh.addBindValue(uuid); sh.addBindValue(ts);
-                if (bagId > 0) sh.addBindValue(bagId); else sh.addBindValue(QVariant());
+                if (bagId > 0) sh.addBindValue(CoffeeBagStorage::currentValuesIdStatic(db, bagId));
+                else sh.addBindValue(QVariant());
                 QVERIFY(sh.exec());
             };
             addShot("b-july-1",   1000, seed.julyId);
             addShot("b-july-2",   2000, seed.julyId);
             addShot("b-august-1", 3000, seed.augustId);
-            addShot("b-prebag",   4000, 0);   // NULL bag_id
+            addShot("b-prebag",   4000, 0);   // no bean, so no bag
         });
     }
 
@@ -537,7 +536,8 @@ private slots:
                 QCOMPARE(q.value(0).toInt(), 1);
             }
             QVERIFY(q.exec("SELECT COUNT(*) FROM shots s JOIN recipes r ON r.id = s.recipe_id "
-                           "JOIN coffee_bags b ON b.id = s.bag_id") && q.next());
+                           "JOIN bean_values v ON v.id = s.bean_values_id "
+                           "JOIN coffee_bags b ON b.id = v.bag_id") && q.next());
             QCOMPARE(q.value(0).toInt(), 2);
         });
         withRawDb(fresh, "eq_fresh", [&](QSqlDatabase& db) {
@@ -635,6 +635,11 @@ private slots:
             QVERIFY(hasTable(db, "shot_phases"));
             QVERIFY(hasTable(db, "schema_version"));
             QVERIFY(hasTable(db, "recipes"));  // createTables() baseline
+            QVERIFY(hasTable(db, "bean_values"));  // migration 56
+            QVERIFY(hasColumn(db, "shots", "bean_values_id"));
+            QVERIFY(!hasColumn(db, "shots", "bean_brand"));
+            QVERIFY(!hasColumn(db, "shots", "bag_id"));
+            QVERIFY(!hasColumn(db, "coffee_bags", "roaster_name"));
             QCOMPARE(getSchemaVersion(db), ShotHistoryStorage::kCurrentSchemaVersion);
         });
     }
@@ -653,14 +658,14 @@ private slots:
             // Insert with the FTS-indexed fields. Grinder columns were dropped in
             // migration 23 and grinder is no longer an FTS column — grinder search
             // resolves through equipment_id instead (add-equipment-packages 4b.6).
+            // The bean is not on the shot since migration 56; search reaches it
+            // through the shot's bean values row instead.
             q.prepare(R"(INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds,
-                espresso_notes, bean_brand, bean_type)
-                VALUES (?, 1000, ?, 30.0, ?, ?, ?))");
+                espresso_notes)
+                VALUES (?, 1000, ?, 30.0, ?))");
             q.addBindValue(QUuid::createUuid().toString());
             q.addBindValue("Blooming Espresso");
             q.addBindValue("Excellent fruity notes");
-            q.addBindValue("Onyx");
-            q.addBindValue("Eclipse");
             QVERIFY(q.exec());
 
             // The FTS triggers should auto-populate
@@ -668,8 +673,8 @@ private slots:
             QVERIFY(fts.exec("SELECT rowid FROM shots_fts WHERE shots_fts MATCH 'Blooming'"));
             QVERIFY2(fts.next(), "FTS should find by profile_name");
 
-            QVERIFY(fts.exec("SELECT rowid FROM shots_fts WHERE shots_fts MATCH 'Onyx'"));
-            QVERIFY2(fts.next(), "FTS should find by bean_brand");
+            QVERIFY(fts.exec("SELECT rowid FROM shots_fts WHERE shots_fts MATCH 'fruity'"));
+            QVERIFY2(fts.next(), "FTS should find by espresso_notes");
         });
     }
 
@@ -820,6 +825,12 @@ private slots:
             QVERIFY(ShotHistoryStorage::clearVisualizerDirtyStatic(db, shotId, Barista, seq));
             QVERIFY(ShotHistoryStorage::readVisualizerDirtyStatic(db, shotId, &dirty, &seq));
             QCOMPARE(dirty, quint32(Enjoyment));
+            // A link marked unsent again outlives a send that carried it.
+            QVERIFY(ShotHistoryStorage::markVisualizerDirtyStatic(db, shotId, VisualizerSync::CoffeeBag));
+            QVERIFY(ShotHistoryStorage::clearVisualizerDirtyStatic(db, shotId, VisualizerSync::CoffeeBag, seq));
+            QVERIFY(ShotHistoryStorage::readVisualizerDirtyStatic(db, shotId, &dirty, &seq));
+            QCOMPARE(dirty, quint32(Enjoyment | VisualizerSync::CoffeeBag));
+            QVERIFY(ShotHistoryStorage::clearVisualizerDirtyStatic(db, shotId, VisualizerSync::CoffeeBag, seq));
 
             // The pull takes the grind changed there and keeps the unsent rating.
             QVariantMap written;
@@ -958,6 +969,7 @@ private slots:
         { ShotHistoryStorage s; initAndClose(path, s); }
 
         withRawDb(path, "v55_seed", [&](QSqlDatabase& db) {
+            QVERIFY(ShotRowFixtures::restoreLegacyBeanShape(db));
             QSqlQuery q(db);
             QVERIFY(q.exec("DELETE FROM schema_version"));
             QVERIFY(q.exec("INSERT INTO schema_version (version) VALUES (54)"));
@@ -1035,6 +1047,85 @@ private slots:
             const qint64 restockId = CoffeeBagStorage::insertBagStatic(db, restock);
             // Both Kenya recipes wake (different drink types are not twins).
             QCOMPARE(RecipeStorage::relinkForRestockedBagStatic(db, restockId).size(), 2);
+        });
+    }
+
+    // Migration 56 (version-coffee-bags): each shot links a row holding what
+    // it recorded — its bag's current row when equal (a legacy roast-date
+    // format and bag markers aside), another row of its bag after a rename, a
+    // placed bag when its own is gone — with imported bean notes kept.
+    void v55ToV56LinksShotsToTheValuesTheyRecorded() {
+        QString path = freshDbPath();
+        { ShotHistoryStorage s; initAndClose(path, s); }
+        qint64 bagId = 0;
+        withRawDb(path, "v56_seed", [&](QSqlDatabase& db) {
+            QVERIFY(ShotRowFixtures::restoreLegacyBeanShape(db));
+            QSqlQuery q(db);
+            QVERIFY(q.exec("UPDATE schema_version SET version = 55"));
+            QVERIFY(q.exec("INSERT INTO coffee_bags (roaster_name, coffee_name, roast_date, beanbase_json) "
+                           "VALUES ('Prodigal', 'Peru Honey V2', '2026-01-05', "
+                           "'{\"origin\":\"Peru\",\"linkDead\":true}')"));
+            bagId = q.lastInsertId().toLongLong();
+            const auto shot = [&](const QString& uuid, const QVariant& bag, const QString& coffee,
+                                  const QString& roast, const QString& blob, const QString& notes) {
+                q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bag_id, "
+                          "bean_brand, bean_type, roast_date, beanbase_json, bean_notes, espresso_notes) "
+                          "VALUES (?, 1000, 'P', 30, ?, ?, ?, ?, ?, ?, 'tasty')");
+                q.addBindValue(uuid); q.addBindValue(bag);
+                q.addBindValue(coffee.isEmpty() ? QString() : QStringLiteral("Prodigal"));
+                q.addBindValue(coffee); q.addBindValue(roast);
+                q.addBindValue(blob.isEmpty() ? QVariant() : QVariant(blob));
+                q.addBindValue(notes.isEmpty() ? QVariant() : QVariant(notes));
+                QVERIFY(q.exec());
+            };
+            shot("same", bagId, "Peru Honey V2", "2026/01/05", R"({"linkChecked":true,"origin":"Peru"})", {});
+            shot("renamed-a", bagId, "Peru Honey", "2026-01-05", R"({"origin":"Peru"})", {});
+            shot("renamed-b", bagId, "Peru Honey", "2026-01-05", R"({"origin":"Peru"})", {});
+            shot("gone-bag", 999, "Geometry", "", {}, "Imported notes");
+            shot("no-bean", QVariant(), "", "", {}, {});
+            // The coffee bag's names on a bag-less tea shot: a tea bag of its own.
+            QVERIFY(q.exec("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, beverage_type, "
+                           "bean_brand, bean_type, roast_date) VALUES ('tea', 1000, 'P', 30, 'tea', "
+                           "'Prodigal', 'Peru Honey V2', '2026-01-05')"));
+        });
+        { ShotHistoryStorage s; initAndClose(path, s); }
+
+        withRawDb(path, "v56_verify", [&](QSqlDatabase& db) {
+            QCOMPARE(getSchemaVersion(db), ShotHistoryStorage::kCurrentSchemaVersion);
+            QVERIFY(!hasColumn(db, "shots", "bean_brand"));
+            QVERIFY(!hasColumn(db, "coffee_bags", "roaster_name"));
+            const auto row = [&](const char* uuid) {
+                QSqlQuery q(db);
+                q.prepare("SELECT s.bean_values_id, v.bag_id, v.coffee_name, v.bean_notes, v.beanbase_json "
+                          "FROM shots s LEFT JOIN bean_values v ON v.id = s.bean_values_id WHERE s.uuid = ?");
+                q.addBindValue(QString::fromLatin1(uuid));
+                QVariantList r;
+                if (q.exec() && q.next())
+                    for (int i = 0; i < 5; ++i) r << q.value(i);
+                return r;
+            };
+            const qint64 current = CoffeeBagStorage::currentValuesIdStatic(db, bagId);
+            QCOMPARE(row("same").value(0).toLongLong(), current);
+            const QVariantList renamed = row("renamed-a");
+            QVERIFY(renamed.value(0).toLongLong() != current);
+            QCOMPARE(renamed.value(1).toLongLong(), bagId);
+            QCOMPARE(renamed.value(2).toString(), QString("Peru Honey"));
+            QCOMPARE(row("renamed-b").value(0), renamed.value(0));
+            const QVariantList gone = row("gone-bag");
+            QVERIFY(gone.value(1).toLongLong() > 0 && gone.value(1).toLongLong() != bagId);
+            QCOMPARE(gone.value(3).toString(), QString("Imported notes"));
+            QVERIFY(!CoffeeBagStorage::loadBagStatic(db, gone.value(1).toLongLong()).inInventory);
+            QVERIFY(row("no-bean").value(0).isNull());
+            const qint64 teaBag = row("tea").value(1).toLongLong();
+            QVERIFY(teaBag > 0 && teaBag != bagId);
+            QCOMPARE(CoffeeBagStorage::loadBagStatic(db, teaBag).kind, QString("tea"));
+            // The marker stayed on the bag, out of its values.
+            QVERIFY(!row("same").value(4).toString().contains("link"));
+            QVERIFY(CoffeeBagStorage::loadBagStatic(db, bagId).beanBaseData.contains("linkDead"));
+            // shots_fts was rebuilt without the bean text.
+            QSqlQuery fts(db);
+            QVERIFY(fts.exec("SELECT COUNT(*) FROM shots_fts WHERE shots_fts MATCH 'tasty'") && fts.next());
+            QCOMPARE(fts.value(0).toInt(), 5);
         });
     }
 
@@ -1368,13 +1459,16 @@ private slots:
             };
             addGrinder(niche, "Niche", "Zero");
             addGrinder(other, "Mazzer", "Major");
+            CoffeeBag bean;
+            bean.roasterName = "SomeBean";
+            const qint64 valuesId = ShotRowFixtures::beanValuesFor(db, 0, bean);
             QSqlQuery sh(db);
-            sh.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, equipment_id, bean_brand) "
-                       "VALUES ('s-niche', 1000, 'P', 30, ?, 'SomeBean')");
-            sh.addBindValue(niche); QVERIFY(sh.exec());
-            sh.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, equipment_id, bean_brand) "
-                       "VALUES ('s-other', 2000, 'P', 30, ?, 'SomeBean')");
-            sh.addBindValue(other); QVERIFY(sh.exec());
+            sh.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, equipment_id, bean_values_id) "
+                       "VALUES ('s-niche', 1000, 'P', 30, ?, ?)");
+            sh.addBindValue(niche); sh.addBindValue(valuesId); QVERIFY(sh.exec());
+            sh.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, equipment_id, bean_values_id) "
+                       "VALUES ('s-other', 2000, 'P', 30, ?, ?)");
+            sh.addBindValue(other); sh.addBindValue(valuesId); QVERIFY(sh.exec());
         });
 
         QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);
@@ -1620,11 +1714,11 @@ private slots:
         QCOMPARE(spy.last().at(0).toList().first().toMap().value("uuid").toString(),
                  QString("b-august-1"));
 
-        // Same coffee, no bag scope: all four, spanning both bags AND the
-        // pre-bag shot. This is the widening the bean action deliberately keeps.
+        // Same coffee, no bag scope: both bags. This is the widening the bean
+        // action deliberately keeps.
         s.requestShotsFiltered({{"beanBrand", " roaster"}, {"beanType", "ETHIOPIA GUJI"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 4);
+        QCOMPARE(spy.last().at(2).toInt(), 3);
 
         s.close();
     }
@@ -1678,8 +1772,7 @@ private slots:
 
         QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);
 
-        // "roaster" is in BOTH bags' roaster_name and in the pre-bag shot's
-        // bean_brand, so a clause that leaked to the shot row would return 4.
+        // "roaster" is in both bags' values; the bean-less shot has none.
         s.requestShotsFiltered({{"bagTerm", "roaster"}}, 0, 50);
         QVERIFY(spy.wait(3000));
         QCOMPARE(spy.last().at(2).toInt(), 3);
@@ -1732,14 +1825,6 @@ private slots:
         QVERIFY(spy.wait(3000));
         QCOMPARE(spy.last().at(2).toInt(), 3);
 
-        // The subquery reads the BAG's roast_date, not the shot's. Both tables
-        // have that column, so an unqualified reference would resolve outward
-        // and match every shot on its own '1999-01-01' — silently, with no SQL
-        // error, since the query stays valid either way.
-        s.requestShotsFiltered({{"bagTerm", "1999"}}, 0, 50);
-        QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 0);
-
         // An explicitly empty quoted term (`bag:""`) is the whitespace sentinel
         // the search box sends: filter to NOTHING, never to everything.
         s.requestShotsFiltered({{"bagTerm", QStringLiteral(" ")}}, 0, 50);
@@ -1758,6 +1843,33 @@ private slots:
         s.requestShotsFiltered({{"searchText", "ristretto"}}, 0, 50);
         QVERIFY(spy.wait(3000));
         QCOMPARE(spy.last().at(2).toInt(), 4);
+
+        // Free text mixes a bean word with a shots_fts word: the bean is no
+        // longer in shots_fts, so each word may match either side.
+        s.requestShotsFiltered({{"searchText", "ristretto guji"}}, 0, 50);
+        QVERIFY(spy.wait(3000));
+        QCOMPARE(spy.last().at(2).toInt(), 3);
+        QCOMPARE(spy.last().at(0).toList().size(), 3);
+
+        // Bean words fold case and accents as shots_fts does: "cafe" finds
+        // "Café", "RÖSTEREI" finds "Rösterei".
+        withRawDb(path, "bag_accent_seed", [&](QSqlDatabase& db) {
+            CoffeeBag bag;
+            bag.roasterName = QString::fromUtf8("Rösterei");
+            bag.coffeeName = QString::fromUtf8("Café Kiambu");
+            const qint64 bagId = CoffeeBagStorage::insertBagStatic(db, bag);
+            QSqlQuery sh(db);
+            sh.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bean_values_id) "
+                       "VALUES ('b-accent', 5000, 'P', 30, ?)");
+            sh.addBindValue(CoffeeBagStorage::currentValuesIdStatic(db, bagId));
+            QVERIFY(sh.exec());
+        });
+        s.requestShotsFiltered({{"searchText", "cafe"}}, 0, 50);
+        QVERIFY(spy.wait(3000));
+        QCOMPARE(spy.last().at(2).toInt(), 1);
+        s.requestShotsFiltered({{"searchText", QString::fromUtf8("RÖSTEREI kiambu")}}, 0, 50);
+        QVERIFY(spy.wait(3000));
+        QCOMPARE(spy.last().at(2).toInt(), 1);
 
         s.close();
     }
@@ -1782,20 +1894,21 @@ private slots:
         ShotHistoryStorage s;
         QVERIFY(s.initialize(path));
         withRawDb(path, "bag_meta_seed", [&](QSqlDatabase& db) {
-            QSqlQuery b(db);
-            QVERIFY(b.exec("INSERT INTO coffee_bags (roaster_name, coffee_name, roast_date) "
-                           "VALUES ('R', '100% Kenya', '2026-07-04')"));
-            const qint64 pct = b.lastInsertId().toLongLong();
-            QVERIFY(b.exec("INSERT INTO coffee_bags (roaster_name, coffee_name, roast_date) "
-                           "VALUES ('R', '100 Kenya', '2026-07-05')"));
-            const qint64 plain = b.lastInsertId().toLongLong();
+            CoffeeBag bag;
+            bag.roasterName = "R";
+            bag.coffeeName = "100% Kenya";
+            bag.roastDate = "2026-07-04";
+            const qint64 pct = CoffeeBagStorage::insertBagStatic(db, bag);
+            bag.coffeeName = "100 Kenya";
+            bag.roastDate = "2026-07-05";
+            const qint64 plain = CoffeeBagStorage::insertBagStatic(db, bag);
             QSqlQuery sh(db);
-            sh.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bag_id) "
+            sh.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bean_values_id) "
                        "VALUES ('b-pct', 1000, 'P', 30, ?)");
-            sh.addBindValue(pct); QVERIFY(sh.exec());
-            sh.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bag_id) "
+            sh.addBindValue(CoffeeBagStorage::currentValuesIdStatic(db, pct)); QVERIFY(sh.exec());
+            sh.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bean_values_id) "
                        "VALUES ('b-plain', 2000, 'P', 30, ?)");
-            sh.addBindValue(plain); QVERIFY(sh.exec());
+            sh.addBindValue(CoffeeBagStorage::currentValuesIdStatic(db, plain)); QVERIFY(sh.exec());
         });
 
         QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);

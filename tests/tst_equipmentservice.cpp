@@ -35,7 +35,8 @@ void createMinimalShots(QSqlDatabase& db)
         CREATE TABLE shots (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             grinder_brand TEXT, grinder_model TEXT, grinder_burrs TEXT,
-            grinder_setting TEXT, equipment_id INTEGER, rpm INTEGER, recipe_id INTEGER
+            grinder_setting TEXT, equipment_id INTEGER, rpm INTEGER, recipe_id INTEGER,
+            bean_values_id INTEGER
         )
     )"));
 }
@@ -224,7 +225,7 @@ private slots:
         withRawDb(path, "equipment_service_in_process", [](QSqlDatabase& db) {
             createMinimalShots(db);
             QVERIFY(EquipmentStorage::ensureTablesStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             QVERIFY(RecipeStorage::ensureTableStatic(db));
             Recipe referencedRecipe;
             referencedRecipe.name = QStringLiteral("Counted recipe");
@@ -345,7 +346,7 @@ private slots:
         withRawDb(path, "recipe_service_fixture", [](QSqlDatabase& db) {
             createMinimalShots(db);
             QVERIFY(EquipmentStorage::ensureTablesStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             QVERIFY(RecipeStorage::ensureTableStatic(db));
         });
         RecipeStorage storage;
@@ -461,7 +462,7 @@ private slots:
         qint64 recipeId = 0;
         withRawDb(path, "recipe_service_clone_relink", [&](QSqlDatabase& db) {
             createMinimalShots(db);
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             QVERIFY(RecipeStorage::ensureTableStatic(db));
 
             CoffeeBag originalBag;
@@ -654,7 +655,7 @@ private slots:
         withRawDb(path, "recipe_service_disconnect", [&recipeId](QSqlDatabase& db) {
             createMinimalShots(db);
             QVERIFY(EquipmentStorage::ensureTablesStatic(db));
-            QVERIFY(CoffeeBagStorage::ensureTableStatic(db));
+            QVERIFY(ShotRowFixtures::createBagTables(db));
             QVERIFY(RecipeStorage::ensureTableStatic(db));
             Recipe seed;
             seed.name = QStringLiteral("Disconnect recipe");

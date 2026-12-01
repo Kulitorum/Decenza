@@ -15,7 +15,7 @@ class BagState
     SLOT(void refreshFinishedCount(QString requestId))
     SLOT(void requestBag(QString requestId, qint64 bagId))
     SLOT(void execute(QString requestId, QString operation, qint64 bagId,
-                      QVariantMap fields, bool propagateBeanBase,
+                      QVariantMap fields,
                       QVariantMap expectedEditable, qint64 expectedActiveBagId))
 
     SIGNAL(inventoryResult(QString requestId, bool success, QVariantList bags, QString reason))

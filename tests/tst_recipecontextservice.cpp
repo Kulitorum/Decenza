@@ -16,6 +16,7 @@
 
 #include "../src/core/settings.h"
 #include "../src/core/settings_graph.h"
+#include "../src/history/coffeebagstorage.h"
 #include "../src/history/shothistorystorage.h"
 #include "../src/remote/recipecontextservice.h"
 #include "../src/remote/recipecontextservice_qml.h"
@@ -1048,16 +1049,20 @@ private slots:
             QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
             db.setDatabaseName(directory.filePath(QStringLiteral("recipe-context.db")));
             QVERIFY(db.open());
+            CoffeeBag bean;
+            bean.roasterName = QStringLiteral("Roaster");
+            bean.coffeeName = QStringLiteral("Coffee A");
+            const qint64 beanValuesId = CoffeeBagStorage::placeBeanStatic(db, bean, {});
+            QVERIFY(beanValuesId > 0);
             QSqlQuery insert(db);
             insert.prepare(QStringLiteral(
-                "INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bean_brand, bean_type, grinder_setting) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)"));
+                "INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bean_values_id, grinder_setting) "
+                "VALUES (?, ?, ?, ?, ?, ?)"));
             insert.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
             insert.addBindValue(QDateTime::currentSecsSinceEpoch());
             insert.addBindValue(QStringLiteral("Test profile"));
             insert.addBindValue(30.0);
-            insert.addBindValue(QStringLiteral("Roaster"));
-            insert.addBindValue(QStringLiteral("Coffee A"));
+            insert.addBindValue(beanValuesId);
             insert.addBindValue(QStringLiteral("12"));
             QVERIFY2(insert.exec(), qPrintable(insert.lastError().text()));
             firstShotId = insert.lastInsertId().toLongLong();
@@ -1379,7 +1384,9 @@ private slots:
             db.setDatabaseName(directory.filePath(QStringLiteral("recipe-context.db")));
             QVERIFY(db.open());
             QSqlQuery query(db);
-            query.prepare(QStringLiteral("SELECT bean_type FROM shots WHERE id = ?"));
+            // A bean correction re-points the shot to a row holding it.
+            query.prepare(QStringLiteral("SELECT v.coffee_name FROM shots s "
+                                         "JOIN bean_values v ON v.id = s.bean_values_id WHERE s.id = ?"));
             query.addBindValue(firstShotId);
             QVERIFY(query.exec());
             QVERIFY(query.next());

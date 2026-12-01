@@ -412,7 +412,10 @@ public:
     static std::optional<BeanCorrection> parseBeanCorrectionsFromReply(const QString& reply);
 
     // Persist a parsed BeanCorrection back to the anchored shot via
-    // ShotHistoryStorage. No-op when ANY of:
+    // ShotHistoryStorage, which re-points that shot to the row "Finding a bag
+    // for a bean" returns (bean-values), which may add a finished bag or a
+    // values row but changes no existing bag's current values and no other
+    // shot. No-op when ANY of:
     //   - shotId is 0,
     //   - m_shotHistory is unset,
     //   - parser returns std::nullopt,

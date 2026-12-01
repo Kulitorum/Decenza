@@ -90,7 +90,8 @@ When a shot is uploaded and Coffee Management is active, the upload SHALL associ
 
 #### Scenario: CM off or unknown
 - **WHEN** CM state is `NO_COFFEE_MANAGEMENT`, `PREMIUM_NO_CM`, or `UNKNOWN`
-- **THEN** shot writes SHALL carry only `canonical_coffee_bag_id` (existing behaviour, no change)
+- **THEN** an upload's own shot writes SHALL carry only `canonical_coffee_bag_id`
+- **AND** a re-pointed shot's link change SHALL be sent whole (`visualizer-coffee-management` "A link change is sent whole whatever Coffee Management is"); a CM-off server drops its `coffee_bag_id`
 
 ### Requirement: Roaster find-or-create before bag creation
 When creating a Visualizer bag, the system SHALL resolve the roaster ID before the bag POST, in order: use `beanBaseData.canonicalRoasterId` when present; else GET /api/roasters and match by `roasterName` (case-insensitive); else POST /api/roasters with `name: roasterName`; then store the resolved id in `bag.visualizerRoasterId`.

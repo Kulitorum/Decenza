@@ -1332,10 +1332,18 @@ QString RecipeStorage::legacyRecipeKindStatic(QSqlDatabase& shotsDb, const Recip
     if (recipe.profileTitle.trimmed().isEmpty() && Recipe::hotWaterActive(recipe.hotWaterJson))
         return tea;
     if (recipe.id > 0) {
+        // Migration 55, and a transfer from before bean values, still link
+        // shots to bags directly.
+        QSqlQuery shape(shotsDb);
+        const bool linksBag = shape.exec(QStringLiteral(
+                                  "SELECT 1 FROM pragma_table_info('shots') WHERE name = 'bag_id'"))
+            && shape.next();
+        shape.finish();
         QSqlQuery query(shotsDb);
         query.prepare(QStringLiteral("SELECT b.kind, COUNT(*) FROM shots s %1 JOIN coffee_bags b ON b.id = %2 "
                                      "WHERE s.recipe_id = :id GROUP BY b.kind")
-                          .arg(BagJoin::joins(), BagJoin::col(BagJoin::Field::BagId)));
+                          .arg(linksBag ? QString() : BagJoin::joins(),
+                               linksBag ? QStringLiteral("s.bag_id") : BagJoin::col(BagJoin::Field::BagId)));
         query.bindValue(":id", recipe.id);
         qint64 teaShots = 0, coffeeShots = 0;
         if (!query.exec()) {
@@ -1351,9 +1359,8 @@ QString RecipeStorage::legacyRecipeKindStatic(QSqlDatabase& shotsDb, const Recip
         if (teaShots + coffeeShots > 0)
             return teaShots > coffeeShots ? tea : coffee;
     }
-    const QString beverage = QJsonDocument::fromJson(recipe.profileJson.toUtf8())
-        .object().value(QStringLiteral("beverage_type")).toString();
-    return BeverageType::group(beverage) == tea ? tea : coffee;
+    return BeverageType::bagKind(QJsonDocument::fromJson(recipe.profileJson.toUtf8())
+                                     .object().value(QStringLiteral("beverage_type")).toString());
 }
 
 qint64 RecipeStorage::placeLegacyIdentityStatic(QSqlDatabase& db, QSqlDatabase& shotsDb,

@@ -12,7 +12,7 @@ https://decentespresso.com/support/api/
 | `DecentAccount` (`src/network/decentaccount.*`) | `login_test` exchange, sign-in state, authenticated redirect. Every call after linking authenticates through `applyAuth()`, and only while Linked. |
 | `SettingsDecent` | `decent/email`, `decent/cryptpw` (never exported or imported), `decent/needsSignIn`, `decent/enabled` (the Decent switch; linking turns it on). `active` = switched on + linked + not waiting to sign in again. |
 | `SettingsUpload` | When/what to upload, shared with Visualizer: `autoUpload`, `autoUpdate`, `minDuration`, stored under the pre-split `visualizer/*` keys. Each destination has only its switch and account. |
-| `DecentShotRecord` | Saved shot → Decaid `ShotRecord` JSON. Field mapping follows de1app's `converter.tcl`. |
+| `DecentShotRecord` | Saved shot record (`loadShotRecordStatic`, its bean the values row it recorded) → Decaid `ShotRecord` JSON. Field mapping follows de1app's `converter.tcl`. |
 | `DecentShotUploader` | One attempt at a time; maps Decent's answers to the shared outcomes; records the upload itself. |
 | `shots.decent_*` (migrations 42, 44) | Upload time, server id, the serial it was filed under, replace-pending (an edit Decent did not take), rejection, failure. |
 
@@ -52,7 +52,7 @@ linked before the list existed has none, so the remedy for a stuck upload is to 
   copy. As of 2026-10-04 decentespresso.com answers every `?replace=1` this way; reported to Decent.
 - Cleaning/descaling records and shots under the shared minimum length are not sent (`uploadIneligibility()`).
 
-**One path.** `ShotUploads` decides when for both destinations (D13 in the change's design): the shot saved after an extraction, any edit, and the Upload button, layout action and MCP `shots_upload`. `DecentShotUploader` is a `ShotUploadDestination`; it is handed one shot at a time and never decides on its own. `ShotUploads` makes every attempt and records failures and rejections the same way for both destinations (D15). An edit marks an uploaded shot replace-pending (`noteEdited`) even when nothing is sent, for Upload missing shots.
+**One path.** `ShotUploads` decides when for both destinations (D13 in the change's design): the shot saved after an extraction, any edit to the shot (a bag edit changes no shot, so sends none), and the Upload button, layout action and MCP `shots_upload`. `DecentShotUploader` is a `ShotUploadDestination`; it is handed one shot at a time and never decides on its own. `ShotUploads` makes every attempt and records failures and rejections the same way for both destinations (D15). An edit marks an uploaded shot replace-pending (`noteEdited`) even when nothing is sent, for Upload missing shots.
 
 **Ordering.** The upload is prepared on the storage's serial DB worker (`runAfterQueuedWrites`), so it reads an edit the
 review page saved a moment earlier.

@@ -286,7 +286,7 @@ DecenzaDialog {
                 return
             }
             const requestId = BagService.requestUpdateBag(
-                bagId, {"yieldValue": value, "yieldMode": anchorMode}, false,
+                bagId, {"yieldValue": value, "yieldMode": anchorMode},
                 _openedBagYield, bagId)
             if (requestId) {
                 const requests = Object.assign({}, _bagUpdateRequests)

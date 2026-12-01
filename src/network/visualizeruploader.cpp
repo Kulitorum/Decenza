@@ -65,11 +65,41 @@
 #include <QStandardPaths>
 #include <QFile>
 #include <QDir>
-#include <QBuffer>
 #include "shotpayloadhelpers.h"
 #include "httpauth.h"
 
 using VisualizerSync::grinderSettingWithRpm;
+
+namespace {
+// The Visualizer bag of the bag the shot's bean belongs to ("" = none). False
+// when unreadable, which must not read as "no Visualizer bag": that unlinks.
+bool readShotVisualizerBagId(QSqlDatabase& db, qint64 shotId, QString* visualizerBagId)
+{
+    QSqlQuery q(db);
+    if (!q.prepare(QStringLiteral("SELECT b.visualizer_bag_id FROM shots s %1 "
+                                  "LEFT JOIN coffee_bags b ON b.id = %2 WHERE s.id = ?")
+                       .arg(BagJoin::joins(), BagJoin::col(BagJoin::Field::BagId))))
+        return false;
+    q.addBindValue(shotId);
+    if (!q.exec() || !q.next())
+        return false;
+    *visualizerBagId = q.value(0).toString();
+    return true;
+}
+
+// What a Visualizer bag holds, as a bag's record of what Visualizer was last seen holding.
+QVariantMap seenFromRemoteBag(const QJsonObject& remote, const QVariantMap& bag)
+{
+    const QMap<QString, QString> held = VisualizerSync::bagRemoteValues(remote);
+    QVariantMap seen;
+    QStringList keys = VisualizerSync::bagLocalValues(bag).keys();
+    keys << QStringLiteral("archived_at");
+    for (const QString& key : std::as_const(keys))
+        if (held.contains(key))
+            seen.insert(key, held.value(key));
+    return seen;
+}
+} // namespace
 
 VisualizerUploader::VisualizerUploader(QNetworkAccessManager* networkManager, Settings* settings, QObject* parent)
     : QObject(parent)
@@ -120,6 +150,8 @@ void VisualizerUploader::attemptSavedShot(qint64 shotId, Send how)
     m_jobVisualizerId.clear();
     m_jobFields = 0;
     m_jobDirtySeq = -1;
+    m_jobShot = ShotProjection();
+    m_jobSentBagLink.clear();
     if (isUploading() != wasUploading) emit uploadingChanged();
     const QString dbPath = m_storage->databasePath();
     QPointer<VisualizerUploader> self(this);
@@ -128,27 +160,36 @@ void VisualizerUploader::attemptSavedShot(qint64 shotId, Send how)
         quint32 dirty = 0;
         qint64 seq = 0;
         bool dirtyRead = false;
+        QString visualizerBagId;
+        bool bagLinkRead = false;
         withTempDb(dbPath, "viz_upload", [&](QSqlDatabase& db) {
             shot = ShotHistoryStorage::convertShotRecord(
                 ShotHistoryStorage::loadShotRecordStatic(db, shotId, nullptr, Q_FUNC_INFO, ShotHistoryStorage::PortalCalibration::Skip));
             dirtyRead = ShotHistoryStorage::readVisualizerDirtyStatic(db, shotId, &dirty, &seq);
+            bagLinkRead = readShotVisualizerBagId(db, shotId, &visualizerBagId);
         });
-        QMetaObject::invokeMethod(qApp, [self, shot, shotId, how, dirty, seq, dirtyRead]() {
+        QMetaObject::invokeMethod(qApp, [self, shot, shotId, how, dirty, seq, dirtyRead, visualizerBagId, bagLinkRead]() {
             if (!self) return;
             self->m_jobDirtySeq = dirtyRead ? seq : -1;
             bool sent = false;
             if (!shot.visualizerId.isEmpty()) {
-                const quint32 fields = VisualizerSync::fieldsToSend(how == Send::UploadOrUpdate, dirtyRead, dirty);
+                quint32 fields = VisualizerSync::fieldsToSend(how == Send::UploadOrUpdate, dirtyRead, dirty);
                 if (!dirtyRead && how == Send::UpdateOnly)
                     DIAG_WARN(VISUALIZER, "VisualizerUploader") << "shot" << shotId
                         << "edit state unreadable - updating every field, which can overwrite edits made on Visualizer";
+                if ((fields & VisualizerSync::CoffeeBag) && !bagLinkRead) {
+                    DIAG_WARN(VISUALIZER, "VisualizerUploader") << "shot" << shotId
+                        << "coffee bag link change kept: its bag's Visualizer bag is unreadable";
+                    fields &= ~quint32(VisualizerSync::CoffeeBag);
+                }
                 if (fields == 0) {
                     DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "shot" << shotId
                              << "unchanged since its last Visualizer upload - nothing to update";
                 } else {
                     self->m_jobVisualizerId = shot.visualizerId;
                     self->m_jobFields = fields;
-                    sent = self->updateShotOnVisualizer(shot.visualizerId, shot, fields);
+                    self->m_jobShot = shot;
+                    sent = self->updateShotOnVisualizer(shot.visualizerId, shot, fields, visualizerBagId);
                 }
             } else if (how == Send::UploadOrUpdate) {
                 self->m_jobFields = VisualizerSync::kAllFields;
@@ -217,6 +258,8 @@ void VisualizerUploader::sendFinished(qint64 shotId, Attempt last)
     m_jobFields = 0;
     m_jobDirtySeq = -1;
     m_jobRelinked = false;
+    m_jobShot = ShotProjection();
+    m_jobSentBagLink.clear();
     const bool wasUploading = isUploading();
     m_jobShotId = 0;
     if (isUploading() != wasUploading) emit uploadingChanged();
@@ -259,7 +302,8 @@ bool VisualizerUploader::uploadShotFromHistory(const ShotProjection& shotData)
 }
 
 // static
-QJsonObject VisualizerUploader::buildShotUpdateBody(const ShotProjection& shotData, quint32 fields)
+QJsonObject VisualizerUploader::buildShotUpdateBody(const ShotProjection& shotData, quint32 fields,
+                                                    const QString& visualizerBagId)
 {
     // A PATCH leaves an omitted field alone, so only `fields` are written, and a
     // written field the user has unset locally goes as JSON null: the API marks
@@ -267,6 +311,15 @@ QJsonObject VisualizerUploader::buildShotUpdateBody(const ShotProjection& shotDa
     // 0/100" rather than Unrated — issue #1150).
     namespace VS = VisualizerSync;
     QJsonObject shotObj;
+    // A re-pointed shot follows its bag's Visualizer bag (null: none), with its own
+    // bean and canonical id. Complete whatever Coffee Management is: without it the
+    // server drops coffee_bag_id (shot.rb:56, shots/editing.rb:5-6) and keeps the
+    // bean; with it a changed link rewrites the bean from the bag (shot.rb:39,98-104).
+    const bool linkChange = fields & VS::CoffeeBag;
+    if (linkChange) {
+        shotObj["coffee_bag_id"] = visualizerBagId.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(visualizerBagId);
+        fields |= VS::BeanBrand | VS::BeanType | VS::RoastDate | VS::RoastLevel;
+    }
     auto setStr = [&](quint32 field, const char* apiField, const QString& s) {
         if (fields & field)
             shotObj[QLatin1StringView(apiField)] = s.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(s);
@@ -301,7 +354,7 @@ QJsonObject VisualizerUploader::buildShotUpdateBody(const ShotProjection& shotDa
     // update never nulls them, which would wipe a hand-entered CVA score the
     // taps never knew about.
     if (fields & VS::Taste) {
-        if (fields != VS::kAllFields) {
+        if ((fields & VS::kAllFields) != VS::kAllFields) {
             if (shotData.tasteBalance.isEmpty()) {
                 shotObj["acidity"] = QJsonValue(QJsonValue::Null);
                 shotObj["bitterness"] = QJsonValue(QJsonValue::Null);
@@ -315,29 +368,34 @@ QJsonObject VisualizerUploader::buildShotUpdateBody(const ShotProjection& shotDa
     // Canonical bean linkage (5C): the Visualizer canonical UUID from the shot's
     // Bean Base snapshot, so the shot clusters by bean there too (accepted for
     // ALL users; the server back-fills bean fields from the canonical record).
-    // Never sent as null: the user may have linked the bag in Visualizer's UI.
-    if ((fields & VS::CanonicalBean) && !shotData.beanBaseJson.isEmpty()) {
+    // Never sent as null, except by a link change: the user may have linked the
+    // bag in Visualizer's UI. A link change always sends it, since Visualizer
+    // refills a bag-less shot's names from its old canonical record (shot.rb:105-107).
+    if (linkChange || ((fields & VS::CanonicalBean) && !shotData.beanBaseJson.isEmpty())) {
         // A NON-EMPTY blob that fails to parse is corruption, not "unlinked".
-        if (!QJsonDocument::fromJson(shotData.beanBaseJson.toUtf8()).isObject())
+        if (!shotData.beanBaseJson.isEmpty() && !QJsonDocument::fromJson(shotData.beanBaseJson.toUtf8()).isObject())
             DIAG_WARN(VISUALIZER, "VisualizerUploader") << "corrupt beanBaseJson on shot" << shotData.id;
         const QString canonicalId = BeanBaseBlob::canonicalId(shotData.beanBaseJson);
         // Withheld when the record names a different coffee than the shot: the
         // server rewrites bean_brand/bean_type from it on link, which would
         // rename the shot (see canonicalIdentityConflicts).
-        if (BeanBaseBlob::canonicalIdentityConflicts(shotData.beanBaseJson,
-                                                     {shotData.beanBrand, shotData.beanType})) {
+        if (!shotData.beanBaseJson.isEmpty()
+            && BeanBaseBlob::canonicalIdentityConflicts(shotData.beanBaseJson,
+                                                        {shotData.beanBrand, shotData.beanType})) {
             DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "canonical link withheld -" << shotData.beanBrand
                      << "/" << shotData.beanType
                      << "is not what the linked canonical record is named";
         } else if (!canonicalId.isEmpty()) {
             shotObj["canonical_coffee_bag_id"] = canonicalId;
         }
+        if (linkChange && !shotObj.contains(QStringLiteral("canonical_coffee_bag_id")))
+            shotObj["canonical_coffee_bag_id"] = QJsonValue(QJsonValue::Null);
     }
     return shotObj;
 }
 
 bool VisualizerUploader::updateShotOnVisualizer(const QString& visualizerId, const ShotProjection& shotData,
-                                                quint32 fields)
+                                                quint32 fields, const QString& visualizerBagId)
 {
     if (visualizerId.isEmpty()) {
         emit uploadFailed(tr_("visualizer.error.noVizId", "No visualizer ID for update"));
@@ -361,7 +419,9 @@ bool VisualizerUploader::updateShotOnVisualizer(const QString& visualizerId, con
     emit lastUploadStatusChanged();
 
     QJsonObject root;
-    root["shot"] = buildShotUpdateBody(shotData, fields);
+    root["shot"] = buildShotUpdateBody(shotData, fields, visualizerBagId);
+    if (visualizerId == m_jobVisualizerId)
+        m_jobSentBagLink = root["shot"].toObject().value(QStringLiteral("coffee_bag_id")).toString();
     ++m_shotPushGeneration[shotData.id];
 
     QJsonDocument doc(root);
@@ -369,22 +429,11 @@ bool VisualizerUploader::updateShotOnVisualizer(const QString& visualizerId, con
 
     DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Updating shot" << DecenzaLog::field(visualizerId);
 
-    // Build PATCH request
-    QUrl url(QString::fromLatin1(VISUALIZER_BASE_URL) + QStringLiteral("/api/shots/") + visualizerId);
-    QNetworkRequest request(url);
-    request.setRawHeader("Authorization", authHeader().toUtf8());
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    request.setRawHeader("Accept", "application/json");
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
-
-    // Use QBuffer for sendCustomRequest to ensure Content-Type is preserved
-    QBuffer* buffer = new QBuffer();
-    buffer->setData(jsonData);
-    buffer->open(QIODevice::ReadOnly);
-
-    QNetworkReply* reply = m_networkManager->sendCustomRequest(request, "PATCH", buffer);
-    buffer->setParent(reply);  // Auto-delete buffer when reply is deleted
+    // Through the shared builder for its transfer timeout: a request's default is
+    // none (qnetworkrequest.cpp:524, inherited from the manager's at
+    // qnetworkaccessmanager.cpp:1230-1231, also unset here).
+    QNetworkReply* reply = m_networkManager->sendCustomRequest(
+        makeApiJsonRequest(QStringLiteral("/api/shots/") + visualizerId), "PATCH", jsonData);
     connect(reply, &QNetworkReply::finished, this, [this, reply, visualizerId]() {
         onUpdateFinished(reply, visualizerId);
     });
@@ -397,6 +446,21 @@ void VisualizerUploader::onUpdateFinished(QNetworkReply* reply, const QString& v
 
     int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     QByteArray response = reply->readAll();
+
+    // The bag's Visualizer bag is deleted or not this account's (shot.rb:146):
+    // drop the bag's link and send the shot unlinked, with its own bean.
+    if (statusCode == 422 && !m_jobSentBagLink.isEmpty() && visualizerId == m_jobVisualizerId
+        && response.contains("must belong to the shot's owner")) {
+        DIAG_INFO(VISUALIZER, "VisualizerUploader") << "shot" << m_jobShotId << "could not follow bag"
+            << m_jobShot.bagId << "to Visualizer bag" << m_jobSentBagLink << "(gone or not this account's) - sending it unlinked";
+        persistBagSyncIds(m_jobShot.bagId, QString(), QString(), m_jobShotId);
+        m_jobSentBagLink.clear();
+        reply->deleteLater();
+        if (updateShotOnVisualizer(visualizerId, m_jobShot, m_jobFields, QString()))
+            return;
+        endAttempt(m_jobShotId, Outcome::NothingToSend, statusCode);
+        return;
+    }
 
     Outcome outcome = Outcome::Sent;
     if (reply->error() == QNetworkReply::NoError) {
@@ -1565,41 +1629,58 @@ void VisualizerUploader::syncCoffeeBagAfterUpload(qint64 dbShotId, const QString
     QPointer<VisualizerUploader> self(this);
     QThread* thread = QThread::create([self, dbPath, dbShotId, visualizerShotId]() {
         QVariantMap bagMap;
+        QVariantMap uploaded;  // the bean the shot recorded, which Visualizer filed it by
         withTempDb(dbPath, "viz_bagsync", [&](QSqlDatabase& db) {
+            using BagJoin::Field;
+            const QList<Field> fields{Field::BagId, Field::Roaster, Field::Coffee, Field::RoastDate};
             QSqlQuery query(db);
             query.prepare(QStringLiteral("SELECT %1 FROM shots s %2 WHERE s.id = :id")
-                              .arg(BagJoin::col(BagJoin::Field::BagId), BagJoin::joins()));
+                              .arg(BagJoin::selectList(fields), BagJoin::joins()));
             query.bindValue(":id", dbShotId);
             if (!query.exec() || !query.next() || query.value(0).isNull())
                 return;
+            BagJoin::readInto(query, fields, uploaded);
             const CoffeeBag bag = CoffeeBagStorage::loadBagStatic(db, query.value(0).toLongLong());
             if (bag.isValid())
                 bagMap = bag.toVariantMap();
         });
         // QPointer dereference only on the main thread (see loadShotWithMetadata note).
-        QMetaObject::invokeMethod(qApp, [self, visualizerShotId, bagMap]() {
+        QMetaObject::invokeMethod(qApp, [self, dbShotId, visualizerShotId, bagMap, uploaded]() {
             if (self && !bagMap.isEmpty())
-                self->reconcileShotBag(visualizerShotId, bagMap);
+                self->reconcileShotBag(dbShotId, visualizerShotId, bagMap, uploaded);
         }, Qt::QueuedConnection);
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->start();
 }
 
-void VisualizerUploader::reconcileShotBag(const QString& visualizerShotId, const QVariantMap& bag)
+// static
+VisualizerUploader::ReadBack VisualizerUploader::decideReadBack(const QVariantMap& bag, const QString& serverBagId,
+                                                                const QVariantMap& uploaded)
 {
-    // Read back the bag the SERVER linked to this shot. visualizer.coffee's
-    // upload parser find-or-creates the user's coffee_bag from bean_brand/
-    // bean_type/roast_date and links it on EVERY upload (parsers/base.rb
-    // set_coffee_bag; verified live against the API). So we never guess the id,
-    // match on roast_date, or PATCH a shot with an unverified bag id —
-    // shots.coffee_bag_id has a DB foreign key, so a dead id would 500. We read
-    // the authoritative link straight back, then enrich the (server-created,
-    // bare) bag with the descriptive origin fields the server never sets.
+    const QString ownBagId = bag.value(QStringLiteral("visualizerBagId")).toString();
+    if (!ownBagId.isEmpty())
+        return ownBagId == serverBagId ? ReadBack::Enrich : ReadBack::RelinkShotToOwnBag;
+    const auto text = [](const QVariantMap& m, const char* key) { return m.value(QLatin1StringView(key)).toString(); };
+    const bool uploadMatchesBag = VisualizerSync::sameVisualizerBag(
+        text(uploaded, "beanBrand"), text(uploaded, "beanType"), text(uploaded, "roastDate"),
+        text(bag, "roasterName"), text(bag, "coffeeName"), text(bag, "roastDate"));
+    return uploadMatchesBag ? ReadBack::LinkBagToServerBag : ReadBack::FindOrCreateMatching;
+}
+
+void VisualizerUploader::reconcileShotBag(qint64 dbShotId, const QString& visualizerShotId, const QVariantMap& bag,
+                                          const QVariantMap& uploaded)
+{
+    // Read back the bag the SERVER linked to this shot: its upload parser
+    // find-or-creates the user's coffee_bag from bean_brand/bean_type/roast_date
+    // and links it on every upload (parsers/base.rb:101-107). A shot is only
+    // PATCHed with a Visualizer bag id read from Visualizer (here, or a bag found
+    // or created below): shots.coffee_bag_id has a DB foreign key, so a dead id
+    // would 500.
     QNetworkRequest request = makeApiJsonRequest(QStringLiteral("/api/shots/") + visualizerShotId);
     QNetworkReply* reply = m_networkManager->get(request);
     const qint64 localBagId = bag.value("id").toLongLong();
-    connect(reply, &QNetworkReply::finished, this, [this, reply, visualizerShotId, bag, localBagId]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, dbShotId, visualizerShotId, bag, uploaded, localBagId]() {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
             DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: shot read-back failed - retry next upload";
@@ -1636,7 +1717,7 @@ void VisualizerUploader::reconcileShotBag(const QString& visualizerShotId, const
                 bag.value("beanBaseData").toString(),
                 {bag.value("roasterName").toString(), bag.value("coffeeName").toString()});
             if (!canonicalId.isEmpty() && !conflicts)
-                linkShotCanonical(visualizerShotId, canonicalId);
+                linkShotCanonical(dbShotId, localBagId, visualizerShotId, canonicalId);
             DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: shot has no server bag -"
                      << (canonicalId.isEmpty() ? "nothing to link"
                          : conflicts ? "canonical link withheld (record names another coffee)"
@@ -1644,18 +1725,25 @@ void VisualizerUploader::reconcileShotBag(const QString& visualizerShotId, const
             return;
         }
 
-        // A linked bag means CM is active. Capture the authoritative ids — the
-        // server assigns them, Decenza often never had them (bags born entirely
-        // server-side), and they change when a deleted bag is recreated. This is
-        // also the self-heal: a stale local id is simply overwritten with the
-        // server's current one, so a bag deleted on visualizer.coffee converges
-        // the moment its replacement is auto-created on the next upload.
+        // A linked bag means CM is active. A bag keeps its one Visualizer bag:
+        // the shot recorded older values when the parser filed it elsewhere, so
+        // the shot follows the bag rather than the bag the shot. A bag's first
+        // link is to a Visualizer bag matching its current values.
         setCmState(CmState::Active);
-        if (bag.value("visualizerBagId").toString() != serverBagId)
-            persistBagSyncIds(localBagId, serverBagId, serverRoasterId);
-        enrichRemoteBag(serverBagId, bag);
+        const ReadBack action = decideReadBack(bag, serverBagId, uploaded);
+        if (action == ReadBack::RelinkShotToOwnBag) {
+            relinkShotToOwnBag(dbShotId, visualizerShotId, bag, serverBagId, serverRoasterId, uploaded);
+        } else if (action == ReadBack::FindOrCreateMatching) {
+            linkBagToMatchingVisualizerBag(dbShotId, visualizerShotId, bag);
+        } else {
+            if (action == ReadBack::LinkBagToServerBag)
+                persistBagFields(localBagId, unreadLinkFields(bag, serverBagId, serverRoasterId), dbShotId);
+            enrichRemoteBag(serverBagId, bag);
+        }
         // CM just (re)confirmed Active: drain bag edits whose push failed retryably.
         retrySyncPendingBags();
+        if (action == ReadBack::RelinkShotToOwnBag || action == ReadBack::FindOrCreateMatching)
+            return;  // the server's roaster is the old values', not the bag's
 
         // Verified-roaster badge: the server creates the roaster bare, so link it
         // to its canonical when we have one (best-effort; the badge is cosmetic).
@@ -1667,29 +1755,364 @@ void VisualizerUploader::reconcileShotBag(const QString& visualizerShotId, const
     });
 }
 
-void VisualizerUploader::linkShotCanonical(const QString& visualizerShotId, const QString& canonicalId)
+// static
+QVariantMap VisualizerUploader::bagSyncFields(const QString& visualizerBagId, const QString& visualizerRoasterId,
+                                              const QVariantMap* seen)
 {
-    // PATCH the shot's canonical_coffee_bag_id (permitted regardless of Coffee
-    // Management). The DYE-metadata PATCH (updateShotOnVisualizer) also carries
-    // the canonical, but only goes out when the shot is edited — so this
-    // guarantees a known coffee links even on a shot nobody edits. Same value as
-    // that path, so a double-send is idempotent.
-    QJsonObject shotObj{{QStringLiteral("canonical_coffee_bag_id"), canonicalId}};
-    QJsonObject root{{QStringLiteral("shot"), shotObj}};
-    QNetworkRequest request = makeApiJsonRequest(QStringLiteral("/api/shots/") + visualizerShotId);
-    QNetworkReply* reply = m_networkManager->sendCustomRequest(
-        request, "PATCH", QJsonDocument(root).toJson(QJsonDocument::Compact));
-    connect(reply, &QNetworkReply::finished, this, [reply, visualizerShotId, canonicalId]() {
+    QVariantMap fields{{QStringLiteral("visualizerBagId"), visualizerBagId}};
+    if (!visualizerRoasterId.isEmpty())
+        fields.insert(QStringLiteral("visualizerRoasterId"), visualizerRoasterId);
+    if (seen)
+        fields.insert(QStringLiteral("visualizerSeen"),
+                      QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(*seen)).toJson(QJsonDocument::Compact)));
+    return fields;
+}
+
+// static
+QVariantMap VisualizerUploader::unreadLinkFields(const QVariantMap& bag, const QString& visualizerBagId,
+                                                const QString& visualizerRoasterId)
+{
+    const QVariantMap seen{{QStringLiteral("name"), VisualizerSync::bagLocalValues(bag).value(QStringLiteral("name"))}};
+    return bagSyncFields(visualizerBagId, visualizerRoasterId, &seen);
+}
+
+// static
+VisualizerUploader::RefusedLink VisualizerUploader::planRefusedLink(const QVariantMap& bag, const QString& serverBagId,
+                                                                    const QString& serverRoasterId,
+                                                                    const QVariantMap& uploaded)
+{
+    QVariantMap unlinked = bag;
+    unlinked.insert(QStringLiteral("visualizerBagId"), QString());
+    if (decideReadBack(unlinked, serverBagId, uploaded) == ReadBack::LinkBagToServerBag)
+        return {true, unreadLinkFields(bag, serverBagId, serverRoasterId)};
+    return {false, bagSyncFields(QString(), QString(), nullptr)};
+}
+
+void VisualizerUploader::relinkShotToOwnBag(qint64 dbShotId, const QString& visualizerShotId, const QVariantMap& bag,
+                                            const QString& serverBagId, const QString& serverRoasterId,
+                                            const QVariantMap& uploaded)
+{
+    const QString ownBagId = bag.value(QStringLiteral("visualizerBagId")).toString();
+    const qint64 localBagId = bag.value(QStringLiteral("id")).toLongLong();
+    linkShotToVisualizerBag(dbShotId, localBagId, visualizerShotId, ownBagId,
+                            [this, dbShotId, visualizerShotId, bag, serverBagId, serverRoasterId, uploaded, localBagId](bool linked, bool refused) {
+        if (linked) {
+            enrichRemoteBag(bag.value(QStringLiteral("visualizerBagId")).toString(), bag);
+            return;
+        }
+        if (!refused) {
+            keepShotLinkUnsent(dbShotId);
+            return;
+        }
+        // The bag's Visualizer bag is gone or not this account's: link afresh.
+        const RefusedLink plan = planRefusedLink(bag, serverBagId, serverRoasterId, uploaded);
+        persistBagFields(localBagId, plan.bagWrite, dbShotId);
+        QVariantMap unlinked = bag;
+        unlinked.insert(QStringLiteral("visualizerBagId"), QString());
+        if (plan.linkServerBag)
+            enrichRemoteBag(serverBagId, unlinked);
+        else
+            linkBagToMatchingVisualizerBag(dbShotId, visualizerShotId, unlinked);
+    });
+}
+
+void VisualizerUploader::keepShotLinkUnsent(qint64 dbShotId)
+{
+    if (m_storage && dbShotId > 0)
+        m_storage->requestMarkVisualizerDirty(dbShotId, VisualizerSync::CoffeeBag);
+}
+
+// static
+VisualizerUploader::ShotLinkCheck VisualizerUploader::checkShotLinkStatic(QSqlDatabase& db, qint64 dbShotId, qint64 bagId)
+{
+    QSqlQuery q(db);
+    if (!q.prepare(QStringLiteral("SELECT %1 FROM shots s %2 WHERE s.id = ?")
+                       .arg(BagJoin::col(BagJoin::Field::BagId), BagJoin::joins())))
+        return ShotLinkCheck::Unreadable;
+    q.addBindValue(dbShotId);
+    if (!q.exec())
+        return ShotLinkCheck::Unreadable;
+    if (!q.next())
+        return q.lastError().isValid() ? ShotLinkCheck::Unreadable : ShotLinkCheck::Moved;
+    return q.value(0).toLongLong() == bagId ? ShotLinkCheck::Send : ShotLinkCheck::Moved;
+}
+
+void VisualizerUploader::whenShotStillOnBag(qint64 dbShotId, qint64 localBagId, std::function<void()> send)
+{
+    if (!m_storage) {
+        DIAG_WARN(VISUALIZER, "VisualizerUploader") << "Visualizer CM: shot" << dbShotId
+            << "bag unreadable (no storage) - link not sent";
+        return;
+    }
+    const QString dbPath = m_storage->databasePath();
+    QPointer<VisualizerUploader> self(this);
+    m_storage->runAfterQueuedWrites([self, dbPath, dbShotId, localBagId, send]() {
+        ShotLinkCheck check = ShotLinkCheck::Unreadable;
+        withTempDb(dbPath, "viz_shotbag", [&](QSqlDatabase& db) { check = checkShotLinkStatic(db, dbShotId, localBagId); });
+        QMetaObject::invokeMethod(qApp, [self, dbShotId, localBagId, check, send]() {
+            if (!self)
+                return;
+            if (check == ShotLinkCheck::Send) {
+                send();
+            } else if (check == ShotLinkCheck::Moved) {
+                DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: shot" << dbShotId
+                    << "no longer on bag" << localBagId << "- its own update sends its link";
+            } else {
+                DIAG_WARN(VISUALIZER, "VisualizerUploader") << "Visualizer CM: shot" << dbShotId
+                    << "bag unreadable - link not sent, its next update sends it";
+                self->keepShotLinkUnsent(dbShotId);
+            }
+        }, Qt::QueuedConnection);
+    });
+}
+
+void VisualizerUploader::linkShotToVisualizerBag(qint64 dbShotId, qint64 localBagId, const QString& visualizerShotId,
+                                                 const QString& visualizerBagId,
+                                                 std::function<void(bool linked, bool refused)> done)
+{
+    whenShotStillOnBag(dbShotId, localBagId, [this, visualizerShotId, visualizerBagId, done]() {
+        const QJsonObject root{{QStringLiteral("shot"), QJsonObject{{QStringLiteral("coffee_bag_id"), visualizerBagId}}}};
+        QNetworkRequest request = makeApiJsonRequest(QStringLiteral("/api/shots/") + visualizerShotId);
+        QNetworkReply* reply = m_networkManager->sendCustomRequest(
+            request, "PATCH", QJsonDocument(root).toJson(QJsonDocument::Compact));
+        connect(reply, &QNetworkReply::finished, this, [reply, visualizerShotId, visualizerBagId, ownedDone = done]() {
+            reply->deleteLater();
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            // shot.rb:146 - also what a Visualizer bag deleted on visualizer.coffee returns.
+            const bool refused = status == 422 && reply->readAll().contains("must belong to the shot's owner");
+            if (status == 200)
+                DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: shot" << visualizerShotId
+                    << "linked to its bag's Visualizer bag" << visualizerBagId;
+            else if (refused)
+                DIAG_INFO(VISUALIZER, "VisualizerUploader") << "Visualizer CM: Visualizer bag" << visualizerBagId
+                    << "is gone - shot" << visualizerShotId << "not linked to it";
+            else
+                DIAG_WARN(VISUALIZER, "VisualizerUploader") << "Visualizer CM: linking shot" << visualizerShotId
+                    << "to Visualizer bag" << visualizerBagId << "failed (HTTP" << status << reply->errorString() << ")"
+                    << "- its next update sends the link";
+            ownedDone(status == 200, refused);
+        });
+    });
+}
+
+void VisualizerUploader::linkBagToMatchingVisualizerBag(qint64 dbShotId, const QString& visualizerShotId, const QVariantMap& bag)
+{
+    const QString roasterName = bag.value(QStringLiteral("roasterName")).toString().trimmed();
+    // Each return short of a link leaves the shot under the upload's mismatched
+    // bag: its next update sends the bag's link (none: unlinked).
+    if (roasterName.isEmpty() || bag.value(QStringLiteral("coffeeName")).toString().trimmed().isEmpty()) {
+        DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: bag" << bag.value(QStringLiteral("id")).toLongLong()
+            << "has no roaster or coffee name for Visualizer to match - left unlinked";
+        keepShotLinkUnsent(dbShotId);
+        return;
+    }
+    const QString canonicalRoasterId = QJsonDocument::fromJson(
+        bag.value(QStringLiteral("beanBaseData")).toString().toUtf8()).object().value("canonicalRoasterId").toString();
+    QPointer<VisualizerUploader> self(this);
+    resolveRoasterId(roasterName, canonicalRoasterId, [self, dbShotId, visualizerShotId, bag](const QString& roasterId) {
+        if (!self)
+            return;
+        if (roasterId.isEmpty()) {
+            DIAG_WARN(VISUALIZER, "VisualizerUploader") << "Visualizer CM: no Visualizer roaster for bag"
+                << bag.value(QStringLiteral("id")).toLongLong() << "- retry next upload";
+            self->keepShotLinkUnsent(dbShotId);
+            return;
+        }
+        self->findVisualizerBag(bag, roasterId, 1, {},
+                                [self, dbShotId, visualizerShotId, bag, roasterId](const QString& foundId, const QJsonObject& remote, bool failed) {
+            if (!self)
+                return;
+            if (failed) {
+                self->keepShotLinkUnsent(dbShotId);
+                return;
+            }
+            if (foundId.isEmpty())
+                self->createVisualizerBag(dbShotId, visualizerShotId, bag, roasterId);
+            else
+                self->adoptVisualizerBag(dbShotId, visualizerShotId, bag, foundId, roasterId, remote);
+        });
+    });
+}
+
+void VisualizerUploader::findVisualizerBag(const QVariantMap& bag, const QString& roasterId, int page,
+                                           QStringList candidates, BagFound done)
+{
+    paceApiRequest(this, [this, bag, roasterId, page, candidates, pagedDone = std::move(done)]() mutable {
+        QNetworkReply* reply = m_networkManager->get(makeApiJsonRequest(
+            QStringLiteral("/api/coffee_bags?items=100&page=%1&roaster_id=%2").arg(page).arg(roasterId)));
+        connect(reply, &QNetworkReply::finished, this,
+                [this, reply, bag, roasterId, page, candidates, ownedDone = std::move(pagedDone)]() mutable {
+            reply->deleteLater();
+            QJsonParseError parseError;
+            const QJsonObject list = QJsonDocument::fromJson(reply->readAll(), &parseError).object();
+            if (reply->error() != QNetworkReply::NoError || parseError.error != QJsonParseError::NoError) {
+                DIAG_WARN(VISUALIZER, "VisualizerUploader") << "Visualizer CM: coffee bag list unreadable (HTTP"
+                    << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() << reply->errorString()
+                    << ") - retry next upload";
+                ownedDone(QString(), {}, true);
+                return;
+            }
+            // The list carries no roast date (coffee_bag.rb:85-87): name matches are read whole below.
+            const QString wanted = VisualizerSync::visualizerNameKey(bag.value(QStringLiteral("coffeeName")).toString());
+            for (const QJsonValue& entry : list.value(QStringLiteral("data")).toArray())
+                if (VisualizerSync::visualizerNameKey(entry.toObject().value(QStringLiteral("name")).toString()) == wanted)
+                    candidates << entry.toObject().value(QStringLiteral("id")).toString();
+            // Past the last page the server answers the last page again (paginatable.rb:12).
+            const int pages = list.value(QStringLiteral("paging")).toObject().value(QStringLiteral("pages")).toInt();
+            if (page < pages && page >= kMaxListPages) {
+                // A match may sit past the cap, so creating one could duplicate it.
+                DIAG_WARN(VISUALIZER, "VisualizerUploader") << "Visualizer CM: roaster" << roasterId << "has over"
+                    << kMaxListPages << "pages of coffee bags - bag" << bag.value(QStringLiteral("id")).toLongLong()
+                    << "not linked";
+                ownedDone(QString(), {}, true);
+            } else if (page < pages) {
+                findVisualizerBag(bag, roasterId, page + 1, candidates, std::move(ownedDone));
+            } else {
+                checkBagCandidates(bag, candidates, std::move(ownedDone));
+            }
+        });
+    });
+}
+
+void VisualizerUploader::checkBagCandidates(const QVariantMap& bag, QStringList candidates, BagFound done)
+{
+    if (candidates.isEmpty()) {
+        done(QString(), {}, false);
+        return;
+    }
+    const QString id = candidates.takeFirst();
+    paceApiRequest(this, [this, bag, id, candidates, pacedDone = std::move(done)]() mutable {
+        QNetworkReply* reply = m_networkManager->get(makeApiJsonRequest(QStringLiteral("/api/coffee_bags/") + id));
+        connect(reply, &QNetworkReply::finished, this,
+                [this, reply, bag, id, candidates, ownedDone = std::move(pacedDone)]() mutable {
+            reply->deleteLater();
+            QJsonParseError parseError;
+            const QJsonObject remote = QJsonDocument::fromJson(reply->readAll(), &parseError).object();
+            if (reply->error() != QNetworkReply::NoError || parseError.error != QJsonParseError::NoError) {
+                DIAG_WARN(VISUALIZER, "VisualizerUploader") << "Visualizer CM: coffee bag" << id << "unreadable (HTTP"
+                    << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() << reply->errorString()
+                    << ") - retry next upload";
+                ownedDone(QString(), {}, true);
+                return;
+            }
+            if (VisualizerSync::sameRoastDay(remote.value(QStringLiteral("roast_date")).toString(),
+                                             bag.value(QStringLiteral("roastDate")).toString()))
+                ownedDone(id, remote, false);
+            else
+                checkBagCandidates(bag, candidates, std::move(ownedDone));
+        });
+    });
+}
+
+// static
+QVariantMap VisualizerUploader::adoptedBagSeen(const QJsonObject& remote, const QVariantMap& bag)
+{
+    QVariantMap seen = seenFromRemoteBag(remote, bag);
+    const QString name = VisualizerSync::bagLocalValues(bag).value(QStringLiteral("name"));
+    if (VisualizerSync::visualizerNameKey(seen.value(QStringLiteral("name")).toString())
+        == VisualizerSync::visualizerNameKey(name))
+        seen.insert(QStringLiteral("name"), name);
+    return seen;
+}
+
+// static
+QJsonObject VisualizerUploader::buildBagCreateBody(const QVariantMap& bag, const QString& roasterId, const QDateTime& now)
+{
+    QJsonObject fields{{QStringLiteral("roaster_id"), roasterId}};
+    const QMap<QString, QString> local = VisualizerSync::bagLocalValues(bag);
+    for (auto it = local.cbegin(); it != local.cend(); ++it)
+        if (!it.value().isEmpty())
+            fields.insert(it.key(), it.key() == QLatin1StringView("notes") ? VisualizerNotes::plainToHtml(it.value())
+                                                                           : it.value());
+    // A new Visualizer bag is active, as never-seen reads.
+    QVariantMap unseen = bag;
+    unseen.remove(QStringLiteral("visualizerSeen"));
+    QJsonValue archivedAt;
+    if (VisualizerSync::bagArchiveForPush(unseen, now, &archivedAt))
+        fields.insert(QStringLiteral("archived_at"), archivedAt);
+    return fields;
+}
+
+void VisualizerUploader::adoptVisualizerBag(qint64 dbShotId, const QString& visualizerShotId, const QVariantMap& bag,
+                                            const QString& foundId, const QString& roasterId, const QJsonObject& remote)
+{
+    // What the found bag holds becomes what Visualizer was last seen holding, so
+    // the push below sends exactly the bag's values that differ from it.
+    const QVariantMap seen = adoptedBagSeen(remote, bag);
+    QVariantMap linked = bag;
+    linked.insert(QStringLiteral("visualizerBagId"), foundId);
+    linked.insert(QStringLiteral("visualizerRoasterId"), roasterId);
+    linked.insert(QStringLiteral("visualizerSeen"),
+                  QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(seen)).toJson(QJsonDocument::Compact)));
+    DIAG_INFO(VISUALIZER, "VisualizerUploader") << "Visualizer CM: bag" << bag.value(QStringLiteral("id")).toLongLong()
+        << "linked to its matching Visualizer bag" << foundId;
+    persistBagSyncIds(bag.value(QStringLiteral("id")).toLongLong(), foundId, roasterId, dbShotId, &seen);
+    linkShotToVisualizerBag(dbShotId, bag.value(QStringLiteral("id")).toLongLong(), visualizerShotId, foundId,
+                            [this, dbShotId](bool shotLinked, bool) {
+        if (!shotLinked)
+            keepShotLinkUnsent(dbShotId);
+    });
+    patchRemoteBag(linked, roasterId);
+}
+
+void VisualizerUploader::createVisualizerBag(qint64 dbShotId, const QString& visualizerShotId, const QVariantMap& bag,
+                                             const QString& roasterId)
+{
+    const QJsonObject fields = buildBagCreateBody(bag, roasterId, QDateTime::currentDateTimeUtc());
+    const qint64 localBagId = bag.value(QStringLiteral("id")).toLongLong();
+    QNetworkReply* reply = m_networkManager->post(
+        makeApiJsonRequest(QStringLiteral("/api/coffee_bags")),
+        QJsonDocument(QJsonObject{{QStringLiteral("coffee_bag"), fields}}).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, dbShotId, visualizerShotId, bag, roasterId, localBagId]() {
         reply->deleteLater();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (status == 200) {
-            DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: linked shot" << visualizerShotId << "to canonical" << canonicalId;
-        } else {
-            // status is 0 on a transport error (no HTTP response) — surface the
-            // network error string then, matching the sibling read-back handlers.
-            DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: shot canonical link failed (HTTP" << status
-                     << reply->errorString() << ") - retry next upload";
+        const QJsonObject created = QJsonDocument::fromJson(reply->readAll()).object();
+        const QString id = created.value(QStringLiteral("id")).toString();
+        if (status != 201 || id.isEmpty()) {
+            DIAG_WARN(VISUALIZER, "VisualizerUploader") << "Visualizer CM: creating a Visualizer bag for bag" << localBagId
+                << "failed (HTTP" << status << created.value(QStringLiteral("error")).toString() << reply->errorString()
+                << ") - retry next upload";
+            keepShotLinkUnsent(dbShotId);
+            return;
         }
+        // Includes the archived_at the bag was created with.
+        const QVariantMap seen = seenFromRemoteBag(created, bag);
+        DIAG_INFO(VISUALIZER, "VisualizerUploader") << "Visualizer CM: bag" << localBagId
+            << "linked to a new Visualizer bag" << id << "matching its current values";
+        persistBagSyncIds(localBagId, id, roasterId, dbShotId, &seen);
+        linkShotToVisualizerBag(dbShotId, localBagId, visualizerShotId, id, [this, dbShotId](bool shotLinked, bool) {
+            if (!shotLinked)
+                keepShotLinkUnsent(dbShotId);
+        });
+    });
+}
+
+void VisualizerUploader::linkShotCanonical(qint64 dbShotId, qint64 localBagId, const QString& visualizerShotId,
+                                           const QString& canonicalId)
+{
+    whenShotStillOnBag(dbShotId, localBagId, [this, visualizerShotId, canonicalId]() {
+        // PATCH the shot's canonical_coffee_bag_id (permitted regardless of Coffee
+        // Management). The DYE-metadata PATCH (updateShotOnVisualizer) also carries
+        // the canonical, but only goes out when the shot is edited — so this
+        // guarantees a known coffee links even on a shot nobody edits. Same value as
+        // that path, so a double-send is idempotent.
+        QJsonObject shotObj{{QStringLiteral("canonical_coffee_bag_id"), canonicalId}};
+        QJsonObject root{{QStringLiteral("shot"), shotObj}};
+        QNetworkRequest request = makeApiJsonRequest(QStringLiteral("/api/shots/") + visualizerShotId);
+        QNetworkReply* reply = m_networkManager->sendCustomRequest(
+            request, "PATCH", QJsonDocument(root).toJson(QJsonDocument::Compact));
+        connect(reply, &QNetworkReply::finished, this, [reply, visualizerShotId, canonicalId]() {
+            reply->deleteLater();
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (status == 200) {
+                DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: linked shot" << visualizerShotId << "to canonical" << canonicalId;
+            } else {
+                // status is 0 on a transport error (no HTTP response) — surface the
+                // network error string then, matching the sibling read-back handlers.
+                DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: shot canonical link failed (HTTP" << status
+                         << reply->errorString() << ") - retry next upload";
+            }
+        });
     });
 }
 
@@ -1733,7 +2156,7 @@ void VisualizerUploader::enrichRemoteBag(const QString& serverBagId, const QVari
         if (status == 404) {
             // Raced a deletion since the shot read-back. Drop the stale id; the
             // next upload recreates+relinks the bag server-side.
-            persistBagSyncIds(localBagId, QString(), QString());
+            persistBagSyncIds(localBagId, QString(), QString(), 0);
             DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: bag" << serverBagId << "gone before enrich - cleared local id";
             return;
         }
@@ -1773,7 +2196,7 @@ void VisualizerUploader::enrichRemoteBag(const QString& serverBagId, const QVari
                 setCmState(CmState::NoCoffeeManagement);
                 DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: bag enrich 403 - account is not premium";
             } else if (st == 404) {
-                persistBagSyncIds(localBagId, QString(), QString());
+                persistBagSyncIds(localBagId, QString(), QString(), 0);
                 DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: bag" << serverBagId << "gone during enrich - cleared local id";
             } else {
                 DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: bag enrich failed (HTTP" << st << ") - retry next upload";
@@ -1831,7 +2254,8 @@ void VisualizerUploader::resolveRoasterId(const QString& roasterName, const QStr
                                     .object().value("data").toArray();
         for (const QJsonValue& value : data) {
             const QJsonObject roaster = value.toObject();
-            if (roaster.value("name").toString().compare(roasterName, Qt::CaseInsensitive) == 0) {
+            if (VisualizerSync::visualizerNameKey(roaster.value("name").toString())
+                == VisualizerSync::visualizerNameKey(roasterName)) {
                 ownedOnResolved(roaster.value("id").toString());
                 return;
             }
@@ -1870,17 +2294,37 @@ void VisualizerUploader::resolveRoasterId(const QString& roasterName, const QStr
 }
 
 void VisualizerUploader::persistBagSyncIds(qint64 localBagId, const QString& visualizerBagId,
-                                           const QString& visualizerRoasterId)
+                                           const QString& visualizerRoasterId, qint64 linkedShotId,
+                                           const QVariantMap* seen)
+{
+    persistBagFields(localBagId, bagSyncFields(visualizerBagId, visualizerRoasterId, seen), linkedShotId);
+}
+
+// static
+bool VisualizerUploader::persistBagFieldsStatic(QSqlDatabase& db, qint64 localBagId, const QVariantMap& fields,
+                                                qint64 linkedShotId)
+{
+    auto txn = DbWriteTxn::begin(db, "persist Visualizer bag link");
+    if (!txn.ok())
+        return false;
+    const QString link = fields.value(QStringLiteral("visualizerBagId")).toString();
+    const bool newLink = !link.isEmpty() && CoffeeBagStorage::loadBagStatic(db, localBagId).visualizerBagId != link;
+    if (!CoffeeBagStorage::updateBagFieldsInTransaction(db, localBagId, fields))
+        return false;
+    if (newLink && ShotHistoryStorage::markBagShotsVisualizerDirtyStatic(
+                       db, localBagId, VisualizerSync::CoffeeBag, linkedShotId) < 0)
+        return false;
+    return txn.commit();
+}
+
+void VisualizerUploader::persistBagFields(qint64 localBagId, const QVariantMap& fields, qint64 linkedShotId)
 {
     if (localBagId <= 0 || m_localDbPath.isEmpty())
         return;
     const QString dbPath = m_localDbPath;
-    QThread* thread = QThread::create([dbPath, localBagId, visualizerBagId, visualizerRoasterId]() {
+    QThread* thread = QThread::create([dbPath, localBagId, fields, linkedShotId]() {
         withTempDb(dbPath, "viz_bagids", [&](QSqlDatabase& db) {
-            QVariantMap fields{{QStringLiteral("visualizerBagId"), visualizerBagId}};
-            if (!visualizerRoasterId.isEmpty())
-                fields.insert(QStringLiteral("visualizerRoasterId"), visualizerRoasterId);
-            if (!CoffeeBagStorage::updateBagFieldsStatic(db, localBagId, fields))
+            if (!persistBagFieldsStatic(db, localBagId, fields, linkedShotId))
                 DIAG_WARN(VISUALIZER, "VisualizerUploader") << "Visualizer CM: failed to persist sync ids for bag" << localBagId;
         });
     });
@@ -2003,7 +2447,7 @@ void VisualizerUploader::patchRemoteBag(const QVariantMap& bag, const QString& r
             // A roaster rename moved the bag to a different roaster_id — persist
             // it so the next update diffs against the new value.
             if (roasterChanged)
-                persistBagSyncIds(localBagId, bagUuid, roasterId);
+                persistBagSyncIds(localBagId, bagUuid, roasterId, 0);
         } else if (status == 403) {
             // Bag CRUD is premium-gated: a 403 means not premium. Definitive —
             // clear the pending flag so it doesn't retry forever.

@@ -48,6 +48,9 @@ DecenzaDialog {
     property string mode: "search"
     // "create" -> requestCreateBag on confirm; "edit" -> requestUpdateBag
     property string formMode: "create"
+    // A history pick places the bean in a finished bag, so the bag's own dose,
+    // yield and notes would be discarded: the form does not offer them.
+    readonly property bool formHasBagOnlyFields: !(context === "historicalShot" && formMode !== "edit")
     // Bag kind (add-recipe-wizard-tea): stamped by the entry point ("Bag of
     // Coffee" / "Bag of Tea" / edit's bag row) and immutable after creation.
     // Tea mode is SUBTRACTION over the coffee form: the Visualizer canonical
@@ -393,8 +396,11 @@ DecenzaDialog {
                 root._shotUpdateRequest = ""
                 if (!success) {
                     root._selectionPending = false
-                    root.errorMessage = TranslationManager.translate(
-                        "changebeans.selection.shotUpdateFailed", "Could not update the shot's bean details. Please try again.")
+                    root.errorMessage = result.refused
+                        ? TranslationManager.translate("changebeans.selection.shotUpdateRefusedDates",
+                              "These bean details can't be saved: the roast, frozen, defrost and opened dates must be in order and not in the future.")
+                        : TranslationManager.translate("changebeans.selection.shotUpdateFailed",
+                              "Could not update the shot's bean details. Please try again.")
                     return
                 }
                 root.finishSelection()
@@ -895,9 +901,9 @@ DecenzaDialog {
                 "changebeans.selection.shotUpdateFailed", "Could not update the shot's bean details. Please try again.")
             return
         }
-        // An inventory bag: the server writes the snapshot from the bag
-        // (CoffeeBag::shotSnapshot), as for the web page's picker. A row that is
-        // not a bag (a bean seen in history, bagId -1) has only its own fields.
+        // A picked bag: the shot links its current values. A bean confirmed in
+        // the form for a past shot (bagId -1) names values, which the host places
+        // in a bag (bean-values "Finding a bag for a bean").
         var metadata = bagId > 0 ? { "bagId": bagId } : {
             "beanBrand": bag.roasterName || "",
             "beanType": bag.coffeeName || "",
@@ -905,7 +911,6 @@ DecenzaDialog {
             "roastLevel": bag.roastLevel || "",
             "beanBaseJson": bag.beanBaseData || "",
             "beanBaseId": bag.beanBaseId ? String(bag.beanBaseId) : "",
-            "bagId": bagId,
             "frozenDate": bag.frozenDate || "",
             "defrostDate": bag.defrostDate || "",
             "storageHint": bag.storageHint || "",
@@ -988,16 +993,18 @@ DecenzaDialog {
             // Visualizer (or another screen) changed meanwhile is not written back
             // over by the form's older copy. A link change replaces the blob whole.
             let changed = BagService.editChanges(_openedFields, fields, fLinkDirty)
-            // A link change fixes the whole bag: propagate the (new or
-            // cleared) canonical link onto every shot referencing it.
             if (Object.keys(changed).length > 0) {
                 _pendingUpdateBagId = editBagId
                 _pendingUpdateReason = ""
                 _awaitingUpdate = true
-                BagService.requestUpdateBag(editBagId, changed, fLinkDirty)
+                BagService.requestUpdateBag(editBagId, changed)
             } else {
                 root.close()
             }
+        } else if (root.context === "historicalShot") {
+            // Placed, not created: a bag this makes is finished and stays out
+            // of the inventory (change-beans-dialog).
+            applySelection(-1, fields)
         } else {
             _awaitingCreate = true
             BagService.requestCreateBag(fields)
@@ -1289,12 +1296,14 @@ DecenzaDialog {
                         leftPadding: Theme.scaled(14)
                         rightPadding: Theme.scaled(14)
                         primary: true
-                        enabled: !root._awaitingCreate && !root._awaitingUpdate
-                        text: root.formMode === "edit"
+                        enabled: !root._awaitingCreate && !root._awaitingUpdate && !root._selectionPending
+                        text: root.formMode === "edit" || root.context === "historicalShot"
                             ? TranslationManager.translate("common.save", "Save")
                             : TranslationManager.translate("changebeans.form.create", "Add Bag")
                         accessibleName: root.formMode === "edit"
                             ? TranslationManager.translate("changebeans.form.accessible.save", "Save bag changes")
+                            : root.context === "historicalShot"
+                            ? TranslationManager.translate("changebeans.form.accessible.saveShotBean", "Save these beans to the shot")
                             : TranslationManager.translate("changebeans.form.accessible.create", "Create bag")
                         onClicked: root.confirmForm()
                     }
@@ -2531,6 +2540,7 @@ DecenzaDialog {
                     }
 
                     FieldRow {
+                        visible: root.formHasBagOnlyFields
                         labelKey: "changebeans.form.dose"
                         labelFallback: "Dose"
 
@@ -2604,8 +2614,8 @@ DecenzaDialog {
                         }
                     }
 
-                    // Notes — always visible.
                     ColumnLayout {
+                        visible: root.formHasBagOnlyFields
                         Layout.fillWidth: true
                         spacing: Theme.scaled(10)
 

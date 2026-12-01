@@ -413,6 +413,8 @@ struct ShotSaveData {
     // ShotRecord. "" = unset.
     QString storageHint;
     QString openedDate;
+    // A real shot opens the bag: stamp its opened date before recording it.
+    bool stampOpenedDate = false;
 
     // Recipe provenance (add-recipes): see ShotRecord. <= 0 = none.
     qint64 recipeId = -1;
