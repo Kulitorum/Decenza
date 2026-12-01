@@ -972,8 +972,13 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
                         && currentProposal->requestId == proposal.requestId)
                         self->m_reviewProposals.remove(reviewId);
                     if (error.isEmpty()) {
-                        if (!proposal.persistentPlan.value(QStringLiteral("bagPatch")).toMap().isEmpty())
+                        const QVariantMap& plan = proposal.persistentPlan;
+                        const bool beanCarried = plan.value(QStringLiteral("beanFromShot")).toBool();
+                        if (beanCarried || !plan.value(QStringLiteral("bagPatch")).toMap().isEmpty())
                             emit self->m_controller->bagStorage()->bagsChanged();
+                        if (beanCarried)
+                            emit self->m_controller->bagStorage()->bagVisualizerFieldsChanged(
+                                plan.value(QStringLiteral("bagId")).toLongLong());
                         if (!proposal.persistentPlan.value(QStringLiteral("recipePatch")).toMap().isEmpty())
                             emit self->m_controller->recipeStorage()->recipesChanged();
                         if (!proposal.persistentPlan.value(QStringLiteral("equipmentPatch")).toMap().isEmpty())

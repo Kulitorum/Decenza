@@ -393,6 +393,11 @@ public:
     // The coffee_bag object that creates a bag's Visualizer bag: its roast day
     // as Visualizer reads it, and archived when the bag is finished.
     static QJsonObject buildBagCreateBody(const QVariantMap& bag, const QString& roasterId, const QDateTime& now);
+    // Writes a bag's sync fields. When they give it a new Visualizer bag, every
+    // other uploaded shot of the bag is marked to send its link, so a shot sent
+    // unlinked while the bag had none follows it on its next update.
+    static bool persistBagFieldsStatic(QSqlDatabase& db, qint64 localBagId, const QVariantMap& fields,
+                                       qint64 linkedShotId);
 
     // Pages of a list read in one pass (100 items each).
     static constexpr int kMaxListPages = 50;
@@ -477,10 +482,13 @@ private:
     // on the next shot upload. The bag-edit counterpart to enrichRemoteBag.
     void patchRemoteBag(const QVariantMap& bag, const QString& roasterId);
     // `seen` replaces the bag's record of what Visualizer holds (a newly linked bag).
+    // `linkedShotId` is the upload that set the link, already linked by its caller.
     void persistBagSyncIds(qint64 localBagId, const QString& visualizerBagId,
-                           const QString& visualizerRoasterId, const QVariantMap* seen = nullptr);
-    // One background write of coffee_bags fields (bagSyncFields' shape).
-    void persistBagFields(qint64 localBagId, const QVariantMap& fields);
+                           const QString& visualizerRoasterId, qint64 linkedShotId,
+                           const QVariantMap* seen = nullptr);
+    // One background write of coffee_bags fields (bagSyncFields' shape), by
+    // persistBagFieldsStatic.
+    void persistBagFields(qint64 localBagId, const QVariantMap& fields, qint64 linkedShotId);
     // Set/clear coffee_bags.visualizer_sync_pending (background write, no
     // signals). Park-first contract: updateBagOnVisualizer SETS it before any
     // network I/O; it is CLEARED only by an outcome — patchRemoteBag's reply

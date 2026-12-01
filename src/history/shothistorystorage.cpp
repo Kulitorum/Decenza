@@ -3640,11 +3640,32 @@ void ShotHistoryStorage::requestClearVisualizerDirty(qint64 shotId, quint32 fiel
     });
 }
 
+// markVisualizerDirtyStatic's SET clause, shared by its per-bag form.
+static const char kMarkVisualizerDirty[] = "UPDATE shots SET visualizer_dirty = visualizer_dirty | :fields, "
+                                           "visualizer_dirty_seq = visualizer_dirty_seq + 1 ";
+
+int ShotHistoryStorage::markBagShotsVisualizerDirtyStatic(QSqlDatabase& db, qint64 bagId, quint32 fields,
+                                                          qint64 exceptShotId)
+{
+    QSqlQuery q(db);
+    const bool prepared = q.prepare(QLatin1String(kMarkVisualizerDirty)
+        + QStringLiteral("WHERE bean_values_id IN (SELECT id FROM bean_values WHERE bag_id = :bag) "
+                         "AND COALESCE(visualizer_id, '') <> '' AND id <> :except"));
+    q.bindValue(":fields", static_cast<qint64>(fields));
+    q.bindValue(":bag", bagId);
+    q.bindValue(":except", exceptShotId);
+    if (!prepared || !q.exec()) {
+        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "marking bag" << bagId << "shots' Visualizer edit state failed:"
+                                                 << q.lastError().text();
+        return -1;
+    }
+    return q.numRowsAffected();
+}
+
 bool ShotHistoryStorage::markVisualizerDirtyStatic(QSqlDatabase& db, qint64 shotId, quint32 fields)
 {
     QSqlQuery q(db);
-    if (!q.prepare("UPDATE shots SET visualizer_dirty = visualizer_dirty | :fields, "
-                   "visualizer_dirty_seq = visualizer_dirty_seq + 1 WHERE id = :id")) {
+    if (!q.prepare(QLatin1String(kMarkVisualizerDirty) + QStringLiteral("WHERE id = :id"))) {
         DIAG_WARN(STORAGE, "ShotHistoryStorage") << "marking Visualizer edit state failed:" << q.lastError().text();
         return false;
     }

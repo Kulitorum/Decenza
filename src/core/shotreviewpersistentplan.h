@@ -47,8 +47,20 @@ inline QVariantMap shotReviewPersistentPlan(const ShotReviewSetup& setup,
                                    {QStringLiteral("before"), before},
                                    {QStringLiteral("after"), after}});
     };
+    // The next shot records the bag's current values, so a carried bean is a bag
+    // edit: stageShotReviewWrites makes the reviewed shot's bean the bag's.
+    bool beanFromShot = false;
     if (bagId > 0) {
         add(QStringLiteral("bag"), bag, bagPatch, QStringLiteral("doseWeight"), QStringLiteral("doseWeightG"));
+        bool beanValues = false;
+        for (const QString& key : shotReviewBeanKeys()) {
+            if (!patch.contains(key)) continue;
+            beanFromShot = true;
+            beanValues = beanValues || key != QLatin1String("bagId");
+        }
+        if (beanValues)
+            effects.append(QVariantMap{{QStringLiteral("record"), QStringLiteral("bag")},
+                                       {QStringLiteral("field"), QStringLiteral("beanValues")}});
     }
     if (recipeId > 0) {
         add(QStringLiteral("recipe"), recipe, recipePatch, QStringLiteral("bagId"), QStringLiteral("bagId"));
@@ -68,5 +80,6 @@ inline QVariantMap shotReviewPersistentPlan(const ShotReviewSetup& setup,
             {QStringLiteral("equipmentId"), equipmentId}, {QStringLiteral("equipmentPatch"), equipmentPatch},
             {QStringLiteral("equipmentBefore"), equipment},
             {QStringLiteral("recipeId"), recipeId}, {QStringLiteral("bagPatch"), bagPatch},
+            {QStringLiteral("beanFromShot"), beanFromShot},
             {QStringLiteral("recipePatch"), recipePatch}, {QStringLiteral("effects"), effects}};
 }

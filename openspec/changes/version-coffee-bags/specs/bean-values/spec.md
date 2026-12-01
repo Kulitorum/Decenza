@@ -74,6 +74,13 @@ Bean field writes made by one action (an editor save, an MCP call, a write-throu
 - **WHEN** an MCP call sets a bag's roaster and coffee while a shot is being saved
 - **THEN** the shot records either both old values or both new ones
 
+### Requirement: The next shot's bean is the active bag's
+While a bag is active, the bean shown for the next shot SHALL be the bag's current values, and every change to it SHALL be an edit of that bag or a switch of bag. An edit the bag refuses, or stores differently, SHALL leave the bean showing what the bag holds.
+
+#### Scenario: A refused bean edit
+- **WHEN** the user sets the active bag's roast date to a day after its opened date
+- **THEN** the edit is refused and the next shot's roast date shows the bag's own
+
 ### Requirement: Loading a shot's settings writes no bean value
 Loading a saved shot's settings SHALL make the shot's bag the active bag, whose current values become the next shot's bean, and SHALL write no bean value to it; loading a shot with no bean SHALL clear the active bag and the bean.
 

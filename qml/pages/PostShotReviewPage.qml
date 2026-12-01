@@ -358,7 +358,7 @@ T.Page {
                 : effect.record === "equipment"
                 ? TranslationManager.translate("postshotreview.carry.savedEquipment", "Saved equipment") + " “" + (_carryProposal.equipmentName || "") + "”"
                 : TranslationManager.translate("postshotreview.carry.bag", "Saved bag") + " “" + (_carryProposal.bagName || "") + "”"
-            if (effect.field === "bagId")
+            if (effect.field === "bagId" || effect.field === "beanValues")
                 lines.push(record + ": " + TranslationManager.translate("postshotreview.carry.recipeBag", "use the corrected beans"))
             else lines.push(record + ": " + (labels[effect.field] || effect.field)
                             + " " + carryForwardValue(effect.field, effect.before) + " → " + carryForwardValue(effect.field, effect.after))

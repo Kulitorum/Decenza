@@ -42,9 +42,14 @@ void SettingsDye::setBagStorage(CoffeeBagStorage* storage)
                 // completion, so a host write is visible in SettingsDye before
                 // another client can request a fresh form snapshot.
                 ++m_committedBagUpdateRows[bagId];
-                if (bagId == activeBagId() && m_pendingSelfWrites == 0) {
+                if (bagId != activeBagId()) return;
+                if (m_pendingSelfWrites == 0) {
                     if (bagId == m_reviewProtectedBagId) refreshReviewProtectedBag(bagId);
                     else applyBagRow(bagId, bag);
+                } else if (m_pendingSelfWrites == 1 && m_pendingBagFields.isEmpty()) {
+                    // Our only write: the edit may have stored something else
+                    // (a rename drops a borrowed Bean Base link).
+                    applyBagBean(bag);
                 }
             });
     connect(m_bagStorage, &CoffeeBagStorage::bagUpdateFinished, this,
@@ -69,6 +74,11 @@ void SettingsDye::setBagStorage(CoffeeBagStorage* storage)
                 // bagUpdated, success or fail, so the token is always consumed.)
                 if (m_pendingSelfWrites > 0) {
                     m_pendingSelfWrites--;
+                    // A refused edit left the bag as it was: show its row again.
+                    if (!success) {
+                        if (bagId == m_reviewProtectedBagId) refreshReviewProtectedBag(bagId);
+                        else m_bagStorage->requestBag(bagId);
+                    }
                     return;
                 }
                 if (success && !rowWasPublished)
@@ -114,16 +124,8 @@ void SettingsDye::applyBagRow(qint64 bagId, const QVariantMap& bag)
     if (m_keepFieldsOnNextApply) {
         m_keepFieldsOnNextApply = false;
         // The bean is the bag's current values (bean-values); only the session
-        // fields are kept. Applied, not written through.
-        {
-            const QScopedValueRollback<bool> suppressWrites(m_applyingBag, true);
-            setDyeBeanBrand(bag.value("roasterName").toString());
-            setDyeBeanType(bag.value("coffeeName").toString());
-            setDyeRoastDate(bag.value("roastDate").toString());
-            setDyeRoastLevel(bag.value("roastLevel").toString());
-            setDyeBeanBaseId(bag.value("beanBaseId").toString());
-            setDyeBeanBaseData(bag.value("beanBaseData").toString());
-        }
+        // fields are kept.
+        applyBagBean(bag);
         const QString frozen = bag.value("frozenDate").toString();
         const QString defrost = bag.value("defrostDate").toString();
         const QString storageHint = bag.value("storageHint").toString();
@@ -222,7 +224,7 @@ QString SettingsDye::dyeBeanBrand() const {
 void SettingsDye::setDyeBeanBrand(const QString& value) {
     if (dyeBeanBrand() != value) {
         m_settings.setValue("dye/beanBrand", value);
-        writeThroughToBag("roasterName", value);
+        queueBagWrite(QStringLiteral("roasterName"), value);
         emit dyeBeanBrandChanged();
     }
 }
@@ -234,7 +236,7 @@ QString SettingsDye::dyeBeanType() const {
 void SettingsDye::setDyeBeanType(const QString& value) {
     if (dyeBeanType() != value) {
         m_settings.setValue("dye/beanType", value);
-        writeThroughToBag("coffeeName", value);
+        queueBagWrite(QStringLiteral("coffeeName"), value);
         emit dyeBeanTypeChanged();
     }
 }
@@ -246,7 +248,7 @@ QString SettingsDye::dyeRoastDate() const {
 void SettingsDye::setDyeRoastDate(const QString& value) {
     if (dyeRoastDate() != value) {
         m_settings.setValue("dye/roastDate", value);
-        writeThroughToBag("roastDate", value);
+        queueBagWrite(QStringLiteral("roastDate"), value);
         emit dyeRoastDateChanged();
     }
 }
@@ -258,7 +260,7 @@ QString SettingsDye::dyeRoastLevel() const {
 void SettingsDye::setDyeRoastLevel(const QString& value) {
     if (dyeRoastLevel() != value) {
         m_settings.setValue("dye/roastLevel", value);
-        writeThroughToBag("roastLevel", value);
+        queueBagWrite(QStringLiteral("roastLevel"), value);
         emit dyeRoastLevelChanged();
     }
 }
@@ -658,7 +660,7 @@ QString SettingsDye::dyeBeanBaseId() const {
 void SettingsDye::setDyeBeanBaseId(const QString& value) {
     if (dyeBeanBaseId() != value) {
         m_settings.setValue("dye/beanBaseId", value);
-        writeThroughToBag("beanBaseId", value);
+        queueBagWrite(QStringLiteral("beanBaseId"), value);
         emit dyeBeanBaseIdChanged();
     }
 }
@@ -670,7 +672,7 @@ QString SettingsDye::dyeBeanBaseData() const {
 void SettingsDye::setDyeBeanBaseData(const QString& value) {
     if (dyeBeanBaseData() != value) {
         m_settings.setValue("dye/beanBaseData", value);
-        writeThroughToBag("beanBaseData", value);
+        queueBagWrite(QStringLiteral("beanBaseData"), value);
         emit dyeBeanBaseDataChanged();
     }
 }
@@ -763,14 +765,7 @@ void SettingsDye::setActiveBagId(int bagId) {
     if (!bagIdIsSet(bagId)) {
         // No bag selected: bean identity goes silent. Grinder/dose globals
         // stay — the physical grinder didn't change.
-        m_applyingBag = true;
-        setDyeBeanBrand(QString());
-        setDyeBeanType(QString());
-        setDyeRoastDate(QString());
-        setDyeRoastLevel(QString());
-        setDyeBeanBaseId(QString());
-        setDyeBeanBaseData(QString());
-        m_applyingBag = false;
+        applyBagBean({});
         m_activeBagFrozenDate.clear();
         m_activeBagDefrostDate.clear();
         m_activeBagStorageHint.clear();
@@ -864,12 +859,7 @@ void SettingsDye::applyReviewProtectedBagUpdate(qint64 bagId, const QVariantMap&
         return previous.value(QLatin1String(key)) != bag.value(QLatin1String(key));
     };
     const QScopedValueRollback<bool> suppressWrites(m_applyingBag, true);
-    if (changed("roasterName")) setDyeBeanBrand(bag.value(QStringLiteral("roasterName")).toString());
-    if (changed("coffeeName")) setDyeBeanType(bag.value(QStringLiteral("coffeeName")).toString());
-    if (changed("roastDate")) setDyeRoastDate(bag.value(QStringLiteral("roastDate")).toString());
-    if (changed("roastLevel")) setDyeRoastLevel(bag.value(QStringLiteral("roastLevel")).toString());
-    if (changed("beanBaseId")) setDyeBeanBaseId(bag.value(QStringLiteral("beanBaseId")).toString());
-    if (changed("beanBaseData")) setDyeBeanBaseData(bag.value(QStringLiteral("beanBaseData")).toString());
+    applyBagBean(bag);
     refreshBagCaches(bag);
     if (changed("doseWeightG") && m_activeBagDoseG > 0 && doseOwner() != DoseOwner::Recipe)
         setDyeBeanWeight(m_activeBagDoseG);
@@ -910,12 +900,18 @@ bool SettingsDye::applyShotReviewPatch(const QVariantMap& patch, const QVariantM
         m_activeBagDoseG = 0; m_activeBagDoseResolved = true;
         emit activeBagYieldSpecChanged();
     }
-    if (patch.contains(QStringLiteral("beanBrand"))) setDyeBeanBrand(patch.value(QStringLiteral("beanBrand")).toString());
-    if (patch.contains(QStringLiteral("beanType"))) setDyeBeanType(patch.value(QStringLiteral("beanType")).toString());
-    if (patch.contains(QStringLiteral("roastDate"))) setDyeRoastDate(patch.value(QStringLiteral("roastDate")).toString());
-    if (patch.contains(QStringLiteral("roastLevel"))) setDyeRoastLevel(patch.value(QStringLiteral("roastLevel")).toString());
-    if (patch.contains(QStringLiteral("beanBaseId"))) setDyeBeanBaseId(patch.value(QStringLiteral("beanBaseId")).toString());
-    if (patch.contains(QStringLiteral("beanBaseJson"))) setDyeBeanBaseData(patch.value(QStringLiteral("beanBaseJson")).toString());
+    if (bagId > 0) {
+        // The commit carried any bean correction to the bag: show its row.
+        applyBagBean(committedBag);
+    } else {
+        // No bag: a typed bean, placed when the next shot is saved.
+        if (patch.contains(QStringLiteral("beanBrand"))) setDyeBeanBrand(patch.value(QStringLiteral("beanBrand")).toString());
+        if (patch.contains(QStringLiteral("beanType"))) setDyeBeanType(patch.value(QStringLiteral("beanType")).toString());
+        if (patch.contains(QStringLiteral("roastDate"))) setDyeRoastDate(patch.value(QStringLiteral("roastDate")).toString());
+        if (patch.contains(QStringLiteral("roastLevel"))) setDyeRoastLevel(patch.value(QStringLiteral("roastLevel")).toString());
+        if (patch.contains(QStringLiteral("beanBaseId"))) setDyeBeanBaseId(patch.value(QStringLiteral("beanBaseId")).toString());
+        if (patch.contains(QStringLiteral("beanBaseJson"))) setDyeBeanBaseData(patch.value(QStringLiteral("beanBaseJson")).toString());
+    }
     if (patch.contains(QStringLiteral("doseWeight"))) setDyeBeanWeight(patch.value(QStringLiteral("doseWeight")).toDouble());
     if (patch.contains(QStringLiteral("grinderSetting"))) setDyeGrinderSetting(patch.value(QStringLiteral("grinderSetting")).toString());
     if (patch.contains(QStringLiteral("rpm"))) setDyeGrinderRpm(patch.value(QStringLiteral("rpm")).toInt());
@@ -938,12 +934,7 @@ void SettingsDye::applyActiveBag(const QVariantMap& bag)
 
     // Bean identity always follows the bag, including empties — an absent
     // roast date displays as silence, not as the previous bean's date.
-    setDyeBeanBrand(bag.value("roasterName").toString());
-    setDyeBeanType(bag.value("coffeeName").toString());
-    setDyeRoastDate(bag.value("roastDate").toString());
-    setDyeRoastLevel(bag.value("roastLevel").toString());
-    setDyeBeanBaseId(bag.value("beanBaseId").toString());
-    setDyeBeanBaseData(bag.value("beanBaseData").toString());
+    applyBagBean(bag);
 
     // Caches first: doseOwner() below reads the dose rung.
     refreshBagCaches(bag);
@@ -1030,9 +1021,39 @@ void SettingsDye::persistYieldSpecToBag(double value, const QString& mode)
     }
 }
 
+// The one place the bean changes without a bag edit, so the bean never says
+// something the bag does not (bean-values): `bag` is the active bag's row, or
+// empty when there is none. The setters always write through.
+void SettingsDye::applyBagBean(const QVariantMap& bag)
+{
+    struct BeanField { const char* setting; const char* bagKey; void (SettingsDye::*changed)(); };
+    static constexpr BeanField kFields[] = {
+        {"dye/beanBrand", "roasterName", &SettingsDye::dyeBeanBrandChanged},
+        {"dye/beanType", "coffeeName", &SettingsDye::dyeBeanTypeChanged},
+        {"dye/roastDate", "roastDate", &SettingsDye::dyeRoastDateChanged},
+        {"dye/roastLevel", "roastLevel", &SettingsDye::dyeRoastLevelChanged},
+        {"dye/beanBaseId", "beanBaseId", &SettingsDye::dyeBeanBaseIdChanged},
+        {"dye/beanBaseData", "beanBaseData", &SettingsDye::dyeBeanBaseDataChanged},
+    };
+    for (const BeanField& f : kFields) {
+        const QString value = bag.value(QLatin1String(f.bagKey)).toString();
+        if (m_settings.value(QLatin1String(f.setting), QString()).toString() == value)
+            continue;
+        m_settings.setValue(QLatin1String(f.setting), value);
+        emit (this->*f.changed)();
+    }
+}
+
 void SettingsDye::writeThroughToBag(const QString& field, const QVariant& value)
 {
-    if (m_applyingBag || !m_bagStorage)
+    if (m_applyingBag)
+        return;
+    queueBagWrite(field, value);
+}
+
+void SettingsDye::queueBagWrite(const QString& field, const QVariant& value)
+{
+    if (!m_bagStorage)
         return;
     const int bagId = activeBagId();
     if (!bagIdIsSet(bagId))

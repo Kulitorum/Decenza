@@ -410,6 +410,10 @@ public:
     // Marks `fields` unsent as an edit does, seq included, so a send already
     // in flight does not clear them: the shot's next update sends them.
     static bool markVisualizerDirtyStatic(QSqlDatabase& db, qint64 shotId, quint32 fields);
+    // The same, for every uploaded shot of the bag but `exceptShotId`. The
+    // number marked, -1 on failure.
+    static int markBagShotsVisualizerDirtyStatic(QSqlDatabase& db, qint64 bagId, quint32 fields,
+                                                 qint64 exceptShotId);
     void requestMarkVisualizerDirty(qint64 shotId, quint32 fields);
     // Writes a pull's values (VisualizerSync::remoteShotValues) where they
     // differ from the row and the field is not dirty, decided inside the write

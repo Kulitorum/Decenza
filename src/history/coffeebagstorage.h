@@ -402,6 +402,11 @@ public:
                                       QString* refusal = nullptr);
     static bool updateBagFieldsInTransaction(QSqlDatabase& db, qint64 bagId, const QVariantMap& fields,
                                              QString* refusal = nullptr);
+    // The bag edit that gives the bag's current values the `bagKeys` of
+    // `fromValuesId`, a row the bag owns, by the edit rule. Copied row to row,
+    // so the bag's markers stay. False when the row is not the bag's.
+    static bool carryValuesInTransaction(QSqlDatabase& db, qint64 bagId, qint64 fromValuesId,
+                                         const QStringList& bagKeys);
 
     // Enforce the canonical-link invariant on a bag about to be written: a bag
     // may carry a canonical id only while its own roaster/coffee still name the

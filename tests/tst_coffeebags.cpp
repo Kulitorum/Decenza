@@ -670,6 +670,145 @@ private slots:
     // Delete guard
     // ==========================================
 
+    // Codex P1 on #2285 (bean-values "The next shot's bean is the active bag's"):
+    // an accepted bean correction is a bag edit, so the next shot records it.
+    void carriedBeanCorrectionIsTheNextShotsBean() {
+        clearDyeSettings();
+        const QString path = freshDb();
+        qint64 bagId = -1;
+        withRawDb(path, "carry_seed", [&](QSqlDatabase& db) {
+            CoffeeBag bag; bag.roasterName = "R"; bag.coffeeName = "C"; bag.roastLevel = "Medium";
+            bagId = CoffeeBagStorage::insertBagStatic(db, bag);
+        });
+        QVERIFY(bagId > 0);
+        ShotSaveData data;
+        data.uuid = QStringLiteral("carry-earlier");
+        data.timestamp = QDateTime(QDate(2026, 2, 3), QTime(9, 0)).toSecsSinceEpoch();
+        data.profileName = QStringLiteral("P");
+        data.beverageType = QStringLiteral("espresso");
+        data.duration = 30;
+        data.compressedSamples = QByteArray("x");
+        data.bagId = bagId;
+        const qint64 earlier = ShotHistoryStorage::saveShotStatic(path, data);
+        data.uuid = QStringLiteral("carry-latest");
+        data.timestamp += 60;
+        const qint64 latest = ShotHistoryStorage::saveShotStatic(path, data);
+        QVERIFY(earlier > 0 && latest > earlier);
+
+        const QVariantMap patch{{"roastLevel", "Dark"}};
+        QVariantMap committed;
+        withRawDb(path, "carry_apply", [&](QSqlDatabase& db) {
+            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, latest, patch));
+            QVERIFY(shotBean(db, latest).value("bagId").toLongLong() == bagId);
+            const QVariantMap originalBag = CoffeeBagStorage::loadBagStatic(db, bagId).toVariantMap();
+            ShotReviewSetup setup; setup.brew.activeBagId = bagId;
+            const QVariantMap plan = shotReviewPersistentPlan(setup, patch, {}, originalBag);
+            QVERIFY(plan.value("beanFromShot").toBool());
+            QCOMPARE(commitShotReviewWrites(db, latest, plan, patch, originalBag, {}, [] { return true; },
+                         [&](const QVariantMap& bag, const QVariantMap&) { committed = bag; return true; }),
+                     QString());
+        });
+        QCOMPARE(committed.value("roastLevel").toString(), QStringLiteral("Dark"));
+
+        // The dial shows the bag's row, whatever the patch says.
+        SettingsDye dye;
+        dye.setActiveBagId(int(bagId));
+        QVERIFY(dye.applyShotReviewPatch({{"roastLevel", "Light"}}, committed));
+        QCOMPARE(dye.dyeRoastLevel(), QStringLiteral("Dark"));
+
+        data.uuid = QStringLiteral("carry-next");
+        data.timestamp += 60;
+        const qint64 next = ShotHistoryStorage::saveShotStatic(path, data);
+        QVERIFY(next > latest);
+        withRawDb(path, "carry_check", [&](QSqlDatabase& db) {
+            QCOMPARE(shotBean(db, next).value("roastLevel").toString(), QStringLiteral("Dark"));
+            QCOMPARE(shotBean(db, latest).value("roastLevel").toString(), QStringLiteral("Dark"));
+            QCOMPARE(shotBean(db, earlier).value("roastLevel").toString(), QStringLiteral("Medium"));
+            QCOMPARE(CoffeeBagStorage::loadBagStatic(db, bagId).roastLevel, QStringLiteral("Dark"));
+        });
+        clearDyeSettings();
+    }
+
+    // A write-through the bag refuses, or stores as something else, leaves the
+    // dial showing what the bag holds.
+    void beanWriteThroughShowsWhatTheBagStored() {
+        clearDyeSettings();
+        const QString path = freshDb();
+        qint64 bagId = -1;
+        withRawDb(path, "stored_seed", [&](QSqlDatabase& db) {
+            CoffeeBag bag; bag.roasterName = "Prodigal"; bag.coffeeName = "Peru";
+            bag.roastDate = "2026-01-01"; bag.openedDate = "2026-02-01";
+            bag.beanBaseId = "bb-1";
+            bag.beanBaseData = R"({"id":"bb-1","roasterName":"Prodigal","roastName":"Peru"})";
+            bagId = CoffeeBagStorage::insertBagStatic(db, bag);
+        });
+        QVERIFY(bagId > 0);
+        CoffeeBagStorage storage;
+        storage.initialize(path);
+        SettingsDye dye;
+        dye.setBagStorage(&storage);
+        dye.setActiveBagId(int(bagId));
+        QTRY_COMPARE(dye.dyeBeanBaseId(), QStringLiteral("bb-1"));
+        drainDbWork(storage);
+
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(".*update refused:.*roast date.*"));
+        dye.setDyeRoastDate(QStringLiteral("2026-03-01"));   // after the opened date
+        QCOMPARE(dye.dyeRoastDate(), QStringLiteral("2026-03-01"));
+        QTRY_COMPARE(dye.dyeRoastDate(), QStringLiteral("2026-01-01"));
+        drainDbWork(storage);
+
+        dye.setDyeBeanBrand(QStringLiteral("Other Roaster"));   // the borrowed link is dropped
+        QTRY_COMPARE(dye.dyeBeanBaseId(), QString());
+        drainDbWork(storage);
+        withRawDb(path, "stored_check", [&](QSqlDatabase& db) {
+            const CoffeeBag stored = CoffeeBagStorage::loadBagStatic(db, bagId);
+            QCOMPARE(stored.roasterName, QStringLiteral("Other Roaster"));
+            QCOMPARE(stored.roastDate, QStringLiteral("2026-01-01"));
+            QVERIFY(stored.beanBaseId.isEmpty());
+        });
+        clearDyeSettings();
+    }
+
+    // Codex 4759788476: a bag's new Visualizer bag is sent with the next update
+    // of every other uploaded shot of the bag, which went unlinked before.
+    void newVisualizerBagLinkMarksTheBagsOtherShots() {
+        const QString path = freshDb();
+        withRawDb(path, "viz_link", [&](QSqlDatabase& db) {
+            CoffeeBag bag; bag.roasterName = "R"; bag.coffeeName = "C";
+            const qint64 bagId = CoffeeBagStorage::insertBagStatic(db, bag);
+            CoffeeBag other; other.roasterName = "R"; other.coffeeName = "Other";
+            const qint64 otherBag = CoffeeBagStorage::insertBagStatic(db, other);
+            const qint64 earlier = insertShot(db, "R", "C", 1000, {}, bagId);
+            const qint64 trigger = insertShot(db, "R", "C", 1001, {}, bagId);
+            const qint64 notUploaded = insertShot(db, "R", "C", 1002, {}, bagId);
+            const qint64 otherShot = insertShot(db, "R", "Other", 1003, {}, otherBag);
+            QSqlQuery q(db);
+            QVERIFY(q.exec(QStringLiteral("UPDATE shots SET visualizer_dirty = 0, visualizer_id = 'v' || id "
+                                          "WHERE id IN (%1, %2, %3)").arg(earlier).arg(trigger).arg(otherShot)));
+            const auto dirty = [&](qint64 shotId) {
+                quint32 bits = 0; qint64 seq = 0;
+                return ShotHistoryStorage::readVisualizerDirtyStatic(db, shotId, &bits, &seq) ? bits : 0xFFFFFFFFu;
+            };
+            const quint32 notUploadedBefore = dirty(notUploaded);
+
+            QVERIFY(VisualizerUploader::persistBagFieldsStatic(
+                db, bagId, VisualizerUploader::bagSyncFields("viz-1", "r-1", nullptr), trigger));
+            QCOMPARE(CoffeeBagStorage::loadBagStatic(db, bagId).visualizerBagId, QStringLiteral("viz-1"));
+            QCOMPARE(dirty(earlier), quint32(VisualizerSync::CoffeeBag));
+            QCOMPARE(dirty(trigger), 0u);
+            QCOMPARE(dirty(notUploaded), notUploadedBefore);
+            QCOMPARE(dirty(otherShot), 0u);
+
+            // The same link again, or a cleared one, sends nothing new.
+            QVERIFY(q.exec(QStringLiteral("UPDATE shots SET visualizer_dirty = 0")));
+            QVERIFY(VisualizerUploader::persistBagFieldsStatic(
+                db, bagId, VisualizerUploader::bagSyncFields("viz-1", "r-2", nullptr), trigger));
+            QVERIFY(VisualizerUploader::persistBagFieldsStatic(
+                db, bagId, VisualizerUploader::bagSyncFields(QString(), QString(), nullptr), 0));
+            QCOMPARE(dirty(earlier), 0u);
+        });
+    }
+
     void reviewWritesRollbackTogetherOnRecipeFailure() {
         const QString path = freshDb();
         withRawDb(path, "review_atomic", [&](QSqlDatabase& db) {

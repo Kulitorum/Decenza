@@ -4,9 +4,21 @@
 #include "core/yieldspec.h"
 
 #include <QHash>
+#include <QStringList>
 #include <cmath>
 #include <optional>
 #include <utility>
+
+// The correction keys that name the next shot's bean. With a bag active they
+// reach it as a bag edit (bean-values), never the dial alone.
+inline const QStringList& shotReviewBeanKeys()
+{
+    static const QStringList keys{QStringLiteral("bagId"), QStringLiteral("beanBrand"),
+                                  QStringLiteral("beanType"), QStringLiteral("roastDate"),
+                                  QStringLiteral("roastLevel"), QStringLiteral("beanBaseId"),
+                                  QStringLiteral("beanBaseJson")};
+    return keys;
+}
 
 // The setup used to decide whether a review may offer changes. It is separate
 // from the shot record, which can be edited and can be assembled after the pour.

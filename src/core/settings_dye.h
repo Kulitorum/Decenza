@@ -309,7 +309,8 @@ public:
     // never written back) and keeping the session fields — dose, yield — for
     // callers that set their own (loading a historical shot's setup).
     Q_INVOKABLE void setActiveBagKeepFields(int bagId);
-    // Publish an already-approved review patch without bag/package write-through.
+    // Publish an already-approved review patch without bag/package write-through;
+    // with a bag, the bean is `committedBag`'s, which the commit carried it to.
     // The owner must suppress recipe and brew-reset observers around this call.
     bool applyShotReviewPatch(const QVariantMap& patch, const QVariantMap& committedBag);
     QString activeBagFrozenDate() const { return m_activeBagFrozenDate; }
@@ -432,10 +433,14 @@ private:
     void applyActiveBag(const QVariantMap& bag);
     void applyBagRow(qint64 bagId, const QVariantMap& bag);
     void refreshBagCaches(const QVariantMap& bag);
-    // Add one field to the active bag's pending write (no-op while
-    // applyActiveBag is running or when no bag/storage is attached). The
-    // fields written in one event-loop turn reach the bag as one edit
-    // (bean-values "One action's bean edits land together").
+    // Show the bag's own bean without writing it back. The only bean write that
+    // is not a bag edit: the bean setters always write through.
+    void applyBagBean(const QVariantMap& bag);
+    // Add one field to the active bag's pending write (no-op when no
+    // bag/storage is attached). The fields written in one event-loop turn reach
+    // the bag as one edit (bean-values "One action's bean edits land together").
+    void queueBagWrite(const QString& field, const QVariant& value);
+    // queueBagWrite, except while m_applyingBag (dose and yield applied from a row).
     void writeThroughToBag(const QString& field, const QVariant& value);
     // Send the pending fields now. A bag read the storage serves after this
     // sees them, since its worker runs requests in order.
@@ -450,7 +455,7 @@ private:
     CoffeeBagStorage* m_bagStorage = nullptr;    // Non-owning; attached post-init.
     EquipmentStorage* m_equipmentStorage = nullptr; // Non-owning; attached post-init.
 
-    bool m_applyingBag = false;  // Suppress write-through echo during applyActiveBag
+    bool m_applyingBag = false;  // Suppress dose/yield write-through while applying a row; never the bean
     bool m_keepFieldsOnNextApply = false;  // setActiveBagKeepFields: next bagReady applies only the bean and lifecycle
     int m_reviewProtectedBagId = -1; // Ignore pre-publication bag reads for a review selection.
     QVariantMap m_reviewProtectedBag;

@@ -47,6 +47,10 @@ When a saved shot on Visualizer loses its bean, or is pointed at a bag with no V
 - **WHEN** the user clears the bean of a shot that is on Visualizer and linked to a coffee bag there
 - **THEN** the shot is unlinked from that coffee bag and its bean fields and canonical id are cleared on visualizer.coffee
 
+#### Scenario: The bag gets a Visualizer bag later
+- **WHEN** a shot was unlinked because its bag had no Visualizer bag, and a later upload gives the bag one
+- **THEN** the shot's next update links it to that Visualizer bag
+
 ### Requirement: A link change is sent whole whatever Coffee Management is
 A saved shot's link change SHALL be sent in one update whether Coffee Management is on, off or not yet known: `coffee_bag_id` (its bag's Visualizer bag, or null), its bean fields, and `canonical_coffee_bag_id`. An account without Coffee Management ignores `coffee_bag_id` and keeps the bean fields. Once accepted, the change is not sent again.
 

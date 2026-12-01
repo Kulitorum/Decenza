@@ -2040,6 +2040,36 @@ bool CoffeeBagStorage::updateBagFieldsInTransaction(QSqlDatabase& db, qint64 bag
     return true;
 }
 
+bool CoffeeBagStorage::carryValuesInTransaction(QSqlDatabase& db, qint64 bagId, qint64 fromValuesId,
+                                                const QStringList& bagKeys)
+{
+    const auto rows = loadValuesRows(db, bagId, nullptr);
+    if (!rows)
+        return false;
+    const auto from = std::find_if(rows->cbegin(), rows->cend(),
+                                   [fromValuesId](const ValuesRow& row) { return row.id == fromValuesId; });
+    if (from == rows->cend()) {
+        DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "values row" << fromValuesId << "is not bag" << bagId << "'s";
+        return false;
+    }
+    QVariantMap changes;
+    for (const QString& key : bagKeys) {
+        const BagCol* col = bagColumnForKey().value(key, nullptr);
+        if (col && isValueCol(*col))
+            changes.insert(key, col->get(from->values));
+    }
+    if (!editCurrentValues(db, bagId, changes))
+        return false;
+    QSqlQuery touch(db);
+    touch.prepare(QStringLiteral("UPDATE coffee_bags SET updated_at = strftime('%s', 'now') WHERE id = ?"));
+    touch.addBindValue(bagId);
+    if (!touch.exec()) {
+        DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "bag" << bagId << "not touched:" << touch.lastError().text();
+        return false;
+    }
+    return true;
+}
+
 // static
 bool CoffeeBagStorage::dropConflictedCanonicalLink(const BeanBaseBlob::BagIdentity& identity,
                                                    BeanBaseBlob::CanonicalLink* link)
