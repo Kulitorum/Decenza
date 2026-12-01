@@ -60,3 +60,13 @@ An unlink SHALL send `coffee_bag_id: null`, and SHALL always send `canonical_cof
 #### Scenario: Unlinking a shot whose new bean has no Bean Base link
 - **WHEN** a shot linked to bag A is re-pointed to a bag with no Visualizer bag and no Bean Base link
 - **THEN** the update sends `coffee_bag_id: null` and `canonical_coffee_bag_id: null`, and the shot shows its own bean, not bag A's
+
+## MODIFIED Requirements
+
+### Requirement: No remote bag creation when CM is off
+When CM state is `PREMIUM_NO_CM`, `NO_COFFEE_MANAGEMENT`, or `UNKNOWN` (beyond the probe itself), the system SHALL NOT create remote bags or roasters. An upload's own writes carry only `canonical_coffee_bag_id`; a re-pointed shot's link change is sent whole ("A link change is sent whole whatever Coffee Management is"), and a CM-off server drops its `coffee_bag_id`. A CM-off user's remote bag list is dormant server state they never see — adding to it is clutter.
+
+#### Scenario: CM-off upload
+- **WHEN** a shot uploads while CM state is `PREMIUM_NO_CM`
+- **THEN** no POST to /api/coffee_bags or /api/roasters SHALL occur
+- **AND** the upload's metadata PATCH SHALL include `canonical_coffee_bag_id` only

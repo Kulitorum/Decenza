@@ -397,8 +397,8 @@ DecenzaDialog {
                 if (!success) {
                     root._selectionPending = false
                     root.errorMessage = result.refused
-                        ? TranslationManager.translate("changebeans.selection.shotUpdateRefused",
-                              "These bean details can't be saved: %1").arg(reason)
+                        ? TranslationManager.translate("changebeans.selection.shotUpdateRefusedDates",
+                              "These bean details can't be saved: the roast, frozen, defrost and opened dates must be in order and not in the future.")
                         : TranslationManager.translate("changebeans.selection.shotUpdateFailed",
                               "Could not update the shot's bean details. Please try again.")
                     return

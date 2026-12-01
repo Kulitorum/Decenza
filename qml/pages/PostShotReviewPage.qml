@@ -1013,7 +1013,7 @@ T.Page {
                             && !postShotReviewPage._saveFailed)
                             postShotReviewPage._sendPendingGrindAnchor()
                     } else if (result.refused && pendingMetadata !== undefined) {
-                        postShotReviewPage._beanRefused(pendingMetadata, reason)
+                        postShotReviewPage._beanRefused(pendingMetadata)
                         if (Object.keys(postShotReviewPage._pendingMetadataWrites).length === 0
                             && !postShotReviewPage._saveFailed)
                             postShotReviewPage._sendPendingGrindAnchor()
@@ -1593,9 +1593,9 @@ T.Page {
     // and each bean field still showing the refused value takes the stored one back.
     property var _refusedBean: ({})
     property string _beanRestoreRequestId: ""
-    function _beanRefused(sent, reason) {
-        const message = TranslationManager.translate("changebeans.selection.shotUpdateRefused",
-            "These bean details can't be saved: %1").arg(reason)
+    function _beanRefused(sent) {
+        const message = TranslationManager.translate("changebeans.selection.shotUpdateRefusedDates",
+            "These bean details can't be saved: the roast, frozen, defrost and opened dates must be in order and not in the future.")
         reviewActionError.show(message)
         if (AccessibilityManager.enabled) AccessibilityManager.announce(message)
         var rest = {}
