@@ -9,13 +9,17 @@ A bag SHALL keep one Visualizer bag, updated on every change as today, and every
 - **WHEN** a shot pulled before its bag was renamed is uploaded afterwards and Visualizer files it under a bag with the old name
 - **THEN** the shot is re-linked to the bag's Visualizer bag, and the bag's link is unchanged
 
+
+### Requirement: A bag first links to a Visualizer bag matching it
+A bag with no Visualizer bag SHALL link only to a Visualizer bag whose roaster, name and roast date match the bag's current values. When an upload was filed under one that does not match, the system SHALL find the matching Visualizer bag or create it, link the bag to it, re-link the shot there, and leave the other Visualizer bag unchanged.
+
 #### Scenario: First upload of a bag
-- **WHEN** a shot is uploaded from a bag that has no Visualizer bag yet
-- **THEN** the bag adopts the Visualizer bag the upload was linked to, as today
+- **WHEN** a shot is uploaded from a bag with no Visualizer bag, and Visualizer files it under a bag matching the bag's current values
+- **THEN** the bag links to that Visualizer bag, as today
 
 #### Scenario: First upload is a shot from before a rename
 - **WHEN** a bag's first uploaded shot recorded older values and Visualizer files it under a bag with the old name
-- **THEN** the bag adopts that Visualizer bag and pushes its current values to it, name, roast date and roast level included, so the one Visualizer bag holds the latest values
+- **THEN** the bag links to a Visualizer bag with its current name and roast date, found or created, the shot is re-linked there, and the old-name Visualizer bag and its other shots are not changed
 
 ### Requirement: Changing a shot's bag re-links it on Visualizer
 When a saved shot on Visualizer is pointed at another bag that has a Visualizer bag, its update SHALL link it to that Visualizer bag (`coffee_bag_id`), so the shot follows its new bag.
