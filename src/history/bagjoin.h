@@ -92,7 +92,7 @@ inline void readInto(const QSqlQuery& query, const QList<Field>& fields, QVarian
 // query that matches in SQL and filters in C++ must agree.
 inline QString identityKeySql(const QString& shotAlias = QStringLiteral("s"))
 {
-    return QStringLiteral("LOWER(TRIM(COALESCE(%1,''))) || '|' || LOWER(TRIM(COALESCE(%2,'')))")
+    return QStringLiteral("LOWER(TRIM(COALESCE(%1,''))) || char(31) || LOWER(TRIM(COALESCE(%2,'')))")
         .arg(col(Field::Roaster, shotAlias), col(Field::Coffee, shotAlias));
 }
 
@@ -128,9 +128,12 @@ inline QString sqlTrim(const QString& s)
     return s.mid(b, e - b);
 }
 
+// U+001F, not a printable character: "A|B"+"C" and "A"+"B|C" must stay two keys.
+inline constexpr QChar kKeySeparator{0x1F};
+
 inline QString identityKey(const QString& roaster, const QString& coffee)
 {
-    return asciiLower(sqlTrim(roaster)) + QLatin1Char('|') + asciiLower(sqlTrim(coffee));
+    return asciiLower(sqlTrim(roaster)) + kKeySeparator + asciiLower(sqlTrim(coffee));
 }
 
 inline bool sameBean(const QString& roasterA, const QString& coffeeA,
