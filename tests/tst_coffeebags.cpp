@@ -78,6 +78,7 @@ class tst_CoffeeBags : public QObject {
 private:
     QTemporaryDir m_tempDir;
     int m_dbCounter = 0;
+    QString m_identityDb;
 
     // initialize() + close(), draining the background thread. Mirrors
     // tst_dbmigration::initAndClose: ShotHistoryStorage::close() removes its
@@ -1661,8 +1662,10 @@ private slots:
         QCOMPARE(BagJoin::sameBean(aBrandText, aType, bBrand, bType), same);
         QCOMPARE(BagJoin::identityKey(aBrandText, aType) == BagJoin::identityKey(bBrand, bType), same);
 
-        const QString path = freshDb();
-        withRawDb(path, "bean_identity", [&](QSqlDatabase& db) {
+        if (m_identityDb.isEmpty())
+            m_identityDb = freshDb();  // one migrated schema for every row
+        withRawDb(m_identityDb, "bean_identity", [&](QSqlDatabase& db) {
+            QVERIFY(QSqlQuery(db).exec("DELETE FROM shots"));
             QSqlQuery ins(db);
             ins.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, bean_brand, bean_type) "
                         "VALUES ('identity', 1, 'P', 25, ?, ?)");
