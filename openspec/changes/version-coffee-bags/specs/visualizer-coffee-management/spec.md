@@ -11,7 +11,7 @@ A bag SHALL keep one Visualizer bag, updated on every change as today, and every
 
 
 ### Requirement: A bag first links to a Visualizer bag matching it
-A bag with no Visualizer bag SHALL link only to a Visualizer bag whose roaster, name and roast date match the bag's current values. When an upload was filed under one that does not match, the system SHALL find the matching Visualizer bag or create it, link the bag to it, re-link the shot there, and leave the other Visualizer bag unchanged.
+A bag with no Visualizer bag, or whose Visualizer bag no longer exists on visualizer.coffee, SHALL link only to a Visualizer bag whose roaster, name and roast date match the bag's current values. When an upload was filed under one that does not match, the system SHALL find the matching Visualizer bag or create it, link the bag to it, re-link the shot there, and leave the other Visualizer bag unchanged.
 
 #### Scenario: First upload of a bag
 - **WHEN** a shot is uploaded from a bag with no Visualizer bag, and Visualizer files it under a bag matching the bag's current values
@@ -21,8 +21,12 @@ A bag with no Visualizer bag SHALL link only to a Visualizer bag whose roaster, 
 - **WHEN** a bag's first uploaded shot recorded older values and Visualizer files it under a bag with the old name
 - **THEN** the bag links to a Visualizer bag with its current name and roast date, found or created, the shot is re-linked there, and the old-name Visualizer bag and its other shots are not changed
 
+#### Scenario: The bag's Visualizer bag was deleted
+- **WHEN** a bag's Visualizer bag was deleted on visualizer.coffee and a shot of the bag is uploaded
+- **THEN** the bag links to a matching Visualizer bag, found or created, instead of re-linking shots to the deleted one
+
 ### Requirement: Changing a shot's bag re-links it on Visualizer
-When a saved shot on Visualizer is pointed at another bag that has a Visualizer bag, its update SHALL link it to that Visualizer bag (`coffee_bag_id`), so the shot follows its new bag.
+When a saved shot on Visualizer is pointed at another bag that has a Visualizer bag, its update SHALL link it to that Visualizer bag (`coffee_bag_id`, sent only while Coffee Management is on), so the shot follows its new bag.
 
 #### Scenario: Re-pointing to a synced bag
 - **WHEN** the user changes an uploaded shot from bag A to bag B, which has a Visualizer bag
@@ -40,7 +44,7 @@ When a saved shot on Visualizer loses its bean, or is pointed at a bag with no V
 - **THEN** the shot is unlinked from that coffee bag and its bean fields and canonical id are cleared on visualizer.coffee
 
 ### Requirement: How an unlink is sent
-An unlink SHALL send `coffee_bag_id: null` only while Coffee Management is on or unknown, and SHALL always send `canonical_coffee_bag_id`: the shot's values row's id when it names the shot's coffee, else null. Visualizer otherwise refills a bag-less shot's name from its old canonical record.
+An unlink SHALL send `coffee_bag_id: null` only while Coffee Management is on, and SHALL always send `canonical_coffee_bag_id`: the shot's values row's id when it names the shot's coffee, else null. Visualizer otherwise refills a bag-less shot's name from its old canonical record.
 
 #### Scenario: Unlinking a shot whose new bean has no Bean Base link
 - **WHEN** a shot linked to bag A is re-pointed to a bag with no Visualizer bag and no Bean Base link

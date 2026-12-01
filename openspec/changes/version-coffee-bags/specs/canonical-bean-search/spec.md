@@ -20,7 +20,7 @@ The search path SHALL remain keyless. An entry's `id` and `visualizerCanonicalId
 #### Scenario: A borrowed id already in a shot snapshot is withheld from export
 
 - **WHEN** a shot whose bean values carry a canonical id is uploaded or its metadata is updated, and that record names a different coffee than the values' own roaster and coffee
-- **THEN** `canonical_coffee_bag_id` SHALL be omitted from the payload
+- **THEN** `canonical_coffee_bag_id` SHALL be omitted from the payload, or sent as null when the update unlinks the shot
 - **AND** the shot's bean values SHALL be left unchanged
 
 #### Scenario: An unverifiable snapshot is treated as borrowed

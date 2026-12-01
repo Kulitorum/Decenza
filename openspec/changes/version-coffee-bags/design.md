@@ -16,7 +16,7 @@ Shot save copies DYE values plus `activeBagId` onto the shot (`maincontroller.cp
 
 **One action, one edit.** `SettingsDye` setters fill one pending map and post a single queued flush to the bag worker per event-loop turn (event-based, no timer), so an action's fields land together. MCP `settings_set` (`mcptools_write.cpp:978-996`) and the remote service go through the same setters.
 
-**Shot load writes nothing.** It activates the shot's bag, whose current values replace the DYE bean (today `setActiveBagKeepFields` keeps them, `settings_dye.cpp:800-816`), and leaves the bag's values alone, like equipment (`maincontroller.cpp:1282`); a bean-less shot clears the active bag and bean.
+**Shot load writes nothing.** It activates the shot's bag, whose current values replace the DYE bean (today `setActiveBagKeepFields` keeps them, `settings_dye.cpp:794-830`), and leaves the bag's values alone, like equipment (`maincontroller.cpp:1282`); a bean-less shot clears the active bag and bean.
 
 **Stamp, then save.** The shot save applies the opened-date stamp to the bag (which may create a new current row), then inserts the shot reading `current_values_id` inside the INSERT's own write transaction, so no bag edit can land between the read and the save.
 
@@ -44,9 +44,10 @@ Shot save copies DYE values plus `activeBagId` onto the shot (`maincontroller.cp
 
 - [Every bag read gains a join] → One join in two loaders plus a view for raw readers; measured with the shot search.
 - [Values rows accumulate] → One per edit of a used bag; small rows, never shown in lists. Rows no shot and no bag uses after re-points are left; no cleanup unless measurement says otherwise.
-- [Visualizer gaps above] → Only edits made on visualizer.coffee and a late roast level; both rare.
+- [Older shots on visualizer.coffee follow their bag's latest values] → Intended: one bag, its latest values treated as fixes.
+- [Empty old-name bags on visualizer.coffee] → When Visualizer files an older shot under an old-name bag it creates and Decenza re-links the shot away, that bag stays, empty, in the user's Visualizer bag list. Decenza does not delete it, since it cannot tell whether other shots use it.
 - [A missed reader of a dropped column] → Fails a query loudly in tests.
 
 ## Migration Plan
 
-PR 1, behaviour-neutral: `bagjoin.h`, the identity predicate, label helpers; every shot reader moves onto the shot record or the predicate while columns still exist. PR 2: schema, migration, the edit rule, batching, shot load, stamp ordering, find-or-create, re-point-only shot edits, transfer, uploads, Visualizer push rule, docs. PR 2 is one-way like every migration here.
+PR 1, behaviour-neutral: `bagjoin.h`, the identity predicate, label helpers; every shot reader moves onto the shot record or the predicate while columns still exist. PR 2: schema, migration, the edit rule, batching, shot load, stamp ordering, find-or-create, re-point-only shot edits, transfer, uploads, Visualizer read-back re-link, first-link and unlink rules, docs. PR 2 is one-way like every migration here.
