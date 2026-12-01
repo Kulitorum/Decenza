@@ -3640,6 +3640,37 @@ void ShotHistoryStorage::requestClearVisualizerDirty(qint64 shotId, quint32 fiel
     });
 }
 
+bool ShotHistoryStorage::markVisualizerDirtyStatic(QSqlDatabase& db, qint64 shotId, quint32 fields)
+{
+    QSqlQuery q(db);
+    if (!q.prepare("UPDATE shots SET visualizer_dirty = visualizer_dirty | :fields, "
+                   "visualizer_dirty_seq = visualizer_dirty_seq + 1 WHERE id = :id")) {
+        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "marking Visualizer edit state failed:" << q.lastError().text();
+        return false;
+    }
+    q.bindValue(":fields", static_cast<qint64>(fields));
+    q.bindValue(":id", shotId);
+    if (!q.exec()) {
+        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "marking Visualizer edit state failed:" << q.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+void ShotHistoryStorage::requestMarkVisualizerDirty(qint64 shotId, quint32 fields)
+{
+    const QString dbPath = m_dbPath;
+    runOnDbThread([dbPath, shotId, fields]() {
+        bool ok = false;
+        withTempDb(dbPath, "shs_vizmark", [&](QSqlDatabase& db) {
+            ok = markVisualizerDirtyStatic(db, shotId, fields);
+        });
+        if (!ok)
+            DIAG_WARN(VISUALIZER, "ShotHistoryStorage") << "shot" << shotId
+                << "Visualizer change could not be marked unsent - it is not resent until the shot changes again";
+    });
+}
+
 bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shotId, const QVariantMap& remote,
                                                    QVariantMap* written, QVariantMap* previous)
 {

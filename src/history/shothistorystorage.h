@@ -407,6 +407,10 @@ public:
     // edit's bits are not in the send being acknowledged.
     static bool clearVisualizerDirtyStatic(QSqlDatabase& db, qint64 shotId, quint32 fields, qint64 seq);
     void requestClearVisualizerDirty(qint64 shotId, quint32 fields, qint64 seq);
+    // Marks `fields` unsent as an edit does, seq included, so a send already
+    // in flight does not clear them: the shot's next update sends them.
+    static bool markVisualizerDirtyStatic(QSqlDatabase& db, qint64 shotId, quint32 fields);
+    void requestMarkVisualizerDirty(qint64 shotId, quint32 fields);
     // Writes a pull's values (VisualizerSync::remoteShotValues) where they
     // differ from the row and the field is not dirty, decided inside the write
     // transaction so an edit saved meanwhile still wins. Marks nothing dirty.

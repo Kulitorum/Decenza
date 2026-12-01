@@ -64,12 +64,18 @@ inline QString visualizerNameKey(const QString& name)
     return name.simplified().toLower();
 }
 
+// Visualizer reads de1app's "--" as no date (date_parseable.rb: Date.parse fails, nil).
+inline bool sameRoastDay(const QString& a, const QString& b)
+{
+    return RoastDate::dayKey(a) == RoastDate::dayKey(b);
+}
+
 inline bool sameVisualizerBag(const QString& roasterA, const QString& nameA, const QString& roastDateA,
                               const QString& roasterB, const QString& nameB, const QString& roastDateB)
 {
     return visualizerNameKey(roasterA) == visualizerNameKey(roasterB)
         && visualizerNameKey(nameA) == visualizerNameKey(nameB)
-        && RoastDate::toIso(roastDateA) == RoastDate::toIso(roastDateB);
+        && sameRoastDay(roastDateA, roastDateB);
 }
 
 // A shots column, the metadata key updateShotMetadataStatic takes for it, the

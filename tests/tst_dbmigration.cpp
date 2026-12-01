@@ -825,6 +825,12 @@ private slots:
             QVERIFY(ShotHistoryStorage::clearVisualizerDirtyStatic(db, shotId, Barista, seq));
             QVERIFY(ShotHistoryStorage::readVisualizerDirtyStatic(db, shotId, &dirty, &seq));
             QCOMPARE(dirty, quint32(Enjoyment));
+            // A link marked unsent again outlives a send that carried it.
+            QVERIFY(ShotHistoryStorage::markVisualizerDirtyStatic(db, shotId, VisualizerSync::CoffeeBag));
+            QVERIFY(ShotHistoryStorage::clearVisualizerDirtyStatic(db, shotId, VisualizerSync::CoffeeBag, seq));
+            QVERIFY(ShotHistoryStorage::readVisualizerDirtyStatic(db, shotId, &dirty, &seq));
+            QCOMPARE(dirty, quint32(Enjoyment | VisualizerSync::CoffeeBag));
+            QVERIFY(ShotHistoryStorage::clearVisualizerDirtyStatic(db, shotId, VisualizerSync::CoffeeBag, seq));
 
             // The pull takes the grind changed there and keeps the unsent rating.
             QVariantMap written;

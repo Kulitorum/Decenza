@@ -33,7 +33,6 @@
 namespace {
 const QString kCursorKey = QStringLiteral("visualizer/pullCursor");
 const QString kCursorAccountKey = QStringLiteral("visualizer/pullCursorAccount");
-constexpr int kMaxListPages = 50;  // 5000 changed shots in one pass
 }
 
 VisualizerShotSync::VisualizerShotSync(VisualizerUploader* uploader, ShotHistoryStorage* shots,
@@ -131,7 +130,7 @@ void VisualizerShotSync::fetchListPage(int page)
             return;
         }
         using namespace VisualizerShotList;
-        const PageResult result = processPage(body, page, kMaxListPages, 0, std::numeric_limits<qint64>::max());
+        const PageResult result = processPage(body, page, VisualizerUploader::kMaxListPages, 0, std::numeric_limits<qint64>::max());
         switch (result.reason) {
         case FailReason::None:
             break;
@@ -145,7 +144,7 @@ void VisualizerShotSync::fetchListPage(int page)
             // Newest first, so the cursor cannot advance part-way: past the
             // ceiling a pass would read 50 pages and fail, forever. Start the
             // account over at the first-pass window instead.
-            DIAG_WARN(VISUALIZER, "VisualizerShotSync") << "over" << kMaxListPages * 100
+            DIAG_WARN(VISUALIZER, "VisualizerShotSync") << "over" << VisualizerUploader::kMaxListPages * 100
                 << "shots changed on Visualizer since the last pass - pulling only the last"
                 << kFirstPassWindowSecs / 86400 << "days";
             saveCursor(QDateTime::currentSecsSinceEpoch() - kFirstPassWindowSecs);
@@ -420,7 +419,7 @@ void VisualizerShotSync::fetchBagListPage(int page)
                     m_remoteArchivedAt.insert(bag.value("id").toString(), bag.value("archived_at").toString());
             }
             const int pages = root.value("paging").toObject().value("pages").toInt(page);
-            if (page < pages && page < kMaxListPages)
+            if (page < pages && page < VisualizerUploader::kMaxListPages)
                 fetchBagListPage(page + 1);
             else
                 applyBagArchiveState();

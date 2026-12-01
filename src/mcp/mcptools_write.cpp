@@ -283,8 +283,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 QStringList holding;
                 QString refusal;
                 const bool opened = withTempDb(dbPath, "mcp_update", [&](QSqlDatabase& db) {
-                    // One write transaction, so the dates checked are the dates
-                    // the update lands on.
+                    // One write transaction, so the equipment package checked is
+                    // the one the update lands on.
                     DbWriteTxn txn = DbWriteTxn::begin(db, "MCP shots_update");
                     if (!txn.ok()) {
                         refusal = txn.lockTimedOut()
@@ -2042,6 +2042,11 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             for (const QString& key : CoffeeBagFields::legacyDialKeys())
                 if (args.contains(key)) bag.insert(key, args[key].toVariant());
             if (args.contains("doseWeightG")) bag.insert("doseWeightG", args["doseWeightG"].toDouble());
+            // toBool() reads anything but a JSON bool as false: a finished bag.
+            if (args.contains("inInventory") && !args["inInventory"].isBool()) {
+                respond(QJsonObject{{"error", "inInventory must be true or false"}});
+                return;
+            }
             bag.insert("inInventory", args.contains("inInventory") ? args["inInventory"].toBool() : true);
             if (!entry.isEmpty()) {
                 bag.insert("beanBaseId", entry.value("id").toVariant().toString());

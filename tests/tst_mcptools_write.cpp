@@ -799,6 +799,12 @@ private slots:
         QVERIFY(shotId > 0);
 
         const QJsonObject entry{{"id", "canon-guji"}, {"roasterName", "Onyx"}, {"roastName", "Guji"}};
+        // Anything but a bool (the registry coerces "true"/"false") would read as
+        // false: a finished bag nobody asked for.
+        const QJsonObject notBool = f.callAsyncTool("bag", withAction("create",
+            QJsonObject{{"beanBase", entry}, {"inInventory", 1}}));
+        QVERIFY(!notBool["success"].toBool());
+        QVERIFY(notBool["error"].toString().contains("inInventory"));
         QJsonObject args{{"beanBase", entry}, {"inInventory", false},
                          {"frozenDate", "2026-08-01"}, {"defrostDate", "2026-08-10"}};
         const QJsonObject created = f.callAsyncTool("bag", withAction("create", args));
