@@ -14,6 +14,7 @@
 // recipe_activate calls MainController's single activation path — the same
 // code the idle pill tap runs.
 
+#include "mcprecipejson.h"
 #include "mcptoolregistry.h"
 #include "../controllers/maincontroller.h"
 #include "../controllers/profilemanager.h"
@@ -28,7 +29,6 @@
 #include "../network/beanbase_blob.h"
 
 #include <QCoreApplication>
-#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -40,150 +40,8 @@
 
 namespace {
 
-// Water preset "flowRate" is stored in tenths of mL/s; the MCP surface uses
-// mL/s (flowMlPerSec), matching the water_vessel tool (mcptools_presets.cpp).
-constexpr double kWaterFlowScale = 10.0;
-
-QString isoFromEpoch(qint64 epochSecs)
-{
-    if (epochSecs <= 0)
-        return QString();
-    QDateTime dt = QDateTime::fromSecsSinceEpoch(epochSecs);
-    return dt.toOffsetFromUtc(dt.offsetFromUtc()).toString(Qt::ISODate);
-}
-
-// The recipe hot-water block is stored with the water vessel's NATIVE field
-// names (volume, flowRate) so it round-trips straight through the vessel preset
-// API. The MCP surface, however, uses the house conventions the sibling
-// the water_vessel tool exposes (volumeMl, flowMlPerSec = flowRate / 10) so an LLM
-// can carry values between the two surfaces without a 10x flow error.
-QJsonObject hotWaterBlockToMcp(const QJsonObject& native)
-{
-    QJsonObject o;
-    if (native.contains("hasWater"))    o["hasWater"]    = native["hasWater"];
-    if (native.contains("vesselName"))  o["vesselName"]  = native["vesselName"];
-    if (native.contains("volume"))      o["volumeMl"]    = native["volume"];
-    if (native.contains("mode"))        o["mode"]        = native["mode"];
-    if (native.contains("flowRate"))    o["flowMlPerSec"] = native["flowRate"].toDouble() / kWaterFlowScale;
-    if (native.contains("temperatureC")) o["temperatureC"] = native["temperatureC"];
-    if (native.contains("order"))       o["order"]       = native["order"];
-    if (native.contains("amountMode")) o["amountMode"] = native["amountMode"];
-    if (native.contains("waterToEspressoRatio")) o["waterToEspressoRatio"] = native["waterToEspressoRatio"];
-    if (native.contains("resolvedTargetG")) o["resolvedTargetG"] = native["resolvedTargetG"];
-    return o;
-}
-
-QJsonObject hotWaterBlockFromMcp(const QJsonObject& mcp)
-{
-    QJsonObject o;
-    if (mcp.contains("hasWater"))     o["hasWater"]   = mcp["hasWater"];
-    if (mcp.contains("vesselName"))   o["vesselName"] = mcp["vesselName"];
-    if (mcp.contains("volumeMl"))     o["volume"]     = mcp["volumeMl"].toInt();
-    if (mcp.contains("mode"))         o["mode"]       = mcp["mode"];
-    if (mcp.contains("flowMlPerSec")) o["flowRate"]   = qRound(mcp["flowMlPerSec"].toDouble() * kWaterFlowScale);
-    if (mcp.contains("temperatureC")) o["temperatureC"] = mcp["temperatureC"];
-    if (mcp.contains("order"))        o["order"]      = mcp["order"];
-    if (mcp.contains("amountMode")) o["amountMode"] = mcp["amountMode"];
-    if (mcp.contains("waterToEspressoRatio")) o["waterToEspressoRatio"] = mcp["waterToEspressoRatio"];
-    return o;
-}
-
-// Full recipe JSON; the linked bag comes from the view the loaders attach.
-QJsonObject recipeToJson(const Recipe& r, Settings* settings,
-                         qint64 shotCount = -1,
-                         const QHash<QString, QString>& bevByTitle = {})
-{
-    QJsonObject o;
-    o["id"] = r.id;
-    o["name"] = r.name;
-    o["profileTitle"] = r.profileTitle;
-    // Stored drink type; legacy rows (pre-migration-28) derive from the
-    // blocks (embedded profile JSON supplies beverage_type when present).
-    if (!r.drinkType.isEmpty()) {
-        o["drinkType"] = r.drinkType;
-    } else {
-        QString bev;
-        if (!r.profileJson.isEmpty())
-            bev = QJsonDocument::fromJson(r.profileJson.toUtf8())
-                      .object().value(QStringLiteral("beverage_type")).toString();
-        // Installed profiles embed no JSON — the main-thread-captured catalog
-        // snapshot supplies their beverage_type (else tea derives as espresso).
-        if (bev.isEmpty())
-            bev = bevByTitle.value(r.profileTitle.trimmed().toLower());
-        o["drinkType"] = Recipe::deriveDrinkType(r, bev);
-    }
-    if (r.bagId > 0)
-        o["bagId"] = r.bagId;
-    if (r.equipmentId > 0)
-        o["equipmentId"] = r.equipmentId;
-    if (r.doseG > 0) o["doseG"] = r.doseG;
-    // Yield spec (add-yield-ratio-anchor): sparse, mutually exclusive keys.
-    // An absolute yield emits yieldG (grams), a ratio emits yieldRatio (the
-    // dose multiplier — 2.0 means 1:2); mode "none" emits neither.
-    if (r.yieldMode == QLatin1String("absolute") && r.yieldValue > 0)
-        o["yieldG"] = r.yieldValue;
-    else if (r.yieldMode == QLatin1String("ratio") && r.yieldValue > 0)
-        o["yieldRatio"] = r.yieldValue;
-    // The temperature is a SIGNED OFFSET against the recipe's profile
-    // (recipe-relative-temp-offset) — present only when the recipe pins one.
-    if (qAbs(r.tempOffsetC) > 0.05) o["tempOffsetC"] = r.tempOffsetC;
-
-    // Grind: the recipe's own value (grind always lives on the recipe —
-    // fix-recipe-grind-integrity; the inherited/pinned mode is retired).
-    QJsonObject grind;
-    if (!r.grindPinned.isEmpty()) {
-        grind["value"] = r.grindPinned;
-        if (r.rpmPinned > 0)
-            grind["rpm"] = r.rpmPinned;
-    }
-    if (!r.bag.isEmpty()) {
-        // The recipe's bean: its linked bag, read live.
-        QJsonObject bagO;
-        for (const char* key : {"roasterName", "coffeeName", "beanBaseId", "roastDate"}) {
-            const QString value = r.bag.value(QLatin1String(key)).toString();
-            if (!value.isEmpty())
-                bagO[QLatin1String(key)] = value;
-        }
-        const bool open = r.bag.value(QStringLiteral("inInventory")).toBool();
-        bagO["status"] = open ? QStringLiteral("open") : QStringLiteral("finished");
-        o["bag"] = bagO;
-        if (!open)
-            o["bagStale"] = QStringLiteral(
-                "The linked bag is finished (no longer in inventory). The recipe "
-                "still activates fully with its own grind; adding a new bag of this "
-                "bean relinks it.");
-    }
-    if (!grind.isEmpty())
-        o["grind"] = grind;
-
-    if (!r.steamJson.isEmpty()) {
-        const QJsonObject steam = QJsonDocument::fromJson(r.steamJson.toUtf8()).object();
-        if (!steam.isEmpty())
-            o["steam"] = steam;
-    }
-    if (!r.hotWaterJson.isEmpty()) {
-        const QJsonObject water = QJsonDocument::fromJson(r.hotWaterJson.toUtf8()).object();
-        if (!water.isEmpty())
-            o["hotWater"] = hotWaterBlockToMcp(water);
-    }
-    if (r.archived)
-        o["archived"] = true;
-    if (r.createdFromShotId > 0)
-        o["createdFromShotId"] = r.createdFromShotId;
-    if (r.clonedFromRecipeId > 0)
-        o["clonedFromRecipeId"] = r.clonedFromRecipeId;
-    if (shotCount >= 0)
-        o["shotCount"] = shotCount;
-    const QString lastUsed = isoFromEpoch(r.lastUsedEpoch);
-    if (!lastUsed.isEmpty())
-        o["lastUsed"] = lastUsed;
-    const QString created = isoFromEpoch(r.createdEpoch);
-    if (!created.isEmpty())
-        o["created"] = created;
-    o["isActive"] = settings
-        && settings->dye()->activeRecipeId() == static_cast<int>(r.id);
-    return o;
-}
+using McpRecipeJson::hotWaterBlockFromMcp;
+using McpRecipeJson::recipeToJson;
 
 // Recipe field map from tool arguments (shared by create and update).
 // Only keys present in `args` land in the map.
@@ -503,16 +361,8 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                     if (recipe.value(QStringLiteral("requestToken")).toString() != token)
                         return;  // another surface's create
                     QObject::disconnect(*conn);
-                    if (recipeId <= 0) {
-                        if (recipe.value(QStringLiteral("error")).toString() == QLatin1String("nameInUse"))
-                            respond(QJsonObject{{"error", "That name is already in use by another active recipe — choose a different name"}});
-                        else if (const auto waterFailure = WaterAmount::validationResponse(recipe.value(QStringLiteral("error")).toString()); !waterFailure.isEmpty())
-                            respond(waterFailure);
-                        else
-                            respond(QJsonObject{{"error", "Could not create the recipe"}});
-                        return;
-                    }
-                    respond(recipeToJson(Recipe::fromVariantMap(recipe), settings));
+                    respond(McpRecipeJson::createdResponse(recipeId, recipe, settings,
+                                                               QStringLiteral("Could not create the recipe")));
                 });
             recipeStorage->requestCreateRecipe(fields);
         },
@@ -705,16 +555,8 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                             if (recipe.value(QStringLiteral("requestToken")).toString() != token)
                                 return;  // another surface's create
                             QObject::disconnect(*conn);
-                            if (recipeId <= 0) {
-                                if (recipe.value(QStringLiteral("error")).toString() == QLatin1String("nameInUse"))
-                                    respond(QJsonObject{{"error", "That name is already in use by another active recipe — choose a different name"}});
-                                else if (const auto waterFailure = WaterAmount::validationResponse(recipe.value(QStringLiteral("error")).toString()); !waterFailure.isEmpty())
-                                    respond(waterFailure);
-                                else
-                                    respond(QJsonObject{{"error", "Could not create the recipe"}});
-                                return;
-                            }
-                            respond(recipeToJson(Recipe::fromVariantMap(recipe), settings));
+                            respond(McpRecipeJson::createdResponse(recipeId, recipe, settings,
+                                                                       QStringLiteral("Could not create the recipe")));
                         });
                     recipeStorage->requestCreateRecipe(fields);
                 }, Qt::QueuedConnection);
@@ -757,16 +599,8 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                     if (recipe.value(QStringLiteral("requestToken")).toString() != token)
                         return;  // another surface's create
                     QObject::disconnect(*conn);
-                    if (recipeId <= 0) {
-                        if (recipe.value(QStringLiteral("error")).toString() == QLatin1String("nameInUse"))
-                            respond(QJsonObject{{"error", "That name is already in use by another active recipe — choose a different name"}});
-                        else if (const auto waterFailure = WaterAmount::validationResponse(recipe.value(QStringLiteral("error")).toString()); !waterFailure.isEmpty())
-                            respond(waterFailure);
-                        else
-                            respond(QJsonObject{{"error", "Clone failed (source recipe not found?)"}});
-                        return;
-                    }
-                    respond(recipeToJson(Recipe::fromVariantMap(recipe), settings));
+                    respond(McpRecipeJson::createdResponse(recipeId, recipe, settings,
+                                                               QStringLiteral("Clone failed (source recipe not found?)")));
                 });
             recipeStorage->requestCloneRecipe(sourceId, name, token);
         },

@@ -13,6 +13,7 @@
 #include "history/coffeebagstorage.h"
 #include "history/equipmentstorage.h"
 #include "history/recipestorage.h"
+#include "mcp/mcprecipejson.h"
 #include "core/settings_app.h"
 #include "core/settings_dye.h"
 #include "core/settings_mqtt.h"
@@ -849,6 +850,66 @@ private slots:
         // and failOnWarning makes that a failure. Closing first was the original
         // order, with the sleep afterwards hoping the work had already finished.
         drainBagDbWork(bagStorage);
+        drainDbWorkAndClose(storage);
+    }
+
+    // recipe_create, recipe_create_from_shot and recipe_clone all answer through
+    // createdResponse() with the map recipeCreated carries. create_from_shot reaches
+    // storage through requestCreateRecipe, as create does; its bagId-only field map is
+    // tst_recipepromotion's. A response must name the bean by the linked bag, live.
+    void recipeCreateAndCloneResponsesCarryTheLinkedBag()
+    {
+        McpTestFixture f;
+        ShotHistoryStorage storage;
+        QVERIFY(storage.initialize(f.tempDir.filePath("recipecreate.db")));
+        qint64 bagId = -1;
+        withTempDb(storage.databasePath(), "recipecreate_seed", [&](QSqlDatabase& db) {
+            CoffeeBag bag;
+            bag.roasterName = "Onyx";
+            bag.coffeeName = "Geometry";
+            bag.beanBaseId = "bb-geometry";
+            bagId = CoffeeBagStorage::insertBagStatic(db, bag);
+        });
+        QVERIFY(bagId > 0);
+        RecipeStorage recipes;
+        recipes.initialize(storage.databasePath());
+        QSignalSpy created(&recipes, &RecipeStorage::recipeCreated);
+
+        const auto checkBag = [&](const QString& what) {
+            const QJsonObject r = McpRecipeJson::createdResponse(
+                created.last().at(0).toLongLong(), created.last().at(1).toMap(), &f.settings,
+                QStringLiteral("failed"));
+            const QString json = QString::fromUtf8(QJsonDocument(r).toJson());
+            QVERIFY2(!r.contains("error") && !r.contains("bean") && !r.contains("bagStale"),
+                     qPrintable(what + json));
+            QCOMPARE(r["bagId"].toInteger(), bagId);
+            const QJsonObject bag = r["bag"].toObject();
+            QCOMPARE(bag["roasterName"].toString(), QString("Onyx"));
+            QCOMPARE(bag["coffeeName"].toString(), QString("Geometry"));
+            QCOMPARE(bag["beanBaseId"].toString(), QString("bb-geometry"));
+            QCOMPARE(bag["status"].toString(), QString("open"));
+        };
+
+        recipes.requestCreateRecipe({{"name", "Geometry shot"}, {"profileTitle", "P"},
+                                     {"bagId", bagId}});
+        QTRY_COMPARE(created.count(), 1);
+        checkBag("create: ");
+        const qint64 sourceId = created.last().at(0).toLongLong();
+
+        recipes.requestCloneRecipe(sourceId, "Geometry for two");
+        QTRY_COMPARE(created.count(), 2);
+        checkBag("clone: ");
+
+        // The shared failure branch keeps the name-in-use wording.
+        recipes.requestCloneRecipe(sourceId, "Geometry shot");
+        QTRY_COMPARE(created.count(), 3);
+        const QJsonObject refused = McpRecipeJson::createdResponse(
+            created.last().at(0).toLongLong(), created.last().at(1).toMap(), &f.settings,
+            QStringLiteral("failed"));
+        QVERIFY2(refused["error"].toString().contains("already in use"),
+                 qPrintable(QJsonDocument(refused).toJson()));
+
+        QTRY_VERIFY(recipes.isDbWorkIdle());
         drainDbWorkAndClose(storage);
     }
 

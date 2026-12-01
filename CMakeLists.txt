@@ -1006,6 +1006,7 @@ set(SOURCES
     src/mcp/mcptools_settings.cpp
     src/mcp/mcptools_presets.cpp
     src/mcp/mcptools_recipes.cpp
+    src/mcp/mcprecipejson.cpp
     src/mcp/mcptools_beansearch.cpp
     src/mcp/mcptools_dialing.cpp
     src/ai/dialing_blocks.cpp
@@ -1288,6 +1289,7 @@ set(HEADERS
     src/mcp/mcpsession.h
     src/mcp/mcptoolregistry.h
     src/mcp/mcpresourceregistry.h
+    src/mcp/mcprecipejson.h
     src/network/remoteaccess.h
     src/network/remotewebhost.h
     src/network/remotewebroute.h
