@@ -516,6 +516,11 @@ private slots:
             QCOMPARE(q.value(1).toInt(), 0);
             QCOMPARE(q.value(2).toString(), QString("Imported notes"));
             QCOMPARE(q.value(3).toString(), QString("Dark"));
+            // de1app's "--" is no roast date: it joins the undated bag of the bean.
+            bean.roastDate.clear();
+            const qint64 undatedRow = CoffeeBagStorage::placeBeanStatic(db, bean, {});
+            bean.roastDate = "--";
+            QCOMPARE(CoffeeBagStorage::placeBeanStatic(db, bean, {}), undatedRow);
             // No bean, no row.
             QCOMPARE(CoffeeBagStorage::placeBeanStatic(db, CoffeeBag(), {}), qint64(0));
         });

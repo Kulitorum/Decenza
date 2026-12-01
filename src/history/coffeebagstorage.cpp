@@ -338,7 +338,7 @@ struct ValuesRow {
     QString beanNotes;
 };
 
-// `asRecorded` compares roast dates as the day they name (RoastDate::toIso), for
+// `asRecorded` compares roast dates as the day they name (RoastDate::dayKey), for
 // matching a recorded bean to a row; an edit compares them as written, or a
 // reformatted date would never be saved.
 bool sameValues(const CoffeeBag& a, const QString& notesA, const CoffeeBag& b, const QString& notesB,
@@ -356,7 +356,7 @@ bool sameValues(const CoffeeBag& a, const QString& notesA, const CoffeeBag& b, c
             if (!sameBlob(x, y))
                 return false;
         } else if (asRecorded && key == QLatin1StringView("roastDate")) {
-            if (RoastDate::toIso(x) != RoastDate::toIso(y))
+            if (RoastDate::dayKey(x) != RoastDate::dayKey(y))
                 return false;
         } else if (x != y) {
             return false;
@@ -1430,7 +1430,7 @@ qint64 CoffeeBagStorage::findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag
         DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "same-bean query failed:" << query.lastError().text();
         return -1;
     }
-    const QString wantedRoast = roastDate ? RoastDate::toIso(*roastDate) : QString();
+    const QString wantedRoast = roastDate ? RoastDate::dayKey(*roastDate) : QString();
     struct Candidate { qint64 id; int match; bool open; qint64 lastUsed; };
     QVector<Candidate> matches;
     while (query.next()) {
@@ -1440,7 +1440,7 @@ qint64 CoffeeBagStorage::findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag
         bag.coffeeName = query.value(3).toString();
         bag.kind = query.value(4).toString();
         const int match = sameBeanMatch(probe, bag);
-        if (match > 0 && (!roastDate || RoastDate::toIso(query.value(7).toString()) == wantedRoast))
+        if (match > 0 && (!roastDate || RoastDate::dayKey(query.value(7).toString()) == wantedRoast))
             matches.append({query.value(0).toLongLong(), match, query.value(5).toBool(),
                             query.value(6).toLongLong()});
     }
@@ -1503,14 +1503,14 @@ qint64 CoffeeBagStorage::placeBeanStatic(QSqlDatabase& db, const CoffeeBag& bean
 {
     if (!hasBeanIdentity(bean))
         return 0;
-    const QString roast = RoastDate::toIso(bean.roastDate);
+    const QString roast = RoastDate::dayKey(bean.roastDate);
     qint64 bagId = 0;
     if (ownBagId > 0) {
         QString readError;
         const CoffeeBag own = loadBagStatic(db, ownBagId, &readError);
         if (!readError.isEmpty())
             return -1;
-        if (own.isValid() && sameBeanMatch(own, bean) > 0 && RoastDate::toIso(own.roastDate) == roast)
+        if (own.isValid() && sameBeanMatch(own, bean) > 0 && RoastDate::dayKey(own.roastDate) == roast)
             bagId = ownBagId;
     }
     if (bagId == 0)
