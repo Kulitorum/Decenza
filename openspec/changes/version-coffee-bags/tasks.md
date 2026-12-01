@@ -2,11 +2,13 @@
 
 ## 1. PR 1 — one read path (behaviour-neutral)
 
-- [ ] 1.1 `bagjoin.h` (fragment + row mapping), bean-identity predicate, C++ bean label helper
-- [ ] 1.2 Shot record, list query, display, MCP (`mcptools_shots.cpp`, `mcpresources.cpp`), export, `shotserver.cpp`, `historyservicesource.cpp`, `communitysettingsclient.cpp`, `de1apptclfields.cpp`, both uploads and bean repair read through it
-- [ ] 1.3 Grouping and dial-in readers (`shothistorystorage_queries.cpp`, `dialing_blocks.cpp`, `shotsummarizer.cpp`, PORTAL, `loadRecipeGrindDefaultStatic`, `shotreviewcommit.h`, `unifiedbeansearchmodel.cpp`) use the predicate; Change Beans history suggestions (`requestDistinctBeanBrandsForRequest`, `requestDistinctBeanTypesForBrandForRequest`, `shothistorystorage_queries.cpp:1441-1474`, called from `recipecontextservicesource.cpp:1051-1062`) and any `getDistinctBean*` siblings read through the join
-- [ ] 1.4 QML shot surfaces use `BagName.js`
-- [ ] 1.5 Build (QML lint gate) and full suite green
+- [x] 1.1 `bagjoin.h` (fragment + row mapping), bean-identity predicate, C++ bean label helper
+- [x] 1.2 Shot record, list query, display, MCP (`mcptools_shots.cpp`, `mcpresources.cpp`), export, `shotserver.cpp`, `historyservicesource.cpp`, `communitysettingsclient.cpp`, `de1apptclfields.cpp`, both uploads and bean repair read through it
+- [x] 1.3 Grouping and dial-in readers (`shothistorystorage_queries.cpp`, `dialing_blocks.cpp`, `shotsummarizer.cpp`, PORTAL, `loadRecipeGrindDefaultStatic`, `shotreviewcommit.h`, `unifiedbeansearchmodel.cpp`) use the predicate; Change Beans history suggestions (`requestDistinctBeanBrandsForRequest`, `requestDistinctBeanTypesForBrandForRequest`, `shothistorystorage_queries.cpp:1441-1474`, called from `recipecontextservicesource.cpp:1051-1062`) and any `getDistinctBean*` siblings read through the join
+- [x] 1.4 QML shot surfaces use `BagName.js`
+- [x] 1.5 Build (QML lint gate) and full suite green
+
+  Shipped in Kulitorum/Decenza#2292. The one identity rule is trim + ASCII case (the maintainer's choice), so PORTAL no longer matches non-ASCII case; the label is "Roaster Coffee". `communitysettingsclient.cpp` and `de1apptclfields.cpp` read no shot bean and are unchanged. The Visualizer pull's read of the shot bean columns (`applyVisualizerPullStatic`) moves with 2.10.
 
 ## 2. PR 2 — bean values
 
