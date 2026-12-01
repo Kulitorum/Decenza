@@ -900,7 +900,10 @@ bool ShotHistoryStorage::runMigrations()
                 const qint64 bagId = loaded
                     ? RecipeStorage::placeLegacyIdentityStatic(m_db, m_db, recipe, row.identity)
                     : -1;
-                if (bagId < 0) {
+                if (!loaded) {
+                    step.error = QStringLiteral("could not read recipe %1").arg(row.id);
+                    ok = false;
+                } else if (bagId < 0) {
                     ok = false;
                 } else if (bagId > 0) {
                     query.prepare("UPDATE recipes SET bag_id = :bag WHERE id = :id");

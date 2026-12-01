@@ -113,7 +113,7 @@ QJsonObject recipeToJson(const Recipe& r, Settings* settings, qint64 shotCount,
     if (!r.bag.isEmpty()) {
         // The recipe's bean: its linked bag, read live, as a selection of the
         // bag tool's own rendering.
-        const QJsonObject full = McpBagJson::bagToJson(CoffeeBag::fromVariantMap(r.bag), settings);
+        const QJsonObject full = McpBagJson::bagToJson(CoffeeBag::fromVariantMap(r.bag), nullptr);
         QJsonObject bagO;
         for (const char* key : {"bagId", "kind", "roasterName", "coffeeName", "beanBaseId",
                                 "roastDate", "inInventory"}) {
@@ -159,17 +159,21 @@ QJsonObject recipeToJson(const Recipe& r, Settings* settings, qint64 shotCount,
     return o;
 }
 
+QJsonObject failureResponse(const QString& reason, const QString& fallback)
+{
+    if (reason == QLatin1String("nameInUse"))
+        return QJsonObject{{"error", "That name is already in use by another active recipe — choose a different name"}};
+    if (const QJsonObject waterFailure = WaterAmount::validationResponse(reason); !waterFailure.isEmpty())
+        return waterFailure;
+    return QJsonObject{{"error", fallback}};
+}
+
 QJsonObject createdResponse(qint64 recipeId, const QVariantMap& recipe, Settings* settings,
                             const QString& failureMessage)
 {
     if (recipeId > 0)
         return recipeToJson(Recipe::fromVariantMap(recipe), settings);
-    const QString error = recipe.value(QStringLiteral("error")).toString();
-    if (error == QLatin1String("nameInUse"))
-        return QJsonObject{{"error", "That name is already in use by another active recipe — choose a different name"}};
-    if (const QJsonObject waterFailure = WaterAmount::validationResponse(error); !waterFailure.isEmpty())
-        return waterFailure;
-    return QJsonObject{{"error", failureMessage}};
+    return failureResponse(recipe.value(QStringLiteral("error")).toString(), failureMessage);
 }
 
 } // namespace McpRecipeJson

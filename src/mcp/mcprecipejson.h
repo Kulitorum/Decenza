@@ -19,6 +19,10 @@ QJsonObject hotWaterBlockFromMcp(const QJsonObject& mcp);
 QJsonObject recipeToJson(const Recipe& r, Settings* settings, qint64 shotCount = -1,
                          const QHash<QString, QString>& bevByTitle = {});
 
+// The error for a storage failure reason ("nameInUse", a water rule), else
+// `fallback`. Shared by every recipe write tool.
+QJsonObject failureResponse(const QString& reason, const QString& fallback);
+
 // The response for a RecipeStorage::recipeCreated result, shared by
 // recipe_create, recipe_create_from_shot and recipe_clone.
 QJsonObject createdResponse(qint64 recipeId, const QVariantMap& recipe, Settings* settings,

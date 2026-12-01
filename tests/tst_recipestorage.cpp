@@ -1950,14 +1950,16 @@ private slots:
             Recipe coffee; coffee.drinkType = "espresso";
             Recipe tea; tea.drinkType = "tea";
             CoffeeBag identity; identity.roasterName = "Roaster"; identity.coffeeName = "Guji";
-            identity.beanBaseId = "bb-1";
             identity.beanBaseId = " bb-1 ";  // legacy copies were stored untrimmed
             QCOMPARE(RecipeStorage::placeLegacyIdentityStatic(db, db, coffee, identity), canonId);
             identity.beanBaseId.clear();
             QCOMPARE(RecipeStorage::placeLegacyIdentityStatic(db, db, coffee, identity), nameId);
+            // Two open bags of the bean: the more recently used wins, whichever id is newer.
             CoffeeBag recentByName = openByName; recentByName.lastUsedEpoch = 1000;
             const qint64 recentId = CoffeeBagStorage::insertBagStatic(db, recentByName);
             QCOMPARE(RecipeStorage::placeLegacyIdentityStatic(db, db, coffee, identity), recentId);
+            QVERIFY(QSqlQuery(db).exec(QString("UPDATE coffee_bags SET last_used = 2000 WHERE id = %1").arg(nameId)));
+            QCOMPARE(RecipeStorage::placeLegacyIdentityStatic(db, db, coffee, identity), nameId);
             const qint64 created = RecipeStorage::placeLegacyIdentityStatic(db, db, tea, identity);
             QVERIFY(created > 0 && created != canonId && created != nameId);
             const CoffeeBag createdBag = CoffeeBagStorage::loadBagStatic(db, created);

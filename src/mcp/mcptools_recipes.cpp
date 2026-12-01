@@ -64,12 +64,13 @@ void requireKnownBag(ShotHistoryStorage* shotHistory, qint64 bagId,
     const QString dbPath = shotHistory->databasePath();
     QThread* thread = QThread::create([dbPath, bagId, respond, proceed]() {
         bool exists = false;
+        QString readError;
         const bool opened = withTempDb(dbPath, "mcp_recipe_bag", [&](QSqlDatabase& db) {
-            exists = CoffeeBagStorage::loadBagStatic(db, bagId).isValid();
+            exists = CoffeeBagStorage::loadBagStatic(db, bagId, &readError).isValid();
         });
-        QMetaObject::invokeMethod(qApp, [opened, exists, bagId, respond, proceed]() {
-            if (!opened)
-                respond(QJsonObject{{"error", "Could not open shot database"}});
+        QMetaObject::invokeMethod(qApp, [opened, exists, readError, bagId, respond, proceed]() {
+            if (!opened || !readError.isEmpty())
+                respond(QJsonObject{{"error", "Could not read the bag from the shot database"}});
             else if (!exists)
                 respond(QJsonObject{{"error", QString("bagId %1 is not a bag (bag action=list)").arg(bagId)}});
             else
@@ -520,12 +521,9 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                         QObject::disconnect(*reasonConn);
                         if (success)
                             respond(QJsonObject{{"updated", true}, {"recipeId", recipeId}});
-                        else if (*failReason == QLatin1String("nameInUse"))
-                            respond(QJsonObject{{"error", "That name is already in use by another active recipe — choose a different name"}});
-                        else if (const auto waterFailure = WaterAmount::validationResponse(*failReason); !waterFailure.isEmpty())
-                            respond(waterFailure);
                         else
-                            respond(QJsonObject{{"error", QString("Recipe %1 not found or update failed").arg(recipeId)}});
+                            respond(McpRecipeJson::failureResponse(*failReason,
+                                QString("Recipe %1 not found or update failed").arg(recipeId)));
                     });
                 recipeStorage->requestUpdateRecipe(recipeId, fields);
             });

@@ -832,7 +832,7 @@ T.Page {
             profileTitle: shot.profileName || "",
             profileJson: shot.profileJson || "",
             // The shot's bag is the recipe's bean; a pre-bag shot gives none.
-            // Its names show until the bag read below fills the bag's own.
+            // Its names show until the bag read fills the bag's own.
             bagId: shot.bagId > 0 ? shot.bagId : 0,
             bag: shot.bagId > 0 ? { roasterName: shot.beanBrand || "", coffeeName: shot.beanType || "" } : undefined,
             equipmentId: shot.equipmentId || 0,
@@ -862,9 +862,6 @@ T.Page {
             createdFromShotId: promoteShotId
         })
         applyRecipeMap(prefill)
-        // The inventory match never sees a finished bag, the usual case for an older shot.
-        if (shot.bagId > 0)
-            BagService.requestBag(shot.bagId)
         // Promote-from-shot conversion (recipe-relative-temp-offset): offset =
         // the shot's absolute override − the SHOT's profile snapshot
         // temperature — the profile as it was when the shot was pulled, which
@@ -948,8 +945,10 @@ T.Page {
     // used when a recipe is loaded for edit/clone, where the bag map isn't in
     // hand.
     function refreshBagDetails() {
-        if (hasBean)
-            BagService.requestInventory()
+        if (!hasBean)
+            return
+        BagService.requestInventory()
+        BagService.requestBag(fBagId)  // a finished bag is not in the inventory
     }
 
     // The exact map save() persists (plus a create-only requestToken) — also
