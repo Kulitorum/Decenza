@@ -891,7 +891,7 @@ T.Page {
                     fTempDeltaC = promoteOffset
             }
         }
-        var bean = ((shot.beanBrand || "") + " " + (shot.beanType || "")).trim()
+        var bean = BagName.shotFullName(shot)
         recipeNameEditor.text = bean !== "" ? bean : (shot.profileName || "")
         recipeNameEditor.selectAll()
         captureBaseline()

@@ -1,4 +1,5 @@
 #include "ai/portaltailanalyzer.h"
+#include "history/bagjoin.h"
 
 #include <QDateTime>
 
@@ -578,7 +579,7 @@ void assessMeasurement(const PortalTailAnalyzer::Options& options, PortalTailAna
 using CalibrationPoint = PortalTailAnalyzer::CalibrationPoint;
 using CalibrationScope = PortalTailAnalyzer::CalibrationScope;
 
-// "Same coffee" for calibration and ratio advice: one bag, or one case-folded brand + bean name.
+// "Same coffee" for calibration and ratio advice: one bag, or one brand + bean name by BagJoin's rule.
 struct CoffeeTarget {
     qint64 bagId = -1;
     QString brandKey;
@@ -1041,7 +1042,7 @@ QVariantMap PortalTailAnalyzer::CalibrationFit::toVariantMap() const
 
 QString PortalTailAnalyzer::coffeeNameKey(const QString& name)
 {
-    return name.trimmed().toCaseFolded();
+    return BagJoin::asciiLower(BagJoin::sqlTrim(name));
 }
 
 PortalTailAnalyzer::CalibrationFit PortalTailAnalyzer::fitCalibration(

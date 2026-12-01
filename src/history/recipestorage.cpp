@@ -1,6 +1,7 @@
 #include "core/diagnosticlogging.h"
 #include "recipestorage.h"
 #include "coffeebagstorage.h"
+#include "bagjoin.h"
 #include "equipmentstorage.h"
 #include "core/dbutils.h"
 #include "core/recipeeditfields.h"
@@ -1332,8 +1333,9 @@ QString RecipeStorage::legacyRecipeKindStatic(QSqlDatabase& shotsDb, const Recip
         return tea;
     if (recipe.id > 0) {
         QSqlQuery query(shotsDb);
-        query.prepare("SELECT b.kind, COUNT(*) FROM shots s JOIN coffee_bags b ON b.id = s.bag_id "
-                      "WHERE s.recipe_id = :id GROUP BY b.kind");
+        query.prepare(QStringLiteral("SELECT b.kind, COUNT(*) FROM shots s %1 JOIN coffee_bags b ON b.id = %2 "
+                                     "WHERE s.recipe_id = :id GROUP BY b.kind")
+                          .arg(BagJoin::joins(), BagJoin::col(BagJoin::Field::BagId)));
         query.bindValue(":id", recipe.id);
         qint64 teaShots = 0, coffeeShots = 0;
         if (!query.exec()) {

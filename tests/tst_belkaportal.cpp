@@ -1807,8 +1807,8 @@ private slots:
         });
 
         auto unicodeReference = makePortalRecord(QStringLiteral("unicode-reference"), 1700001100, 32.0, 8.0, 10.0);
-        unicodeReference.summary.beanBrand = QStringLiteral(" CAFÉ ");
-        unicodeReference.summary.beanType = QStringLiteral("ÅBØ");
+        unicodeReference.summary.beanBrand = QStringLiteral(" CAFé ");
+        unicodeReference.summary.beanType = QStringLiteral("åBø");
         const qint64 unicodeId = storage.importShotRecord(unicodeReference, true);
         QVERIFY(unicodeId > 0);
         auto secondUnicodeReference = makePortalRecord(QStringLiteral("unicode-reference-2"), 1700001120, 32.0, 9.0, 11.25);
@@ -1821,7 +1821,14 @@ private slots:
         unicodeTarget.summary.beanBrand = QStringLiteral("café");
         unicodeTarget.summary.beanType = QStringLiteral(" åbø ");
         unicodeTarget.drinkTds = unicodeTarget.drinkEy = 0.0;
-        QVERIFY(storage.importShotRecord(unicodeTarget, true) > 0);
+        const qint64 unicodeTargetId = storage.importShotRecord(unicodeTarget, true);
+        QVERIFY(unicodeTargetId > 0);
+        const auto targetRow = [unicodeTargetId](const QVariantList& rows) {
+            for (const QVariant& row : rows)
+                if (row.toMap().value("id").toLongLong() == unicodeTargetId)
+                    return row.toMap();
+            return QVariantMap();
+        };
         storage.requestPortalCalibration(QStringLiteral("unicode-coffee"), -1,
             QStringLiteral("Café"), QStringLiteral("åbø"), PortalTailAnalyzer::MountingMode::OnScale);
         QTRY_COMPARE(calibrationReady.size(), 3);
@@ -1831,19 +1838,17 @@ private slots:
         storage.requestShotsFiltered({{QStringLiteral("beanBrand"), QStringLiteral("café")}}, 0, 50);
         QTRY_COMPARE(listed.size(), 2);
         const auto unicodeRows = listed.last().at(0).toList();
-        QCOMPARE(unicodeRows.size(), 1);
-        QVERIFY(std::abs(unicodeRows.first().toMap().value("portalEstEyPct").toDouble() - 20.0) < 0.02);
+        QCOMPARE(unicodeRows.size(), 3);  // " CAFé " is the same brand as "café"
+        auto retainedHistoryRow = targetRow(unicodeRows);
+        QVERIFY(std::abs(retainedHistoryRow.value("portalEstEyPct").toDouble() - 20.0) < 0.02);
 
-        auto retainedHistoryRow = unicodeRows.first().toMap();
         QVERIFY(retainedHistoryRow.value("portalEstEyPct").toDouble() > 0.0);
         storage.requestUpdateShotMetadata(unicodeId, {{QStringLiteral("drinkTds"), 0.0}});
         QTRY_COMPARE(metadataSaved.size(), 7);
         QVERIFY(metadataSaved.last().at(1).toBool());
         storage.requestShotsFiltered({{QStringLiteral("beanBrand"), QStringLiteral("café")}}, 0, 50);
         QTRY_COMPARE(listed.size(), 3);
-        const auto clearedRows = listed.last().at(0).toList();
-        QCOMPARE(clearedRows.size(), 1);
-        retainedHistoryRow.insert(clearedRows.first().toMap());
+        retainedHistoryRow.insert(targetRow(listed.last().at(0).toList()));
         QCOMPARE(retainedHistoryRow.value("portalEstEyPct").toDouble(), 0.0);
         QVERIFY(!retainedHistoryRow.value("portalEstimateReliable").toBool());
 

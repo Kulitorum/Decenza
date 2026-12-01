@@ -6,6 +6,7 @@ import QtQuick.Templates as T
 import QtQuick.Layouts
 import QtQuick.Effects
 import Decenza
+import "../components/BagName.js" as BagName
 import "../components/DateUtils.js" as DateUtils
 import "../components/layout/ShotPlanConfig.js" as ShotPlanConfig
 
@@ -333,8 +334,8 @@ T.Page {
             if (row.field === "beanBaseId" || row.field === "beanBaseJson") continue
             let before = carryForwardValue(row.field, row.before), after = carryForwardValue(row.field, row.after)
             if (row.field === "bagId") {
-                before = [_carryProposal.previousBagRoaster, _carryProposal.previousBagName].filter(Boolean).join(" ")
-                after = [_carryProposal.bagRoaster, _carryProposal.bagName].filter(Boolean).join(" ")
+                before = BagName.fullName({ roasterName: _carryProposal.previousBagRoaster, coffeeName: _carryProposal.previousBagName })
+                after = BagName.fullName({ roasterName: _carryProposal.bagRoaster, coffeeName: _carryProposal.bagName })
             } else if (row.field === "equipmentId") {
                 before = String(RecipeContext.preferences.dyeEquipmentName || before)
                 after = editEquipmentName || after

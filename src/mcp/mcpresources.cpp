@@ -6,6 +6,7 @@
 #include "../controllers/profilemanager.h"
 #include "../history/shothistorystorage.h"
 #include "../history/bagid.h"
+#include "../history/bagjoin.h"
 #include "../ai/dialing_blocks.h"
 #include "../core/logtags.h"
 #include "../core/memorymonitor.h"
@@ -142,10 +143,11 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
 
                 withTempDb(dbPath, "mcp_res_recent", [&](QSqlDatabase& db) {
                     QSqlQuery query(db);
-                    if (query.exec("SELECT id, timestamp, profile_name, dose_weight, final_weight, "
-                                   "duration_seconds, enjoyment, "
-                                   "bean_brand, bean_type "
-                                   "FROM shots ORDER BY timestamp DESC LIMIT 10")) {
+                    if (query.exec(QStringLiteral("SELECT s.id, s.timestamp, s.profile_name, s.dose_weight, s.final_weight, "
+                                                  "s.duration_seconds, s.enjoyment, %1 "
+                                                  "FROM shots s %2 ORDER BY s.timestamp DESC LIMIT 10")
+                                       .arg(BagJoin::selectList({BagJoin::Field::Roaster, BagJoin::Field::Coffee}),
+                                            BagJoin::joins()))) {
                         while (query.next()) {
                             QJsonObject shot;
                             shot["id"] = query.value("id").toLongLong();

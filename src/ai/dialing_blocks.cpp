@@ -7,6 +7,7 @@
 #include "../history/shotprojection.h"
 #include "../history/shotcomparison.h"
 #include "../history/bagid.h"
+#include "../history/bagjoin.h"
 #include "../history/equipmentstorage.h"
 #include "../history/equipmentlogging.h"
 #include "../core/grinderaliases.h"
@@ -1126,9 +1127,11 @@ std::optional<CalibShot> loadCalibShot(QSqlDatabase& db, qint64 shotId)
     QSqlQuery q(db);
     q.prepare(QStringLiteral(
         "SELECT s.timestamp, COALESCE(s.equipment_id, 0), s.profile_kb_id, s.profile_name, "
-        "       s.bean_brand, s.bean_type, s.roast_date, s.beverage_type, s.grinder_setting, eg.brand, eg.model "
-        "FROM shots s LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder' "
-        "WHERE s.id = :id"));
+        "       %1, %2, %3, s.beverage_type, s.grinder_setting, eg.brand, eg.model "
+        "FROM shots s %4 LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder' "
+        "WHERE s.id = :id")
+        .arg(BagJoin::col(BagJoin::Field::Roaster), BagJoin::col(BagJoin::Field::Coffee),
+             BagJoin::col(BagJoin::Field::RoastDate), BagJoin::joins()));
     q.bindValue(QStringLiteral(":id"), shotId);
     if (!q.exec() || !q.next())
         return std::nullopt;
@@ -1323,7 +1326,8 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
         return !brand.trimmed().isEmpty() || !type.trimmed().isEmpty();
     };
     const bool curBeanResolved = beanResolved(cur.beanBrand, cur.beanType);
-    const QString curBean = cur.beanBrand.trimmed() + QStringLiteral(" / ") + cur.beanType.trimmed();
+    const QString curBean = BagJoin::beanLabel(cur.beanBrand, cur.beanType);
+    const QString curBeanKey = BagJoin::identityKey(cur.beanBrand, cur.beanType);
     const bool curDated = isDated(cur.roastDate);
     const qint64 batchGapSec = kCalibUndatedBatchDays * 24 * 3600;
 
@@ -1363,14 +1367,17 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
     q.prepare(
         QStringLiteral(
         "SELECT profile_kb_id, profile_name, grinder_setting, timestamp, "
-        "       bean_brand, bean_type, roast_date, final_weight, "
+        "       %1, %2, %3, final_weight, "
         "       COALESCE(enjoyment,0), COALESCE(drink_tds,0), "
         "       COALESCE(yield_override, 0), "
         "       json_extract(profile_json,'$.target_weight'), "
-        "       COALESCE(rpm, 0), id, beverage_type, "
+        "       COALESCE(rpm, 0), s.id, beverage_type, "
         "       COALESCE(grind_issue_detected, 0) + COALESCE(channeling_detected, 0) "
         "     + COALESCE(pour_truncated_detected, 0) + COALESCE(skip_first_frame_detected, 0) "
-        "FROM shots WHERE ") + scope.sql() + QStringLiteral(
+        "FROM shots s %4 WHERE ")
+            .arg(BagJoin::col(BagJoin::Field::Roaster), BagJoin::col(BagJoin::Field::Coffee),
+                 BagJoin::col(BagJoin::Field::RoastDate), BagJoin::joins())
+        + scope.sql(QStringLiteral("s")) + QStringLiteral(
         " ORDER BY timestamp DESC"));
     if (!q.exec ()) {
         DIAG_WARN(AI, "dialing_blocks") << "buildGrinderCalibrationBlock: history query failed:" << q.lastError().text();
@@ -1445,7 +1452,7 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
                              : ShotSummarizer::ugsForKbId(id);
         r.setting = setVal;
         r.rpm = rpmVal;
-        r.bean = bBrand + QStringLiteral(" / ") + bType;
+        r.bean = BagJoin::identityKey(bBrand, bType);
         r.roast = roast;
         r.dated = isDated(roast);
         r.beanOk = beanResolved(bBrand, bType);
@@ -1543,7 +1550,7 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
     // undated bag is the undated shots within 90 days of the current shot.
     for (CalRow& r : rows) {
         if (!curBeanResolved || !r.beanOk) continue;  // batch-unknowable
-        if (!normEq(r.bean, curBean)) continue;
+        if (r.bean != curBeanKey) continue;
         if (curDated)
             r.currentBatch = r.dated && normEq(r.roast, cur.roastDate);
         else
@@ -1875,12 +1882,13 @@ QVariantMap grindSuggestionFor(QSqlDatabase& db, qint64 packageId, const QString
     const bool dated = !roastDate.trimmed().isEmpty() && roastDate.trimmed() != QLatin1String("--");
     QSqlQuery q(db);
     q.prepare(QStringLiteral(
-        "SELECT id FROM shots WHERE equipment_id = :pkg "
-        "AND LOWER(TRIM(COALESCE(bean_brand, ''))) = LOWER(TRIM(COALESCE(:brand, ''))) "
-        "AND LOWER(TRIM(COALESCE(bean_type, ''))) = LOWER(TRIM(COALESCE(:type, ''))) ")
+        "SELECT s.id FROM shots s %1 WHERE equipment_id = :pkg AND %2 ")
+            .arg(BagJoin::joins(),
+                 BagJoin::identityMatchSql(QStringLiteral(":brand"), QStringLiteral(":type")))
         + QLatin1String(kEspressoShotSql)
-        + (dated ? QStringLiteral("AND TRIM(roast_date) = TRIM(:roast) ")
-                 : QStringLiteral("AND TRIM(COALESCE(roast_date, '')) IN ('', '--') "))
+        + (dated ? QStringLiteral("AND TRIM(%1) = TRIM(:roast) ")
+                 : QStringLiteral("AND TRIM(COALESCE(%1, '')) IN ('', '--') "))
+              .arg(BagJoin::col(BagJoin::Field::RoastDate))
         + QStringLiteral("ORDER BY timestamp DESC LIMIT 1"));
     q.bindValue(QStringLiteral(":pkg"), packageId);
     q.bindValue(QStringLiteral(":brand"), beanBrand);

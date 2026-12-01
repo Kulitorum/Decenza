@@ -10,6 +10,7 @@ import QtQuick.Templates as T
 import QtQuick.Layouts
 import QtQuick.Effects
 import Decenza
+import "../components/BagName.js" as BagName
 
 T.Page {
     id: autoFavoritesPage
@@ -115,7 +116,7 @@ T.Page {
         var includeProfile = includes.profile
 
         if (includeBean) {
-            let bean = (beanBrand || "") + (beanType ? " - " + beanType : "")
+            let bean = BagName.shotFullName({ beanBrand: beanBrand, beanType: beanType })
             if (bean) parts.push(bean)
         }
         if (includeProfile && profileName)
@@ -220,12 +221,7 @@ T.Page {
                 color: Theme.cardBackgroundColor
                 Accessible.ignored: true
 
-                property string _beanText: {
-                    var parts = []
-                    if (favoriteDelegate.model.beanBrand) parts.push(favoriteDelegate.model.beanBrand)
-                    if (favoriteDelegate.model.beanType) parts.push(favoriteDelegate.model.beanType)
-                    return parts.join(" - ")
-                }
+                property string _beanText: BagName.shotFullName(favoriteDelegate.model)
                 property bool _hasBean: !!(favoriteDelegate.model.beanBrand || favoriteDelegate.model.beanType)
                 property bool _hasProfile: !!(favoriteDelegate.model.profileName && favoriteDelegate.model.profileName.length > 0)
                 // Recipe identity of the group's LATEST shot (history-recipe-identity),

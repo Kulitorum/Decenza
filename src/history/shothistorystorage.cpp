@@ -6,6 +6,7 @@
 #include "core/appsettings.h"
 #include "shothistorystorage_internal.h"
 #include "ai/profileshapeindex.h"
+#include "bagjoin.h"
 #include "coffeebagstorage.h"
 #include "equipmentstorage.h"
 #include "equipmentlogging.h"
@@ -1853,9 +1854,12 @@ void ShotHistoryStorage::requestPendingBeanRepairs()
         bool queryOk = false;
         const bool opened = withTempDb(dbPath, "shs_beanrepair", [&](QSqlDatabase& db) {
             QSqlQuery query(db);
-            if (!query.exec("SELECT id, visualizer_id, bean_brand, bean_type, beanbase_json, timestamp "
-                            "FROM shots WHERE bean_repair_pending = 1 "
-                            "AND COALESCE(visualizer_id,'') <> '' ORDER BY timestamp DESC")) {
+            if (!query.exec(QStringLiteral(
+                    "SELECT s.id, s.visualizer_id, %1, %2, %3, s.timestamp FROM shots s %4 "
+                    "WHERE s.bean_repair_pending = 1 "
+                    "AND COALESCE(s.visualizer_id,'') <> '' ORDER BY s.timestamp DESC")
+                    .arg(BagJoin::col(BagJoin::Field::Roaster), BagJoin::col(BagJoin::Field::Coffee),
+                         BagJoin::col(BagJoin::Field::BeanBaseJson), BagJoin::joins()))) {
                 DIAG_WARN(STORAGE, "ShotHistoryStorage") << "pending bean-repair query failed:"
                            << query.lastError().text();
                 return;
@@ -2303,7 +2307,7 @@ void ShotHistoryStorage::requestPortalCalibration(const QString& requestId, qint
             error.clear();
             calibration = PortalTailAnalyzer::fitCalibration(*points, bagId, beanBrand, beanType, 0, mountingMode)
                               .toVariantMap();
-            calibration.insert(QStringLiteral("coffee"), (beanBrand + QLatin1Char(' ') + beanType).trimmed());
+            calibration.insert(QStringLiteral("coffee"), BagJoin::beanLabel(beanBrand, beanType));
         });
         if (*destroyed) return;
         QMetaObject::invokeMethod(this, [this, requestId, calibration, error, destroyed] {
@@ -2318,41 +2322,26 @@ ShotHistoryStorage::loadPortalCalibrationPointsStatic(QSqlDatabase& db, qint64 b
     const QString& beanBrand, const QString& beanType)
 {
     // Unindexed name scan on a real-history copy, M-series Mac, Python sqlite3, 7 runs:
-    // 1,339 shots: median 0.52 ms, worst 2.81 ms; 10x: median 8.71 ms, worst 9.65 ms.
+    // 1,339 shots: median 0.37 ms, worst 45.9 ms (the cold first read); 10x: median 5.61 ms, worst 5.98 ms.
     // Reached only for shots with PORTAL data and the owner's Settings panel, on worker threads.
     QVector<PortalTailAnalyzer::CalibrationPoint> out;
     const auto failed = [](const char* step, const QSqlQuery& query) {
         portalReadReporter().failed(QStringLiteral("%1: %2").arg(QLatin1String(step), query.lastError().text()));
         return std::nullopt;
     };
-    // Names are matched case-folded in C++ (SQLite LOWER is ASCII-only); SQL
-    // then selects the exact stored spellings that matched.
-    QStringList coffeeScopes{bagId > 0 ? QStringLiteral("bag_id = :bag") : QStringLiteral("0")};
-    QVariantMap coffeeBinds;
-    const QString brandKey = PortalTailAnalyzer::coffeeNameKey(beanBrand);
-    const QString beanKey = PortalTailAnalyzer::coffeeNameKey(beanType);
-    if (!brandKey.isEmpty() && !beanKey.isEmpty()) {
-        QSqlQuery names(db);
-        if (!names.exec("SELECT DISTINCT bean_brand, bean_type FROM shots WHERE portal_present=1 "
-                        "AND (COALESCE(drink_tds,0)>0 OR COALESCE(enjoyment,0)>0)"))
-            return failed("name lookup", names);
-        while (names.next()) {
-            if (PortalTailAnalyzer::coffeeNameKey(names.value(0).toString()) != brandKey
-                || PortalTailAnalyzer::coffeeNameKey(names.value(1).toString()) != beanKey)
-                continue;
-            const QString brandBind = QStringLiteral(":brand%1").arg(coffeeBinds.size());
-            const QString beanBind = QStringLiteral(":bean%1").arg(coffeeBinds.size());
-            coffeeScopes << QString("(bean_brand=%1 AND bean_type=%2)").arg(brandBind, beanBind);
-            coffeeBinds.insert(brandBind, names.value(0));
-            coffeeBinds.insert(beanBind, names.value(1));
-        }
-    }
+    const QString shotsTable = QStringLiteral("shots");
+    QStringList coffeeScopes{bagId > 0 ? BagJoin::col(BagJoin::Field::BagId, shotsTable) + QStringLiteral(" = :bag")
+                                       : QStringLiteral("0")};
+    const bool named = !beanBrand.trimmed().isEmpty() && !beanType.trimmed().isEmpty();
+    if (named)
+        coffeeScopes << QStringLiteral("(%1)").arg(BagJoin::identityMatchSql(
+            QStringLiteral(":brand"), QStringLiteral(":bean"), shotsTable));
     QSqlQuery q(db);
     if (!q.prepare(QString(R"(
-        SELECT id, bag_id, bean_brand, bean_type,
+        SELECT shots.id, %2, %3, %4,
                portal_mean_ec, drink_tds, dose_weight, final_weight, timestamp, enjoyment,
                portal_estimate_reliable, portal_mounting_mode, equipment_id, profile_name
-        FROM shots
+        FROM shots %5
         WHERE portal_present = 1
           AND weight_source = :physicalScale
           AND (COALESCE(drink_tds, 0) > 0 OR COALESCE(enjoyment, 0) > 0)
@@ -2361,13 +2350,17 @@ ShotHistoryStorage::loadPortalCalibrationPointsStatic(QSqlDatabase& db, qint64 b
                       WHEN COALESCE(portal_mean_ec, 0) > 0 THEN 1
                       ELSE 2 END,
                  timestamp DESC
-    )").arg(coffeeScopes.join(" OR "))))
+    )").arg(coffeeScopes.join(" OR "), BagJoin::col(BagJoin::Field::BagId, shotsTable),
+            BagJoin::col(BagJoin::Field::Roaster, shotsTable), BagJoin::col(BagJoin::Field::Coffee, shotsTable),
+            BagJoin::joins(shotsTable))))
         return failed("prepare", q);
     q.bindValue(":physicalScale",
                 PortalTailAnalyzer::weightSourceToString(PortalTailAnalyzer::WeightSource::PhysicalScale));
     if (bagId > 0) q.bindValue(":bag", bagId);
-    for (auto it = coffeeBinds.cbegin(); it != coffeeBinds.cend(); ++it)
-        q.bindValue(it.key(), it.value());
+    if (named) {
+        q.bindValue(":brand", beanBrand);
+        q.bindValue(":bean", beanType);
+    }
     if (!q.exec())
         return failed("read", q);
 
@@ -2410,24 +2403,25 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
     // in the item's attrs JSON blob (json_extract). A NULL equipment_id (shot
     // with no grinder identity) LEFT-JOINs to NULLs — same empty strings the old
     // columns held.
-    if (!query.prepare(R"(
+    using BagJoin::Field;
+    if (!query.prepare(QStringLiteral(R"(
         SELECT s.id, s.uuid, s.timestamp, s.profile_name, s.profile_json,
                s.duration_seconds, s.final_weight, s.dose_weight,
-               s.bean_brand, s.bean_type, s.roast_date, s.roast_level,
+               %1, %2, %3, %4,
                eg.brand, eg.model, json_extract(eg.attrs, '$.burrs'), s.grinder_setting,
-               s.drink_tds, s.drink_ey, s.enjoyment, s.espresso_notes, s.bean_notes, s.barista,
+               s.drink_tds, s.drink_ey, s.enjoyment, s.espresso_notes, %5, s.barista,
                s.profile_notes, s.visualizer_id, s.visualizer_url, s.debug_log,
                s.temperature_override, s.yield_override, s.beverage_type, s.profile_kb_id,
                s.channeling_detected, s.grind_issue_detected,
                s.skip_first_frame_detected, s.pour_truncated_detected,
-               s.stopped_by, s.beanbase_json,
-               s.bag_id, s.frozen_date, s.defrost_date,
+               s.stopped_by, %6,
+               %7, %8, %9,
                s.equipment_id, s.rpm,
                ep.in_inventory, ep.superseded_by, ep.name,
                eb.brand, eb.model,
                epp.model,
                s.recipe_id, s.steam_json, s.hot_water_json,
-               s.storage_hint, s.opened_date,
+               %10, %11,
                s.taste_balance, s.taste_body,
                s.yield_mode, s.yield_anchor_value,
                s.flow_calibration,
@@ -2435,13 +2429,16 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
                s.portal_mean_ec, s.portal_integral_ec_g, s.portal_mean_temp_c, s.portal_estimate_reliable,
                s.weight_source, s.portal_mounting_mode,
                s.drink_tds_temp_c
-        FROM shots s
+        FROM shots s %12
         LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder'
         LEFT JOIN equipment_items eb ON eb.package_id = s.equipment_id AND eb.kind = 'basket'
         LEFT JOIN equipment_items epp ON epp.package_id = s.equipment_id AND epp.kind = 'puckprep'
         LEFT JOIN equipment_packages ep ON ep.id = s.equipment_id
         WHERE s.id = ?
-    )")) {
+    )").arg(BagJoin::col(Field::Roaster), BagJoin::col(Field::Coffee), BagJoin::col(Field::RoastDate),
+            BagJoin::col(Field::RoastLevel), BagJoin::col(Field::BeanNotes), BagJoin::col(Field::BeanBaseJson),
+            BagJoin::col(Field::BagId), BagJoin::col(Field::FrozenDate), BagJoin::col(Field::DefrostDate),
+            BagJoin::col(Field::StorageHint), BagJoin::col(Field::OpenedDate), BagJoin::joins()))) {
         DIAG_WARN(STORAGE, "ShotHistoryStorage") << "operation=loadShotRecord requestedBy=" << requestedBy << "shotId=" << shotId
             << "result=prepareFailed sqlError=" << query.lastError().text();
         return record;

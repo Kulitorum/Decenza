@@ -12,6 +12,7 @@
 #include "../core/puckprep.h"
 #include "../core/yieldspec.h"
 #include "../history/bagid.h"
+#include "../history/bagjoin.h"
 #include "../network/beanbase_blob.h"
 
 namespace {
@@ -323,8 +324,10 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                             dateChanges.insert(key, metadata.value(key));
                     if (!dateChanges.isEmpty()) {
                         QSqlQuery q(db);
-                        q.prepare(QStringLiteral("SELECT roast_date, frozen_date, defrost_date, opened_date "
-                                                 "FROM shots WHERE id = :id"));
+                        q.prepare(QStringLiteral("SELECT %1, %2, %3, %4 FROM shots s %5 WHERE s.id = :id")
+                                      .arg(BagJoin::col(BagJoin::Field::RoastDate), BagJoin::col(BagJoin::Field::FrozenDate),
+                                           BagJoin::col(BagJoin::Field::DefrostDate), BagJoin::col(BagJoin::Field::OpenedDate),
+                                           BagJoin::joins()));
                         q.bindValue(QStringLiteral(":id"), shotId);
                         QVariantMap stored;
                         if (q.exec() && q.next())
