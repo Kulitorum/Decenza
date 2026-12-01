@@ -42,6 +42,8 @@
 - [x] 3.3 Each PR: Qt Creator build and full test suite
 - [ ] 3.4 Manual check on a copy of a real database: rename and thaw a bag with shots; old and new shots, history filter, search and both uploads show matching beans
 
+  Done 2026-12-01 in the live app, on the 1,339-shot database and on a migrated copy of the 6,111-shot one: rename, freeze and thaw a bag with shots (new row, then in place), old shots keep their bean, a new shot records the bag's, history search and `bag:` filter match, a frozen-before-roast edit is refused. Carry-forward after a bag switch was blocked; fixed in 78b3ba6fe and rechecked. **Held:** both uploads, which are tested only on the production tablet; they ride the next beta.
+
 ## Workflow follow-up
 
 - Audit each PR with `audit-code`; archive this change as PR 2's final commit
