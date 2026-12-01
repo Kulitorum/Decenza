@@ -1128,35 +1128,69 @@ qint64 CoffeeBagStorage::successorBagStatic(QSqlDatabase& db, qint64 finishedBag
     const CoffeeBag finished = loadBagStatic(db, finishedBagId);
     if (!finished.isValid())
         return -1;
-    if (finished.beanBaseId.isEmpty() && finished.roasterName.isEmpty() && finished.coffeeName.isEmpty())
-        return -1;  // no identity, nothing to match a successor against
-    // Canonical id first, else case-insensitive roaster+coffee (the resolver's
-    // matching order). Newest = most recently added (id DESC), so a roll lands
-    // on the freshest bag, not the most recently touched one.
-    if (!finished.beanBaseId.isEmpty()) {
-        QSqlQuery query(db);
-        query.prepare("SELECT id FROM coffee_bags WHERE beanbase_id = :bb "
-                      "AND in_inventory = 1 AND id <> :self ORDER BY id DESC LIMIT 1");
-        query.bindValue(":bb", finished.beanBaseId);
-        query.bindValue(":self", finishedBagId);
-        if (!query.exec())
-            DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "successor canonical query failed:" << query.lastError().text();
-        else if (query.next())
-            return query.value(0).toLongLong();
-    }
+    // Newest = most recently added (id DESC), so a roll lands on the freshest
+    // bag, not the most recently touched one.
+    return findSameBeanBagStatic(db, finished, finishedBagId, /*openOnly*/ true,
+                                 SameBeanOrder::NewestFirst);
+}
+
+int CoffeeBagStorage::sameBeanMatch(const CoffeeBag& a, const CoffeeBag& b)
+{
+    if (a.kind != b.kind)
+        return 0;
+    if (!a.beanBaseId.isEmpty() && !b.beanBaseId.isEmpty())
+        return a.beanBaseId == b.beanBaseId ? 2 : 0;
+    const auto norm = [](const QString& s) { return s.trimmed().toCaseFolded(); };
+    const QString roaster = norm(a.roasterName);
+    const QString coffee = norm(a.coffeeName);
+    if (roaster.isEmpty() && coffee.isEmpty())
+        return 0;
+    return roaster == norm(b.roasterName) && coffee == norm(b.coffeeName) ? 1 : 0;
+}
+
+qint64 CoffeeBagStorage::findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag& probe, qint64 excludeId,
+                                                bool openOnly, SameBeanOrder order)
+{
     QSqlQuery query(db);
-    query.prepare("SELECT id FROM coffee_bags WHERE in_inventory = 1 AND id <> :self "
-                  "AND LOWER(COALESCE(roaster_name,'')) = LOWER(COALESCE(:roaster,'')) "
-                  "AND LOWER(COALESCE(coffee_name,'')) = LOWER(COALESCE(:coffee,'')) "
-                  "ORDER BY id DESC LIMIT 1");
-    query.bindValue(":self", finishedBagId);
-    query.bindValue(":roaster", finished.roasterName);
-    query.bindValue(":coffee", finished.coffeeName);
-    if (!query.exec())
-        DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "successor identity query failed:" << query.lastError().text();
-    else if (query.next())
-        return query.value(0).toLongLong();
-    return -1;
+    query.prepare(QStringLiteral("SELECT id, beanbase_id, roaster_name, coffee_name, kind, in_inventory, "
+                                 "COALESCE(last_used, 0) FROM coffee_bags WHERE id <> :self")
+                  + (openOnly ? QStringLiteral(" AND in_inventory = 1") : QString()));
+    query.bindValue(":self", excludeId);
+    if (!query.exec()) {
+        DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "same-bean query failed:" << query.lastError().text();
+        return -1;
+    }
+    struct Candidate { qint64 id; int match; bool open; qint64 lastUsed; };
+    QVector<Candidate> matches;
+    while (query.next()) {
+        CoffeeBag bag;
+        bag.beanBaseId = query.value(1).toString();
+        bag.roasterName = query.value(2).toString();
+        bag.coffeeName = query.value(3).toString();
+        bag.kind = query.value(4).toString();
+        const int match = sameBeanMatch(probe, bag);
+        if (match > 0)
+            matches.append({query.value(0).toLongLong(), match, query.value(5).toBool(),
+                            query.value(6).toLongLong()});
+    }
+    if (query.lastError().isValid()) {  // next() ends on an error as at the last row
+        DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "same-bean scan failed:" << query.lastError().text();
+        return -1;
+    }
+    if (matches.isEmpty())
+        return 0;
+    std::sort(matches.begin(), matches.end(), [order](const Candidate& x, const Candidate& y) {
+        if (x.match != y.match)
+            return x.match > y.match;
+        if (order == SameBeanOrder::OpenThenRecent) {
+            if (x.open != y.open)
+                return x.open;
+            if (x.lastUsed != y.lastUsed)
+                return x.lastUsed > y.lastUsed;
+        }
+        return x.id > y.id;
+    });
+    return matches.first().id;
 }
 
 void CoffeeBagStorage::requestTouchLastUsed(qint64 bagId)
@@ -1228,6 +1262,12 @@ void CoffeeBagStorage::requestDeleteBagImpl(qint64 bagId, QObject* context,
     auto reason = std::make_shared<QString>();
     runAsync("bags_delete",
         [bagId, success, reason](QSqlDatabase& db) {
+            // Recipes linked to the bag become bean-less with the delete.
+            DbWriteTxn txn = DbWriteTxn::begin(db, "bag delete");
+            if (!txn.ok()) {
+                *reason = QStringLiteral("writeFailed");
+                return;
+            }
             // Bags with linked shots are history — only Mark as Empty is
             // allowed for them. Delete is for mistaken creations.
             QSqlQuery countQuery(db);
@@ -1243,6 +1283,14 @@ void CoffeeBagStorage::requestDeleteBagImpl(qint64 bagId, QObject* context,
                 *reason = QStringLiteral("hasShots");
                 return;
             }
+            QSqlQuery unlinkQuery(db);
+            unlinkQuery.prepare("UPDATE recipes SET bag_id = NULL WHERE bag_id = :id");
+            unlinkQuery.bindValue(":id", bagId);
+            if (!unlinkQuery.exec()) {
+                DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "delete recipe unlink failed:" << unlinkQuery.lastError().text();
+                *reason = QStringLiteral("writeFailed");
+                return;
+            }
             QSqlQuery deleteQuery(db);
             deleteQuery.prepare("DELETE FROM coffee_bags WHERE id = :id");
             deleteQuery.bindValue(":id", bagId);
@@ -1253,6 +1301,10 @@ void CoffeeBagStorage::requestDeleteBagImpl(qint64 bagId, QObject* context,
             } else if (deleteQuery.numRowsAffected() == 0) {
                 *success = false;
                 *reason = QStringLiteral("notFound");
+            } else if (!txn.commit()) {
+                DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "delete commit failed:" << txn.commitError();
+                *success = false;
+                *reason = QStringLiteral("writeFailed");
             }
         },
         // Write: emit regardless — *success is false on open failure, terminal.

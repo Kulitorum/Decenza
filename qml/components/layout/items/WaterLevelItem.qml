@@ -91,6 +91,8 @@ LayoutWidgetItem {
     implicitWidth: isCompact ? compactContent.implicitWidth : fullContent.implicitWidth
     implicitHeight: isCompact ? compactContent.implicitHeight : fullContent.implicitHeight
 
+    // Re-read the value while TalkBack sits on it (LiveAnnouncer).
+    onActiveFocusChanged: LiveAnnouncer.readoutFocusChanged(root)
     Accessible.role: Accessible.StaticText
     Accessible.name: {
         var label = TranslationManager.translate("waterlevel.accessible.label", "Water level:")

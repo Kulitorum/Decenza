@@ -7,6 +7,15 @@ The app has accessibility support via `AccessibilityManager` (C++) with:
 - Tick sounds for frame changes
 - `AccessibleTapHandler` and `AccessibleMouseArea` for touch handling
 - Extraction announcements (phase changes, weight milestones, periodic updates)
+
+### Live readouts (`LiveAnnouncer`)
+
+A readout whose value changes while the user listens (weight, temperature, time, pressure) adds
+`onActiveFocusChanged: LiveAnnouncer.readoutFocusChanged(<its id>)` next to its `Accessible.name`.
+Since Qt 6.12.1, TalkBack no longer re-reads a focused item's changing name (QTBUG-152907), so
+`LiveAnnouncer` does it, once a second. Periodic or milestone speech during an operation is a
+`LiveOperation`, never a page-local `Timer`: `LiveAnnouncer` is the one voice, and it keeps a
+focused readout and Extraction announcements from saying the same value twice.
 - User-configurable settings in Settings → Accessibility
 
 ### Wasm screen-reader activation

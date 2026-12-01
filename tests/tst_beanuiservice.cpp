@@ -499,7 +499,7 @@ private slots:
                  QStringLiteral("_lookupTitle"), QStringLiteral("_profileInstalled"),
                  QStringLiteral("_currentTemp"), QStringLiteral("_currentRatio"),
                  QStringLiteral("startApply"), QStringLiteral("startCreate"),
-                 QStringLiteral("_prefill"), QStringLiteral("_openWizard"),
+                 QStringLiteral("_prefill"), QStringLiteral("_bagView"), QStringLiteral("_openWizard"),
                  QStringLiteral("togglePending"), QStringLiteral("runPending"),
                  QStringLiteral("_suggestion"), QStringLiteral("_confirmApply"),
                  QStringLiteral("onCommunityProfileReady"), QStringLiteral("onCommunityProfileFailed")}) {
@@ -526,6 +526,8 @@ private slots:
                 hasBrewYieldOverride: false, brewYieldOverride: 45}};
             var ProfileManager = {targetWeight: 40};
             var EquipmentService = {activePackageId: 12};
+            var BagService = {activeBagId: 0, bags: [{id: 17, roasterName: "Bag roaster",
+                coffeeName: "Bag coffee", beanBaseId: "bag-bean"}]};
             var BeanUiService = {fetches: [], applied: [],
                 fetchCommunityProfile: function(shot) {
                     this.fetches.push(shot); return "fetch-" + this.fetches.length;
@@ -561,6 +563,9 @@ private slots:
         QCOMPARE(prefill.value("profileTitle").toString(), QStringLiteral("Family"));
         QCOMPARE(prefill.value("profileJson").toString(), QStringLiteral("profile-json"));
         QCOMPARE(prefill.value("bagId").toInt(), 17);
+        // The bean shown is the linked bag's own, never the card's text.
+        QCOMPARE(prefill.value("bag").toMap().value("coffeeName").toString(), QStringLiteral("Bag coffee"));
+        QVERIFY(!prefill.contains("roasterName") && !prefill.contains("coffeeName"));
         QCOMPARE(prefill.value("equipmentId").toInt(), 12);
         QCOMPARE(prefill.value("doseG").toDouble(), 18.0);
         QCOMPARE(prefill.value("yieldMode").toString(), QStringLiteral("ratio"));
@@ -622,9 +627,10 @@ private slots:
         QCOMPARE(value(QStringLiteral("AppShell.wizards.length")).toInt(), 3);
         const QVariantMap savedPrefill = value(QStringLiteral("AppShell.wizards[2].prefill")).toVariant().toMap();
         QCOMPARE(savedPrefill.value("bagId").toInt(), 100);
-        QCOMPARE(savedPrefill.value("roasterName").toString(), QStringLiteral("New roaster"));
-        QCOMPARE(savedPrefill.value("coffeeName").toString(), QStringLiteral("New coffee"));
-        QCOMPARE(savedPrefill.value("beanBaseId").toString(), QStringLiteral("new-bean"));
+        const QVariantMap savedBag = savedPrefill.value("bag").toMap();
+        QCOMPARE(savedBag.value("roasterName").toString(), QStringLiteral("New roaster"));
+        QCOMPARE(savedBag.value("coffeeName").toString(), QStringLiteral("New coffee"));
+        QCOMPARE(savedBag.value("beanBaseId").toString(), QStringLiteral("new-bean"));
         QCOMPARE(savedPrefill.value("profileJson").toString(), QStringLiteral("create-json"));
         QCOMPARE(savedPrefill.value("profileTitle").toString(), QStringLiteral("Create concrete"));
         QCOMPARE(savedPrefill.value("grindPinned").toString(), QStringLiteral("3.5"));

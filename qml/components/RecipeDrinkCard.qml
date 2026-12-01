@@ -102,7 +102,7 @@ Item {
         id: nativeThumbnail
         BeanThumbnail {
             imageKey: card.imageKey
-            fallbackName: card.recipe.coffeeName || ""
+            fallbackName: (card.recipe.bag || {}).coffeeName || ""
             link: card.imageLink
         }
     }

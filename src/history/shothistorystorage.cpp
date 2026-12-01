@@ -859,6 +859,113 @@ bool ShotHistoryStorage::runMigrations()
         }, "Until it completes, shots cannot be opened");
     }
 
+    // Migration 55 (recipes-link-bag-only): a recipe's bean is its bag. A
+    // recipe holding only a copied identity links the same-bean bag of its
+    // kind, or a new finished one so restock can still wake it; the copies go.
+    if (currentVersion == 54) {
+        query.finish();
+        MigrationStep step{"begin transaction", QStringLiteral("see the transaction line above")};
+        DbWriteTxn txn = DbWriteTxn::begin(m_db, "migration 55 recipe bean is its bag", 1);
+        bool ok = txn.ok();
+        std::optional<bool> hasIdentity;
+        if (ok) {
+            step = {"inspect recipes", QStringLiteral("could not inspect recipes (see above)")};
+            hasIdentity = columnPresent(QStringLiteral("recipes"), QStringLiteral("coffee_name"));
+            ok = hasIdentity.has_value();
+        }
+        int linked = 0;
+        if (ok && *hasIdentity) {
+            step = {"read identities", {}};
+            struct Legacy { qint64 id; CoffeeBag identity; };
+            QVector<Legacy> legacy;
+            ok = query.exec("SELECT id, beanbase_id, roaster_name, coffee_name FROM recipes "
+                            "WHERE bag_id IS NULL OR NOT EXISTS "
+                            "(SELECT 1 FROM coffee_bags b WHERE b.id = recipes.bag_id)");
+            while (ok && query.next()) {
+                Legacy row{query.value(0).toLongLong(), {}};
+                row.identity.beanBaseId = query.value(1).toString();
+                row.identity.roasterName = query.value(2).toString();
+                row.identity.coffeeName = query.value(3).toString();
+                legacy.append(row);
+            }
+            // next() ends a scan the same way on an error as at the last row.
+            if (ok && query.lastError().isValid())
+                ok = false;
+            if (!ok)
+                step.error = query.lastError().text();
+            query.finish();
+            for (Legacy& row : legacy) {
+                if (!ok)
+                    break;
+                step = {"place identity", QStringLiteral("recipe %1 (see above)").arg(row.id)};
+                bool loaded = false;
+                const Recipe recipe = RecipeStorage::loadRecipeStatic(m_db, row.id, &loaded);
+                const qint64 bagId = loaded
+                    ? RecipeStorage::placeLegacyIdentityStatic(m_db, m_db, recipe, row.identity)
+                    : -1;
+                if (!loaded) {
+                    step.error = QStringLiteral("could not read recipe %1").arg(row.id);
+                    ok = false;
+                } else if (bagId < 0) {
+                    ok = false;
+                } else if (bagId > 0) {
+                    query.prepare("UPDATE recipes SET bag_id = :bag WHERE id = :id");
+                    query.bindValue(":bag", bagId);
+                    query.bindValue(":id", row.id);
+                    ok = query.exec();
+                    if (ok)
+                        ++linked;
+                    else
+                        step.error = query.lastError().text();
+                }
+            }
+        }
+        if (ok) {
+            step = {"clear dangling links", {}};
+            ok = query.exec("UPDATE recipes SET bag_id = NULL WHERE bag_id IS NOT NULL AND NOT EXISTS "
+                            "(SELECT 1 FROM coffee_bags b WHERE b.id = recipes.bag_id)");
+            if (!ok)
+                step.error = query.lastError().text();
+        }
+        for (const char* column : {"beanbase_id", "roaster_name", "coffee_name"}) {
+            if (!ok)
+                break;
+            step = {column, {}};
+            const std::optional<bool> present = columnPresent(QStringLiteral("recipes"), QLatin1String(column));
+            if (!present.has_value()) {
+                step.error = QStringLiteral("could not inspect recipes (see above)");
+                ok = false;
+            } else if (*present && !query.exec(QStringLiteral("ALTER TABLE recipes DROP COLUMN %1")
+                                                   .arg(QLatin1String(column)))) {
+                step.error = query.lastError().text();
+                ok = false;
+            }
+        }
+        if (ok) {
+            step = {"schema_version", {}};
+            ok = query.exec("DELETE FROM schema_version")
+                && query.exec("INSERT INTO schema_version (version) VALUES (55)");
+            if (!ok)
+                step.error = query.lastError().text();
+        }
+        if (ok) {
+            step = {"commit", {}};
+            ok = txn.commit();
+            if (!ok)
+                step.error = txn.commitError();
+        }
+        if (ok) {
+            currentVersion = 55;
+            // INFO: its failure is a WARN that promises a retry, and the resolution belongs beside it.
+            DIAG_INFO(STORAGE, "ShotHistoryStorage") << "migration 55 complete -" << linked
+                                                     << "recipes linked to a bag by their stored bean";
+        } else {
+            DIAG_WARN(STORAGE, "ShotHistoryStorage") << "migration 55 incomplete at" << step.name << "-"
+                                                     << step.error << "- will retry next launch."
+                                                     << "Until it completes, recipes saved with only a bean name show no bean";
+        }
+    }
+
     m_schemaVersion = currentVersion;
     return true;
 }
@@ -3766,8 +3873,8 @@ bool ShotHistoryStorage::importDatabaseStatic(const QString& destDbPath, const Q
             // (finish-recipes-first-class): recipe row ids change on insert,
             // exactly like bag ids. packageIdMap remaps each recipe's
             // equipment_id; bagIdMap remaps its bag_id (an unmatched source
-            // bag becomes NULL → stale); the bean identity fields carry
-            // verbatim as the relink matching key.
+            // bag becomes NULL); a pre-55 source's copied bean is placed into
+            // a bag on insert.
             QHash<qint64, qint64> recipeIdMap;
             if (!RecipeStorage::importRecipesStatic(srcDb, destDb, merge, recipeIdMap, packageIdMap,
                                                     bagIdMap)) {

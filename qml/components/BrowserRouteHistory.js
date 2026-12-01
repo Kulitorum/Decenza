@@ -126,11 +126,10 @@ function _copyFilter(source, depth) {
 function _copyRecipePrefill(source) {
     if (!source || typeof source !== "object" || Array.isArray(source))
         return ({})
-    var allowed = ["id", "name", "drinkType", "beanId", "bagId", "beanBaseId", "roasterName",
-                   "coffeeName", "equipmentId", "doseG", "yieldValue", "yieldMode", "yieldG", "tempOffsetC", "profileJson",
+    var allowed = ["id", "name", "drinkType", "beanId", "bagId", "equipmentId", "doseG", "yieldValue", "yieldMode", "yieldG", "tempOffsetC", "profileJson",
                    "grindPinned", "rpmPinned", "steamJson", "hotWaterJson", "createdFromShotId",
                    "clonedFromRecipeId", "profileFilename", "profileTitle"]
-    var stringFields = ["name", "drinkType", "beanBaseId", "roasterName", "coffeeName", "yieldMode",
+    var stringFields = ["name", "drinkType", "yieldMode",
                         "profileJson", "grindPinned", "steamJson", "hotWaterJson", "profileFilename", "profileTitle"]
     var numberFields = ["id", "beanId", "bagId", "equipmentId", "doseG", "yieldValue", "yieldG",
                         "tempOffsetC", "rpmPinned", "createdFromShotId", "clonedFromRecipeId"]
@@ -148,6 +147,34 @@ function _copyRecipePrefill(source) {
         } else if (value !== undefined && value !== null && numberFields.indexOf(key) >= 0) {
             return null
         }
+    }
+    if (source.bag !== undefined && source.bag !== null) {
+        var bag = _copyRecipeBag(source.bag)
+        if (!bag) return null
+        output.bag = bag
+    }
+    return output
+}
+
+// The read-only view of a recipe's bag that clone prefill carries for display.
+function _copyRecipeBag(source) {
+    if (typeof source !== "object" || Array.isArray(source))
+        return null
+    var output = ({})
+    var strings = ["roasterName", "coffeeName", "beanBaseId", "roastDate", "kind"]
+    for (var i = 0; i < strings.length; ++i) {
+        var value = source[strings[i]]
+        if (value === undefined || value === null) continue
+        if (typeof value !== "string" || !_stringFits(value, 65536)) return null
+        output[strings[i]] = value
+    }
+    if (source.id !== undefined && source.id !== null) {
+        if (!Number.isSafeInteger(source.id)) return null
+        output.id = source.id
+    }
+    if (source.inInventory !== undefined && source.inInventory !== null) {
+        if (typeof source.inInventory !== "boolean") return null
+        output.inInventory = source.inInventory
     }
     return output
 }

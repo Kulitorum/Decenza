@@ -17,6 +17,7 @@
 #include "network/visualizersync.h"
 #include "history/shotwaterresult.h"
 #include "history/coffeebagstorage.h"
+#include "history/recipestorage.h"
 #include "history/equipmentstorage.h"
 #include "core/appsettings.h"
 
@@ -944,6 +945,96 @@ private slots:
             QCOMPARE(steam.value("m53-heater-off"), QByteArray(R"({"hasMilk":false,"heaterOff":true})"));
             QCOMPARE(steam.value("m53-latte"), QByteArray(
                 R"({"durationSec":40,"flow":150,"hasMilk":true,"milkWeightG":220,"pitcherName":"Large Jug","temperatureC":160})"));
+        });
+    }
+
+    // Migration 55 (recipes-link-bag-only): a recipe's bean becomes its bag.
+    // Identity-only recipes link a same-bean bag of their kind (Bean Base id
+    // first, then open before finished) or share one new finished bag; a
+    // dangling link with an identity is relinked, one without is cleared; the
+    // copied columns are gone. A created bag still wakes on restock.
+    void v54ToV55LinksRecipeIdentitiesToBags() {
+        QString path = freshDbPath();
+        { ShotHistoryStorage s; initAndClose(path, s); }
+
+        withRawDb(path, "v55_seed", [&](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec("DELETE FROM schema_version"));
+            QVERIFY(q.exec("INSERT INTO schema_version (version) VALUES (54)"));
+            for (const char* column : {"beanbase_id", "roaster_name", "coffee_name"})
+                QVERIFY(q.exec(QString("ALTER TABLE recipes ADD COLUMN %1 TEXT").arg(QLatin1String(column))));
+            QVERIFY(q.exec("INSERT INTO coffee_bags (id, roaster_name, coffee_name, beanbase_id, kind, in_inventory) VALUES "
+                           "(1, 'Onyx', 'Geometry', 'bb-geo', 'coffee', 0), "
+                           "(2, 'onyx', 'GEOMETRY', NULL, 'coffee', 1), "
+                           "(3, 'Leaf', 'Sencha', NULL, 'tea', 1)"));
+            // m55-canon: Bean Base match wins over the open name match.
+            // m55-new-a/b: no bag of that bean -> one shared finished bag.
+            // m55-tea-shots: no stored type, its shots used a tea bag.
+            // m55-tea-water: no stored type, no profile, a hot-water block.
+            // m55-dangling-id: bag 99 is gone, identity present.
+            // m55-dangling-bare: bag 98 is gone, no identity.
+            // m55-live: a live link keeps it, whatever identity was copied.
+            QVERIFY(q.exec("INSERT INTO recipes (name, profile_title, drink_type, bag_id, beanbase_id, roaster_name, coffee_name, hot_water_json) VALUES "
+                           "('m55-canon', 'P', 'espresso', NULL, 'bb-geo', 'Onyx', 'Geometry', NULL), "
+                           "('m55-new-a', 'P', 'espresso', NULL, NULL, 'Roaster', 'Kenya', NULL), "
+                           "('m55-new-b', 'P', 'latte', NULL, NULL, 'ROASTER', 'kenya', NULL), "
+                           "('m55-tea-shots', 'P', NULL, NULL, NULL, 'Leaf', 'Sencha', NULL), "
+                           "('m55-tea-water', '', NULL, NULL, NULL, 'Leaf', 'Gyokuro', '{\"hasWater\":true}'), "
+                           "('m55-dangling-id', 'P', 'espresso', 99, NULL, 'Onyx', 'Geometry', NULL), "
+                           "('m55-dangling-bare', 'P', 'espresso', 98, NULL, NULL, NULL, NULL), "
+                           "('m55-live', 'P', 'espresso', 2, NULL, 'Leaf', 'Sencha', NULL)"));
+            QVERIFY(q.exec("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, recipe_id, bag_id) "
+                           "SELECT 'm55-shot', 1000, 'P', 20.0, id, 3 FROM recipes WHERE name = 'm55-tea-shots'"));
+            // SQLite refuses to drop an indexed column, so the first upgrade fails at its last drop.
+            QVERIFY(q.exec("CREATE INDEX m55_blocker ON recipes(coffee_name)"));
+        });
+
+        {
+            ShotHistoryStorage s;
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("migration 55 incomplete at coffee_name"));
+            initAndClose(path, s);
+        }
+        withRawDb(path, "v55_rolled_back", [&](QSqlDatabase& db) {
+            QCOMPARE(getSchemaVersion(db), 54);
+            QSqlQuery q(db);
+            QVERIFY(q.exec("SELECT COUNT(*) FROM coffee_bags") && q.next());
+            QCOMPARE(q.value(0).toInt(), 3);
+            QVERIFY(q.exec("SELECT bag_id FROM recipes WHERE name = 'm55-canon'") && q.next());
+            QVERIFY(q.value(0).isNull());
+            QVERIFY(q.exec("DROP INDEX m55_blocker"));
+        });
+        { ShotHistoryStorage s; initAndClose(path, s); }
+
+        withRawDb(path, "v55_verify", [&](QSqlDatabase& db) {
+            QCOMPARE(getSchemaVersion(db), ShotHistoryStorage::kCurrentSchemaVersion);
+            QSqlQuery q(db);
+            const QStringList dropped{"beanbase_id", "roaster_name", "coffee_name"};
+            QVERIFY(q.exec("PRAGMA table_info(recipes)"));
+            while (q.next())
+                QVERIFY2(!dropped.contains(q.value(1).toString()), qPrintable(q.value(1).toString()));
+            QHash<QString, qint64> bagOf;
+            QVERIFY(q.exec("SELECT name, COALESCE(bag_id, 0) FROM recipes WHERE name LIKE 'm55-%'"));
+            while (q.next())
+                bagOf.insert(q.value(0).toString(), q.value(1).toLongLong());
+            QCOMPARE(bagOf.value("m55-canon"), qint64(1));
+            QCOMPARE(bagOf.value("m55-dangling-id"), qint64(2));
+            QCOMPARE(bagOf.value("m55-dangling-bare"), qint64(0));
+            QCOMPARE(bagOf.value("m55-live"), qint64(2));
+            QCOMPARE(bagOf.value("m55-tea-shots"), qint64(3));
+            const qint64 created = bagOf.value("m55-new-a");
+            QVERIFY(created > 3);
+            QCOMPARE(bagOf.value("m55-new-b"), created);
+            const CoffeeBag createdBag = CoffeeBagStorage::loadBagStatic(db, created);
+            QCOMPARE(createdBag.kind, QString("coffee"));
+            QVERIFY(!createdBag.inInventory);
+            const CoffeeBag water = CoffeeBagStorage::loadBagStatic(db, bagOf.value("m55-tea-water"));
+            QCOMPARE(water.kind, QString("tea"));
+            QCOMPARE(water.coffeeName, QString("Gyokuro"));
+
+            CoffeeBag restock; restock.roasterName = "Roaster"; restock.coffeeName = "Kenya";
+            const qint64 restockId = CoffeeBagStorage::insertBagStatic(db, restock);
+            // Both Kenya recipes wake (different drink types are not twins).
+            QCOMPARE(RecipeStorage::relinkForRestockedBagStatic(db, restockId).size(), 2);
         });
     }
 

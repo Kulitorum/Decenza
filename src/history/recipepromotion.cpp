@@ -2,7 +2,6 @@
 #include "recipepromotion.h"
 
 #include "shothistory_types.h"
-#include "../network/beanbase_blob.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -14,8 +13,6 @@ namespace RecipePromotion {
 QVariantMap fieldsFromShotRecord(const ShotRecord& record, const QString& name,
                                   std::optional<bool> hasMilkOverride,
                                   const QString& fallbackSteamJson) {
-    const QString beanBaseId = BeanBaseBlob::canonicalId(record.beanBaseJson);
-
     QString steamJson = !record.steamJson.isEmpty() ? record.steamJson : fallbackSteamJson;
     if (hasMilkOverride.has_value() && !*hasMilkOverride) {
         // A shot's ambient steam snapshot is not an espresso ingredient.
@@ -44,14 +41,8 @@ QVariantMap fieldsFromShotRecord(const ShotRecord& record, const QString& name,
     fields.insert("name", name);
     fields.insert("profileTitle", record.summary.profileName);
     fields.insert("profileJson", record.profileJson);
-    // The shot's own bag becomes the recipe's hard bag link (recipes link a
-    // specific bag, not a bean). A pre-bag shot (bagId <= 0) yields 0 = no
-    // link; the bean identity fields below still carry, so wake-on-restock
-    // can home the recipe onto a future bag of that bean.
+    // The shot's bag is the recipe's bean; a shot with no bag gives a bean-less recipe.
     fields.insert("bagId", record.bagId > 0 ? record.bagId : 0);
-    fields.insert("beanBaseId", beanBaseId);
-    fields.insert("roasterName", record.summary.beanBrand);
-    fields.insert("coffeeName", record.summary.beanType);
     fields.insert("equipmentId", record.equipmentId);
     fields.insert("doseG", record.summary.doseWeight);
     // Promotion COPIES the shot's yield anchor — mode and value — never

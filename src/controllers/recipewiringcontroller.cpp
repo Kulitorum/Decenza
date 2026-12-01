@@ -177,11 +177,7 @@ void RecipeWiringController::refreshFromRow(qint64 recipeId, const QVariantMap& 
 bool RecipeWiringController::shouldDeactivateOnBagChange(bool applyingRecipe) const {
     if (applyingRecipe || m_activeRecipe.isEmpty())
         return false;
-    const bool hasBeanLink = m_activeRecipe.value("bagId").toLongLong() > 0
-        || !m_activeRecipe.value("beanBaseId").toString().isEmpty()
-        || !m_activeRecipe.value("roasterName").toString().isEmpty()
-        || !m_activeRecipe.value("coffeeName").toString().isEmpty();
-    if (!hasBeanLink)
+    if (m_activeRecipe.value("bagId").toLongLong() <= 0)
         return false;
     return m_dial.activeBagId()
         != m_activeRecipe.value(QStringLiteral("resolvedBagId")).toLongLong();

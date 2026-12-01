@@ -174,15 +174,19 @@ void TestRecipeSearch::collapsesInternalWhitespace()
     QVERIFY2(match(hay, "  yirg   df  "), "leading/trailing/repeated whitespace is harmless");
 }
 
-// The app builds its haystack via RecipeSearch.buildHaystack (name + roaster + coffee
-// + profile + drink label). Guards that all five fields are searchable — the app path
+// The app builds its haystack via RecipeSearch.buildHaystack (name + the linked bag's
+// roaster + coffee + profile + drink label). The bean is read from recipe.bag, so a bag
+// rename is what search sees; a flat copy on the recipe is not searched. Guards that all five fields are searchable — the app path
 // the web test cannot reach, and the one field (drink label) sourced differently here.
 void TestRecipeSearch::appHaystackSearchesAllFields()
 {
     QJSValue r = m_engine.newObject();
     r.setProperty("name", QJSValue(QStringLiteral("Morning cup")));
-    r.setProperty("roasterName", QJSValue(QStringLiteral("Prodigal")));
-    r.setProperty("coffeeName", QJSValue(QStringLiteral("Ethiopia Yirgacheffe")));
+    QJSValue bag = m_engine.newObject();
+    bag.setProperty("roasterName", QJSValue(QStringLiteral("Prodigal")));
+    bag.setProperty("coffeeName", QJSValue(QStringLiteral("Ethiopia Yirgacheffe")));
+    r.setProperty("bag", bag);
+    r.setProperty("coffeeName", QJSValue(QStringLiteral("Stale copy")));
     r.setProperty("profileTitle", QJSValue(QStringLiteral("D-Flow / Q")));
     const QString hay =
         m_lib.property("buildHaystack").call({r, QJSValue(QStringLiteral("Latte"))}).toString();
@@ -194,6 +198,7 @@ void TestRecipeSearch::appHaystackSearchesAllFields()
     QVERIFY2(match(hay, "latte"), "drink-label field must be searchable");
     QVERIFY2(match(hay, "yirg latte"), "cross-field: coffee token + drink-label token");
     QVERIFY2(!match(hay, "kenya"), "a token present in no field must exclude the recipe");
+    QVERIFY2(!match(hay, "stale"), "a flat bean copy on the recipe is not the recipe's bean");
 }
 
 // #5 robustness: matches() must tolerate a raw, un-normalized token (e.g. one still
@@ -294,7 +299,8 @@ void TestRecipeSearch::recipeSortKeyUsesSharedNormalization()
     QVERIFY(key.isCallable());
     const QJSValue recipe = m_engine.evaluate(QStringLiteral(
         "({ createdEpoch: 0, lastUsedEpoch: 1735689600, name: '  Flat White  ',"
-        " roasterName: 'ROASTER', coffeeName: 'Seasonal Blend', profileTitle: 'D-Flow / Q' })"));
+        " roasterName: 'OLD', bag: { roasterName: 'ROASTER', coffeeName: 'Seasonal Blend' },"
+        " profileTitle: 'D-Flow / Q' })"));
     QCOMPARE(key.call({recipe, QJSValue(QStringLiteral("dateCreated"))}).toNumber(), 0.0);
     QCOMPARE(key.call({recipe, QJSValue(QStringLiteral("dateUsed"))}).toNumber(), 1735689600.0);
     QCOMPARE(key.call({recipe, QJSValue(QStringLiteral("name"))}).toString(), QStringLiteral("  flat white  "));

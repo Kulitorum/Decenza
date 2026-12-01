@@ -187,7 +187,12 @@ T.Page {
             recipesPage._restockRecipe = null
             recipesPage.showToast(trRestockFailed.text, true)
         }
-        function onBagsChanged() { BagService.requestInventory() }
+        // Recipe cards show their bag's name, so a bag edit refreshes them too.
+        function onBagsChanged() {
+            BagService.requestInventory()
+            RecipeService.requestInventory()
+            RecipeService.requestArchived()
+        }
     }
 
     Connections {
@@ -465,7 +470,7 @@ T.Page {
 
         // Bean photo cache key (BeanBaseClient::imageKeyFor).
         imageKey: recipe ? BeanUiService.bagImageKey(recipe.bagId || 0,
-                                                               recipe.beanBaseId ? String(recipe.beanBaseId) : "")
+                                                               recipe.bag && recipe.bag.beanBaseId ? String(recipe.bag.beanBaseId) : "")
                          : ""
         // Product-page link from the linked bag's blob (lets the cache
         // backfill a manual bag's photo, same as BagCard).

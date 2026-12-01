@@ -344,6 +344,16 @@ void NativeRecipeServiceSource::execute(QString requestId, QString operation,
         return;
     }
 
+    // An older client naming a retired bean key, in its fields or a precondition
+    // snapshot, gets told why on every operation, not a generic refusal.
+    QString retired = RecipeEditFields::retiredBeanKeyError(fields);
+    if (retired.isEmpty())
+        retired = RecipeEditFields::retiredBeanKeyError(expectedEditable);
+    if (!retired.isEmpty()) {
+        finishOperation(requestId, operation, false, recipeId, retired);
+        return;
+    }
+
     if (operation == QLatin1String("create")) {
         const QString waterError = RecipeEditFields::waterError(
             fields.value(QStringLiteral("profileTitle")).toString(), fields.value(QStringLiteral("hotWaterJson")).toString());

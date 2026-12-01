@@ -6,15 +6,19 @@ Search and sort for the recipe list, in the app and on the web `/recipes` page, 
 ## Requirements
 
 ### Requirement: Recipe search
-The recipes page SHALL provide a search field filtering recipe cards by name, coffee (roaster or coffee name), profile title and drink-type label. A recipe SHALL match only when every whitespace token is a case-insensitive substring of the combined searchable text; tokens MAY match different fields. `-`, `/` and `.` SHALL be ignored on both sides. A clear control SHALL restore the full list. This SHALL apply to active and archived grids.
+The recipes page SHALL provide a search field filtering recipe cards by name, coffee (the linked bag's roaster or coffee name), profile title and drink-type label. A recipe SHALL match only when every whitespace token is a case-insensitive substring of the combined searchable text; tokens MAY match different fields. `-`, `/` and `.` SHALL be ignored on both sides. A clear control SHALL restore the full list. This SHALL apply to active and archived grids.
 
 #### Scenario: Filtering by recipe name
 - **WHEN** the user types text that appears in a recipe's name
 - **THEN** that recipe's card remains visible and cards not matching the text (by name, coffee/bean, or profile) are hidden
 
 #### Scenario: Filtering by coffee or profile
-- **WHEN** the user types text matching a recipe's roaster name, coffee name, or profile title
+- **WHEN** the user types text matching the roaster name or coffee name of a recipe's linked bag, or its profile title
 - **THEN** that recipe's card remains visible even if the text does not appear in its name
+
+#### Scenario: Search follows a bag rename
+- **WHEN** a bag is renamed and the user searches the recipes page for the new name
+- **THEN** the recipes linked to that bag match, and a search for the old name matches them only through text still in another field, such as a recipe name that contains it
 
 #### Scenario: Filtering by drink type
 - **WHEN** the user types a drink-type word (for example `latte` or `tea`)

@@ -456,6 +456,19 @@ TestCase {
         }
     }
 
+    function test_recipeClonePrefillKeepsTheLinkedBagView() {
+        const entry = BrowserRouteHistory.normalizeEntry({route: "recipeWizard", args: {mode: "create",
+            prefill: {name: "Copy", bagId: 4, roasterName: "Stale copy",
+                      bag: {id: 4, roasterName: "Onyx", coffeeName: "Geometry", inInventory: true}}}})
+        verify(entry !== null)
+        compare(entry.args.prefill.bagId, 4)
+        compare(entry.args.prefill.bag.coffeeName, "Geometry")
+        compare(entry.args.prefill.bag.inInventory, true)
+        compare(entry.args.prefill.roasterName, undefined)
+        verify(BrowserRouteHistory.normalizeEntry({route: "recipeWizard",
+            args: {prefill: {bag: {coffeeName: 7}}}}) === null)
+    }
+
     function test_comparisonContextIsBoundedAndKeepsBaseAndWindow() {
         const qtListEntry = BrowserRouteHistory.normalizeEntry({route: "shotComparison",
             args: {selectedShotIds: qtShotIds, baseShotId: 11, windowStart: 0}})
