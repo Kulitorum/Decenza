@@ -16,6 +16,7 @@
 #include "../models/shotdatamodel.h"
 #include "../profile/profile.h"
 #include "../network/visualizeruploader.h"
+#include "../history/bagjoin.h"
 #include "../history/shothistorystorage.h"
 #include "../core/translationmanager.h"
 
@@ -1743,12 +1744,10 @@ void AIManager::onSettingsChanged()
 
 QString AIManager::ConversationEntry::label() const
 {
-    QStringList bean;
-    if (!beanBrand.isEmpty()) bean << beanBrand;
-    if (!beanType.isEmpty()) bean << beanType;
+    const QString bean = BagJoin::beanLabel(beanBrand, beanType);
 
     QStringList parts;
-    if (!bean.isEmpty()) parts << bean.join(QStringLiteral(" "));
+    if (!bean.isEmpty()) parts << bean;
     if (!profileName.isEmpty()) parts << profileName;
     if (!equipmentLabel.isEmpty()) parts << equipmentLabel;
     return parts.join(QStringLiteral(" / "));

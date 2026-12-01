@@ -1,5 +1,6 @@
 #include "core/diagnosticlogging.h"
 #include "coffeebagstorage.h"
+#include "bagjoin.h"
 #include "core/appsettings.h"
 #include "core/settings.h"   // Settings::testQSettingsPath() under DECENZA_TESTING
 #include "core/dbutils.h"
@@ -1271,7 +1272,8 @@ void CoffeeBagStorage::requestDeleteBagImpl(qint64 bagId, QObject* context,
             // Bags with linked shots are history — only Mark as Empty is
             // allowed for them. Delete is for mistaken creations.
             QSqlQuery countQuery(db);
-            countQuery.prepare("SELECT COUNT(*) FROM shots WHERE bag_id = :id");
+            countQuery.prepare(QStringLiteral("SELECT COUNT(*) FROM shots s %1 WHERE %2 = :id")
+                                   .arg(BagJoin::joins(), BagJoin::col(BagJoin::Field::BagId)));
             countQuery.bindValue(":id", bagId);
             if (!countQuery.exec() || !countQuery.next()) {
                 DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "delete pre-check failed:" << countQuery.lastError().text();
@@ -1449,9 +1451,11 @@ QVector<InventoryBag> CoffeeBagStorage::loadInventoryStatic(QSqlDatabase& db, bo
     // a bag nothing references is a mistaken creation (trash); one with
     // shots is history ("Bag finished").
     if (!query.exec(QString("SELECT %1, "
-                            "(SELECT COUNT(*) FROM shots WHERE bag_id = coffee_bags.id) AS shot_count "
+                            "(SELECT COUNT(*) FROM shots s %3 WHERE %4 = coffee_bags.id) AS shot_count "
                             "FROM coffee_bags WHERE in_inventory = %2 "
-                            "ORDER BY last_used DESC, id DESC").arg(bagColumnList()).arg(finished ? 0 : 1))) {
+                            "ORDER BY last_used DESC, id DESC")
+                        .arg(bagColumnList(), QString::number(finished ? 0 : 1), BagJoin::joins(),
+                             BagJoin::col(BagJoin::Field::BagId)))) {
         DIAG_WARN(BEANBASE, "CoffeeBagStorage") << (finished ? "finished-bag" : "inventory")
                                                  << "query failed:" << query.lastError().text();
         if (readError)
@@ -1732,8 +1736,9 @@ qint64 CoffeeBagStorage::findBagForShotStatic(QSqlDatabase& db, qint64 shotId,
 {
     if (shotId > 0) {
         QSqlQuery linkQuery(db);
-        linkQuery.prepare("SELECT b.id FROM shots s JOIN coffee_bags b ON b.id = s.bag_id "
-                          "WHERE s.id = :sid");
+        linkQuery.prepare(QStringLiteral("SELECT b.id FROM shots s %1 JOIN coffee_bags b ON b.id = %2 "
+                                         "WHERE s.id = :sid")
+                              .arg(BagJoin::joins(), BagJoin::col(BagJoin::Field::BagId)));
         linkQuery.bindValue(":sid", shotId);
         if (linkQuery.exec() && linkQuery.next())
             return linkQuery.value(0).toLongLong();
@@ -1744,10 +1749,10 @@ qint64 CoffeeBagStorage::findBagForShotStatic(QSqlDatabase& db, qint64 shotId,
 
     QSqlQuery identityQuery(db);
     identityQuery.prepare(
-        "SELECT id FROM coffee_bags WHERE "
-        "LOWER(COALESCE(roaster_name,'')) = LOWER(:roaster) AND "
-        "LOWER(COALESCE(coffee_name,'')) = LOWER(:coffee) "
-        "ORDER BY in_inventory DESC, last_used DESC, id DESC LIMIT 1");
+        QStringLiteral("SELECT id FROM coffee_bags WHERE %1 AND %2 "
+                       "ORDER BY in_inventory DESC, last_used DESC, id DESC LIMIT 1")
+            .arg(BagJoin::sameTextSql(QStringLiteral("roaster_name"), QStringLiteral(":roaster")),
+                 BagJoin::sameTextSql(QStringLiteral("coffee_name"), QStringLiteral(":coffee"))));
     identityQuery.bindValue(":roaster", roasterName);
     identityQuery.bindValue(":coffee", coffeeName);
     if (identityQuery.exec() && identityQuery.next())

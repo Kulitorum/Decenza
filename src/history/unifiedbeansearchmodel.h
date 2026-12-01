@@ -117,7 +117,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     // Distinct coffees from the shot history, newest first, capped at
-    // `limit`. Grouped on COALESCE(beanbase_id, brand|type) with a C++
+    // `limit`. Grouped on the Bean Base id, else BagJoin's identity key, with a C++
     // post-merge of linked+unlinked duplicates. Static for unit tests.
     static QVariantList queryHistoryStatic(QSqlDatabase& db, const QString& filter, int limit = 50,
                                            const QString& kind = QString());

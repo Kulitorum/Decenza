@@ -10,6 +10,7 @@ import QtQuick.Controls
 import QtQuick.Templates as T
 import QtQuick.Layouts
 import Decenza
+import "../components/BagName.js" as BagName
 
 T.Page {
     id: autoFavoriteInfoPage
@@ -140,12 +141,7 @@ T.Page {
     property bool _hasBean: !!(beanBrand || beanType)
     property bool _hasProfile: !!(profileName && profileName.length > 0)
     property bool _hasGrinder: !!(grinderBrand || grinderModel || equipmentName)
-    property string _beanText: {
-        var parts = []
-        if (beanBrand) parts.push(beanBrand)
-        if (beanType) parts.push(beanType)
-        return parts.join(" - ")
-    }
+    property string _beanText: BagName.shotFullName({ beanBrand: beanBrand, beanType: beanType })
     property bool _groupHoldsOneGrind: grinderSetting !== ""
         && (groupBy === "bean_profile_grinder" || groupBy === "bean_profile_grinder_weight")
     property string _grinderText: equipmentName

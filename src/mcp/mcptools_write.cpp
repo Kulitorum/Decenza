@@ -12,6 +12,7 @@
 #include "../core/puckprep.h"
 #include "../core/yieldspec.h"
 #include "../history/bagid.h"
+#include "../history/bagjoin.h"
 #include "../network/beanbase_blob.h"
 
 namespace {
@@ -323,11 +324,18 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                             dateChanges.insert(key, metadata.value(key));
                     if (!dateChanges.isEmpty()) {
                         QSqlQuery q(db);
-                        q.prepare(QStringLiteral("SELECT roast_date, frozen_date, defrost_date, opened_date "
-                                                 "FROM shots WHERE id = :id"));
+                        q.prepare(QStringLiteral("SELECT %1, %2, %3, %4 FROM shots s %5 WHERE s.id = :id")
+                                      .arg(BagJoin::col(BagJoin::Field::RoastDate), BagJoin::col(BagJoin::Field::FrozenDate),
+                                           BagJoin::col(BagJoin::Field::DefrostDate), BagJoin::col(BagJoin::Field::OpenedDate),
+                                           BagJoin::joins()));
                         q.bindValue(QStringLiteral(":id"), shotId);
+                        const bool found = q.exec() && q.next();
+                        if (!found && q.lastError().isValid()) {
+                            refusal = QStringLiteral("Could not read the shot's stored dates");
+                            return;
+                        }
                         QVariantMap stored;
-                        if (q.exec() && q.next())
+                        if (found)
                             stored = {{QStringLiteral("roastDate"), q.value(0)}, {QStringLiteral("frozenDate"), q.value(1)},
                                       {QStringLiteral("defrostDate"), q.value(2)}, {QStringLiteral("openedDate"), q.value(3)}};
                         refusal = CoffeeBag::writeError(stored, dateChanges, QDate::currentDate());

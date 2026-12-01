@@ -9,6 +9,7 @@ import QtQuick.Controls
 import QtQuick.Templates as T
 import QtQuick.Layouts
 import Decenza
+import "../components/BagName.js" as BagName
 
 T.Page {
     id: multiImportPage
@@ -693,7 +694,8 @@ T.Page {
 
                             Text { text: TranslationManager.translate("visualizerImport.beans", "Beans:"); color: Theme.textSecondaryColor; font: Theme.captionFont }
                             Text {
-                                text: multiImportPage.selectedShot ? ((multiImportPage.selectedShot.bean_brand || "") + " " + (multiImportPage.selectedShot.bean_type || "")).trim() : ""
+                                text: multiImportPage.selectedShot ? BagName.fullName({ roasterName: multiImportPage.selectedShot.bean_brand,
+                                                                              coffeeName: multiImportPage.selectedShot.bean_type }) : ""
                                 color: Theme.textColor
                                 font: Theme.captionFont
                                 wrapMode: Text.Wrap

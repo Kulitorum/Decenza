@@ -1,5 +1,6 @@
 #include "shotsummarizer.h"
 #include "shotanalysis.h"
+#include "../history/bagjoin.h"
 #include "../history/shothistory_types.h"  // HistoryPhaseMarker — passed to ShotAnalysis::analyzeShot
 #include "../profile/profile.h"
 #include "profileshapeindex.h"   // resolveProfileKb — title steps, then shape
@@ -1035,9 +1036,7 @@ QString ShotSummarizer::buildHistoryContext(const QVariantList& recentShots)
 
         // Bean info
         if (!shot.beanBrand.isEmpty() || !shot.beanType.isEmpty()) {
-            out << "- Beans: " << shot.beanBrand;
-            if (!shot.beanBrand.isEmpty() && !shot.beanType.isEmpty()) out << " - ";
-            out << shot.beanType;
+            out << "- Beans: " << BagJoin::beanLabel(shot.beanBrand, shot.beanType);
             if (!shot.roastLevel.isEmpty()) out << " (" << shot.roastLevel << ")";
             out << "\n";
         }
