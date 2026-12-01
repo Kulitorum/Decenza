@@ -2,7 +2,9 @@
 
 ## Purpose
 Specifies `BeanBaseClient`'s use of Visualizer's documented, public JSON API (`/api/canonical_coffee_bags`, `/api/canonical_roasters`) for bean/roaster lookups in place of the undocumented autocomplete HTML endpoints — covering the single-request full-attribute response, type-ahead debounce with latest-wins and session caching, bounded rate-limit-aware failure handling, and keyless canonical identity round-tripping to Visualizer.
+
 ## Requirements
+
 ### Requirement: Canonical search uses the official Visualizer JSON API
 
 `BeanBaseClient` SHALL perform canonical bean and roaster lookups against Visualizer's documented, public JSON API — `GET /api/canonical_coffee_bags` and `GET /api/canonical_roasters` — and SHALL parse the documented `{ "data": [...], "paging": {...} }` response. It MUST NOT depend on the undocumented `/canonical/autocomplete_*` HTML endpoints.
@@ -62,7 +64,7 @@ The search path SHALL remain keyless. An entry's `id` and `visualizerCanonicalId
 #### Scenario: Canonical UUID is the stored and uploaded identity
 
 - **WHEN** a user links a bean from a canonical search entry
-- **THEN** the stored snapshot's `id`/`visualizerCanonicalId` equals the API's `id`
+- **THEN** the bag's stored `id`/`visualizerCanonicalId` equals the API's `id`
 - **AND** that id is sent on shot upload as `shot[canonical_coffee_bag_id]`
 
 #### Scenario: A borrowed record is never stored as a link
@@ -73,15 +75,14 @@ The search path SHALL remain keyless. An entry's `id` and `visualizerCanonicalId
 
 #### Scenario: A borrowed id already in a shot snapshot is withheld from export
 
-- **WHEN** a shot whose stored snapshot carries a canonical id is uploaded or its metadata is updated, and that snapshot's record names a different coffee than the shot's own bean fields
-- **THEN** `canonical_coffee_bag_id` SHALL be omitted from the payload
-- **AND** the shot's stored snapshot SHALL be left unchanged
+- **WHEN** a shot whose bean values carry a canonical id is uploaded or its metadata is updated, and that record names a different coffee than the values' own roaster and coffee
+- **THEN** `canonical_coffee_bag_id` SHALL be omitted from the payload, or sent as null when the update unlinks the shot
+- **AND** the shot's bean values SHALL be left unchanged
 
 #### Scenario: An unverifiable snapshot is treated as borrowed
 
-- **WHEN** the stored snapshot cannot be parsed
+- **WHEN** the stored record cannot be parsed
 - **THEN** the link SHALL be treated as conflicted and withheld, because the permissive answer exports an unverified identity claim into the user's cloud history
-
 
 ### Requirement: The canonical id is stored only for a matching roaster
 The id SHALL be stored and exported only while the local bag's roaster and coffee still name that canonical record, because visualizer.coffee rewrites a shot's `bean_brand` and `bean_type` from the linked record. A borrowed record, where the same coffee scraped from another roaster was the only match, SHALL be dropped rather than corrected, since the canonical endpoints are read-only and unlinked is the only correct state.
@@ -92,9 +93,9 @@ The id SHALL be stored and exported only while the local bag's roaster and coffe
 - **THEN** the bag is left unlinked rather than given a corrected id
 
 ### Requirement: Export withholds a borrowed id
-A shot's stored snapshot is historical and SHALL NOT be rewritten. The export path SHALL apply the same check independently and SHALL withhold a borrowed id at upload time.
+A shot's bean values are historical and SHALL NOT be rewritten. The export path SHALL apply the same check independently and SHALL withhold a borrowed id at upload time; an update that unlinks a shot sends it as null instead (`visualizer-coffee-management` "How an unlink is sent").
 
 #### Scenario: Snapshot is left unchanged but its id is withheld
 
-- **WHEN** a shot snapshot holds a borrowed canonical id
-- **THEN** the snapshot is not rewritten, and the id is withheld from the upload
+- **WHEN** a shot's bean values hold a borrowed canonical id
+- **THEN** the values are not rewritten, and the id is withheld from the upload

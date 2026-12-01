@@ -82,18 +82,18 @@ The `beanBaseData` blob SHALL be valid without a canonical `id`. A manual bag MA
 - **THEN** the bag is unlinked and its details are retained
 
 ### Requirement: A linked blob carries a pristine canonical snapshot
-A linked `beanBaseData` blob SHALL additionally carry a `canonical` sub-object, the pristine entry snapshot used for revert. Consumers of the flat working keys SHALL ignore it, and shot snapshots SHALL carry it unchanged.
+A linked `beanBaseData` blob SHALL additionally carry a `canonical` sub-object, the pristine entry snapshot used for revert. Consumers of the flat working keys SHALL ignore it, and bean values rows SHALL carry it unchanged.
 
 #### Scenario: Revert restores the canonical snapshot
 - **WHEN** the user reverts a linked bag
 - **THEN** the working keys are restored from the `canonical` sub-object
 
 ### Requirement: coffee_bags database table
-The system SHALL store bags in a `coffee_bags` SQLite table created by migration 19 in `src/history/shothistorystorage.cpp` (current schema version is 18). The table SHALL include all CoffeeBag fields. All lifecycle fields SHALL be nullable. DB access SHALL follow the `withTempDb()` background-thread pattern.
+The system SHALL store bags in a `coffee_bags` SQLite table created by migration 19 in `src/history/shothistorystorage.cpp` (current schema version is 18). The table SHALL include every CoffeeBag field except the shot-visible values, which live in the bag's current `bean_values` row (`bean-values`). All lifecycle fields SHALL be nullable. DB access SHALL follow the `withTempDb()` background-thread pattern.
 
 #### Scenario: Migration from presets
 - **WHEN** the app launches after upgrade and the `bean/presets` QSettings key is present
-- **THEN** each preset SHALL be converted to a bag row with `inInventory = true` and lifecycle fields null, mapping `brand` → `roasterName`, `type` → `coffeeName`, and `roastDate`/`roastLevel`/`beanBaseId`/`beanBaseData` directly; legacy grind and equipment are not stored on bags
+- **THEN** each preset SHALL be converted to a bag row with `inInventory = true` and lifecycle fields null, mapping `brand` → `roasterName`, `type` → `coffeeName`, and `roastDate`/`roastLevel`/`beanBaseId`/`beanBaseData` directly into the bag's current bean values row; legacy grind and equipment are not stored on bags
 - **AND** the preset's `name` SHALL be stored in the bag's `notes` when it differs from "{brand} {type}"; `barista` and `showOnIdle` are intentionally dropped (barista is per-shot and already snapshot on every shot; idle visibility is now "in inventory")
 - **AND** `bean/selectedPreset` (index) SHALL map to `activeBagId` (the DB id of the corresponding converted row)
 - **AND** the `bean/presets` and `bean/selectedPreset` QSettings keys SHALL be removed only after the DB transaction commits successfully
@@ -108,14 +108,6 @@ The system SHALL store bags in a `coffee_bags` SQLite table created by migration
 - **THEN** presets that do not match an existing bag (case-insensitive `roasterName` + `coffeeName` + `roastDate`) SHALL be imported as new bags; matching presets SHALL be skipped
 - **AND** the merge outcome SHALL be logged and the QSettings keys cleared after commit
 - **AND** the import SHALL never be skipped wholesale merely because bags already exist
-
-### Requirement: shots table gains beanbase_id column for history search
-Migration 19 SHALL add a nullable `beanbase_id` TEXT column to the `shots` table (the canonical UUID currently lives only inside the `beanbase_json` blob), backfilled via `json_extract(beanbase_json, '$.id')`, with an index on `beanbase_id` (an index on `(bean_brand, bean_type)` already exists as `idx_shots_bean`). New shot saves SHALL populate the column directly.
-
-#### Scenario: Migration backfills and new saves populate the column
-- **WHEN** migration 19 runs on a database whose shots carry a canonical id inside `beanbase_json`
-- **THEN** a nullable `beanbase_id` column and its index SHALL be added, and each existing shot's `beanbase_id` SHALL be backfilled from `json_extract(beanbase_json, '$.id')` (NULL when absent)
-- **AND** every subsequent shot save SHALL write `beanbase_id` directly
 
 ### Requirement: Bag yield spec and dose follow the recipe ladder
 Applying a bag's **yield spec** SHALL be gated on no recipe being active, and the `yield-anchor` ladder (recipe, then bag, then profile) SHALL be enforced explicitly, never left to the arrival order of signals. Applying a bag's dose SHALL be gated the same way, per `dose-source-precedence`.
@@ -138,25 +130,6 @@ No other action SHALL write the bag's yield spec: not a shot save, not Brew Sett
 - **WHEN** a shot is saved
 - **THEN** the bag's stored yield spec is unchanged
 
-### Requirement: Shot snapshot includes bag lifecycle fields
-The system SHALL snapshot `frozenDate`, `defrostDate`, `storageHint` and `openedDate` from the active bag into the shot record at save time, in the `shots` table's own `frozen_date`, `defrost_date`, `storage_hint` and `opened_date` columns.
-
-#### Scenario: Frozen bean shot snapshot
-- **WHEN** a shot is saved while the active bag has `frozenDate` and `defrostDate` set
-- **THEN** the shot record SHALL include both dates in its snapshot
-
-#### Scenario: Non-frozen bean shot snapshot
-- **WHEN** a shot is saved while the active bag has `storageHint = "airtight"` and `openedDate` set, with no `frozenDate`/`defrostDate`
-- **THEN** the shot record SHALL include `storageHint` and `openedDate` in its snapshot
-- **AND** `frozenDate`/`defrostDate` SHALL remain absent from that shot's snapshot
-
-### Requirement: Shot snapshots are stored on the shot, not referenced
-The snapshot SHALL use the shot's own columns, the same pattern `frozen_date` and `defrost_date` already use (`shothistorystorage.cpp`), and SHALL NOT be a foreign-key-only reference to the bag row. A later bag edit therefore never changes what a saved shot recorded.
-
-#### Scenario: Later bag edit leaves a saved shot unchanged
-- **WHEN** a bag's freeze fields are edited after a shot was saved
-- **THEN** the saved shot's snapshot is unchanged
-
 ### Requirement: canonical_roaster_id stored in beanBaseData blob
 The system SHALL include `canonical_roaster_id` in the beanBaseData blob when populated via `parseCanonicalPayload`.
 
@@ -170,42 +143,6 @@ A schema migration SHALL add a `visualizer_sync_pending INTEGER NOT NULL DEFAULT
 #### Scenario: Migration adds the column
 - **WHEN** the schema migration runs on an existing database
 - **THEN** every existing bag SHALL have `visualizer_sync_pending = 0`
-
-### Requirement: coffee_bags table gains storage_hint and opened_date columns
-A schema migration SHALL add nullable `storage_hint` (TEXT) and `opened_date` (TEXT, ISO date) columns to `coffee_bags`. Existing bags SHALL have both columns unset (NULL) after migration — no backfill. The columns SHALL survive backup restore and device-to-device transfer via the same generic column-copy path as every other `CoffeeBag` field.
-
-#### Scenario: Migration adds the columns
-- **WHEN** the schema migration runs on an existing database
-- **THEN** every existing bag SHALL have `storage_hint = NULL` and `opened_date = NULL`
-- **AND** no existing bag's other fields SHALL change
-
-#### Scenario: Columns survive device transfer
-- **WHEN** a bag with `storageHint = "vacuum-sealed"` and `openedDate` set is exported and imported via device-to-device transfer or backup restore
-- **THEN** the imported bag SHALL carry the same `storageHint` and `openedDate` values
-
-### Requirement: shots table gains storage_hint and opened_date columns
-The same schema migration (or a paired one) SHALL add nullable `storage_hint` (TEXT) and `opened_date` (TEXT, ISO date) columns to the `shots` table, mirroring `frozen_date` and `defrost_date`.
-
-#### Scenario: Migration adds the shots columns
-- **WHEN** the schema migration runs on an existing database
-- **THEN** the `shots` table SHALL have nullable `storage_hint` and `opened_date` columns
-- **AND** every existing shot row SHALL have both columns NULL
-
-#### Scenario: New shot save populates the columns
-- **WHEN** a shot is saved while the active bag has `storageHint`/`openedDate` set
-- **THEN** the inserted `shots` row SHALL carry those values in its own `storage_hint`/`opened_date` columns
-
-#### Scenario: Device transfer carries the columns forward, including from older sources
-- **WHEN** a shot is exported via device-to-device transfer or backup restore
-- **THEN** the imported shot row SHALL carry the source shot's `storage_hint`/`opened_date` values
-- **AND** a source database predating this migration (columns absent) SHALL import with both columns NULL rather than failing or logging an "unknown field" warning per row
-
-### Requirement: Every freeze-column path carries the new columns
-Every code path that reads or writes `frozen_date` or `defrost_date` on `shots` SHALL be extended to the two new columns: the shot-save `INSERT` and its bound parameters, the shot-read `SELECT` and its `ShotRecord` mapping, and the device-transfer and backup-restore `INSERT`. The last SHALL resolve source-column presence for older source databases that predate the columns.
-
-#### Scenario: Restore from an older database
-- **WHEN** a backup from a database predating the columns is restored
-- **THEN** the new columns are resolved as absent and restored as empty
 
 ### Requirement: Bags carry a kind set at creation
 The `coffee_bags` table SHALL gain a `kind` TEXT column (`"coffee"` default, `"tea"`), added by migration with kCols registration. The kind SHALL be set by the creation entry point and SHALL NOT be editable afterwards. The kind SHALL ride backup restore and device-to-device transfer, and pre-migration bags SHALL default to coffee.
@@ -250,13 +187,6 @@ A schema migration SHALL add a `bean_repair_pending INTEGER NOT NULL DEFAULT 0` 
 - **WHEN** the app is closed mid-repair, or a repair pass is abandoned
 - **THEN** the still-flagged shots SHALL remain flagged and be retried on a later launch
 
-### Requirement: The unlink propagates to each bag's shots
-The unlink SHALL propagate to the shots of every bag it fixes, because each shot carries its own snapshot and upload reads that copy. Uploaded shots of those bags SHALL additionally be flagged for repair.
-
-#### Scenario: Uploaded shots are queued for repair
-- **WHEN** an unlinked bag has shots that were already uploaded
-- **THEN** those shots are flagged for repair
-
 ### Requirement: The active bag moves when it is finished
 When the active bag is finished, the active selection SHALL move to the newest other in-inventory bag of the same coffee (`sameBean`, as `recipe-bag-lifecycle` defines it, including the same kind; a bag with the same Bean Base id preferred over one matching by names; the same lookup recipes roll to), and SHALL be cleared when there is none, so later shots are never recorded against a finished bag.
 
@@ -285,7 +215,7 @@ The bag SHALL carry `doseWeightG`, nullable, recording the last-used dose; equip
 - **THEN** those fields are stored as empty
 
 ### Requirement: Selecting an active bag
-The system SHALL maintain a single global `activeBagId` in `SettingsDye`, replacing the `bean/selectedPreset` index. The active bag's fields SHALL drive the next shot's bean snapshot.
+The system SHALL maintain a single global `activeBagId` in `SettingsDye`, replacing the `bean/selectedPreset` index. The next shot SHALL record the active bag's current bean values (`bean-values`).
 
 #### Scenario: Bag selection applies bean fields and keeps equipment and grind
 - **WHEN** the user selects a bag
@@ -430,9 +360,16 @@ The upgrade SHALL show a one-time startup notice only when the pre-upgrade state
 - **THEN** no notice is pending, whatever settings survived from an earlier install
 
 ### Requirement: Bags survive restore and transfer with remapped ids
-The DB import path (`ShotHistoryStorage::importDatabaseStatic`) SHALL migrate `coffee_bags` rows and remap `shots.bag_id` to the new bag row ids (shot ids are remapped on import; bag ids must follow). `dye/activeBagId` SHALL be excluded from settings export/import.
+The DB import path (`ShotHistoryStorage::importDatabaseStatic`) SHALL migrate `coffee_bags` and `bean_values` rows and remap `bean_values.bag_id`, `coffee_bags.current_values_id` and `shots.bean_values_id` to the new row ids (`bean-values`). `dye/activeBagId` SHALL be excluded from settings export/import.
 
 #### Scenario: Restoring a backup with bags
 - **WHEN** a backup containing a `coffee_bags` table is restored
 - **THEN** all bags SHALL be imported with new row ids
-- **AND** imported shots' `bag_id` values SHALL point at the corresponding imported bags
+- **AND** imported shots SHALL point at the corresponding imported bean values rows, and through them at the imported bags
+
+### Requirement: The Bean Base unlink leaves saved shots and queues bean repair
+Dropping a bag's borrowed Bean Base link SHALL be a bag edit under `bean-values`, so saved shots keep the record they were pulled with locally. Uploaded shots of that bag SHALL be flagged for Visualizer bean repair, which works exactly as today, including writing nothing for a shot linked to a Visualizer coffee bag (`visualizer-coffee-management` "What the repair may write to a shot").
+
+#### Scenario: Unlink on a bag with uploaded shots
+- **WHEN** a bag with uploaded shots loses a borrowed Bean Base link
+- **THEN** its saved shots are unchanged in Decenza, and those shots are flagged for repair

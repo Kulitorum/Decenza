@@ -37,7 +37,7 @@ The system SHALL provide a "Bag finished" action on each bag card. Activating it
 #### Scenario: Bag finished
 - **WHEN** the user activates "Bag finished" on a bag
 - **THEN** the bag SHALL disappear from the inventory view immediately
-- **AND** shots that were made with that bag SHALL retain their bean snapshot
+- **AND** shots that were made with that bag SHALL keep showing the bean they were made with
 
 #### Scenario: Active bag marked empty
 - **WHEN** the user finishes the currently active bag
@@ -105,12 +105,12 @@ The pill row SHALL show as many bags as fit within at most two rows at the curre
 - **THEN** each page SHALL hold only as many bags as fit at the measured width
 
 ### Requirement: Bags are editable in place
-Each bag SHALL be editable from its card via an Edit action, opening the Bag Details form in edit mode. All bag fields are editable (roaster, coffee name, roast date, roast level, notes, startWeightG, freeze dates, canonical link). Edits modify the existing bag row — no new bag is created, and `activeBagId` is unaffected.
+Each bag SHALL be editable from its card via an Edit action, opening the Bag Details form in edit mode. All bag fields are editable (roaster, coffee name, roast date, roast level, notes, startWeightG, freeze dates, canonical link). Edits modify the existing bag — no new bag is created, and `activeBagId` is unaffected; shot-visible values follow `bean-values`.
 
 #### Scenario: Fixing a typo on a bag
 - **WHEN** the user edits a bag's coffee name and saves
 - **THEN** the same bag row SHALL be updated in place
-- **AND** shots already linked to the bag keep their snapshots unchanged (snapshots are immutable history)
+- **AND** shots already pulled from the bag keep showing the name they were pulled with
 
 #### Scenario: Adding a roast date later
 - **WHEN** the user edits a bag that was created without a roast date and enters one

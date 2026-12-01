@@ -91,18 +91,6 @@ The system SHALL provide a "Thaw" action on frozen bag cards ONLY (where `frozen
 - **AND** the bag card always shows the most recent defrost date/age
 - **AND** prior defrost events are preserved implicitly via shot snapshots
 
-### Requirement: Freeze fields captured in shot snapshot
-When a shot is saved, the active bag's `frozenDate`, `defrostDate`, `storageHint`, and `openedDate` SHALL be written into the shot record so that the shot permanently records the storage/thermal history of those beans.
-
-#### Scenario: Shot taken from a defrosted bag
-- **WHEN** a shot is saved and the active bag has non-null `frozenDate` and `defrostDate`
-- **THEN** the shot record SHALL include both dates in its snapshot
-- **AND** these fields SHALL be preserved even if the bag is later marked empty
-
-#### Scenario: Shot taken from a never-frozen, recently-opened bag
-- **WHEN** a shot is saved and the active bag has `storageHint = "counter"` and `openedDate` set, with no `frozenDate`/`defrostDate`
-- **THEN** the shot record SHALL include `storageHint` and `openedDate` in its snapshot
-
 ### Requirement: Freeze toggle available in Change Beans dialog
 
 The bag creation form (in the Change Beans dialog) SHALL include an always-visible freeze toggle and an always-visible `storageHint` dropdown (Counter / Airtight container / Vacuum-sealed / Fridge), since a storage plan matters most while the bag is frozen. The freeze toggle SHALL NOT hide, disable or clear `storageHint` or `openedDate`.
@@ -133,12 +121,12 @@ The bag creation form (in the Change Beans dialog) SHALL include an always-visib
 - **AND** this SHALL hold for values originally set through the `bag_update` MCP tool rather than the dialog
 
 ### Requirement: A shot stamps the current portion's opened date
-When a shot is saved with an active bag whose current portion has no opened date, the system SHALL set the bag's `openedDate` to the shot's local date, and the shot's snapshot SHALL carry it. The rule SHALL be defined once in C++ (`CoffeeBag::openedDateForShot`). The date SHALL remain editable in the Change Beans dialog.
+When a shot is saved with an active bag whose current portion has no opened date, the system SHALL set the bag's `openedDate` to the shot's local date before the shot records the bag's values, so the shot shows it. The rule SHALL be defined once in C++ (`CoffeeBag::openedDateForShot`). The date SHALL remain editable in the Change Beans dialog.
 
 #### Scenario: First shot from a never-frozen bag
 - **WHEN** a shot is saved and the active bag has no `frozenDate` and no `openedDate`
 - **THEN** the bag's `openedDate` SHALL be set to the shot's date
-- **AND** the shot's snapshot SHALL carry that `openedDate`
+- **AND** the shot SHALL show that `openedDate`
 
 #### Scenario: Later shots leave the date alone
 - **WHEN** a shot is saved and the active bag's `openedDate` is on or after its `defrostDate` (or it has no `defrostDate`)

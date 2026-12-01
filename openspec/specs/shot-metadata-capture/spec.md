@@ -35,11 +35,11 @@ The advisor SHALL parse user replies for explicit bean-identity corrections and 
 
 ### Requirement: Conversational bean-metadata write-back
 
-When a bean correction is parsed AND the conversation turn is anchored to a known shot, the system SHALL persist the correction to the shot's metadata via the existing background write path.
+When a bean correction is parsed AND the conversation turn is anchored to a known shot, the system SHALL place the shot's bean with the correction applied by "Finding a bag for a bean" (`bean-values`). It SHALL NOT edit any bag.
 
 #### Scenario: Correction persists on anchored turn
 - **WHEN** the user reply parses to a non-empty `BeanCorrection` AND the active turn has a non-zero `shotId`
-- **THEN** the system calls `ShotHistoryStorage::requestUpdateShotMetadata(shotId, fields)` with the corrected fields
+- **THEN** the shot records the corrected bean, and other shots are unchanged
 
 #### Scenario: No write when shotId is absent
 - **WHEN** the user reply parses to a `BeanCorrection` BUT the active turn has no anchored shotId

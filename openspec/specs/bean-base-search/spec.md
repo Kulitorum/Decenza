@@ -2,7 +2,9 @@
 
 ## Purpose
 Defines the keyless, always-available Bean Base search on the BeanInfoPage: searching Visualizer's canonical bean database, applying a fixed field mapping to populate DYE fields (locking the fields Bean Base supplies), keeping the link always correctable (replace/clear/fix), preserving field values on unlink, surfacing cached attributes across bean surfaces, and respecting the free-tier rate budget.
+
 ## Requirements
+
 ### Requirement: Search is keyless and always available (REVISED: canonical-search switch, June 2026)
 
 Search runs through Visualizer's official canonical search API — substring + multi-word matching, no API key, no account (the per-user Bean Base API key and its settings domain were removed June 2026; no key exists anywhere in the flow). The BeanInfoPage SHALL always render the search bar; entries carry Visualizer's canonical UUID, which is stored locally AND sent on shot PATCH so the same bag id lands in both systems.
@@ -54,7 +56,7 @@ When the user picks a Bean Base entry from the dropdown, the system SHALL apply 
 
 ### Requirement: The link is always correctable — replace, clear, or fix historical shots
 
-Because users forget to update the bean when opening a new bag, the Bean Base link MUST never be a one-way door. The search input SHALL remain visible and usable while linked (not collapsed into a static badge), and editing a historical shot SHALL allow re-linking or unlinking with the shot's stored Bean Base snapshot updated to match.
+Because users forget to update the bean when opening a new bag, the Bean Base link MUST never be a one-way door. The search input SHALL remain visible and usable while linked (not collapsed into a static badge), and editing a historical shot SHALL allow re-linking or unlinking by pointing the shot at a bag with the chosen link (`bean-values`).
 
 #### Scenario: Replacing a wrong link in place
 - **WHEN** a bean is linked and the user types a new query into the search input
@@ -63,7 +65,7 @@ Because users forget to update the bean when opening a new bag, the Bean Base li
 
 #### Scenario: Fixing a historical shot that carried the wrong bean
 - **WHEN** the user opens a past shot in edit mode and uses the search bar to link a different Bean Base entry (or unlink)
-- **THEN** the edited shot's stored Bean Base snapshot (`beanbase_json`) is replaced (or cleared) along with the visible bean fields
+- **THEN** the edited shot records a values row carrying the chosen entry (or none), found or created like any shot re-point, and shows that bag's bean
 - **AND** the change affects only that shot — the current DYE session state and other shots are untouched
 - **AND** a subsequent Visualizer re-upload of that shot carries the corrected bean data
 
@@ -88,9 +90,9 @@ The cached bean attributes (image, origin, region, farm, producer, variety, proc
 - **AND** tapping it opens a details popup rendering all stored attributes plus a "View at roaster" link when a URL exists
 
 #### Scenario: Viewing details on a past shot
-- **WHEN** the user opens the post-shot review page or a shot from history whose record carries a non-empty `beanbase_json` snapshot
+- **WHEN** the user opens the post-shot review page or a shot from history whose bean values carry non-empty bean details
 - **THEN** the same details affordance is shown next to that shot's bean information
-- **AND** the popup is fed from the SHOT's stored snapshot, not the live DYE state — a historical shot shows the bean it was actually pulled with
+- **AND** the popup is fed from the shot's own bean values, not the live DYE state — a historical shot shows the bean it was actually pulled with
 
 #### Scenario: Empty blobs and legacy shots have zero footprint
 - **WHEN** the blob is empty (no canonical link AND no user-entered details, or a shot saved before this feature)
@@ -122,4 +124,3 @@ The system SHALL render the search field label as the verbatim string "Search Lo
 #### Scenario: Label is unabbreviated
 - **WHEN** the search bar is visible in any state
 - **THEN** the label reads "Search Loffee Labs Bean Base"
-

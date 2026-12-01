@@ -348,8 +348,8 @@ No instruction block or "different portion" boolean SHALL be added for `bestRece
 
 ### Requirement: grinderContext.settingsObserved SHALL be scoped to the current bean
 
-`grinderContext.settingsObserved` SHALL be filtered to shots whose `bean_brand`
-matches the resolved shot's `beanBrand`. When the bean-scoped query returns at
+`grinderContext.settingsObserved` SHALL be filtered to shots whose recorded roaster
+matches the resolved shot's recorded roaster. When the bean-scoped query returns at
 least 2 distinct settings, the response SHALL emit `settingsObserved` with the
 bean-scoped list and SHALL NOT emit `allBeansSettings`.
 
@@ -371,7 +371,7 @@ bean-scoped list and SHALL NOT emit `allBeansSettings`.
 
 #### Scenario: Empty beanBrand falls back to cross-bean list as legacy
 
-- **GIVEN** a resolved shot with no `beanBrand` recorded (legacy import or DYE-blank shot)
+- **GIVEN** a resolved shot that recorded no roaster (legacy import or DYE-blank shot)
 - **WHEN** `dialing_get_context` is called
 - **THEN** `grinderContext.settingsObserved` SHALL contain the unscoped (cross-bean) settings list
 - **AND** `grinderContext.allBeansSettings` SHALL NOT be present

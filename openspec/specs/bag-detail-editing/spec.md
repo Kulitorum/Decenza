@@ -155,7 +155,7 @@ Saving the bag editor SHALL merge edited fields into the bag's existing `beanBas
 
 #### Scenario: Downstream consumers see edited data
 - **WHEN** a shot is saved after bag details were edited
-- **THEN** the shot's `beanbase_json` snapshot, the AI advisor bean context, and MCP `shots_get_detail` SHALL carry the edited values
+- **THEN** the shot records the bag's edited values, and the AI advisor bean context and MCP `shots_get_detail` SHALL carry them
 
 #### Scenario: New detail keys are stored
 
