@@ -1648,13 +1648,28 @@ private slots:
             at = next;
         }
 
-        // An abort message keeps its head and its tail, where ART puts a
-        // reference-table dump's Summary.
-        const QString longAbort = QStringLiteral("JNI ERROR (app bug): global reference table overflow")
-            + QString(2000, QLatin1Char('.')) + QStringLiteral("Summary: 51200 of java.lang.Class");
+        // An abort message keeps its head and its tail (a CheckJNI error ends
+        // with the calling method)...
+        const QString longAbort = QStringLiteral("JNI DETECTED ERROR IN APPLICATION: use of deleted local reference")
+            + QString(2000, QLatin1Char('.')) + QStringLiteral("from void io.github.Foo.bar()");
         const QString abortOut = CrashHandler::summarizeTombstone(pb::len(14, longAbort.toUtf8()), 3500).text;
-        QVERIFY(abortOut.contains(QStringLiteral("JNI ERROR (app bug)")));
-        QVERIFY(abortOut.contains(QStringLiteral("Summary: 51200 of java.lang.Class")));
+        QVERIFY(abortOut.contains(QStringLiteral("JNI DETECTED ERROR IN APPLICATION")));
+        QVERIFY(abortOut.contains(QStringLiteral("from void io.github.Foo.bar()")));
+
+        // ...and a ref-table dump also keeps the top of its Summary, which ART
+        // sorts largest count first, so the leaked class is mid-message (#2288).
+        QString refDump = QStringLiteral("JNI ERROR (app bug): global reference table overflow (max=51200)"
+                                         "global reference table dump:\n  Last 10 entries (of 51198):\n");
+        for (int i = 0; i < 10; ++i)
+            refDump += QStringLiteral("    %1: 0x23673f0 android.content.IntentFilter\n").arg(51197 - i);
+        refDump += QStringLiteral("  Summary:\n    51000 of android.os.LeakedThing (51000 unique instances)\n");
+        for (int i = 0; i < 40; ++i)
+            refDump += QStringLiteral("        1 of android.example.Class%1\n").arg(i);
+        refDump += QStringLiteral("        1 of java.nio.ByteOrder");
+        const QString refOut = CrashHandler::summarizeTombstone(pb::len(14, refDump.toUtf8()), 3500).text;
+        QVERIFY(refOut.contains(QStringLiteral("global reference table overflow (max=51200)")));
+        QVERIFY(refOut.contains(QStringLiteral("51000 of android.os.LeakedThing")));
+        QVERIFY(refOut.contains(QStringLiteral("1 of java.nio.ByteOrder")));
 
         // Within budget, with the cut said rather than silent. Other threads and
         // GWP-ASan stacks give way; the crashing thread does not.
