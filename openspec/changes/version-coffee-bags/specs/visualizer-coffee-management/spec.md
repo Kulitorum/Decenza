@@ -25,6 +25,10 @@ A bag with no Visualizer bag, or whose Visualizer bag no longer exists on visual
 - **WHEN** a bag's Visualizer bag was deleted on visualizer.coffee and a shot of the bag is uploaded
 - **THEN** the bag links to a matching Visualizer bag, found or created, instead of re-linking shots to the deleted one
 
+#### Scenario: Found bag differs only in roast level or details
+- **WHEN** the matching Visualizer bag found for a bag has the same roaster, name and roast date but a different roast level or details
+- **THEN** the bag links to it and its current values are pushed to it, as any bag edit is
+
 ### Requirement: Changing a shot's bag re-links it on Visualizer
 When a saved shot on Visualizer is pointed at another bag that has a Visualizer bag, its update SHALL link it to that Visualizer bag (`coffee_bag_id`, sent only while Coffee Management is on), so the shot follows its new bag.
 
