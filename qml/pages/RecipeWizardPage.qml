@@ -402,7 +402,8 @@ T.Page {
         }
     }
 
-    readonly property bool hasBean: fBeanBaseId !== "" || fRoaster !== "" || fCoffee !== ""
+    // A recipe's bean is its bag; fBeanBaseId/fRoaster/fCoffee only display it.
+    readonly property bool hasBean: fBagId > 0
     // The name this recipe arrived with (edit mode only; empty when creating).
     property string _originalName: ""
     // Cause of the last refused save, from recipeUpdateFailed.
@@ -442,9 +443,8 @@ T.Page {
         drinkType: fDrinkType,
         profileTitle: fProfileTitle,
         bagId: fBagId,
-        beanBaseId: fBeanBaseId,
-        roasterName: fRoaster,
-        coffeeName: fCoffee,
+        bag: fBagId > 0 ? { id: fBagId, beanBaseId: fBeanBaseId, roasterName: fRoaster, coffeeName: fCoffee }
+                        : undefined,
         doseG: parseFloat(doseField.text) || 0,
         yieldValue: fYieldMode === "ratio"
             ? ((parseFloat(ratioField.text) || 0) > 0
@@ -625,9 +625,10 @@ T.Page {
         fProfileTitle = r.profileTitle || ""
         fProfileJson = r.profileJson || ""
         fBagId = r.bagId || 0
-        fBeanBaseId = r.beanBaseId || ""
-        fRoaster = r.roasterName || ""
-        fCoffee = r.coffeeName || ""
+        const bag = fBagId > 0 ? (r.bag || {}) : {}
+        fBeanBaseId = bag.beanBaseId || ""
+        fRoaster = bag.roasterName || ""
+        fCoffee = bag.coffeeName || ""
         fEquipmentId = r.equipmentId || 0
         doseField.text = r.doseG > 0 ? Number(r.doseG).toFixed(1) : ""
         // Yield spec: the anchored field gets the stored value; the other
@@ -825,25 +826,15 @@ T.Page {
     }
 
     function prefillFromShot(shot) {
-        var beanBaseId = ""
-        if (shot.beanBaseJson) {
-            try {
-                beanBaseId = JSON.parse(shot.beanBaseJson).id || ""
-            } catch (e) {
-                WebDebugLogger.warn("Recipes", "RecipeWizardPage", ["RecipeWizard: bad beanBaseJson on promoted shot:", e].map(String).join(" "))
-            }
-        }
         // Route through `prefill` so save() picks up the provenance fields.
         prefill = ({
             name: "",
             profileTitle: shot.profileName || "",
             profileJson: shot.profileJson || "",
-            // The shot's own bag becomes the recipe's hard bag link (a
-            // pre-bag shot carries no link; the bean identity still does).
+            // The shot's bag is the recipe's bean; a pre-bag shot gives none.
+            // Its names show until the inventory read fills the bag's own.
             bagId: shot.bagId > 0 ? shot.bagId : 0,
-            beanBaseId: beanBaseId,
-            roasterName: shot.beanBrand || "",
-            coffeeName: shot.beanType || "",
+            bag: shot.bagId > 0 ? { roasterName: shot.beanBrand || "", coffeeName: shot.beanType || "" } : undefined,
             equipmentId: shot.equipmentId || 0,
             doseG: shot.doseWeightG || 0,
             // Promotion copies the shot's recorded ANCHOR (add-yield-ratio-
@@ -969,9 +960,6 @@ T.Page {
             profileTitle: fProfileTitle,
             profileJson: fProfileJson,
             bagId: fBagId,
-            beanBaseId: fBeanBaseId,
-            roasterName: fRoaster,
-            coffeeName: fCoffee,
             equipmentId: fEquipmentId,
             doseG: parseFloat(doseField.text) || 0,
             // Yield spec: only the ANCHOR is stored (one value + a mode);
@@ -2148,15 +2136,10 @@ T.Page {
             if (wizardPage.hasBean) {
                 for (let i = 0; i < bags.length; ++i) {
                     let b = bags[i]
-                    // The hard bag link first; bean identity only as a
-                    // fallback for link-less recipes (e.g. stale imports).
-                    let match = wizardPage.fBagId > 0
-                        ? b.id === wizardPage.fBagId
-                        : (wizardPage.fBeanBaseId !== ""
-                            ? b.beanBaseId === wizardPage.fBeanBaseId
-                            : (String(b.roasterName).toLowerCase() === wizardPage.fRoaster.toLowerCase()
-                               && String(b.coffeeName).toLowerCase() === wizardPage.fCoffee.toLowerCase()))
-                    if (match) {
+                    if (b.id === wizardPage.fBagId) {
+                        wizardPage.fBeanBaseId = b.beanBaseId || ""
+                        wizardPage.fRoaster = b.roasterName || ""
+                        wizardPage.fCoffee = b.coffeeName || ""
                         // A loaded recipe learns its roast level here; the hint is keyed on it.
                         const levelChanged = (b.roastLevel || "") !== wizardPage._selectedBagRoastLevel
                         wizardPage._selectedBagRoastLevel = b.roastLevel || ""

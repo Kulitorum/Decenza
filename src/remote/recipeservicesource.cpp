@@ -351,6 +351,10 @@ void NativeRecipeServiceSource::execute(QString requestId, QString operation,
             finishOperation(requestId, operation, false, recipeId, waterError);
             return;
         }
+        if (const QString retired = RecipeEditFields::retiredBeanKeyError(fields); !retired.isEmpty()) {
+            finishOperation(requestId, operation, false, recipeId, retired);
+            return;
+        }
         if (recipeId > 0 || !expectedEditable.isEmpty() || !validCreateFields(&fields)) {
             finishOperation(requestId, operation, false, recipeId, QStringLiteral("invalidRequest"));
             return;
@@ -386,6 +390,15 @@ void NativeRecipeServiceSource::execute(QString requestId, QString operation,
         || operation == QLatin1String("archive")
         || operation == QLatin1String("restore")
         || operation == QLatin1String("relink")) {
+        // An older client's patch or precondition snapshot naming a retired
+        // bean key gets told why, not a generic refusal.
+        QString retired = RecipeEditFields::retiredBeanKeyError(fields);
+        if (retired.isEmpty())
+            retired = RecipeEditFields::retiredBeanKeyError(expectedEditable);
+        if (!retired.isEmpty()) {
+            finishOperation(requestId, operation, false, recipeId, retired);
+            return;
+        }
         if (recipeId <= 0 || !normalizeEditableSnapshot(&expectedEditable)) {
             DIAG_WARN(RECIPES, "RecipeService") << operation << "of recipe" << recipeId
                 << "refused: the request carried no usable snapshot of the recipe";

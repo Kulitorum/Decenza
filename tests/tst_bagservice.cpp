@@ -31,7 +31,9 @@ bool prepareBagDatabase(const QString& path, qint64* linkedBagId)
         ok = db.open();
         if (ok) {
             QSqlQuery shots(db);
+            // A bag delete unlinks recipes, so the fixture carries the table it writes.
             ok = shots.exec(QStringLiteral("CREATE TABLE shots (id INTEGER PRIMARY KEY, bag_id INTEGER)"))
+                && shots.exec(QStringLiteral("CREATE TABLE recipes (id INTEGER PRIMARY KEY, bag_id INTEGER)"))
                 && CoffeeBagStorage::ensureTableStatic(db);
             if (ok && linkedBagId) {
                 CoffeeBag bag;

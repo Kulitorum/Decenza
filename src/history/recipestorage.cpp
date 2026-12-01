@@ -152,9 +152,6 @@ const RecipeCol kCols[] = {
     COL_STR  ("profile_json",          profileJson),
     COL_STR  ("drink_type",            drinkType),
     COL_EPOCH("bag_id",                bagId),
-    COL_STR  ("beanbase_id",           beanBaseId),
-    COL_STR  ("roaster_name",          roasterName),
-    COL_STR  ("coffee_name",           coffeeName),
     COL_EPOCH("equipment_id",          equipmentId),
     COL_DBL  ("dose_g",                doseG),
     // Yield spec (add-yield-ratio-anchor). Plain COL_DBL is correct for
@@ -225,6 +222,8 @@ QVariantMap Recipe::toVariantMap() const
     QVariantMap map;
     for (const RecipeCol& c : kCols)
         map.insert(QString::fromLatin1(c.key), c.get(*this));
+    if (!bag.isEmpty())
+        map.insert(QStringLiteral("bag"), bag);
     return map;
 }
 
@@ -249,6 +248,7 @@ Recipe Recipe::fromVariantMap(const QVariantMap& map)
         if (map.contains(key))
             c.set(recipe, map.value(key));
     }
+    recipe.bag = map.value(QStringLiteral("bag")).toMap();
     return recipe;
 }
 
@@ -670,25 +670,10 @@ void RecipeStorage::requestCreateRecipeImpl(const QVariantMap& recipeMap,
         [recipeMap, newId, created, requestToken, profileDefaults, hasProfileSnapshot](QSqlDatabase& db) {
             Recipe recipe = Recipe::fromVariantMap(recipeMap);
             recipe.lastUsedEpoch = QDateTime::currentSecsSinceEpoch();
-            // Bag-link normalization: a caller that supplies bean identity
-            // without a bag (older MCP/web clients, pre-bag promoted shots)
-            // gets the identity resolved to its open bag ONCE, at save time;
-            // a caller that supplies only a bag adopts the bag's identity so
-            // the display fallback / relink matching key is always populated.
-            if (recipe.bagId <= 0) {
-                const qint64 resolved = resolveOpenBagStatic(db, recipe);
-                recipe.bagId = resolved > 0 ? resolved : 0;
-            } else {
-                const CoffeeBag bag = CoffeeBagStorage::loadBagStatic(db, recipe.bagId);
-                if (bag.isValid()) {
-                    if (recipe.beanBaseId.isEmpty()) recipe.beanBaseId = bag.beanBaseId;
-                    if (recipe.roasterName.isEmpty()) recipe.roasterName = bag.roasterName;
-                    if (recipe.coffeeName.isEmpty()) recipe.coffeeName = bag.coffeeName;
-                } else {
-                    DIAG_WARN(RECIPES, "RecipeStorage") << "create carried unknown bag id"
-                               << recipe.bagId << "- dropping the bag link";
-                    recipe.bagId = 0;
-                }
+            if (recipe.bagId > 0 && !CoffeeBagStorage::loadBagStatic(db, recipe.bagId).isValid()) {
+                DIAG_WARN(RECIPES, "RecipeStorage") << "create carried unknown bag id"
+                           << recipe.bagId << "- dropping the bag link";
+                recipe.bagId = 0;
             }
             // Active-name uniqueness (block-duplicate-active-names): a new recipe
             // (archived = false) may not duplicate another non-archived recipe's
@@ -854,21 +839,9 @@ void RecipeStorage::requestUpdateRecipeImpl(
                 return;
             }
             QVariantMap mergedFields = patchFields;
-            // A patch that re-points the bag link adopts the bag's bean
-            // identity unless the caller set it explicitly — the identity
-            // fields are the display fallback and relink matching key, and
-            // must follow the bag (manual re-point to a different bean).
             const qint64 patchBagId = mergedFields.value(QStringLiteral("bagId")).toLongLong();
             if (patchBagId > 0) {
-                const CoffeeBag bag = CoffeeBagStorage::loadBagStatic(db, patchBagId);
-                if (bag.isValid()) {
-                    if (!mergedFields.contains(QStringLiteral("beanBaseId")))
-                        mergedFields.insert(QStringLiteral("beanBaseId"), bag.beanBaseId);
-                    if (!mergedFields.contains(QStringLiteral("roasterName")))
-                        mergedFields.insert(QStringLiteral("roasterName"), bag.roasterName);
-                    if (!mergedFields.contains(QStringLiteral("coffeeName")))
-                        mergedFields.insert(QStringLiteral("coffeeName"), bag.coffeeName);
-                } else {
+                if (!CoffeeBagStorage::loadBagStatic(db, patchBagId).isValid()) {
                     // Same rule as create: a dangling bag id drops the LINK
                     // KEY, not the whole patch — the web editor re-sends the
                     // stored bagId on every save, and a bag hard-deleted on
@@ -1329,6 +1302,73 @@ qint64 RecipeStorage::insertRecipeRowStatic(QSqlDatabase& db, const Recipe& inpu
     return query.lastInsertId().toLongLong();
 }
 
+QVariantMap RecipeStorage::bagViewStatic(QSqlDatabase& db, qint64 bagId)
+{
+    if (bagId <= 0)
+        return {};
+    const CoffeeBag bag = CoffeeBagStorage::loadBagStatic(db, bagId);
+    if (!bag.isValid())
+        return {};
+    return QVariantMap{
+        {QStringLiteral("id"), bag.id},
+        {QStringLiteral("roasterName"), bag.roasterName},
+        {QStringLiteral("coffeeName"), bag.coffeeName},
+        {QStringLiteral("beanBaseId"), bag.beanBaseId},
+        {QStringLiteral("roastDate"), bag.roastDate},
+        {QStringLiteral("kind"), bag.kind},
+        {QStringLiteral("inInventory"), bag.inInventory},
+    };
+}
+
+QString RecipeStorage::legacyRecipeKindStatic(QSqlDatabase& shotsDb, const Recipe& recipe)
+{
+    const QString tea = QStringLiteral("tea");
+    const QString coffee = QStringLiteral("coffee");
+    if (!recipe.drinkType.isEmpty())
+        return (recipe.drinkType == QLatin1String("tea")
+                || recipe.drinkType == QLatin1String("tea_hotwater")) ? tea : coffee;
+    if (recipe.profileTitle.trimmed().isEmpty() && Recipe::hotWaterActive(recipe.hotWaterJson))
+        return tea;
+    if (recipe.id > 0) {
+        QSqlQuery query(shotsDb);
+        query.prepare("SELECT b.kind, COUNT(*) FROM shots s JOIN coffee_bags b ON b.id = s.bag_id "
+                      "WHERE s.recipe_id = :id GROUP BY b.kind");
+        query.bindValue(":id", recipe.id);
+        qint64 teaShots = 0, coffeeShots = 0;
+        if (query.exec()) {
+            while (query.next())
+                (query.value(0).toString() == tea ? teaShots : coffeeShots) += query.value(1).toLongLong();
+        } else {
+            DIAG_WARN(RECIPES, "RecipeStorage") << "legacy kind shot query failed:" << query.lastError().text();
+        }
+        if (teaShots + coffeeShots > 0)
+            return teaShots > coffeeShots ? tea : coffee;
+    }
+    const QString beverage = QJsonDocument::fromJson(recipe.profileJson.toUtf8())
+        .object().value(QStringLiteral("beverage_type")).toString();
+    return (beverage == QLatin1String("tea_portafilter") || beverage == QLatin1String("tea")) ? tea : coffee;
+}
+
+qint64 RecipeStorage::placeLegacyIdentityStatic(QSqlDatabase& db, QSqlDatabase& shotsDb,
+                                                const Recipe& recipe, CoffeeBag identity)
+{
+    if (identity.beanBaseId.trimmed().isEmpty() && identity.roasterName.trimmed().isEmpty()
+        && identity.coffeeName.trimmed().isEmpty())
+        return 0;
+    identity.kind = legacyRecipeKindStatic(shotsDb, recipe);
+    const qint64 found = CoffeeBagStorage::findSameBeanBagStatic(
+        db, identity, 0, /*openOnly*/ false, CoffeeBagStorage::SameBeanOrder::OpenThenRecent);
+    if (found != 0)
+        return found;
+    CoffeeBag created;
+    created.kind = identity.kind;
+    created.beanBaseId = identity.beanBaseId;
+    created.roasterName = identity.roasterName;
+    created.coffeeName = identity.coffeeName;
+    created.inInventory = false;
+    return CoffeeBagStorage::insertBagStatic(db, created);
+}
+
 Recipe RecipeStorage::loadRecipeStatic(QSqlDatabase& db, qint64 recipeId, bool* querySucceeded)
 {
     if (querySucceeded)
@@ -1341,7 +1381,9 @@ Recipe RecipeStorage::loadRecipeStatic(QSqlDatabase& db, qint64 recipeId, bool* 
     if (query.next()) {
         if (querySucceeded)
             *querySucceeded = true;
-        return recipeFromQueryRow(query);
+        Recipe recipe = recipeFromQueryRow(query);
+        recipe.bag = bagViewStatic(db, recipe.bagId);
+        return recipe;
     }
     if (querySucceeded)
         *querySucceeded = !query.lastError().isValid();
@@ -1458,12 +1500,9 @@ QVector<InventoryRecipe> RecipeStorage::loadInventoryStatic(QSqlDatabase& db, bo
     QSqlQuery query(db);
     // shot_count subquery feeds the delete-vs-archive action: a recipe
     // nothing references is a mistaken creation (trash); one with shots is
-    // history (archive only). bag_in_inventory feeds the stale display
-    // state — NULL when there is no linked bag or its row was deleted.
+    // history (archive only).
     query.prepare(QString("SELECT %1, "
-                          "(SELECT COUNT(*) FROM shots WHERE recipe_id = recipes.id) AS shot_count, "
-                          "(SELECT b.in_inventory FROM coffee_bags b WHERE b.id = recipes.bag_id) "
-                          "  AS bag_in_inventory "
+                          "(SELECT COUNT(*) FROM shots WHERE recipe_id = recipes.id) AS shot_count "
                           "FROM recipes WHERE archived = :archived "
                           "ORDER BY last_used DESC, id DESC").arg(recipeColumnList()));
     query.bindValue(":archived", archived ? 1 : 0);
@@ -1475,24 +1514,19 @@ QVector<InventoryRecipe> RecipeStorage::loadInventoryStatic(QSqlDatabase& db, bo
         *querySucceeded = true;
     // Read the aggregates by alias, not a hardcoded position.
     const int shotCountCol = query.record().indexOf("shot_count");
-    const int bagInInventoryCol = query.record().indexOf("bag_in_inventory");
     while (query.next()) {
         InventoryRecipe entry;
         entry.recipe = recipeFromQueryRow(query);
         if (shotCountCol >= 0)
             entry.shotCount = query.value(shotCountCol).toLongLong();
-        // Stale = the recipe has a bean but its bag is not open: the linked
-        // bag left inventory (finished / deleted), or the migration never
-        // found an open bag to link. Bean-less recipes are never stale.
-        const bool hasBean = !entry.recipe.beanBaseId.isEmpty()
-            || !entry.recipe.roasterName.isEmpty()
-            || !entry.recipe.coffeeName.isEmpty();
-        if (entry.recipe.bagId > 0)
-            entry.stale = bagInInventoryCol < 0
-                || query.value(bagInInventoryCol).toInt() != 1;
-        else
-            entry.stale = hasBean;
         recipes.append(entry);
+    }
+    // One small bag lookup per recipe; recipe lists are short.
+    for (InventoryRecipe& entry : recipes) {
+        entry.recipe.bag = bagViewStatic(db, entry.recipe.bagId);
+        // Stale = linked bag not in inventory (finished or deleted).
+        entry.stale = entry.recipe.bagId > 0
+            && !entry.recipe.bag.value(QStringLiteral("inInventory")).toBool();
     }
     if (query.lastError().isValid() && querySucceeded)
         *querySucceeded = false;
@@ -1589,41 +1623,6 @@ QString bagDisplayName(const CoffeeBag& bag)
 }
 
 } // namespace
-
-qint64 RecipeStorage::resolveOpenBagStatic(QSqlDatabase& db, const Recipe& recipe)
-{
-    // Canonical link first: the strongest identity, survives bag replacement.
-    // exec failures are LOGGED so "no open bag" (a normal display state) is
-    // never confused with a query error.
-    if (!recipe.beanBaseId.isEmpty()) {
-        QSqlQuery query(db);
-        query.prepare("SELECT id FROM coffee_bags WHERE beanbase_id = :bb "
-                      "AND in_inventory = 1 ORDER BY last_used DESC, id DESC LIMIT 1");
-        query.bindValue(":bb", recipe.beanBaseId);
-        if (!query.exec())
-            DIAG_WARN(RECIPES, "RecipeStorage") << "open-bag canonical query failed:"
-                       << query.lastError().text();
-        else if (query.next())
-            return query.value(0).toLongLong();
-    }
-    // Identity fallback: case-insensitive roaster+coffee, matching
-    // CoffeeBagStorage::findBagForShotStatic's identity pass.
-    if (!recipe.roasterName.isEmpty() || !recipe.coffeeName.isEmpty()) {
-        QSqlQuery query(db);
-        query.prepare("SELECT id FROM coffee_bags WHERE in_inventory = 1 "
-                      "AND LOWER(COALESCE(roaster_name,'')) = LOWER(:roaster) "
-                      "AND LOWER(COALESCE(coffee_name,'')) = LOWER(:coffee) "
-                      "ORDER BY last_used DESC, id DESC LIMIT 1");
-        query.bindValue(":roaster", recipe.roasterName);
-        query.bindValue(":coffee", recipe.coffeeName);
-        if (!query.exec())
-            DIAG_WARN(RECIPES, "RecipeStorage") << "open-bag identity query failed:"
-                       << query.lastError().text();
-        else if (query.next())
-            return query.value(0).toLongLong();
-    }
-    return -1;
-}
 
 // static
 bool RecipeStorage::convertLegacyTempOffsetsStatic(QSqlDatabase& db,
@@ -1783,23 +1782,17 @@ QVector<qint64> RecipeStorage::relinkForRestockedBagStatic(QSqlDatabase& db, qin
     const CoffeeBag bag = CoffeeBagStorage::loadBagStatic(db, newBagId);
     if (!bag.isValid() || !bag.inInventory)
         return moved;
-    if (bag.beanBaseId.isEmpty() && bag.roasterName.isEmpty() && bag.coffeeName.isEmpty())
-        return moved;
-
-    // Stale candidates: non-archived recipes with a bean identity whose
-    // linked bag is gone or out of inventory (bag_id NULL covers recipes the
-    // migration could not resolve). MRU-first so twin recipes wake one at a
-    // time — the first claims the (profile, drink type) slot, the dup-guard
-    // holds the rest back.
+    // Stale candidates: non-archived recipes whose linked bag still exists but
+    // is out of inventory, MRU-first so twin recipes wake one at a time — the
+    // first claims the (profile, drink type) slot, the dup-guard holds the rest
+    // back. A candidate wakes when its own bag holds the same bean
+    // (CoffeeBagStorage::sameBeanMatch, the rule roll-on-finish uses).
     QVector<Recipe> candidates;
     {
         QSqlQuery query(db);
         query.prepare(QString(
-            "SELECT %1 FROM recipes WHERE archived = 0 "
-            "AND (COALESCE(beanbase_id,'') <> '' OR COALESCE(roaster_name,'') <> '' "
-            "     OR COALESCE(coffee_name,'') <> '') "
-            "AND (bag_id IS NULL OR NOT EXISTS (SELECT 1 FROM coffee_bags b "
-            "     WHERE b.id = recipes.bag_id AND b.in_inventory = 1)) "
+            "SELECT %1 FROM recipes WHERE archived = 0 AND bag_id IS NOT NULL "
+            "AND EXISTS (SELECT 1 FROM coffee_bags b WHERE b.id = recipes.bag_id AND b.in_inventory = 0) "
             "ORDER BY last_used DESC, id DESC").arg(recipeColumnList()));
         if (!query.exec()) {
             DIAG_WARN(RECIPES, "RecipeStorage") << "wake-on-restock candidate query failed:"
@@ -1810,12 +1803,7 @@ QVector<qint64> RecipeStorage::relinkForRestockedBagStatic(QSqlDatabase& db, qin
             candidates.append(recipeFromQueryRow(query));
     }
     for (const Recipe& recipe : candidates) {
-        const bool canonicalMatch = !recipe.beanBaseId.isEmpty()
-            && recipe.beanBaseId == bag.beanBaseId;
-        const bool identityMatch = (!recipe.roasterName.isEmpty() || !recipe.coffeeName.isEmpty())
-            && recipe.roasterName.compare(bag.roasterName, Qt::CaseInsensitive) == 0
-            && recipe.coffeeName.compare(bag.coffeeName, Qt::CaseInsensitive) == 0;
-        if (!canonicalMatch && !identityMatch)
+        if (CoffeeBagStorage::sameBeanMatch(CoffeeBagStorage::loadBagStatic(db, recipe.bagId), bag) == 0)
             continue;
         if (wouldDuplicateOnBag(db, recipe, newBagId))
             continue;
@@ -1943,8 +1931,17 @@ bool RecipeStorage::importRecipesStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
     // offset verbatim and their dead column is ignored.
     const bool srcHasLegacyTemp = srcColumns.contains(QStringLiteral("temp_override_c"))
         && srcColumns.contains(QStringLiteral("temp_offset_c"));
-    const QString trailingCols = srcHasLegacyTemp
+    QString trailingCols = srcHasLegacyTemp
         ? QStringLiteral(", COALESCE(temp_override_c, 0), temp_offset_c IS NULL") : QString();
+    // A source from before recipes-link-bag-only still stores each recipe's
+    // copied bean identity; read it so a row with no mapped bag can be placed
+    // into a bag on insert, as the upgrade does.
+    const bool srcHasLegacyIdentity = srcColumns.contains(QStringLiteral("roaster_name"))
+        && srcColumns.contains(QStringLiteral("coffee_name"))
+        && srcColumns.contains(QStringLiteral("beanbase_id"));
+    const int legacyIdentityCol = kColCount + (srcHasLegacyTemp ? 2 : 0);
+    if (srcHasLegacyIdentity)
+        trailingCols += QStringLiteral(", beanbase_id, roaster_name, coffee_name");
     QString selectSql = QString("SELECT %1%2 FROM recipes")
         .arg(selectCols.join(QStringLiteral(", ")), trailingCols);
 
@@ -1955,55 +1952,63 @@ bool RecipeStorage::importRecipesStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
     }
 
     int imported = 0, matched = 0;
+    QSet<qint64> usedDestIds;
     while (srcRecipes.next()) {
         Recipe recipe = recipeFromQueryRow(srcRecipes);
         const double legacyAbsTemp = srcHasLegacyTemp ? srcRecipes.value(kColCount).toDouble() : 0.0;
         const bool rowUnconverted = srcHasLegacyTemp && srcRecipes.value(kColCount + 1).toBool();
-        // Remap the source equipment_id to the imported package's new dest id
-        // (EquipmentStorage::importEquipmentStatic ran first). A source id
-        // absent from the map (an unmatched package) becomes 0 -> NULL, as on shots. The bag link is
-        // remapped through the bag id-map the same way (importBagsStatic ran
-        // first); an absent source bag becomes NULL → the stale display
-        // state. The bean identity fields carry verbatim — they are the
-        // relink matching key, so wake-on-restock can later re-home the
-        // recipe.
+        // Remap the source equipment_id and bag_id through the id-maps of the
+        // package and bag imports, which ran first. An unmapped id becomes 0
+        // (NULL).
         recipe.equipmentId = packageIdMap.value(recipe.equipmentId, 0);
         recipe.bagId = bagIdMap.value(recipe.bagId, 0);
 
         qint64 destId = -1;
         if (merge) {
-            // Identity: case-insensitive name + profile_title + bean link
-            // (canonical id when present, else roaster+coffee). A bean-less
-            // recipe matches on empty bean fields.
-            // COALESCE the bound params too: an empty QString can bind as SQL
-            // NULL, and `COALESCE(col,'') = NULL` is never true — that would
-            // stop bean-less recipes (all-empty bean fields) from ever deduping.
+            // Already present: same name and profile title (case-insensitive),
+            // preferring the same archived state, then the highest id. An
+            // archived source recipe matches only archived rows (taking an
+            // active one would leave the source's active recipe of that name
+            // inserted beside it), and a row this import already inserted or
+            // matched is never matched again (archived names are not unique).
             QSqlQuery dupQuery(destDb);
-            dupQuery.prepare(
+            dupQuery.prepare(QStringLiteral(
                 "SELECT id FROM recipes WHERE "
                 "LOWER(COALESCE(name,'')) = LOWER(COALESCE(:name,'')) AND "
-                "LOWER(COALESCE(profile_title,'')) = LOWER(COALESCE(:profile,'')) AND "
-                "COALESCE(beanbase_id,'') = COALESCE(:beanbase,'') AND "
-                "LOWER(COALESCE(roaster_name,'')) = LOWER(COALESCE(:roaster,'')) AND "
-                "LOWER(COALESCE(coffee_name,'')) = LOWER(COALESCE(:coffee,'')) LIMIT 1");
+                "LOWER(COALESCE(profile_title,'')) = LOWER(COALESCE(:profile,''))%1 "
+                "ORDER BY (archived = :archived) DESC, id DESC")
+                .arg(recipe.archived ? QStringLiteral(" AND archived = 1") : QString()));
             dupQuery.bindValue(":name", recipe.name);
             dupQuery.bindValue(":profile", recipe.profileTitle);
-            dupQuery.bindValue(":beanbase", recipe.beanBaseId);
-            dupQuery.bindValue(":roaster", recipe.roasterName);
-            dupQuery.bindValue(":coffee", recipe.coffeeName);
+            dupQuery.bindValue(":archived", recipe.archived ? 1 : 0);
             if (!dupQuery.exec()) {
                 // Without this, an exec failure short-circuits to "no duplicate
                 // found" and silently inserts a duplicate on merge — log so a
                 // dedup DB error is at least visible.
                 DIAG_WARN(RECIPES, "RecipeStorage") << "import dedup query failed (may insert a duplicate):"
                            << dupQuery.lastError().text();
-            } else if (dupQuery.next()) {
-                destId = dupQuery.value(0).toLongLong();
-                matched++;
+            } else {
+                while (dupQuery.next()) {
+                    const qint64 candidate = dupQuery.value(0).toLongLong();
+                    if (usedDestIds.contains(candidate))
+                        continue;
+                    destId = candidate;
+                    matched++;
+                    break;
+                }
             }
         }
 
         if (destId < 0) {
+            if (recipe.bagId <= 0 && srcHasLegacyIdentity) {
+                CoffeeBag identity;
+                identity.beanBaseId = srcRecipes.value(legacyIdentityCol).toString();
+                identity.roasterName = srcRecipes.value(legacyIdentityCol + 1).toString();
+                identity.coffeeName = srcRecipes.value(legacyIdentityCol + 2).toString();
+                const qint64 placed = placeLegacyIdentityStatic(destDb, srcDb, recipe, identity);
+                if (placed > 0)
+                    recipe.bagId = placed;
+            }
             // Unvalidated: a stored row is copied as it is. Validating here let
             // one recipe from before a rule existed roll back the whole import.
             destId = insertRecipeRowStatic(destDb, recipe);
@@ -2043,6 +2048,7 @@ bool RecipeStorage::importRecipesStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
                 }
             }
         }
+        usedDestIds.insert(destId);
         outIdMap.insert(recipe.id, destId);
     }
 

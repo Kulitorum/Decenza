@@ -28,6 +28,14 @@ public:
         m_activeRecipe.insert(QStringLiteral("bagId"), successorBagId);
         m_activeRecipe.insert(QStringLiteral("resolvedBagId"), successorBagId);
     }
+    // bagRemoved: the active recipe's bag was deleted, which unlinked it.
+    void clearActiveRecipeBagLink(qint64 deletedBagId) {
+        if (m_activeRecipe.value(QStringLiteral("bagId")).toLongLong() != deletedBagId)
+            return;
+        m_activeRecipe.insert(QStringLiteral("bagId"), qint64(0));
+        m_activeRecipe.insert(QStringLiteral("resolvedBagId"), qint64(-1));
+        m_activeRecipe.remove(QStringLiteral("bag"));
+    }
     // packageSuperseded: the active recipe's grinder package forked.
     void updateActiveRecipeEquipmentId(qint64 toId) {
         m_activeRecipe.insert(QStringLiteral("equipmentId"), toId);

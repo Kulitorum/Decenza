@@ -1529,9 +1529,6 @@ void MainController::applyCommunitySuggestion(const QVariantMap& s)
         {QStringLiteral("profileTitle"), title},
         {QStringLiteral("profileJson"), profileJson},
         {QStringLiteral("bagId"), bagId},
-        {QStringLiteral("beanBaseId"), fromCard ? s.value(QStringLiteral("beanBaseId")).toString() : dye->dyeBeanBaseId()},
-        {QStringLiteral("roasterName"), fromCard ? s.value(QStringLiteral("roaster")).toString() : dye->dyeBeanBrand()},
-        {QStringLiteral("coffeeName"), coffee},
         {QStringLiteral("equipmentId"), dye->activeEquipmentId() > 0 ? dye->activeEquipmentId() : 0},
         {QStringLiteral("doseG"), s.value(QStringLiteral("doseG")).toDouble()},
         {QStringLiteral("yieldMode"), ratio > 0 ? QStringLiteral("ratio") : QStringLiteral("none")},
@@ -1753,6 +1750,12 @@ void MainController::setupRecipeConnections() {
             [this](qint64 bagId, const QVariantMap&) {
         if (bagId > 0)
             m_recipeStorage->requestRelinkForRestockedBag(bagId);
+    });
+    // Deleting a bag unlinked its recipes in the same transaction: follow in
+    // the active cache before any bag switch reads it, and refresh the lists.
+    connect(m_bagStorage, &CoffeeBagStorage::bagRemoved, this, [this](qint64 bagId) {
+        m_recipeWiring.clearActiveRecipeBagLink(bagId);
+        emit m_recipeStorage->recipesChanged();
     });
     // A bag RETURNING to inventory (un-finished via MCP/web update) wakes
     // stale siblings exactly like a new bag — idempotent + dup-guarded.

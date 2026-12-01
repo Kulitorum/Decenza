@@ -15,6 +15,7 @@
 #include "core/recipeeditfields.h"
 class QSqlDatabase;
 class SerialDbWorker;
+struct CoffeeBag;
 
 // A recipe: a named whole-drink specification (openspec change add-recipes).
 // A profile tells the machine how to push water; a recipe holds the drink —
@@ -62,20 +63,15 @@ struct Recipe {
     // derive via deriveDrinkType.
     QString drinkType;
 
-    // Bag link (recipes-bag-links-ui-polish): the SPECIFIC bag this recipe
-    // is made with; 0 = no bag (bean-less recipes per the optionality
-    // ladder). Activation applies this bag directly — no MRU resolution.
-    // The bean identity fields below are the display fallback and the
-    // matching key for the automatic relink lifecycle (roll-on-finish,
-    // wake-on-restock), never an activation-time resolver input.
+    // The SPECIFIC bag this recipe is made with, and its only bean data
+    // (recipes-link-bag-only); 0 = bean-less. Activation applies this bag
+    // directly — no MRU resolution.
     qint64 bagId = 0;
 
-    // Bean identity: canonical Bean Base id when available, else
-    // roaster+coffee identity. Kept in sync with the linked bag; empty = no
-    // bean linked.
-    QString beanBaseId;
-    QString roasterName;
-    QString coffeeName;
+    // Read-only view of the linked bag (id, roasterName, coffeeName,
+    // beanBaseId, roastDate, kind, inInventory), attached by the loaders and
+    // emitted by toVariantMap() as "bag". Not a column; never written.
+    QVariantMap bag;
 
     qint64 equipmentId = 0;   // FK -> equipment_packages.id; 0 = none
 
@@ -437,6 +433,22 @@ public:
     // Stores recipe.equipmentId as its live package (see liveEquipmentId in
     // the .cpp); updateRecipeFieldsStatic does the same for an equipmentId key.
     static qint64 insertRecipeStatic(QSqlDatabase& db, const Recipe& recipe, WaterAmount::ValidationContext profileContext = {}, QString* waterError = nullptr);
+    // The linked bag as the read-only `bag` map recipes carry; empty when
+    // bagId <= 0 or the bag row no longer exists.
+    static QVariantMap bagViewStatic(QSqlDatabase& db, qint64 bagId);
+    // For a recipe from before recipes-link-bag-only (the upgrade and a
+    // pre-change import source): its bag kind, "tea" or "coffee", from the
+    // stored drink type, else a profile-less hot-water block, else most of
+    // its shots' bags (coffee on a tie; read from `shotsDb`), else a tea-type
+    // embedded profile, else coffee. Installed profiles cannot be read here.
+    static QString legacyRecipeKindStatic(QSqlDatabase& shotsDb, const Recipe& recipe);
+    // Place a legacy recipe's stored bean identity into a bag in `db`: the
+    // bag of the recipe's kind (legacyRecipeKindStatic over `shotsDb`)
+    // holding the same bean (open first, then most recently used), else a
+    // new finished bag with that identity. 0 when the identity is blank, -1
+    // when a query or the insert fails.
+    static qint64 placeLegacyIdentityStatic(QSqlDatabase& db, QSqlDatabase& shotsDb,
+                                            const Recipe& recipe, CoffeeBag identity);
     static Recipe loadRecipeStatic(QSqlDatabase& db, qint64 recipeId,
                                    bool* querySucceeded = nullptr);
     // True when a recipeReady()-shaped map represents a row that no longer
@@ -461,14 +473,6 @@ public:
     // Update only the columns named in `fields` (camelCase Recipe keys).
     static bool updateRecipeFieldsStatic(QSqlDatabase& db, qint64 recipeId, const QVariantMap& fields,
                                         WaterAmount::ValidationContext profileContext = {}, QString* waterError = nullptr);
-
-    // Resolve the recipe's bean identity to the current open bag: beanbase_id
-    // match first, else case-insensitive roaster+coffee identity; in-inventory
-    // bags only, most recently used first. Returns -1 when the recipe has no
-    // bean identity or no open bag of that bean exists. NOT an activation
-    // input anymore (activation uses the hard bag link) — this survives as
-    // the relink matching helper.
-    static qint64 resolveOpenBagStatic(QSqlDatabase& db, const Recipe& recipe);
 
     // Migration 31 data pass (recipe-relative-temp-offset): convert the legacy
     // absolute temp_override_c into the relative temp_offset_c. Touches ONLY

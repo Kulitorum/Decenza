@@ -39,9 +39,8 @@ private slots:
         QCOMPARE(fields.value("hotWaterJson").toString(), record.hotWaterJson);
     }
 
-    // The shot's bag becomes the recipe's hard bag link (recipes link a
-    // specific bag); a pre-bag shot (bagId <= 0) stores no link — the bean
-    // identity fields still carry as the relink matching key.
+    // The shot's bag is the recipe's bean; a pre-bag shot (bagId <= 0) gives
+    // a bean-less recipe.
     void carriesShotBagId() {
         ShotRecord record = sampleShotRecord();
         record.bagId = 5;
@@ -91,8 +90,8 @@ private slots:
         QCOMPARE(fields.value("name").toString(), QStringLiteral("My espresso"));
         QCOMPARE(fields.value("profileTitle").toString(), QStringLiteral("D-Flow / default"));
         QCOMPARE(fields.value("profileJson").toString(), record.profileJson);
-        QCOMPARE(fields.value("roasterName").toString(), QStringLiteral("Roaster"));
-        QCOMPARE(fields.value("coffeeName").toString(), QStringLiteral("Guji"));
+        QVERIFY(!fields.contains("roasterName") && !fields.contains("coffeeName")
+                && !fields.contains("beanBaseId"));
         QCOMPARE(fields.value("equipmentId").toLongLong(), qint64(7));
         QCOMPARE(fields.value("doseG").toDouble(), 18.0);
         // A record with no recorded anchor promotes its target as an
@@ -148,20 +147,6 @@ private slots:
         const QVariantMap noBeanFields = RecipePromotion::fieldsFromShotRecord(
             noBean, "n", std::nullopt, QString());
         QCOMPARE(noBeanFields.value("grindPinned").toString(), QStringLiteral("22"));
-    }
-
-    // A bean link resolved purely through the Bean Base canonical id (no
-    // free-text brand/type on the shot) still carries the canonical id — and
-    // the shot's grind rides along like any other promotion.
-    void beanBaseIdOnlyLinkStillCarries() {
-        ShotRecord record = sampleShotRecord();
-        record.summary.beanBrand.clear();
-        record.summary.beanType.clear();
-        record.beanBaseJson = "{\"visualizerCanonicalId\":\"bb-uuid-1\"}";
-        const QVariantMap fields = RecipePromotion::fieldsFromShotRecord(
-            record, "n", std::nullopt, QString());
-        QCOMPARE(fields.value("grindPinned").toString(), QStringLiteral("22"));
-        QCOMPARE(fields.value("beanBaseId").toString(), QStringLiteral("bb-uuid-1"));
     }
 
     // hasMilkOverride stamps hasMilk onto an existing steam snapshot without

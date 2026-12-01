@@ -150,7 +150,9 @@ struct PendingConfirmation {
 // are refused, and recipe creation no longer inherits grind from a bag.
 // 1.26.0: steam_pitcher presets carry their own weight-timed rate (secPerGramMilk);
 // the single global steam rate is gone.
-inline constexpr const char* McpSurfaceVersion = "1.26.0";
+// 1.27.0: recipe_* name a bean only by bagId (bean keys refused); `bean` is gone and
+// `bag` gains beanBaseId.
+inline constexpr const char* McpSurfaceVersion = "1.27.0";
 // Fingerprint of the tool surface this version was recorded against. Update it in
 // the same edit as the version; the check prints the value to paste.
 inline constexpr const char* McpSurfaceFingerprint = "d8c6cbeeb921";

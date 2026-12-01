@@ -386,7 +386,7 @@ private slots:
         QCOMPARE(secondCreated.size(), 0);
         QTRY_COMPARE_WITH_TIMEOUT(second->recipes().size(), 1, 5000);
         const auto original = second->editableSnapshot(second->recipes().first().toMap());
-        QCOMPARE(original.size(), 18);
+        QCOMPARE(original.size(), 15);
         QSignalSpy firstUpdated(first, &RecipeService::recipeUpdated);
         QSignalSpy secondUpdated(second, &RecipeService::recipeUpdated);
         QSignalSpy conflict(second, &RecipeService::recipeUpdateFailed);
@@ -483,9 +483,6 @@ private slots:
             seed.profileTitle = QStringLiteral("Test profile");
             seed.drinkType = QStringLiteral("espresso");
             seed.bagId = originalBagId;
-            seed.beanBaseId = originalBag.beanBaseId;
-            seed.roasterName = originalBag.roasterName;
-            seed.coffeeName = originalBag.coffeeName;
             seed.createdFromShotId = 731;
             seed.doseG = 18.5;
             seed.yieldMode = QStringLiteral("ratio");
@@ -607,11 +604,12 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(recipeRow().value(QStringLiteral("bagId")).toLongLong(),
                                   replacementBagId, 15000);
         const QVariantMap afterRelink = recipeRow();
-        QCOMPARE(afterRelink.value(QStringLiteral("beanBaseId")).toString(),
+        const QVariantMap relinkedBag = afterRelink.value(QStringLiteral("bag")).toMap();
+        QCOMPARE(relinkedBag.value(QStringLiteral("beanBaseId")).toString(),
                  QStringLiteral("new-bean-id"));
-        QCOMPARE(afterRelink.value(QStringLiteral("roasterName")).toString(),
+        QCOMPARE(relinkedBag.value(QStringLiteral("roasterName")).toString(),
                  QStringLiteral("New Roaster"));
-        QCOMPARE(afterRelink.value(QStringLiteral("coffeeName")).toString(),
+        QCOMPARE(relinkedBag.value(QStringLiteral("coffeeName")).toString(),
                  QStringLiteral("New Coffee"));
         QCOMPARE(afterRelink.value(QStringLiteral("profileTitle")).toString(),
                  QStringLiteral("Test profile"));
@@ -620,6 +618,29 @@ private slots:
         QCOMPARE(afterRelink.value(QStringLiteral("yieldValue")).toDouble(), 2.1);
         QCOMPARE(afterRelink.value(QStringLiteral("grindPinned")).toString(), QStringLiteral("4.2"));
         QCOMPARE(afterRelink.value(QStringLiteral("rpmPinned")).toLongLong(), 780);
+
+        // A retired bean key is refused with an error naming it, on create, on
+        // an update patch, and in an update's precondition snapshot.
+        auto expectRetired = [&](const QString& operation, const QString& key) {
+            QTRY_VERIFY_WITH_TIMEOUT(!operations.isEmpty(), 5000);
+            const QList<QVariant> refusedOp = operations.takeFirst();
+            QCOMPARE(refusedOp.at(1).toString(), operation);
+            QVERIFY(!refusedOp.at(2).toBool());
+            QVERIFY2(refusedOp.at(4).toString().contains(key), qPrintable(refusedOp.at(4).toString()));
+        };
+        QVariantMap createFields = service->editableSnapshot(afterRelink);
+        createFields.remove(QStringLiteral("archived"));
+        createFields.insert(QStringLiteral("name"), QStringLiteral("Retired key"));
+        createFields.insert(QStringLiteral("roasterName"), QStringLiteral("Old"));
+        service->requestCreateRecipe(createFields);
+        expectRetired(QStringLiteral("create"), QStringLiteral("roasterName"));
+        const QVariantMap expected = service->editableSnapshot(afterRelink);
+        service->requestUpdateRecipe(recipeId, {{QStringLiteral("coffeeName"), QStringLiteral("X")}}, expected);
+        expectRetired(QStringLiteral("update"), QStringLiteral("coffeeName"));
+        QVariantMap oldExpected = expected;
+        oldExpected.insert(QStringLiteral("beanBaseId"), QString());
+        service->requestUpdateRecipe(recipeId, {{QStringLiteral("doseG"), 19.0}}, oldExpected);
+        expectRetired(QStringLiteral("update"), QStringLiteral("beanBaseId"));
     }
 
     void recipeDisconnectDoesNotReplayAcceptedMutation()
