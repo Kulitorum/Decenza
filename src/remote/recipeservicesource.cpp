@@ -344,11 +344,17 @@ void NativeRecipeServiceSource::execute(QString requestId, QString operation,
         return;
     }
 
+    // An older client naming a retired bean key, in its fields or a precondition
+    // snapshot, gets told why on every operation, not a generic refusal.
+    QString retired = RecipeEditFields::retiredBeanKeyError(fields);
+    if (retired.isEmpty())
+        retired = RecipeEditFields::retiredBeanKeyError(expectedEditable);
+    if (!retired.isEmpty()) {
+        finishOperation(requestId, operation, false, recipeId, retired);
+        return;
+    }
+
     if (operation == QLatin1String("create")) {
-        if (const QString retired = RecipeEditFields::retiredBeanKeyError(fields); !retired.isEmpty()) {
-            finishOperation(requestId, operation, false, recipeId, retired);
-            return;
-        }
         const QString waterError = RecipeEditFields::waterError(
             fields.value(QStringLiteral("profileTitle")).toString(), fields.value(QStringLiteral("hotWaterJson")).toString());
         if (!waterError.isEmpty()) {
@@ -390,15 +396,6 @@ void NativeRecipeServiceSource::execute(QString requestId, QString operation,
         || operation == QLatin1String("archive")
         || operation == QLatin1String("restore")
         || operation == QLatin1String("relink")) {
-        // An older client's patch or precondition snapshot naming a retired
-        // bean key gets told why, not a generic refusal.
-        QString retired = RecipeEditFields::retiredBeanKeyError(fields);
-        if (retired.isEmpty())
-            retired = RecipeEditFields::retiredBeanKeyError(expectedEditable);
-        if (!retired.isEmpty()) {
-            finishOperation(requestId, operation, false, recipeId, retired);
-            return;
-        }
         if (recipeId <= 0 || !normalizeEditableSnapshot(&expectedEditable)) {
             DIAG_WARN(RECIPES, "RecipeService") << operation << "of recipe" << recipeId
                 << "refused: the request carried no usable snapshot of the recipe";

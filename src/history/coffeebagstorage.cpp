@@ -1173,6 +1173,10 @@ qint64 CoffeeBagStorage::findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag
             matches.append({query.value(0).toLongLong(), match, query.value(5).toBool(),
                             query.value(6).toLongLong()});
     }
+    if (query.lastError().isValid()) {  // next() ends on an error as at the last row
+        DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "same-bean scan failed:" << query.lastError().text();
+        return -1;
+    }
     if (matches.isEmpty())
         return 0;
     std::sort(matches.begin(), matches.end(), [order](const Candidate& x, const Candidate& y) {

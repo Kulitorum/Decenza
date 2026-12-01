@@ -1809,6 +1809,9 @@ QVector<qint64> RecipeStorage::relinkForRestockedBagStatic(QSqlDatabase& db, qin
         }
         while (query.next())
             candidates.append(recipeFromQueryRow(query));
+        if (query.lastError().isValid())  // the relinks below are still right, just fewer
+            DIAG_WARN(RECIPES, "RecipeStorage") << "wake-on-restock candidate scan stopped early:"
+                       << query.lastError().text();
     }
     for (const Recipe& recipe : candidates) {
         if (CoffeeBagStorage::sameBeanMatch(CoffeeBagStorage::loadBagStatic(db, recipe.bagId), bag) == 0)

@@ -590,6 +590,22 @@ private slots:
         QCOMPARE(c->activeRecipe().value("resolvedBagId").toLongLong(), qint64(42));
     }
 
+    // Deleting the active recipe's bag unlinks it: the dial dropping that bag
+    // must not then read as a bag swap that deactivates the recipe.
+    void bagDeleteClearsTheLinkWithoutDeactivating() {
+        auto* c = make();
+        dial.recipeId = 7;
+        dial.bagId = 5;
+        QVariantMap row = coffeeRow(7, "3.0");
+        row.insert("bagId", 5);
+        c->onRecipeReady(7, row);
+        QVERIFY(!c->clearActiveRecipeBagLink(6));
+        QVERIFY(c->clearActiveRecipeBagLink(5));
+        QCOMPARE(c->activeRecipe().value("bagId").toLongLong(), qint64(0));
+        dial.bagId = -1;
+        QVERIFY(!c->shouldDeactivateOnBagChange(false));
+    }
+
     void equipmentMutatorFollowsFork() {
         auto* c = make();
         dial.recipeId = 7;

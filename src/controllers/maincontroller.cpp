@@ -1754,7 +1754,8 @@ void MainController::setupRecipeConnections() {
     // Deleting a bag unlinked its recipes in the same transaction: follow in
     // the active cache before any bag switch reads it, and refresh the lists.
     connect(m_bagStorage, &CoffeeBagStorage::bagRemoved, this, [this](qint64 bagId) {
-        m_recipeWiring.clearActiveRecipeBagLink(bagId);
+        if (m_recipeWiring.clearActiveRecipeBagLink(bagId))
+            emit activeRecipeChanged();
         emit m_recipeStorage->recipesChanged();
     });
     // A bag RETURNING to inventory (un-finished via MCP/web update) wakes
