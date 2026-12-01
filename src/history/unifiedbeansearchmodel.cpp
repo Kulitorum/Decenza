@@ -1,6 +1,7 @@
 #include "core/diagnosticlogging.h"
 #include "unifiedbeansearchmodel.h"
 #include "coffeebagstorage.h"
+#include "bagjoin.h"
 #include "network/beanbaseclient.h"
 #include "core/dbutils.h"
 
@@ -13,11 +14,6 @@
 #include <QDebug>
 
 namespace {
-
-QString identityKey(const QString& roaster, const QString& coffee)
-{
-    return roaster.trimmed().toLower() + QLatin1Char('|') + coffee.trimmed().toLower();
-}
 
 bool matchesQuery(const QVariantMap& row, const QString& query)
 {
@@ -234,22 +230,27 @@ QVariantList UnifiedBeanSearchModel::queryHistoryStatic(QSqlDatabase& db, const 
     // Tea mode (add-recipe-wizard-tea): shots don't record the bag kind, so
     // the tea re-buy lane keeps only identities that belong to a KNOWN tea
     // bag (by bag_id or roaster+coffee identity, in inventory or not).
+    using BagJoin::Field;
+    const QString brand = BagJoin::col(Field::Roaster);
+    const QString type = BagJoin::col(Field::Coffee);
     query.prepare(QStringLiteral(
-        "SELECT bean_brand, bean_type, beanbase_id, beanbase_json, roast_level, "
+        "SELECT %1, %2, %3, %4, %5, "
         "       eg.brand AS grinder_brand, eg.model AS grinder_model, "
         "       json_extract(eg.attrs, '$.burrs') AS grinder_burrs, grinder_setting, "
         "       dose_weight, yield_override, MAX(timestamp) AS last_ts, "
-        "       yield_mode, yield_anchor_value, rpm "
-        "FROM shots s "
+        "       s.yield_mode, yield_anchor_value, rpm "
+        "FROM shots s %6 "
         "LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder' "
-        "WHERE (COALESCE(bean_brand,'') <> '' OR COALESCE(bean_type,'') <> '') "
-        "  AND (:filter = '' OR bean_brand LIKE :like OR bean_type LIKE :like) "
+        "WHERE (COALESCE(%1,'') <> '' OR COALESCE(%2,'') <> '') "
+        "  AND (:filter = '' OR %1 LIKE :like OR %2 LIKE :like) "
         "  AND (COALESCE(:kind,'') = '' OR EXISTS (SELECT 1 FROM coffee_bags cb "
-        "       WHERE COALESCE(cb.kind,'coffee') = :kind AND (cb.id = s.bag_id "
-        "          OR (LOWER(COALESCE(cb.roaster_name,'')) = LOWER(COALESCE(s.bean_brand,'')) "
-        "              AND LOWER(COALESCE(cb.coffee_name,'')) = LOWER(COALESCE(s.bean_type,'')))))) "
-        "GROUP BY COALESCE(beanbase_id, LOWER(COALESCE(bean_brand,'')) || '|' || LOWER(COALESCE(bean_type,''))) "
-        "ORDER BY last_ts DESC LIMIT :limit"));
+        "       WHERE COALESCE(cb.kind,'coffee') = :kind AND (cb.id = %7 OR (%8)))) "
+        "GROUP BY COALESCE(%3, %9) "
+        "ORDER BY last_ts DESC LIMIT :limit")
+        .arg(brand, type, BagJoin::col(Field::BeanBaseId), BagJoin::col(Field::BeanBaseJson),
+             BagJoin::col(Field::RoastLevel), BagJoin::joins(), BagJoin::col(Field::BagId),
+             BagJoin::identityMatchSql(QStringLiteral("cb.roaster_name"), QStringLiteral("cb.coffee_name")),
+             BagJoin::identityKeySql()));
     query.bindValue(":filter", filter);
     query.bindValue(":like", QStringLiteral("%%%1%%").arg(filter));
     query.bindValue(":kind", kind);
@@ -295,7 +296,7 @@ QVariantList UnifiedBeanSearchModel::queryHistoryStatic(QSqlDatabase& db, const 
             row["yieldMode"] = mode;
         }
 
-        const QString key = identityKey(row["roasterName"].toString(), row["coffeeName"].toString());
+        const QString key = BagJoin::identityKey(row["roasterName"].toString(), row["coffeeName"].toString());
         const auto existing = indexByName.constFind(key);
         if (existing != indexByName.constEnd()) {
             QVariantMap kept = rows[existing.value()].toMap();
@@ -323,7 +324,7 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
 
     // Identity indexes of inventory bags for absorption.
     QHash<QString, int> invByCanonicalId;  // beanBaseId -> tier0 index
-    QHash<QString, int> invByName;         // roaster|coffee -> tier0 index
+    QHash<QString, int> invByName;         // BagJoin::identityKey -> tier0 index
     for (const QVariant& v : inventoryBags) {
         QVariantMap bag = v.toMap();
         if (!matchesQuery(bag, query))
@@ -338,8 +339,8 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
         const QString canonicalId = bag.value("beanBaseId").toString();
         if (!canonicalId.isEmpty())
             invByCanonicalId.insert(canonicalId, idx);
-        invByName.insert(identityKey(bag.value("roasterName").toString(),
-                                     bag.value("coffeeName").toString()), idx);
+        invByName.insert(BagJoin::identityKey(bag.value("roasterName").toString(),
+                                              bag.value("coffeeName").toString()), idx);
         tier0.append(bag);
     }
 
@@ -352,8 +353,8 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
         const QString canonicalId = h.value("beanBaseId").toString();
         if (!canonicalId.isEmpty())
             histByCanonicalId.insert(canonicalId, i);
-        histByName.insert(identityKey(h.value("roasterName").toString(),
-                                      h.value("coffeeName").toString()), i);
+        histByName.insert(BagJoin::identityKey(h.value("roasterName").toString(),
+                                               h.value("coffeeName").toString()), i);
     }
 
     for (const QVariant& v : canonicalResults) {
@@ -361,7 +362,7 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
         const QString canonicalId = entry.value("id").toString();
         const QString roaster = entry.value("roasterName").toString();
         const QString coffee = entry.value("roastName").toString();
-        const QString nameKey = identityKey(roaster, coffee);
+        const QString nameKey = BagJoin::identityKey(roaster, coffee);
 
         // Absorbed into an inventory bag — never offer to re-create it.
         if (invByCanonicalId.contains(canonicalId) || invByName.contains(nameKey)) {
@@ -431,8 +432,8 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
         if (!matchesQuery(h, query))
             continue;
         const QString canonicalId = h.value("beanBaseId").toString();
-        const QString nameKey = identityKey(h.value("roasterName").toString(),
-                                            h.value("coffeeName").toString());
+        const QString nameKey = BagJoin::identityKey(h.value("roasterName").toString(),
+                                                     h.value("coffeeName").toString());
         if ((!canonicalId.isEmpty() && invByCanonicalId.contains(canonicalId))
             || invByName.contains(nameKey))
             continue;  // absorbed into the bag's Tier 0 row

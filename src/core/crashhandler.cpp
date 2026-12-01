@@ -280,9 +280,9 @@ static void writeBacktraceToFile(FILE* f)
 // kTombstoneSummaryBudget AHEAD of this capture, at the next launch (plus one
 // ~130-char line when the tombstone is of a second fault). On the
 // 5000 path that leaves this capture ~650-1200 chars, depending on the last
-// debug message. That is the part that gives way because the summary keeps
-// the head and the tail of ART's abort message, and a ref-table dump's
-// Summary, naming the leaked class, is its tail. On the 10000 path
+// debug message. That is the part that gives way because the summary already
+// keeps the reason and, for a ref-table dump, the top of the Summary that
+// names the leaked class (see summarizeTombstone()). On the 10000 path
 // insertTombstoneSummary() drops the backtrace instead when the whole overruns
 // and the tombstone holds the whole crashing thread of this same crash.
 //
@@ -2012,13 +2012,26 @@ CrashHandler::TombstoneSummary CrashHandler::summarizeTombstone(const QByteArray
     }
 
     if (!t.abortMessage.isEmpty()) {
-        // Head and tail: ART puts the reason first and, for a reference-table
-        // overflow, the Summary naming the leaked class last.
+        // Head and tail: ART puts the reason first, and a CheckJNI error ends
+        // with the calling method. A reference-table dump also keeps the top of
+        // its Summary, which ART sorts largest count first
+        // (SummaryElementComparator, art/runtime/reference_table.cc), so the
+        // leaked class is mid-message and the tail holds only "1 of" lines (#2288).
         constexpr qsizetype kAbortHead = 250;
         constexpr qsizetype kAbortTail = 550;
+        constexpr qsizetype kSummaryTop = 400;
         QString msg = t.abortMessage.trimmed();
-        if (msg.size() > kAbortHead + kAbortTail)
-            msg = msg.left(kAbortHead) + QStringLiteral(" … ") + msg.right(kAbortTail);
+        if (msg.size() > kAbortHead + kAbortTail) {
+            const qsizetype summaryAt = msg.indexOf(QLatin1String("Summary:"));
+            if (summaryAt >= 0 && msg.size() - summaryAt > kAbortTail) {
+                const qsizetype head = qMin(kAbortHead, summaryAt);
+                msg = msg.left(head) + (summaryAt > head ? QStringLiteral(" … ") : QString())
+                    + msg.mid(summaryAt, kSummaryTop) + QStringLiteral(" … ")
+                    + msg.right(kAbortTail - kSummaryTop);
+            } else {
+                msg = msg.left(kAbortHead) + QStringLiteral(" … ") + msg.right(kAbortTail);
+            }
+        }
         out += QStringLiteral("  Abort message: %1\n")
                    .arg(msg.replace(QLatin1Char('\n'), QStringLiteral("\n    ")));
     }

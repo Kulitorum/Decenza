@@ -531,6 +531,28 @@ private slots:
                      matchingCard.value(QStringLiteral("avgEnjoyment")).toInt());
             QCOMPARE(result.value(QStringLiteral("notes")).toList().size(), 1);
         }
+
+        // A spelling variant of a bean joins its card, the card shows the
+        // latest stored spelling, and its details count the same shots.
+        shot.timestamp++;
+        shot.uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        shot.beanBrand = QStringLiteral("named ROASTER ");
+        shot.espressoNotes.clear();
+        QVERIFY(ShotHistoryStorage::saveShotStatic(dbPath, shot) > 0);
+        storage.requestAutoFavorites(QStringLiteral("bean"), 10);
+        QTRY_COMPARE_WITH_TIMEOUT(favorites.size(), 1, 15000);
+        QVariantMap variantCard;
+        for (const auto& row : favorites.takeFirst().at(0).toList()) {
+            if (!row.toMap().value(QStringLiteral("beanBrand")).toString().isEmpty())
+                variantCard = row.toMap();
+        }
+        QCOMPARE(variantCard.value(QStringLiteral("beanBrand")).toString(), QStringLiteral("named ROASTER "));
+        QCOMPARE(variantCard.value(QStringLiteral("shotCount")).toInt(), 2);
+        storage.requestAutoFavoriteGroupDetails(QStringLiteral("bean"),
+            variantCard.value(QStringLiteral("beanBrand")).toString(),
+            variantCard.value(QStringLiteral("beanType")).toString(), QString(), 0, QString());
+        QTRY_COMPARE_WITH_TIMEOUT(details.size(), 1, 15000);
+        QCOMPARE(details.takeFirst().at(0).toMap().value(QStringLiteral("shotCount")).toInt(), 2);
     }
 
     void autoFavoritesPreferencesValidateAndRejectStaleWrites()

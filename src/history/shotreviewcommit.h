@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bagjoin.h"
 #include "coffeebagstorage.h"
 #include "recipestorage.h"
 #include "equipmentstorage.h"
@@ -60,19 +61,19 @@ inline QString stageShotReviewWrites(QSqlDatabase& db, const DbWriteTxn& transac
 
     // The confirmation is for a saved correction, so verify the approved
     // fields against the row under the same write lock as the record updates.
-    static const QMap<QString, QString> columns{
-        {QStringLiteral("bagId"), QStringLiteral("bag_id")},
-        {QStringLiteral("beanBrand"), QStringLiteral("bean_brand")},
-        {QStringLiteral("beanType"), QStringLiteral("bean_type")},
-        {QStringLiteral("roastDate"), QStringLiteral("roast_date")},
-        {QStringLiteral("roastLevel"), QStringLiteral("roast_level")},
-        {QStringLiteral("beanBaseId"), QStringLiteral("beanbase_id")},
-        {QStringLiteral("beanBaseJson"), QStringLiteral("beanbase_json")},
-        {QStringLiteral("doseWeight"), QStringLiteral("dose_weight")},
-        {QStringLiteral("grinderSetting"), QStringLiteral("grinder_setting")},
-        {QStringLiteral("rpm"), QStringLiteral("rpm")},
-        {QStringLiteral("equipmentId"), QStringLiteral("equipment_id")},
-        {QStringLiteral("barista"), QStringLiteral("barista")}};
+    using BagJoin::Field;
+    static const QMap<QString, QString> columns = [] {
+        QMap<QString, QString> map;
+        for (Field f : {Field::BagId, Field::Roaster, Field::Coffee, Field::RoastDate, Field::RoastLevel,
+                        Field::BeanBaseId, Field::BeanBaseJson})
+            map.insert(QLatin1String(BagJoin::column(f).key), BagJoin::col(f));
+        map.insert(QStringLiteral("doseWeight"), QStringLiteral("s.dose_weight"));
+        map.insert(QStringLiteral("grinderSetting"), QStringLiteral("s.grinder_setting"));
+        map.insert(QStringLiteral("rpm"), QStringLiteral("s.rpm"));
+        map.insert(QStringLiteral("equipmentId"), QStringLiteral("s.equipment_id"));
+        map.insert(QStringLiteral("barista"), QStringLiteral("s.barista"));
+        return map;
+    }();
     if (approvedPatch.isEmpty()) return QStringLiteral("invalid");
     QStringList selectedColumns;
     for (auto it = approvedPatch.cbegin(); it != approvedPatch.cend(); ++it) {
@@ -80,7 +81,8 @@ inline QString stageShotReviewWrites(QSqlDatabase& db, const DbWriteTxn& transac
         selectedColumns.append(columns.value(it.key()));
     }
     QSqlQuery shot(db);
-    if (!shot.prepare(QStringLiteral("SELECT %1 FROM shots WHERE id = ?").arg(selectedColumns.join(QLatin1Char(',')))))
+    if (!shot.prepare(QStringLiteral("SELECT %1 FROM shots s %2 WHERE s.id = ?")
+                          .arg(selectedColumns.join(QLatin1Char(',')), BagJoin::joins())))
         return QStringLiteral("unavailable");
     shot.addBindValue(shotId);
     if (!shot.exec() || !shot.next()) return QStringLiteral("staleShot");

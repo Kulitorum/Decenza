@@ -12,6 +12,7 @@
 #include "relayclient.h"
 #include "localnetworkaccess.h"
 #include "webdebuglogger.h"
+#include "../history/bagjoin.h"
 #include "../history/shothistorystorage.h"
 #include "../history/equipmentstorage.h"
 #include "../ble/de1device.h"
@@ -112,16 +113,18 @@ static bool queryShotList(QSqlDatabase& db, QVariantList& result) {
     // two tables collide on ten names — deliberately not enumerated here: an
     // enumerated copy of that list went stale, omitted `profile_json`, and that
     // omission is what silently emptied the MCP shots_list query.
-    if (!query.prepare(R"(
+    const QString shotsAlias = QStringLiteral("shots");
+    if (!query.prepare(QString(R"(
         SELECT shots.id, shots.uuid, shots.timestamp, shots.profile_name, shots.duration_seconds,
-               shots.final_weight, shots.dose_weight, shots.bean_brand, shots.bean_type,
+               shots.final_weight, shots.dose_weight, %1, %2,
                shots.enjoyment, shots.visualizer_id, shots.grinder_setting,
                shots.temperature_override, shots.yield_override, shots.beverage_type,
                shots.drink_tds, shots.drink_ey, shots.rpm,
                shots.recipe_id, r.name, r.drink_type, r.archived
-        FROM shots LEFT JOIN recipes r ON r.id = shots.recipe_id
+        FROM shots %3 LEFT JOIN recipes r ON r.id = shots.recipe_id
         ORDER BY shots.timestamp DESC LIMIT 1000
-    )") || !query.exec()) {
+    )").arg(BagJoin::col(BagJoin::Field::Roaster, shotsAlias), BagJoin::col(BagJoin::Field::Coffee, shotsAlias),
+            BagJoin::joins(shotsAlias))) || !query.exec()) {
         DIAG_WARN(NETWORK, "ShotServer") << "Shot list query failed:" << query.lastError().text();
         return false;
     }

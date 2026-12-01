@@ -269,7 +269,7 @@ public:
                                     qint64 targetEquipmentId = 0,
                                     const QString& targetProfileName = QString());
 
-    // Case-folded so SQL scope resolution, fitting and the History cache agree.
+    // BagJoin's rule (trim, ASCII case), so SQL scope resolution, fitting and the History cache agree.
     static QString coffeeNameKey(const QString& name);
 
     // A physical-scale curve with a recorded mounting: the only shots a calibration may learn from.

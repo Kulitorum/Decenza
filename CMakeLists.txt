@@ -1262,6 +1262,7 @@ set(HEADERS
     src/history/recipepromotion.h
     src/history/unifiedbeansearchmodel.h
     src/history/equipmentjoin.h
+    src/history/bagjoin.h
     src/history/shotprojection.h
     src/history/shotcomparison.h
     src/history/shotcomparisontext.h

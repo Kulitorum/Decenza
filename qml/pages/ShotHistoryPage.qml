@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtQuick.Templates as T
 import QtQuick.Layouts
 import Decenza
+import "../components/BagName.js" as BagName
 
 T.Page {
     id: shotHistoryPage
@@ -907,7 +908,7 @@ T.Page {
                     }
 
                     function beanText() {
-                        return (model.beanBrand || "") + (model.beanType ? " " + model.beanType : "")
+                        return BagName.shotFullName(model)
                     }
 
                     // Everything on the secondary line except the pinned grind. The
@@ -964,7 +965,7 @@ T.Page {
                         }
                         if (model.profileName) parts.push(model.profileName)
                         if (model.dateTime) parts.push(model.dateTime)
-                        var bean = (model.beanBrand || "") + (model.beanType ? " " + model.beanType : "")
+                        var bean = BagName.shotFullName(model)
                         if (bean) parts.push(bean)
                         var doseVal = model.doseWeightG || 0
                         var yieldVal = model.finalWeightG || 0

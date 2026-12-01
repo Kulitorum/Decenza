@@ -4,6 +4,7 @@
 #include "mcptools_shots_helpers.h"
 #include "mcplogfilter.h"
 #include "mcpworker.h"
+#include "../history/bagjoin.h"
 #include "../history/shotcomparison.h"
 #include "../history/shothistorystorage.h"
 #include "../ai/shotsummarizer.h"
@@ -177,27 +178,32 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                     // — recompute it from the two CREATE TABLEs plus their
                     // ALTER TABLE ADD COLUMN migrations if you need it. Qualifying
                     // unconditionally is what makes the list not matter.
-                    QString sql = "SELECT s.id, s.timestamp, s.profile_name, s.dose_weight, s.final_weight, "
+                    QString sql = QStringLiteral(
+                                  "SELECT s.id, s.timestamp, s.profile_name, s.dose_weight, s.final_weight, "
                                   "s.duration_seconds, s.enjoyment, "
                                   "s.grinder_setting, s.rpm, eg.model AS grinder_model, "
-                                  "s.espresso_notes, s.bean_brand, s.bean_type, s.yield_override, s.profile_json, "
+                                  "s.espresso_notes, %1, s.yield_override, s.profile_json, "
                                   "s.stopped_by, s.recipe_id, r.name AS recipe_name "
-                                  "FROM shots s "
+                                  "FROM shots s %2 "
                                   "LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder' "
                                   "LEFT JOIN recipes r ON r.id = s.recipe_id "
-                                  "WHERE 1=1 ";
-                    // Aliased `s` as well, though it does NOT join: it lets the shared
+                                  "WHERE 1=1 ")
+                        .arg(BagJoin::selectList({BagJoin::Field::Roaster, BagJoin::Field::Coffee}),
+                             BagJoin::joins());
+                    // Aliased `s` as well, though it skips the equipment and recipe joins: it lets the shared
                     // WHERE fragments below carry one qualified spelling instead of
                     // two that can drift apart.
-                    QString countSql = "SELECT COUNT(*) FROM shots s WHERE 1=1 ";
+                    QString countSql = QStringLiteral("SELECT COUNT(*) FROM shots s %1 WHERE 1=1 ").arg(BagJoin::joins());
 
                     if (!profileFilter.isEmpty()) {
                         sql += " AND s.profile_name LIKE :profileFilter";
                         countSql += " AND s.profile_name LIKE :profileFilter";
                     }
                     if (!beanFilter.isEmpty()) {
-                        sql += " AND s.bean_brand LIKE :beanFilter";
-                        countSql += " AND s.bean_brand LIKE :beanFilter";
+                        const QString beanFilterSql =
+                            QStringLiteral(" AND %1 LIKE :beanFilter").arg(BagJoin::col(BagJoin::Field::Roaster));
+                        sql += beanFilterSql;
+                        countSql += beanFilterSql;
                     }
                     if (minEnjoyment > 0) {
                         sql += " AND s.enjoyment >= :minEnjoyment";
@@ -278,8 +284,8 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                                 shot["recipeName"] = recipeName;
                             }
                             shot["notes"] = query.value("espresso_notes").toString();
-                            shot["beanBrand"] = query.value("bean_brand").toString();
-                            shot["beanType"] = query.value("bean_type").toString();
+                            shot["beanBrand"] = BagJoin::value(query, BagJoin::Field::Roaster);
+                            shot["beanType"] = BagJoin::value(query, BagJoin::Field::Coffee);
                             // #1161: why the shot ended. Sparse-emit the
                             // meaningful values; omit "profileEnd"/"" (the
                             // AI falls back to yield-vs-targetWeightG).

@@ -10,6 +10,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Effects
 import Decenza
+import "BagName.js" as BagName
 
 // Shared profile picker (profile-picker spec): search, filter chips, sort,
 // bean-ranked tiers and a virtualised card grid, hosted by ProfileSelectorPage
@@ -264,7 +265,7 @@ Item {
 
     // One row: exact-bean matches first (reason "used with <bean>"), then the
     // knowledge / similar-bean recommendations.
-    readonly property string beanLabel: picker.beanType !== "" ? picker.beanType : picker.beanBrand
+    readonly property string beanLabel: BagName.shortName({ roasterName: picker.beanBrand, coffeeName: picker.beanType })
     readonly property var recommendedList: {
         var out = []
         var usedWith = TranslationManager.translate("profilepicker.reason.usedWith", "used with %1").arg(picker.beanLabel)

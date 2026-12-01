@@ -33,6 +33,7 @@
 #include "visualizernotes.h"
 #include "visualizersync.h"
 #include "../core/translationmanager.h"
+#include "../history/bagjoin.h"
 #include "../history/coffeebagstorage.h"
 #include "../core/dbutils.h"
 #include "../history/shothistorystorage.h"
@@ -742,8 +743,8 @@ void VisualizerUploader::sendNextBeanRepair()
         const QDateTime when = QDateTime::fromSecsSinceEpoch(repair.timestamp);
         DIAG_DEBUG(VISUALIZER, "VisualizerUploader").noquote() << "Visualizer bean repair"
                            << when.toString(Qt::ISODate)
-                           << "server:" << (remoteBrand + QLatin1String(" / ") + remoteType)
-                           << "-> app:" << (repair.beanBrand + QLatin1String(" / ") + repair.beanType)
+                           << "server:" << BagJoin::beanLabel(remoteBrand, remoteType)
+                           << "-> app:" << BagJoin::beanLabel(repair.beanBrand, repair.beanType)
                            << "| canonical:"
                            << (repair.canonicalId.isEmpty() ? QStringLiteral("clear")
                                                             : QStringLiteral("keep"));
@@ -911,8 +912,8 @@ void VisualizerUploader::sendBeanRepairPatch(const BeanRepair& repair)
                 DIAG_WARN(VISUALIZER, "VisualizerUploader").noquote()
                     << "bean repair PATCH accepted but not applied for shot"
                     << repair.visualizerId << "- server kept"
-                    << (saved.value(QStringLiteral("bean_brand")).toString()
-                        + QLatin1String(" / ") + saved.value(QStringLiteral("bean_type")).toString())
+                    << BagJoin::beanLabel(saved.value(QStringLiteral("bean_brand")).toString(),
+                                          saved.value(QStringLiteral("bean_type")).toString())
                     << "(its coffee_bag outranks the shot; the bag re-push is what corrects it)";
                 // Settled but NOT repaired. Deliberately does NOT set
                 // m_beanRepairFailed: that flag drives "resumes next boot", and
@@ -1566,7 +1567,8 @@ void VisualizerUploader::syncCoffeeBagAfterUpload(qint64 dbShotId, const QString
         QVariantMap bagMap;
         withTempDb(dbPath, "viz_bagsync", [&](QSqlDatabase& db) {
             QSqlQuery query(db);
-            query.prepare("SELECT bag_id FROM shots WHERE id = :id");
+            query.prepare(QStringLiteral("SELECT %1 FROM shots s %2 WHERE s.id = :id")
+                              .arg(BagJoin::col(BagJoin::Field::BagId), BagJoin::joins()));
             query.bindValue(":id", dbShotId);
             if (!query.exec() || !query.next() || query.value(0).isNull())
                 return;
