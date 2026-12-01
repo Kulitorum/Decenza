@@ -1773,6 +1773,9 @@ QVector<qint64> RecipeStorage::relinkForFinishedBagStatic(QSqlDatabase& db, qint
         }
         while (query.next())
             candidates.append(recipeFromQueryRow(query));
+        if (query.lastError().isValid())  // the moves below are still right, just fewer
+            DIAG_WARN(RECIPES, "RecipeStorage") << "roll-on-finish candidate scan stopped early:"
+                       << query.lastError().text();
     }
     for (const Recipe& recipe : candidates) {
         if (wouldDuplicateOnBag(db, recipe, targetBagId))
