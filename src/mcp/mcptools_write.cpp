@@ -2070,9 +2070,9 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 bag.insert("beanBaseData", BeanBaseBlob::mergeBeanDetails(bag.value("beanBaseData").toString(), blobEdits));
 
             bagStorage->requestCreateBagWithCompletion(bag, qApp,
-                [bagToJson, respond](qint64, bool success, const QVariantMap& created, const QString&) {
+                [bagToJson, respond](qint64, bool success, const QVariantMap& created, const QString& reason) {
                     if (!success) {
-                        respond(QJsonObject{{"error", "Could not create the bag"}});
+                        respond(QJsonObject{{"error", QStringLiteral("Could not create the bag: %1").arg(reason)}});
                         return;
                     }
                     respond(QJsonObject{{"success", true}, {"reused", created.value("reused").toBool()},

@@ -59,19 +59,19 @@ A blank roast date SHALL never match an existing bag, so a bag saved without a r
 
 ### Requirement: Freezing part of an open bag keeps the portion in use
 
-Freezing a bag in inventory that is not yet frozen and has an opened date, from the card's Freeze action, MCP or a reused bag, SHALL record a thaw on that opened date for the portion still in use, and SHALL move the frozen date back to the opened date when it would fall after it. Each later thaw SHALL be accepted.
+Freezing a bag in inventory that is not yet frozen and has an opened date, from the card's Freeze action, MCP or a reused bag, SHALL keep the frozen date given and record a thaw on that same day for the portion still in use. That portion SHALL keep its opened date, rest ages SHALL count from the frozen date given, and each later thaw SHALL be accepted.
 
 #### Scenario: Freeze part of a bag already in use
 
-- **GIVEN** an open bag opened on 2026-11-15 and used since
+- **GIVEN** an open bag roasted on 2026-11-01 and opened on 2026-11-15
 - **WHEN** the user taps Freeze and picks 2026-12-01
-- **THEN** the bag's frozen and thaw dates are both 2026-11-15, the portion in use keeps its opened date, and a later Thaw is accepted
+- **THEN** the bag's frozen and thaw dates are both 2026-12-01, its opened date stays 2026-11-15, and a later Thaw is accepted
 
-#### Scenario: Freeze on the day it was opened
+#### Scenario: Rest age after thawing the frozen portion
 
-- **GIVEN** an open bag opened on 2026-11-15
-- **WHEN** the user freezes it with the date 2026-11-10
-- **THEN** it is frozen on 2026-11-10 and thawed on 2026-11-15
+- **GIVEN** that bag, its frozen portion thawed on 2026-12-10
+- **WHEN** a shot is pulled on 2026-12-12
+- **THEN** the shot's rest age is 32 days, counted from the roast to the freeze and from the thaw
 
 ### Requirement: Other freezes are written as given
 

@@ -494,7 +494,7 @@ signals:
     // (recipe-bag-lifecycle) — event-driven, never polled.
     void bagFinished(qint64 bagId);
     // The bag returned to inventory (an update carrying inInventory=true).
-    // Wake-on-restock hooks onto this alongside bagCreated, so a bag
+    // Wake-on-restock hooks onto this alongside bagCreatedCommitted, so a bag
     // un-finished via MCP/web wakes stale sibling recipes exactly like a
     // newly added bag (the relink is idempotent and dup-guarded).
     void bagRestocked(qint64 bagId);

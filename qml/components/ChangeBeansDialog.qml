@@ -1145,19 +1145,21 @@ DecenzaDialog {
             // only while fBeanBaseId is empty, but an entry can be picked
             // afterwards — extract-then-pick — and the card reads the canonical
             // id, so "bag-<rowid>" would cache it where nothing looks.
-            if (root._extractedImageUrl.length > 0)
+            // A reused bag keeps its own photo, like its other details.
+            const reused = bag.reused === true
+            if (!reused && root._extractedImageUrl.length > 0)
                 BeanUiService.replaceBagImageFromUrl(
                     BeanUiService.bagImageKey(bagId, root.fBeanBaseId),
                     root._extractedImageUrl)
-            else if (root.fBeanBaseId.length === 0 && root.fLink.trim().length > 0)
+            else if (!reused && root.fBeanBaseId.length === 0 && root.fLink.trim().length > 0)
                 BeanUiService.ensureBagImage(
                     BeanUiService.bagImageKey(bagId, ""), root.fCoffee.trim(), root.fLink.trim())
-            if (bag.reused === true) {
+            if (reused) {
                 const reusedMessage = TranslationManager.translate("changebeans.form.reusedBag",
                     "You already have this roast, so its bag was reopened. Use Edit to change its details.")
                 // A Popup places its declared items in its content item, which
                 // hides on close (qquickpopup.cpp:2421 contentData -> qquickitem.cpp:3414
-                // setParentItem), so the toast moves to the dialog's overlay first.
+                // setParentItem); root.parent is Overlay.overlay (set at the top).
                 reusedBagToast.parent = root.parent
                 reusedBagToast.show(reusedMessage)
                 AccessibilityManager.announce(reusedMessage)
@@ -1168,7 +1170,7 @@ DecenzaDialog {
             // The Apply or Create recipe chosen in the form, now that the bag exists.
             if (root.context !== "postShot" && root.context !== "historicalShot"
                 && root._suggestionsShown && newBagSuggestions.pendingAction !== "")
-                newBagSuggestions.runPending(bagId, root.fRoaster.trim(), root.fCoffee.trim(), root.fBeanBaseId)
+                newBagSuggestions.runPending(bagId, bag.roasterName ?? "", bag.coffeeName ?? "", bag.beanBaseId ?? "")
         }
     }
 
