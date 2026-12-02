@@ -3843,3 +3843,10 @@ dispositions above. Firefox, spoken screen-reader operation, portions of the
 Android browser matrix, detailed performance budgets and disconnect during a
 physical shot remain unverified. HTML is retained; the separate startup
 optimization change still tracks its beta-specific follow-ups.
+
+### 2026-12-01 — Tablet check of `shrink-web-client-first-load` (8.1)
+
+The maintainer reports it passed when tested earlier on the beta, iPhone Safari over
+Tailscale against the tablet: the first visit transferred less than the 28,925 kB
+baseline, and repeat visits made no `decenza-web.wasm` transfer. The figures were
+not recorded; the 2026-10-27 Mac-app numbers above are the only measured ones.
