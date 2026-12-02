@@ -55,16 +55,21 @@ Rectangle {
     readonly property string imageKey: linkKey
 
     // Link recovery and persistence run once on the host, using its current row.
-    function inspectLinks() {
-        if (bag && bag.id > 0 && BeanUiService.ready)
-            BeanUiService.inspectBagLinks(bag.id)
+    // Creation sets the key and completes the card, which would ask twice; `force`
+    // asks again for the same key (the service came back, the card was selected).
+    property string _inspectedKey: ""
+    function inspectLinks(force) {
+        if (!(bag && bag.id > 0 && BeanUiService.ready) || (!force && imageKey === _inspectedKey))
+            return
+        _inspectedKey = imageKey
+        BeanUiService.inspectBagLinks(bag.id)
     }
-    Component.onCompleted: inspectLinks()
-    onImageKeyChanged: inspectLinks()
-    onSelectedChanged: if (selected) inspectLinks()
+    Component.onCompleted: inspectLinks(false)
+    onImageKeyChanged: inspectLinks(false)
+    onSelectedChanged: if (selected) inspectLinks(true)
     Connections {
         target: BeanUiService
-        function onStateChanged() { if (BeanUiService.ready) card.inspectLinks() }
+        function onStateChanged() { if (BeanUiService.ready) card.inspectLinks(true) }
     }
 
     // Canonical attribute line: origin · variety · process (only what exists).
@@ -320,7 +325,8 @@ Rectangle {
             wrapMode: Text.Wrap
         }
 
-        // Action row
+        // Action row. A finished card shows about four of these ten, so each
+        // conditional action is built only while the card offers it.
         Flow {
             enabled: BagService.ready && !BagService.busy
             Layout.fillWidth: true
@@ -337,53 +343,73 @@ Rectangle {
                 onClicked: card.restockRequested(card.bag)
             }
 
-            AccessibleButton {
-                visible: card.offers("restore")
-                height: Theme.scaled(36)
-                _customFontSize: Theme.captionFont.pixelSize
-                leftPadding: Theme.scaled(10)
-                rightPadding: Theme.scaled(10)
-                text: TranslationManager.translate("bagcard.restore", "Restore")
-                accessibleName: TranslationManager.translate("bagcard.accessible.restore", "Restore: put this bag back in inventory")
-                onClicked: BagService.requestUpdateBag(card.bag.id, { "inInventory": true })
+            Loader {
+                active: card.offers("restore")
+                visible: active
+                sourceComponent: Component {
+                    AccessibleButton {
+                        height: Theme.scaled(36)
+                        _customFontSize: Theme.captionFont.pixelSize
+                        leftPadding: Theme.scaled(10)
+                        rightPadding: Theme.scaled(10)
+                        text: TranslationManager.translate("bagcard.restore", "Restore")
+                        accessibleName: TranslationManager.translate("bagcard.accessible.restore", "Restore: put this bag back in inventory")
+                        onClicked: BagService.requestUpdateBag(card.bag.id, { "inInventory": true })
+                    }
+                }
             }
 
             // Unlinked bag: one tap opens the edit dialog with the Bean Base
             // search already run for this coffee (was a passive hint before).
-            AccessibleButton {
-                visible: card.offers("findInBeanBase")
-                height: Theme.scaled(36)
-                _customFontSize: Theme.captionFont.pixelSize
-                leftPadding: Theme.scaled(10)
-                rightPadding: Theme.scaled(10)
-                text: TranslationManager.translate("bagcard.findInBeanBase", "Find in Bean Base")
-                accessibleName: TranslationManager.translate("bagcard.accessible.findInBeanBase", "Find this coffee in Bean Base and link it")
-                onClicked: card.linkRequested(card.bag)
+            Loader {
+                active: card.offers("findInBeanBase")
+                visible: active
+                sourceComponent: Component {
+                    AccessibleButton {
+                        height: Theme.scaled(36)
+                        _customFontSize: Theme.captionFont.pixelSize
+                        leftPadding: Theme.scaled(10)
+                        rightPadding: Theme.scaled(10)
+                        text: TranslationManager.translate("bagcard.findInBeanBase", "Find in Bean Base")
+                        accessibleName: TranslationManager.translate("bagcard.accessible.findInBeanBase", "Find this coffee in Bean Base and link it")
+                        onClicked: card.linkRequested(card.bag)
+                    }
+                }
             }
 
-            AccessibleButton {
-                visible: card.offers("bagFinished")
-                height: Theme.scaled(36)
-                _customFontSize: Theme.captionFont.pixelSize
-                leftPadding: Theme.scaled(10)
-                rightPadding: Theme.scaled(10)
-                text: TranslationManager.translate("bagcard.bagFinished", "Bag finished")
-                accessibleName: TranslationManager.translate("bagcard.accessible.bagFinished", "Bag finished: remove this bag from inventory; shot history is kept")
-                onClicked: BagService.requestMarkEmpty(card.bag.id)
+            Loader {
+                active: card.offers("bagFinished")
+                visible: active
+                sourceComponent: Component {
+                    AccessibleButton {
+                        height: Theme.scaled(36)
+                        _customFontSize: Theme.captionFont.pixelSize
+                        leftPadding: Theme.scaled(10)
+                        rightPadding: Theme.scaled(10)
+                        text: TranslationManager.translate("bagcard.bagFinished", "Bag finished")
+                        accessibleName: TranslationManager.translate("bagcard.accessible.bagFinished", "Bag finished: remove this bag from inventory; shot history is kept")
+                        onClicked: BagService.requestMarkEmpty(card.bag.id)
+                    }
+                }
             }
 
-            AccessibleButton {
-                visible: !card.finishedCard && !card.isTea
-                         && String((card.bag && card.bag.roasterName) || "") !== ""
-                         && String((card.bag && card.bag.coffeeName) || "") !== ""
-                height: Theme.scaled(36)
-                _customFontSize: Theme.captionFont.pixelSize
-                leftPadding: Theme.scaled(10)
-                rightPadding: Theme.scaled(10)
-                text: TranslationManager.translate("bagcard.suggestions", "Suggestions")
-                accessibleName: TranslationManager.translate("bagcard.accessible.suggestions",
-                    "Suggestions: your history and the Visualizer community's for this coffee")
-                onClicked: card.suggestionsRequested(card.bag)
+            Loader {
+                active: !card.finishedCard && !card.isTea
+                        && String((card.bag && card.bag.roasterName) || "") !== ""
+                        && String((card.bag && card.bag.coffeeName) || "") !== ""
+                visible: active
+                sourceComponent: Component {
+                    AccessibleButton {
+                        height: Theme.scaled(36)
+                        _customFontSize: Theme.captionFont.pixelSize
+                        leftPadding: Theme.scaled(10)
+                        rightPadding: Theme.scaled(10)
+                        text: TranslationManager.translate("bagcard.suggestions", "Suggestions")
+                        accessibleName: TranslationManager.translate("bagcard.accessible.suggestions",
+                            "Suggestions: your history and the Visualizer community's for this coffee")
+                        onClicked: card.suggestionsRequested(card.bag)
+                    }
+                }
             }
 
             StyledIconButton {
@@ -396,54 +422,74 @@ Rectangle {
 
             // Everything we know about the bean, on demand — the card keeps
             // its dense subset (attrs + tasting notes), the popup shows all.
-            StyledIconButton {
-                visible: card.offers("info")
-                width: Theme.scaled(36)
-                height: Theme.scaled(36)
-                icon.source: "qrc:/icons/info.svg"
-                accessibleName: TranslationManager.translate("bagcard.accessible.details", "Show all bean details")
-                onClicked: (beanDetailsLoader.ensure() as BeanBaseDetailsPopup)?.open()
+            Loader {
+                active: card.offers("info")
+                visible: active
+                sourceComponent: Component {
+                    StyledIconButton {
+                        width: Theme.scaled(36)
+                        height: Theme.scaled(36)
+                        icon.source: "qrc:/icons/info.svg"
+                        accessibleName: TranslationManager.translate("bagcard.accessible.details", "Show all bean details")
+                        onClicked: (beanDetailsLoader.ensure() as BeanBaseDetailsPopup)?.open()
+                    }
+                }
             }
 
             // "Freeze" marks the bag as kept frozen (shots can be ground straight
             // from the freezer); on an opened bag storage adds a same-day thaw for
             // the portion still out (freezeDate).
-            AccessibleButton {
-                visible: card.offers("freeze")
-                height: Theme.scaled(36)
-                _customFontSize: Theme.captionFont.pixelSize
-                leftPadding: Theme.scaled(10)
-                rightPadding: Theme.scaled(10)
-                text: TranslationManager.translate("bagcard.freeze", "Freeze")
-                accessibleName: TranslationManager.translate("bagcard.accessible.freeze", "Freeze: pick the date this bag went into the freezer")
-                onClicked: (freezeDateLoader.ensure() as DatePickerDialog)?.openWithDate("")
+            Loader {
+                active: card.offers("freeze")
+                visible: active
+                sourceComponent: Component {
+                    AccessibleButton {
+                        height: Theme.scaled(36)
+                        _customFontSize: Theme.captionFont.pixelSize
+                        leftPadding: Theme.scaled(10)
+                        rightPadding: Theme.scaled(10)
+                        text: TranslationManager.translate("bagcard.freeze", "Freeze")
+                        accessibleName: TranslationManager.translate("bagcard.accessible.freeze", "Freeze: pick the date this bag went into the freezer")
+                        onClicked: (freezeDateLoader.ensure() as DatePickerDialog)?.openWithDate("")
+                    }
+                }
             }
 
             // Frozen bag: "Thaw" records the latest portion leaving the
             // freezer — calendar picker, always defaulting to today (pass "" so
             // the picker's default wins over any stored defrostDate).
-            AccessibleButton {
-                visible: card.offers("thaw")
-                height: Theme.scaled(36)
-                _customFontSize: Theme.captionFont.pixelSize
-                leftPadding: Theme.scaled(10)
-                rightPadding: Theme.scaled(10)
-                text: TranslationManager.translate("bagcard.thaw", "Thaw")
-                accessibleName: TranslationManager.translate("bagcard.accessible.thaw", "Thaw: pick the date the latest portion left the freezer")
-                onClicked: (thawDateLoader.ensure() as DatePickerDialog)?.openWithDate("")
+            Loader {
+                active: card.offers("thaw")
+                visible: active
+                sourceComponent: Component {
+                    AccessibleButton {
+                        height: Theme.scaled(36)
+                        _customFontSize: Theme.captionFont.pixelSize
+                        leftPadding: Theme.scaled(10)
+                        rightPadding: Theme.scaled(10)
+                        text: TranslationManager.translate("bagcard.thaw", "Thaw")
+                        accessibleName: TranslationManager.translate("bagcard.accessible.thaw", "Thaw: pick the date the latest portion left the freezer")
+                        onClicked: (thawDateLoader.ensure() as DatePickerDialog)?.openWithDate("")
+                    }
+                }
             }
 
             // No shots yet: the bag is a mistaken creation — offer delete
             // instead of finishing. Swaps to "Bag finished" above once the
             // first shot lands (inventory refreshes via bagsChanged).
-            StyledIconButton {
-                visible: card.offers("delete")
-                width: Theme.scaled(36)
-                height: Theme.scaled(36)
-                icon.source: "qrc:/icons/trash.svg"
-                accessibleName: TranslationManager.translate("bagcard.accessible.delete", "Delete bag")
-                accessibleDescription: TranslationManager.translate("bagcard.accessible.deleteHint", "Deletes this unused bag entirely")
-                onClicked: BagService.requestDeleteBag(card.bag.id)
+            Loader {
+                active: card.offers("delete")
+                visible: active
+                sourceComponent: Component {
+                    StyledIconButton {
+                        width: Theme.scaled(36)
+                        height: Theme.scaled(36)
+                        icon.source: "qrc:/icons/trash.svg"
+                        accessibleName: TranslationManager.translate("bagcard.accessible.delete", "Delete bag")
+                        accessibleDescription: TranslationManager.translate("bagcard.accessible.deleteHint", "Deletes this unused bag entirely")
+                        onClicked: BagService.requestDeleteBag(card.bag.id)
+                    }
+                }
             }
         }
     }

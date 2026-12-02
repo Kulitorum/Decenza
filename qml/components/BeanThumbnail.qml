@@ -19,8 +19,14 @@ Rectangle {
 
     property string cachedImagePath: ""
     property int _imageVersion: 0
+    property string _refreshedKey: ""
 
-    function refreshImage() {
+    // Creation sets the key and completes the item, which would look it up twice;
+    // `force` looks again for the same key (the service came back).
+    function refreshImage(force) {
+        if (!force && imageKey === _refreshedKey)
+            return
+        _refreshedKey = imageKey
         if (imageKey.length === 0) {
             cachedImagePath = ""
             return
@@ -29,13 +35,13 @@ Rectangle {
         if (cachedImagePath.length === 0)
             BeanUiService.ensureBagImage(imageKey, fallbackName, link)
     }
-    Component.onCompleted: refreshImage()
-    onImageKeyChanged: refreshImage()
+    Component.onCompleted: refreshImage(false)
+    onImageKeyChanged: refreshImage(false)
 
     Connections {
         target: BeanUiService
         function onStateChanged() {
-            if (BeanUiService.ready) thumb.refreshImage()
+            if (BeanUiService.ready) thumb.refreshImage(true)
         }
         function onBagImageReady(id, path) {
             if (id !== thumb.imageKey)

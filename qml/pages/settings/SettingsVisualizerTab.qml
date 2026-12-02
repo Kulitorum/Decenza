@@ -1,3 +1,5 @@
+// Bound: the on-demand date pickers' inline Components read `visualizerTab`. No delegates here.
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -200,17 +202,26 @@ KeyboardAwareContainer {
         }
     }
 
-    DatePickerDialog {
+    // Built on first open, like every date picker: a 42-day calendar each.
+    OnDemandLoader {
         id: recoverFromPicker
-        onDateSelected: function(dateString) {
-            if (dateString.length === 10) visualizerTab.recoverFromDate = dateString
+        sourceComponent: Component {
+            DatePickerDialog {
+                onDateSelected: function(dateString) {
+                    if (dateString.length === 10) visualizerTab.recoverFromDate = dateString
+                }
+            }
         }
     }
 
-    DatePickerDialog {
+    OnDemandLoader {
         id: recoverToPicker
-        onDateSelected: function(dateString) {
-            if (dateString.length === 10) visualizerTab.recoverToDate = dateString
+        sourceComponent: Component {
+            DatePickerDialog {
+                onDateSelected: function(dateString) {
+                    if (dateString.length === 10) visualizerTab.recoverToDate = dateString
+                }
+            }
         }
     }
 
@@ -334,7 +345,7 @@ KeyboardAwareContainer {
                                 "settings.visualizer.recoverFromPick",
                                 "Recovery start date. Currently %1")
                                 .arg(visualizerTab.recoverFromDate)
-                            onClicked: recoverFromPicker.openWithDate(visualizerTab.recoverFromDate)
+                            onClicked: (recoverFromPicker.ensure() as DatePickerDialog)?.openWithDate(visualizerTab.recoverFromDate)
                         }
                     }
 
@@ -358,7 +369,7 @@ KeyboardAwareContainer {
                                 "settings.visualizer.recoverToPick",
                                 "Recovery end date. Currently %1")
                                 .arg(visualizerTab.recoverToDate)
-                            onClicked: recoverToPicker.openWithDate(visualizerTab.recoverToDate)
+                            onClicked: (recoverToPicker.ensure() as DatePickerDialog)?.openWithDate(visualizerTab.recoverToDate)
                         }
                     }
                 }
