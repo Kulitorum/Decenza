@@ -6,13 +6,16 @@ import Decenza
 // C++ decides which parts appear and their ages; BagCard and BeanSummary only
 // render this, and the web page words the same parts.
 QtObject {
+    // Read once: Qt.locale() cost ~0.13 ms per call on a Mac (profiled, per date
+    // on each Beans card), and nothing changes the default locale.
+    readonly property string _shortDateFormat: Qt.locale().dateFormat(Locale.ShortFormat)
 
     // A stored date in the locale's short format; the raw text when it isn't ISO.
     function formatDate(raw) {
         if (!raw || raw.length < 8) return raw || ""
         var d = new Date(raw.substring(0, 10) + "T00:00:00")
         if (isNaN(d.getTime())) return raw
-        return Qt.formatDate(d, Qt.locale().dateFormat(Locale.ShortFormat))
+        return Qt.formatDate(d, _shortDateFormat)
     }
 
     function describe(parts) {

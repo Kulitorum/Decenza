@@ -451,7 +451,7 @@ TYPE_CLASSES = {
         "Row", "Column", "Flow", "Flickable", "ScrollView", "ScrollBar", "KeyboardAwareContainer",
         "Connections", "Timer", "QtObject", "SharedMarkdownSource", "PreferenceWrite", "LayoutWrite", "ExternalUrlOpener", "LocalFileTransfer", "LocalFileDownload", "HostFileDownload", "LocalTextFileReader", "SystemLogDownload", "LanguageFileActions", "ProgressBar", "BusyIndicator", "Gradient",
         "GradientStop", "Behavior", "NumberAnimation", "SequentialAnimation", "PauseAnimation",
-        "ListModel", "ListElement", "LayoutPreview", "DecentUploadStatus", "QrCode",
+        "Component", "ListModel", "ListElement", "LayoutPreview", "DecentUploadStatus", "QrCode",
         "ShotMapScreensaver", "ScrollDownIndicator", "BatteryLevelIndicator",
         # A checklist line: its children (the switch or button that meets it) are walked.
         "ChecklistRow",
@@ -666,7 +666,7 @@ class FileScan:
         # A read-only text control (a selectable serial number) displays; it does not adjust.
         if obj.type in TEXT_CONTROLS and getattr(obj.prop("readOnly"), "value", "").strip() == "true":
             return STRUCTURAL
-        if obj.type == "Loader":
+        if obj.type in ("Loader", "OnDemandLoader"):
             # A labelled Loader remains searchable even before its inline content is created.
             return VIEW if obj.prop("SettingsSearch.title") or not obj.children else STRUCTURAL
         cls = CLASS_OF.get(obj.type)

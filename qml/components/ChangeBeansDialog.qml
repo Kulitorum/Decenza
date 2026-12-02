@@ -2826,14 +2826,23 @@ DecenzaDialog {
             icon.width: Theme.scaled(20)
             icon.height: Theme.scaled(20)
             text: ""
-            onClicked: datePicker.openWithDate(dateField.value)
+            onClicked: (datePickerLoader.ensure() as DatePickerDialog)?.openWithDate(dateField.value)
         }
 
-        DatePickerDialog {
-            id: datePicker
-            allowFuture: false
-            minimumIso: dateField.minimumIso
-            onDateSelected: function(dateString) { dateField.valueEdited(dateString) }
+        // Built on first open: every ChangeBeansDialog has four of these fields,
+        // and four 42-day calendars cost ~30 ms each time a host page is built.
+        // Invisible so the row lays out without it; the dialog parents itself
+        // to the overlay.
+        OnDemandLoader {
+            id: datePickerLoader
+            visible: false
+            sourceComponent: Component {
+                DatePickerDialog {
+                    allowFuture: false
+                    minimumIso: dateField.minimumIso
+                    onDateSelected: function(dateString) { dateField.valueEdited(dateString) }
+                }
+            }
         }
     }
 }
