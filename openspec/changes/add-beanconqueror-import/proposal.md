@@ -27,8 +27,8 @@ Many DE1 owners keep their coffee in Beanconqueror, and moving to Decenza means 
 ## Impact
 
 - **New C++**: a Beanconqueror reader and mapper (pure functions, so it can be unit tested), plus a create-only import operation on the bag storage worker. ZIP reading reuses `src/core/ziparchive` (QuaZip is already linked).
-- **Shared UI path**: the Beans window entry point and an import page in shared QML, reached through `BagService` (`.rep`, facade and native source). The file reaches the host through the same file-transfer path `ProfileImportPage` uses, so the web client works too.
+- **Shared UI path**: the Beans window entry point and an import page in shared QML, reached through `BagService` (`.rep`, facade and native source). The file reaches the host through the file-transfer path `ProfileImportPage` uses, as a new transfer kind, so the web client works too.
 - **Storage**: no schema change. The id list is a bag marker in the existing `beanbase_markers` column.
-- **Tests**: one new test file over a small committed fixture derived from a real export.
+- **Tests**: new cases in `tst_coffeebags` over a small committed fixture derived from a real export.
 - **Docs**: a short section in the wiki manual (Beans), and translation keys for the new page.
 - **Not affected**: existing bags, shots, recipes, equipment, Visualizer sync, MCP surface.

@@ -85,7 +85,7 @@ All Beanconqueror records sharing a `frozenGroupId` SHALL import as one frozen b
 - **THEN** the bag SHALL be frozen with no thawed date
 
 ### Requirement: Records of one roast import as one bag
-Records holding the same coffee and roaster and the same non-blank roast day SHALL import as one bag, as Decenza keeps one bag per roast, whether or not some are in a frozen group. Records joined by either rule SHALL combine as a frozen group does: start weights summed, every record's notes kept, finished only when every record is.
+Records holding the same coffee and roaster and the same non-blank roast day SHALL import as one bag, as Decenza keeps one bag per roast, whether or not some are in a frozen group. Records joined by either rule SHALL combine as a frozen group does: start weights summed, every record's notes kept, the earliest opened date, finished only when every record is.
 
 #### Scenario: Two purchases of one roast
 - **GIVEN** two records of 250 g of the same coffee and roaster with the same roast date, one finished

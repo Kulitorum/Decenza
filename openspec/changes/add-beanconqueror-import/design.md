@@ -40,7 +40,7 @@ A record maps to one bag. A `frozenGroupId` ties together every record Beanconqu
 So the records in a group sum to the original purchase weight. Decenza models portions inside one frozen bag (`frozenDate` stays set, `defrostDate` marks the current portion), so a group collapses into one bag:
 
 - weight: sum of all the group's records
-- `frozenDate`: earliest one present
+- `frozenDate` and `openedDate`: earliest one present
 - `defrostDate`: the latest `unfrozenDate` among the group's **unfinished** records, unset when every unfinished record is still frozen. A thawed portion already used up says nothing about the portion now in use. When every record is finished, the latest `unfrozenDate` of any record.
 - finished: only when every record is finished
 - Beanconqueror ids: the group id and every record id, so a re-run skips the bag
@@ -126,7 +126,7 @@ The commit writes through a dedicated import operation on the bag storage worker
 | Import operation on the bag worker (skip check, validate, one transaction) | ~150 lines |
 | `BagService` `.rep` + facade + source | ~150 lines |
 | Import page (QML: pick, preview, confirm, result) + Beans entry point | ~350 lines |
-| Tests: one new test file, fixture ~20 KB | ~350 lines |
+| Tests: new slots in `tst_coffeebags`, fixture ~20 KB | ~350 lines |
 | Translations, manual section | small |
 
-Roughly 1,350 lines and one new test file (~1.4 s of build). No schema change, no MCP change, no new dependency. The ongoing cost is following Beanconqueror's export format, which the fixture test makes visible.
+Roughly 1,350 lines, and no new test file. No schema change, no MCP change, no new dependency. The ongoing cost is following Beanconqueror's export format, which the fixture test makes visible.
