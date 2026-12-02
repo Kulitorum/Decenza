@@ -389,6 +389,8 @@ public:
     // and roast day is reopened instead, taking only a freeze (`*applied`), with
     // `*reused` set; otherwise a new bag. -1 on failure, `*refusal` set when the
     // write was refused. Reads before it writes: call inside a DbWriteTxn.
+    // Bumps the bag's last_used (MRU order) to now; false when no row changed.
+    static bool touchLastUsedStatic(QSqlDatabase& db, qint64 bagId);
     static qint64 createOrReuseBagStatic(QSqlDatabase& db, const QVariantMap& bagMap,
                                          bool* reused, QString* refusal, QVariantMap* applied = nullptr);
     // An invalid bag means not found, unless `readError` is set: a failed query

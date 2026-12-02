@@ -1599,15 +1599,7 @@ void CoffeeBagStorage::requestTouchLastUsedImpl(qint64 bagId, QObject* context,
     auto success = std::make_shared<bool>(false);
     runAsync("bags_touch",
         [bagId, success](QSqlDatabase& db) {
-            QSqlQuery query(db);
-            query.prepare("UPDATE coffee_bags SET last_used = :now, "
-                          "updated_at = strftime('%s', 'now') WHERE id = :id");
-            query.bindValue(":now", QDateTime::currentSecsSinceEpoch());
-            query.bindValue(":id", bagId);
-            if (!query.exec())
-                DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "touch last_used failed:" << query.lastError().text();
-            else
-                *success = query.numRowsAffected() > 0;
+            *success = touchLastUsedStatic(db, bagId);
         },
         [bagId, success, contextGuard, completion](bool dbOpened) {
             if (completion && contextGuard) {
@@ -1867,13 +1859,29 @@ qint64 CoffeeBagStorage::createOrReuseBagStatic(QSqlDatabase& db, const QVariant
     const CoffeeBag stored = loadBagStatic(db, match, &readError);
     if (!readError.isEmpty() || !stored.isValid())
         return -1;
+    // A reopened bag sorts with the bags just added (inventory orders by last_used).
     const QVariantMap fields = reuseFields(bagMap, stored);
-    if ((!fields.isEmpty() && !updateBagFieldsInTransaction(db, match, fields, refusal)) || !savepoint.release())
+    if ((!fields.isEmpty() && !updateBagFieldsInTransaction(db, match, fields, refusal))
+        || !touchLastUsedStatic(db, match) || !savepoint.release())
         return -1;
     *reused = true;
     if (applied)
         *applied = fields;
     return match;
+}
+
+bool CoffeeBagStorage::touchLastUsedStatic(QSqlDatabase& db, qint64 bagId)
+{
+    QSqlQuery query(db);
+    query.prepare("UPDATE coffee_bags SET last_used = :now, "
+                  "updated_at = strftime('%s', 'now') WHERE id = :id");
+    query.bindValue(":now", QDateTime::currentSecsSinceEpoch());
+    query.bindValue(":id", bagId);
+    if (!query.exec()) {
+        DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "touch last_used failed:" << query.lastError().text();
+        return false;
+    }
+    return query.numRowsAffected() > 0;
 }
 
 CoffeeBag CoffeeBagStorage::loadBagStatic(QSqlDatabase& db, qint64 bagId, QString* readError)

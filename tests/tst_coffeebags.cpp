@@ -576,6 +576,7 @@ private slots:
             QVERIFY(after.defrostDate.isEmpty());
             QCOMPARE(after.beanBaseData, QString(R"({"origin":"Kenya"})"));
             QCOMPARE(after.roasterName, QString("Roaster"));
+            QVERIFY(after.lastUsedEpoch > 0);   // reopened: sorts with the bags just added
             QCOMPARE(bagCount(), qint64(1));
 
             // A finished-bag request (MCP placing a past shot's bean) gets its own
