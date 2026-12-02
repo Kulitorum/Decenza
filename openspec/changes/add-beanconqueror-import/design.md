@@ -61,12 +61,27 @@ So the records in a group sum to the original purchase weight. Decenza models po
 | `cupping_points`, `aromatics`, `url` | blob `qualityScore`, `tastingNotes`, `link` |
 | `decaffeinated` | a "Decaf" line in `notes` (no Decenza field) |
 
+**Roast table.** Beanconqueror's degrees (`src/enums/beans/roasts.ts`, `ROASTS_ENUM`) come in its own light, medium and dark groups. The import keeps those groups and puts the degree at each edge onto Decenza's in-between level:
+
+| Beanconqueror degree (its group) | Decenza `roastLevel` |
+|---|---|
+| Cinnamon, American, New England, Half City (light) | Light |
+| Moderate-Light (light) | Medium-Light |
+| City, City+, Full City (medium) | Medium |
+| Full City + (dark) | Medium-Dark |
+| Vienna, Italian, French (dark) | Dark |
+| Custom, Unknown, empty | unset |
+
+A degree is recognised by its display value (`City roast`) or its enum key (`CITY_ROAST`), ignoring case. Real exports carry both forms, and the fixture shows `UNKNOWN` beside display names. The degree's name goes into blob `degree`; for `Custom` that is the `roast_custom` text. A value not in the table leaves the level unset and keeps the text in `degree`.
+
 The UTC-to-local conversion matters. dye2 slices the UTC string, which moves a date back one day for anyone east of UTC who entered a date in the evening.
 
 ### 4. Matching, for re-runs and hand-entered bags
 
+`beanconquerorId` is a bag marker: it goes into `BeanBaseBlob::markerKeys()`, so `splitMarkers` stores it in `coffee_bags.beanbase_markers` rather than in a bean values row. Stamping it on a matched bag therefore creates no values row, and no shot records it.
+
 In order:
-1. A bag whose blob `beanconquerorId` equals the record's id (or group id) is the same bag.
+1. A bag whose `beanconquerorId` equals the record's id is the same bag. For a frozen group, a bag carrying the group id **or the id of any record in the group** is the same bag. Freezing keeps the original record (and its id) inside the new group, so a bag imported before it was frozen matches through the original's id. The bag's `beanconquerorId` is then replaced by the group id. This is the one stored value an import overwrites, and it is what lets later imports match the group directly.
 2. Otherwise, the bag-matching step of bean-values "Finding a bag for a bean" decides: a bag of the same kind holding the same bean, in that rule's order, with the same roast date (`CoffeeBagStorage::findSameBeanBagStatic` with a roast date). That bag gains the id.
 3. Otherwise the bag is new.
 

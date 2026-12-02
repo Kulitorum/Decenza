@@ -75,7 +75,15 @@ A named Beanconqueror roast degree SHALL map to one of Decenza's roast levels th
 
 #### Scenario: Named degree
 - **WHEN** a record with roast "Full City Roast" is imported
-- **THEN** the bag SHALL get the mapped roast level and keep "Full City Roast" as its stated degree
+- **THEN** the bag's roast level SHALL be Medium and its stated degree "Full City Roast"
+
+#### Scenario: Degree at the edge of a group
+- **WHEN** records with roast "Moderate-Light Roast" and "Full City + Roast" are imported
+- **THEN** their roast levels SHALL be Medium-Light and Medium-Dark
+
+#### Scenario: Custom degree
+- **WHEN** a record with roast "Custom" and roast_custom "Nordic light" is imported
+- **THEN** the roast level SHALL be unset and the stated degree "Nordic light"
 
 ### Requirement: A value the bag model refuses is dropped, not fatal
 A field that the bag model would refuse, such as a future date or a thaw before the freeze, SHALL be left out of that bag and listed in the preview with the reason. The rest of the bag SHALL still import.
@@ -86,7 +94,7 @@ A field that the bag model would refuse, such as a future date or a thaw before 
 - **AND** the preview SHALL name the bag and say its roast date was in the future
 
 ### Requirement: Re-running the import does not duplicate or overwrite
-An imported bag SHALL remember its Beanconqueror id. A record whose id a bag carries SHALL match that bag; failing that, it SHALL match the bag the bean-values rule "Finding a bag for a bean" picks (same kind, same bean, same roast date). A matched bag SHALL only gain values in fields that are empty, as a bag edit, and its inventory state SHALL NOT change.
+An imported bag SHALL remember its Beanconqueror id. A record whose id a bag carries SHALL match that bag, and so SHALL a frozen group whose id, or any of whose records' ids, a bag carries; failing that, it SHALL match the bag the bean-values rule "Finding a bag for a bean" picks (same kind, same bean, same roast date). A matched bag SHALL only gain values in fields that are empty, as a bag edit, and its inventory state SHALL NOT change.
 
 #### Scenario: Same file imported twice
 - **WHEN** the user imports the same backup a second time
@@ -97,6 +105,12 @@ An imported bag SHALL remember its Beanconqueror id. A record whose id a bag car
 - **GIVEN** a hand-made bag of the same coffee and roaster with the same roast day
 - **WHEN** the backup is imported
 - **THEN** that bag SHALL be matched, gain only empty fields and the Beanconqueror id, and no second bag SHALL be created
+
+#### Scenario: Bag frozen in Beanconqueror after it was imported
+- **GIVEN** a bag imported from a single record, which has since been frozen in Beanconqueror into a group containing that record
+- **WHEN** a newer backup is imported
+- **THEN** the group SHALL match that bag through the original record's id, and no second bag SHALL be created
+- **AND** the bag's Beanconqueror id SHALL become the group id
 
 #### Scenario: User finished a bag Beanconqueror still has open
 - **GIVEN** a previously imported bag the user has since marked finished
