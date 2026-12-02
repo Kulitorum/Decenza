@@ -19,6 +19,7 @@ A bag is one coffee and one roast, but adding a bag never checks whether that ba
 ### Modified Capabilities
 
 - `bag-inventory-view`: Restock and Add reuse a same-roast bag instead of always creating one.
+- `bag-freeze-lifecycle`: the card's Freeze on an opened bag records a same-day thaw for the portion in use.
 
 ## Impact
 

@@ -39,8 +39,9 @@ bag, whose dates and shots belong to the earlier bag. A `create` whose kind, cof
 match an existing bag returns that bag with `reused: true` instead of a second bag, back in
 inventory; only a freeze you sent is applied, so change anything else with `update`. A `create`
 with `inInventory: false` always makes its own bag.
-Freezing part of an open bag already in use (`frozenDate` without `defrostDate`) records a thaw
-on the same day for the portion in use, which keeps its opened date.
+Freezing part of an open bag already in use (`frozenDate` with `defrostDate` omitted, or empty on a
+`create` that reuses a bag) records a thaw on the same day for the portion in use, which keeps its
+opened date.
 
 ## Fixing a past shot's bean
 
