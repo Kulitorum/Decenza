@@ -55,6 +55,11 @@ void ScreenCaptureService::onCaptureTimer()
 
 void ScreenCaptureService::captureAndSend()
 {
+    // A hidden window has nothing new to show, and grabbing one crashes: the
+    // threaded render loop's WM_Grab calls beginFrame() on a swapchain Android
+    // has already released (qsgthreadedrenderloop.cpp:400-418, 1390; #2293).
+    if (!m_window->isExposed()) return;
+
     QImage frame = m_window->grabWindow();
     if (frame.isNull()) return;
 
