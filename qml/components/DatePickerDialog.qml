@@ -33,11 +33,8 @@ DecenzaDialog {
     // picker can show.
     readonly property int _todayMonthIndex: new Date().getFullYear() * 12 + new Date().getMonth()
     readonly property int _shownMonthIndex: monthGrid.year * 12 + monthGrid.month
-    // The day cells' accessible names, in the system's long date pattern. Formatting with
-    // the system locale itself queries the OS per call (~0.1 ms on a Mac, 42 cells per
-    // month); the same locale by name formats from Qt's own data. Not Qt.formatDate,
-    // which names months in English (QDate::toString uses QLocale::c()).
-    readonly property var _dayNameLocale: Qt.locale(Qt.locale().name)
+    // The day cells' accessible names, in the system's long pattern: formatting with the
+    // system locale cost ~16 ms per open over the 42 cells (see DateUtils.formattingLocale).
     readonly property string _dayNameFormat: Qt.locale().dateFormat(Locale.LongFormat)
 
     signal dateSelected(string dateString)
@@ -272,7 +269,7 @@ DecenzaDialog {
 
                 Accessible.role: Accessible.Button
                 Accessible.name: new Date(dayDelegate.model.year, dayDelegate.model.month, dayDelegate.model.day)
-                    .toLocaleDateString(root._dayNameLocale, root._dayNameFormat)
+                    .toLocaleDateString(DateUtils.formattingLocale(), root._dayNameFormat)
                 Accessible.ignored: !dayDelegate.selectable
                 Accessible.focusable: true
                 Accessible.onPressAction: dayArea.clicked(null)
