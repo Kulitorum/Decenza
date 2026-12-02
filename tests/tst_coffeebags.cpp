@@ -638,6 +638,22 @@ private slots:
             split = CoffeeBagStorage::loadBagStatic(db, openedId);
             QCOMPARE(split.frozenDate, QString("2026-11-10"));
             QCOMPARE(split.defrostDate, QString("2026-11-15"));
+            // Taking a link onto an unlinked bag: the old URL's verdicts go, the
+            // bag-wide marker stays.
+            CoffeeBag unlinked = inUse;
+            unlinked.coffeeName = "Unlinked";
+            unlinked.beanBaseData = R"({"link":"old.example/coffee","linkChecked":true,"linkDead":true,"aiPageSearched":true})";
+            const qint64 unlinkedId = CoffeeBagStorage::insertBagStatic(db, unlinked);
+            QVariantMap link = freezeSecond;
+            link.remove("frozenDate");
+            link.insert("coffeeName", "Unlinked");
+            link.insert("beanBaseId", "canon-unlinked");
+            link.insert("beanBaseData", R"({"id":"canon-unlinked","link":"new.example/coffee"})");
+            QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, link, &reused, &refusal), unlinkedId);
+            const CoffeeBag linked = CoffeeBagStorage::loadBagStatic(db, unlinkedId);
+            QCOMPARE(linked.beanBaseId, QString("canon-unlinked"));
+            QVERIFY(linked.beanBaseData.contains("new.example") && linked.beanBaseData.contains("aiPageSearched"));
+            QVERIFY(!linked.beanBaseData.contains("linkChecked") && !linked.beanBaseData.contains("linkDead"));
             // A reuse that names its own thaw keeps it rather than splitting.
             CoffeeBag explicitThaw = inUse;
             explicitThaw.coffeeName = "Explicit";

@@ -365,12 +365,16 @@ QVariantMap reuseFields(const QVariantMap& bagMap, const CoffeeBag& stored)
         }
     }
     if (takeLink && fields.contains(QStringLiteral("beanBaseData"))) {
-        // A link replaces the details whole, as on edit, but keeps the bag's markers.
+        // A link replaces the details whole, as on edit. The bag's markers stay,
+        // except the verdicts about a URL the link replaces (setBlobLink).
+        const QString formValues = BeanBaseBlob::valuesOnly(bagMap.value(QStringLiteral("beanBaseData")).toString());
+        QJsonObject storedBlob = QJsonDocument::fromJson(stored.beanBaseData.toUtf8()).object();
+        BeanBaseBlob::setBlobLink(storedBlob,
+            QJsonDocument::fromJson(formValues.toUtf8()).object().value(QStringLiteral("link")).toString());
         QString storedValues, storedMarkers;
-        splitMarkers(stored.beanBaseData, &storedValues, &storedMarkers);
-        fields.insert(QStringLiteral("beanBaseData"),
-                      mergeMarkers(BeanBaseBlob::valuesOnly(bagMap.value(QStringLiteral("beanBaseData")).toString()),
-                                   storedMarkers));
+        splitMarkers(QString::fromUtf8(QJsonDocument(storedBlob).toJson(QJsonDocument::Compact)),
+                     &storedValues, &storedMarkers);
+        fields.insert(QStringLiteral("beanBaseData"), mergeMarkers(formValues, storedMarkers));
     }
     if (keepDetails) {
         const QJsonObject storedBlob = QJsonDocument::fromJson(stored.beanBaseData.toUtf8()).object();
