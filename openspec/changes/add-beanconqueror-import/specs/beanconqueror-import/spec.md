@@ -106,6 +106,11 @@ An imported bag SHALL remember its Beanconqueror id. A record whose id a bag car
 - **WHEN** the backup is imported
 - **THEN** that bag SHALL be matched, gain only empty fields and the Beanconqueror id, and no second bag SHALL be created
 
+#### Scenario: Two records of one roast in one backup
+- **GIVEN** two records, not in a frozen group, of the same coffee and roaster with the same roast date
+- **WHEN** they are imported into an inventory with no such bag
+- **THEN** one bag SHALL be created, and the second record SHALL match it and fill only its empty fields
+
 #### Scenario: Bag frozen in Beanconqueror after it was imported
 - **GIVEN** a bag imported from a single record, which has since been frozen in Beanconqueror into a group containing that record
 - **WHEN** a newer backup is imported
@@ -118,12 +123,18 @@ An imported bag SHALL remember its Beanconqueror id. A record whose id a bag car
 - **THEN** the bag SHALL stay finished
 
 ### Requirement: The import does not act as adding a bag
-An import SHALL NOT change the active bag, SHALL NOT move any recipe onto an imported bag, and SHALL NOT create or change anything on Visualizer.
+An import SHALL NOT change the active bag, SHALL NOT move any recipe onto an imported bag, and SHALL NOT create anything on Visualizer. A value filled in on a matched bag already linked to Visualizer SHALL sync as any edit of that bag does; stamping the Beanconqueror id alone SHALL send nothing.
 
 #### Scenario: Importing beside an active bag and recipe
 - **GIVEN** an active bag and an active recipe
 - **WHEN** an import creates 40 bags, some of the same coffee as a finished bag a recipe sits on
 - **THEN** the active bag, the active recipe and every recipe's bag SHALL be unchanged
+
+#### Scenario: Matching a bag linked to Visualizer
+- **GIVEN** a hand-made bag linked to a Visualizer bag, with every field the import carries already set
+- **WHEN** an import matches it
+- **THEN** the bag SHALL gain only its Beanconqueror id
+- **AND** nothing SHALL be sent to Visualizer
 
 ### Requirement: The import lands whole or not at all
 The confirmed import SHALL be written as one unit. If any write fails, no bag SHALL be created or changed, and the user SHALL be told the import failed.

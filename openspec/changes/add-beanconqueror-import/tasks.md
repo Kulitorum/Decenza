@@ -8,9 +8,9 @@
 
 ## 2. Matching and commit
 
-- [ ] 2.1 Match candidates against stored bags: `beanconquerorId` first, then the bag-matching step of bean-values "Finding a bag for a bean" (`findSameBeanBagStatic` with the roast date), not a second rule. Produce the plan of creates, fill-ins, skips and dropped fields, with each field checked by `writeError`. Match a frozen group through its own id or any member record's id, replacing a member id with the group id. Verify with tests: a second import creates nothing, a hand-made bag is matched, a bag imported before Beanconqueror froze it matches its later group without a duplicate, a future roast date is dropped and reported.
+- [ ] 2.1 Match candidates against stored bags: `beanconquerorId` first, then the bag-matching step of bean-values "Finding a bag for a bean" (`findSameBeanBagStatic` with the roast date), not a second rule. Produce the plan of creates, fill-ins, skips and dropped fields, with each field checked by `writeError`. Match a frozen group through its own id or any member record's id, replacing a member id with the group id. Verify with tests: a second import creates nothing, a hand-made bag is matched, a bag imported before Beanconqueror froze it matches its later group without a duplicate, two records of one roast in one backup make one bag, a future roast date is dropped and reported.
 - [ ] 2.2 Commit a plan in one transaction on the bag worker. It must not touch `activeBagId`, must not emit `bagCreatedCommitted`, and must emit `bagsChanged` once. Verify with tests: a forced failure leaves the table unchanged; active bag and recipe links are unchanged after an import beside a finished same-bean bag with a recipe on it.
-- [ ] 2.3 Add `beanconquerorId` to `BeanBaseBlob::markerKeys()` so it is stored on the bag, not in bean values. Verify with tests: an edited imported bag keeps the id, and stamping it on a bag whose values a shot links creates no bean values row.
+- [ ] 2.3 Add `beanconquerorId` to `BeanBaseBlob::markerKeys()` so it is stored on the bag, not in bean values. Write it through the markers column, not as a `beanBaseData` edit. Verify with tests: an edited imported bag keeps the id; stamping it on a bag whose values a shot links creates no bean values row and emits no `bagVisualizerFieldsChanged`.
 
 ## 3. Service and UI
 

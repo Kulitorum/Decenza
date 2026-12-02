@@ -31,4 +31,4 @@ Many DE1 owners keep their coffee in Beanconqueror, and moving to Decenza means 
 - **Storage**: no schema change. The new key is a bag marker, stored in the existing `beanbase_markers` column.
 - **Tests**: one new test file over a small committed fixture derived from a real export.
 - **Docs**: a short section in the wiki manual (Beans), and translation keys for the new page.
-- **Not affected**: shots, recipes, equipment, Visualizer sync, MCP surface (no new tool).
+- **Not affected**: shots, recipes, equipment, MCP surface (no new tool). Visualizer sync is unchanged: a value filled in on a bag already linked there syncs as any edit does.

@@ -78,16 +78,18 @@ The UTC-to-local conversion matters. dye2 slices the UTC string, which moves a d
 
 ### 4. Matching, for re-runs and hand-entered bags
 
-`beanconquerorId` is a bag marker: it goes into `BeanBaseBlob::markerKeys()`, so `splitMarkers` stores it in `coffee_bags.beanbase_markers` rather than in a bean values row. Stamping it on a matched bag therefore creates no values row, and no shot records it.
+`beanconquerorId` is a bag marker: it goes into `BeanBaseBlob::markerKeys()`, so `splitMarkers` stores it in `coffee_bags.beanbase_markers` rather than in a bean values row. Stamping it on a matched bag therefore creates no values row, and no shot records it. It is written through the markers column directly, as `requestMarkAiPageSearched` does, not as a `beanBaseData` edit. `beanbase_json` is a Visualizer-synced column (`kCols`), so a blob edit would raise `bagVisualizerFieldsChanged` and PATCH a linked bag for a key Visualizer never sees.
 
 In order:
 1. A bag whose `beanconquerorId` equals the record's id is the same bag. For a frozen group, a bag carrying the group id **or the id of any record in the group** is the same bag. Freezing keeps the original record (and its id) inside the new group, so a bag imported before it was frozen matches through the original's id. The bag's `beanconquerorId` is then replaced by the group id. This is the one stored value an import overwrites, and it is what lets later imports match the group directly.
 2. Otherwise, the bag-matching step of bean-values "Finding a bag for a bean" decides: a bag of the same kind holding the same bean, in that rule's order, with the same roast date (`CoffeeBagStorage::findSameBeanBagStatic` with a roast date). That bag gains the id.
 3. Otherwise the bag is new.
 
+Steps 1 and 2 also look at the bags planned earlier in the same import, so two unrelated records of one roast in one backup become one bag, as bean-values would place them.
+
 Step 2 reuses the existing rule rather than writing a second one, so an imported bag and an imported shot (Visualizer download, de1app history) find the same bag for the same bean. Only its bag-matching step applies. Its other two parts, creating a finished bag and picking a values row, are for placing a shot. The import creates bags as Decision 3 maps them, and links no shot.
 
-A matched bag only gains values in fields that are empty, written as a normal bag edit. Under bean-values, a shot that links the bag's current values row keeps it, and the edit makes a new row. The user's own edits always win. That includes the inventory state: a bag the user finished stays finished even if the export says otherwise, and the other way round.
+A matched bag only gains values in fields that are empty, written as a normal bag edit. If the bag is linked to Visualizer, a filled-in Visualizer field syncs as any edit of it does; the import creates nothing there. Under bean-values, a shot that links the bag's current values row keeps it, and the edit makes a new row. The user's own edits always win. That includes the inventory state: a bag the user finished stays finished even if the export says otherwise, and the other way round.
 
 *Alternative:* match on roaster + name alone, as dye2 does. Rejected: Decenza rows are bags, so that would merge two purchases of the same coffee.
 
