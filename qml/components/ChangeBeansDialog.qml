@@ -984,10 +984,10 @@ DecenzaDialog {
             return
         }
         // A URL changed to a non-empty value re-resolves the bag image — the
-        // cached og:image pixels describe the old page. Create mode handles a
-        // manual bag in onBagCreated, once its row id exists.
+        // cached og:image pixels describe the old page. Create mode does it in
+        // onBagCreated, once the save shows the bag is new rather than reused.
         var imageKey = BeanUiService.bagImageKey(formMode === "edit" ? editBagId : 0, fBeanBaseId)
-        if (imageKey.length > 0 && fLink.trim() !== _openedLink && fLink.trim().length > 0)
+        if (formMode === "edit" && imageKey.length > 0 && fLink.trim() !== _openedLink && fLink.trim().length > 0)
             BeanUiService.refreshBagImage(imageKey, fCoffee.trim(), fLink.trim())
         var fields = formFields()
         if (formMode === "edit") {
@@ -1154,6 +1154,9 @@ DecenzaDialog {
             else if (!reused && root.fBeanBaseId.length === 0 && root.fLink.trim().length > 0)
                 BeanUiService.ensureBagImage(
                     BeanUiService.bagImageKey(bagId, ""), root.fCoffee.trim(), root.fLink.trim())
+            else if (!reused && root.fLink.trim().length > 0 && root.fLink.trim() !== root._openedLink)
+                BeanUiService.refreshBagImage(
+                    BeanUiService.bagImageKey(bagId, root.fBeanBaseId), root.fCoffee.trim(), root.fLink.trim())
             if (reused) {
                 const reusedMessage = TranslationManager.translate("changebeans.form.reusedBag",
                     "You already have this roast, so its bag was reopened. Use Edit to change its details.")
@@ -1168,11 +1171,13 @@ DecenzaDialog {
             // one the form froze, or a reused one frozen with no portion thawed.
             const inFreezer = reused ? (bag.frozenDate ?? "") !== "" && (bag.defrostDate ?? "") === ""
                                      : root.fFreeze
-            root.applySelection(bagId, bag, inFreezer && BagService.activeBagId > 0)
+            const keepActive = inFreezer && BagService.activeBagId > 0
+            root.applySelection(bagId, bag, keepActive)
             // The Apply or Create recipe chosen in the form, now that the bag exists.
             if (root.context !== "postShot" && root.context !== "historicalShot"
                 && root._suggestionsShown && newBagSuggestions.pendingAction !== "")
-                newBagSuggestions.runPending(bagId, bag.roasterName ?? "", bag.coffeeName ?? "", bag.beanBaseId ?? "")
+                newBagSuggestions.runPending(bagId, bag.roasterName ?? "", bag.coffeeName ?? "", bag.beanBaseId ?? "",
+                                             !keepActive)
         }
     }
 

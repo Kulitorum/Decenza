@@ -405,8 +405,9 @@ Rectangle {
                 onClicked: (beanDetailsLoader.ensure() as BeanBaseDetailsPopup)?.open()
             }
 
-            // "Freeze" marks the bag as kept frozen; it records no thaw, since
-            // shots can be ground straight from the freezer.
+            // "Freeze" marks the bag as kept frozen (shots can be ground straight
+            // from the freezer); on an opened bag storage adds a same-day thaw for
+            // the portion still out (freezeDate).
             AccessibleButton {
                 visible: card.offers("freeze")
                 height: Theme.scaled(36)
