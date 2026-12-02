@@ -2069,30 +2069,15 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             if (!blobEdits.isEmpty())
                 bag.insert("beanBaseData", BeanBaseBlob::mergeBeanDetails(bag.value("beanBaseData").toString(), blobEdits));
 
-            // bagCreated is a broadcast with no request token, so a concurrent
-            // create from another surface (in-app Add, web POST) would run this
-            // one-shot handler with the OTHER bag. Correlate on the submitted
-            // identity: skip an emission that is not the same bean (sameBeanMatch,
-            // so a reused bag's stored spelling still counts as ours); a failed
-            // create — bagId<=0 — is still ours to report. Two
-            // genuinely-identical concurrent creates can't be told apart, but
-            // then either bag is a correct answer.
-            const CoffeeBag want = CoffeeBag::fromVariantMap(bag);
-            auto conn = std::make_shared<QMetaObject::Connection>();
-            *conn = QObject::connect(bagStorage, &CoffeeBagStorage::bagCreated, qApp,
-                [conn, bagToJson, respond, want](qint64 bagId, const QVariantMap& created) {
-                    if (bagId > 0 && CoffeeBagStorage::sameBeanMatch(want, CoffeeBag::fromVariantMap(created)) <= 0)
-                        return;  // someone else's concurrent create
-                    const bool reused = created.value("reused").toBool();
-                    QObject::disconnect(*conn);
-                    if (bagId <= 0) {
+            bagStorage->requestCreateBagWithCompletion(bag, qApp,
+                [bagToJson, respond](qint64, bool success, const QVariantMap& created, const QString&) {
+                    if (!success) {
                         respond(QJsonObject{{"error", "Could not create the bag"}});
                         return;
                     }
-                    respond(QJsonObject{{"success", true}, {"reused", reused},
+                    respond(QJsonObject{{"success", true}, {"reused", created.value("reused").toBool()},
                                         {"bag", bagToJson(CoffeeBag::fromVariantMap(created))}});
                 });
-            bagStorage->requestCreateBag(bag);
         }),
         McpRegistryHelpers::asyncAction("update", "settings",
 [shotHistory, bagToJson, bagStorage, beanbase](const QJsonObject& args, std::function<void(QJsonObject)> respond) {

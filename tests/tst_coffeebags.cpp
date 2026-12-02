@@ -638,6 +638,18 @@ private slots:
             split = CoffeeBagStorage::loadBagStatic(db, openedId);
             QCOMPARE(split.frozenDate, QString("2026-11-10"));
             QCOMPARE(split.defrostDate, QString("2026-11-15"));
+            // A reuse that names its own thaw keeps it rather than splitting.
+            CoffeeBag explicitThaw = inUse;
+            explicitThaw.coffeeName = "Explicit";
+            const qint64 explicitId = CoffeeBagStorage::insertBagStatic(db, explicitThaw);
+            QVariantMap withThaw = freezeSecond;
+            withThaw.insert("coffeeName", "Explicit");
+            withThaw.insert("frozenDate", "2026-11-12");
+            withThaw.insert("defrostDate", "2026-11-20");
+            QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, withThaw, &reused, &refusal), explicitId);
+            split = CoffeeBagStorage::loadBagStatic(db, explicitId);
+            QCOMPARE(split.frozenDate, QString("2026-11-12"));
+            QCOMPARE(split.defrostDate, QString("2026-11-20"));
             // A plain frozenDate (a Visualizer pull, a review undo) is written as given.
             CoffeeBag pulled = inUse;
             pulled.coffeeName = "Pulled";

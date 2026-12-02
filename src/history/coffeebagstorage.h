@@ -272,7 +272,6 @@ public:
     void requestBagWithCompletion(qint64 bagId, QObject* context, BagReadCompletion completion);
 
     // Async writes — all emit bagsChanged() on success.
-    Q_INVOKABLE void requestCreateBag(const QVariantMap& bag);          // bagCreated()
     void requestCreateBagWithCompletion(const QVariantMap& bag, QObject* context,
                                         BagCreateCompletion completion);
     Q_INVOKABLE void requestUpdateBag(qint64 bagId, const QVariantMap& fields); // bagUpdated()
@@ -471,9 +470,7 @@ signals:
     // requestBag could not read the database. Not "not found": a listener that
     // acts on a missing bag (SettingsDye clears the selection) must not act on this.
     void bagReadFailed(qint64 bagId);
-    void bagCreated(qint64 bagId, const QVariantMap& bag); // bagId -1 on failure
-    // Committed domain event emitted for every successful create, including
-    // request-scoped callers that intentionally do not broadcast bagCreated.
+    // Committed domain event emitted for every successful create.
     void bagCreatedCommitted(qint64 bagId, const QVariantMap& bag);
     // `refusal`: why CoffeeBag::writeError refused the write ("" otherwise).
     void bagUpdated(qint64 bagId, bool success, const QString& refusal);
@@ -518,8 +515,6 @@ private:
                                      bool emitLegacySignals);
     void requestShelf(bool finished, QObject* context = nullptr,
                       InventoryCompletion completion = {}, bool emitLegacySignals = true);
-    void requestCreateBagImpl(const QVariantMap& bag, QObject* context,
-                              BagCreateCompletion completion, bool emitLegacySignals);
     void requestDeleteBagImpl(qint64 bagId, QObject* context,
                               BagDeleteCompletion completion, bool emitLegacySignals);
     void requestMarkAiPageSearchedImpl(qint64 bagId, QObject* context,

@@ -352,15 +352,16 @@ QVariantMap reuseFields(const QVariantMap& bagMap, const CoffeeBag& stored)
         fields.insert(QStringLiteral("yieldMode"), bagMap.value(QStringLiteral("yieldMode")));
     // A bag holds one frozen date plus its latest portion's thaw. A finished bag
     // takes the form's freeze whole, thaw included; an open bag already frozen
-    // keeps its dates; an open bag frozen now is split by the update path.
+    // keeps its dates; an open bag frozen now takes a thaw the caller gave, or
+    // is split by the update path (freezeDate).
     if (fields.contains(QStringLiteral("frozenDate"))) {
         if (!stored.inInventory) {
             fields.insert(QStringLiteral("defrostDate"), bagMap.value(QStringLiteral("defrostDate")).toString());
-        } else {
+        } else if (!stored.frozenDate.isEmpty()) {
+            fields.remove(QStringLiteral("frozenDate"));
             fields.remove(QStringLiteral("defrostDate"));
-            const QVariant freeze = fields.take(QStringLiteral("frozenDate"));
-            if (stored.frozenDate.isEmpty())
-                fields.insert(QStringLiteral("freezeDate"), freeze);
+        } else if (!fields.contains(QStringLiteral("defrostDate"))) {
+            fields.insert(QStringLiteral("freezeDate"), fields.take(QStringLiteral("frozenDate")));
         }
     }
     if (takeLink && fields.contains(QStringLiteral("beanBaseData"))) {
@@ -938,7 +939,7 @@ void CoffeeBagStorage::requestShelf(bool finished, QObject* context,
 {
     // runAsync silently drops the job when storage was never initialized, and a
     // view gated on "have we loaded yet" would wait forever — the same guard
-    // requestCreateBag and requestUpdateBag carry, for the same reason.
+    // the create and update requests carry, for the same reason.
     QPointer<QObject> contextGuard(context);
     auto fail = [this, finished, contextGuard, completion, emitLegacySignals](const QString& reason) {
         if (emitLegacySignals) {
@@ -1038,31 +1039,14 @@ void CoffeeBagStorage::requestBagWithCompletion(qint64 bagId, QObject* context,
         });
 }
 
-void CoffeeBagStorage::requestCreateBag(const QVariantMap& bagMap)
-{
-    requestCreateBagImpl(bagMap, nullptr, {}, true);
-}
-
 void CoffeeBagStorage::requestCreateBagWithCompletion(const QVariantMap& bagMap, QObject* context,
                                                        BagCreateCompletion completion)
 {
-    requestCreateBagImpl(bagMap, context, std::move(completion), false);
-}
-
-void CoffeeBagStorage::requestCreateBagImpl(const QVariantMap& bagMap, QObject* context,
-                                             BagCreateCompletion completion,
-                                             bool emitLegacySignals)
-{
     QPointer<QObject> contextGuard(context);
-    // Guarantee a terminal bagCreated even when uninitialized (same reason as
-    // requestUpdateBag): runAsync silently drops the job when m_dbPath is
-    // empty, and MCP/web callers arm a one-shot bagCreated to send their
-    // response — without this they hang forever, and the armed connection then
-    // consumes the NEXT create from any surface, answering with the wrong bag.
+    // runAsync silently drops the job when uninitialized, and the caller would
+    // wait forever for its completion.
     if (m_dbPath.isEmpty()) {
-        DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "requestCreateBag on uninitialized storage";
-        if (emitLegacySignals)
-            emit bagCreated(-1, QVariantMap());
+        DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "bag create on uninitialized storage";
         if (completion && contextGuard)
             completion(-1, false, {}, QStringLiteral("Bag database is not initialized"));
         return;
@@ -1097,10 +1081,7 @@ void CoffeeBagStorage::requestCreateBagImpl(const QVariantMap& bagMap, QObject* 
                 created->insert(QStringLiteral("reused"), true);
         },
         // Write: emit regardless — *newId is -1 on failure, a terminal status.
-        [this, newId, created, failure, reused, applied, contextGuard, completion,
-         emitLegacySignals](bool dbOpened) {
-            if (emitLegacySignals)
-                emit bagCreated(*newId, *created);
+        [this, newId, created, failure, reused, applied, contextGuard, completion](bool dbOpened) {
             if (*newId > 0) {
                 emit bagsChanged();
                 // A reused bag was updated: the listeners an update reaches
