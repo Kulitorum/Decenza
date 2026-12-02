@@ -1164,9 +1164,11 @@ DecenzaDialog {
                 reusedBagToast.show(reusedMessage)
                 AccessibilityManager.announce(reusedMessage)
             }
-            // A new bag going straight into the freezer doesn't take over from
-            // the bag in use.
-            root.applySelection(bagId, bag, root.fFreeze && BagService.activeBagId > 0)
+            // A bag all in the freezer doesn't take over from the bag in use: a new
+            // one the form froze, or a reused one frozen with no portion thawed.
+            const inFreezer = reused ? (bag.frozenDate ?? "") !== "" && (bag.defrostDate ?? "") === ""
+                                     : root.fFreeze
+            root.applySelection(bagId, bag, inFreezer && BagService.activeBagId > 0)
             // The Apply or Create recipe chosen in the form, now that the bag exists.
             if (root.context !== "postShot" && root.context !== "historicalShot"
                 && root._suggestionsShown && newBagSuggestions.pendingAction !== "")
