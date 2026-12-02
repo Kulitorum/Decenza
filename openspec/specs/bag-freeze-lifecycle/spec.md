@@ -165,12 +165,16 @@ Clearing a bag's `frozenDate` SHALL also clear its `defrostDate`, enforced in st
 - **AND** `openedDate` and `storageHint` SHALL keep their values
 
 ### Requirement: A card offers "Freeze" on a bag not yet frozen
-A bag card in inventory with no `frozenDate` SHALL offer "Freeze" where a frozen bag offers "Thaw" (`InventoryBag::cardActions`, so the web page offers it too). It opens a date picker defaulted to today, no earlier than the roast date, and sets only `frozenDate`: it records no thaw, because shots can be ground straight from the freezer.
+A bag card in inventory with no `frozenDate` SHALL offer "Freeze" where a frozen bag offers "Thaw" (`InventoryBag::cardActions`, so the web page offers it too). It opens a date picker defaulted to today, no earlier than the roast date, and sets `frozenDate`. On a bag never opened it records no thaw, because shots can be ground straight from the freezer; on an opened bag it also records a thaw on the same day for the portion still in use, which keeps its opened date (`bag-inventory-view`).
 
 #### Scenario: Freezing a bag in use
-- **WHEN** the user taps Freeze on a bag with shots and confirms today
-- **THEN** `frozenDate` SHALL be today and `defrostDate` SHALL stay unset
+- **WHEN** the user taps Freeze on a bag with shots and an opened date, and confirms today
+- **THEN** `frozenDate` and `defrostDate` SHALL both be today and `openedDate` SHALL keep its value
 - **AND** the card SHALL then offer Thaw instead of Freeze
+
+#### Scenario: Freezing a bag never opened
+- **WHEN** the user taps Freeze on a bag with no opened date and confirms today
+- **THEN** `frozenDate` SHALL be today and `defrostDate` SHALL stay unset
 
 ### Requirement: Restock carries the storage habits of the bag it replaces
 Restocking a bag (app or web, both through `CoffeeBag::restockTemplate`) SHALL carry its `storageHint`, and a bag that had a `frozenDate` SHALL start frozen as of today. Roast, thaw and opened dates, notes and start weight SHALL NOT carry over.
