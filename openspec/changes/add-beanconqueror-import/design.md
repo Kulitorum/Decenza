@@ -30,7 +30,7 @@ Decenza's `CoffeeBag` is also one row per physical bag, so the shape matches alm
 
 The picked file goes to the host through the existing file-transfer path. The host opens it as a ZIP if it is one (QuaZip, already linked), reads `Beanconqueror.json` plus any `Beanconqueror_*_N.json` siblings, and appends their arrays in numeric order. A bare `.json` is read directly. The client sends its own time zone with the file, and the host uses that zone for every date conversion and for "today" in the future-date check. A web client and its host can sit in different zones, and the dates are the user's calendar days. *Alternative:* parse in QML/JS as dye2 does. Rejected: the web client would then parse on the browser and the native app on the host, which is two code paths for one operation, and the data then has to cross the wire as a large structure anyway.
 
-### 2. One Beanconqueror record → one bag, except frozen groups
+### 2. One Beanconqueror record → one bag, except frozen groups and same-roast records
 
 A record maps to one bag. A `frozenGroupId` ties together every record Beanconqueror made from one bag (`bean-popover-freeze.component.ts`, `bean-popover-unfreeze.component.ts`):
 - Freezing clones the record once per frozen container and takes that weight off the original. The original keeps the group id and the unfrozen remainder, and has no `frozenDate`. If nothing was left, it is archived (when it has brews) or deleted.

@@ -33,7 +33,7 @@ The system SHALL show, before writing anything, how many bags would be created, 
 - **THEN** exactly 12 bags SHALL be created and only the 2 matched bags SHALL change
 
 ### Requirement: Each Beanconqueror bean becomes one bag
-Each Beanconqueror bean record SHALL become one coffee bag, carrying its roaster, coffee name, roast date, opened, frozen and thawed dates, start weight, notes and origin details. A finished record SHALL become a finished bag. Imported bags SHALL be coffee bags and SHALL NOT be linked to Bean Base.
+Each Beanconqueror bean record SHALL become one coffee bag, except where the two merge rules below combine records into one, carrying its roaster, coffee name, roast date, opened, frozen and thawed dates, start weight, notes and origin details. A finished record SHALL become a finished bag. Imported bags SHALL be coffee bags and SHALL NOT be linked to Bean Base.
 
 #### Scenario: Finished bean arrives as a finished bag
 - **WHEN** a record with `finished` true is imported
@@ -66,6 +66,14 @@ All Beanconqueror records sharing a `frozenGroupId` SHALL import as one frozen b
 - **GIVEN** a group whose unfrozen record is finished at 0 g and whose two frozen portions are not finished
 - **WHEN** the group is imported
 - **THEN** the bag SHALL be in inventory
+
+### Requirement: Records of one roast import as one bag
+Records not in a frozen group that hold the same bean and roast day SHALL import as one bag, as Decenza keeps one bag per roast. They SHALL combine as a frozen group does: start weights summed, every record's notes kept, and the bag finished only when every record is.
+
+#### Scenario: Two purchases of one roast
+- **GIVEN** two records of 250 g of the same coffee and roaster with the same roast date, one finished
+- **WHEN** they are imported
+- **THEN** one bag of 500 g SHALL be created, in inventory, holding both records' notes
 
 ### Requirement: Dates import as the user's local calendar day
 Beanconqueror timestamps SHALL be converted to the calendar date in the time zone of the device the user imports from, not read from the UTC date, including when a web client imports through a host in another zone.

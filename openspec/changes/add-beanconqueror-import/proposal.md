@@ -9,7 +9,7 @@ Many DE1 owners keep their coffee in Beanconqueror, and moving to Decenza means 
 ## What Changes
 
 - A **Beanconqueror import** on the Beans window. The user picks the backup ZIP or `Beanconqueror.json`. The app shows a preview of what would be created, filled in or skipped, and writes nothing until the user confirms.
-- Each Beanconqueror bean record becomes one `coffee_bags` row. Beanconqueror models one record per physical bag, as Decenza does, so there is no bean/batch split to build. Finished beans arrive as finished bags.
+- Each Beanconqueror bean record becomes one `coffee_bags` row. Beanconqueror models one record per physical bag, as Decenza does, so there is no bean/batch split to build. Two kinds of record merge into one bag: the portions of a bag Beanconqueror froze, and two purchases of one roast, since Decenza keeps one bag per roast. Finished beans arrive as finished bags.
 - Origin and cupping details go into the existing manual-bag `beanBaseData` keys. Imported bags stay unlinked from Bean Base.
 - **Re-running the import is safe.** Each bag remembers its Beanconqueror id. On a re-run, a bag only gains values in fields that are still empty. A bag the user already typed in by hand is matched on the same bean and roast day, so it is not duplicated.
 - An import never changes the active bag, never creates anything on Visualizer, and never moves a recipe to an imported bag.
