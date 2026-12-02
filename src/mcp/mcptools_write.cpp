@@ -2237,18 +2237,14 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                     // Route through the storage INSTANCE so the write fires
                     // bagsChanged (open inventory views refresh), bagVisualizer-
                     // FieldsChanged (push the edit to the synced Visualizer bag),
-                    // and the active-bag dye refresh via SettingsDye's bagUpdated
-                    // handler. That refresh is a no-op re-apply, so it does NOT
-                    // reset the user's brew overrides — unlike the old
-                    // setActiveBagId(-1) toggle, which fired clearBrewOverrides.
+                    // and the active-bag dye refresh via SettingsDye's
+                    // bagUpdateCommitted handler, a no-op re-apply that keeps the
+                    // user's brew overrides. The completion is this request's own,
+                    // so two updates of one bag cannot answer each other.
                     QMetaObject::invokeMethod(qApp, [bagStorage, bagId, finalFields, respondWithBag, respond, onSuccess]() {
-                        auto conn = std::make_shared<QMetaObject::Connection>();
-                        *conn = QObject::connect(bagStorage, &CoffeeBagStorage::bagUpdated, bagStorage,
-                            [conn, bagId, respondWithBag, respond, onSuccess](qint64 updatedId, bool success,
-                                                                              const QString& refusal) {
-                                if (updatedId != bagId)
-                                    return;  // a concurrent update of a different bag
-                                QObject::disconnect(*conn);
+                        bagStorage->requestUpdateBagWithCompletion(bagId, finalFields, qApp,
+                            [bagId, respondWithBag, respond, onSuccess](qint64, bool success,
+                                                                        const QString& refusal, const QString&) {
                                 if (!success) {
                                     respond(QJsonObject{{"error", !refusal.isEmpty() ? refusal
                                         : "Bag not found or update failed: " + QString::number(bagId)}});
@@ -2258,7 +2254,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                                     onSuccess();
                                 respondWithBag();
                             });
-                        bagStorage->requestUpdateBag(bagId, finalFields);
                     }, Qt::QueuedConnection);
                     return;
                 }
