@@ -39,7 +39,7 @@ Creating a bag from the Beans window, Restock, the Change Beans dialog (outside 
 
 ### Requirement: A reused bag keeps what the form left blank
 
-The fields the form filled SHALL be applied to a reused bag under the bag edit rule; fields left blank SHALL keep the bag's values, and the bag's own bean details SHALL win over the form's.
+The fields the form filled SHALL be applied to a reused bag under the bag edit rule; fields left blank SHALL keep the bag's values, and the bag's own bean details SHALL win, the form's filling only what they lack. A requested Bean Base link SHALL apply to a bag that has none.
 
 #### Scenario: Blank form fields keep the bag's values
 
@@ -60,7 +60,7 @@ A blank roast date SHALL never match an existing bag, so a bag saved without a r
 
 ### Requirement: Freezing part of an open bag keeps the portion in use
 
-Freezing a bag in inventory that is not yet frozen and has an opened date, from the card's Freeze action, MCP or a reused bag, SHALL record a thaw on that opened date for the portion still in use, and SHALL move the frozen date back to the opened date when it would fall after it. A bag never opened SHALL be frozen with no thaw, a write that names its own thaw date SHALL keep it, and each later thaw of the frozen portion SHALL be accepted.
+Freezing a bag in inventory that is not yet frozen and has an opened date, from the card's Freeze action, MCP or a reused bag, SHALL record a thaw on that opened date for the portion still in use, and SHALL move the frozen date back to the opened date when it would fall after it. Each later thaw SHALL be accepted.
 
 #### Scenario: Freeze part of a bag already in use
 
@@ -73,6 +73,16 @@ Freezing a bag in inventory that is not yet frozen and has an opened date, from 
 - **GIVEN** an open bag opened on 2026-11-15
 - **WHEN** the user freezes it with the date 2026-11-10
 - **THEN** it is frozen on 2026-11-10 and thawed on 2026-11-15
+
+### Requirement: Other freezes are written as given
+
+A bag never opened SHALL be frozen with no thaw, a write that names its own thaw date SHALL keep it, and a frozen date written from elsewhere (a Visualizer pull, undoing a review) SHALL be kept as given.
+
+#### Scenario: A Visualizer freeze is kept as given
+
+- **GIVEN** an open bag opened on 2026-11-15
+- **WHEN** a Visualizer pull sets its frozen date to 2026-12-01
+- **THEN** the bag is frozen on 2026-12-01 with no thaw, and nothing is pushed back changed
 
 #### Scenario: Restock refreezes a thawed finished bag
 

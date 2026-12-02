@@ -564,7 +564,8 @@ private slots:
             const QVariantMap restock{{"kind", "coffee"}, {"roasterName", "roaster"}, {"coffeeName", "COFFEE"},
                                       {"roastDate", "2026/11/11"}, {"notes", ""}, {"doseWeightG", 20.0},
                                       {"frozenDate", "2026-12-01"}, {"defrostDate", ""},
-                                      {"beanBaseData", R"({"origin":"Brazil"})"}, {"inInventory", true}};
+                                      {"beanBaseData", R"({"origin":"Brazil","process":"Washed"})"},
+                                      {"inInventory", true}};
             QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, restock, &reused, &refusal), finishedId);
             QVERIFY2(reused, qPrintable(refusal));
             const CoffeeBag after = CoffeeBagStorage::loadBagStatic(db, finishedId);
@@ -573,7 +574,9 @@ private slots:
             QCOMPARE(after.doseWeightG, 20.0);
             QCOMPARE(after.frozenDate, QString("2026-12-01"));
             QVERIFY(after.defrostDate.isEmpty());
-            QVERIFY(after.beanBaseData.contains("Kenya"));   // the stored details win
+            // The stored details win; the form fills only what they lack.
+            QVERIFY(after.beanBaseData.contains("Kenya") && !after.beanBaseData.contains("Brazil"));
+            QVERIFY(after.beanBaseData.contains("Washed"));
             QCOMPARE(after.roasterName, QString("Roaster"));
             QCOMPARE(bagCount(), qint64(1));
 
@@ -629,15 +632,25 @@ private slots:
             CoffeeBag opened = inUse;
             opened.coffeeName = "Opened";
             const qint64 openedId = CoffeeBagStorage::insertBagStatic(db, opened);
-            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, openedId, {{"frozenDate", "2026-11-10"}}));
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("update refused: Frozen date 2099-01-01 is in the future"));
+            QVERIFY(!CoffeeBagStorage::updateBagFieldsStatic(db, openedId, {{"freezeDate", "2099-01-01"}}));
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, openedId, {{"freezeDate", "2026-11-10"}}));
             split = CoffeeBagStorage::loadBagStatic(db, openedId);
             QCOMPARE(split.frozenDate, QString("2026-11-10"));
             QCOMPARE(split.defrostDate, QString("2026-11-15"));
+            // A plain frozenDate (a Visualizer pull, a review undo) is written as given.
+            CoffeeBag pulled = inUse;
+            pulled.coffeeName = "Pulled";
+            const qint64 pulledId = CoffeeBagStorage::insertBagStatic(db, pulled);
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, pulledId, {{"frozenDate", "2026-12-01"}}));
+            split = CoffeeBagStorage::loadBagStatic(db, pulledId);
+            QCOMPARE(split.frozenDate, QString("2026-12-01"));
+            QVERIFY(split.defrostDate.isEmpty());
             CoffeeBag sealed = inUse;
             sealed.coffeeName = "Sealed";
             sealed.openedDate.clear();
             const qint64 sealedId = CoffeeBagStorage::insertBagStatic(db, sealed);
-            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, sealedId, {{"frozenDate", "2026-12-01"}}));
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, sealedId, {{"freezeDate", "2026-12-01"}}));
             split = CoffeeBagStorage::loadBagStatic(db, sealedId);
             QCOMPARE(split.frozenDate, QString("2026-12-01"));
             QVERIFY(split.defrostDate.isEmpty());

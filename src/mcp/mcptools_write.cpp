@@ -2138,6 +2138,10 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 if (args.contains(key))
                     fields.insert(key, args[key].toVariant());
             }
+            // A freeze without its own thaw is the user freezing the bag now, which
+            // keeps an opened bag's portion in use (bag-inventory-view).
+            if (!fields.value("frozenDate").toString().isEmpty() && !fields.contains("defrostDate"))
+                fields.insert("freezeDate", fields.take("frozenDate"));
             if (args.contains("beanBase")) {
                 QJsonObject entry;
                 if (QString err; !beanBaseEntryArg(args, &entry, &err)) {

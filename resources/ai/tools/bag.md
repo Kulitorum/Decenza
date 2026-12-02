@@ -36,9 +36,11 @@ call is rejected. `0` clears the yield entirely.
 unless `includeEmpty` is set. To restock a finished bag (a new bag of the same coffee), `create` one
 with its roaster, coffee, roast level and details and the new roast date; don't restore the old
 bag, whose dates and shots belong to the earlier bag. A `create` whose kind, coffee and roast date
-match an existing bag returns that bag with `reused: true` and the fields you sent applied, instead
-of a second bag, and returns it to inventory. A `create` with `inInventory: false` always makes its
-own bag.
+match an existing bag returns that bag with `reused: true` instead of a second bag, and returns it
+to inventory. Only the fields you filled are applied; blank or zero ones keep the bag's values, so
+clear a field with `update`. A `create` with `inInventory: false` always makes its own bag.
+Freezing part of an open bag already in use (`frozenDate` without `defrostDate`) records the
+portion in use as thawed on its opened date, moving a later freeze back to that date.
 
 ## Fixing a past shot's bean
 

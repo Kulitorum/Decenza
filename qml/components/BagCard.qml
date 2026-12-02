@@ -161,7 +161,7 @@ Rectangle {
                 minimumIso: (card.bag && card.bag.roastDate) || ""
                 heading: TranslationManager.translate("bagcard.freezeHeading", "When did this bag go into the freezer?")
                 onDateSelected: function(dateString) {
-                    BagService.requestUpdateBag(card.bag.id, { "frozenDate": dateString })
+                    BagService.requestUpdateBag(card.bag.id, { "freezeDate": dateString })
                 }
             }
         }

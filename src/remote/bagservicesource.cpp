@@ -34,7 +34,8 @@ bool validPatch(const QVariantMap& fields, bool create)
     static const QSet<QString> updateOnly{
         QStringLiteral("startWeightG"), QStringLiteral("inInventory"),
         QStringLiteral("doseWeightG"), QStringLiteral("yieldValue"),
-        QStringLiteral("visualizerSyncPending"), QStringLiteral("beanBaseDataPatch")
+        QStringLiteral("visualizerSyncPending"), QStringLiteral("beanBaseDataPatch"),
+        QStringLiteral("freezeDate")
     };
     qsizetype totalStringBytes = 0;
     for (auto it = fields.cbegin(); it != fields.cend(); ++it) {
@@ -56,6 +57,9 @@ bool validPatch(const QVariantMap& fields, bool create)
         } else if (updateOnly.contains(key)) {
             if (key == QLatin1String("inInventory") || key == QLatin1String("visualizerSyncPending")) {
                 if (value.metaType().id() != QMetaType::Bool)
+                    return false;
+            } else if (key == QLatin1String("freezeDate")) {
+                if (value.metaType().id() != QMetaType::QString || value.toString().size() > 32)
                     return false;
             } else if (key == QLatin1String("beanBaseDataPatch")) {
                 if (create || value.metaType().id() != QMetaType::QVariantMap || value.toMap().size() > 128)

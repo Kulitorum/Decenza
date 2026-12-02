@@ -1671,7 +1671,7 @@ void TestCustomWidgetHtml::bagCardShippingActionsKeepBagAndDateIdentity()
     )JS").arg(freeze, thaw, refused));
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
     QCOMPARE(result.property(QStringLiteral("calls")).toVariant().toList(),
-        QVariantList({QVariantList({41, QVariantMap{{"frozenDate", "2026-10-01"}}}),
+        QVariantList({QVariantList({41, QVariantMap{{"freezeDate", "2026-10-01"}}}),
                       QVariantList({42, QVariantMap{{"defrostDate", "2026-10-02"}}})}));
     QVERIFY(!result.property(QStringLiteral("foreign")).toBool());
     QVERIFY(result.property(QStringLiteral("refused")).toBool());

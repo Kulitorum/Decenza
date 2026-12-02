@@ -325,19 +325,21 @@ namespace {
 
 // What a new-bag map writes onto `stored`, the bag it reuses: the fields it
 // filled. Identity stays as stored (it matched), a yield mode travels only with
-// its value, the stored bean details win over the form's, and a finished bag
-// returns to inventory.
+// its value, and a finished bag returns to inventory.
 QVariantMap reuseFields(const QVariantMap& bagMap, const CoffeeBag& stored)
 {
     static const QStringList kIdentity{QStringLiteral("kind"), QStringLiteral("roasterName"),
                                        QStringLiteral("coffeeName"), QStringLiteral("roastDate"),
                                        QStringLiteral("yieldMode"), QStringLiteral("inInventory")};
-    const bool storedHasDetails = !stored.beanBaseData.isEmpty() || !stored.beanBaseId.isEmpty();
+    // A requested link applies to an unlinked bag; otherwise the stored details
+    // win and the form's only fill keys the stored blob lacks.
+    const bool takeLink = stored.beanBaseId.isEmpty() && !bagMap.value(QStringLiteral("beanBaseId")).toString().isEmpty();
+    const bool keepDetails = !takeLink && !stored.beanBaseData.isEmpty();
     QVariantMap fields;
     for (auto it = bagMap.cbegin(); it != bagMap.cend(); ++it) {
         if (kIdentity.contains(it.key()))
             continue;
-        if (storedHasDetails && (it.key() == QLatin1String("beanBaseData") || it.key() == QLatin1String("beanBaseId")))
+        if (keepDetails && (it.key() == QLatin1String("beanBaseData") || it.key() == QLatin1String("beanBaseId")))
             continue;
         const QVariant& v = it.value();
         const bool filled = v.typeId() == QMetaType::QString ? !v.toString().trimmed().isEmpty()
@@ -356,9 +358,21 @@ QVariantMap reuseFields(const QVariantMap& bagMap, const CoffeeBag& stored)
             fields.insert(QStringLiteral("defrostDate"), bagMap.value(QStringLiteral("defrostDate")).toString());
         } else {
             fields.remove(QStringLiteral("defrostDate"));
-            if (!stored.frozenDate.isEmpty())
-                fields.remove(QStringLiteral("frozenDate"));
+            const QVariant freeze = fields.take(QStringLiteral("frozenDate"));
+            if (stored.frozenDate.isEmpty())
+                fields.insert(QStringLiteral("freezeDate"), freeze);
         }
+    }
+    if (keepDetails) {
+        const QJsonObject storedBlob = QJsonDocument::fromJson(stored.beanBaseData.toUtf8()).object();
+        const QJsonObject formBlob = QJsonDocument::fromJson(
+            bagMap.value(QStringLiteral("beanBaseData")).toString().toUtf8()).object();
+        QVariantMap gaps;
+        for (auto it = formBlob.constBegin(); it != formBlob.constEnd(); ++it)
+            if (!storedBlob.contains(it.key()) && !BeanBaseBlob::markerKeys().contains(it.key()))
+                gaps.insert(it.key(), it.value().toVariant());
+        if (!gaps.isEmpty())
+            fields.insert(QStringLiteral("beanBaseDataPatch"), gaps);
     }
     if (!stored.inInventory)
         fields.insert(QStringLiteral("inInventory"), true);
@@ -1986,21 +2000,28 @@ bool CoffeeBagStorage::updateBagFieldsInTransaction(QSqlDatabase& db, qint64 bag
     // The stored row is read only when a check needs it: the kind for a
     // coffee-only field, the other dates for a date.
     static const QStringList kStoredKeys = QStringList{QStringLiteral("roastDate"), QStringLiteral("frozenDate"),
-                                                       QStringLiteral("defrostDate"), QStringLiteral("openedDate")}
+                                                       QStringLiteral("freezeDate"), QStringLiteral("defrostDate"),
+                                                       QStringLiteral("openedDate")}
                                            + CoffeeBag::coffeeOnlyKeys();
     const bool needsStored = std::any_of(kStoredKeys.cbegin(), kStoredKeys.cend(),
                                          [&](const QString& k) { return fields.contains(k); });
     const CoffeeBag current = needsStored ? loadBagStatic(db, bagId) : CoffeeBag();
-    // Freezing part of an open bag in use: the portion in use stays out, so it
-    // counts as thawed when it was opened. A thaw stamped later would make the
-    // next shot re-stamp the opened date (openedDateForShot) and lose the
-    // portion's age; a freeze after that date moves back to it, since a thaw may
-    // not precede the freeze. A caller that sends its own thaw date decides.
-    const QString freeze = fields.value(QStringLiteral("frozenDate")).toString();
-    if (!freeze.isEmpty() && !fields.contains(QStringLiteral("defrostDate")) && current.inInventory
-        && current.frozenDate.isEmpty() && !current.openedDate.isEmpty()) {
-        fields.insert(QStringLiteral("frozenDate"), qMin(freeze, current.openedDate));
-        fields.insert(QStringLiteral("defrostDate"), current.openedDate);
+    // freezeDate is a user freezing the bag now (card Freeze, MCP, a reused bag);
+    // a plain frozenDate (Visualizer pull, review undo, the edit form) is written
+    // as given. Freezing part of an open bag in use keeps the portion in use: it
+    // counts as thawed when it was opened, or the next shot would re-stamp the
+    // opened date (openedDateForShot) and lose the portion's age, and a freeze
+    // after that date moves back to it, since a thaw may not precede the freeze.
+    if (fields.contains(QStringLiteral("freezeDate"))) {
+        const QString freeze = fields.take(QStringLiteral("freezeDate")).toString();
+        fields.insert(QStringLiteral("frozenDate"), freeze);
+        const QString opened = fields.value(QStringLiteral("openedDate"), current.openedDate).toString();
+        if (!freeze.isEmpty() && !fields.contains(QStringLiteral("defrostDate")) && current.inInventory
+            && current.frozenDate.isEmpty() && !opened.isEmpty()
+            && CoffeeBag::lifecycleFieldError({{QStringLiteral("frozenDate"), freeze}}, QDate::currentDate()).isEmpty()) {
+            fields.insert(QStringLiteral("frozenDate"), qMin(freeze, opened));
+            fields.insert(QStringLiteral("defrostDate"), opened);
+        }
     }
     const QString writeError = CoffeeBag::writeError(
         needsStored ? current.toVariantMap() : QVariantMap(), fields, QDate::currentDate());
@@ -2238,7 +2259,8 @@ bool CoffeeBagStorage::touchesVisualizerFields(const QVariantMap& fields)
     // never triggers a network PATCH.
     const QSet<QString>& kVisualizerKeys = bagVisualizerKeys();
     for (auto it = fields.constBegin(); it != fields.constEnd(); ++it)
-        if (kVisualizerKeys.contains(it.key()) || it.key() == QLatin1StringView("beanBaseDataPatch"))
+        if (kVisualizerKeys.contains(it.key()) || it.key() == QLatin1StringView("beanBaseDataPatch")
+            || it.key() == QLatin1StringView("freezeDate"))
             return true;
     return false;
 }
