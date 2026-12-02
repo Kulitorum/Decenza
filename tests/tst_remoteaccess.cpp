@@ -354,6 +354,27 @@ class tst_RemoteAccess : public QObject {
         remote.setNetworkSettings(&network);
         remote.refresh();
         s_listenerUnderTest = &remote;
+        return claimLoopbackPort(remote);
+    }
+
+    // On macOS a [::]:0 bind can take a port another test binary holds on
+    // 127.0.0.1 (QTcpServer sets SO_REUSEADDR, qtcpserver.cpp:166), and a
+    // loopback connect then reaches that process, the more specific bind.
+    // Binding 127.0.0.1:port fails exactly then, so rebind until it succeeds.
+    // Measured on macOS only, so it runs only there.
+    static quint16 claimLoopbackPort(RemoteAccess& remote)
+    {
+#ifdef Q_OS_DARWIN
+        for (int attempt = 0; attempt < 5 && remote.listenPort() != 0
+                              && remote.m_listener->serverAddress() != QHostAddress::LocalHost;
+             ++attempt) {
+            QTcpServer probe;
+            if (probe.listen(QHostAddress::LocalHost, static_cast<quint16>(remote.listenPort())))
+                break;
+            remote.stopListener();
+            remote.startListener(/*bindLoopbackOnly=*/false);
+        }
+#endif
         return static_cast<quint16>(remote.listenPort());
     }
 
@@ -1087,7 +1108,7 @@ private slots:
         // drain loop must process both, creating two sessions.
         const QByteArray two = httpRequest("POST", path, rpc("initialize", initParams(), 1))
                              + httpRequest("POST", path, rpc("initialize", initParams(), 2));
-        fetch(port, two);
+        QCOMPARE_STATUS(fetch(port, two), 200);
         QTRY_COMPARE(server.activeSessionCount(), 2);
     }
 
@@ -1238,7 +1259,7 @@ private slots:
         startWebRoute(mcp, network, remote, host, /*withMcp=*/true);
         network.setRemoteWebEnabled(false);
         QCOMPARE(host.ended, 1);         // sessions end on the switch to off
-        const quint16 port = static_cast<quint16>(remote.listenPort());
+        const quint16 port = claimLoopbackPort(remote);
         QVERIFY(port != 0);
 
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("rejected unauthorized request"));
@@ -1283,7 +1304,7 @@ private slots:
         FakeWebHost host;
         startWebRoute(mcp, network, remote, host, /*withMcp=*/true);
         remote.startListener(/*bindLoopbackOnly=*/false);
-        const quint16 port = static_cast<quint16>(remote.listenPort());
+        const quint16 port = claimLoopbackPort(remote);
         QVERIFY(port != 0);
 
         QTest::ignoreMessage(QtWarningMsg,
