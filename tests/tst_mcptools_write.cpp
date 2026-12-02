@@ -892,6 +892,39 @@ private slots:
             QVERIFY2(cleared["success"].toBool(), qPrintable(QJsonDocument(cleared).toJson()));
         }
 
+        // The same roast again, names in another case: that bag comes back as
+        // reused, not a second bag (bag-inventory-view).
+        QJsonObject dated{{"roasterName", "Onyx"}, {"coffeeName", "Monarch"}, {"roastDate", "2026-11-11"}};
+        const QJsonObject first = f.callAsyncTool("bag", withAction("create", dated));
+        QVERIFY2(first["success"].toBool() && !first["reused"].toBool(), qPrintable(QJsonDocument(first).toJson()));
+        dated["roasterName"] = "onyx";
+        dated["coffeeName"] = "MONARCH";
+        const QJsonObject again = f.callAsyncTool("bag", withAction("create", dated));
+        QVERIFY2(again["reused"].toBool(), qPrintable(QJsonDocument(again).toJson()));
+        QCOMPARE(again["bag"].toObject()["bagId"].toInteger(), first["bag"].toObject()["bagId"].toInteger());
+        // Matched by Bean Base id though the stored bag's names differ (its record
+        // carried none): still answered, as that bag.
+        const QJsonObject linked = f.callAsyncTool("bag", withAction("create",
+            QJsonObject{{"beanBase", QJsonObject{{"id", "canon-monarch"}}}, {"roasterName", "Onyx Coffee Lab"},
+                        {"coffeeName", "Monarch"}, {"roastDate", "2026-11-25"}}));
+        QVERIFY2(linked["success"].toBool(), qPrintable(QJsonDocument(linked).toJson()));
+        const QJsonObject entry{{"id", "canon-monarch"}, {"roasterName", "Onyx"}, {"roastName", "Monarch"}};
+        const QJsonObject renamed = f.callAsyncTool("bag", withAction("create",
+            QJsonObject{{"beanBase", entry}, {"roastDate", "2026-11-25"}}));
+        QVERIFY2(renamed["reused"].toBool(), qPrintable(QJsonDocument(renamed).toJson()));
+        QCOMPARE(renamed["bag"].toObject()["bagId"].toInteger(), linked["bag"].toObject()["bagId"].toInteger());
+
+        // Freezing part of an opened bag: frozen on the day given, with a same-day
+        // thaw for the portion in use, which keeps its opened date.
+        QVERIFY(f.callAsyncTool("bag", withAction("update",
+            QJsonObject{{"bagId", bagId}, {"openedDate", "2026-11-15"}}))["success"].toBool());
+        const QJsonObject frozen = f.callAsyncTool("bag", withAction("update",
+            QJsonObject{{"bagId", bagId}, {"frozenDate", "2026-12-01"}}));
+        QVERIFY2(frozen["success"].toBool(), qPrintable(QJsonDocument(frozen).toJson()));
+        QCOMPARE(frozen["bag"].toObject()["frozenDate"].toString(), QString("2026-12-01"));
+        QCOMPARE(frozen["bag"].toObject()["defrostDate"].toString(), QString("2026-12-01"));
+        QCOMPARE(frozen["bag"].toObject()["openedDate"].toString(), QString("2026-11-15"));
+
         // Neither roaster nor coffee name: rejected.
         QJsonObject empty; empty["kind"] = "tea";
         QVERIFY(f.callAsyncTool("bag", withAction("create", empty)).contains("error"));

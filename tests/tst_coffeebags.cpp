@@ -535,6 +535,157 @@ private slots:
         });
     }
 
+    // bag-inventory-view "A bag of an existing roast is reused, not duplicated".
+    void createReusesTheBagOfTheSameRoast() {
+        const QString path = freshDb();
+        withRawDb(path, "create_or_reuse", [&](QSqlDatabase& db) {
+            auto bagCount = [&db]() {
+                QSqlQuery q(db);
+                return q.exec("SELECT COUNT(*) FROM coffee_bags") && q.next() ? q.value(0).toLongLong() : -1;
+            };
+            CoffeeBag finished;
+            finished.roasterName = "Roaster";
+            finished.coffeeName = "Coffee";
+            finished.roastDate = "2026-11-11";
+            finished.notes = "Kept";
+            finished.doseWeightG = 18.0;
+            finished.frozenDate = "2026-11-12";
+            finished.defrostDate = "2026-11-20";
+            finished.beanBaseData = R"({"origin":"Kenya"})";
+            finished.inInventory = false;
+            const qint64 finishedId = CoffeeBagStorage::insertBagStatic(db, finished);
+            QVERIFY(finishedId > 0);
+
+            bool reused = false;
+            QString refusal;
+            // Same roast written another way, names in another case: the finished
+            // bag is reopened with its own details; only the freeze is taken, and
+            // the old thaw goes with the old freeze.
+            const QVariantMap restock{{"kind", "coffee"}, {"roasterName", "roaster"}, {"coffeeName", "COFFEE"},
+                                      {"roastDate", "2026/11/11"}, {"notes", ""}, {"doseWeightG", 20.0},
+                                      {"frozenDate", "2026-12-01"}, {"defrostDate", ""},
+                                      {"beanBaseData", R"({"origin":"Brazil","process":"Washed"})"},
+                                      {"inInventory", true}};
+            QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, restock, &reused, &refusal), finishedId);
+            QVERIFY2(reused, qPrintable(refusal));
+            const CoffeeBag after = CoffeeBagStorage::loadBagStatic(db, finishedId);
+            QVERIFY(after.inInventory);
+            QCOMPARE(after.notes, QString("Kept"));
+            QCOMPARE(after.doseWeightG, 18.0);
+            QCOMPARE(after.frozenDate, QString("2026-12-01"));
+            QVERIFY(after.defrostDate.isEmpty());
+            QCOMPARE(after.beanBaseData, QString(R"({"origin":"Kenya"})"));
+            QCOMPARE(after.roasterName, QString("Roaster"));
+            QVERIFY(after.lastUsedEpoch > 0);   // reopened: sorts with the bags just added
+            QCOMPARE(bagCount(), qint64(1));
+
+            // A finished-bag request (MCP placing a past shot's bean) gets its own
+            // bag and leaves the open one as it was.
+            QVariantMap finishedRequest = restock;
+            finishedRequest.insert("inInventory", false);
+            finishedRequest.insert("frozenDate", "2026-11-12");
+            finishedRequest.insert("defrostDate", "2026-11-20");
+            const qint64 placedId = CoffeeBagStorage::createOrReuseBagStatic(db, finishedRequest, &reused, &refusal);
+            QVERIFY(placedId > 0 && placedId != finishedId && !reused);
+            const CoffeeBag open = CoffeeBagStorage::loadBagStatic(db, finishedId);
+            QVERIFY(open.inInventory);
+            QCOMPARE(open.frozenDate, QString("2026-12-01"));
+
+            // Another roast date, and no roast date at all: new bags.
+            QVariantMap other = restock;
+            other.insert("roastDate", "2026-11-20");
+            const qint64 otherId = CoffeeBagStorage::createOrReuseBagStatic(db, other, &reused, &refusal);
+            QVERIFY(otherId > 0 && otherId != finishedId);
+            QVERIFY(!reused);
+            QVariantMap undated = restock;
+            undated.insert("roastDate", "");
+            QVERIFY(CoffeeBagStorage::createOrReuseBagStatic(db, undated, &reused, &refusal) > 0);
+            QVERIFY(CoffeeBagStorage::createOrReuseBagStatic(db, undated, &reused, &refusal) > 0);
+            QVERIFY(!reused);
+            QCOMPARE(bagCount(), qint64(5));
+
+            // A second bag of an open roast, frozen: the bag is frozen on the day
+            // picked, with a same-day thaw for the portion in use, which keeps its
+            // opened date; later Thaws still apply.
+            CoffeeBag inUse;
+            inUse.roasterName = "Split";
+            inUse.coffeeName = "Coffee";
+            inUse.roastDate = "2026-11-01";
+            inUse.openedDate = "2026-11-15";
+            const qint64 inUseId = CoffeeBagStorage::insertBagStatic(db, inUse);
+            const QVariantMap freezeSecond{{"kind", "coffee"}, {"roasterName", "Split"}, {"coffeeName", "Coffee"},
+                                           {"roastDate", "2026-11-01"}, {"frozenDate", "2026-12-01"},
+                                           {"defrostDate", ""}, {"inInventory", true}};
+            QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, freezeSecond, &reused, &refusal), inUseId);
+            CoffeeBag split = CoffeeBagStorage::loadBagStatic(db, inUseId);
+            QCOMPARE(split.frozenDate, QString("2026-12-01"));
+            QCOMPARE(split.defrostDate, QString("2026-12-01"));
+            QCOMPARE(split.openedDate, QString("2026-11-15"));
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, inUseId, {{"defrostDate", "2026-12-02"}}));
+            // Already frozen: another frozen bag of the roast leaves its dates alone.
+            QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, freezeSecond, &reused, &refusal), inUseId);
+            split = CoffeeBagStorage::loadBagStatic(db, inUseId);
+            QCOMPARE(split.frozenDate, QString("2026-12-01"));
+            QCOMPARE(split.defrostDate, QString("2026-12-02"));
+
+            // The card's Freeze on an opened bag keeps the date picked, with a
+            // same-day thaw; a bag never opened is frozen with no thaw.
+            CoffeeBag opened = inUse;
+            opened.coffeeName = "Opened";
+            const qint64 openedId = CoffeeBagStorage::insertBagStatic(db, opened);
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("update refused: Frozen date 2099-01-01 is in the future"));
+            QVERIFY(!CoffeeBagStorage::updateBagFieldsStatic(db, openedId, {{"freezeDate", "2099-01-01"}}));
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, openedId, {{"freezeDate", "2026-11-10"}}));
+            split = CoffeeBagStorage::loadBagStatic(db, openedId);
+            QCOMPARE(split.frozenDate, QString("2026-11-10"));
+            QCOMPARE(split.defrostDate, QString("2026-11-10"));
+            // A link whose record names another coffee never matches that coffee's bag.
+            CoffeeBag canonical = inUse;
+            canonical.roasterName = "Onyx";
+            canonical.coffeeName = "Monarch";
+            canonical.beanBaseId = "canon-monarch";
+            canonical.beanBaseData = R"({"id":"canon-monarch","roasterName":"Onyx","roastName":"Monarch"})";
+            const qint64 canonicalId = CoffeeBagStorage::insertBagStatic(db, canonical);
+            QVariantMap renamed = freezeSecond;
+            renamed.remove("frozenDate");
+            renamed.insert("roasterName", "Sey");
+            renamed.insert("coffeeName", "Kenya");
+            renamed.insert("beanBaseId", "canon-monarch");
+            renamed.insert("beanBaseData", canonical.beanBaseData);
+            const qint64 renamedId = CoffeeBagStorage::createOrReuseBagStatic(db, renamed, &reused, &refusal);
+            QVERIFY(renamedId > 0 && renamedId != canonicalId && !reused);
+            QVERIFY(CoffeeBagStorage::loadBagStatic(db, renamedId).beanBaseId.isEmpty());
+            // A reuse that names its own thaw keeps it rather than splitting.
+            CoffeeBag explicitThaw = inUse;
+            explicitThaw.coffeeName = "Explicit";
+            const qint64 explicitId = CoffeeBagStorage::insertBagStatic(db, explicitThaw);
+            QVariantMap withThaw = freezeSecond;
+            withThaw.insert("coffeeName", "Explicit");
+            withThaw.insert("frozenDate", "2026-11-12");
+            withThaw.insert("defrostDate", "2026-11-20");
+            QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, withThaw, &reused, &refusal), explicitId);
+            split = CoffeeBagStorage::loadBagStatic(db, explicitId);
+            QCOMPARE(split.frozenDate, QString("2026-11-12"));
+            QCOMPARE(split.defrostDate, QString("2026-11-20"));
+            // A plain frozenDate (a Visualizer pull, a review undo) is written as given.
+            CoffeeBag pulled = inUse;
+            pulled.coffeeName = "Pulled";
+            const qint64 pulledId = CoffeeBagStorage::insertBagStatic(db, pulled);
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, pulledId, {{"frozenDate", "2026-12-01"}}));
+            split = CoffeeBagStorage::loadBagStatic(db, pulledId);
+            QCOMPARE(split.frozenDate, QString("2026-12-01"));
+            QVERIFY(split.defrostDate.isEmpty());
+            CoffeeBag sealed = inUse;
+            sealed.coffeeName = "Sealed";
+            sealed.openedDate.clear();
+            const qint64 sealedId = CoffeeBagStorage::insertBagStatic(db, sealed);
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, sealedId, {{"freezeDate", "2026-12-01"}}));
+            split = CoffeeBagStorage::loadBagStatic(db, sealedId);
+            QCOMPARE(split.frozenDate, QString("2026-12-01"));
+            QVERIFY(split.defrostDate.isEmpty());
+        });
+    }
+
     // bean-values "Correcting one shot's bean re-points it" (an AI correction):
     // the shot links a row of its own bag holding the corrected values, even
     // with an open bag of the same bean beside it; no row and no other shot changes.
@@ -1624,6 +1775,8 @@ private slots:
         QTest::newRow("thawed, unopened") << roast << "2026-09-01" << "2026-10-05" << "" << today;
         QTest::newRow("opened before latest thaw") << roast << "2026-09-01" << "2026-10-05" << "2026-09-20" << today;
         QTest::newRow("opened the day of the thaw") << roast << "2026-09-01" << "2026-10-05" << "2026-10-05" << "";
+        // Part of an opened bag frozen: the same-day thaw is the portion that stayed out.
+        QTest::newRow("thawed the day it was frozen") << roast << "2026-10-01" << "2026-10-01" << "2026-09-20" << "";
         QTest::newRow("legacy roast after today") << "2026-12-01" << "" << "" << "" << "";
     }
     void openedDateForShot() {

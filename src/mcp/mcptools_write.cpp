@@ -2069,33 +2069,15 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             if (!blobEdits.isEmpty())
                 bag.insert("beanBaseData", BeanBaseBlob::mergeBeanDetails(bag.value("beanBaseData").toString(), blobEdits));
 
-            // bagCreated is a broadcast with no request token, so a concurrent
-            // create from another surface (in-app Add, web POST) would run this
-            // one-shot handler with the OTHER bag. Correlate on the submitted
-            // identity: skip an emission whose roaster+coffee+kind don't match
-            // ours (a failed create — bagId<=0 — is still ours to report). Two
-            // genuinely-identical concurrent creates can't be told apart, but
-            // then either bag is a correct answer.
-            const QString wantRoaster = roaster;
-            const QString wantCoffee = coffee;
-            const QString wantKind = kind;
-            auto conn = std::make_shared<QMetaObject::Connection>();
-            *conn = QObject::connect(bagStorage, &CoffeeBagStorage::bagCreated, qApp,
-                [conn, bagToJson, respond, wantRoaster, wantCoffee, wantKind](qint64 bagId, const QVariantMap& created) {
-                    if (bagId > 0
-                        && (created.value("roasterName").toString() != wantRoaster
-                            || created.value("coffeeName").toString() != wantCoffee
-                            || created.value("kind").toString() != wantKind))
-                        return;  // someone else's concurrent create
-                    QObject::disconnect(*conn);
-                    if (bagId <= 0) {
-                        respond(QJsonObject{{"error", "Could not create the bag"}});
+            bagStorage->requestCreateBagWithCompletion(bag, qApp,
+                [bagToJson, respond](qint64, bool success, const QVariantMap& created, const QString& reason) {
+                    if (!success) {
+                        respond(QJsonObject{{"error", QStringLiteral("Could not create the bag: %1").arg(reason)}});
                         return;
                     }
-                    respond(QJsonObject{{"success", true},
+                    respond(QJsonObject{{"success", true}, {"reused", created.value("reused").toBool()},
                                         {"bag", bagToJson(CoffeeBag::fromVariantMap(created))}});
                 });
-            bagStorage->requestCreateBag(bag);
         }),
         McpRegistryHelpers::asyncAction("update", "settings",
 [shotHistory, bagToJson, bagStorage, beanbase](const QJsonObject& args, std::function<void(QJsonObject)> respond) {
@@ -2141,6 +2123,10 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 if (args.contains(key))
                     fields.insert(key, args[key].toVariant());
             }
+            // A freeze without its own thaw is the user freezing the bag now, which
+            // keeps an opened bag's portion in use (bag-inventory-view).
+            if (!fields.value("frozenDate").toString().isEmpty() && !fields.contains("defrostDate"))
+                fields.insert("freezeDate", fields.take("frozenDate"));
             if (args.contains("beanBase")) {
                 QJsonObject entry;
                 if (QString err; !beanBaseEntryArg(args, &entry, &err)) {

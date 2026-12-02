@@ -1,3 +1,5 @@
+// Bound: the on-demand dialogs' inline Components read `card`. No delegates here.
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Decenza
@@ -123,29 +125,45 @@ Rectangle {
 
     Accessible.ignored: true  // cardTapArea below carries the card's accessibility
 
-    BeanBaseDetailsPopup {
-        id: beanDetailsPopup
-        beanBaseJson: (card.bag && card.bag.beanBaseData) || ""
-        imageKey: card.imageKey
-    }
-
-    DatePickerDialog {
-        id: thawDatePicker
-        allowFuture: false
-        minimumIso: (card.bag && card.bag.frozenDate) || ""
-        heading: TranslationManager.translate("bagcard.thawHeading", "When did this portion leave the freezer?")
-        onDateSelected: function(dateString) {
-            BagService.requestUpdateBag(card.bag.id, { "defrostDate": dateString })
+    // Built on first open (#1976): every card on the Beans page carries these, and
+    // two calendars per card made a long finished list take seconds to show.
+    OnDemandLoader {
+        id: beanDetailsLoader
+        sourceComponent: Component {
+            BeanBaseDetailsPopup {
+                beanBaseJson: (card.bag && card.bag.beanBaseData) || ""
+                imageKey: card.imageKey
+            }
         }
     }
 
-    DatePickerDialog {
-        id: freezeDatePicker
-        allowFuture: false
-        minimumIso: (card.bag && card.bag.roastDate) || ""
-        heading: TranslationManager.translate("bagcard.freezeHeading", "When did this bag go into the freezer?")
-        onDateSelected: function(dateString) {
-            BagService.requestUpdateBag(card.bag.id, { "frozenDate": dateString })
+    OnDemandLoader {
+        id: thawDateLoader
+        sourceComponent: Component {
+            DatePickerDialog {
+                id: thawDatePicker
+                allowFuture: false
+                minimumIso: (card.bag && card.bag.frozenDate) || ""
+                heading: TranslationManager.translate("bagcard.thawHeading", "When did this portion leave the freezer?")
+                onDateSelected: function(dateString) {
+                    BagService.requestUpdateBag(card.bag.id, { "defrostDate": dateString })
+                }
+            }
+        }
+    }
+
+    OnDemandLoader {
+        id: freezeDateLoader
+        sourceComponent: Component {
+            DatePickerDialog {
+                id: freezeDatePicker
+                allowFuture: false
+                minimumIso: (card.bag && card.bag.roastDate) || ""
+                heading: TranslationManager.translate("bagcard.freezeHeading", "When did this bag go into the freezer?")
+                onDateSelected: function(dateString) {
+                    BagService.requestUpdateBag(card.bag.id, { "freezeDate": dateString })
+                }
+            }
         }
     }
 
@@ -384,11 +402,12 @@ Rectangle {
                 height: Theme.scaled(36)
                 icon.source: "qrc:/icons/info.svg"
                 accessibleName: TranslationManager.translate("bagcard.accessible.details", "Show all bean details")
-                onClicked: beanDetailsPopup.open()
+                onClicked: (beanDetailsLoader.ensure() as BeanBaseDetailsPopup)?.open()
             }
 
-            // "Freeze" marks the bag as kept frozen; it records no thaw, since
-            // shots can be ground straight from the freezer.
+            // "Freeze" marks the bag as kept frozen (shots can be ground straight
+            // from the freezer); on an opened bag storage adds a same-day thaw for
+            // the portion still out (freezeDate).
             AccessibleButton {
                 visible: card.offers("freeze")
                 height: Theme.scaled(36)
@@ -397,7 +416,7 @@ Rectangle {
                 rightPadding: Theme.scaled(10)
                 text: TranslationManager.translate("bagcard.freeze", "Freeze")
                 accessibleName: TranslationManager.translate("bagcard.accessible.freeze", "Freeze: pick the date this bag went into the freezer")
-                onClicked: freezeDatePicker.openWithDate("")
+                onClicked: (freezeDateLoader.ensure() as DatePickerDialog)?.openWithDate("")
             }
 
             // Frozen bag: "Thaw" records the latest portion leaving the
@@ -411,7 +430,7 @@ Rectangle {
                 rightPadding: Theme.scaled(10)
                 text: TranslationManager.translate("bagcard.thaw", "Thaw")
                 accessibleName: TranslationManager.translate("bagcard.accessible.thaw", "Thaw: pick the date the latest portion left the freezer")
-                onClicked: thawDatePicker.openWithDate("")
+                onClicked: (thawDateLoader.ensure() as DatePickerDialog)?.openWithDate("")
             }
 
             // No shots yet: the bag is a mistaken creation — offer delete

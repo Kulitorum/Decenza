@@ -310,9 +310,12 @@ Rectangle {
 
     // Run the selected choice for the bag the new-bag window just saved. While the
     // profile it needs is still being fetched, it runs when the fetch lands.
-    function runPending(bagId, roaster, coffee, beanBaseId) {
+    // `select`: whether Apply makes the saved bag active, decided by the caller
+    // from the bag it saved (selectOnApply when omitted).
+    function runPending(bagId, roaster, coffee, beanBaseId, select) {
         if (root.pendingAction !== "" && root._applyFetching && root._fetchFor === "pending") {
-            root._queuedRun = { bagId: bagId, roaster: roaster, coffee: coffee, beanBaseId: beanBaseId }
+            root._queuedRun = { bagId: bagId, roaster: roaster, coffee: coffee, beanBaseId: beanBaseId,
+                                select: select }
             return
         }
         root._queuedRun = null
@@ -322,7 +325,7 @@ Rectangle {
             s.roaster = roaster
             s.coffee = coffee
             s.beanBaseId = beanBaseId
-            s.select = root.selectOnApply
+            s.select = select ?? root.selectOnApply
             BeanUiService.applyCommunitySuggestion(s)
         } else if (root.pendingAction === "create") {
             const p = root._prefill(root._profileInstalled() ? "" : root._applyProfileJson)
@@ -453,7 +456,7 @@ Rectangle {
                 root._applyFetchedTitle = String(result.title || "")
                 const queued = root._queuedRun
                 if (queued)
-                    root.runPending(queued.bagId, queued.roaster, queued.coffee, queued.beanBaseId)
+                    root.runPending(queued.bagId, queued.roaster, queued.coffee, queued.beanBaseId, queued.select)
                 return
             }
             if (root._fetchFor === "create") {
@@ -483,7 +486,7 @@ Rectangle {
                 if (queued) {
                     // The bag is saved: carry on. Apply without the profile is refused
                     // and reported by the toast; Create recipe lets the user pick one.
-                    root.runPending(queued.bagId, queued.roaster, queued.coffee, queued.beanBaseId)
+                    root.runPending(queued.bagId, queued.roaster, queued.coffee, queued.beanBaseId, queued.select)
                 } else if (!root._profileInstalled()) {
                     root.pendingAction = ""
                     root._applyResult = "failed"

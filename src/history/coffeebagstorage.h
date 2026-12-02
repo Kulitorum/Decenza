@@ -272,7 +272,6 @@ public:
     void requestBagWithCompletion(qint64 bagId, QObject* context, BagReadCompletion completion);
 
     // Async writes — all emit bagsChanged() on success.
-    Q_INVOKABLE void requestCreateBag(const QVariantMap& bag);          // bagCreated()
     void requestCreateBagWithCompletion(const QVariantMap& bag, QObject* context,
                                         BagCreateCompletion completion);
     Q_INVOKABLE void requestUpdateBag(qint64 bagId, const QVariantMap& fields); // bagUpdated()
@@ -385,6 +384,15 @@ public:
 
     // Inserts the bag and its current bean_values row (holding `beanNotes`).
     static qint64 insertBagStatic(QSqlDatabase& db, const CoffeeBag& bag, const QString& beanNotes = {});
+    // A user's new bag (bag-inventory-view "A bag of an existing roast is reused"):
+    // for an inventory request with a roast date, the bag of the same kind, bean
+    // and roast day is reopened instead, taking only a freeze (`*applied`), with
+    // `*reused` set; otherwise a new bag. -1 on failure, `*refusal` set when the
+    // write was refused. Reads before it writes: call inside a DbWriteTxn.
+    // Bumps the bag's last_used (MRU order) to now; false when no row changed.
+    static bool touchLastUsedStatic(QSqlDatabase& db, qint64 bagId);
+    static qint64 createOrReuseBagStatic(QSqlDatabase& db, const QVariantMap& bagMap,
+                                         bool* reused, QString* refusal, QVariantMap* applied = nullptr);
     // An invalid bag means not found, unless `readError` is set: a failed query
     // is not a missing row. A failure is logged here.
     static CoffeeBag loadBagStatic(QSqlDatabase& db, qint64 bagId, QString* readError = nullptr);
@@ -464,9 +472,7 @@ signals:
     // requestBag could not read the database. Not "not found": a listener that
     // acts on a missing bag (SettingsDye clears the selection) must not act on this.
     void bagReadFailed(qint64 bagId);
-    void bagCreated(qint64 bagId, const QVariantMap& bag); // bagId -1 on failure
-    // Committed domain event emitted for every successful create, including
-    // request-scoped callers that intentionally do not broadcast bagCreated.
+    // Committed domain event emitted for every successful create.
     void bagCreatedCommitted(qint64 bagId, const QVariantMap& bag);
     // `refusal`: why CoffeeBag::writeError refused the write ("" otherwise).
     void bagUpdated(qint64 bagId, bool success, const QString& refusal);
@@ -490,7 +496,7 @@ signals:
     // (recipe-bag-lifecycle) — event-driven, never polled.
     void bagFinished(qint64 bagId);
     // The bag returned to inventory (an update carrying inInventory=true).
-    // Wake-on-restock hooks onto this alongside bagCreated, so a bag
+    // Wake-on-restock hooks onto this alongside bagCreatedCommitted, so a bag
     // un-finished via MCP/web wakes stale sibling recipes exactly like a
     // newly added bag (the relink is idempotent and dup-guarded).
     void bagRestocked(qint64 bagId);
@@ -511,8 +517,6 @@ private:
                                      bool emitLegacySignals);
     void requestShelf(bool finished, QObject* context = nullptr,
                       InventoryCompletion completion = {}, bool emitLegacySignals = true);
-    void requestCreateBagImpl(const QVariantMap& bag, QObject* context,
-                              BagCreateCompletion completion, bool emitLegacySignals);
     void requestDeleteBagImpl(qint64 bagId, QObject* context,
                               BagDeleteCompletion completion, bool emitLegacySignals);
     void requestMarkAiPageSearchedImpl(qint64 bagId, QObject* context,
