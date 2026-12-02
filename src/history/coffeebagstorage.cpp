@@ -363,6 +363,14 @@ QVariantMap reuseFields(const QVariantMap& bagMap, const CoffeeBag& stored)
                 fields.insert(QStringLiteral("freezeDate"), freeze);
         }
     }
+    if (takeLink) {
+        // A link replaces the details whole, as on edit, but keeps the bag's markers.
+        QString storedValues, storedMarkers;
+        splitMarkers(stored.beanBaseData, &storedValues, &storedMarkers);
+        fields.insert(QStringLiteral("beanBaseData"),
+                      mergeMarkers(BeanBaseBlob::valuesOnly(bagMap.value(QStringLiteral("beanBaseData")).toString()),
+                                   storedMarkers));
+    }
     if (keepDetails) {
         const QJsonObject storedBlob = QJsonDocument::fromJson(stored.beanBaseData.toUtf8()).object();
         const QJsonObject formBlob = QJsonDocument::fromJson(

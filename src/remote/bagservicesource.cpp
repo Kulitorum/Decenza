@@ -59,7 +59,8 @@ bool validPatch(const QVariantMap& fields, bool create)
                 if (value.metaType().id() != QMetaType::Bool)
                     return false;
             } else if (key == QLatin1String("freezeDate")) {
-                if (value.metaType().id() != QMetaType::QString || value.toString().size() > 32)
+                if (create || value.metaType().id() != QMetaType::QString || value.toString().isEmpty()
+                    || value.toString().size() > 32)
                     return false;
             } else if (key == QLatin1String("beanBaseDataPatch")) {
                 if (create || value.metaType().id() != QMetaType::QVariantMap || value.toMap().size() > 128)
