@@ -11,7 +11,7 @@ Many DE1 owners keep their coffee in Beanconqueror, and moving to Decenza means 
 - A **Beanconqueror import** on the Beans window. The user picks the backup ZIP or `Beanconqueror.json`. The app shows a preview of what would be created, filled in or skipped, and writes nothing until the user confirms.
 - Each Beanconqueror bean record becomes one `coffee_bags` row. Beanconqueror models one record per physical bag, as Decenza does, so there is no bean/batch split to build. Two kinds of record merge into one bag: the portions of a bag Beanconqueror froze, and two purchases of one roast, since Decenza keeps one bag per roast. Finished beans arrive as finished bags.
 - Origin and cupping details go into the existing manual-bag `beanBaseData` keys. Imported bags stay unlinked from Bean Base.
-- **Re-running the import is safe.** Each bag remembers its Beanconqueror id. On a re-run, a bag only gains values in fields that are still empty. A bag the user already typed in by hand is matched on the same bean and roast day, so it is not duplicated.
+- **Re-running the import is safe.** Each bag remembers the Beanconqueror records it holds. On a re-run, those records only fill fields that are still empty; a purchase added in Beanconqueror since adds its weight and notes. A bag the user already typed in by hand is matched on the same bean and roast day, so it is not duplicated.
 - An import never changes the active bag, never creates anything on Visualizer, and never moves a recipe to an imported bag.
 - Out of scope: Beanconqueror brews (they carry no DE1 telemetry and would not be shots), mills and preparations (see design.md for the grinder question), and Bean Base auto-linking.
 
@@ -22,7 +22,7 @@ Many DE1 owners keep their coffee in Beanconqueror, and moving to Decenza means 
 
 ### Modified Capabilities
 - `bag-inventory-view`: the Beans window gains an "Import from Beanconqueror" entry point beside the two Add actions.
-- `coffee-bag-model`: a bag can carry `beanconquerorId` as a bag marker (kept on the bag, never in a shot's values), the key that makes a re-run match its earlier import.
+- `coffee-bag-model`: a bag can carry `beanconquerorIds` as a bag marker (kept on the bag, never in a shot's values), the key that makes a re-run match its earlier import.
 
 ## Impact
 

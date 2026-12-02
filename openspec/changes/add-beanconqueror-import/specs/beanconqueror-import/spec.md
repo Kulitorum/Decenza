@@ -32,6 +32,14 @@ The system SHALL show, before writing anything, how many bags would be created, 
 - **WHEN** the user confirms
 - **THEN** exactly 12 bags SHALL be created and only the 2 matched bags SHALL change
 
+### Requirement: A stale preview is not committed
+At confirmation the system SHALL check that every bag the preview matched is unchanged and that no bag now matches a record the preview would create. If anything differs, nothing SHALL be written and the user SHALL be asked to preview again.
+
+#### Scenario: A matched bag is edited before confirming
+- **GIVEN** a preview that fills an empty roast level on a matched bag
+- **WHEN** another client sets that bag's roast level before the user confirms
+- **THEN** the import SHALL write nothing and ask for a new preview
+
 ### Requirement: Each Beanconqueror bean becomes one bag
 Each Beanconqueror bean record SHALL become one coffee bag, except where the two merge rules below combine records into one, carrying its roaster, coffee name, roast date, opened, frozen and thawed dates, start weight, notes and origin details. A finished record SHALL become a finished bag. Imported bags SHALL be coffee bags and SHALL NOT be linked to Bean Base.
 
@@ -68,12 +76,17 @@ All Beanconqueror records sharing a `frozenGroupId` SHALL import as one frozen b
 - **THEN** the bag SHALL be in inventory
 
 ### Requirement: Records of one roast import as one bag
-Records not in a frozen group that hold the same bean and roast day SHALL import as one bag, as Decenza keeps one bag per roast. They SHALL combine as a frozen group does: start weights summed, every record's notes kept, and the bag finished only when every record is.
+Records that hold the same bean and roast day SHALL import as one bag, as Decenza keeps one bag per roast, whether or not some of them are in a frozen group. Records joined by either rule, a shared `frozenGroupId` or the same bean and roast day, SHALL form one bag and combine as a frozen group does: start weights summed, every record's notes kept, finished only when every record is.
 
 #### Scenario: Two purchases of one roast
 - **GIVEN** two records of 250 g of the same coffee and roaster with the same roast date, one finished
 - **WHEN** they are imported
 - **THEN** one bag of 500 g SHALL be created, in inventory, holding both records' notes
+
+#### Scenario: A frozen group and a separate purchase of one roast
+- **GIVEN** a frozen group of 500 g and a separate unfrozen 250 g record of the same coffee, roaster and roast date
+- **WHEN** they are imported
+- **THEN** one frozen bag of 750 g SHALL be created, holding every record's notes
 
 ### Requirement: Dates import as the user's local calendar day
 Beanconqueror timestamps SHALL be converted to the calendar date in the time zone of the device the user imports from, not read from the UTC date, including when a web client imports through a host in another zone.
@@ -112,7 +125,7 @@ A field that the bag model would refuse, such as a future date or a thaw before 
 - **AND** the preview SHALL name the bag and say its roast date was in the future
 
 ### Requirement: Re-running the import does not duplicate or overwrite
-An imported bag SHALL remember its Beanconqueror id. A record whose id a bag carries SHALL match that bag, and so SHALL a frozen group whose id, or any of whose records' ids, a bag carries; failing that, it SHALL match the bag the bean-values rule "Finding a bag for a bean" picks (same kind, same bean, same roast date). A matched bag SHALL only gain values in fields that are empty, as a bag edit, and its inventory state SHALL NOT change.
+A bag SHALL remember every Beanconqueror record and group id it holds. A combined bag of records matches a bag sharing any of those ids, else the bag bean-values "Finding a bag for a bean" picks. A record already held fills only empty fields. On a bag that holds records, a new record adds its weight and notes. Inventory state SHALL NOT change.
 
 #### Scenario: Same file imported twice
 - **WHEN** the user imports the same backup a second time
@@ -122,7 +135,8 @@ An imported bag SHALL remember its Beanconqueror id. A record whose id a bag car
 #### Scenario: Bag already typed in by hand
 - **GIVEN** a hand-made bag of the same coffee and roaster with the same roast day
 - **WHEN** the backup is imported
-- **THEN** that bag SHALL be matched, gain only empty fields and the Beanconqueror id, and no second bag SHALL be created
+- **THEN** that bag SHALL be matched, gain only empty fields and the records' Beanconqueror ids, and no second bag SHALL be created
+- **AND** its start weight SHALL NOT change if already set
 
 #### Scenario: Two records of one roast in one backup
 - **GIVEN** two records, not in a frozen group, of the same coffee and roaster with the same roast date
@@ -133,7 +147,13 @@ An imported bag SHALL remember its Beanconqueror id. A record whose id a bag car
 - **GIVEN** a bag imported from a single record, which has since been frozen in Beanconqueror into a group containing that record
 - **WHEN** a newer backup is imported
 - **THEN** the group SHALL match that bag through the original record's id, and no second bag SHALL be created
-- **AND** the bag's Beanconqueror id SHALL become the group id
+- **AND** the bag SHALL also hold the group id and the new portions' ids
+
+#### Scenario: A later backup adds a purchase of the same roast
+- **GIVEN** a bag imported from one 250 g record
+- **WHEN** a later backup adds a second 250 g record of the same coffee and roast date, with its own note
+- **THEN** the bag's start weight SHALL become 500 g and its notes SHALL gain the new note
+- **AND** importing that backup again SHALL change nothing
 
 #### Scenario: User finished a bag Beanconqueror still has open
 - **GIVEN** a previously imported bag the user has since marked finished
@@ -141,7 +161,7 @@ An imported bag SHALL remember its Beanconqueror id. A record whose id a bag car
 - **THEN** the bag SHALL stay finished
 
 ### Requirement: The import does not act as adding a bag
-An import SHALL NOT change the active bag, SHALL NOT move any recipe onto an imported bag, and SHALL NOT create anything on Visualizer. A value filled in on a matched bag already linked to Visualizer SHALL sync as any edit of that bag does; stamping the Beanconqueror id alone SHALL send nothing.
+An import SHALL NOT change the active bag, SHALL NOT move any recipe onto an imported bag, and SHALL NOT create anything on Visualizer. A value filled in on a matched bag already linked to Visualizer SHALL sync as any edit of that bag does; stamping Beanconqueror ids alone SHALL send nothing.
 
 #### Scenario: Importing beside an active bag and recipe
 - **GIVEN** an active bag and an active recipe
@@ -151,7 +171,7 @@ An import SHALL NOT change the active bag, SHALL NOT move any recipe onto an imp
 #### Scenario: Matching a bag linked to Visualizer
 - **GIVEN** a hand-made bag linked to a Visualizer bag, with every field the import carries already set
 - **WHEN** an import matches it
-- **THEN** the bag SHALL gain only its Beanconqueror id
+- **THEN** the bag SHALL gain only Beanconqueror ids
 - **AND** nothing SHALL be sent to Visualizer
 
 ### Requirement: The import lands whole or not at all

@@ -43,7 +43,7 @@ So the records in a group sum to the original purchase weight. Decenza models po
 - `frozenDate`: earliest one present
 - `defrostDate`: the latest `unfrozenDate` among the group's **unfinished** records, unset when every unfinished record is still frozen. A thawed portion already used up says nothing about the portion now in use. When every record is finished, the latest `unfrozenDate` of any record.
 - finished: only when every record is finished
-- Beanconqueror id: the group id, so a re-run matches the same bag
+- Beanconqueror ids: the group id and every record id, so a re-run matches the same bag
 
 *Alternative:* one bag per record, as Beanconqueror does. Rejected: Beanconqueror splits records to track grams and cost per container, which Decenza doesn't track. Recipes, the active bag and auto-favourites point at a bag, so one bag per portion would move them on every thaw. A shot's freeze and thaw values are already kept per shot in its bean values row.
 
@@ -78,18 +78,23 @@ The UTC-to-local conversion matters. dye2 slices the UTC string, which moves a d
 
 ### 4. Matching, for re-runs and hand-entered bags
 
-`beanconquerorId` is a bag marker: it goes into `BeanBaseBlob::markerKeys()`, so `splitMarkers` stores it in `coffee_bags.beanbase_markers` rather than in a bean values row. Stamping it on a matched bag therefore creates no values row, and no shot records it. It is written through the markers column directly, as `requestMarkAiPageSearched` does, not as a `beanBaseData` edit. `beanbase_json` is a Visualizer-synced column (`kCols`), so a blob edit would raise `bagVisualizerFieldsChanged` and PATCH a linked bag for a key Visualizer never sees.
+`beanconquerorIds` (every Beanconqueror record and group id the bag holds) is a bag marker: it goes into `BeanBaseBlob::markerKeys()`, so `splitMarkers` stores it in `coffee_bags.beanbase_markers` rather than in a bean values row. Stamping it on a matched bag therefore creates no values row, and no shot records it. It is written through the markers column directly, as `requestMarkAiPageSearched` does, not as a `beanBaseData` edit. `beanbase_json` is a Visualizer-synced column (`kCols`), so a blob edit would raise `bagVisualizerFieldsChanged` and PATCH a linked bag for a key Visualizer never sees.
 
 In order:
-1. A bag whose `beanconquerorId` equals the record's id is the same bag. For a frozen group, a bag carrying the group id **or the id of any record in the group** is the same bag. Freezing keeps the original record (and its id) inside the new group, so a bag imported before it was frozen matches through the original's id. The bag's `beanconquerorId` is then replaced by the group id. This is the one stored value an import overwrites, and it is what lets later imports match the group directly.
-2. Otherwise, the bag-matching step of bean-values "Finding a bag for a bean" decides: a bag of the same kind holding the same bean, in that rule's order, with the same roast date (`CoffeeBagStorage::findSameBeanBagStatic` with a roast date). That bag gains the id.
+**Before matching, records are combined.** Records joined by either rule, a shared `frozenGroupId` or the same bean and roast day, form one combined bag (the joins are transitive). Decenza keeps one bag per roast (bag-inventory-view "A bag of an existing roast is reused, not duplicated"). They combine as in Decision 2, so no record's data is lost: start weights summed, each record's notes kept, dates and finished state as there.
+
+In order:
+1. A bag whose `beanconquerorIds` share any id with the combined bag's record and group ids is the same bag. Freezing keeps the original record (and its id) inside the new group, so a bag imported before it was frozen matches through the original's id.
+2. Otherwise, the bag-matching step of bean-values "Finding a bag for a bean" decides: a bag of the same kind holding the same bean, in that rule's order, with the same roast date (`CoffeeBagStorage::findSameBeanBagStatic` with a roast date).
 3. Otherwise the bag is new.
 
-Records that are not in a frozen group but hold the same bean and roast day are merged into one bag before matching. Decenza keeps one bag per roast (bag-inventory-view "A bag of an existing roast is reused, not duplicated"), so two purchases of one roast are one bag there. The merge follows the frozen-group rule, so no record's data is lost: start weights summed, each record's notes kept, dates and finished state as in Decision 2. A merged bag carries the first record's id; the others match it again on a re-run through step 2.
+**What a match writes.** The bag gains every id it did not hold. Records it already held, and every record when the bag holds none (a hand-made bag: the same purchase typed in twice), fill only empty fields. On a bag that already holds records, a record new to it is a purchase added in Beanconqueror since the last import: its weight is added to `startWeightG` and its notes appended, and its other fields fill only empty ones. Because the ids are kept, running the same import again adds nothing.
+
+**Preview and commit.** The plan records each matched bag's row as the preview read it. The commit, inside its transaction, re-reads those rows and repeats the match for the bags it would create. If any row differs, or a create would now match a bag, it writes nothing and returns "stale". The page then asks for a new preview. This is the same expected-state pattern as `requestUpdateBagWithCompletion`'s `expectedEditable`.
 
 Step 2 reuses the existing rule rather than writing a second one, so an imported bag and an imported shot (Visualizer download, de1app history) find the same bag for the same bean. Only its bag-matching step applies. Its other two parts, creating a finished bag and picking a values row, are for placing a shot. The import creates bags as Decision 3 maps them, and links no shot.
 
-A matched bag only gains values in fields that are empty, written as a normal bag edit. If the bag is linked to Visualizer, a filled-in Visualizer field syncs as any edit of it does; the import creates nothing there. Under bean-values, a shot that links the bag's current values row keeps it, and the edit makes a new row. The user's own edits always win. That includes the inventory state: a bag the user finished stays finished even if the export says otherwise, and the other way round.
+These writes are a normal bag edit. If the bag is linked to Visualizer, a filled-in Visualizer field syncs as any edit of it does; the import creates nothing there. Under bean-values, a shot that links the bag's current values row keeps it, and the edit makes a new row. The user's own edits always win. That includes the inventory state: a bag the user finished stays finished even if the export says otherwise, and the other way round.
 
 *Alternative:* match on roaster + name alone, as dye2 does. Rejected: Decenza rows are bags, so that would merge two purchases of the same coffee.
 
