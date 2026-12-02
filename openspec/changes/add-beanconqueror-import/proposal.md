@@ -8,27 +8,27 @@ Many DE1 owners keep their coffee in Beanconqueror, and moving to Decenza means 
 
 ## What Changes
 
-- A **Beanconqueror import** on the Beans window. The user picks the backup ZIP or `Beanconqueror.json`. The app shows a preview of what would be created, filled in or skipped, and writes nothing until the user confirms.
-- Each Beanconqueror bean record becomes one `coffee_bags` row. Beanconqueror models one record per physical bag, as Decenza does, so there is no bean/batch split to build. Two kinds of record merge into one bag: the portions of a bag Beanconqueror froze, and two purchases of one roast, since Decenza keeps one bag per roast. Finished beans arrive as finished bags.
+- A **Beanconqueror import** on the Beans window. The user picks the backup ZIP or `Beanconqueror.json`. The app previews what it will add and what it will skip, and writes nothing until the user confirms.
+- **Create-only.** The import adds coffees Decenza doesn't have and never changes a bag that already exists. A coffee already in Decenza (same coffee and roast date, or imported before) is skipped and listed as such. Running it again only adds what is new.
+- Each Beanconqueror bean record becomes one `coffee_bags` row, since Beanconqueror also keeps one record per physical bag. The portions of a bag Beanconqueror froze, and two purchases of one roast, become one bag, as Decenza keeps one bag per roast. Finished beans arrive as finished bags.
 - Origin and cupping details go into the existing manual-bag `beanBaseData` keys. Imported bags stay unlinked from Bean Base.
-- **Re-running the import is safe.** Each bag remembers the Beanconqueror records it holds. On a re-run, those records only fill fields that are still empty; a purchase added in Beanconqueror since adds its weight and notes. A bag the user already typed in by hand is matched on the same bean and roast day, so it is not duplicated.
-- An import never changes the active bag, never creates anything on Visualizer, and never moves a recipe to an imported bag.
-- Out of scope: Beanconqueror brews (they carry no DE1 telemetry and would not be shots), mills and preparations (see design.md for the grinder question), and Bean Base auto-linking.
+- An import never changes the active bag, never moves a recipe and never sends anything to Visualizer.
+- Out of scope: Beanconqueror brews (no DE1 telemetry, so they would not be shots), mills and preparations (see design.md), Bean Base auto-linking, and updating bags already in Decenza.
 
 ## Capabilities
 
 ### New Capabilities
-- `beanconqueror-import`: reading a Beanconqueror backup, mapping it to coffee bags, the preview, conflict and re-run rules, and what the import must never do.
+- `beanconqueror-import`: reading a Beanconqueror backup, mapping it to coffee bags, the preview, which records are skipped, and what the import must never do.
 
 ### Modified Capabilities
 - `bag-inventory-view`: the Beans window gains an "Import from Beanconqueror" entry point beside the two Add actions.
-- `coffee-bag-model`: a bag can carry `beanconquerorIds` as a bag marker (kept on the bag, never in a shot's values), the key that makes a re-run match its earlier import.
+- `coffee-bag-model`: an imported bag carries `beanconquerorIds`, a bag marker naming the Beanconqueror records it came from, so a re-run skips them.
 
 ## Impact
 
-- **New C++**: a Beanconqueror reader and mapper (pure functions, so it can be unit tested), plus an import operation run on the bag storage worker. ZIP reading reuses `src/core/ziparchive` (QuaZip is already linked).
+- **New C++**: a Beanconqueror reader and mapper (pure functions, so it can be unit tested), plus a create-only import operation on the bag storage worker. ZIP reading reuses `src/core/ziparchive` (QuaZip is already linked).
 - **Shared UI path**: the Beans window entry point and an import page in shared QML, reached through `BagService` (`.rep`, facade and native source). The file reaches the host through the same file-transfer path `ProfileImportPage` uses, so the web client works too.
-- **Storage**: no schema change. The new key is a bag marker, stored in the existing `beanbase_markers` column.
+- **Storage**: no schema change. The id list is a bag marker in the existing `beanbase_markers` column.
 - **Tests**: one new test file over a small committed fixture derived from a real export.
 - **Docs**: a short section in the wiki manual (Beans), and translation keys for the new page.
-- **Not affected**: shots, recipes, equipment, MCP surface (no new tool). Visualizer sync is unchanged: a value filled in on a bag already linked there syncs as any edit does.
+- **Not affected**: existing bags, shots, recipes, equipment, Visualizer sync, MCP surface.

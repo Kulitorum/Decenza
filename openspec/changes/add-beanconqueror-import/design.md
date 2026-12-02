@@ -43,7 +43,7 @@ So the records in a group sum to the original purchase weight. Decenza models po
 - `frozenDate`: earliest one present
 - `defrostDate`: the latest `unfrozenDate` among the group's **unfinished** records, unset when every unfinished record is still frozen. A thawed portion already used up says nothing about the portion now in use. When every record is finished, the latest `unfrozenDate` of any record.
 - finished: only when every record is finished
-- Beanconqueror ids: the group id and every record id, so a re-run matches the same bag
+- Beanconqueror ids: the group id and every record id, so a re-run skips the bag
 
 *Alternative:* one bag per record, as Beanconqueror does. Rejected: Beanconqueror splits records to track grams and cost per container, which Decenza doesn't track. Recipes, the active bag and auto-favourites point at a bag, so one bag per portion would move them on every thaw. A shot's freeze and thaw values are already kept per shot in its bean values row.
 
@@ -76,27 +76,23 @@ A degree is recognised by its display value (`City roast`) or its enum key (`CIT
 
 The UTC-to-local conversion matters. dye2 slices the UTC string, which moves a date back one day for anyone east of UTC who entered a date in the evening.
 
-### 4. Matching, for re-runs and hand-entered bags
+### 4. Create-only: what is skipped
 
-`beanconquerorIds` (every Beanconqueror record and group id the bag holds) is a bag marker: it goes into `BeanBaseBlob::markerKeys()`, so `splitMarkers` stores it in `coffee_bags.beanbase_markers` rather than in a bean values row. Stamping it on a matched bag therefore creates no values row, and no shot records it. It is written through the markers column directly, as `requestMarkAiPageSearched` does, not as a `beanBaseData` edit. `beanbase_json` is a Visualizer-synced column (`kCols`), so a blob edit would raise `bagVisualizerFieldsChanged` and PATCH a linked bag for a key Visualizer never sees.
+The import creates bags and never writes to one that exists. That keeps it a one-time onboarding step with nothing to reconcile: a re-run, a hand-made bag and a bag the user has since edited are all simply left alone.
 
-In order:
-**Before matching, records are combined.** Records joined by either rule, a shared `frozenGroupId` or the same bean and a **non-blank** roast day, form one combined bag (the joins are transitive). A record with no roast date joins nothing by roast day: bag-inventory-view "A bag without a roast date is always new". Decenza keeps one bag per roast (bag-inventory-view "A bag of an existing roast is reused, not duplicated"). They combine as in Decision 2, so no record's data is lost: start weights summed, each record's notes kept, dates and finished state as there.
+**Combining first.** Records joined by a shared `frozenGroupId`, or by the same bean and a **non-blank** roast day, become one candidate bag (the joins are transitive), combined as in Decision 2. A record with no roast date joins nothing by roast day: bag-inventory-view "A bag without a roast date is always new". Decenza keeps one bag per roast (bag-inventory-view "A bag of an existing roast is reused, not duplicated").
 
-In order:
-1. A bag whose `beanconquerorIds` share any id with the combined bag's record and group ids is the same bag. Freezing keeps the original record (and its id) inside the new group, so a bag imported before it was frozen matches through the original's id.
-2. Otherwise, when the combined bag has a roast date, the bag-matching step of bean-values "Finding a bag for a bean" decides: a bag of the same kind holding the same bean, in that rule's order, with the same roast date (`CoffeeBagStorage::findSameBeanBagStatic` with a roast date).
-3. Otherwise the bag is new.
+**Skipping.** A candidate is skipped and listed as already in Decenza when either holds:
+1. a stored bag's `beanconquerorIds` shares any id with the candidate's record and group ids, or
+2. the candidate has a roast date and the bag-matching step of bean-values "Finding a bag for a bean" finds a bag of the same kind and bean with that roast date (`CoffeeBagStorage::findSameBeanBagStatic` with a roast date).
 
-**What a match writes.** The bag gains every id it did not hold. Records it already held, and every record when the bag holds none (a hand-made bag: the same purchase typed in twice), fill only empty fields. On a bag that already holds records, a record new to it is a purchase added in Beanconqueror since the last import: its weight is added to `startWeightG` and its notes appended, and its other fields fill only empty ones. Because the ids are kept, running the same import again adds nothing.
+Otherwise it is created, carrying `beanconquerorIds` as a bag marker (`BeanBaseBlob::markerKeys()`, stored in `coffee_bags.beanbase_markers`), so a later run skips it. The marker is set only at creation, so it never edits a bag and never reaches a bean values row or Visualizer.
 
-**Preview and commit.** The plan records each matched bag's row as the preview read it. The commit, inside its transaction, re-reads those rows and repeats the match for the bags it would create. If any row differs, or a create would now match a bag, it writes nothing and returns "stale". The page then asks for a new preview. This is the same expected-state pattern as `requestUpdateBagWithCompletion`'s `expectedEditable`.
+**Commit.** The commit, inside its transaction, repeats the skip check for each planned create, so a bag added by another client after the preview is skipped rather than duplicated, and the result lists it.
 
-Step 2 reuses the existing rule rather than writing a second one, so an imported bag and an imported shot (Visualizer download, de1app history) find the same bag for the same bean. Only its bag-matching step applies. Its other two parts, creating a finished bag and picking a values row, are for placing a shot. The import creates bags as Decision 3 maps them, and links no shot.
+*Trade-off accepted:* a hand-made bag keeps its own fields and gains none from Beanconqueror, and a purchase added in Beanconqueror after its group was imported is not added. Both cost the user little, and handling them is what made the earlier merge design need four review rounds.
 
-These writes are a normal bag edit. If the bag is linked to Visualizer, a filled-in Visualizer field syncs as any edit of it does; the import creates nothing there. Under bean-values, a shot that links the bag's current values row keeps it, and the edit makes a new row. The user's own edits always win. That includes the inventory state: a bag the user finished stays finished even if the export says otherwise, and the other way round.
-
-*Alternative:* match on roaster + name alone, as dye2 does. Rejected: Decenza rows are bags, so that would merge two purchases of the same coffee.
+*Alternative:* match on roaster + name alone, as dye2 does. Rejected: Decenza rows are bags, so that would skip a second purchase of the same coffee.
 
 ### 5. Invalid values are dropped and reported, not fatal
 
@@ -120,17 +116,17 @@ The commit writes through a dedicated import operation on the bag storage worker
 - **[Format drift]** Beanconqueror changes its export over time (the fixture shows `UPDATE_1`…`UPDATE_12` data versions). → Read only the keys in the mapping table, treat every one as optional, and refuse the file only when `BEANS` is missing. The test fixture is a real export trimmed to a few records, so drift shows up as a test to update rather than a silent mis-map.
 - **[Roast table]** Beanconqueror has about fifteen named degrees and Decenza five levels. → A fixed table, with the original name kept in `degree` so nothing is lost.
 - **[Large exports]** A long-time user may have several hundred bags. → Parsing and the commit run off the main thread. One transaction of a few hundred inserts costs milliseconds and the user waits for it on purpose.
-- **[Matched bag looks wrong]** Rule 2 could match a hand-made bag that is in fact a different bag with the same roast day. → The preview lists every match by name, so the user sees it before confirming.
+- **[Wrong skip]** Rule 2 could skip a coffee because of a hand-made bag that is in fact a different bag with the same roast day. → The preview lists every skip by name, so the user sees it before confirming.
 
 ## Cost estimate
 
 | Part | Size |
 |---|---|
 | Reader + mapper (pure, C++) | ~400 lines |
-| Import operation on the bag worker (match, validate, one transaction) | ~200 lines |
+| Import operation on the bag worker (skip check, validate, one transaction) | ~150 lines |
 | `BagService` `.rep` + facade + source | ~150 lines |
 | Import page (QML: pick, preview, confirm, result) + Beans entry point | ~350 lines |
 | Tests: one new test file, fixture ~20 KB | ~350 lines |
 | Translations, manual section | small |
 
-Roughly 1,400 lines and one new test file (~1.4 s of build). No schema change, no MCP change, no new dependency. The ongoing cost is following Beanconqueror's export format, which the fixture test makes visible.
+Roughly 1,350 lines and one new test file (~1.4 s of build). No schema change, no MCP change, no new dependency. The ongoing cost is following Beanconqueror's export format, which the fixture test makes visible.
