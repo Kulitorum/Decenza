@@ -3780,14 +3780,11 @@ private slots:
             [&](QSqlDatabase& db) { v = EquipmentStorage::loadPackageStatic(db, pkgId).lastGrindSetting; }); return v; };
         QTRY_COMPARE_WITH_TIMEOUT(pkgGrind(), QString::number(kWrites - 1), 15000);
 
-        // Drain every write, then re-assert the SETTLED value is still the last
-        // submitted. This must be a fixed drain + one-shot compare, NOT a
-        // QTRY: QTRY_COMPARE passes the instant it observes "49", and a reordered
-        // build can expose "49" transiently mid-race (right after this point the
-        // QTRY above first saw it) before a later-scheduled write commits last.
-        // Only waiting for full quiescence and then comparing distinguishes
-        // "49 is final" (FIFO) from "49 was briefly seen" (reordered).
-        for (int i = 0; i < 40; i++) { QCoreApplication::processEvents(); QThread::msleep(5); }
+        // Wait until every write has run, then re-assert the SETTLED value is still
+        // the last submitted. A QTRY on the value passes the instant it sees "49",
+        // which a reordered build can expose mid-race before a later write commits;
+        // only full quiescence, then a one-shot compare, tells FIFO apart.
+        QTRY_VERIFY_WITH_TIMEOUT(eqStorage.isDbWorkIdle(), 15000);
         QCOMPARE(pkgGrind(), QString::number(kWrites - 1));
     }
 
@@ -3805,7 +3802,9 @@ private slots:
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("withTempDb: DB open failed"));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("SerialDbWorker.*failed to open DB"));
         bad.requestPackage(1);
-        for (int i = 0; i < 60; i++) { QCoreApplication::processEvents(); QThread::msleep(5); }
+        // The worker stays busy until its result callback has run, so idle means
+        // the suppressed emit would already have arrived.
+        QTRY_VERIFY_WITH_TIMEOUT(bad.isDbWorkIdle(), 15000);
         QCOMPARE(badSpy.count(), 0);
 
         // (b) Real DB, missing row -> the empty result IS delivered (real clear).
@@ -3833,7 +3832,10 @@ private slots:
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("withTempDb: DB open failed"));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("requestShot.*DB open failed"));
         bad.requestShot(1);
-        for (int i = 0; i < 60; i++) { QCoreApplication::processEvents(); QThread::msleep(5); }
+        // The DB task is counted until it returns, after posting its result, so
+        // one event pass after idle delivers anything it posted.
+        QTRY_VERIFY_WITH_TIMEOUT(bad.isDbWorkIdle(), 15000);
+        QCoreApplication::processEvents();
         QCOMPARE(badSpy.count(), 0);
 
         // (b) m_ready + real schema DB (0 shots), missing row -> shotReady STILL
