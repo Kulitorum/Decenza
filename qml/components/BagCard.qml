@@ -22,6 +22,14 @@ import "BagName.js" as BagName
 Rectangle {
     id: card
 
+    // The action row's text buttons.
+    component ActionButton: AccessibleButton {
+        height: Theme.scaled(36)
+        _customFontSize: Theme.captionFont.pixelSize
+        leftPadding: Theme.scaled(10)
+        rightPadding: Theme.scaled(10)
+    }
+
     property var bag: ({})
     property bool finishedCard: false
 
@@ -332,12 +340,8 @@ Rectangle {
             Layout.fillWidth: true
             spacing: Theme.scaled(6)
 
-            AccessibleButton {
+            ActionButton {
                 primary: card.finishedCard
-                height: Theme.scaled(36)
-                _customFontSize: Theme.captionFont.pixelSize
-                leftPadding: Theme.scaled(10)
-                rightPadding: Theme.scaled(10)
                 text: TranslationManager.translate("bagcard.restock", "Restock")
                 accessibleName: TranslationManager.translate("bagcard.accessible.restock", "Restock: add a new bag of this coffee")
                 onClicked: card.restockRequested(card.bag)
@@ -347,11 +351,7 @@ Rectangle {
                 active: card.offers("restore")
                 visible: active
                 sourceComponent: Component {
-                    AccessibleButton {
-                        height: Theme.scaled(36)
-                        _customFontSize: Theme.captionFont.pixelSize
-                        leftPadding: Theme.scaled(10)
-                        rightPadding: Theme.scaled(10)
+                    ActionButton {
                         text: TranslationManager.translate("bagcard.restore", "Restore")
                         accessibleName: TranslationManager.translate("bagcard.accessible.restore", "Restore: put this bag back in inventory")
                         onClicked: BagService.requestUpdateBag(card.bag.id, { "inInventory": true })
@@ -365,11 +365,7 @@ Rectangle {
                 active: card.offers("findInBeanBase")
                 visible: active
                 sourceComponent: Component {
-                    AccessibleButton {
-                        height: Theme.scaled(36)
-                        _customFontSize: Theme.captionFont.pixelSize
-                        leftPadding: Theme.scaled(10)
-                        rightPadding: Theme.scaled(10)
+                    ActionButton {
                         text: TranslationManager.translate("bagcard.findInBeanBase", "Find in Bean Base")
                         accessibleName: TranslationManager.translate("bagcard.accessible.findInBeanBase", "Find this coffee in Bean Base and link it")
                         onClicked: card.linkRequested(card.bag)
@@ -381,11 +377,7 @@ Rectangle {
                 active: card.offers("bagFinished")
                 visible: active
                 sourceComponent: Component {
-                    AccessibleButton {
-                        height: Theme.scaled(36)
-                        _customFontSize: Theme.captionFont.pixelSize
-                        leftPadding: Theme.scaled(10)
-                        rightPadding: Theme.scaled(10)
+                    ActionButton {
                         text: TranslationManager.translate("bagcard.bagFinished", "Bag finished")
                         accessibleName: TranslationManager.translate("bagcard.accessible.bagFinished", "Bag finished: remove this bag from inventory; shot history is kept")
                         onClicked: BagService.requestMarkEmpty(card.bag.id)
@@ -399,11 +391,7 @@ Rectangle {
                         && String((card.bag && card.bag.coffeeName) || "") !== ""
                 visible: active
                 sourceComponent: Component {
-                    AccessibleButton {
-                        height: Theme.scaled(36)
-                        _customFontSize: Theme.captionFont.pixelSize
-                        leftPadding: Theme.scaled(10)
-                        rightPadding: Theme.scaled(10)
+                    ActionButton {
                         text: TranslationManager.translate("bagcard.suggestions", "Suggestions")
                         accessibleName: TranslationManager.translate("bagcard.accessible.suggestions",
                             "Suggestions: your history and the Visualizer community's for this coffee")
@@ -443,11 +431,7 @@ Rectangle {
                 active: card.offers("freeze")
                 visible: active
                 sourceComponent: Component {
-                    AccessibleButton {
-                        height: Theme.scaled(36)
-                        _customFontSize: Theme.captionFont.pixelSize
-                        leftPadding: Theme.scaled(10)
-                        rightPadding: Theme.scaled(10)
+                    ActionButton {
                         text: TranslationManager.translate("bagcard.freeze", "Freeze")
                         accessibleName: TranslationManager.translate("bagcard.accessible.freeze", "Freeze: pick the date this bag went into the freezer")
                         onClicked: (freezeDateLoader.ensure() as DatePickerDialog)?.openWithDate("")
@@ -462,11 +446,7 @@ Rectangle {
                 active: card.offers("thaw")
                 visible: active
                 sourceComponent: Component {
-                    AccessibleButton {
-                        height: Theme.scaled(36)
-                        _customFontSize: Theme.captionFont.pixelSize
-                        leftPadding: Theme.scaled(10)
-                        rightPadding: Theme.scaled(10)
+                    ActionButton {
                         text: TranslationManager.translate("bagcard.thaw", "Thaw")
                         accessibleName: TranslationManager.translate("bagcard.accessible.thaw", "Thaw: pick the date the latest portion left the freezer")
                         onClicked: (thawDateLoader.ensure() as DatePickerDialog)?.openWithDate("")
