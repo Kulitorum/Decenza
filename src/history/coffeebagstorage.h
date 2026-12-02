@@ -385,6 +385,12 @@ public:
 
     // Inserts the bag and its current bean_values row (holding `beanNotes`).
     static qint64 insertBagStatic(QSqlDatabase& db, const CoffeeBag& bag, const QString& beanNotes = {});
+    // A user's new bag (bag-inventory-view "A bag of an existing roast is reused"):
+    // the bag of the same kind, bean and roast day takes the map's filled fields
+    // and returns to inventory, `*reused` set; otherwise a new bag. A blank roast
+    // date always inserts. -1 on failure, `*refusal` set when the write was refused.
+    static qint64 createOrReuseBagStatic(QSqlDatabase& db, const QVariantMap& bagMap,
+                                         bool* reused, QString* refusal);
     // An invalid bag means not found, unless `readError` is set: a failed query
     // is not a missing row. A failure is logged here.
     static CoffeeBag loadBagStatic(QSqlDatabase& db, qint64 bagId, QString* readError = nullptr);

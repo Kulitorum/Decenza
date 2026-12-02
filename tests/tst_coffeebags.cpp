@@ -535,6 +535,66 @@ private slots:
         });
     }
 
+    // bag-inventory-view "A bag of an existing roast is reused, not duplicated".
+    void createReusesTheBagOfTheSameRoast() {
+        const QString path = freshDb();
+        withRawDb(path, "create_or_reuse", [&](QSqlDatabase& db) {
+            auto bagCount = [&db]() {
+                QSqlQuery q(db);
+                return q.exec("SELECT COUNT(*) FROM coffee_bags") && q.next() ? q.value(0).toLongLong() : -1;
+            };
+            CoffeeBag finished;
+            finished.roasterName = "Roaster";
+            finished.coffeeName = "Coffee";
+            finished.roastDate = "2026-11-11";
+            finished.notes = "Kept";
+            finished.doseWeightG = 18.0;
+            finished.frozenDate = "2026-11-12";
+            finished.defrostDate = "2026-11-20";
+            finished.inInventory = false;
+            const qint64 finishedId = CoffeeBagStorage::insertBagStatic(db, finished);
+            QVERIFY(finishedId > 0);
+
+            bool reused = false;
+            QString refusal;
+            // Same roast written another way, names in another case: the finished
+            // bag returns to inventory, takes the filled dose and keeps its notes.
+            // Restock refreezes it today; the old thaw goes with the old freeze.
+            const QVariantMap restock{{"kind", "coffee"}, {"roasterName", "roaster"}, {"coffeeName", "COFFEE"},
+                                      {"roastDate", "2026/11/11"}, {"notes", ""}, {"doseWeightG", 20.0},
+                                      {"frozenDate", "2026-12-01"}, {"defrostDate", ""},
+                                      {"inInventory", true}};
+            QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, restock, &reused, &refusal), finishedId);
+            QVERIFY2(reused, qPrintable(refusal));
+            const CoffeeBag after = CoffeeBagStorage::loadBagStatic(db, finishedId);
+            QVERIFY(after.inInventory);
+            QCOMPARE(after.notes, QString("Kept"));
+            QCOMPARE(after.doseWeightG, 20.0);
+            QCOMPARE(after.frozenDate, QString("2026-12-01"));
+            QVERIFY(after.defrostDate.isEmpty());
+            QCOMPARE(after.roasterName, QString("Roaster"));
+            QCOMPARE(bagCount(), qint64(1));
+
+            // A finished-bag request never finishes the open bag it matches.
+            QVariantMap finishedRequest = restock;
+            finishedRequest.insert("inInventory", false);
+            QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, finishedRequest, &reused, &refusal), finishedId);
+            QVERIFY(CoffeeBagStorage::loadBagStatic(db, finishedId).inInventory);
+
+            // Another roast date, and no roast date at all: new bags.
+            QVariantMap other = restock;
+            other.insert("roastDate", "2026-11-20");
+            QVERIFY(CoffeeBagStorage::createOrReuseBagStatic(db, other, &reused, &refusal) != finishedId);
+            QVERIFY(!reused);
+            QVariantMap undated = restock;
+            undated.insert("roastDate", "");
+            QVERIFY(CoffeeBagStorage::createOrReuseBagStatic(db, undated, &reused, &refusal) > 0);
+            QVERIFY(CoffeeBagStorage::createOrReuseBagStatic(db, undated, &reused, &refusal) > 0);
+            QVERIFY(!reused);
+            QCOMPARE(bagCount(), qint64(4));
+        });
+    }
+
     // bean-values "Correcting one shot's bean re-points it" (an AI correction):
     // the shot links a row of its own bag holding the corrected values, even
     // with an open bag of the same bean beside it; no row and no other shot changes.

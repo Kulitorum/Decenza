@@ -2072,8 +2072,9 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             // bagCreated is a broadcast with no request token, so a concurrent
             // create from another surface (in-app Add, web POST) would run this
             // one-shot handler with the OTHER bag. Correlate on the submitted
-            // identity: skip an emission whose roaster+coffee+kind don't match
-            // ours (a failed create — bagId<=0 — is still ours to report). Two
+            // identity: skip an emission that is not the same bean (sameBeanMatch,
+            // so a reused bag's stored spelling still counts as ours); a failed
+            // create — bagId<=0 — is still ours to report. Two
             // genuinely-identical concurrent creates can't be told apart, but
             // then either bag is a correct answer.
             const QString wantRoaster = roaster;
@@ -2082,17 +2083,19 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             auto conn = std::make_shared<QMetaObject::Connection>();
             *conn = QObject::connect(bagStorage, &CoffeeBagStorage::bagCreated, qApp,
                 [conn, bagToJson, respond, wantRoaster, wantCoffee, wantKind](qint64 bagId, const QVariantMap& created) {
-                    if (bagId > 0
-                        && (created.value("roasterName").toString() != wantRoaster
-                            || created.value("coffeeName").toString() != wantCoffee
-                            || created.value("kind").toString() != wantKind))
+                    CoffeeBag want;
+                    want.roasterName = wantRoaster;
+                    want.coffeeName = wantCoffee;
+                    want.kind = wantKind;
+                    if (bagId > 0 && CoffeeBagStorage::sameBeanMatch(want, CoffeeBag::fromVariantMap(created)) <= 0)
                         return;  // someone else's concurrent create
+                    const bool reused = created.value("reused").toBool();
                     QObject::disconnect(*conn);
                     if (bagId <= 0) {
                         respond(QJsonObject{{"error", "Could not create the bag"}});
                         return;
                     }
-                    respond(QJsonObject{{"success", true},
+                    respond(QJsonObject{{"success", true}, {"reused", reused},
                                         {"bag", bagToJson(CoffeeBag::fromVariantMap(created))}});
                 });
             bagStorage->requestCreateBag(bag);

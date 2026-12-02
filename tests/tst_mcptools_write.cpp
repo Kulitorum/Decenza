@@ -892,6 +892,17 @@ private slots:
             QVERIFY2(cleared["success"].toBool(), qPrintable(QJsonDocument(cleared).toJson()));
         }
 
+        // The same roast again, names in another case: that bag comes back as
+        // reused, not a second bag (bag-inventory-view).
+        QJsonObject dated{{"roasterName", "Onyx"}, {"coffeeName", "Monarch"}, {"roastDate", "2026-11-11"}};
+        const QJsonObject first = f.callAsyncTool("bag", withAction("create", dated));
+        QVERIFY2(first["success"].toBool() && !first["reused"].toBool(), qPrintable(QJsonDocument(first).toJson()));
+        dated["roasterName"] = "onyx";
+        dated["coffeeName"] = "MONARCH";
+        const QJsonObject again = f.callAsyncTool("bag", withAction("create", dated));
+        QVERIFY2(again["reused"].toBool(), qPrintable(QJsonDocument(again).toJson()));
+        QCOMPARE(again["bag"].toObject()["bagId"].toInteger(), first["bag"].toObject()["bagId"].toInteger());
+
         // Neither roaster nor coffee name: rejected.
         QJsonObject empty; empty["kind"] = "tea";
         QVERIFY(f.callAsyncTool("bag", withAction("create", empty)).contains("error"));

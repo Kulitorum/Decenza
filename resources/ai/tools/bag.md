@@ -35,7 +35,9 @@ call is rejected. `0` clears the yield entirely.
 `inInventory: false` marks the bag finished and `true` restores it; `list` hides finished bags
 unless `includeEmpty` is set. To restock a finished bag (a new bag of the same coffee), `create` one
 with its roaster, coffee, roast level and details and the new roast date; don't restore the old
-bag, whose dates and shots belong to the earlier bag.
+bag, whose dates and shots belong to the earlier bag. A `create` whose kind, coffee and roast date
+match an existing bag returns that bag with `reused: true` and the fields you sent applied, instead
+of a second bag; it returns a finished bag to inventory unless you sent `inInventory: false`.
 
 ## Fixing a past shot's bean
 

@@ -1774,6 +1774,9 @@ void TestCustomWidgetHtml::beanFormRefusalAnnouncesWithoutSubmittingOrChangingDr
         var root = this, visible = true, fRoaster = '  ', fCoffee = '\t';
         var commits = 0, errorValue = '';
         var Keyboard = {commit: function() { ++commits; }};
+        var dateCommits = 0, dateField = {commit: function() { ++dateCommits; }};
+        var roastDateField = dateField, frozenDateField = dateField,
+            defrostDateField = dateField, openedDateField = dateField;
         var TranslationManager = {translate: function(key, fallback) { return fallback; }};
         var AccessibilityManager = {enabled: true, announcements: [],
             announce: function(message) { this.announcements.push(message); }};
@@ -1802,7 +1805,7 @@ void TestCustomWidgetHtml::beanFormRefusalAnnouncesWithoutSubmittingOrChangingDr
         errorMessage = 'accessibility disabled';
         ({firstError: firstError, validationAnnouncements: validationAnnouncements,
           announcements: AccessibilityManager.announcements, commits: commits,
-          roaster: fRoaster, coffee: fCoffee})
+          dateCommits: dateCommits, roaster: fRoaster, coffee: fCoffee})
     )JS").arg(confirm, changed));
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
     QCOMPARE(result.property(QStringLiteral("firstError")).toString(), QStringLiteral("Enter a roaster or coffee name"));
@@ -1814,6 +1817,8 @@ void TestCustomWidgetHtml::beanFormRefusalAnnouncesWithoutSubmittingOrChangingDr
     QCOMPARE(announcements.property(QStringLiteral("length")).toInt(), 3);
     QCOMPARE(announcements.property(2).toString(), QStringLiteral("Could not save the bag changes."));
     QCOMPARE(result.property(QStringLiteral("commits")).toInt(), 2);
+    // A date typed and saved without leaving its field commits on save: all four, each time.
+    QCOMPARE(result.property(QStringLiteral("dateCommits")).toInt(), 8);
     QCOMPARE(result.property(QStringLiteral("roaster")).toString(), QStringLiteral("  "));
     QCOMPARE(result.property(QStringLiteral("coffee")).toString(), QStringLiteral("\t"));
 }

@@ -975,6 +975,8 @@ DecenzaDialog {
 
     function confirmForm() {
         Keyboard.commit()
+        for (const field of [roastDateField, frozenDateField, defrostDateField, openedDateField])
+            field.commit()
         errorMessage = ""
         if (fRoaster.trim().length === 0 && fCoffee.trim().length === 0) {
             errorMessage = TranslationManager.translate(
@@ -1150,6 +1152,16 @@ DecenzaDialog {
             else if (root.fBeanBaseId.length === 0 && root.fLink.trim().length > 0)
                 BeanUiService.ensureBagImage(
                     BeanUiService.bagImageKey(bagId, ""), root.fCoffee.trim(), root.fLink.trim())
+            if (bag.reused === true) {
+                const reusedMessage = TranslationManager.translate("changebeans.form.reusedBag",
+                    "You already have this roast, so its bag was used")
+                // A Popup places its declared items in its content item, which
+                // hides on close (qquickpopup.cpp contentData -> data_append), so
+                // the toast moves to the overlay the dialog sits on before showing.
+                reusedBagToast.parent = root.parent
+                reusedBagToast.show(reusedMessage)
+                AccessibilityManager.announce(reusedMessage)
+            }
             // A new bag going straight into the freezer doesn't take over from
             // the bag in use.
             root.applySelection(bagId, bag, root.fFreeze && BagService.activeBagId > 0)
@@ -1167,6 +1179,8 @@ DecenzaDialog {
     BeanBaseDetailsPopup {
         id: canonicalPreviewPopup
     }
+
+    StatusToast { id: reusedBagToast }
 
     onAboutToShow: {
         // Scope the unified search to this entry's bag kind: tea mode drops
@@ -2703,7 +2717,35 @@ DecenzaDialog {
         // Exposes the text input so the dialog's KeyboardAwareContainer can track
         // it and onOpened can focus it — same convention as roasterInput.textField.
         property alias textField: dateInput
+        property bool _typed: false                // set by typing, cleared by commit()
         signal valueEdited(string dateString)      // emits ISO yyyy-mm-dd (or "")
+
+        // Parse localized -> ISO, store it, and reconcile the display so shown and
+        // stored can't diverge. Empty stores ""; a complete valid date stores its ISO;
+        // an incomplete/invalid entry is reverted to the stored value. Runs on
+        // editingFinished and from confirmForm(): tapping Save does not take focus,
+        // so a date typed just before it would otherwise never reach the form.
+        // Only typed text commits: an untouched field showing a stored value it
+        // cannot display (a legacy "12.15.2025") must not save it as blank.
+        function commit() {
+            if (!dateField._typed)
+                return
+            dateField._typed = false
+            if (dateInput.text.replace(/\D/g, "").length === 0) {
+                dateField.valueEdited("")
+                dateInput.text = ""
+                return
+            }
+            var iso = DateUtils.localizedToIso(dateInput.text, dateField._order)
+            // A future date, or one before minimumIso, is refused like an invalid one.
+            if (iso.length > 0 && iso <= DateUtils.toIso()
+                    && (!DateUtils.isIsoDate(dateField.minimumIso) || iso >= dateField.minimumIso)) {
+                dateField.valueEdited(iso)
+                dateInput.text = DateUtils.isoToLocalized(iso, dateField._order, dateField._sep)
+            } else {
+                dateInput.text = DateUtils.isoToLocalized(dateField.value, dateField._order, dateField._sep)
+            }
+        }
 
         // Locale-derived entry order/separator (pure helpers in DateUtils).
         readonly property string _dateFormat: Qt.locale().dateFormat(Locale.ShortFormat)
@@ -2754,6 +2796,7 @@ DecenzaDialog {
             // digits before the caret (stable across separator insertion) and restore
             // it after reformatting — lets the user edit an earlier segment in place.
             onTextEdited: {
+                dateField._typed = true
                 var digitsBeforeCaret = text.substring(0, cursorPosition).replace(/\D/g, "").length
                 var formatted = DateUtils.formatAsTyped(text, dateField._order, dateField._sep)
                 if (formatted !== text)
@@ -2761,28 +2804,7 @@ DecenzaDialog {
                 cursorPosition = DateUtils.caretForDigits(text, digitsBeforeCaret)
             }
 
-            // Commit: parse localized -> ISO, store it, and reconcile the display so
-            // shown and stored can't diverge. Empty stores ""; a complete valid date
-            // stores its ISO; an incomplete/invalid entry is reverted to the stored
-            // value (never left diverging from what a subsequent Save would persist).
-            onEditingFinished: {
-                if (text.replace(/\D/g, "").length === 0) {
-                    dateField.valueEdited("")
-                    text = ""
-                    return
-                }
-                var iso = DateUtils.localizedToIso(text, dateField._order)
-                // A future date, or one before minimumIso, is refused like an invalid one.
-                if (iso.length > 0 && iso <= DateUtils.toIso()
-                        && (!DateUtils.isIsoDate(dateField.minimumIso) || iso >= dateField.minimumIso)) {
-                    dateField.valueEdited(iso)
-                    text = DateUtils.isoToLocalized(iso, dateField._order, dateField._sep)
-                } else {
-                    // Incomplete/invalid/future: revert to the stored value so the shown text
-                    // matches what Save would persist (no silent divergence).
-                    text = DateUtils.isoToLocalized(dateField.value, dateField._order, dateField._sep)
-                }
-            }
+            onEditingFinished: dateField.commit()
         }
 
         AccessibleButton {

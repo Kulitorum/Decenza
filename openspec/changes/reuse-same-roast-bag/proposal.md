@@ -1,0 +1,24 @@
+# Proposal
+
+## Why
+
+A bag is one coffee and one roast, but adding a bag never checks whether that bag already exists. Add and Restock with a roast date the user already has, from the Beans window or MCP, make a second bag of the same roast, and the shelf and its finished list fill with duplicates.
+
+## What Changes
+
+- Creating a bag (Beans window Add, Restock, the Change Beans dialog outside a historical shot, MCP `bag create`) reuses an existing bag of the same kind, the same bean and the same roast day instead of inserting a second one. A finished match returns to inventory.
+- The fields the form filled are applied to the reused bag through the usual edit rule; fields left blank keep the bag's values.
+- A blank roast date never matches, so a bag saved without a roast date is always new.
+- The dialog says it used the existing bag; MCP's reply carries `reused: true`.
+
+## Capabilities
+
+### New Capabilities
+
+### Modified Capabilities
+
+- `bag-inventory-view`: Restock and Add reuse a same-roast bag instead of always creating one.
+
+## Impact
+
+`CoffeeBagStorage` create path, `ChangeBeansDialog.qml` (reuse message), MCP `bag create` reply, `tst_coffeebags`, the Beans manual page. No schema change.
