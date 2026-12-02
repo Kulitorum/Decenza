@@ -323,18 +323,21 @@ const QSet<QString>& bagVisualizerKeys() {
 
 namespace {
 
-// What a new-bag map writes onto a reused bag: the fields it filled. Identity
-// stays as stored (it matched), a yield mode travels only with its value, and
-// a reuse can return a bag to inventory but never finish one: MCP creates a
-// finished bag to correct a past shot, and that must not finish the open bag.
-QVariantMap reuseFields(const QVariantMap& bagMap)
+// What a new-bag map writes onto `stored`, the bag it reuses: the fields it
+// filled. Identity stays as stored (it matched), a yield mode travels only with
+// its value, the stored bean details win over the form's, and a finished bag
+// returns to inventory.
+QVariantMap reuseFields(const QVariantMap& bagMap, const CoffeeBag& stored)
 {
     static const QStringList kIdentity{QStringLiteral("kind"), QStringLiteral("roasterName"),
                                        QStringLiteral("coffeeName"), QStringLiteral("roastDate"),
                                        QStringLiteral("yieldMode"), QStringLiteral("inInventory")};
+    const bool storedHasDetails = !stored.beanBaseData.isEmpty() || !stored.beanBaseId.isEmpty();
     QVariantMap fields;
     for (auto it = bagMap.cbegin(); it != bagMap.cend(); ++it) {
         if (kIdentity.contains(it.key()))
+            continue;
+        if (storedHasDetails && (it.key() == QLatin1String("beanBaseData") || it.key() == QLatin1String("beanBaseId")))
             continue;
         const QVariant& v = it.value();
         const bool filled = v.typeId() == QMetaType::QString ? !v.toString().trimmed().isEmpty()
@@ -345,11 +348,19 @@ QVariantMap reuseFields(const QVariantMap& bagMap)
     }
     if (fields.contains(QStringLiteral("yieldValue")))
         fields.insert(QStringLiteral("yieldMode"), bagMap.value(QStringLiteral("yieldMode")));
-    // The freezer is one axis: a new freeze carries its own (usually blank) thaw,
-    // or the bag's older thaw would precede it and the write is refused.
-    if (fields.contains(QStringLiteral("frozenDate")))
-        fields.insert(QStringLiteral("defrostDate"), bagMap.value(QStringLiteral("defrostDate")).toString());
-    if (bagMap.value(QStringLiteral("inInventory"), true).toBool())
+    // A bag holds one frozen date plus its latest portion's thaw. A finished bag
+    // takes the form's freeze whole, thaw included; an open bag already frozen
+    // keeps its dates; an open bag frozen now is split by the update path.
+    if (fields.contains(QStringLiteral("frozenDate"))) {
+        if (!stored.inInventory) {
+            fields.insert(QStringLiteral("defrostDate"), bagMap.value(QStringLiteral("defrostDate")).toString());
+        } else {
+            fields.remove(QStringLiteral("defrostDate"));
+            if (!stored.frozenDate.isEmpty())
+                fields.remove(QStringLiteral("frozenDate"));
+        }
+    }
+    if (!stored.inInventory)
         fields.insert(QStringLiteral("inInventory"), true);
     return fields;
 }
@@ -521,8 +532,8 @@ bool editCurrentValues(QSqlDatabase& db, qint64 bagId, const QVariantMap& change
 }
 
 // A SAVEPOINT nests inside a caller's transaction and opens one where there is
-// none; the work it guards starts with a write, so it takes the write lock
-// before anything is read.
+// none, deferred. Work that reads before it writes (createOrReuseBagStatic) runs
+// inside a DbWriteTxn so the write lock is taken first (dbutils.h).
 struct Savepoint {
     QSqlDatabase& db;
     const char* name;
@@ -1038,23 +1049,33 @@ void CoffeeBagStorage::requestCreateBagImpl(const QVariantMap& bagMap, QObject* 
     auto created = std::make_shared<QVariantMap>();
     auto failure = std::make_shared<QString>();
     auto reused = std::make_shared<bool>(false);
+    auto applied = std::make_shared<QVariantMap>();
     runAsync("bags_create",
-        [bagMap, newId, created, failure, reused](QSqlDatabase& db) {
+        [bagMap, newId, created, failure, reused, applied](QSqlDatabase& db) {
             const QString fieldError = CoffeeBag::writeError({}, bagMap, QDate::currentDate());
             if (!fieldError.isEmpty()) {
                 DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "create refused:" << fieldError;
                 *failure = fieldError;
                 return;
             }
-            *newId = createOrReuseBagStatic(db, bagMap, reused.get(), failure.get());
-            if (*newId > 0) {
-                *created = loadBagStatic(db, *newId).toVariantMap();
-                if (*reused)
-                    created->insert(QStringLiteral("reused"), true);
+            DbWriteTxn txn = DbWriteTxn::begin(db, "bag create");
+            if (!txn.ok())
+                return;
+            const qint64 id = createOrReuseBagStatic(db, bagMap, reused.get(), failure.get(), applied.get());
+            if (id <= 0)
+                return;
+            QVariantMap row = loadBagStatic(db, id).toVariantMap();
+            if (!txn.commit()) {
+                *reused = false;
+                return;
             }
+            *newId = id;
+            *created = row;
+            if (*reused)
+                created->insert(QStringLiteral("reused"), true);
         },
         // Write: emit regardless — *newId is -1 on failure, a terminal status.
-        [this, bagMap, newId, created, failure, reused, contextGuard, completion,
+        [this, newId, created, failure, reused, applied, contextGuard, completion,
          emitLegacySignals](bool dbOpened) {
             if (emitLegacySignals)
                 emit bagCreated(*newId, *created);
@@ -1066,7 +1087,8 @@ void CoffeeBagStorage::requestCreateBagImpl(const QVariantMap& bagMap, QObject* 
                     DIAG_INFO(BEANBASE, "CoffeeBagStorage") << "bag" << *newId
                         << "reused for a new bag of the same roast";
                     emit bagUpdateCommitted(*newId, *created);
-                    if (touchesVisualizerFields(reuseFields(bagMap)))
+                    emit bagUpdateFinished(*newId, true);
+                    if (touchesVisualizerFields(*applied))
                         emit bagVisualizerFieldsChanged(*newId);
                 }
                 emit bagCreatedCommitted(*newId, *created);
@@ -1846,12 +1868,14 @@ qint64 CoffeeBagStorage::insertBagStatic(QSqlDatabase& db, const CoffeeBag& inBa
 }
 
 qint64 CoffeeBagStorage::createOrReuseBagStatic(QSqlDatabase& db, const QVariantMap& bagMap,
-                                                bool* reused, QString* refusal)
+                                                bool* reused, QString* refusal, QVariantMap* applied)
 {
     *reused = false;
     CoffeeBag bag = CoffeeBag::fromVariantMap(bagMap);
     bag.lastUsedEpoch = QDateTime::currentSecsSinceEpoch();
-    if (RoastDate::dayKey(bag.roastDate).isEmpty() || !hasBeanIdentity(bag))
+    // A finished-bag request places a past shot's bean (MCP); it never edits a
+    // bag the user has, so only an inventory request reuses.
+    if (RoastDate::dayKey(bag.roastDate).isEmpty() || !hasBeanIdentity(bag) || !bag.inInventory)
         return insertBagStatic(db, bag);
 
     Savepoint savepoint(db, "bag_create_or_reuse");
@@ -1865,9 +1889,16 @@ qint64 CoffeeBagStorage::createOrReuseBagStatic(QSqlDatabase& db, const QVariant
         const qint64 id = insertBagStatic(db, bag);
         return id > 0 && savepoint.release() ? id : -1;
     }
-    if (!updateBagFieldsInTransaction(db, match, reuseFields(bagMap), refusal) || !savepoint.release())
+    QString readError;
+    const CoffeeBag stored = loadBagStatic(db, match, &readError);
+    if (!readError.isEmpty() || !stored.isValid())
+        return -1;
+    const QVariantMap fields = reuseFields(bagMap, stored);
+    if ((!fields.isEmpty() && !updateBagFieldsInTransaction(db, match, fields, refusal)) || !savepoint.release())
         return -1;
     *reused = true;
+    if (applied)
+        *applied = fields;
     return match;
 }
 
@@ -1959,8 +1990,20 @@ bool CoffeeBagStorage::updateBagFieldsInTransaction(QSqlDatabase& db, qint64 bag
                                            + CoffeeBag::coffeeOnlyKeys();
     const bool needsStored = std::any_of(kStoredKeys.cbegin(), kStoredKeys.cend(),
                                          [&](const QString& k) { return fields.contains(k); });
+    const CoffeeBag current = needsStored ? loadBagStatic(db, bagId) : CoffeeBag();
+    // Freezing part of an open bag in use: the portion in use stays out, so it
+    // counts as thawed when it was opened. A thaw stamped later would make the
+    // next shot re-stamp the opened date (openedDateForShot) and lose the
+    // portion's age; a freeze after that date moves back to it, since a thaw may
+    // not precede the freeze. A caller that sends its own thaw date decides.
+    const QString freeze = fields.value(QStringLiteral("frozenDate")).toString();
+    if (!freeze.isEmpty() && !fields.contains(QStringLiteral("defrostDate")) && current.inInventory
+        && current.frozenDate.isEmpty() && !current.openedDate.isEmpty()) {
+        fields.insert(QStringLiteral("frozenDate"), qMin(freeze, current.openedDate));
+        fields.insert(QStringLiteral("defrostDate"), current.openedDate);
+    }
     const QString writeError = CoffeeBag::writeError(
-        needsStored ? loadBagStatic(db, bagId).toVariantMap() : QVariantMap(), fields, QDate::currentDate());
+        needsStored ? current.toVariantMap() : QVariantMap(), fields, QDate::currentDate());
     if (!writeError.isEmpty()) {
         DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "bag" << bagId << "update refused:" << writeError;
         if (refusal)

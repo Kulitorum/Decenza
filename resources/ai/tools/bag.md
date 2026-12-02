@@ -37,7 +37,8 @@ unless `includeEmpty` is set. To restock a finished bag (a new bag of the same c
 with its roaster, coffee, roast level and details and the new roast date; don't restore the old
 bag, whose dates and shots belong to the earlier bag. A `create` whose kind, coffee and roast date
 match an existing bag returns that bag with `reused: true` and the fields you sent applied, instead
-of a second bag; it returns a finished bag to inventory unless you sent `inInventory: false`.
+of a second bag, and returns it to inventory. A `create` with `inInventory: false` always makes its
+own bag.
 
 ## Fixing a past shot's bean
 

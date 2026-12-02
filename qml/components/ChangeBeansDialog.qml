@@ -954,9 +954,9 @@ DecenzaDialog {
                 // "another bag of the same coffee" (e.g. a fresh purchase):
                 // open the creation form pre-filled from it with the bean
                 // identity prefilled (and editable) — same as picking a History
-                // result — and the roast date blank. A separate bag is created;
-                // two bags of one coffee, with their own dates/freeze, is
-                // expected and fine.
+                // result — and the roast date blank. Another roast date makes a
+                // separate bag; a roast date that already has a bag reuses it
+                // (bag-inventory-view).
                 openFormFromResult(row)
             } else {
                 // Switching contexts (brew / idle / post-shot / historical):
@@ -1156,8 +1156,8 @@ DecenzaDialog {
                 const reusedMessage = TranslationManager.translate("changebeans.form.reusedBag",
                     "You already have this roast, so its bag was used")
                 // A Popup places its declared items in its content item, which
-                // hides on close (qquickpopup.cpp contentData -> data_append), so
-                // the toast moves to the overlay the dialog sits on before showing.
+                // hides on close (qquickpopup.cpp:2421 contentData -> qquickitem.cpp:3414
+                // setParentItem), so the toast moves to the dialog's overlay first.
                 reusedBagToast.parent = root.parent
                 reusedBagToast.show(reusedMessage)
                 AccessibilityManager.announce(reusedMessage)

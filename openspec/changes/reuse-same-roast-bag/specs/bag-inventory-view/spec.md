@@ -13,7 +13,7 @@ Restock SHALL be offered on finished bags and on bags in inventory. It SHALL ope
 
 ### Requirement: A bag of an existing roast is reused, not duplicated
 
-Creating a bag from the Beans window, Restock, the Change Beans dialog (outside a historical shot) or MCP SHALL first look for a bag, in inventory or finished, of the same kind, the same bean (`sameBean`) and the same roast day. When one exists it SHALL be used instead of a new bag and the user SHALL be told. A finished one SHALL return to inventory unless the request asked for a finished bag; a reuse SHALL never finish a bag in inventory.
+Creating a bag from the Beans window, Restock, the Change Beans dialog (outside a historical shot) or MCP SHALL first look for a bag, in inventory or finished, of the same kind, the same bean (`sameBean`) and the same roast day. When one exists it SHALL be used instead of a new bag, a finished one SHALL return to inventory, and the user SHALL be told. A request for a finished bag (placing a past shot's bean) SHALL always get its own bag.
 
 #### Scenario: Restock with the roast date of a finished bag
 
@@ -26,11 +26,11 @@ Creating a bag from the Beans window, Restock, the Change Beans dialog (outside 
 - **WHEN** the user adds a bag of a coffee they have, with a roast date no bag of it has
 - **THEN** a new bag is created
 
-#### Scenario: A finished-bag request leaves an open bag open
+#### Scenario: A finished-bag request gets its own bag
 
 - **GIVEN** an open bag of a coffee roasted on 2026-11-11
 - **WHEN** an MCP client creates a finished bag of that coffee and roast date
-- **THEN** that open bag is returned and stays in inventory
+- **THEN** a new finished bag is created and the open bag is unchanged
 
 #### Scenario: MCP create reports the reuse
 
@@ -39,7 +39,7 @@ Creating a bag from the Beans window, Restock, the Change Beans dialog (outside 
 
 ### Requirement: A reused bag keeps what the form left blank
 
-The fields the form filled SHALL be applied to a reused bag under the bag edit rule; fields left blank SHALL keep the bag's values. A filled frozen date SHALL replace the bag's freezer dates as a pair, so an earlier thaw does not outlive a new freeze.
+The fields the form filled SHALL be applied to a reused bag under the bag edit rule; fields left blank SHALL keep the bag's values, and the bag's own bean details SHALL win over the form's.
 
 #### Scenario: Blank form fields keep the bag's values
 
@@ -47,11 +47,6 @@ The fields the form filled SHALL be applied to a reused bag under the bag edit r
 - **WHEN** the user adds that roast again with the notes blank and a new dose
 - **THEN** the bag keeps its notes and takes the new dose
 
-#### Scenario: Restock refreezes a thawed bag
-
-- **GIVEN** a finished bag that was frozen and then thawed
-- **WHEN** the user restocks that roast with Stored frozen on
-- **THEN** the bag takes the new frozen date and no thaw date
 
 ### Requirement: A bag without a roast date is always new
 
@@ -62,3 +57,31 @@ A blank roast date SHALL never match an existing bag, so a bag saved without a r
 - **GIVEN** a bag of a coffee with no roast date
 - **WHEN** the user adds that coffee again without a roast date
 - **THEN** a new bag is created
+
+### Requirement: Freezing part of an open bag keeps the portion in use
+
+Freezing a bag in inventory that is not yet frozen and has an opened date, from the card's Freeze action, MCP or a reused bag, SHALL record a thaw on that opened date for the portion still in use, and SHALL move the frozen date back to the opened date when it would fall after it. A bag never opened SHALL be frozen with no thaw, a write that names its own thaw date SHALL keep it, and each later thaw of the frozen portion SHALL be accepted.
+
+#### Scenario: Freeze part of a bag already in use
+
+- **GIVEN** an open bag opened on 2026-11-15 and used since
+- **WHEN** the user taps Freeze and picks 2026-12-01
+- **THEN** the bag's frozen and thaw dates are both 2026-11-15, the portion in use keeps its opened date, and a later Thaw is accepted
+
+#### Scenario: Freeze on the day it was opened
+
+- **GIVEN** an open bag opened on 2026-11-15
+- **WHEN** the user freezes it with the date 2026-11-10
+- **THEN** it is frozen on 2026-11-10 and thawed on 2026-11-15
+
+#### Scenario: Restock refreezes a thawed finished bag
+
+- **GIVEN** a finished bag that was frozen and then thawed
+- **WHEN** the user restocks that roast with Stored frozen on
+- **THEN** the bag takes the new frozen date and no thaw date
+
+#### Scenario: An open frozen bag keeps its freezer dates
+
+- **GIVEN** an open bag frozen on 2026-11-15 and last thawed on 2026-11-28
+- **WHEN** the user adds that roast again with Stored frozen on
+- **THEN** its frozen and thaw dates are unchanged

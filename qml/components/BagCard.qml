@@ -141,6 +141,7 @@ Rectangle {
         id: thawDateLoader
         sourceComponent: Component {
             DatePickerDialog {
+                id: thawDatePicker
                 allowFuture: false
                 minimumIso: (card.bag && card.bag.frozenDate) || ""
                 heading: TranslationManager.translate("bagcard.thawHeading", "When did this portion leave the freezer?")
@@ -155,6 +156,7 @@ Rectangle {
         id: freezeDateLoader
         sourceComponent: Component {
             DatePickerDialog {
+                id: freezeDatePicker
                 allowFuture: false
                 minimumIso: (card.bag && card.bag.roastDate) || ""
                 heading: TranslationManager.translate("bagcard.freezeHeading", "When did this bag go into the freezer?")

@@ -551,6 +551,7 @@ private slots:
             finished.doseWeightG = 18.0;
             finished.frozenDate = "2026-11-12";
             finished.defrostDate = "2026-11-20";
+            finished.beanBaseData = R"({"origin":"Kenya"})";
             finished.inInventory = false;
             const qint64 finishedId = CoffeeBagStorage::insertBagStatic(db, finished);
             QVERIFY(finishedId > 0);
@@ -563,7 +564,7 @@ private slots:
             const QVariantMap restock{{"kind", "coffee"}, {"roasterName", "roaster"}, {"coffeeName", "COFFEE"},
                                       {"roastDate", "2026/11/11"}, {"notes", ""}, {"doseWeightG", 20.0},
                                       {"frozenDate", "2026-12-01"}, {"defrostDate", ""},
-                                      {"inInventory", true}};
+                                      {"beanBaseData", R"({"origin":"Brazil"})"}, {"inInventory", true}};
             QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, restock, &reused, &refusal), finishedId);
             QVERIFY2(reused, qPrintable(refusal));
             const CoffeeBag after = CoffeeBagStorage::loadBagStatic(db, finishedId);
@@ -572,26 +573,74 @@ private slots:
             QCOMPARE(after.doseWeightG, 20.0);
             QCOMPARE(after.frozenDate, QString("2026-12-01"));
             QVERIFY(after.defrostDate.isEmpty());
+            QVERIFY(after.beanBaseData.contains("Kenya"));   // the stored details win
             QCOMPARE(after.roasterName, QString("Roaster"));
             QCOMPARE(bagCount(), qint64(1));
 
-            // A finished-bag request never finishes the open bag it matches.
+            // A finished-bag request (MCP placing a past shot's bean) gets its own
+            // bag and leaves the open one as it was.
             QVariantMap finishedRequest = restock;
             finishedRequest.insert("inInventory", false);
-            QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, finishedRequest, &reused, &refusal), finishedId);
-            QVERIFY(CoffeeBagStorage::loadBagStatic(db, finishedId).inInventory);
+            finishedRequest.insert("frozenDate", "2026-11-12");
+            finishedRequest.insert("defrostDate", "2026-11-20");
+            const qint64 placedId = CoffeeBagStorage::createOrReuseBagStatic(db, finishedRequest, &reused, &refusal);
+            QVERIFY(placedId > 0 && placedId != finishedId && !reused);
+            const CoffeeBag open = CoffeeBagStorage::loadBagStatic(db, finishedId);
+            QVERIFY(open.inInventory);
+            QCOMPARE(open.frozenDate, QString("2026-12-01"));
 
             // Another roast date, and no roast date at all: new bags.
             QVariantMap other = restock;
             other.insert("roastDate", "2026-11-20");
-            QVERIFY(CoffeeBagStorage::createOrReuseBagStatic(db, other, &reused, &refusal) != finishedId);
+            const qint64 otherId = CoffeeBagStorage::createOrReuseBagStatic(db, other, &reused, &refusal);
+            QVERIFY(otherId > 0 && otherId != finishedId);
             QVERIFY(!reused);
             QVariantMap undated = restock;
             undated.insert("roastDate", "");
             QVERIFY(CoffeeBagStorage::createOrReuseBagStatic(db, undated, &reused, &refusal) > 0);
             QVERIFY(CoffeeBagStorage::createOrReuseBagStatic(db, undated, &reused, &refusal) > 0);
             QVERIFY(!reused);
-            QCOMPARE(bagCount(), qint64(4));
+            QCOMPARE(bagCount(), qint64(5));
+
+            // A second bag of an open roast, frozen: the bag splits, the portion in
+            // use counting as thawed when it was opened, so later Thaws still apply.
+            CoffeeBag inUse;
+            inUse.roasterName = "Split";
+            inUse.coffeeName = "Coffee";
+            inUse.roastDate = "2026-11-01";
+            inUse.openedDate = "2026-11-15";
+            const qint64 inUseId = CoffeeBagStorage::insertBagStatic(db, inUse);
+            const QVariantMap freezeSecond{{"kind", "coffee"}, {"roasterName", "Split"}, {"coffeeName", "Coffee"},
+                                           {"roastDate", "2026-11-01"}, {"frozenDate", "2026-12-01"},
+                                           {"defrostDate", ""}, {"inInventory", true}};
+            QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, freezeSecond, &reused, &refusal), inUseId);
+            CoffeeBag split = CoffeeBagStorage::loadBagStatic(db, inUseId);
+            QCOMPARE(split.frozenDate, QString("2026-11-15"));
+            QCOMPARE(split.defrostDate, QString("2026-11-15"));
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, inUseId, {{"defrostDate", "2026-11-28"}}));
+            // Already frozen: another frozen bag of the roast leaves its dates alone.
+            QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, freezeSecond, &reused, &refusal), inUseId);
+            split = CoffeeBagStorage::loadBagStatic(db, inUseId);
+            QCOMPARE(split.frozenDate, QString("2026-11-15"));
+            QCOMPARE(split.defrostDate, QString("2026-11-28"));
+
+            // The card's Freeze on an opened bag: a freeze before the opening keeps
+            // its date; a bag never opened is frozen with no thaw.
+            CoffeeBag opened = inUse;
+            opened.coffeeName = "Opened";
+            const qint64 openedId = CoffeeBagStorage::insertBagStatic(db, opened);
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, openedId, {{"frozenDate", "2026-11-10"}}));
+            split = CoffeeBagStorage::loadBagStatic(db, openedId);
+            QCOMPARE(split.frozenDate, QString("2026-11-10"));
+            QCOMPARE(split.defrostDate, QString("2026-11-15"));
+            CoffeeBag sealed = inUse;
+            sealed.coffeeName = "Sealed";
+            sealed.openedDate.clear();
+            const qint64 sealedId = CoffeeBagStorage::insertBagStatic(db, sealed);
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, sealedId, {{"frozenDate", "2026-12-01"}}));
+            split = CoffeeBagStorage::loadBagStatic(db, sealedId);
+            QCOMPARE(split.frozenDate, QString("2026-12-01"));
+            QVERIFY(split.defrostDate.isEmpty());
         });
     }
 

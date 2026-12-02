@@ -5,6 +5,8 @@
 - [x] 1.1 In the create path, find a same-kind, same-bean, same-roast-day bag (non-blank roast date only) through the one same-bean lookup and apply the form's filled fields to it under the edit rule instead of inserting; return it marked `reused`. A reuse returns a bag to inventory but never finishes one. Verify: `tst_coffeebags::createReusesTheBagOfTheSameRoast` (reuse of a finished bag in another date format and case, blank-field preservation, a refreeze clearing the old thaw, a finished-bag request leaving the bag open, a different date and a blank date making new bags); red with the lookup disabled.
 - [x] 1.2 A reused bag emits what an update emits (active-bag cache, Visualizer push) plus the create commit that runs wake-on-restock. Verify: read in the completion handler; the live check in 2.1 shows the restored card.
 
+- [x] 1.3 Freezing part of an open, opened, unfrozen bag (card Freeze, MCP update, a reused bag) records a thaw on its opened date and moves a later freeze back to it, in the shared update path; a finished-bag request (MCP placing a past shot's bean) always gets its own bag; a reused bag keeps its stored bean details; the create runs in a DbWriteTxn. Verify: `tst_coffeebags::createReusesTheBagOfTheSameRoast` split, later-thaw, Freeze-button and never-opened cases; full suite.
+
 ## 2. Surfaces
 
 - [x] 2.1 Change Beans dialog: on a reused bag, show "You already have this roast, so its bag was used". Verify: build (QML lint gate) and a live Restock with a finished bag's roast date on the Mac.

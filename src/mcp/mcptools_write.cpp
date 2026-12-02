@@ -2077,16 +2077,10 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             // create — bagId<=0 — is still ours to report. Two
             // genuinely-identical concurrent creates can't be told apart, but
             // then either bag is a correct answer.
-            const QString wantRoaster = roaster;
-            const QString wantCoffee = coffee;
-            const QString wantKind = kind;
+            const CoffeeBag want = CoffeeBag::fromVariantMap(bag);
             auto conn = std::make_shared<QMetaObject::Connection>();
             *conn = QObject::connect(bagStorage, &CoffeeBagStorage::bagCreated, qApp,
-                [conn, bagToJson, respond, wantRoaster, wantCoffee, wantKind](qint64 bagId, const QVariantMap& created) {
-                    CoffeeBag want;
-                    want.roasterName = wantRoaster;
-                    want.coffeeName = wantCoffee;
-                    want.kind = wantKind;
+                [conn, bagToJson, respond, want](qint64 bagId, const QVariantMap& created) {
                     if (bagId > 0 && CoffeeBagStorage::sameBeanMatch(want, CoffeeBag::fromVariantMap(created)) <= 0)
                         return;  // someone else's concurrent create
                     const bool reused = created.value("reused").toBool();
