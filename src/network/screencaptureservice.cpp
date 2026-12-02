@@ -55,6 +55,10 @@ void ScreenCaptureService::onCaptureTimer()
 
 void ScreenCaptureService::captureAndSend()
 {
+    // A hidden window has nothing new to show, and grabbing one after Android
+    // released its swapchain crashes the render thread (QTBUG-152982, #2293).
+    if (!m_window->isExposed()) return;
+
     QImage frame = m_window->grabWindow();
     if (frame.isNull()) return;
 

@@ -28,6 +28,7 @@ Last checked against Qt 6.12.1 (2026-11-23); the bugs we filed, and their fixes,
 | `qml/components/OperationCompletionOverlay.qml` | qmlcachegen segfaults on the call inside the bool binding | QTBUG-152061 | Fixed (6.12.2) |
 | `qml/components/graphs/DecenzaGraphsTheme.qml` | Qt Graphs: no tick-length setting | QTBUG-151286 | Open |
 | `src/history/coffeebagstorage.cpp` | QSQLITE: `numRowsAffected()` reports the connection's latest statement | QTBUG-152551 | Open |
+| `src/network/screencaptureservice.cpp` (`isExposed()` guard) | Android, threaded render loop: `grabWindow()` on a window hidden after its first frame calls `beginFrame()` with a null swapchain and crashes. New in 6.12.1: qtbase `debe8a9a46` releases the swapchain on surface destruction | QTBUG-152982 | Reported |
 | `qml/components/GrindPickerDialog.qml` (`wheelDelegate` implicitHeight) | Tumbler: rows created inside its own `currentIndex` assignment are never sized, so a delegate with no implicit height stays at 0 | QTBUG-152903 | Reported |
 | `qml/components/GrindPickerDialog.qml` (`_nudge`) | Tumbler: no accessible role, value or increase/decrease action, so a screen reader cannot turn the wheel | QTBUG-124263 | Reported. On a fix, drop the hand-set role, description and `_nudge` handlers |
 | `src/core/markdownrenderer.h` | Markdown import: an inline `<img>` without `/>` swallows the rest of the document | QTBUG-134796 | Reported |
