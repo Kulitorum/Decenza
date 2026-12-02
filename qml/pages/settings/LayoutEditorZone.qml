@@ -227,18 +227,24 @@ Rectangle {
                                 spacing: Theme.scaled(4)
 
                                 // Accessible-only reorder fallback (drag has no
-                                // screen-reader equivalent). Hidden in normal use.
-                                StyledIconButton {
-                                    visible: root._a11yEnabled && chipDelegate.isSelected && chipDelegate.itemIndex > 0
-                                    implicitWidth: Theme.scaled(28)
-                                    implicitHeight: Theme.scaled(28)
-                                    icon.source: "qrc:/icons/ArrowLeft.svg"
-                                    icon.width: Theme.scaled(14)
-                                    icon.height: Theme.scaled(14)
-                                    active: chipDelegate.isSelected
-                                    activeColor: Theme.primaryContrastColor
-                                    accessibleName: TranslationManager.translate("layoutEditor.moveToStart", "Move toward start")
-                                    onClicked: root.moveLeft(chipDelegate.modelData.id)
+                                // screen-reader equivalent). Built only while shown: the
+                                // chips' buttons cost ~20 ms of opening the Layout tab.
+                                Loader {
+                                    active: root._a11yEnabled && chipDelegate.isSelected && chipDelegate.itemIndex > 0
+                                    visible: active
+                                    sourceComponent: Component {
+                                        StyledIconButton {
+                                            implicitWidth: Theme.scaled(28)
+                                            implicitHeight: Theme.scaled(28)
+                                            icon.source: "qrc:/icons/ArrowLeft.svg"
+                                            icon.width: Theme.scaled(14)
+                                            icon.height: Theme.scaled(14)
+                                            active: chipDelegate.isSelected
+                                            activeColor: Theme.primaryContrastColor
+                                            accessibleName: TranslationManager.translate("layoutEditor.moveToStart", "Move toward start")
+                                            onClicked: root.moveLeft(chipDelegate.modelData.id)
+                                        }
+                                    }
                                 }
 
                                 // Selection and its action buttons are siblings in the accessibility tree.
@@ -287,33 +293,43 @@ Rectangle {
                                 }
 
                                 // Accessible-only reorder fallback (toward end).
-                                StyledIconButton {
-                                    visible: root._a11yEnabled && chipDelegate.isSelected && chipDelegate.itemIndex < root.items.length - 1
-                                    implicitWidth: Theme.scaled(28)
-                                    implicitHeight: Theme.scaled(28)
-                                    icon.source: "qrc:/icons/ArrowLeft.svg"
-                                    icon.width: Theme.scaled(14)
-                                    icon.height: Theme.scaled(14)
-                                    rotation: 180
-                                    active: chipDelegate.isSelected
-                                    activeColor: Theme.primaryContrastColor
-                                    accessibleName: TranslationManager.translate("layoutEditor.moveToEnd", "Move toward end")
-                                    onClicked: root.moveRight(chipDelegate.modelData.id)
+                                Loader {
+                                    active: root._a11yEnabled && chipDelegate.isSelected && chipDelegate.itemIndex < root.items.length - 1
+                                    visible: active
+                                    sourceComponent: Component {
+                                        StyledIconButton {
+                                            implicitWidth: Theme.scaled(28)
+                                            implicitHeight: Theme.scaled(28)
+                                            icon.source: "qrc:/icons/ArrowLeft.svg"
+                                            icon.width: Theme.scaled(14)
+                                            icon.height: Theme.scaled(14)
+                                            rotation: 180
+                                            active: chipDelegate.isSelected
+                                            activeColor: Theme.primaryContrastColor
+                                            accessibleName: TranslationManager.translate("layoutEditor.moveToEnd", "Move toward end")
+                                            onClicked: root.moveRight(chipDelegate.modelData.id)
+                                        }
+                                    }
                                 }
 
                                 // Options button \u2014 persistent has-options indicator
                                 // AND the explicit open-options affordance.
-                                StyledIconButton {
-                                    visible: chipDelegate.hasOptions
-                                    implicitWidth: Theme.scaled(28)
-                                    implicitHeight: Theme.scaled(28)
-                                    icon.source: "qrc:/icons/settings.svg"
-                                    icon.width: Theme.scaled(15)
-                                    icon.height: Theme.scaled(15)
-                                    active: chipDelegate.isSelected
-                                    activeColor: Theme.primaryContrastColor
-                                    accessibleName: TranslationManager.translate("layoutEditor.editOptions", "Edit %1 options").arg(root.getItemDisplayName(chipDelegate.modelData.type))
-                                    onClicked: root.editCustomRequested(chipDelegate.modelData.id, root.zoneName)
+                                Loader {
+                                    active: chipDelegate.hasOptions
+                                    visible: active
+                                    sourceComponent: Component {
+                                        StyledIconButton {
+                                            implicitWidth: Theme.scaled(28)
+                                            implicitHeight: Theme.scaled(28)
+                                            icon.source: "qrc:/icons/settings.svg"
+                                            icon.width: Theme.scaled(15)
+                                            icon.height: Theme.scaled(15)
+                                            active: chipDelegate.isSelected
+                                            activeColor: Theme.primaryContrastColor
+                                            accessibleName: TranslationManager.translate("layoutEditor.editOptions", "Edit %1 options").arg(root.getItemDisplayName(chipDelegate.modelData.type))
+                                            onClicked: root.editCustomRequested(chipDelegate.modelData.id, root.zoneName)
+                                        }
+                                    }
                                 }
 
                                 // Remove button. Always occupies its slot so
@@ -418,140 +434,148 @@ Rectangle {
                 icon.source: "qrc:/icons/plus.svg"
                 inactiveColor: Theme.primaryColor
                 accessibleName: TranslationManager.translate("layoutEditor.addWidgetTo", "Add widget to %1").arg(root.zoneLabel)
-                onClicked: addPopup.open()
+                onClicked: (addPopupLoader.ensure() as DecenzaDialog)?.open()
 
-                DecenzaDialog {
-                    id: addPopup
-                    modal: true
-                    parent: Overlay.overlay
-                    anchors.centerIn: parent
-                    padding: Theme.scaled(4)
-                    closePolicy: Dialog.CloseOnPressOutside | Dialog.CloseOnEscape
-                    onOpened: widgetFilter.text = ""
+                // Built on first tap: each of the nine zones carries one, and building them all
+                // cost ~14 ms of opening the Layout tab.
+                OnDemandLoader {
+                    id: addPopupLoader
+                    visible: false
+                    sourceComponent: Component {
+                        DecenzaDialog {
+                            id: addPopup
+                            modal: true
+                            parent: Overlay.overlay
+                            anchors.centerIn: parent
+                            padding: Theme.scaled(4)
+                            closePolicy: Dialog.CloseOnPressOutside | Dialog.CloseOnEscape
+                            onOpened: widgetFilter.text = ""
 
-                    background: Rectangle {
-                        color: Theme.surfaceColor
-                        radius: Theme.cardRadius
-                        border.color: Theme.borderColor
-                        border.width: 1
-                    }
-
-                    contentItem: ColumnLayout {
-                        spacing: Theme.scaled(4)
-
-                        StyledTextField {
-                            id: widgetFilter
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: Theme.scaled(220)
-                            placeholderText: TranslationManager.translate("layoutEditor.filterWidgets", "Filter widgets…")
-                        }
-
-                        ListView {
-                            id: addListView
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: Theme.scaled(220)
-                            implicitHeight: Math.min(contentHeight, Theme.scaled(380))
-                            boundsBehavior: Flickable.StopAtBounds
-                            clip: true
-
-                            // Category labels and widget catalog from the single
-                            // C++ table (SettingsNetwork::widgetCatalog /
-                            // widgetCategoryNames). Reading translationVersion
-                            // re-resolves labels on a live language switch (the
-                            // old inline arrays lacked this dependency and stayed
-                            // stale until the page was recreated).
-                            readonly property var catNames: {
-                                var _v = TranslationManager.translationVersion
-                                return LayoutService.widgetCategoryNames().map(function(c) {
-                                    return TranslationManager.translate(c.key, c.fallback)
-                                })
+                            background: Rectangle {
+                                color: Theme.surfaceColor
+                                radius: Theme.cardRadius
+                                border.color: Theme.borderColor
+                                border.width: 1
                             }
 
-                            readonly property var catalog: {
-                                var _v = TranslationManager.translationVersion
-                                return LayoutService.widgetCatalog().map(function(e) {
-                                    return { type: e.type, cat: e.cat,
-                                             label: TranslationManager.translate(e.labelKey, e.label) }
-                                })
-                            }
+                            contentItem: ColumnLayout {
+                                spacing: Theme.scaled(4)
 
-                            // Filtered + sorted (by category, then label) model,
-                            // with explicit header rows so grouping works with a
-                            // plain JS-array model (section.property needs roles).
-                            model: {
-                                var f = widgetFilter.text.trim().toLowerCase()
-                                var list = []
-                                for (let i = 0; i < catalog.length; i++) {
-                                    let e = catalog[i]
-                                    if (f === "" || e.label.toLowerCase().indexOf(f) >= 0)
-                                        list.push(e)
+                                StyledTextField {
+                                    id: widgetFilter
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: Theme.scaled(220)
+                                    placeholderText: TranslationManager.translate("layoutEditor.filterWidgets", "Filter widgets…")
                                 }
-                                list.sort(function(a, b) {
-                                    return a.cat !== b.cat ? a.cat - b.cat : a.label.localeCompare(b.label)
-                                })
-                                var out = []
-                                var lastCat = -1
-                                for (let j = 0; j < list.length; j++) {
-                                    if (list[j].cat !== lastCat) {
-                                        out.push({ isHeader: true, label: catNames[list[j].cat], type: "", cat: list[j].cat })
-                                        lastCat = list[j].cat
+
+                                ListView {
+                                    id: addListView
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: Theme.scaled(220)
+                                    implicitHeight: Math.min(contentHeight, Theme.scaled(380))
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    clip: true
+
+                                    // Category labels and widget catalog from the single
+                                    // C++ table (SettingsNetwork::widgetCatalog /
+                                    // widgetCategoryNames). Reading translationVersion
+                                    // re-resolves labels on a live language switch (the
+                                    // old inline arrays lacked this dependency and stayed
+                                    // stale until the page was recreated).
+                                    readonly property var catNames: {
+                                        var _v = TranslationManager.translationVersion
+                                        return LayoutService.widgetCategoryNames().map(function(c) {
+                                            return TranslationManager.translate(c.key, c.fallback)
+                                        })
                                     }
-                                    out.push({ isHeader: false, label: list[j].label, type: list[j].type, cat: list[j].cat })
-                                }
-                                return out
-                            }
 
-                            delegate: Rectangle {
-                                id: addItemRow
-                                required property var modelData
+                                    readonly property var catalog: {
+                                        var _v = TranslationManager.translationVersion
+                                        return LayoutService.widgetCatalog().map(function(e) {
+                                            return { type: e.type, cat: e.cat,
+                                                     label: TranslationManager.translate(e.labelKey, e.label) }
+                                        })
+                                    }
 
-                                width: addListView.width
-                                height: addItemRow.modelData.isHeader ? Theme.scaled(24) : Theme.scaled(36)
-                                color: (!addItemRow.modelData.isHeader && delegateMa.containsMouse) ? Qt.rgba(Theme.primaryColor.r, Theme.primaryColor.g, Theme.primaryColor.b, 0.12) : "transparent"
-                                radius: Theme.scaled(4)
+                                    // Filtered + sorted (by category, then label) model,
+                                    // with explicit header rows so grouping works with a
+                                    // plain JS-array model (section.property needs roles).
+                                    model: {
+                                        var f = widgetFilter.text.trim().toLowerCase()
+                                        var list = []
+                                        for (let i = 0; i < catalog.length; i++) {
+                                            let e = catalog[i]
+                                            if (f === "" || e.label.toLowerCase().indexOf(f) >= 0)
+                                                list.push(e)
+                                        }
+                                        list.sort(function(a, b) {
+                                            return a.cat !== b.cat ? a.cat - b.cat : a.label.localeCompare(b.label)
+                                        })
+                                        var out = []
+                                        var lastCat = -1
+                                        for (let j = 0; j < list.length; j++) {
+                                            if (list[j].cat !== lastCat) {
+                                                out.push({ isHeader: true, label: catNames[list[j].cat], type: "", cat: list[j].cat })
+                                                lastCat = list[j].cat
+                                            }
+                                            out.push({ isHeader: false, label: list[j].label, type: list[j].type, cat: list[j].cat })
+                                        }
+                                        return out
+                                    }
 
-                                Accessible.role: addItemRow.modelData.isHeader ? Accessible.StaticText : Accessible.MenuItem
-                                Accessible.name: addItemRow.modelData.isHeader
-                                    ? addItemRow.modelData.label
-                                    : TranslationManager.translate("layoutEditor.addWidget", "Add %1").arg(addItemRow.modelData.label)
-                                Accessible.focusable: !addItemRow.modelData.isHeader
-                                Accessible.onPressAction: {
-                                    if (addItemRow.modelData.isHeader) return
-                                    root.addItemRequested(addItemRow.modelData.type)
-                                    addPopup.close()
-                                }
+                                    delegate: Rectangle {
+                                        id: addItemRow
+                                        required property var modelData
 
-                                // Category header
-                                Text {
-                                    visible: addItemRow.modelData.isHeader
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: Theme.scaled(10)
-                                    anchors.bottom: parent.bottom
-                                    text: addItemRow.modelData.label
-                                    color: Theme.textSecondaryColor
-                                    font: Theme.captionFont
-                                }
+                                        width: addListView.width
+                                        height: addItemRow.modelData.isHeader ? Theme.scaled(24) : Theme.scaled(36)
+                                        color: (!addItemRow.modelData.isHeader && delegateMa.containsMouse) ? Qt.rgba(Theme.primaryColor.r, Theme.primaryColor.g, Theme.primaryColor.b, 0.12) : "transparent"
+                                        radius: Theme.scaled(4)
 
-                                // Widget row
-                                Text {
-                                    visible: !addItemRow.modelData.isHeader
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: Theme.scaled(12)
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: addItemRow.modelData.label
-                                    color: (addItemRow.modelData.type.startsWith("screensaver") || addItemRow.modelData.type === "lastShot") ? Theme.sourceBadgeBlueColor
-                                        : (addItemRow.modelData.type === "spacer" || addItemRow.modelData.type === "separator" || addItemRow.modelData.type === "custom" || addItemRow.modelData.type === "weather") ? Theme.sourceBadgeOrangeColor : Theme.textColor
-                                    font: Theme.bodyFont
-                                }
+                                        Accessible.role: addItemRow.modelData.isHeader ? Accessible.StaticText : Accessible.MenuItem
+                                        Accessible.name: addItemRow.modelData.isHeader
+                                            ? addItemRow.modelData.label
+                                            : TranslationManager.translate("layoutEditor.addWidget", "Add %1").arg(addItemRow.modelData.label)
+                                        Accessible.focusable: !addItemRow.modelData.isHeader
+                                        Accessible.onPressAction: {
+                                            if (addItemRow.modelData.isHeader) return
+                                            root.addItemRequested(addItemRow.modelData.type)
+                                            addPopup.close()
+                                        }
 
-                                MouseArea {
-                                    id: delegateMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    enabled: !addItemRow.modelData.isHeader
-                                    onClicked: {
-                                        root.addItemRequested(addItemRow.modelData.type)
-                                        addPopup.close()
+                                        // Category header
+                                        Text {
+                                            visible: addItemRow.modelData.isHeader
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: Theme.scaled(10)
+                                            anchors.bottom: parent.bottom
+                                            text: addItemRow.modelData.label
+                                            color: Theme.textSecondaryColor
+                                            font: Theme.captionFont
+                                        }
+
+                                        // Widget row
+                                        Text {
+                                            visible: !addItemRow.modelData.isHeader
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: Theme.scaled(12)
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: addItemRow.modelData.label
+                                            color: (addItemRow.modelData.type.startsWith("screensaver") || addItemRow.modelData.type === "lastShot") ? Theme.sourceBadgeBlueColor
+                                                : (addItemRow.modelData.type === "spacer" || addItemRow.modelData.type === "separator" || addItemRow.modelData.type === "custom" || addItemRow.modelData.type === "weather") ? Theme.sourceBadgeOrangeColor : Theme.textColor
+                                            font: Theme.bodyFont
+                                        }
+
+                                        MouseArea {
+                                            id: delegateMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            enabled: !addItemRow.modelData.isHeader
+                                            onClicked: {
+                                                root.addItemRequested(addItemRow.modelData.type)
+                                                addPopup.close()
+                                            }
+                                        }
                                     }
                                 }
                             }

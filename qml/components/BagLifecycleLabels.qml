@@ -7,7 +7,10 @@ import Decenza
 // render this, and the web page words the same parts.
 QtObject {
     // Read once: Qt.locale() cost ~0.13 ms per call on a Mac (profiled, per date
-    // on each Beans card), and nothing changes the default locale.
+    // on each Beans card), and nothing changes the default locale. Held by name, since
+    // the system locale itself queries the OS per call. Not Qt.formatDate: it formats
+    // in the C locale, which gave Arabic and Persian dates Latin digits.
+    readonly property var _locale: Qt.locale(Qt.locale().name)
     readonly property string _shortDateFormat: Qt.locale().dateFormat(Locale.ShortFormat)
 
     // A stored date in the locale's short format; the raw text when it isn't ISO.
@@ -15,7 +18,7 @@ QtObject {
         if (!raw || raw.length < 8) return raw || ""
         var d = new Date(raw.substring(0, 10) + "T00:00:00")
         if (isNaN(d.getTime())) return raw
-        return Qt.formatDate(d, _shortDateFormat)
+        return d.toLocaleDateString(_locale, _shortDateFormat)
     }
 
     function describe(parts) {

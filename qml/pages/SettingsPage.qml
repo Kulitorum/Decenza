@@ -202,7 +202,8 @@ T.Page {
         }
         onClicked: {
             settingsPage.searchReturnFocusReason = visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason
-            settingsSearchDialog.open()
+            const dialog = settingsSearchLoader.ensure() as SettingsSearchDialog
+            dialog?.open()
         }
 
         background: Rectangle {
@@ -517,50 +518,55 @@ T.Page {
         }
     }
 
-    // Settings search dialog
-    SettingsSearchDialog {
-        id: settingsSearchDialog
-        onClosed: {
-            if (settingsPage.StackView.status === StackView.Active)
-                searchButton.forceActiveFocus(settingsPage.searchReturnFocusReason)
-        }
-        onResultSelected: function(result) {
-            if (result.externalRoute) {
-                // External destination outside the Settings tab stack (e.g.
-                // ProfileSelectorPage). `goToProfileSelector()` pushes the
-                // target on top of the Settings page, so the user can press
-                // Back to return to the search context.
-                if (result.externalRoute === "profileSelector") {
-                    AppShell.profileSelectorRequested()
-                } else if (result.externalRoute === "steam") {
-                    AppShell.steamSettingRequested(result.title)
-                } else if (result.externalRoute === "hotWater") {
-                    AppShell.operationSettingRequested("hotWater")
-                } else if (result.externalRoute === "flush") {
-                    AppShell.operationSettingRequested("flush")
-                } else if (result.externalRoute === "brew") {
-                    Qt.callLater(function() { AppShell.brewSettingRequested(result.title) })
-                } else if (result.externalRoute === "autoFavorites") {
-                    AppShell.autoFavoritesSettingsRequested()
-                } else if (result.externalRoute === "graphOptions") {
-                    Qt.callLater(function() { graphOptionsSearchDialog.open() })
-                } else if (result.externalRoute === "extractionView") {
-                    Qt.callLater(function() { extractionSearchDialog.open() })
-                } else if (result.externalRoute === "ratioPresets") {
-                    Qt.callLater(function() { ratioPresetsSearchDialog.open() })
-                } else if (result.externalRoute === "graphCurves") {
-                    Qt.callLater(function() { graphCurvesSearchDialog.open() })
+    // Built the first time search opens: its matcher indexes every setting (~33 ms on a
+    // Mac), which opening Settings otherwise pays whether or not anyone searches.
+    OnDemandLoader {
+        id: settingsSearchLoader
+        sourceComponent: Component {
+            SettingsSearchDialog {
+                onClosed: {
+                    if (settingsPage.StackView.status === StackView.Active)
+                        searchButton.forceActiveFocus(settingsPage.searchReturnFocusReason)
                 }
-                return
+                onResultSelected: function(result) {
+                    if (result.externalRoute) {
+                        // External destination outside the Settings tab stack (e.g.
+                        // ProfileSelectorPage). `goToProfileSelector()` pushes the
+                        // target on top of the Settings page, so the user can press
+                        // Back to return to the search context.
+                        if (result.externalRoute === "profileSelector") {
+                            AppShell.profileSelectorRequested()
+                        } else if (result.externalRoute === "steam") {
+                            AppShell.steamSettingRequested(result.title)
+                        } else if (result.externalRoute === "hotWater") {
+                            AppShell.operationSettingRequested("hotWater")
+                        } else if (result.externalRoute === "flush") {
+                            AppShell.operationSettingRequested("flush")
+                        } else if (result.externalRoute === "brew") {
+                            Qt.callLater(function() { AppShell.brewSettingRequested(result.title) })
+                        } else if (result.externalRoute === "autoFavorites") {
+                            AppShell.autoFavoritesSettingsRequested()
+                        } else if (result.externalRoute === "graphOptions") {
+                            Qt.callLater(function() { graphOptionsSearchDialog.open() })
+                        } else if (result.externalRoute === "extractionView") {
+                            Qt.callLater(function() { extractionSearchDialog.open() })
+                        } else if (result.externalRoute === "ratioPresets") {
+                            Qt.callLater(function() { ratioPresetsSearchDialog.open() })
+                        } else if (result.externalRoute === "graphCurves") {
+                            Qt.callLater(function() { graphCurvesSearchDialog.open() })
+                        }
+                        return
+                    }
+                    var tabIndex = SettingsTabs.indexOf(result.tabId)
+                    if (tabIndex < 0) {
+                        WebDebugLogger.warn("App", "SettingsPage", ["Search result for unknown tab '" + result.tabId + "'"].map(String).join(" "))
+                        return
+                    }
+                    settingsPage.markTabLoaded(tabIndex)
+                    tabBar.currentIndex = tabIndex
+                    settingsPage.scrollToCard(tabIndex, result.cardId, result.kind === "adjustment" ? result.title : "")
+                }
             }
-            var tabIndex = SettingsTabs.indexOf(result.tabId)
-            if (tabIndex < 0) {
-                WebDebugLogger.warn("App", "SettingsPage", ["Search result for unknown tab '" + result.tabId + "'"].map(String).join(" "))
-                return
-            }
-            settingsPage.markTabLoaded(tabIndex)
-            tabBar.currentIndex = tabIndex
-            settingsPage.scrollToCard(tabIndex, result.cardId, result.kind === "adjustment" ? result.title : "")
         }
     }
 

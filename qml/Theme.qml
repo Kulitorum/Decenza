@@ -212,7 +212,20 @@ QtObject {
         var size = pixelSize || 16
         var result = ""
         var i = 0
+        // Everything _isEmoji/_isEmojiPresentation can match starts at one of these; the
+        // text between them is copied whole. Walking it a code point at a time cost ~6 ms
+        // per call on a release note.
+        const candidate = /[\u20E3\u2600-\u27B0\uD800-\uDFFF\uFE0F]|[^](?=\uFE0F)/g
         while (i < text.length) {
+            candidate.lastIndex = i
+            const found = candidate.exec(text)
+            const stop = found ? found.index : text.length
+            if (stop > i) {
+                const run = text.substring(i, stop)
+                result += allowMarkup ? run : escapeHtml(run)
+                i = stop
+                continue
+            }
             let cp = text.codePointAt(i)
             let charLen = cp > 0xFFFF ? 2 : 1
             if (_isEmoji(cp) || _isEmojiPresentation(text, i, cp)) {
