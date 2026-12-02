@@ -76,7 +76,7 @@ All Beanconqueror records sharing a `frozenGroupId` SHALL import as one frozen b
 - **THEN** the bag SHALL be in inventory
 
 ### Requirement: Records of one roast import as one bag
-Records that hold the same bean and roast day SHALL import as one bag, as Decenza keeps one bag per roast, whether or not some of them are in a frozen group. Records joined by either rule, a shared `frozenGroupId` or the same bean and roast day, SHALL form one bag and combine as a frozen group does: start weights summed, every record's notes kept, finished only when every record is.
+Records that hold the same bean and the same non-blank roast day SHALL import as one bag, as Decenza keeps one bag per roast, whether or not some of them are in a frozen group. Records joined by either rule, a shared `frozenGroupId` or the same bean and roast day, SHALL form one bag and combine as a frozen group does: start weights summed, every record's notes kept, finished only when every record is.
 
 #### Scenario: Two purchases of one roast
 - **GIVEN** two records of 250 g of the same coffee and roaster with the same roast date, one finished
@@ -125,7 +125,7 @@ A field that the bag model would refuse, such as a future date or a thaw before 
 - **AND** the preview SHALL name the bag and say its roast date was in the future
 
 ### Requirement: Re-running the import does not duplicate or overwrite
-A bag SHALL remember every Beanconqueror record and group id it holds. A combined bag of records matches a bag sharing any of those ids, else the bag bean-values "Finding a bag for a bean" picks. A record already held fills only empty fields. On a bag that holds records, a new record adds its weight and notes. Inventory state SHALL NOT change.
+A bag SHALL remember every Beanconqueror record and group id it holds. A combined bag of records matches a bag sharing any of those ids, else, with a roast date, the bag "Finding a bag for a bean" picks. Held records fill only empty fields. On a bag holding records, a new record adds its weight and notes. Inventory state SHALL NOT change.
 
 #### Scenario: Same file imported twice
 - **WHEN** the user imports the same backup a second time
@@ -148,6 +148,11 @@ A bag SHALL remember every Beanconqueror record and group id it holds. A combine
 - **WHEN** a newer backup is imported
 - **THEN** the group SHALL match that bag through the original record's id, and no second bag SHALL be created
 - **AND** the bag SHALL also hold the group id and the new portions' ids
+
+#### Scenario: No roast date never matches
+- **GIVEN** a stored bag of a coffee with no roast date
+- **WHEN** a record of that coffee with no roast date is imported
+- **THEN** a new bag SHALL be created
 
 #### Scenario: A later backup adds a purchase of the same roast
 - **GIVEN** a bag imported from one 250 g record
