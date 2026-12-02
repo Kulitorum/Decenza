@@ -49,4 +49,4 @@
 ## Workflow follow-up
 
 - `replace-web-interface-with-wasm` must archive before this change does, because this change adds requirements to the `wasm-browser-client` capability it introduces.
-- PR #2125 merges with this change unarchived (decided 2026-10-27): `replace-web-interface-with-wasm` is still in progress, and 5.4 and 8.1 are held for the beta. Archive with `openspec archive shrink-web-client-first-load --yes` once the wasm change has archived and the beta checks are recorded.
+- PR #2125 merges with this change unarchived (decided 2026-10-27): `replace-web-interface-with-wasm` is still in progress, and 5.4 and 8.1 were held for the beta; both were recorded on 2026-12-01, when the change was archived. Archive with `openspec archive shrink-web-client-first-load --yes` once the wasm change has archived and the beta checks are recorded.
