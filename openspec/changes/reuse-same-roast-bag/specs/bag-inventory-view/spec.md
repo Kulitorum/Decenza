@@ -19,7 +19,7 @@ Creating a bag from the Beans window, Restock, the Change Beans dialog (outside 
 
 - **GIVEN** a finished bag of a coffee roasted on 2026-11-11
 - **WHEN** the user restocks that coffee with roast date 2026-11-11
-- **THEN** no new bag is created, the finished bag returns to inventory, and the dialog says the existing bag was used
+- **THEN** no new bag is created, the finished bag returns to inventory, and the dialog says the bag was reopened
 
 #### Scenario: A different roast date makes a new bag
 
@@ -37,16 +37,15 @@ Creating a bag from the Beans window, Restock, the Change Beans dialog (outside 
 - **WHEN** an MCP client creates a bag whose coffee and roast date match an existing bag
 - **THEN** the reply returns that bag with `reused: true`
 
-### Requirement: A reused bag keeps what the form left blank
+### Requirement: A reused bag keeps its own details
 
-The fields the form filled SHALL be applied to a reused bag under the bag edit rule; fields left blank SHALL keep the bag's values, and the bag's own bean details SHALL win, the form's filling only what they lack. A requested Bean Base link SHALL apply to a bag that has none.
+A reused bag SHALL take only its return to inventory and a freeze entered on the form; every other field on the form SHALL be left unapplied, and the user SHALL be told to change the bag's details with Edit.
 
-#### Scenario: Blank form fields keep the bag's values
+#### Scenario: Form details are not applied
 
 - **GIVEN** an existing bag with notes and a dose
-- **WHEN** the user adds that roast again with the notes blank and a new dose
-- **THEN** the bag keeps its notes and takes the new dose
-
+- **WHEN** the user adds that roast again with other notes and another dose
+- **THEN** the bag keeps its notes and dose, and the message points to Edit
 
 ### Requirement: A bag without a roast date is always new
 

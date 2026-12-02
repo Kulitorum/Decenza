@@ -559,8 +559,8 @@ private slots:
             bool reused = false;
             QString refusal;
             // Same roast written another way, names in another case: the finished
-            // bag returns to inventory, takes the filled dose and keeps its notes.
-            // Restock refreezes it today; the old thaw goes with the old freeze.
+            // bag is reopened with its own details; only the freeze is taken, and
+            // the old thaw goes with the old freeze.
             const QVariantMap restock{{"kind", "coffee"}, {"roasterName", "roaster"}, {"coffeeName", "COFFEE"},
                                       {"roastDate", "2026/11/11"}, {"notes", ""}, {"doseWeightG", 20.0},
                                       {"frozenDate", "2026-12-01"}, {"defrostDate", ""},
@@ -571,12 +571,10 @@ private slots:
             const CoffeeBag after = CoffeeBagStorage::loadBagStatic(db, finishedId);
             QVERIFY(after.inInventory);
             QCOMPARE(after.notes, QString("Kept"));
-            QCOMPARE(after.doseWeightG, 20.0);
+            QCOMPARE(after.doseWeightG, 18.0);
             QCOMPARE(after.frozenDate, QString("2026-12-01"));
             QVERIFY(after.defrostDate.isEmpty());
-            // The stored details win; the form fills only what they lack.
-            QVERIFY(after.beanBaseData.contains("Kenya") && !after.beanBaseData.contains("Brazil"));
-            QVERIFY(after.beanBaseData.contains("Washed"));
+            QCOMPARE(after.beanBaseData, QString(R"({"origin":"Kenya"})"));
             QCOMPARE(after.roasterName, QString("Roaster"));
             QCOMPARE(bagCount(), qint64(1));
 
@@ -638,22 +636,6 @@ private slots:
             split = CoffeeBagStorage::loadBagStatic(db, openedId);
             QCOMPARE(split.frozenDate, QString("2026-11-10"));
             QCOMPARE(split.defrostDate, QString("2026-11-15"));
-            // Taking a link onto an unlinked bag: the old URL's verdicts go, the
-            // bag-wide marker stays.
-            CoffeeBag unlinked = inUse;
-            unlinked.coffeeName = "Unlinked";
-            unlinked.beanBaseData = R"({"link":"old.example/coffee","linkChecked":true,"linkDead":true,"aiPageSearched":true})";
-            const qint64 unlinkedId = CoffeeBagStorage::insertBagStatic(db, unlinked);
-            QVariantMap link = freezeSecond;
-            link.remove("frozenDate");
-            link.insert("coffeeName", "Unlinked");
-            link.insert("beanBaseId", "canon-unlinked");
-            link.insert("beanBaseData", R"({"id":"canon-unlinked","link":"new.example/coffee"})");
-            QCOMPARE(CoffeeBagStorage::createOrReuseBagStatic(db, link, &reused, &refusal), unlinkedId);
-            const CoffeeBag linked = CoffeeBagStorage::loadBagStatic(db, unlinkedId);
-            QCOMPARE(linked.beanBaseId, QString("canon-unlinked"));
-            QVERIFY(linked.beanBaseData.contains("new.example") && linked.beanBaseData.contains("aiPageSearched"));
-            QVERIFY(!linked.beanBaseData.contains("linkChecked") && !linked.beanBaseData.contains("linkDead"));
             // A link whose record names another coffee never matches that coffee's bag.
             CoffeeBag canonical = inUse;
             canonical.roasterName = "Onyx";

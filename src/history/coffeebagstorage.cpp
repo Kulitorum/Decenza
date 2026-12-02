@@ -323,72 +323,27 @@ const QSet<QString>& bagVisualizerKeys() {
 
 namespace {
 
-// What a new-bag map writes onto `stored`, the bag it reuses: the fields it
-// filled. Identity stays as stored (it matched), a yield mode travels only with
-// its value, and a finished bag returns to inventory.
+// What a new bag of an existing roast writes onto that bag (`stored`): it
+// returns to inventory, and a freeze entered on the form is recorded. Nothing
+// else is applied; the bag's details change through Edit. A finished bag takes
+// the freeze whole; an open bag already frozen keeps its dates; an open bag
+// frozen now takes a thaw the caller gave, or is split (freezeDate) so the
+// portion in use keeps its age.
 QVariantMap reuseFields(const QVariantMap& bagMap, const CoffeeBag& stored)
 {
-    static const QStringList kIdentity{QStringLiteral("kind"), QStringLiteral("roasterName"),
-                                       QStringLiteral("coffeeName"), QStringLiteral("roastDate"),
-                                       QStringLiteral("yieldMode"), QStringLiteral("inInventory")};
-    // A requested link applies to an unlinked bag; otherwise the stored details
-    // win and the form's only fill keys the stored blob lacks.
-    const bool takeLink = stored.beanBaseId.isEmpty() && !bagMap.value(QStringLiteral("beanBaseId")).toString().isEmpty();
-    const bool keepDetails = !takeLink && !stored.beanBaseData.isEmpty();
     QVariantMap fields;
-    for (auto it = bagMap.cbegin(); it != bagMap.cend(); ++it) {
-        if (kIdentity.contains(it.key()))
-            continue;
-        if (keepDetails && (it.key() == QLatin1String("beanBaseData") || it.key() == QLatin1String("beanBaseId")))
-            continue;
-        const QVariant& v = it.value();
-        const bool filled = v.typeId() == QMetaType::QString ? !v.toString().trimmed().isEmpty()
-                          : v.typeId() == QMetaType::Bool ? v.toBool()
-                          : v.toDouble() > 0;
-        if (filled)
-            fields.insert(it.key(), v);
-    }
-    if (fields.contains(QStringLiteral("yieldValue")))
-        fields.insert(QStringLiteral("yieldMode"), bagMap.value(QStringLiteral("yieldMode")));
-    // A bag holds one frozen date plus its latest portion's thaw. A finished bag
-    // takes the form's freeze whole, thaw included; an open bag already frozen
-    // keeps its dates; an open bag frozen now takes a thaw the caller gave, or
-    // is split by the update path (freezeDate).
-    if (fields.contains(QStringLiteral("frozenDate"))) {
-        if (!stored.inInventory) {
-            fields.insert(QStringLiteral("defrostDate"), bagMap.value(QStringLiteral("defrostDate")).toString());
-        } else if (!stored.frozenDate.isEmpty()) {
-            fields.remove(QStringLiteral("frozenDate"));
-            fields.remove(QStringLiteral("defrostDate"));
-        } else if (!fields.contains(QStringLiteral("defrostDate"))) {
-            fields.insert(QStringLiteral("freezeDate"), fields.take(QStringLiteral("frozenDate")));
-        }
-    }
-    if (takeLink && fields.contains(QStringLiteral("beanBaseData"))) {
-        // A link replaces the details whole, as on edit. The bag's markers stay,
-        // except the verdicts about a URL the link replaces (setBlobLink).
-        const QString formValues = BeanBaseBlob::valuesOnly(bagMap.value(QStringLiteral("beanBaseData")).toString());
-        QJsonObject storedBlob = QJsonDocument::fromJson(stored.beanBaseData.toUtf8()).object();
-        BeanBaseBlob::setBlobLink(storedBlob,
-            QJsonDocument::fromJson(formValues.toUtf8()).object().value(QStringLiteral("link")).toString());
-        QString storedValues, storedMarkers;
-        splitMarkers(QString::fromUtf8(QJsonDocument(storedBlob).toJson(QJsonDocument::Compact)),
-                     &storedValues, &storedMarkers);
-        fields.insert(QStringLiteral("beanBaseData"), mergeMarkers(formValues, storedMarkers));
-    }
-    if (keepDetails) {
-        const QJsonObject storedBlob = QJsonDocument::fromJson(stored.beanBaseData.toUtf8()).object();
-        const QJsonObject formBlob = QJsonDocument::fromJson(
-            bagMap.value(QStringLiteral("beanBaseData")).toString().toUtf8()).object();
-        QVariantMap gaps;
-        for (auto it = formBlob.constBegin(); it != formBlob.constEnd(); ++it)
-            if (!storedBlob.contains(it.key()) && !BeanBaseBlob::markerKeys().contains(it.key()))
-                gaps.insert(it.key(), it.value().toVariant());
-        if (!gaps.isEmpty())
-            fields.insert(QStringLiteral("beanBaseDataPatch"), gaps);
-    }
     if (!stored.inInventory)
         fields.insert(QStringLiteral("inInventory"), true);
+    const QString freeze = bagMap.value(QStringLiteral("frozenDate")).toString().trimmed();
+    const QString thaw = bagMap.value(QStringLiteral("defrostDate")).toString().trimmed();
+    if (freeze.isEmpty())
+        return fields;
+    if (!stored.inInventory || !thaw.isEmpty()) {
+        fields.insert(QStringLiteral("frozenDate"), freeze);
+        fields.insert(QStringLiteral("defrostDate"), thaw);
+    } else if (stored.frozenDate.isEmpty()) {
+        fields.insert(QStringLiteral("freezeDate"), freeze);
+    }
     return fields;
 }
 
@@ -1882,13 +1837,10 @@ qint64 CoffeeBagStorage::createOrReuseBagStatic(QSqlDatabase& db, const QVariant
     bag.lastUsedEpoch = QDateTime::currentSecsSinceEpoch();
     // A link whose record names another coffee is dropped before the lookup, as
     // insertBagStatic would drop it: it must not match that coffee's bag by id.
-    QVariantMap request = bagMap;
     BeanBaseBlob::CanonicalLink link{bag.beanBaseId, bag.beanBaseData};
     if (dropConflictedCanonicalLink({bag.roasterName, bag.coffeeName}, &link)) {
         bag.beanBaseId = link.id;
         bag.beanBaseData = link.blob;
-        request.insert(QStringLiteral("beanBaseId"), link.id);
-        request.insert(QStringLiteral("beanBaseData"), link.blob);
     }
     // A finished-bag request places a past shot's bean (MCP); it never edits a
     // bag the user has, so only an inventory request reuses.
@@ -1910,7 +1862,7 @@ qint64 CoffeeBagStorage::createOrReuseBagStatic(QSqlDatabase& db, const QVariant
     const CoffeeBag stored = loadBagStatic(db, match, &readError);
     if (!readError.isEmpty() || !stored.isValid())
         return -1;
-    const QVariantMap fields = reuseFields(request, stored);
+    const QVariantMap fields = reuseFields(bagMap, stored);
     if ((!fields.isEmpty() && !updateBagFieldsInTransaction(db, match, fields, refusal)) || !savepoint.release())
         return -1;
     *reused = true;

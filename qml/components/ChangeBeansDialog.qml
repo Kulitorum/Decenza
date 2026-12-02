@@ -1154,7 +1154,7 @@ DecenzaDialog {
                     BeanUiService.bagImageKey(bagId, ""), root.fCoffee.trim(), root.fLink.trim())
             if (bag.reused === true) {
                 const reusedMessage = TranslationManager.translate("changebeans.form.reusedBag",
-                    "You already have this roast, so its bag was used")
+                    "You already have this roast, so its bag was reopened. Use Edit to change its details.")
                 // A Popup places its declared items in its content item, which
                 // hides on close (qquickpopup.cpp:2421 contentData -> qquickitem.cpp:3414
                 // setParentItem), so the toast moves to the dialog's overlay first.

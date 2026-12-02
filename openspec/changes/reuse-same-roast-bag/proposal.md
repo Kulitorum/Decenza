@@ -7,10 +7,10 @@ A bag is one coffee and one roast, but adding a bag never checks whether that ba
 ## What Changes
 
 - Creating a bag (Beans window Add, Restock, the Change Beans dialog outside a historical shot, MCP `bag create`) reuses an existing bag of the same kind, the same bean and the same roast day instead of inserting a second one. A finished match returns to inventory.
-- The fields the form filled are applied to the reused bag through the usual edit rule; fields left blank keep the bag's values.
+- The reused bag takes only its return to inventory and a freeze entered on the form; its other details change through Edit.
 - A blank roast date never matches, so a bag saved without a roast date is always new.
 - Freezing part of an open bag in use (card Freeze, MCP, or a reused bag) keeps the portion in use: its thaw is recorded on its opened date, so the next shot no longer re-stamps that date or reads the beans as ground from the freezer.
-- The dialog says it used the existing bag; MCP's reply carries `reused: true`.
+- The dialog says the bag was reopened and points to Edit; MCP's reply carries `reused: true`.
 
 ## Capabilities
 
