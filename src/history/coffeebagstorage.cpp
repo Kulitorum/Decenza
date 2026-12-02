@@ -363,7 +363,7 @@ QVariantMap reuseFields(const QVariantMap& bagMap, const CoffeeBag& stored)
                 fields.insert(QStringLiteral("freezeDate"), freeze);
         }
     }
-    if (takeLink) {
+    if (takeLink && fields.contains(QStringLiteral("beanBaseData"))) {
         // A link replaces the details whole, as on edit, but keeps the bag's markers.
         QString storedValues, storedMarkers;
         splitMarkers(stored.beanBaseData, &storedValues, &storedMarkers);
