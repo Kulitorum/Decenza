@@ -44,12 +44,17 @@ Each Beanconqueror bean record SHALL become one coffee bag, carrying its roaster
 - **THEN** the bag's details SHALL show them as origin, region, variety and process
 
 ### Requirement: Frozen portions of one bag import as one bag
-All Beanconqueror records sharing a `frozenGroupId` SHALL import as one frozen bag, including records with no frozen date (the part of the bag left unfrozen). Its start weight SHALL be the sum of all the group's records, its frozen date the earliest one present, and its thawed date the latest one present. It SHALL be finished only when every record in the group is finished.
+All Beanconqueror records sharing a `frozenGroupId` SHALL import as one frozen bag, including records with no frozen date (the part of the bag left unfrozen). Its start weight SHALL be the sum of all the group's records, its frozen date the earliest one present, and its thawed date the latest among unfinished records (unset when all of those are still frozen). It SHALL be finished only when every record in the group is finished.
 
 #### Scenario: Three frozen portions
 - **GIVEN** three records of 250 g sharing one `frozenGroupId`, one of them thawed
 - **WHEN** they are imported
 - **THEN** one frozen bag of 750 g SHALL be created, with the thawed portion's date as its thawed date
+
+#### Scenario: Thawed portion already used up
+- **GIVEN** a group whose thawed portion is finished and whose other portions are unfinished and still frozen
+- **WHEN** the group is imported
+- **THEN** the bag SHALL be frozen with no thawed date
 
 #### Scenario: Part of the bag kept unfrozen
 - **GIVEN** a 1 kg bag frozen in two 250 g portions, leaving a 500 g record with the same `frozenGroupId` and no frozen date
@@ -63,11 +68,16 @@ All Beanconqueror records sharing a `frozenGroupId` SHALL import as one frozen b
 - **THEN** the bag SHALL be in inventory
 
 ### Requirement: Dates import as the user's local calendar day
-Beanconqueror timestamps SHALL be converted to the calendar date in the device's local time zone, not read from the UTC date.
+Beanconqueror timestamps SHALL be converted to the calendar date in the time zone of the device the user imports from, not read from the UTC date, including when a web client imports through a host in another zone.
 
 #### Scenario: Evening entry east of UTC
 - **GIVEN** a device in UTC+10 and a roast date stored as `2026-06-12T15:00:00.000Z`
 - **WHEN** the record is imported
+- **THEN** the bag's roast date SHALL be 2026-06-13
+
+#### Scenario: Web client in another zone than its host
+- **GIVEN** a web client in UTC+10 paired with a host in UTC
+- **WHEN** the same record is imported from the web client
 - **THEN** the bag's roast date SHALL be 2026-06-13
 
 ### Requirement: Roast degrees map onto Decenza's roast levels
@@ -109,7 +119,7 @@ An imported bag SHALL remember its Beanconqueror id. A record whose id a bag car
 #### Scenario: Two records of one roast in one backup
 - **GIVEN** two records, not in a frozen group, of the same coffee and roaster with the same roast date
 - **WHEN** they are imported into an inventory with no such bag
-- **THEN** one bag SHALL be created, and the second record SHALL match it and fill only its empty fields
+- **THEN** one bag SHALL be created, holding both records' summed weight and both records' notes
 
 #### Scenario: Bag frozen in Beanconqueror after it was imported
 - **GIVEN** a bag imported from a single record, which has since been frozen in Beanconqueror into a group containing that record

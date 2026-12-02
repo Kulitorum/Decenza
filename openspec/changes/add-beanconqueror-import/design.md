@@ -28,7 +28,7 @@ Decenza's `CoffeeBag` is also one row per physical bag, so the shape matches alm
 
 ### 1. Parse on the host, in C++, from the original file
 
-The picked file goes to the host through the existing file-transfer path. The host opens it as a ZIP if it is one (QuaZip, already linked), reads `Beanconqueror.json` plus any `Beanconqueror_*_N.json` siblings, and appends their arrays in numeric order. A bare `.json` is read directly. *Alternative:* parse in QML/JS as dye2 does. Rejected: the web client would then parse on the browser and the native app on the host, which is two code paths for one operation, and the data then has to cross the wire as a large structure anyway.
+The picked file goes to the host through the existing file-transfer path. The host opens it as a ZIP if it is one (QuaZip, already linked), reads `Beanconqueror.json` plus any `Beanconqueror_*_N.json` siblings, and appends their arrays in numeric order. A bare `.json` is read directly. The client sends its own time zone with the file, and the host uses that zone for every date conversion and for "today" in the future-date check. A web client and its host can sit in different zones, and the dates are the user's calendar days. *Alternative:* parse in QML/JS as dye2 does. Rejected: the web client would then parse on the browser and the native app on the host, which is two code paths for one operation, and the data then has to cross the wire as a large structure anyway.
 
 ### 2. One Beanconqueror record → one bag, except frozen groups
 
@@ -41,7 +41,7 @@ So the records in a group sum to the original purchase weight. Decenza models po
 
 - weight: sum of all the group's records
 - `frozenDate`: earliest one present
-- `defrostDate`: the latest `unfrozenDate`, if any record was thawed
+- `defrostDate`: the latest `unfrozenDate` among the group's **unfinished** records, unset when every unfinished record is still frozen. A thawed portion already used up says nothing about the portion now in use. When every record is finished, the latest `unfrozenDate` of any record.
 - finished: only when every record is finished
 - Beanconqueror id: the group id, so a re-run matches the same bag
 
@@ -52,7 +52,7 @@ So the records in a group sum to the original purchase weight. Decenza models po
 | Beanconqueror | Decenza |
 |---|---|
 | `roaster`, `name` | `roasterName`, `coffeeName` (blank → "Unknown roaster" / "Unnamed coffee") |
-| `roastingDate`, `openDate`, `frozenDate`, `unfrozenDate` | `roastDate`, `openedDate`, `frozenDate`, `defrostDate`, each as the **local** calendar date |
+| `roastingDate`, `openDate`, `frozenDate`, `unfrozenDate` | `roastDate`, `openedDate`, `frozenDate`, `defrostDate`, each as the calendar date in the importing client's time zone |
 | `roast` / `roast_custom` | `roastLevel` from a fixed table onto Light … Dark; the original name in blob `degree` |
 | `weight` | `startWeightG` |
 | `finished` | `inInventory = false` |
@@ -85,7 +85,7 @@ In order:
 2. Otherwise, the bag-matching step of bean-values "Finding a bag for a bean" decides: a bag of the same kind holding the same bean, in that rule's order, with the same roast date (`CoffeeBagStorage::findSameBeanBagStatic` with a roast date). That bag gains the id.
 3. Otherwise the bag is new.
 
-Steps 1 and 2 also look at the bags planned earlier in the same import, so two unrelated records of one roast in one backup become one bag, as bean-values would place them.
+Records that are not in a frozen group but hold the same bean and roast day are merged into one bag before matching. Decenza keeps one bag per roast (bag-inventory-view "A bag of an existing roast is reused, not duplicated"), so two purchases of one roast are one bag there. The merge follows the frozen-group rule, so no record's data is lost: start weights summed, each record's notes kept, dates and finished state as in Decision 2. A merged bag carries the first record's id; the others match it again on a re-run through step 2.
 
 Step 2 reuses the existing rule rather than writing a second one, so an imported bag and an imported shot (Visualizer download, de1app history) find the same bag for the same bean. Only its bag-matching step applies. Its other two parts, creating a finished bag and picking a values row, are for placing a shot. The import creates bags as Decision 3 maps them, and links no shot.
 
