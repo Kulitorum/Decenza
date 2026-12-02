@@ -654,6 +654,22 @@ private slots:
             QCOMPARE(linked.beanBaseId, QString("canon-unlinked"));
             QVERIFY(linked.beanBaseData.contains("new.example") && linked.beanBaseData.contains("aiPageSearched"));
             QVERIFY(!linked.beanBaseData.contains("linkChecked") && !linked.beanBaseData.contains("linkDead"));
+            // A link whose record names another coffee never matches that coffee's bag.
+            CoffeeBag canonical = inUse;
+            canonical.roasterName = "Onyx";
+            canonical.coffeeName = "Monarch";
+            canonical.beanBaseId = "canon-monarch";
+            canonical.beanBaseData = R"({"id":"canon-monarch","roasterName":"Onyx","roastName":"Monarch"})";
+            const qint64 canonicalId = CoffeeBagStorage::insertBagStatic(db, canonical);
+            QVariantMap renamed = freezeSecond;
+            renamed.remove("frozenDate");
+            renamed.insert("roasterName", "Sey");
+            renamed.insert("coffeeName", "Kenya");
+            renamed.insert("beanBaseId", "canon-monarch");
+            renamed.insert("beanBaseData", canonical.beanBaseData);
+            const qint64 renamedId = CoffeeBagStorage::createOrReuseBagStatic(db, renamed, &reused, &refusal);
+            QVERIFY(renamedId > 0 && renamedId != canonicalId && !reused);
+            QVERIFY(CoffeeBagStorage::loadBagStatic(db, renamedId).beanBaseId.isEmpty());
             // A reuse that names its own thaw keeps it rather than splitting.
             CoffeeBag explicitThaw = inUse;
             explicitThaw.coffeeName = "Explicit";

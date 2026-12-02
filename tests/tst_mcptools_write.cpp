@@ -902,13 +902,15 @@ private slots:
         const QJsonObject again = f.callAsyncTool("bag", withAction("create", dated));
         QVERIFY2(again["reused"].toBool(), qPrintable(QJsonDocument(again).toJson()));
         QCOMPARE(again["bag"].toObject()["bagId"].toInteger(), first["bag"].toObject()["bagId"].toInteger());
-        // Matched by Bean Base id under other names: still answered, as that bag.
-        const QJsonObject entry{{"id", "canon-monarch"}, {"roasterName", "Onyx"}, {"roastName", "Monarch"}};
+        // Matched by Bean Base id though the stored bag's names differ (its record
+        // carried none): still answered, as that bag.
         const QJsonObject linked = f.callAsyncTool("bag", withAction("create",
-            QJsonObject{{"beanBase", entry}, {"roastDate", "2026-11-25"}}));
+            QJsonObject{{"beanBase", QJsonObject{{"id", "canon-monarch"}}}, {"roasterName", "Onyx Coffee Lab"},
+                        {"coffeeName", "Monarch"}, {"roastDate", "2026-11-25"}}));
         QVERIFY2(linked["success"].toBool(), qPrintable(QJsonDocument(linked).toJson()));
+        const QJsonObject entry{{"id", "canon-monarch"}, {"roasterName", "Onyx"}, {"roastName", "Monarch"}};
         const QJsonObject renamed = f.callAsyncTool("bag", withAction("create",
-            QJsonObject{{"beanBase", entry}, {"roasterName", "Onyx Coffee Lab"}, {"roastDate", "2026-11-25"}}));
+            QJsonObject{{"beanBase", entry}, {"roastDate", "2026-11-25"}}));
         QVERIFY2(renamed["reused"].toBool(), qPrintable(QJsonDocument(renamed).toJson()));
         QCOMPARE(renamed["bag"].toObject()["bagId"].toInteger(), linked["bag"].toObject()["bagId"].toInteger());
 

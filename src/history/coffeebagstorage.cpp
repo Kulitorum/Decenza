@@ -1880,6 +1880,16 @@ qint64 CoffeeBagStorage::createOrReuseBagStatic(QSqlDatabase& db, const QVariant
     *reused = false;
     CoffeeBag bag = CoffeeBag::fromVariantMap(bagMap);
     bag.lastUsedEpoch = QDateTime::currentSecsSinceEpoch();
+    // A link whose record names another coffee is dropped before the lookup, as
+    // insertBagStatic would drop it: it must not match that coffee's bag by id.
+    QVariantMap request = bagMap;
+    BeanBaseBlob::CanonicalLink link{bag.beanBaseId, bag.beanBaseData};
+    if (dropConflictedCanonicalLink({bag.roasterName, bag.coffeeName}, &link)) {
+        bag.beanBaseId = link.id;
+        bag.beanBaseData = link.blob;
+        request.insert(QStringLiteral("beanBaseId"), link.id);
+        request.insert(QStringLiteral("beanBaseData"), link.blob);
+    }
     // A finished-bag request places a past shot's bean (MCP); it never edits a
     // bag the user has, so only an inventory request reuses.
     if (RoastDate::dayKey(bag.roastDate).isEmpty() || !hasBeanIdentity(bag) || !bag.inInventory)
@@ -1900,7 +1910,7 @@ qint64 CoffeeBagStorage::createOrReuseBagStatic(QSqlDatabase& db, const QVariant
     const CoffeeBag stored = loadBagStatic(db, match, &readError);
     if (!readError.isEmpty() || !stored.isValid())
         return -1;
-    const QVariantMap fields = reuseFields(bagMap, stored);
+    const QVariantMap fields = reuseFields(request, stored);
     if ((!fields.isEmpty() && !updateBagFieldsInTransaction(db, match, fields, refusal)) || !savepoint.release())
         return -1;
     *reused = true;
