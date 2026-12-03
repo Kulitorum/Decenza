@@ -187,6 +187,17 @@ function isIsoDate(s) {
     return /^\d{4}-\d{2}-\d{2}$/.test(s || "")
 }
 
+// The system locale, held by name: formatting with Qt.locale() itself asks the OS for
+// every date (~0.1 ms on a Mac), while the same locale by name formats from Qt's own data.
+// Use it with the system's own pattern. Not Qt.formatDate: QDate::toString formats in
+// QLocale::c(), which gives English month names and Latin digits.
+var _formattingLocale = null
+function formattingLocale() {
+    if (!_formattingLocale)
+        _formattingLocale = Qt.locale(Qt.locale().name)
+    return _formattingLocale
+}
+
 // A shot's local time the way the app labels shots: "Nov 19, 4:08 AM" or
 // "Nov 19, 04:08". The caller passes its locale and the 12-hour setting.
 function shotTimeLabel(epochSeconds, locale, use12Hour) {

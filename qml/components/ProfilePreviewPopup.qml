@@ -133,12 +133,13 @@ DecenzaDialog {
                 Accessible.focusable: true
                 Accessible.onPressAction: closeMouseArea.clicked(null)
 
-                Text {
+                // An icon, not a "✕" glyph: that one Text cost ~12 ms to create, per popup.
+                ColoredIcon {
                     anchors.centerIn: parent
-                    text: "✕"
-                    font.pixelSize: Theme.scaled(20)
-                    color: Theme.textSecondaryColor
-                    Accessible.ignored: true
+                    source: "qrc:/icons/cross.svg"
+                    iconWidth: Theme.scaled(16)
+                    iconHeight: Theme.scaled(16)
+                    iconColor: Theme.textSecondaryColor
                 }
 
                 MouseArea {

@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Decenza
+import "DateUtils.js" as DateUtils
 
 // The app's wording for CoffeeBag::lifecycleParts (Roasted · Thawed · Opened).
 // C++ decides which parts appear and their ages; BagCard and BeanSummary only
@@ -15,7 +16,7 @@ QtObject {
         if (!raw || raw.length < 8) return raw || ""
         var d = new Date(raw.substring(0, 10) + "T00:00:00")
         if (isNaN(d.getTime())) return raw
-        return Qt.formatDate(d, _shortDateFormat)
+        return d.toLocaleDateString(DateUtils.formattingLocale(), _shortDateFormat)
     }
 
     function describe(parts) {

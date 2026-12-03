@@ -152,6 +152,10 @@ QtObject {
         if (cp >= 0x2702 && cp <= 0x27B0) return true
         // Misc Symbols (☀☁☂☃☄★☎☮☯ etc.)
         if (cp >= 0x2600 && cp <= 0x26FF) return true
+        // Outside those blocks but shown as emoji even with no U+FE0F: ⌚⌛ ⏩-⏬ ⏰ ⏳ ◽◾ ➿ ⬛⬜ ⭐ ⭕
+        if (cp === 0x231A || cp === 0x231B || (cp >= 0x23E9 && cp <= 0x23EC) || cp === 0x23F0
+            || cp === 0x23F3 || cp === 0x25FD || cp === 0x25FE || cp === 0x27BF
+            || cp === 0x2B1B || cp === 0x2B1C || cp === 0x2B50 || cp === 0x2B55) return true
         // CJK/enclosed ideographic supplement (🈁🈚🉐 etc.)
         if (cp >= 0x1F200 && cp <= 0x1F2FF) return true
         // Enclosed alphanumeric supplement (Ⓜ🅰🅱 etc.)
@@ -212,7 +216,21 @@ QtObject {
         var size = pixelSize || 16
         var result = ""
         var i = 0
+        // Text between candidates is copied whole; walking it a code point at a time cost
+        // ~6 ms per call on a release note. A candidate is a surrogate (every astral range),
+        // U+FE0F or the character before one, or U+2000-2BFF: every BMP character Unicode
+        // shows as emoji without U+FE0F lies there, so _isEmoji stays the only list.
+        const candidate = /[\u2000-\u2BFF\uD800-\uDFFF\uFE0F]|[^](?=\uFE0F)/g
         while (i < text.length) {
+            candidate.lastIndex = i
+            const found = candidate.exec(text)
+            const stop = found ? found.index : text.length
+            if (stop > i) {
+                const run = text.substring(i, stop)
+                result += allowMarkup ? run : escapeHtml(run)
+                i = stop
+                continue
+            }
             let cp = text.codePointAt(i)
             let charLen = cp > 0xFFFF ? 2 : 1
             if (_isEmoji(cp) || _isEmojiPresentation(text, i, cp)) {
