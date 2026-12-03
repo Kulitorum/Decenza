@@ -34,45 +34,18 @@ and are included directly in both workflows; no Actions variables are required.
    selected workspace, that this is the organization/workspace holding your API
    credits, and that it can use `claude-sonnet-5-5`. Set a workspace spending limit.
 2. Install the Claude App if requested fixes are needed, as described below.
-   Review and merge the federation workflow PR when ready. Keep the Claude review
-   job advisory: its path filters and skipped runs make it unsuitable as a required
-   merge check.
+   Keep the Claude review job advisory, not a required merge check.
 3. Post `@claude review` on a PR (see below) and check **Actions → Claude PR
    review**. Completed reviews update a Claude status comment on the PR even
    with zero findings. Failed reviews report incomplete status, never zero findings.
 
-### Verified token exchange
+### Checking the federation rule
 
-[The federation test run](https://github.com/Kulitorum/Decenza/actions/runs/37706355051)
-successfully exchanged a GitHub identity token for an Anthropic bearer token with
-599 seconds of remaining lifetime. It made no model call and exported/logged
-neither token. This confirms authentication for the setup-branch push; it does
-not verify model access, credits, or the complete review/fix execution.
-
-`.github/workflows/anthropic-wif-test.yml` runs on changes to itself on the setup
-branch and can be dispatched manually after merge. It uses the same four IDs and
-audience as the production workflows. No checkout, API key, or Claude App is
-needed for this exchange-only test. Its manual `test_inference` option makes one
-tiny paid Messages request (16 output tokens maximum) to the same model and
-workspace. Only skialpine can run the diagnostic. It reports HTTP status, an
-allowlisted error type, and a safe category such as `workspace_spending_limit`;
-tokens, model output, and raw error bodies stay private. This option defaults off. The separate `test_actions` option compares tiny
-native federation calls through the current official action and current Base
-Action mirror, with at most $0.10 per probe. Diagnostic-only probes also compare
-a CLI launch with empty static-credential environment variables removed. They
-use Node 26.11.1 via setup-node v7.1.0 and CLI 2.1.294; no review or code changes
-run in these probes. The Base Action Marketplace `beta` tag is stale (August
-2025), so the diagnostic uses the current mirror commit rather than that tag.
-All test options default off. `test_bearer_action` tests a runtime bearer token
-exchanged from the same rule through the official action in documented bare mode;
-`test_direct_cli` isolates the latest CLI from the action SDK using that same
-exchange. Tokens are masked and retained only within the ephemeral job; no
-static key is stored by the federation tests. A separate optional
-`test_api_key_action` comparison, added by another maintainer session, uses the
-existing `JEFF_ANTHROPIC_API_KEY` secret. It defaults off and is not a production
-authentication fallback. That test requires a separately configured key and
-does not alter the reviewer or fix workflow's federation authentication. These probes are diagnostic comparisons, not automatic
-production fallbacks.
+`.github/workflows/anthropic-wif-test.yml` exchanges a GitHub identity token
+for an Anthropic token using the same IDs as the review, without calling a
+model. Only skialpine can run it, from **Actions → Anthropic federation test**.
+Its `test_inference` option (off by default) adds one tiny paid Messages request
+and reports a safe error category. Tokens, model output and raw errors stay private.
 
 The probes showed the refusal depends only on the client identity the request
 carries: `claude-code-github-action` and `cli` are refused on plan credits,
@@ -127,10 +100,6 @@ requests a repository-scoped token with contents/pull-request write and issue
 read access via `additional_permissions`, using `id-token: write` for exchange.
 The App token is revoked when the action finishes. No App private key is needed.
 
-The review job still explicitly passes `GITHUB_TOKEN`, even after App installation.
-Its read-only contents restriction therefore continues to apply. Job permissions
-alone do not restrict a separate App token.
-
 ## Requesting a review
 
 Reviews never run on their own. skialpine posts this standalone **PR
@@ -166,6 +135,9 @@ review in progress. The command becomes available after this workflow is merged
 to the default branch.
 
 ## Maintainer-requested fixes
+
+> **Not working.** `claude-fix.yml` still runs the official GitHub Action, which
+> plan API credits do not cover, so every `@claude fix` request is refused.
 
 After the workflows and trusted publisher are merged, a human with repository
 write access can post a new **PR conversation comment** whose first line is:
@@ -215,8 +187,8 @@ to stop accepting fix requests.
   overhead. Small PRs use one batch; large PRs take longer because batches run
   sequentially. Estimates can differ from the bill. Cancellation does not undo
   charges already incurred. Use Console workspace limits for total spend control.
-  New pushes cancel older runs for the same PR. Reruns update the status comment;
-  inline findings can repeat. Artifact and script actions use Node 24.
+  A new request for the same PR cancels the older run. Only skialpine can
+  re-run one. Reruns update the status comment; inline findings can repeat. Artifact and script actions use Node 24.
 - Only public PR context and sanitized batch findings are shared as one-day
   workflow artifacts. Raw execution traces and credential caches stay local to
   each runner. The patch is passed in a file, not an environment variable, so
