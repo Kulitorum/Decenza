@@ -119,6 +119,20 @@ struct FirmwareCatalogEntry {
     }
 };
 
+// Dead-end builds Decent withdrew. Build numbers are not monotonic: 1363
+// shipped in de1app Sep 2023 and was withdrawn Jan 2024 (STANDBY-switch bootup
+// message regression), after which the maintained line went back to 1333 and
+// continued 1337 ... 1352, 1358. A DE1 reporting one of these is always offered
+// the bundled build as an update, though that build numbers lower.
+inline constexpr uint32_t kPulledBuilds[] = { 1363 };
+
+inline bool isPulledBuild(uint32_t build) {
+    for (uint32_t pulled : kPulledBuilds) {
+        if (pulled == build) return true;
+    }
+    return false;
+}
+
 QList<FirmwareCatalogEntry> parseFirmwareManifest(const QByteArray& json,
                                                   QString* error = nullptr);
 QString firmwareSha256Hex(const QString& path, QString* error = nullptr);
@@ -158,7 +172,7 @@ public:
         ":/assets/firmware/manifest.json";
 
     struct CheckResult {
-        // Newer: remote > installed (upgrade offered).
+        // Newer: remote > installed, or installed is a pulled build.
         // Older: remote < installed (downgrade offered — matches de1app).
         // Same:  remote == installed (nothing to do).
         // Error: network/parse failure; errorDetail populated.

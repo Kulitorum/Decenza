@@ -25,6 +25,12 @@ QString productLabelForChannel(FirmwareAssetCache::Channel channel) {
         : QStringLiteral("Early access");
 }
 
+FirmwareAssetCache::CheckResult::Kind classify(uint32_t remote, uint32_t installed) {
+    using Kind = FirmwareAssetCache::CheckResult::Kind;
+    if (isPulledBuild(installed) || remote > installed) return Kind::Newer;
+    return remote < installed ? Kind::Older : Kind::Same;
+}
+
 // The manifest's `channel` field picks the build, so moving a build between
 // channels is a manifest edit only.
 QString manifestChannelFor(FirmwareAssetCache::Channel channel) {
@@ -407,11 +413,7 @@ void FirmwareAssetCache::checkForUpdate(uint32_t installedVersion) {
         }
         CheckResult r;
         r.remoteVersion = header->version;
-        r.kind = (header->version > installedVersion)
-             ? CheckResult::Newer
-             : (header->version < installedVersion)
-               ? CheckResult::Older
-               : CheckResult::Same;
+        r.kind = classify(header->version, installedVersion);
         r.versionLabel = QString::number(header->version);
         r.channelLabel = productLabelForChannel(m_channel);
         emit checkFinished(r);
@@ -430,11 +432,7 @@ void FirmwareAssetCache::checkForUpdate(uint32_t installedVersion) {
 
     CheckResult r;
     r.remoteVersion = entry->build;
-    r.kind = (entry->build > installedVersion)
-         ? CheckResult::Newer
-         : (entry->build < installedVersion)
-           ? CheckResult::Older
-           : CheckResult::Same;
+    r.kind = classify(entry->build, installedVersion);
     r.versionLabel = entry->versionLabel;
     r.channelLabel = productLabelForChannel(m_channel);
     r.releaseNotes = entry->releaseNotes;

@@ -16,7 +16,7 @@ Two buttons:
 ## What happens automatically
 
 - 30 seconds after the app starts (and at most once per 168 hours), Decenza compares the selected bundled firmware entry against the DE1's installed build. Stable is bundled build 1358; Early access, opt-in via Settings → Firmware, is bundled build 1359. No network request is needed for the check or for the firmware bytes.
-- The bundled manifest build is compared against `MMR 0x800010` (the firmware build number the DE1 reports over BLE). Strictly greater = newer.
+- The bundled manifest build is compared against `MMR 0x800010` (the firmware build number the DE1 reports over BLE). Strictly greater = newer. Except: build numbers are not one lineage. 1363 shipped in de1app in September 2023 and was withdrawn in January 2024 for a STANDBY-switch bootup-message regression; the maintained line reverted to 1333 and went on 1337 → 1341 → 1342 → 1346 → 1352 → 1358, so those carry fixes 1363 lacks. A withdrawn build (`kPulledBuilds` in `firmwareassetcache.h`) is treated as older than any bundled build and is offered a normal update, not a downgrade.
 - Persistence: `firmware/lastCheckedAt` (epoch seconds) lives in `QSettings`.
 
 ## What an update looks like
