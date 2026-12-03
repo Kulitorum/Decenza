@@ -125,11 +125,11 @@ jobs:
       id: cli
       run: |
         curl -fsSL https://claude.ai/install.sh -o "$RUNNER_TEMP/install-claude.sh"
-        bash "$RUNNER_TEMP/install-claude.sh" 2.1.294
+        bash "$RUNNER_TEMP/install-claude.sh" 2.1.335
         printf 'path=%s/.local/bin/claude\n' "$HOME" >> "$GITHUB_OUTPUT"
     - name: Native federation probe
       id: claude
-      uses: anthropics/claude-code-action@6fed3ca145920b639991cb756090506e1bcaf515
+      uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
       with:
         anthropic_federation_rule_id: fdrl_01845VJkqDXmxfEeoz22VNyg
         anthropic_organization_id: e3971c6d-a39b-46fc-a5e9-d152d5f5d476
@@ -189,11 +189,11 @@ jobs:
       id: cli
       run: |
         curl -fsSL https://claude.ai/install.sh -o "$RUNNER_TEMP/install-claude.sh"
-        bash "$RUNNER_TEMP/install-claude.sh" 2.1.294
+        bash "$RUNNER_TEMP/install-claude.sh" 2.1.335
         printf 'path=%s/.local/bin/claude\n' "$HOME" >> "$GITHUB_OUTPUT"
     - name: Native federation probe
       id: claude
-      uses: anthropics/claude-code-base-action@35251bb81980a07458140ec50413971d704550a9
+      uses: anthropics/claude-code-base-action@e8132bc5e637a42c27763fc757faa37e1ee43b34 # v0.0.63
       with:
         anthropic_federation_rule_id: fdrl_01845VJkqDXmxfEeoz22VNyg
         anthropic_organization_id: e3971c6d-a39b-46fc-a5e9-d152d5f5d476
@@ -249,7 +249,7 @@ jobs:
       id: cli
       run: |
         curl -fsSL https://claude.ai/install.sh -o "$RUNNER_TEMP/install-claude.sh"
-        bash "$RUNNER_TEMP/install-claude.sh" 2.1.294
+        bash "$RUNNER_TEMP/install-claude.sh" 2.1.335
         printf 'path=%s/.local/bin/claude\n' "$HOME" >> "$GITHUB_OUTPUT"
     - name: Remove empty credential overrides at CLI launch
       id: launch
@@ -267,7 +267,7 @@ jobs:
         printf 'path=%s/claude-wif-launch\n' "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"
     - name: Native federation probe
       id: claude
-      uses: anthropics/claude-code-action@6fed3ca145920b639991cb756090506e1bcaf515
+      uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
       with:
         anthropic_federation_rule_id: fdrl_01845VJkqDXmxfEeoz22VNyg
         anthropic_organization_id: e3971c6d-a39b-46fc-a5e9-d152d5f5d476
@@ -327,7 +327,7 @@ jobs:
       id: cli
       run: |
         curl -fsSL https://claude.ai/install.sh -o "$RUNNER_TEMP/install-claude.sh"
-        bash "$RUNNER_TEMP/install-claude.sh" 2.1.294
+        bash "$RUNNER_TEMP/install-claude.sh" 2.1.335
         printf 'path=%s/.local/bin/claude\n' "$HOME" >> "$GITHUB_OUTPUT"
     - name: Exchange existing federated identity for runtime bearer token
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
@@ -388,7 +388,7 @@ jobs:
         printf 'path=%s/claude-wif-bearer-launch\n' "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"
     - name: Native federation probe
       id: claude
-      uses: anthropics/claude-code-action@6fed3ca145920b639991cb756090506e1bcaf515
+      uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
       with:
         anthropic_federation_rule_id: fdrl_01845VJkqDXmxfEeoz22VNyg
         anthropic_organization_id: e3971c6d-a39b-46fc-a5e9-d152d5f5d476
@@ -449,7 +449,7 @@ jobs:
       id: cli
       run: |
         curl -fsSL https://claude.ai/install.sh -o "$RUNNER_TEMP/install-claude.sh"
-        bash "$RUNNER_TEMP/install-claude.sh" 2.1.294
+        bash "$RUNNER_TEMP/install-claude.sh" 2.1.335
         printf 'path=%s/.local/bin/claude\n' "$HOME" >> "$GITHUB_OUTPUT"
     - name: Exchange existing federated identity for runtime bearer token
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
@@ -554,11 +554,11 @@ jobs:
       id: cli
       run: |
         curl -fsSL https://claude.ai/install.sh -o "$RUNNER_TEMP/install-claude.sh"
-        bash "$RUNNER_TEMP/install-claude.sh" 2.1.294
+        bash "$RUNNER_TEMP/install-claude.sh" 2.1.335
         printf 'path=%s/.local/bin/claude\n' "$HOME" >> "$GITHUB_OUTPUT"
     - name: API key probe
       id: claude
-      uses: anthropics/claude-code-action@6fed3ca145920b639991cb756090506e1bcaf515
+      uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
       with:
         anthropic_api_key: ${{ secrets.JEFF_ANTHROPIC_API_KEY }}
         show_full_output: false
