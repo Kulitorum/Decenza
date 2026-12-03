@@ -229,6 +229,8 @@ void RelayClient::onControllerCount(int count)
 {
     if (count < 0)
         return;
+    if (count != m_controllerCount)
+        DIAG_DEBUG(NETWORK, "RelayClient") << "Phones watching:" << count;
     const bool wasWatched = m_controllerCount != 0;
     m_controllerCount = count;
     if (count == 0) {
