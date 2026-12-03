@@ -106,6 +106,26 @@ private slots:
         QCOMPARE(downgrade.remoteVersion, uint32_t(1359));
     }
 
+    void pulledInstalledBuildIsOfferedAnUpdate() {
+        // 1363 numbers above every bundled build, so without the pulled list
+        // it reads as a downgrade target rather than a machine to update.
+        using DE1::Firmware::FirmwareAssetCache;
+        FirmwareAssetCache cache;
+        QList<FirmwareAssetCache::CheckResult> results;
+        connect(&cache, &FirmwareAssetCache::checkFinished,
+                this, [&results](FirmwareAssetCache::CheckResult r) { results.append(r); });
+
+        for (auto channel : { FirmwareAssetCache::Channel::Stable,
+                              FirmwareAssetCache::Channel::EarlyAccess }) {
+            cache.setChannel(channel);
+            cache.checkForUpdate(/*installed*/ 1363);
+            QCOMPARE(results.size(), 1);
+            const auto r = results.takeFirst();
+            QCOMPARE(r.kind, FirmwareAssetCache::CheckResult::Newer);
+            QVERIFY(r.remoteVersion < 1363);
+        }
+    }
+
     void invalidManifestRejected() {
         QString error;
         const auto entries = DE1::Firmware::parseFirmwareManifest(
