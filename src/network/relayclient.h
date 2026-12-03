@@ -79,6 +79,7 @@ private:
     // message. -1 until the relay sends one: a relay that predates the message
     // gets the unconditional 5 s push it always had.
     int m_controllerCount = -1;
+    QJsonValue m_lastPushedAwake;
     QUrl m_relayUrl;
     QQuickWindow* m_window = nullptr;
     std::unique_ptr<ScreenCaptureService> m_captureService;

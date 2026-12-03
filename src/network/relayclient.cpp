@@ -232,7 +232,7 @@ void RelayClient::onControllerCount(int count)
     const bool wasWatched = m_controllerCount != 0;
     m_controllerCount = count;
     if (count == 0) {
-        // Nobody to forward to: the relay would discard every push.
+        // Nobody to forward to; pushStatus() now sends only isAwake changes.
         m_statusPushTimer.stop();
     } else {
         if (!m_statusPushTimer.isActive())
@@ -315,10 +315,15 @@ void RelayClient::handleCommand(const QString& commandId, const QString& command
 
 void RelayClient::pushStatus()
 {
-    if (!isConnected() || m_controllerCount == 0)
+    if (!isConnected())
         return;
 
     QJsonObject status = buildStatusJson();
+    // With no phone watching, the relay still needs isAwake changes: it caches
+    // them for GET /v1/device-state and sends the wake/sleep push notification
+    // (decenza-shotmap wsMessage.ts, case 'status_push').
+    if (m_controllerCount == 0 && status.value("isAwake") == m_lastPushedAwake)
+        return;
     QString statusJson = QString::fromUtf8(QJsonDocument(status).toJson(QJsonDocument::Compact));
 
     // Deduplicate: only send if changed
@@ -326,6 +331,7 @@ void RelayClient::pushStatus()
         return;
 
     m_lastStatusJson = statusJson;
+    m_lastPushedAwake = status.value("isAwake");
 
     QJsonObject msg;
     msg["action"] = QStringLiteral("status_push");

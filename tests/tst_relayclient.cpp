@@ -6,14 +6,15 @@
 #include <QWebSocket>
 #include <QWebSocketServer>
 
+#include "ble/de1device.h"
 #include "core/settings.h"
 #include "core/settings_app.h"
 #include "network/relayclient.h"
 
 // RelayClient against a local stand-in for wss://ws.decenza.coffee. The relay
 // announces how many phones (controllers) watch the tablet; with none, the
-// tablet must not push status, since each push is a billed message the relay
-// only discards. A relay that never announces keeps the old 5 s push.
+// tablet pushes only isAwake changes, which the relay needs for the wake/sleep
+// notification. A relay that never announces keeps the old 5 s push.
 class tst_RelayClient : public QObject {
     Q_OBJECT
 
@@ -23,7 +24,8 @@ private:
         QPointer<QWebSocket> peer;
         QStringList actions;
         Settings settings;
-        RelayClient client{nullptr, nullptr, &settings};
+        DE1Device device;
+        RelayClient client{&device, nullptr, &settings};
 
         int count(const QString& action) const { return int(actions.count(action)); }
 
@@ -53,6 +55,7 @@ private:
         });
         f.client.m_relayUrl = QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(f.server.serverPort()));
         f.settings.app()->setPocketPairingToken(QStringLiteral("token"));
+        f.device.m_simulationMode = true;  // isConnected() -> true; starts asleep
         f.client.setEnabled(true);
         return QTest::qWaitFor([&f]() { return f.count("status_push") == 1; }, 5000)
             && f.count("register") == 1;
@@ -83,6 +86,24 @@ private slots:
         QVERIFY(!f.client.m_statusPushTimer.isActive());
     }
 
+    void wakeChangeStillPushedUnwatched()
+    {
+        Fixture f;
+        QVERIFY(start(f));
+        f.send({{"type", "controllers"}, {"count", 0}});
+        f.sendCommand(QStringLiteral("status"));
+        QTRY_COMPARE(f.count("command_response"), 1);
+
+        f.device.setSimulatedState(DE1::State::Idle, DE1::SubState::Ready);
+        QTRY_COMPARE(f.count("status_push"), 2);
+
+        // Still awake: a state change that does not flip isAwake stays local.
+        f.device.setSimulatedState(DE1::State::Espresso, DE1::SubState::Ready);
+        f.sendCommand(QStringLiteral("stop_remote"));
+        QTRY_COMPARE(f.count("command_response"), 2);
+        QCOMPARE(f.count("status_push"), 2);
+    }
+
     void firstControllerPushesAtOnce()
     {
         Fixture f;
@@ -95,7 +116,7 @@ private slots:
 
         // A second phone joining does not re-send unchanged status.
         f.send({{"type", "controllers"}, {"count", 2}});
-        f.sendCommand(QStringLiteral("wake"));
+        f.sendCommand(QStringLiteral("stop_remote"));
         QTRY_COMPARE(f.count("command_response"), 1);
         QCOMPARE(f.count("status_push"), 2);
     }
