@@ -62,6 +62,8 @@ private:
     }
 
 private slots:
+    void init() { QTest::failOnWarning(); }
+
     void legacyRelayKeepsPushing()
     {
         Fixture f;
