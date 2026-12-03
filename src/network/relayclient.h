@@ -4,6 +4,7 @@
 #include <QWebSocket>
 #include <QTimer>
 #include <QJsonObject>
+#include <QUrl>
 #include <memory>
 
 #include "core/logcollapse.h"
@@ -29,6 +30,10 @@ public:
     void setEnabled(bool enabled);
     void setWindow(QQuickWindow* window);
     void shutdown();
+
+#ifdef DECENZA_TESTING
+    friend class tst_RelayClient;
+#endif
 
 signals:
     void connectedChanged();
@@ -56,6 +61,7 @@ private:
     // long-term fix is a relay-server peer_disconnected event; until that
     // exists, the watchdog timer is the only available signal.
     void noteRemoteActivity();
+    void onControllerCount(int count);
 
     QWebSocket m_socket;
     QTimer m_reconnectTimer;
@@ -69,6 +75,11 @@ private:
     int m_reconnectAttempts = 0;
     LogCollapse m_reconnectLog{LogCollapse::kChangesOnly};
     QString m_lastStatusJson; // Deduplicate status pushes
+    // Phones watching this tablet, as announced by the relay's "controllers"
+    // message. -1 until the relay sends one: a relay that predates the message
+    // gets the unconditional 5 s push it always had.
+    int m_controllerCount = -1;
+    QUrl m_relayUrl;
     QQuickWindow* m_window = nullptr;
     std::unique_ptr<ScreenCaptureService> m_captureService;
 };

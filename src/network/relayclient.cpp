@@ -30,6 +30,7 @@ RelayClient::RelayClient(DE1Device* device, MachineState* machineState,
     , m_device(device)
     , m_machineState(machineState)
     , m_settings(settings)
+    , m_relayUrl(kRelayUrl)
 {
     connect(&m_socket, &QWebSocket::connected, this, &RelayClient::onConnected);
     connect(&m_socket, &QWebSocket::disconnected, this, &RelayClient::onDisconnected);
@@ -124,7 +125,9 @@ void RelayClient::connectToRelay()
         return;
     }
 
-    m_socket.open(QUrl(kRelayUrl + "?device_id=" + deviceId + "&role=device"));
+    QUrl url = m_relayUrl;
+    url.setQuery(QStringLiteral("device_id=") + deviceId + QStringLiteral("&role=device"));
+    m_socket.open(url);
 }
 
 void RelayClient::onConnected()
@@ -138,6 +141,7 @@ void RelayClient::onConnected()
     else
         DIAG_DEBUG(NETWORK, "RelayClient") << "WebSocket connected";
     m_reconnectAttempts = 0;
+    m_controllerCount = -1;
 
     // Send register message
     QJsonObject msg;
@@ -207,6 +211,8 @@ void RelayClient::onTextMessageReceived(const QString& message)
         // overwrite this value with a fresh full-window restart.
         noteRemoteActivity();
         handleCommand(commandId, command);
+    } else if (type == "controllers") {
+        onControllerCount(obj["count"].toInt(-1));
     } else if (type == "registered") {
         DIAG_DEBUG(NETWORK, "RelayClient") << "Successfully registered with relay";
     } else if (type == "binary_relay") {
@@ -216,6 +222,25 @@ void RelayClient::onTextMessageReceived(const QString& message)
         onBinaryMessageReceived(binaryData);
     } else if (type != QLatin1String("pong")) {  // pong answers onPingTimer: nothing to report
         DIAG_DEBUG(NETWORK, "RelayClient") << "Received message type:" << type;
+    }
+}
+
+void RelayClient::onControllerCount(int count)
+{
+    if (count < 0)
+        return;
+    const bool wasWatched = m_controllerCount != 0;
+    m_controllerCount = count;
+    if (count == 0) {
+        // Nobody to forward to: the relay would discard every push.
+        m_statusPushTimer.stop();
+    } else {
+        if (!m_statusPushTimer.isActive())
+            m_statusPushTimer.start(kStatusPushIntervalMs);
+        if (!wasWatched) {
+            m_lastStatusJson.clear();
+            pushStatus();
+        }
     }
 }
 
@@ -290,7 +315,7 @@ void RelayClient::handleCommand(const QString& commandId, const QString& command
 
 void RelayClient::pushStatus()
 {
-    if (!isConnected())
+    if (!isConnected() || m_controllerCount == 0)
         return;
 
     QJsonObject status = buildStatusJson();

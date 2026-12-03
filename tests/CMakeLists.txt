@@ -1662,6 +1662,14 @@ target_link_libraries(tst_mqttclient PRIVATE decenza_qtmqtt decenza_localnetwork
 # mqttclient.cpp includes the generated version.h (sw_version in the HA discovery payload).
 target_include_directories(tst_mqttclient PRIVATE ${CMAKE_BINARY_DIR})
 
+# --- tst_relayclient: tablet status pushes gated on the relay's controller count ---
+add_decenza_test(tst_relayclient
+    tst_relayclient.cpp
+    ${CMAKE_SOURCE_DIR}/src/network/relayclient.cpp
+    ${CMAKE_SOURCE_DIR}/src/network/screencaptureservice.cpp
+)
+target_link_libraries(tst_relayclient PRIVATE Qt6::WebSockets Qt6::Quick)
+
 # --- tst_settling: SAW settling trimSettlingData(), m_sawSettling flag, shot save ordering ---
 find_package(Qt6 REQUIRED COMPONENTS Graphs Quick)
 add_decenza_test(tst_settling
