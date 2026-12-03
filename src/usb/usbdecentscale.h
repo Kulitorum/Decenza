@@ -38,6 +38,7 @@ public:
     QString name() const override { return QStringLiteral("Half Decent Scale (USB)"); }
     QString type() const override { return ScaleTypeIds::scaleTypeId(ScaleType::DecentScaleUsb); }
     QString firmwareVersion() const override { return m_firmwareVersion; }
+    bool firmwareVersionIsLedPacked() const override { return true; }
 
 public slots:
     void tare() override;

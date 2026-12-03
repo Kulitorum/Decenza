@@ -33,6 +33,13 @@ public:
                                                              const QString& model = QStringLiteral("hds")) const;
     const QList<HdsFirmwareRelease>& releases() const { return m_releases; }
 
+    // Bluetooth and USB report the version in two bytes the firmware packs as
+    // `(minor << 4) | patch` — an OR, so a patch above 15 lands in the minor
+    // nibble and 3.1.17 sends the same 0x11 as 3.1.1 (openscale
+    // include/decent_protocol.h, buildLedResponsePacket). Returns the newest
+    // release that packs to the same bytes as `decoded`, else `decoded`.
+    QString resolveLedPackedVersion(const QString& decoded) const;
+
     static int compareVersions(const QString& left, const QString& right);
 
     // The one grammar for an HDS firmware version, and the only place the

@@ -16,6 +16,7 @@ private slots:
     void rejectsNonStableVersion();
     void rejectsMalformedOrEmptyCatalog();
     void storesEveryVersionAsAWireReadyTarget();
+    void resolvesALedPackedVersion();
 };
 
 void tst_HdsFirmwareCatalog::selectsNewestCompatibleRelease()
@@ -154,6 +155,22 @@ void tst_HdsFirmwareCatalog::rejectsMalformedOrEmptyCatalog()
         R"({"model":"hds","version":"3.1.14","releases":{}})"));
     QVERIFY(!HdsFirmwareCatalog::fromJson(
         R"({"model":"hds","version":"3.1.14","releases":[]})"));
+}
+
+// 3.1.17 and 3.1.18 reach Bluetooth as 0x11 and 0x12, which decode to 3.1.1 and
+// 3.1.2. Only a release that packs to the same bytes may replace the reading.
+void tst_HdsFirmwareCatalog::resolvesALedPackedVersion()
+{
+    const auto catalog = HdsFirmwareCatalog::fromJson(
+        R"({"model":"hds","version":"3.1.18","releases":[
+            {"model":"hds","version":"3.1.18"},
+            {"model":"hds","version":"3.0.9"}
+        ]})");
+    QVERIFY(catalog);
+    QCOMPARE(catalog->resolveLedPackedVersion(QStringLiteral("3.1.2")), QStringLiteral("3.1.18"));
+    QCOMPARE(catalog->resolveLedPackedVersion(QStringLiteral("3.1.1")), QStringLiteral("3.1.1"));
+    QCOMPARE(catalog->resolveLedPackedVersion(QStringLiteral("3.0.9")), QStringLiteral("3.0.9"));
+    QCOMPARE(catalog->resolveLedPackedVersion(QStringLiteral("4.1.2")), QStringLiteral("4.1.2"));
 }
 
 QTEST_GUILESS_MAIN(tst_HdsFirmwareCatalog)

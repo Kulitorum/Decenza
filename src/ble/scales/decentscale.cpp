@@ -458,8 +458,9 @@ bool DecentScale::parseWeightData(const QByteArray& data) {
         }
         // Firmware version: bytes [5-6], encoded per openscale (HDS)
         // include/ble.h:730-731 — byte [5] is BCD-packed major (00..99),
-        // byte [6] is (minor << 4) | patch where minor and patch are
-        // each a nibble (0..15). Source `FW: 3.0.9` → wire 0x03 0x09.
+        // byte [6] is (minor << 4) | patch. A patch above 15 corrupts the
+        // minor nibble (3.1.17 reads as 3.1.1); HdsFirmwareUpdateController
+        // resolves that against the catalog. Source `FW: 3.0.9` → 0x03 0x09.
         // Log the parsed triple plus raw bytes for unambiguous triage.
         // Log once per connect; a subsequent packet reporting a different
         // value warn-logs the transition (shouldn't happen on a live
