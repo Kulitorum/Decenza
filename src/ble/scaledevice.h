@@ -41,6 +41,10 @@ public:
     // Every HDS transport answers this the same way, so it is defaulted here
     // rather than overridden identically three times.
     virtual bool supportsFirmwareUpdate() const { return !firmwareVersion().isEmpty(); }
+    // True where firmwareVersion() was decoded from the HDS's packed LED-response
+    // bytes, which cannot carry a patch above 15 — see
+    // HdsFirmwareCatalog::resolveLedPackedVersion.
+    virtual bool firmwareVersionIsLedPacked() const { return false; }
     virtual QString name() const { return QString(); }
     virtual QString type() const { return QString(); }
     virtual bool isFlowScale() const { return false; }

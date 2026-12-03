@@ -5,6 +5,8 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 
+#include <cstdint>
+
 namespace {
 
 // True for exactly "-preview.<digits>" or "-rc.<digits>" — the two suffixes
@@ -144,6 +146,27 @@ std::optional<HdsFirmwareRelease> HdsFirmwareCatalog::newestEligibleRelease(
             newest = release;
     }
     return newest;
+}
+
+QString HdsFirmwareCatalog::resolveLedPackedVersion(const QString& decoded) const
+{
+    // The firmware's arithmetic, including its truncation to a byte.
+    const auto pack = [](const QString& version) -> std::optional<std::array<uint8_t, 2>> {
+        const auto c = parseVersion(version);
+        if (!c)
+            return std::nullopt;
+        return std::array<uint8_t, 2>{uint8_t(((c->at(0) / 10) << 4) | (c->at(0) % 10)),
+                                      uint8_t((c->at(1) << 4) | c->at(2))};
+    };
+    const auto reported = pack(decoded);
+    if (!reported)
+        return decoded;
+    QString resolved = decoded;
+    for (const HdsFirmwareRelease& release : m_releases) {
+        if (pack(release.version) == reported && compareVersions(release.version, resolved) > 0)
+            resolved = release.version;
+    }
+    return resolved;
 }
 
 int HdsFirmwareCatalog::compareVersions(const QString& left, const QString& right)

@@ -33,6 +33,7 @@ public:
     QString name() const override { return QStringLiteral("Half Decent Scale"); }
     QString firmwareVersion() const override { return m_version; }
     bool supportsFirmwareUpdate() const override { return !m_version.isEmpty(); }
+    bool firmwareVersionIsLedPacked() const override { return ledPacked; }
     void startFirmwareUpdate(const QString& targetVersion) override {
         ++updateRequests;
         requestedVersions.append(targetVersion);
@@ -46,6 +47,7 @@ public:
     void simulateFirmwareUpdateRejected(const QString& reason) { emit firmwareUpdateRejected(reason); }
 
     bool rejectSynchronously = false;
+    bool ledPacked = false;
 
     // WiFi reports its version on a status frame that arrives AFTER the scale is
     // selected, so the controller only ever learns it from the notification.
@@ -80,6 +82,7 @@ private slots:
     void rejectionOutsideAnInFlightRequestIsIgnored();
     void synchronousRejectionDuringDispatchIsNotDropped();
     void swappingScaleClearsStaleStartedAndError();
+    void aLedPackedReadingOfTheCurrentReleaseIsUpToDate();
 };
 
 void tst_HdsFirmwareUpdateController::firstHdsFetchesManifestAndCacheFollowsActiveScale()
@@ -328,6 +331,32 @@ void tst_HdsFirmwareUpdateController::failedRefreshRetainsTheLastKnownCatalog()
     QTRY_VERIFY(!controller.checking());
     QTRY_VERIFY(controller.updateAvailable());
     QCOMPARE(controller.availableVersion(), QStringLiteral("3.1.14"));
+}
+
+// A Bluetooth HDS on 3.1.18 reads as 3.1.2 and was offered 3.1.18 forever.
+// The same string over WiFi is exact, so it must still be offered the update.
+void tst_HdsFirmwareUpdateController::aLedPackedReadingOfTheCurrentReleaseIsUpToDate()
+{
+    ScriptedNam nam;
+    nam.responses = {{manifest("3.1.18")}};
+    HdsFirmwareUpdateController controller(&nam);
+    QSignalSpy availability(&controller, &HdsFirmwareUpdateController::availabilityChanged);
+    FakeHdsScale bluetooth(QStringLiteral("3.1.2"));
+    bluetooth.ledPacked = true;
+    bluetooth.setTestConnected(true);
+    controller.setScaleDevice(&bluetooth);
+    QCOMPARE(controller.installedVersion(), QStringLiteral("3.1.2"));
+    const qsizetype beforeManifest = availability.count();
+
+    QTRY_COMPARE(controller.installedVersion(), QStringLiteral("3.1.18"));
+    QCOMPARE(availability.count(), beforeManifest + 1);   // the shown version moved
+    QVERIFY(!controller.updateAvailable());
+
+    FakeHdsScale wifi(QStringLiteral("3.1.2"));
+    wifi.setTestConnected(true);
+    controller.setScaleDevice(&wifi);
+    QCOMPARE(controller.installedVersion(), QStringLiteral("3.1.2"));
+    QVERIFY(controller.updateAvailable());
 }
 
 QTEST_GUILESS_MAIN(tst_HdsFirmwareUpdateController)

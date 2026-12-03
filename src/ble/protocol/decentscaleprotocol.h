@@ -133,8 +133,9 @@ inline qsizetype indexOfWeightPacket(const QByteArray& data) {
 
 // HDS LED responses carry the firmware triple in their last two bytes: the
 // major version is BCD packed and the minor and patch values occupy one nibble
-// each. Keep this transport-neutral because USB and Bluetooth receive the same
-// packet shape.
+// each, so a patch above 15 decodes wrongly — see
+// HdsFirmwareCatalog::resolveLedPackedVersion. Keep this transport-neutral
+// because USB and Bluetooth receive the same packet shape.
 inline QString decodeHdsFirmwareVersion(uint8_t packedMajor, uint8_t packedMinorPatch) {
     const int major = ((packedMajor >> 4) & 0x0F) * 10 + (packedMajor & 0x0F);
     const int minor = (packedMinorPatch >> 4) & 0x0F;

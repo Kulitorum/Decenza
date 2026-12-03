@@ -16,6 +16,7 @@ public:
     QString name() const override { return m_name; }
     QString type() const override { return ScaleTypeIds::scaleTypeId(ScaleType::DecentScale); }
     QString firmwareVersion() const override { return m_firmwareVersion; }
+    bool firmwareVersionIsLedPacked() const override { return true; }
 
 public slots:
     void tare() override;
