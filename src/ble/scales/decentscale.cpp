@@ -457,7 +457,8 @@ bool DecentScale::parseWeightData(const QByteArray& data) {
             m_lastBatteryByte = battInt;
         }
         // Firmware version: bytes [5-6], encoded per openscale (HDS)
-        // include/ble.h:730-731 — byte [5] is BCD-packed major (00..99),
+        // include/decent_protocol.h buildLedResponsePacket — byte [5] is
+        // BCD-packed major (00..99),
         // byte [6] is (minor << 4) | patch. A patch above 15 corrupts the
         // minor nibble (3.1.17 reads as 3.1.1); HdsFirmwareUpdateController
         // resolves that against the catalog. Source `FW: 3.0.9` → 0x03 0x09.

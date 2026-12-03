@@ -37,7 +37,9 @@ public:
     // `(minor << 4) | patch` — an OR, so a patch above 15 lands in the minor
     // nibble and 3.1.17 sends the same 0x11 as 3.1.1 (openscale
     // include/decent_protocol.h, buildLedResponsePacket). Returns the newest
-    // release that packs to the same bytes as `decoded`, else `decoded`.
+    // release that packs to the same bytes as `decoded`, else `decoded`. Safe
+    // because the colliding readings were never shipped: openscale's
+    // config.h history goes from 3.0.10 straight to 3.1.11.
     QString resolveLedPackedVersion(const QString& decoded) const;
 
     static int compareVersions(const QString& left, const QString& right);
