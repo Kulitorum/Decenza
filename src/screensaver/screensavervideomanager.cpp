@@ -4,6 +4,7 @@
 #include "core/settings.h"
 #include "core/settings_theme.h"
 #include "core/profilestorage.h"
+#include "core/personalmediapreparation.h"
 
 #include <QStandardPaths>
 #include <QDir>
@@ -16,6 +17,11 @@
 #include <QSet>
 #include <QRegularExpression>
 #include <QUuid>
+#include <QCoreApplication>
+#include <QPointer>
+#include <QRunnable>
+#include <QTemporaryDir>
+#include <QThreadPool>
 #include <utility>
 
 #ifdef Q_OS_ANDROID
@@ -124,6 +130,17 @@ ScreensaverVideoManager::ScreensaverVideoManager(QNetworkAccessManager* networkM
     loadPersonalCatalog();
     updateCacheUsedBytes();
 
+    // Playback reads m_catalog, which for the personal category is a copy taken
+    // when the category was chosen; without this a new photo waited for a restart.
+    connect(this, &ScreensaverVideoManager::personalMediaChanged, this, [this] {
+        if (!isPersonalCategory())
+            return;
+        m_catalog = m_personalCatalog;
+        m_lastPlayedIndex = -1;
+        emit catalogUpdated();
+    });
+    adoptUnlistedPersonalMedia();
+
 //             << "Personal media:" << m_personalCatalog.size()
 //             << "Cache used:" << (m_cacheUsedBytes / 1024 / 1024) << "MB"
 //             << "Enabled:" << m_enabled
@@ -137,6 +154,8 @@ ScreensaverVideoManager::ScreensaverVideoManager(QNetworkAccessManager* networkM
 
 ScreensaverVideoManager::~ScreensaverVideoManager()
 {
+    if (m_personalScanCancelled)
+        m_personalScanCancelled->store(true, std::memory_order_relaxed);
     stopBackgroundDownload();
     saveCacheIndex();
 }
@@ -1984,6 +2003,82 @@ void ScreensaverVideoManager::reloadPersonalMedia()
 {
     loadPersonalCatalog();
     emit personalMediaChanged();
+    adoptUnlistedPersonalMedia();
+}
+
+void ScreensaverVideoManager::adoptUnlistedPersonalMedia()
+{
+    if (m_personalScanInFlight) {
+        m_personalScanAgain = true;
+        return;
+    }
+
+    const QString personalDir = personalMediaDirectory();
+    QSet<QString> listed;
+    for (const VideoItem& item : std::as_const(m_personalCatalog))
+        listed.insert(item.path);
+
+    struct CopiedFile { QString path; QDateTime modified; };
+    QList<CopiedFile> copied;
+    // Root files only: uploads and restores stage in hidden subdirectories.
+    const QFileInfoList files = QDir(personalDir).entryInfoList(QDir::Files | QDir::NoSymLinks);
+    for (const QFileInfo& file : files) {
+        const QString name = file.fileName();
+        if (listed.contains(name) || !personalMediaTypeForFile(name))
+            continue;
+        if (hasPersonalMediaWithName(name)) {
+            SCREENSAVER_WARN_STDERR("Personal", QStringLiteral("Not adding copied file %1: personal media already has one with that name").arg(name));
+            continue;
+        }
+        copied.append({file.absoluteFilePath(), file.lastModified()});
+    }
+    if (copied.isEmpty())
+        return;
+
+    SCREENSAVER_INFO_STDERR("Personal", QStringLiteral("Adding %1 file(s) copied into %2").arg(copied.size()).arg(personalDir));
+    m_personalScanInFlight = true;
+    m_personalScanCancelled = std::make_shared<std::atomic_bool>(false);
+    const auto cancelled = m_personalScanCancelled;
+    const QPointer<ScreensaverVideoManager> guard(this);
+    QObject* context = QCoreApplication::instance();
+    // Preparation decodes and rescales each file (ffmpeg for video), so it runs
+    // off the main thread exactly as an upload does. The guard is only read on
+    // the main thread, after the queued hop.
+    QThreadPool::globalInstance()->start(QRunnable::create([guard, context, copied, personalDir, cancelled] {
+        for (const CopiedFile& file : copied) {
+            if (cancelled->load(std::memory_order_relaxed))
+                return;
+            const QString name = QFileInfo(file.path).fileName();
+            auto stage = std::make_shared<QTemporaryDir>(QDir(personalDir).filePath(QStringLiteral(".import-XXXXXX")));
+            PersonalMediaPreparation::Result prepared;
+            if (!stage->isValid())
+                prepared.reason = QStringLiteral("temporaryStorageUnavailable");
+            else
+                prepared = PersonalMediaPreparation::prepare(file.path, name, stage->path(), cancelled);
+            QMetaObject::invokeMethod(context, [guard, stage, prepared, file, name] {
+                if (!guard)
+                    return;
+                if (!prepared.reason.isEmpty()) {
+                    SCREENSAVER_WARN_STDERR("Personal", QStringLiteral("Could not add copied file %1: %2").arg(name, prepared.reason));
+                    return;
+                }
+                const QDateTime date = prepared.mediaDate.isValid() ? prepared.mediaDate : file.modified;
+                if (!guard->adoptPreparedPersonalMedia(prepared.path, name, date)) {
+                    SCREENSAVER_WARN_STDERR("Personal", QStringLiteral("Could not add copied file %1: adoption failed").arg(name));
+                    return;
+                }
+                QFile::remove(file.path);
+                SCREENSAVER_INFO_STDERR("Personal", QStringLiteral("Added copied file %1").arg(name));
+            }, Qt::QueuedConnection);
+        }
+        QMetaObject::invokeMethod(context, [guard] {
+            if (!guard)
+                return;
+            guard->m_personalScanInFlight = false;
+            if (std::exchange(guard->m_personalScanAgain, false))
+                guard->adoptUnlistedPersonalMedia();
+        }, Qt::QueuedConnection);
+    }));
 }
 
 void ScreensaverVideoManager::loadPersonalCatalog()

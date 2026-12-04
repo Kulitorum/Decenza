@@ -229,6 +229,7 @@ private slots:
     void ticketsRejectSymlinkEscapes();
     void backgroundImageCatalogUsesOpaqueValidatedIds();
     void personalOriginalNameSurvivesProcessingAndReload();
+    void copiedPersonalMediaIsAdoptedAndPlayable();
     void ticketRegistryIsBounded();
     void categoryRefreshCompletesAfterManagerProcessesSuccess();
     void categoryRefreshReportsCorrelatedNetworkFailure();
@@ -770,6 +771,47 @@ void tst_ScreensaverMediaTickets::personalOriginalNameSurvivesProcessingAndReloa
     QVERIFY(manager.hasPersonalMediaWithName(QStringLiteral("RESIZED_123.PNG")));
     QVERIFY(image.save(duplicatePath));
     QVERIFY(!manager.addPersonalMedia(duplicatePath, QStringLiteral("resized_123.png")));
+    QCOMPARE(manager.personalMediaCount(), 1);
+}
+
+void tst_ScreensaverMediaTickets::copiedPersonalMediaIsAdoptedAndPlayable()
+{
+    QStandardPaths::setTestModeEnabled(true);
+    seedScreensaverSettings();
+    QTemporaryDir cache;
+    QVERIFY(cache.isValid());
+
+    Settings settings;
+    QNetworkAccessManager network;
+    ScreensaverVideoManager manager(&network, &settings, nullptr);
+    isolateManagerCache(manager, cache.path());
+    manager.m_selectedCategoryId = QStringLiteral("personal");
+    const QDir personal(manager.personalMediaDirectory());
+    QVERIFY(QDir().mkpath(personal.path()));
+    QFile copied(personal.filePath(QStringLiteral("Copied.png")));
+    QVERIFY(copied.open(QIODevice::WriteOnly));
+    QCOMPARE(copied.write(mediaPng()), qint64(mediaPng().size()));
+    copied.close();
+    QFile notes(personal.filePath(QStringLiteral("notes.txt")));
+    QVERIFY(notes.open(QIODevice::WriteOnly));
+    notes.close();
+
+    manager.reloadPersonalMedia();
+    QTRY_COMPARE(manager.personalMediaCount(), 1);
+    QThreadPool::globalInstance()->waitForDone();
+    QCoreApplication::processEvents();
+
+    const QVariantMap stored = manager.getPersonalMediaList().first().toMap();
+    QCOMPARE(stored.value(QStringLiteral("filename")).toString(), QStringLiteral("Copied.png"));
+    QCOMPARE(QFileInfo(stored.value(QStringLiteral("path")).toString()).fileName(), QStringLiteral("1_Copied.png"));
+    QCOMPARE(QImage(stored.value(QStringLiteral("path")).toString()).size(), QSize(1280, 800));
+    QVERIFY(!QFile::exists(copied.fileName()));
+    QVERIFY(QFile::exists(notes.fileName()));
+    QCOMPARE(manager.m_catalog.size(), 1);  // Playable without re-selecting the category.
+
+    manager.reloadPersonalMedia();
+    QThreadPool::globalInstance()->waitForDone();
+    QCoreApplication::processEvents();
     QCOMPARE(manager.personalMediaCount(), 1);
 }
 
