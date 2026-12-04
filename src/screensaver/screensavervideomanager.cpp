@@ -43,6 +43,12 @@ const QString ScreensaverVideoManager::DEFAULT_CATEGORY_ID = "espresso";
 namespace {
 constexpr int kCatalogRequestTransferTimeoutMs = 30000;
 
+// Personal media is stored as "<id>_<file name>".
+QString personalStoredName(int id, const QString& fileName)
+{
+    return QString::number(id) + QLatin1Char('_') + fileName;
+}
+
 QString personalOriginalName(const VideoItem& item)
 {
     if (!item.originalName.isEmpty())
@@ -2055,44 +2061,62 @@ void ScreensaverVideoManager::movePersonalMedia(const QString& fromRoot, const Q
         return;
     }
 
-    QList<VideoItem> dest = readPersonalCatalog(toDir);
+    QList<VideoItem> merged = readPersonalCatalog(toDir);
     int nextId = 1;
-    for (const VideoItem& item : std::as_const(dest))
+    for (const VideoItem& item : std::as_const(merged))
         nextId = qMax(nextId, item.id + 1);
 
+    // Plan every move, then write the merged catalog BEFORE touching a file: if
+    // that write fails, nothing has moved and the old root is still complete.
+    struct PlannedMove { VideoItem from; VideoItem to; };
+    QList<PlannedMove> plan;
     QList<VideoItem> left;
-    for (VideoItem item : source) {
+    for (const VideoItem& item : source) {
         const QString name = personalOriginalName(item);
-        const bool nameTaken = std::any_of(dest.cbegin(), dest.cend(), [&name](const VideoItem& existing) {
+        const bool nameTaken = std::any_of(merged.cbegin(), merged.cend(), [&name](const VideoItem& existing) {
             return personalOriginalName(existing).compare(name, Qt::CaseInsensitive) == 0;
         });
         // Renumber so the merged catalog's ids and file names cannot collide.
-        const QString idPrefix = QString::number(item.id) + QLatin1Char('_');
+        const QString idPrefix = personalStoredName(item.id, QString());
         const QString baseName = item.path.startsWith(idPrefix) ? item.path.mid(idPrefix.size()) : item.path;
-        const QString targetPath = QStringLiteral("%1_%2").arg(nextId).arg(baseName);
-        const QString fromPath = fromDir + "/" + item.path;
-        const QString toPath = toDir + "/" + targetPath;
-        bool moved = false;
-        if (!nameTaken && !QFile::exists(toPath)) {
-            moved = QFile::rename(fromPath, toPath);
-            if (!moved && QFile::copy(fromPath, toPath)) {
-                moved = true;
-                QFile::remove(fromPath);  // A copy left in the old root is unlisted and harmless.
-            }
+        VideoItem target = item;
+        target.id = nextId;
+        target.path = personalStoredName(nextId, baseName);
+        if (nameTaken || QFile::exists(toDir + "/" + target.path)) {
+            left.append(item);
+            continue;
+        }
+        ++nextId;
+        merged.append(target);
+        plan.append({item, target});
+    }
+    if (!plan.isEmpty() && !writePersonalCatalog(toDir, merged)) {
+        SCREENSAVER_WARN_STDERR("Personal", QStringLiteral("Cannot write the catalog in %1 - personal media stays in %2").arg(toDir, fromDir));
+        return;
+    }
+
+    bool anyMoveFailed = false;
+    for (const PlannedMove& move : std::as_const(plan)) {
+        const QString fromPath = fromDir + "/" + move.from.path;
+        const QString toPath = toDir + "/" + move.to.path;
+        bool moved = QFile::rename(fromPath, toPath);
+        if (!moved && QFile::copy(fromPath, toPath)) {
+            moved = true;
+            QFile::remove(fromPath);  // A copy left in the old root is unlisted and harmless.
         }
         if (!moved) {
-            left.append(item);
+            left.append(move.from);
+            merged.removeIf([&move](const VideoItem& item) { return item.id == move.to.id; });
+            anyMoveFailed = true;
             continue;
         }
         if (m_settings->theme()->backgroundImagePath() == fromPath)
             m_settings->theme()->setBackgroundImagePath(toPath);
-        item.id = nextId++;
-        item.path = targetPath;
-        dest.append(item);
     }
+    // Best effort: readPersonalCatalog() already skips entries whose file is missing.
+    if (anyMoveFailed)
+        writePersonalCatalog(toDir, merged);
 
-    if (!writePersonalCatalog(toDir, dest))
-        SCREENSAVER_WARN_STDERR("Personal", QStringLiteral("Moved personal media into %1 but could not write its catalog").arg(toDir));
     if (left.isEmpty()) {
         QFile::remove(fromDir + "/catalog.json");
         QDir(fromDir).rmdir(QStringLiteral("."));
@@ -2168,7 +2192,7 @@ bool ScreensaverVideoManager::addPersonalMedia(const QString& filePath, const QS
 
     // Generate unique ID and filename
     int newId = generatePersonalMediaId();
-    QString targetFilename = QString("%1_%2").arg(newId).arg(fileInfo.fileName());
+    QString targetFilename = personalStoredName(newId, fileInfo.fileName());
     QString targetPath = personalDir + "/" + targetFilename;
 
     // Move file to personal directory (or copy if on different filesystem)
@@ -2247,7 +2271,7 @@ bool ScreensaverVideoManager::adoptPreparedPersonalMedia(const QString& filePath
     if (hasPersonalMediaWithName(displayName)) return false;
 
     const int newId = generatePersonalMediaId();
-    const QString targetFilename = QStringLiteral("%1_%2").arg(newId).arg(input.fileName());
+    const QString targetFilename = personalStoredName(newId, input.fileName());
     const QString targetPath = QDir(personalDir).filePath(targetFilename);
     if (QFileInfo::exists(targetPath) || !QFile::rename(filePath, targetPath)) return false;
 

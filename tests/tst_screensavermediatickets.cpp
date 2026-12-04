@@ -823,6 +823,16 @@ void tst_ScreensaverMediaTickets::personalMediaMovesWithTheCacheAndMerges()
     QCOMPARE(manager.personalMediaCount(), 1);
     QCOMPARE(manager.getPersonalMediaList().first().toMap().value(QStringLiteral("filename")).toString(),
              QStringLiteral("KEPT.png"));
+
+    // A destination whose catalog cannot be written must not receive any file.
+    QTemporaryDir blockedCache;
+    QVERIFY(blockedCache.isValid());
+    QVERIFY(QDir().mkpath(blockedCache.filePath(QStringLiteral("personal/catalog.json"))));
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("Cannot write the catalog")));
+    manager.movePersonalMedia(fromRoot, QFileInfo(blockedCache.path()).canonicalFilePath());
+    manager.loadPersonalCatalog();
+    QCOMPARE(manager.personalMediaCount(), 1);
+    QVERIFY(QFile::exists(fromRoot + QStringLiteral("/personal/2_KEPT.png")));
 }
 
 void tst_ScreensaverMediaTickets::ticketRegistryIsBounded()
