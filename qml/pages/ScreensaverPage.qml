@@ -346,11 +346,17 @@ T.Page {
             mediaPlaying = true
             videoSkipCount = 0
 
-            if (useFirstImage)
-                imageDisplay1.source = source
-            else
-                imageDisplay2.source = source
+            const slot = useFirstImage ? imageDisplay1 : imageDisplay2
             currentImageSource = source
+            // A native source is the file's own URL, so a random pick can hand a
+            // slot the image it already holds. An unchanged url emits no
+            // statusChanged, which stopped the rotation for good.
+            if (slot.source.toString() === source) {
+                WebDebugLogger.debug("Screensaver", "ScreensaverPage", ["Image slot already holds the next pick, restarting its countdown:", source].map(String).join(" "))
+                imageSlotSettled(slot)
+            } else {
+                slot.source = source
+            }
         } else if (videoDecoderBroken) {
             // Native decoder capability is host-local. A browser attempts its
             // own decoder and skips failed media without changing the host cache.
@@ -508,6 +514,19 @@ T.Page {
         playNextMedia()
     }
 
+    function imageSlotSettled(slot: Image): void {
+        const url = slot.source.toString()
+        if (url.length === 0)
+            return
+        if (slot.status === Image.Ready) {
+            const active = slot === (useFirstImage ? imageDisplay1 : imageDisplay2)
+            if (active && (ScreensaverService.state.itemCount > 1 || ScreensaverService.state.personalMediaCount > 1))
+                imageDisplayTimer.restart()
+        } else if (slot.status === Image.Error) {
+            handleImageFailure(url)
+        }
+    }
+
     function handleImageFailure(source) {
         if (source !== currentImageSource || source === lastFailedSource)
             return
@@ -652,15 +671,7 @@ T.Page {
                 NumberAnimation { duration: 2000; easing.type: Easing.InOutQuad }
             }
 
-            onStatusChanged: {
-                if (status === Image.Ready && screensaverPage.useFirstImage && source.toString().length > 0) {
-                    // Image loaded — only cycle if there are multiple items to show
-                    if (ScreensaverService.state.itemCount > 1 || ScreensaverService.state.personalMediaCount > 1)
-                        imageDisplayTimer.restart()
-                } else if (status === Image.Error) {
-                    screensaverPage.handleImageFailure(source.toString())
-                }
-            }
+            onStatusChanged: screensaverPage.imageSlotSettled(imageDisplay1)
         }
 
         Image {
@@ -674,14 +685,7 @@ T.Page {
                 NumberAnimation { duration: 2000; easing.type: Easing.InOutQuad }
             }
 
-            onStatusChanged: {
-                if (status === Image.Ready && !screensaverPage.useFirstImage && source.toString().length > 0) {
-                    if (ScreensaverService.state.itemCount > 1 || ScreensaverService.state.personalMediaCount > 1)
-                        imageDisplayTimer.restart()
-                } else if (status === Image.Error) {
-                    screensaverPage.handleImageFailure(source.toString())
-                }
-            }
+            onStatusChanged: screensaverPage.imageSlotSettled(imageDisplay2)
         }
     }
 
