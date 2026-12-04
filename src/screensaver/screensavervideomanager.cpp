@@ -16,6 +16,7 @@
 #include <QSet>
 #include <QRegularExpression>
 #include <QUuid>
+#include <algorithm>
 #include <utility>
 
 #ifdef Q_OS_ANDROID
@@ -49,6 +50,63 @@ QString personalOriginalName(const VideoItem& item)
     // Catalogs written before original-name metadata used ID_filename.ext.
     const qsizetype underscorePos = item.path.indexOf('_');
     return underscorePos >= 0 ? item.path.mid(underscorePos + 1) : item.path;
+}
+
+QList<VideoItem> readPersonalCatalog(const QString& personalDir)
+{
+    QList<VideoItem> catalog;
+    QFile file(personalDir + "/catalog.json");
+    if (!file.open(QIODevice::ReadOnly))
+        return catalog;
+
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    file.close();
+    if (!doc.isArray())
+        return catalog;
+
+    const QJsonArray items = doc.array();
+    for (const QJsonValue& val : items) {
+        QJsonObject obj = val.toObject();
+        VideoItem item;
+        item.id = obj["id"].toInt();
+        item.type = obj["type"].toString() == "image" ? MediaType::Image : MediaType::Video;
+        item.path = obj["path"].toString();
+        item.originalName = obj["original_name"].toString();
+        item.durationSeconds = obj["duration_s"].toInt(30);
+        item.author = obj["author"].toString();
+        item.sourceUrl = obj["date"].toString();  // Load upload date from sourceUrl field
+        item.bytes = obj["bytes"].toVariant().toLongLong();
+
+        // Verify file exists
+        if (QFile::exists(personalDir + "/" + item.path))
+            catalog.append(item);
+    }
+    return catalog;
+}
+
+bool writePersonalCatalog(const QString& personalDir, const QList<VideoItem>& catalog)
+{
+    QDir().mkpath(personalDir);
+    QFile file(personalDir + "/catalog.json");
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+
+    QJsonArray items;
+    for (const VideoItem& item : catalog) {
+        QJsonObject obj;
+        obj["id"] = item.id;
+        obj["type"] = item.isImage() ? "image" : "video";
+        obj["path"] = item.path;
+        if (!item.originalName.isEmpty())
+            obj["original_name"] = item.originalName;
+        obj["duration_s"] = item.durationSeconds;
+        obj["author"] = item.author;
+        obj["date"] = item.sourceUrl;  // Store upload date in sourceUrl field
+        obj["bytes"] = item.bytes;
+        items.append(obj);
+    }
+    const QByteArray json = QJsonDocument(items).toJson();
+    return file.write(json) == json.size() && file.flush();
 }
 }
 
@@ -118,6 +176,12 @@ ScreensaverVideoManager::ScreensaverVideoManager(QNetworkAccessManager* networkM
     m_rateLimitTimer = new QTimer(this);
     m_rateLimitTimer->setSingleShot(true);
     connect(m_rateLimitTimer, &QTimer::timeout, this, &ScreensaverVideoManager::processDownloadQueue);
+
+    // Media uploaded before storage access was granted stays in the fallback
+    // root unless a running session saw the grant and migrated it.
+    const QString fallbackCachePath = getFallbackCachePath();
+    if (m_cacheDir != fallbackCachePath)
+        movePersonalMedia(fallbackCachePath, m_cacheDir);
 
     // Load cache index and personal catalog
     loadCacheIndex();
@@ -1970,10 +2034,75 @@ void ScreensaverVideoManager::migrateCacheToExternal()
     if (!saveCacheIndex()) {
         SCREENSAVER_WARN_STDERR("Video", QStringLiteral("Cache index could not be saved after migration — reverting cache dir to %1").arg(previousCacheDir));
         m_cacheDir = previousCacheDir;
+    } else {
+        movePersonalMedia(fallbackPath, externalPath);
+        reloadPersonalMedia();
     }
 
     // Try to remove old fallback directory if empty
     fallbackDir.rmdir(".");
+}
+
+void ScreensaverVideoManager::movePersonalMedia(const QString& fromRoot, const QString& toRoot)
+{
+    const QString fromDir = fromRoot + "/personal";
+    const QString toDir = toRoot + "/personal";
+    const QList<VideoItem> source = readPersonalCatalog(fromDir);
+    if (source.isEmpty())
+        return;
+    if (!QDir().mkpath(toDir)) {
+        SCREENSAVER_WARN_STDERR("Personal", QStringLiteral("Cannot create %1 - personal media stays in %2").arg(toDir, fromDir));
+        return;
+    }
+
+    QList<VideoItem> dest = readPersonalCatalog(toDir);
+    int nextId = 1;
+    for (const VideoItem& item : std::as_const(dest))
+        nextId = qMax(nextId, item.id + 1);
+
+    QList<VideoItem> left;
+    for (VideoItem item : source) {
+        const QString name = personalOriginalName(item);
+        const bool nameTaken = std::any_of(dest.cbegin(), dest.cend(), [&name](const VideoItem& existing) {
+            return personalOriginalName(existing).compare(name, Qt::CaseInsensitive) == 0;
+        });
+        // Renumber so the merged catalog's ids and file names cannot collide.
+        const QString idPrefix = QString::number(item.id) + QLatin1Char('_');
+        const QString baseName = item.path.startsWith(idPrefix) ? item.path.mid(idPrefix.size()) : item.path;
+        const QString targetPath = QStringLiteral("%1_%2").arg(nextId).arg(baseName);
+        const QString fromPath = fromDir + "/" + item.path;
+        const QString toPath = toDir + "/" + targetPath;
+        bool moved = false;
+        if (!nameTaken && !QFile::exists(toPath)) {
+            moved = QFile::rename(fromPath, toPath);
+            if (!moved && QFile::copy(fromPath, toPath)) {
+                moved = true;
+                QFile::remove(fromPath);  // A copy left in the old root is unlisted and harmless.
+            }
+        }
+        if (!moved) {
+            left.append(item);
+            continue;
+        }
+        if (m_settings->theme()->backgroundImagePath() == fromPath)
+            m_settings->theme()->setBackgroundImagePath(toPath);
+        item.id = nextId++;
+        item.path = targetPath;
+        dest.append(item);
+    }
+
+    if (!writePersonalCatalog(toDir, dest))
+        SCREENSAVER_WARN_STDERR("Personal", QStringLiteral("Moved personal media into %1 but could not write its catalog").arg(toDir));
+    if (left.isEmpty()) {
+        QFile::remove(fromDir + "/catalog.json");
+        QDir(fromDir).rmdir(QStringLiteral("."));
+    } else {
+        writePersonalCatalog(fromDir, left);
+        SCREENSAVER_WARN_STDERR("Personal", QStringLiteral("%1 personal media file(s) could not move (name already in %2, or the move failed); left in %3")
+                                                .arg(left.size()).arg(toDir, fromDir));
+    }
+    SCREENSAVER_INFO_STDERR("Personal", QStringLiteral("Moved %1 personal media file(s) from %2 to %3")
+                                            .arg(source.size() - left.size()).arg(fromDir, toDir));
 }
 
 // ============================================================================
@@ -1988,72 +2117,12 @@ void ScreensaverVideoManager::reloadPersonalMedia()
 
 void ScreensaverVideoManager::loadPersonalCatalog()
 {
-    QString catalogPath = m_cacheDir + "/personal/catalog.json";
-    QFile file(catalogPath);
-
-    m_personalCatalog.clear();
-
-    if (!file.open(QIODevice::ReadOnly)) {
-        return;
-    }
-
-    QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    file.close();
-
-    if (!doc.isArray()) return;
-
-    const QJsonArray items = doc.array();
-    for (const QJsonValue& val : items) {
-        QJsonObject obj = val.toObject();
-        VideoItem item;
-        item.id = obj["id"].toInt();
-        item.type = obj["type"].toString() == "image" ? MediaType::Image : MediaType::Video;
-        item.path = obj["path"].toString();
-        item.originalName = obj["original_name"].toString();
-        item.durationSeconds = obj["duration_s"].toInt(30);
-        item.author = obj["author"].toString();
-        item.sourceUrl = obj["date"].toString();  // Load upload date from sourceUrl field
-        item.bytes = obj["bytes"].toVariant().toLongLong();
-
-        // Verify file exists
-        QString fullPath = m_cacheDir + "/personal/" + item.path;
-        if (QFile::exists(fullPath)) {
-            m_personalCatalog.append(item);
-        }
-    }
-
+    m_personalCatalog = readPersonalCatalog(m_cacheDir + "/personal");
 }
 
 void ScreensaverVideoManager::savePersonalCatalog()
 {
-    QString personalDir = m_cacheDir + "/personal";
-    QDir().mkpath(personalDir);
-
-    QString catalogPath = personalDir + "/catalog.json";
-    QFile file(catalogPath);
-
-    if (!file.open(QIODevice::WriteOnly)) {
-        return;
-    }
-
-    QJsonArray items;
-    for (const VideoItem& item : std::as_const(m_personalCatalog)) {
-        QJsonObject obj;
-        obj["id"] = item.id;
-        obj["type"] = item.isImage() ? "image" : "video";
-        obj["path"] = item.path;
-        if (!item.originalName.isEmpty())
-            obj["original_name"] = item.originalName;
-        obj["duration_s"] = item.durationSeconds;
-        obj["author"] = item.author;
-        obj["date"] = item.sourceUrl;  // Store upload date in sourceUrl field
-        obj["bytes"] = item.bytes;
-        items.append(obj);
-    }
-
-    file.write(QJsonDocument(items).toJson());
-    file.close();
-
+    writePersonalCatalog(m_cacheDir + "/personal", m_personalCatalog);
 }
 
 int ScreensaverVideoManager::generatePersonalMediaId() const

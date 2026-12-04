@@ -440,6 +440,9 @@ private:
     QString getFallbackCachePath() const;
     void updateCacheDirectory();
     void migrateCacheToExternal();
+    // Moves fromRoot/personal into toRoot/personal, merging catalogs. Media whose
+    // name is already there, or whose file will not move, stays behind.
+    void movePersonalMedia(const QString& fromRoot, const QString& toRoot);
 
     // Personal media management
     void loadPersonalCatalog();

@@ -31,6 +31,7 @@
 
 #include "../src/core/appsettings.h"
 #include "../src/core/settings.h"
+#include "../src/core/settings_theme.h"
 #include "../src/remote/screensaverservicesource.h"
 #include "../src/screensaver/screensavervideomanager.h"
 
@@ -229,6 +230,7 @@ private slots:
     void ticketsRejectSymlinkEscapes();
     void backgroundImageCatalogUsesOpaqueValidatedIds();
     void personalOriginalNameSurvivesProcessingAndReload();
+    void personalMediaMovesWithTheCacheAndMerges();
     void ticketRegistryIsBounded();
     void categoryRefreshCompletesAfterManagerProcessesSuccess();
     void categoryRefreshReportsCorrelatedNetworkFailure();
@@ -771,6 +773,56 @@ void tst_ScreensaverMediaTickets::personalOriginalNameSurvivesProcessingAndReloa
     QVERIFY(image.save(duplicatePath));
     QVERIFY(!manager.addPersonalMedia(duplicatePath, QStringLiteral("resized_123.png")));
     QCOMPARE(manager.personalMediaCount(), 1);
+}
+
+void tst_ScreensaverMediaTickets::personalMediaMovesWithTheCacheAndMerges()
+{
+    QStandardPaths::setTestModeEnabled(true);
+    seedScreensaverSettings();
+    QTemporaryDir fromCache;
+    QTemporaryDir toCache;
+    QTemporaryDir input;
+    QVERIFY(fromCache.isValid() && toCache.isValid() && input.isValid());
+    Settings settings;
+    QNetworkAccessManager network;
+    ScreensaverVideoManager manager(&network, &settings, nullptr);
+    QImage image(2, 2, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    const auto add = [&](const QString& name) {
+        const QString path = input.filePath(name);
+        return image.save(path, "PNG") && manager.addPersonalMedia(path, name);
+    };
+
+    // The destination already holds media from an earlier install.
+    isolateManagerCache(manager, toCache.path());
+    const QString toRoot = manager.m_cacheDir;
+    QVERIFY(add(QStringLiteral("Kept.png")));
+    isolateManagerCache(manager, fromCache.path());
+    const QString fromRoot = manager.m_cacheDir;
+    QVERIFY(add(QStringLiteral("Beach.png")));
+    QVERIFY(add(QStringLiteral("KEPT.png")));  // Same name as the destination's: stays behind.
+    const QString beachFrom = fromRoot + QStringLiteral("/personal/1_Beach.png");
+    settings.theme()->setBackgroundImagePath(beachFrom);
+
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("1 personal media file\\(s\\) could not move")));
+    manager.movePersonalMedia(fromRoot, toRoot);
+
+    isolateManagerCache(manager, toRoot);
+    manager.loadPersonalCatalog();
+    QStringList names;
+    for (const QVariant& row : manager.getPersonalMediaList())
+        names << row.toMap().value(QStringLiteral("filename")).toString();
+    QCOMPARE(names, (QStringList{QStringLiteral("Kept.png"), QStringLiteral("Beach.png")}));
+    const QString beachTo = toRoot + QStringLiteral("/personal/2_Beach.png");
+    QVERIFY(QFile::exists(beachTo));
+    QVERIFY(!QFile::exists(beachFrom));
+    QCOMPARE(settings.theme()->backgroundImagePath(), beachTo);
+
+    isolateManagerCache(manager, fromRoot);
+    manager.loadPersonalCatalog();
+    QCOMPARE(manager.personalMediaCount(), 1);
+    QCOMPARE(manager.getPersonalMediaList().first().toMap().value(QStringLiteral("filename")).toString(),
+             QStringLiteral("KEPT.png"));
 }
 
 void tst_ScreensaverMediaTickets::ticketRegistryIsBounded()
