@@ -323,10 +323,10 @@ private slots:
         const QString imagePath = input.filePath(QStringLiteral("Holiday.png"));
         QVERIFY(image.save(imagePath));
         QVERIFY(QDir().mkpath(manager.personalMediaDirectory()));
-        QTemporaryDir stage(QDir(manager.personalMediaDirectory()).filePath(QStringLiteral(".import-XXXXXX")));
-        QVERIFY(stage.isValid());
+        const auto stage = ScreensaverVideoManager::createImportStage(manager.personalMediaDirectory());
+        QVERIFY(stage->isValid());
         const auto prepared = PersonalMediaPreparation::prepare(imagePath, QStringLiteral("Holiday.png"),
-            stage.path(), std::make_shared<std::atomic_bool>(false));
+            stage->path(), std::make_shared<std::atomic_bool>(false));
         QVERIFY2(prepared.reason.isEmpty(), qPrintable(prepared.reason));
         QVERIFY(manager.adoptPreparedPersonalMedia(prepared.path, QStringLiteral("Holiday.png"), prepared.mediaDate));
         QVERIFY(source.revision() > before);

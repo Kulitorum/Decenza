@@ -20,6 +20,7 @@
 #include "backgroundimagecatalog.h"
 
 class Settings;
+class QTemporaryDir;
 class ProfileStorage;
 
 // Media type for catalog items
@@ -323,6 +324,9 @@ public slots:
     void reloadPersonalMedia();
     bool addPersonalMedia(const QString& filePath, const QString& originalName = QString(), const QDateTime& mediaDate = QDateTime());
     static bool personalMediaTypeForFile(const QString& filePath, MediaType* type = nullptr);
+    // A worker's private stage under personalRoot; adoptPreparedPersonalMedia()
+    // accepts a file only from the root itself or from a stage named like this.
+    static std::shared_ptr<QTemporaryDir> createImportStage(const QString& personalRoot);
     // Finalizes a worker-copied file already staged in personalMediaDirectory().
     bool adoptPreparedPersonalMedia(const QString& filePath, const QString& originalName,
                                     const QDateTime& mediaDate = QDateTime(),

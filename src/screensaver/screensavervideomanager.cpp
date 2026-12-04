@@ -24,6 +24,10 @@
 #include <QThreadPool>
 #include <utility>
 
+namespace {
+constexpr QLatin1StringView kImportStagePrefix(".import-");
+}
+
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
 #include <QJniEnvironment>
@@ -2049,7 +2053,7 @@ void ScreensaverVideoManager::adoptUnlistedPersonalMedia()
             if (cancelled->load(std::memory_order_relaxed))
                 return;
             const QString name = QFileInfo(file.path).fileName();
-            auto stage = std::make_shared<QTemporaryDir>(QDir(personalDir).filePath(QStringLiteral(".import-XXXXXX")));
+            const auto stage = createImportStage(personalDir);
             PersonalMediaPreparation::Result prepared;
             if (!stage->isValid())
                 prepared.reason = QStringLiteral("temporaryStorageUnavailable");
@@ -2250,6 +2254,11 @@ bool ScreensaverVideoManager::personalMediaTypeForFile(const QString& filePath, 
     return false;
 }
 
+std::shared_ptr<QTemporaryDir> ScreensaverVideoManager::createImportStage(const QString& personalRoot)
+{
+    return std::make_shared<QTemporaryDir>(QDir(personalRoot).filePath(kImportStagePrefix + QStringLiteral("XXXXXX")));
+}
+
 bool ScreensaverVideoManager::adoptPreparedPersonalMedia(const QString& filePath,
                                                          const QString& originalName,
                                                          const QDateTime& mediaDate,
@@ -2263,7 +2272,7 @@ bool ScreensaverVideoManager::adoptPreparedPersonalMedia(const QString& filePath
     const bool inRestoreStage = personalRoot.exists(QFileInfo(inputDir).fileName())
         && inputDir.startsWith(QDir::cleanPath(personalDir) + QDir::separator())
         && (QFileInfo(inputDir).fileName().startsWith(QStringLiteral(".restore-"))
-            || QFileInfo(inputDir).fileName().startsWith(QStringLiteral(".import-")));
+            || QFileInfo(inputDir).fileName().startsWith(kImportStagePrefix));
     if (!input.isFile() || input.isSymLink() || (!inPersonalRoot && !inRestoreStage))
         return false;
     MediaType type;
