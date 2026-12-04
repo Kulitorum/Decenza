@@ -154,6 +154,14 @@ Item {
         return screensaverPreferenceWrite.displayedValue(name, value === undefined ? fallback : value)
     }
 
+    // The host names categories; only the virtual "personal" one is ours to label.
+    function categoryLabel(id: string, name: string): string {
+        if (id !== "personal")
+            return name
+        return TranslationManager.translate("settings.screensaver.personalCategory", "Personal (%1)")
+            .arg(ScreensaverService.state.personalMediaCount)
+    }
+
     function writeScreenPreference(name, value) {
         if (!screensaverPreferenceWrite.ready) {
             preferenceError.show(TranslationManager.translate("common.settingsNotReady", "Settings are not connected yet."))
@@ -883,7 +891,7 @@ Item {
                         }
 
                         contentItem: Text {
-                            text: delegate.modelData ? delegate.modelData.name : ""
+                            text: delegate.modelData ? screensaverTab.categoryLabel(delegate.modelData.id, delegate.modelData.name) : ""
                             color: delegate.highlighted ? Theme.primaryContrastColor : Theme.textColor
                             font.pixelSize: Theme.scaled(14)
                             font.bold: delegate.highlighted
@@ -894,7 +902,7 @@ Item {
                         // contentItem is set rather than `text`, so Qt derives no
                         // default accessible name from this row.
                         Accessible.role: Accessible.Button
-                        Accessible.name: delegate.modelData ? delegate.modelData.name : ""
+                        Accessible.name: delegate.modelData ? screensaverTab.categoryLabel(delegate.modelData.id, delegate.modelData.name) : ""
                         Accessible.focusable: true
                         Accessible.checkable: true
                         Accessible.checked: delegate.highlighted
@@ -1351,7 +1359,8 @@ Item {
                     }
 
                     Text {
-                        text: ScreensaverService.state.selectedCategoryName
+                        text: screensaverTab.categoryLabel(ScreensaverService.state.selectedCategoryId,
+                                                           ScreensaverService.state.selectedCategoryName)
                         color: Theme.primaryColor
                         font.pixelSize: Theme.scaled(16)
                         font.bold: true
