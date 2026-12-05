@@ -14,10 +14,13 @@
 #include <QJsonObject>
 #include <QHash>
 #include <QStringList>
+#include <atomic>
 #include <functional>
+#include <memory>
 #include "backgroundimagecatalog.h"
 
 class Settings;
+class QTemporaryDir;
 class ProfileStorage;
 
 // Media type for catalog items
@@ -321,6 +324,9 @@ public slots:
     void reloadPersonalMedia();
     bool addPersonalMedia(const QString& filePath, const QString& originalName = QString(), const QDateTime& mediaDate = QDateTime());
     static bool personalMediaTypeForFile(const QString& filePath, MediaType* type = nullptr);
+    // A worker's private stage under personalRoot; adoptPreparedPersonalMedia()
+    // accepts a file only from the root itself or from a stage named like this.
+    static std::shared_ptr<QTemporaryDir> createImportStage(const QString& personalRoot);
     // Finalizes a worker-copied file already staged in personalMediaDirectory().
     bool adoptPreparedPersonalMedia(const QString& filePath, const QString& originalName,
                                     const QDateTime& mediaDate = QDateTime(),
@@ -445,6 +451,10 @@ private:
     void loadPersonalCatalog();
     void savePersonalCatalog();
     int generatePersonalMediaId() const;
+    // Adds media files copied straight into personalMediaDirectory(), preparing
+    // each the way an upload is, on a worker thread. Deliberately undocumented:
+    // the upload button is the supported path, this only rescues hand copies.
+    void adoptUnlistedPersonalMedia();
 
 private:
 #ifdef DECENZA_TESTING
@@ -511,6 +521,9 @@ private:
 
     // Personal media state
     QList<VideoItem> m_personalCatalog;
+    std::shared_ptr<std::atomic_bool> m_personalScanCancelled;
+    bool m_personalScanInFlight = false;
+    bool m_personalScanAgain = false;
     bool m_showDateOnPersonal = false;
 
     // Screen dimming

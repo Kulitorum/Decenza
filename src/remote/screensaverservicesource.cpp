@@ -204,7 +204,7 @@ void NativeScreensaverServiceSource::importMedia(QString requestId, QString tran
     QThreadPool::globalInstance()->start(QRunnable::create(
         [guard, context, upload, input, originalName, personalRoot, catalogGeneration, requestId, clientId, cancelled] {
         QDir().mkpath(personalRoot);
-        auto stage = std::make_shared<QTemporaryDir>(QDir(personalRoot).filePath(QStringLiteral(".import-XXXXXX")));
+        auto stage = ScreensaverVideoManager::createImportStage(personalRoot);
         PersonalMediaPreparation::Result prepared;
         if (!stage->isValid()) prepared.reason = QStringLiteral("temporaryStorageUnavailable");
         else prepared = PersonalMediaPreparation::prepare(input, originalName, stage->path(), cancelled);
