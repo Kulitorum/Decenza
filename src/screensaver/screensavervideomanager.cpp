@@ -16,6 +16,7 @@
 #include <QSet>
 #include <QRegularExpression>
 #include <QUuid>
+#include <QSaveFile>
 #include <algorithm>
 #include <utility>
 
@@ -93,7 +94,8 @@ QList<VideoItem> readPersonalCatalog(const QString& personalDir)
 bool writePersonalCatalog(const QString& personalDir, const QList<VideoItem>& catalog)
 {
     QDir().mkpath(personalDir);
-    QFile file(personalDir + "/catalog.json");
+    // Swapped in only once fully written: a failed write keeps the previous list.
+    QSaveFile file(personalDir + "/catalog.json");
     if (!file.open(QIODevice::WriteOnly))
         return false;
 
@@ -112,7 +114,11 @@ bool writePersonalCatalog(const QString& personalDir, const QList<VideoItem>& ca
         items.append(obj);
     }
     const QByteArray json = QJsonDocument(items).toJson();
-    return file.write(json) == json.size() && file.flush();
+    if (file.write(json) != json.size()) {
+        file.cancelWriting();
+        return false;
+    }
+    return file.commit();
 }
 }
 
