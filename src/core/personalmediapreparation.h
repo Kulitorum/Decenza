@@ -14,6 +14,9 @@ bool resizeVideo(const QString& inputPath, const QString& outputPath, int maxWid
 QDateTime extractImageDate(const QString& imagePath, const std::shared_ptr<std::atomic_bool>& cancelled = {});
 QDateTime extractVideoDate(const QString& videoPath, const std::shared_ptr<std::atomic_bool>& cancelled = {});
 
+// The formats prepare() accepts, by file name.
+bool acceptsFileName(const QString& fileName);
+
 struct Result {
     QString path;
     QDateTime mediaDate;

@@ -813,6 +813,40 @@ void tst_ScreensaverMediaTickets::copiedPersonalMediaIsAdoptedAndPlayable()
     QThreadPool::globalInstance()->waitForDone();
     QCoreApplication::processEvents();
     QCOMPARE(manager.personalMediaCount(), 1);
+
+    const auto copyIn = [&personal](const QString& name) {
+        QFile file(personal.filePath(name));
+        return file.open(QIODevice::WriteOnly) && file.write(mediaPng()) == mediaPng().size();
+    };
+
+    // A format prepare() cannot take is left alone, not retried with a WARN.
+    QVERIFY(copyIn(QStringLiteral("Old.avi")));
+    // A file that changes before its completion runs is neither added nor deleted.
+    QVERIFY(copyIn(QStringLiteral("Changing.png")));
+    manager.reloadPersonalMedia();
+    QThreadPool::globalInstance()->waitForDone();  // completion is queued, not yet run
+    QFile changing(personal.filePath(QStringLiteral("Changing.png")));
+    QVERIFY(changing.open(QIODevice::Append));
+    QVERIFY(changing.setFileTime(QDateTime::currentDateTime().addSecs(60), QFileDevice::FileModificationTime));
+    changing.close();
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("Changing\\.png: it changed while it was prepared")));
+    QCoreApplication::processEvents();
+    QCOMPARE(manager.personalMediaCount(), 1);
+    QVERIFY(QFile::exists(changing.fileName()));
+    QVERIFY(QFile::exists(personal.filePath(QStringLiteral("Old.avi"))));
+    QVERIFY(QFile::remove(changing.fileName()));
+
+    // Clearing cancels a scan in flight: what it prepared never lands.
+    QVERIFY(copyIn(QStringLiteral("Late.png")));
+    manager.reloadPersonalMedia();
+    manager.clearPersonalMedia();
+    QThreadPool::globalInstance()->waitForDone();
+    QCoreApplication::processEvents();
+    QCOMPARE(manager.personalMediaCount(), 0);
+    QVERIFY(QFile::exists(personal.filePath(QStringLiteral("Late.png"))));
+    // The cancelled scan still released the in-flight flag, so the next one runs.
+    manager.reloadPersonalMedia();
+    QTRY_COMPARE(manager.personalMediaCount(), 1);
 }
 
 void tst_ScreensaverMediaTickets::ticketRegistryIsBounded()
