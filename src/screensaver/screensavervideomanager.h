@@ -324,8 +324,13 @@ public slots:
     void reloadPersonalMedia();
     bool addPersonalMedia(const QString& filePath, const QString& originalName = QString(), const QDateTime& mediaDate = QDateTime());
     static bool personalMediaTypeForFile(const QString& filePath, MediaType* type = nullptr);
-    // A worker's private stage under personalRoot; adoptPreparedPersonalMedia()
-    // accepts a file only from the root itself or from a stage named like this.
+public:
+    // adoptPreparedPersonalMedia() accepts a file only from the personal root or
+    // from a subdirectory named with one of these prefixes.
+    static constexpr QLatin1StringView ImportStagePrefix{".import-"};
+    static constexpr QLatin1StringView RestoreStagePrefix{".restore-"};
+public slots:
+    // A worker's private import stage under personalRoot.
     static std::shared_ptr<QTemporaryDir> createImportStage(const QString& personalRoot);
     // Finalizes a worker-copied file already staged in personalMediaDirectory().
     bool adoptPreparedPersonalMedia(const QString& filePath, const QString& originalName,

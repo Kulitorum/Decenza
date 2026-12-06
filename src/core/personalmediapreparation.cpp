@@ -319,21 +319,6 @@ QDateTime extractVideoDate(const QString& videoPath, const std::shared_ptr<std::
 #endif
 }
 
-namespace {
-bool isImageSuffix(const QString& ext)
-{
-    return QStringList{QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"),
-        QStringLiteral("gif"), QStringLiteral("webp")}.contains(ext);
-}
-} // namespace
-
-bool acceptsFileName(const QString& fileName)
-{
-    const QString ext = QFileInfo(fileName).suffix().toLower();
-    return isImageSuffix(ext)
-        || QStringList{QStringLiteral("mp4"), QStringLiteral("webm"), QStringLiteral("mov")}.contains(ext);
-}
-
 Result prepare(const QString& inputPath, const QString& originalName,
                const QString& outputDirectory, const std::shared_ptr<std::atomic_bool>& cancelled)
 {

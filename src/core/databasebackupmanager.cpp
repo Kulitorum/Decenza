@@ -977,7 +977,7 @@ bool DatabaseBackupManager::restoreBackupFile(const QString& path, bool merge,
             if (!personalMediaDir.isEmpty() && hasScreensaverManager) {
                 QDir().mkpath(personalMediaDir);
                 mediaStage = std::make_shared<QTemporaryDir>(
-                    QDir(personalMediaDir).filePath(QStringLiteral(".restore-XXXXXX")));
+                    QDir(personalMediaDir).filePath(ScreensaverVideoManager::RestoreStagePrefix + QStringLiteral("XXXXXX")));
                 mediaStageReady = mediaStage->isValid();
                 if (!mediaStageReady) {
                     errors << qMakePair(QStringLiteral("backup.error.mediaStageFailed"),

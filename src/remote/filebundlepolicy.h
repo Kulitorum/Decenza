@@ -6,6 +6,7 @@
 #include <QStringList>
 
 #include "servicevalue.h"
+#include "../core/personalmediapreparation.h"
 
 namespace FileBundlePolicy {
 
@@ -13,7 +14,7 @@ inline constexpr int MaximumBundleBytes = 128 * 1024 * 1024;
 inline constexpr int MaximumChunkBytes = 48 * 1024;
 inline constexpr int MaximumLanguageJsonBytes = 8 * 1024 * 1024;
 inline constexpr int MaximumLogBytes = 4 * 1024 * 1024;
-inline constexpr int MaximumPersonalMediaBytes = 500 * 1024 * 1024;
+inline constexpr int MaximumPersonalMediaBytes = int(PersonalMediaPreparation::MaximumFileBytes);
 inline constexpr int MaximumApkBytes = 500 * 1024 * 1024;
 inline constexpr qint64 MaximumBackupBytes = ServiceValue::MaximumExactInteger;
 inline constexpr int IdleTimeoutMs = 5 * 60 * 1000;
@@ -65,9 +66,7 @@ inline bool validUploadFilename(const QString& kind, const QString& name)
     if (kind == QLatin1String("languageJson")) return suffix == QLatin1String("json");
     if (kind == QLatin1String("apkFile")) return suffix == QLatin1String("apk");
     if (kind == QLatin1String("personalMediaFile"))
-        return QStringList{QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"),
-            QStringLiteral("gif"), QStringLiteral("webp"), QStringLiteral("mp4"),
-            QStringLiteral("webm"), QStringLiteral("mov")}.contains(suffix);
+        return PersonalMediaPreparation::acceptsSuffix(suffix);
     if (kind == QLatin1String("backupArchive"))
         return suffix == QLatin1String("zip") || suffix == QLatin1String("dcbackup");
     return false;
