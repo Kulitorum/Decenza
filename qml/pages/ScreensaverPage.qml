@@ -200,6 +200,10 @@ T.Page {
         function onItemCountChanged() {
             if (ScreensaverService.ready && !screensaverPage.mediaPlaying && ScreensaverService.state.itemCount > 0)
                 screensaverPage.playNextMedia()
+            screensaverPage.resumeImageRotation()
+        }
+        function onPersonalMediaCountChanged() {
+            screensaverPage.resumeImageRotation()
         }
         function onDimPercentChanged() {
             screensaverPage.refreshDimming(false)
@@ -512,6 +516,14 @@ T.Page {
 
         // Try next cached media
         playNextMedia()
+    }
+
+    // A lone image leaves the countdown stopped; a second one arriving while it
+    // shows changes no image status, so nothing else would start it.
+    function resumeImageRotation(): void {
+        const slot = useFirstImage ? imageDisplay1 : imageDisplay2
+        if (mediaPlaying && isCurrentItemImage && !imageDisplayTimer.running && slot.status === Image.Ready)
+            imageSlotSettled(slot)
     }
 
     function imageSlotSettled(slot: Image): void {
