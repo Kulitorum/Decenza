@@ -327,10 +327,8 @@ Result prepare(const QString& inputPath, const QString& originalName,
     if (isCancelled()) { result.reason = QStringLiteral("cancelled"); return result; }
     const QFileInfo input(inputPath);
     const QString ext = QFileInfo(originalName).suffix().toLower();
-    const bool image = QStringList{QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"),
-        QStringLiteral("gif"), QStringLiteral("webp")}.contains(ext);
-    const bool video = QStringList{QStringLiteral("mp4"), QStringLiteral("webm"), QStringLiteral("mov")}.contains(ext);
-    if ((!image && !video) || originalName != QFileInfo(originalName).fileName()
+    const bool image = isImageSuffix(ext);
+    if (!acceptsFileName(originalName) || originalName != QFileInfo(originalName).fileName()
         || originalName.contains(QLatin1Char('\\'))
         || input.isSymLink() || !input.isFile() || input.size() <= 0 || input.size() > MaximumFileBytes) {
         result.reason = QStringLiteral("invalidMedia"); return result;

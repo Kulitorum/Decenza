@@ -16,6 +16,7 @@
 #include <QSet>
 #include <QRegularExpression>
 #include <QUuid>
+#include <QTemporaryDir>
 #include <QSaveFile>
 #include <algorithm>
 #include <utility>
@@ -199,6 +200,16 @@ ScreensaverVideoManager::ScreensaverVideoManager(QNetworkAccessManager* networkM
     loadCacheIndex();
     loadPersonalCatalog();
     updateCacheUsedBytes();
+
+    // Playback reads m_catalog, which for the personal category is a copy taken
+    // when the category was chosen; without this a new photo waited for a restart.
+    connect(this, &ScreensaverVideoManager::personalMediaChanged, this, [this] {
+        if (!isPersonalCategory())
+            return;
+        m_catalog = m_personalCatalog;
+        m_lastPlayedIndex = -1;
+        emit catalogUpdated();
+    });
 
 //             << "Personal media:" << m_personalCatalog.size()
 //             << "Cache used:" << (m_cacheUsedBytes / 1024 / 1024) << "MB"
@@ -2173,16 +2184,9 @@ bool ScreensaverVideoManager::addPersonalMedia(const QString& filePath, const QS
         return false;
     }
 
-    // Determine media type from extension
-    QString ext = fileInfo.suffix().toLower();
     MediaType type;
-    if (ext == "mp4" || ext == "webm" || ext == "mov" || ext == "avi") {
-        type = MediaType::Video;
-    } else if (ext == "jpg" || ext == "jpeg" || ext == "png" || ext == "gif" || ext == "webp") {
-        type = MediaType::Image;
-    } else {
+    if (!personalMediaTypeForFile(filePath, &type))
         return false;
-    }
 
     // Resizing can give the input a temporary basename; retain the upload name
     // separately so presentation and duplicate checks survive that conversion.
@@ -2240,6 +2244,8 @@ bool ScreensaverVideoManager::addPersonalMedia(const QString& filePath, const QS
     return true;
 }
 
+// Wider than PersonalMediaPreparation::acceptsFileName(): catalogs and backups
+// from before preparation existed can hold .avi.
 bool ScreensaverVideoManager::personalMediaTypeForFile(const QString& filePath, MediaType* type)
 {
     const QString ext = QFileInfo(filePath).suffix().toLower();
@@ -2254,6 +2260,11 @@ bool ScreensaverVideoManager::personalMediaTypeForFile(const QString& filePath, 
     return false;
 }
 
+std::shared_ptr<QTemporaryDir> ScreensaverVideoManager::createImportStage(const QString& personalRoot)
+{
+    return std::make_shared<QTemporaryDir>(QDir(personalRoot).filePath(ImportStagePrefix + QStringLiteral("XXXXXX")));
+}
+
 bool ScreensaverVideoManager::adoptPreparedPersonalMedia(const QString& filePath,
                                                          const QString& originalName,
                                                          const QDateTime& mediaDate,
@@ -2266,8 +2277,8 @@ bool ScreensaverVideoManager::adoptPreparedPersonalMedia(const QString& filePath
     const bool inPersonalRoot = inputDir == QDir::cleanPath(personalDir);
     const bool inRestoreStage = personalRoot.exists(QFileInfo(inputDir).fileName())
         && inputDir.startsWith(QDir::cleanPath(personalDir) + QDir::separator())
-        && (QFileInfo(inputDir).fileName().startsWith(QStringLiteral(".restore-"))
-            || QFileInfo(inputDir).fileName().startsWith(QStringLiteral(".import-")));
+        && (QFileInfo(inputDir).fileName().startsWith(RestoreStagePrefix)
+            || QFileInfo(inputDir).fileName().startsWith(ImportStagePrefix));
     if (!input.isFile() || input.isSymLink() || (!inPersonalRoot && !inRestoreStage))
         return false;
     MediaType type;

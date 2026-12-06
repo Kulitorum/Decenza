@@ -15,9 +15,11 @@
 #include <QHash>
 #include <QStringList>
 #include <functional>
+#include <memory>
 #include "backgroundimagecatalog.h"
 
 class Settings;
+class QTemporaryDir;
 class ProfileStorage;
 
 // Media type for catalog items
@@ -321,6 +323,14 @@ public slots:
     void reloadPersonalMedia();
     bool addPersonalMedia(const QString& filePath, const QString& originalName = QString(), const QDateTime& mediaDate = QDateTime());
     static bool personalMediaTypeForFile(const QString& filePath, MediaType* type = nullptr);
+public:
+    // adoptPreparedPersonalMedia() accepts a file only from the personal root or
+    // from a subdirectory named with one of these prefixes.
+    static constexpr QLatin1StringView ImportStagePrefix{".import-"};
+    static constexpr QLatin1StringView RestoreStagePrefix{".restore-"};
+public slots:
+    // A worker's private import stage under personalRoot.
+    static std::shared_ptr<QTemporaryDir> createImportStage(const QString& personalRoot);
     // Finalizes a worker-copied file already staged in personalMediaDirectory().
     bool adoptPreparedPersonalMedia(const QString& filePath, const QString& originalName,
                                     const QDateTime& mediaDate = QDateTime(),

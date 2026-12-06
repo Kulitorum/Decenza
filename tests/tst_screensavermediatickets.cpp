@@ -725,7 +725,9 @@ void tst_ScreensaverMediaTickets::personalOriginalNameSurvivesProcessingAndReloa
     QNetworkAccessManager network;
     ScreensaverVideoManager manager(&network, &settings, nullptr);
     isolateManagerCache(manager, cache.path());
+    manager.m_selectedCategoryId = QStringLiteral("personal");
     QVERIFY(manager.addPersonalMedia(processedPath, originalName));
+    QCOMPARE(manager.m_catalog.size(), 1);  // A running personal rotation sees the upload at once.
     const QVariantMap stored = manager.getPersonalMediaList().first().toMap();
     const QString storedPath = stored.value(QStringLiteral("path")).toString();
     QCOMPARE(stored.value(QStringLiteral("filename")).toString(), originalName);

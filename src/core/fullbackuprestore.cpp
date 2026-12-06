@@ -531,7 +531,7 @@ void FullBackupRestore::applyNonShotData(const std::shared_ptr<PreparedArchive>&
             continue;
         }
         const QString temporary = QDir(mediaDir).filePath(
-            QStringLiteral(".restore-%1-%2.%3").arg(m_active->requestId,
+            ScreensaverVideoManager::RestoreStagePrefix + QStringLiteral("%1-%2.%3").arg(m_active->requestId,
                 QUuid::createUuid().toString(QUuid::WithoutBraces), QFileInfo(filename).suffix()));
         stagedMedia->append({file.path, temporary, {}, originalName});
     }
