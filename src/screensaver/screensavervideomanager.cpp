@@ -4,7 +4,6 @@
 #include "core/settings.h"
 #include "core/settings_theme.h"
 #include "core/profilestorage.h"
-#include "core/personalmediapreparation.h"
 
 #include <QStandardPaths>
 #include <QDir>
@@ -17,11 +16,7 @@
 #include <QSet>
 #include <QRegularExpression>
 #include <QUuid>
-#include <QCoreApplication>
-#include <QPointer>
-#include <QRunnable>
 #include <QTemporaryDir>
-#include <QThreadPool>
 #include <QSaveFile>
 #include <algorithm>
 #include <utility>
@@ -215,7 +210,6 @@ ScreensaverVideoManager::ScreensaverVideoManager(QNetworkAccessManager* networkM
         m_lastPlayedIndex = -1;
         emit catalogUpdated();
     });
-    adoptUnlistedPersonalMedia();
 
 //             << "Personal media:" << m_personalCatalog.size()
 //             << "Cache used:" << (m_cacheUsedBytes / 1024 / 1024) << "MB"
@@ -230,8 +224,6 @@ ScreensaverVideoManager::ScreensaverVideoManager(QNetworkAccessManager* networkM
 
 ScreensaverVideoManager::~ScreensaverVideoManager()
 {
-    if (m_personalScanCancelled)
-        m_personalScanCancelled->store(true, std::memory_order_relaxed);
     stopBackgroundDownload();
     saveCacheIndex();
 }
@@ -2162,95 +2154,6 @@ void ScreensaverVideoManager::reloadPersonalMedia()
 {
     loadPersonalCatalog();
     emit personalMediaChanged();
-    adoptUnlistedPersonalMedia();
-}
-
-void ScreensaverVideoManager::adoptUnlistedPersonalMedia()
-{
-    if (m_personalScanInFlight) {
-        m_personalScanAgain = true;
-        return;
-    }
-
-    const QString personalDir = personalMediaDirectory();
-    QSet<QString> listedPaths;
-    QSet<QString> listedNames;
-    for (const VideoItem& item : std::as_const(m_personalCatalog)) {
-        listedPaths.insert(item.path);
-        listedNames.insert(personalOriginalName(item).toCaseFolded());
-    }
-
-    m_personalScanInFlight = true;
-    m_personalScanCancelled = std::make_shared<std::atomic_bool>(false);
-    const auto cancelled = m_personalScanCancelled;
-    const QPointer<ScreensaverVideoManager> guard(this);
-    QObject* context = QCoreApplication::instance();
-    // Listing shared storage and preparing each file (ffmpeg for video) both
-    // run off the main thread. The guard is only read on the main thread,
-    // after the queued hop. The last hop always posts, cancelled or not, so
-    // m_personalScanInFlight is always cleared.
-    QThreadPool::globalInstance()->start(QRunnable::create([guard, context, personalDir, listedPaths, listedNames, cancelled] {
-        // Size and time identify the file the scan prepared: a file still
-        // being copied, or replaced while it was prepared, is left alone.
-        struct CopiedFile { QString path; QString name; qint64 size; QDateTime modified; };
-        QList<CopiedFile> copied;
-        // Root files only: uploads and restores stage in hidden subdirectories.
-        const QFileInfoList files = QDir(personalDir).entryInfoList(QDir::Files | QDir::NoSymLinks);
-        for (const QFileInfo& file : files) {
-            const QString name = file.fileName();
-            // Restore temp files are dotfiles, which Windows does not treat as hidden.
-            if (name.startsWith(QLatin1Char('.')) || listedPaths.contains(name)
-                || !PersonalMediaPreparation::acceptsFileName(name))
-                continue;
-            if (listedNames.contains(name.toCaseFolded())) {
-                SCREENSAVER_WARN_STDERR("Personal", QStringLiteral("Not adding copied file %1: personal media already has one with that name").arg(name));
-                continue;
-            }
-            copied.append({file.absoluteFilePath(), name, file.size(), file.lastModified()});
-        }
-        if (!copied.isEmpty())
-            SCREENSAVER_INFO_STDERR("Personal", QStringLiteral("Adding %1 file(s) copied into %2").arg(copied.size()).arg(personalDir));
-
-        for (const CopiedFile& file : copied) {
-            if (cancelled->load(std::memory_order_relaxed))
-                break;
-            const auto stage = createImportStage(personalDir);
-            PersonalMediaPreparation::Result prepared;
-            if (!stage->isValid())
-                prepared.reason = QStringLiteral("temporaryStorageUnavailable");
-            else
-                prepared = PersonalMediaPreparation::prepare(file.path, file.name, stage->path(), cancelled);
-            QMetaObject::invokeMethod(context, [guard, stage, prepared, file, cancelled] {
-                // A clear or replace restore cancels the scan: nothing it
-                // prepared may land in the catalog that replaced the old one.
-                if (!guard || cancelled->load(std::memory_order_relaxed))
-                    return;
-                if (!prepared.reason.isEmpty()) {
-                    SCREENSAVER_WARN_STDERR("Personal", QStringLiteral("Could not add copied file %1: %2").arg(file.name, prepared.reason));
-                    return;
-                }
-                const QFileInfo now(file.path);
-                if (!now.isFile() || now.size() != file.size || now.lastModified() != file.modified) {
-                    SCREENSAVER_WARN_STDERR("Personal", QStringLiteral("Not adding copied file %1: it changed while it was prepared").arg(file.name));
-                    return;
-                }
-                const QDateTime date = prepared.mediaDate.isValid() ? prepared.mediaDate : file.modified;
-                if (!guard->adoptPreparedPersonalMedia(prepared.path, file.name, date)) {
-                    SCREENSAVER_WARN_STDERR("Personal", QStringLiteral("Could not add copied file %1: adoption failed").arg(file.name));
-                    return;
-                }
-                QFile::remove(file.path);
-                SCREENSAVER_INFO_STDERR("Personal", QStringLiteral("Added copied file %1").arg(file.name));
-            }, Qt::QueuedConnection);
-        }
-        QMetaObject::invokeMethod(context, [guard] {
-            if (!guard)
-                return;
-            guard->m_personalScanInFlight = false;
-            if (std::exchange(guard->m_personalScanAgain, false))
-                guard->adoptUnlistedPersonalMedia();
-        }, Qt::QueuedConnection);
-    }));
 }
 
 void ScreensaverVideoManager::loadPersonalCatalog()
@@ -2590,10 +2493,6 @@ bool ScreensaverVideoManager::deletePersonalMedia(int mediaId)
 
 void ScreensaverVideoManager::clearPersonalMedia()
 {
-    // A scan still preparing hand-copied files must not add them afterwards.
-    if (m_personalScanCancelled)
-        m_personalScanCancelled->store(true, std::memory_order_relaxed);
-
     QString personalDir = m_cacheDir + "/personal";
 
     for (const VideoItem& item : std::as_const(m_personalCatalog)) {

@@ -14,7 +14,6 @@
 #include <QJsonObject>
 #include <QHash>
 #include <QStringList>
-#include <atomic>
 #include <functional>
 #include <memory>
 #include "backgroundimagecatalog.h"
@@ -459,10 +458,6 @@ private:
     void loadPersonalCatalog();
     void savePersonalCatalog();
     int generatePersonalMediaId() const;
-    // Adds media files copied straight into personalMediaDirectory(), preparing
-    // each the way an upload is, on a worker thread. Deliberately undocumented:
-    // the upload button is the supported path, this only rescues hand copies.
-    void adoptUnlistedPersonalMedia();
 
 private:
 #ifdef DECENZA_TESTING
@@ -529,9 +524,6 @@ private:
 
     // Personal media state
     QList<VideoItem> m_personalCatalog;
-    std::shared_ptr<std::atomic_bool> m_personalScanCancelled;
-    bool m_personalScanInFlight = false;
-    bool m_personalScanAgain = false;
     bool m_showDateOnPersonal = false;
 
     // Screen dimming
