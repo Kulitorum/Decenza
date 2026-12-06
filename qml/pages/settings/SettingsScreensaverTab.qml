@@ -897,6 +897,7 @@ Item {
                             font.bold: delegate.highlighted
                             verticalAlignment: Text.AlignVCenter
                             leftPadding: Theme.scaled(10)
+                            Accessible.ignored: true  // The row's Accessible.name carries it.
                         }
 
                         // contentItem is set rather than `text`, so Qt derives no
