@@ -714,7 +714,11 @@ bool LocalFileSelection::beginSaveFileAtPath(const QString& requestId,
         || m_saveFiles.size() >= 1 || m_saveFiles.contains(requestId))
         return false;
     auto* output = new QSaveFile(path, this);
-    output->setDirectWriteFallback(false);
+    // Android's save picker returns a content:// document, which QSaveFile cannot rename onto and
+    // refuses without direct write (qtbase/src/corelib/io/qsavefile.cpp, the Q_OS_ANDROID
+    // "content:// virtual file" branch, Qt 6.12.1). That document is new and empty, so writing it
+    // directly risks no existing file; a failed save leaves it partial. Local paths stay atomic.
+    output->setDirectWriteFallback(path.startsWith(QLatin1String("content://")));
     if (!output->open(QIODevice::WriteOnly)) {
         output->deleteLater();
         return false;
