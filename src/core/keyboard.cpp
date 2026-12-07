@@ -92,6 +92,7 @@ void Keyboard::installDiagnostics()
                    .arg(im->isVisible() ? "true" : "false")
                    .arg(qRound(r.height()))
                    .arg(describe(qGuiApp->focusObject()));
+        logAndroidState("visibility changed");
     });
 
     // Every focus change reaches this, but only a move into, out of, or between text inputs is
