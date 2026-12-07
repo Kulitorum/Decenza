@@ -43,6 +43,12 @@ public:
     bool visible() const;
     QRectF rectangle() const;
 
+    // Logs the keyboard path under [App][SoftKeyboard] for the life of the app: which item has input
+    // focus, every show/hide request, whether the keyboard became visible, and when Qt's
+    // accessibility bridge turns on or off. On Android each line is paired with the activity's own
+    // view of focus and the IME. #2313.
+    static void installDiagnostics();
+
 public slots:
     // Commit the pre-edit text the IME is still holding.
     //
