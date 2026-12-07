@@ -73,6 +73,7 @@ private:
         qint64 offset = 0;
         std::shared_ptr<BrowserParts> browserParts;
         QSaveFile* nativeFile = nullptr;
+        // A file this save created, removed if the save does not complete.
         QString reservedPath{};
     };
     struct SelectedFile {

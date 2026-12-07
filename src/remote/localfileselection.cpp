@@ -47,6 +47,17 @@ bool validSaveFormat(const QString& name, qint64 bytes, const QString& mimeType,
         || (suffix == QLatin1String("log") && bytes <= FileBundlePolicy::MaximumLogBytes
             && mimeType == QLatin1String("text/plain") && filter == QLatin1String("Log files (*.log)")));
 }
+
+#ifndef __EMSCRIPTEN__
+// The Android save picker returns a content:// document it has just created, empty. QSaveFile
+// cannot rename onto one and refuses it without direct write (qtbase/src/corelib/io/qsavefile.cpp,
+// the Q_OS_ANDROID "content:// virtual file" branch, Qt 6.12.1). Being new, it is ours to delete
+// when the save does not complete.
+bool isPickerDocument(const QString& path)
+{
+    return path.startsWith(QLatin1String("content://"));
+}
+#endif
 }
 
 #ifdef __EMSCRIPTEN__
@@ -657,6 +668,8 @@ bool LocalFileSelection::beginSaveFile(const QString& requestId, const QString& 
         dialog->deleteLater();
         const bool ready = accepted && !path.isEmpty()
             && beginSaveFileAtPath(requestId, safeName, totalBytes, path, mimeType, filter);
+        if (accepted && !ready && isPickerDocument(path))
+            QFile::remove(path);
         queueSaveFileReady(requestId, generation, ready,
             ready ? QString() : accepted ? QStringLiteral("saveFailed") : QStringLiteral("saveCancelled"));
     };
@@ -714,16 +727,15 @@ bool LocalFileSelection::beginSaveFileAtPath(const QString& requestId,
         || m_saveFiles.size() >= 1 || m_saveFiles.contains(requestId))
         return false;
     auto* output = new QSaveFile(path, this);
-    // Android's save picker returns a content:// document, which QSaveFile cannot rename onto and
-    // refuses without direct write (qtbase/src/corelib/io/qsavefile.cpp, the Q_OS_ANDROID
-    // "content:// virtual file" branch, Qt 6.12.1). That document is new and empty, so writing it
-    // directly risks no existing file; a failed save leaves it partial. Local paths stay atomic.
-    output->setDirectWriteFallback(path.startsWith(QLatin1String("content://")));
+    // Local paths keep QSaveFile's atomic write-then-rename.
+    const bool pickerDocument = isPickerDocument(path);
+    output->setDirectWriteFallback(pickerDocument);
     if (!output->open(QIODevice::WriteOnly)) {
         output->deleteLater();
         return false;
     }
-    m_saveFiles.insert(requestId, SaveFile{safeName, mimeType, totalBytes, 0, {}, output});
+    m_saveFiles.insert(requestId, SaveFile{safeName, mimeType, totalBytes, 0, {}, output,
+                                           pickerDocument ? path : QString()});
     return true;
 #endif
 }
