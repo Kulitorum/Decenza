@@ -1,10 +1,16 @@
 package io.github.kulitorum.decenza_de1;
 
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.DeadObjectException;
 import android.util.Log;
+import android.view.View;
+import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
+import android.view.inputmethod.InputMethodManager;
 
 import org.qtproject.qt.android.bindings.QtActivity;
 
@@ -20,6 +26,7 @@ public class DecenzaActivity extends QtActivity {
 
     private static final String TAG = "DecenzaActivity";
     private Thread.UncaughtExceptionHandler defaultHandler;
+    private Boolean lastImeVisible;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -31,6 +38,7 @@ public class DecenzaActivity extends QtActivity {
         super.onCreate(savedInstanceState);
         StorageHelper.init(this);
         DiagnosticLog.d("App", TAG, "=== LIFECYCLE: onCreate ===");
+        installKeyboardDiagnostics();
 
         // Start the shutdown service so onTaskRemoved() will be called
         // when the app is swiped away from recent tasks
@@ -80,6 +88,63 @@ public class DecenzaActivity extends QtActivity {
                 + " - retargeting to " + getClass().getName() + " so Qt loads its libraries");
         intent.setComponent(new ComponentName(this, getClass()));
         setIntent(intent);
+    }
+
+    // Android's half of the [App][SoftKeyboard] trace (#2313); the Qt half is Keyboard::installDiagnostics().
+    // Android shows the IME only for a focused view in a focused window, so every line carries the full
+    // state at that moment rather than relying on a change event. Only addOn* hooks: Qt owns the decor
+    // view's single-slot insets listener and animation callback.
+    private void installKeyboardDiagnostics() {
+        final View decor = getWindow().getDecorView();
+        ViewTreeObserver observer = decor.getViewTreeObserver();
+        observer.addOnGlobalFocusChangeListener((oldFocus, newFocus) -> logKeyboard("android focus changed"));
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
+            return;
+        observer.addOnGlobalLayoutListener(() -> {
+            WindowInsets insets = decor.getRootWindowInsets();
+            if (insets == null)
+                return;
+            boolean visible = insets.isVisible(WindowInsets.Type.ime());
+            if (lastImeVisible != null && lastImeVisible == visible)
+                return;
+            lastImeVisible = visible;
+            logKeyboard("android ime visibility changed");
+        });
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        logKeyboard("window focus changed");
+    }
+
+    // Called by Keyboard (C++) on each Qt-side keyboard event, from the Qt thread.
+    public static void logKeyboardStateFromQt(Context context, String event) {
+        if (!(context instanceof DecenzaActivity))
+            return;
+        DecenzaActivity activity = (DecenzaActivity) context;
+        activity.runOnUiThread(() -> activity.logKeyboard("after qt " + event));
+    }
+
+    private void logKeyboard(String event) {
+        DiagnosticLog.d("App", "SoftKeyboard", event + ": " + keyboardState());
+    }
+
+    private String keyboardState() {
+        View focus = getCurrentFocus();
+        InputMethodManager imm = getSystemService(InputMethodManager.class);
+        StringBuilder state = new StringBuilder()
+                .append("androidFocus=").append(focus == null ? "none" : focus.getClass().getSimpleName())
+                .append(" windowFocus=").append(hasWindowFocus())
+                .append(" imeServed=").append(imm != null && focus != null && imm.isActive(focus));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
+            if (insets != null) {
+                state.append(" imeVisible=").append(insets.isVisible(WindowInsets.Type.ime()))
+                     .append(" imeHeight=").append(insets.getInsets(WindowInsets.Type.ime()).bottom);
+            }
+        }
+        return state.toString();
     }
 
     @Override

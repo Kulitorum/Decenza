@@ -56,6 +56,7 @@
 #include "remote/mqttservicesource.h"
 #include "remote/backupservice.h"
 #include "remote/backupservicesource.h"
+#include "core/keyboard.h"
 #include "core/fullbackuprestore.h"
 #include "remote/datamigrationservice.h"
 #include "remote/datamigrationservicesource.h"
@@ -4561,6 +4562,8 @@ int main(int argc, char *argv[])
     // Sync launcher alias with persisted setting (APK updates reset component states)
     settings.app()->setLauncherMode(settings.app()->launcherMode());
 #endif
+
+    Keyboard::installDiagnostics();
 
     // Cross-platform lifecycle handling: manage BLE connections and system state
     // when app is suspended/resumed. Neither DE1 nor scale are put to sleep when
