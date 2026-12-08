@@ -250,8 +250,8 @@ T.Page {
     // rows. Each row keeps its complete MRU list and hands PresetPillRow a
     // windowed slice; the per-page count varies with name length and from page
     // to page, and the arrows appear only once there is more than one page.
-    // Pill-width measurement MIRRORS PresetPillRow's pill metrics (font 16 bold,
-    // padding 40, spacing 12, icon 20+6) — keep in sync (see PillFit.js). The
+    // Pill widths come from PillFit.pillWidth, the formula PresetPillRow itself
+    // uses; the measuring font MIRRORS its pill font (16 bold). The
     // available width is the pill row's Loader width (its parent), used directly
     // because the pill-row id lives inside the Loader's Component scope.
     // FontMetrics.advanceWidth() (not a mutated TextMetrics.text/.width) so
@@ -271,6 +271,9 @@ T.Page {
         // symmetric arrow gutters (matches PresetPillRow.pillsAvailableWidth).
         return PillFit.packPageSizes(widths, Theme.scaled(12),
                                      Math.max(0, availWidth - 2 * Theme.scaled(48)), 2)
+    }
+    function _pillWidths(pills: var): var {
+        return pills.map(function(p) { return PillFit.pillWidth(idlePillMetrics.advanceWidth(p.name), p, Theme.scale) })
     }
     function _pillPageStart(sizes: var, pageIndex: int): int {
         var idx = Math.max(0, Math.min(pageIndex, sizes.length - 1))
@@ -328,14 +331,11 @@ T.Page {
     // the full inventory also lives on the Beans page.
     property var inventoryBags: []
     property int beanPageIndex: 0
-    readonly property var _beanPageSizes: {
-        var w = []
-        for (let i = 0; i < inventoryBags.length; ++i)
-            w.push(idlePillMetrics.advanceWidth(BagName.shortName(inventoryBags[i])) + Theme.scaled(40))
-        return _pillPagesFor(w, beanPresetLoader.width)
-    }
+    readonly property var _bagPills: inventoryBags.map(function(b) { return HomePresetActions.bagPill(b) })
+    readonly property var _beanPageSizes: _pillPagesFor(_pillWidths(_bagPills), beanPresetLoader.width)
     readonly property int beanPageCount: Math.max(1, _beanPageSizes.length)
     readonly property var visibleBags: _pillPageSlice(inventoryBags, _beanPageSizes, beanPageIndex)
+    readonly property var visibleBagPills: _pillPageSlice(_bagPills, _beanPageSizes, beanPageIndex)
 
     function startCurrentEspresso() { HomePresetActions.startEspresso() }
 
@@ -379,7 +379,7 @@ T.Page {
     readonly property var _equipmentPageSizes: {
         var w = []
         for (let i = 0; i < inventoryEquipment.length; ++i)
-            w.push(idlePillMetrics.advanceWidth(equipmentLabel(inventoryEquipment[i])) + Theme.scaled(40))
+            w.push(PillFit.pillWidth(idlePillMetrics.advanceWidth(equipmentLabel(inventoryEquipment[i])), null, Theme.scale))
         return _pillPagesFor(w, equipmentPresetLoader.width)
     }
     readonly property int equipmentPageCount: Math.max(1, _equipmentPageSizes.length)
@@ -423,16 +423,11 @@ T.Page {
     // and paged; the full list also lives on the Recipes page.
     property var inventoryRecipes: []
     property int recipePageIndex: 0
-    readonly property var _recipePageSizes: {
-        var w = []
-        for (let i = 0; i < inventoryRecipes.length; ++i)
-            // Recipe pills always carry a drink-type icon → add its width.
-            w.push(idlePillMetrics.advanceWidth(inventoryRecipes[i].name || "")
-                   + Theme.scaled(20) + Theme.scaled(6) + Theme.scaled(40))
-        return _pillPagesFor(w, recipePresetLoader.width)
-    }
+    readonly property var _recipePills: inventoryRecipes.map(function(r) { return HomePresetActions.recipePill(r) })
+    readonly property var _recipePageSizes: _pillPagesFor(_pillWidths(_recipePills), recipePresetLoader.width)
     readonly property int recipePageCount: Math.max(1, _recipePageSizes.length)
     readonly property var visibleRecipes: _pillPageSlice(inventoryRecipes, _recipePageSizes, recipePageIndex)
+    readonly property var visibleRecipePills: _pillPageSlice(_recipePills, _recipePageSizes, recipePageIndex)
 
     Connections {
         target: RecipeService
@@ -471,7 +466,7 @@ T.Page {
                 name = ProfileService.isCurrentProfileReadOnly
                     ? name + " " + TranslationManager.translate("presets.modified", "(modified)")
                     : "*" + name
-            w.push(idlePillMetrics.advanceWidth(name) + Theme.scaled(40))
+            w.push(PillFit.pillWidth(idlePillMetrics.advanceWidth(name), null, Theme.scale))
         }
         return _pillPagesFor(w, espressoColumnLoader.width)
     }
@@ -496,7 +491,7 @@ T.Page {
         var favs = idlePage.brewUiPreferences.flushPresets || []
         var w = []
         for (let i = 0; i < favs.length; ++i)
-            w.push(idlePillMetrics.advanceWidth((favs[i] && favs[i].name) || "") + Theme.scaled(40))
+            w.push(PillFit.pillWidth(idlePillMetrics.advanceWidth((favs[i] && favs[i].name) || ""), null, Theme.scale))
         return _pillPagesFor(w, flushPresetLoader.width)
     }
     readonly property int flushPageCount: Math.max(1, _flushPageSizes.length)
@@ -508,7 +503,7 @@ T.Page {
         var favs = idlePage.brewUiPreferences.waterVesselPresets || []
         var w = []
         for (let i = 0; i < favs.length; ++i)
-            w.push(idlePillMetrics.advanceWidth((favs[i] && favs[i].name) || "") + Theme.scaled(40))
+            w.push(PillFit.pillWidth(idlePillMetrics.advanceWidth((favs[i] && favs[i].name) || ""), null, Theme.scale))
         return _pillPagesFor(w, hotWaterPresetLoader.width)
     }
     readonly property int hotWaterPageCount: Math.max(1, _hotWaterPageSizes.length)
@@ -784,7 +779,7 @@ T.Page {
                 }
                 case "beans":
                     // Announce the visible page (the row just reset to page 1).
-                    presets = idlePage.visibleBags.map(function(b) { return { name: BagName.shortName(b) } })
+                    presets = idlePage.visibleBagPills
                     for (let bi = 0; bi < idlePage.visibleBags.length; ++bi) {
                         if (idlePage.visibleBags[bi].id === BagService.activeBagId) {
                             selectedName = BagName.shortName(idlePage.visibleBags[bi])
@@ -1180,7 +1175,7 @@ T.Page {
                 sourceComponent: PresetPillRow {
                     id: inlineBeanPresetRow
                     maxWidth: beanPresetLoader.width
-                    presets: idlePage.visibleBags.map(function(b) { return { name: BagName.shortName(b) } })
+                    presets: idlePage.visibleBagPills
                     selectedIndex: {
                         var list = idlePage.visibleBags
                         for (let i = 0; i < list.length; ++i) {
@@ -1249,15 +1244,7 @@ T.Page {
                 visible: active
                 sourceComponent: PresetPillRow {
                     maxWidth: recipePresetLoader.width
-                    // Drink-type icon per pill; a stale recipe (linked bag
-                    // finished) dims but still activates.
-                    presets: idlePage.visibleRecipes.map(function(r) {
-                        return { name: r.name,
-                                 icon: DrinkType.icon(DrinkType.fromRecipeMap(r)),
-                                 dimmed: r.stale === true,
-                                 stateHint: r.stale === true ? TranslationManager.translate(
-                                     "recipes.pill.bagFinished", "bag finished") : "" }
-                    })
+                    presets: idlePage.visibleRecipePills
                     selectedIndex: {
                         var list = idlePage.visibleRecipes
                         for (let i = 0; i < list.length; ++i) {

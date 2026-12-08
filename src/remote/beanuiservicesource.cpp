@@ -332,6 +332,7 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
     }
     if (op=="canonical") m_beans->fetchCanonicalDetails(args.value("entry").toMap());
     else if (op=="ensureImage") m_beans->ensureBagImage(value("key"),value("name"),value("url"));
+    else if (op=="lookupImage") m_beans->lookupBagImage(value("key"));
     else if (op=="refreshImage") m_beans->refreshBagImage(value("key"),value("name"),value("url"));
     else if (op=="replaceImage") m_beans->replaceBagImageFromUrl(value("key"),value("url"));
     else if (op=="probeLink") m_beans->probeLinkState(value("url"));
@@ -377,6 +378,7 @@ bool NativeBeanUiServiceSource::validateArguments(const QString& operation, cons
     static const QHash<QString, QStringList> allowed{
         {"search", {"query"}}, {"canonical", {"entry"}},
         {"ensureImage", {"key", "name", "url"}}, {"refreshImage", {"key", "name", "url"}},
+        {"lookupImage", {"key"}},
         {"replaceImage", {"key", "url"}}, {"probeLink", {"url"}},
         {"page", {"url", "bagId"}}, {"extract", {"text", "kind", "operationId"}},
         {"extractUrl", {"url", "kind", "operationId"}},
@@ -412,6 +414,8 @@ bool NativeBeanUiServiceSource::validateArguments(const QString& operation, cons
     if (operation == QLatin1String("ensureImage") || operation == QLatin1String("refreshImage"))
         return validText(args, "key", 512, false) && validText(args, "name", 512)
             && validText(args, "url", 4096) && (args.value("url").toString().isEmpty() || validHttpUrl(args.value("url").toString()));
+    if (operation == QLatin1String("lookupImage"))
+        return validText(args, "key", 512, false);
     if (operation == QLatin1String("replaceImage"))
         return validText(args, "key", 512, false) && validText(args, "url", 4096, false)
             && validHttpUrl(args.value("url").toString());

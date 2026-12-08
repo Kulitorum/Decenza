@@ -887,7 +887,12 @@ private slots:
 
         QCOMPARE(client.bagImagePath("canon-img-1"), QString());
 
+        // lookupBagImage is cache-only: a miss is silent and sends nothing.
         QSignalSpy spy(&client, &BeanBaseClient::bagImageReady);
+        client.lookupBagImage("canon-img-1");
+        QVERIFY(!spy.wait(200));
+        QCOMPARE(server.requestCount(), 0);
+
         client.ensureBagImage("canon-img-1", "Milk Blend", "");
         QVERIFY(spy.wait(5000));
         QCOMPARE(spy.first().at(0).toString(), QString("canon-img-1"));
@@ -906,6 +911,13 @@ private slots:
         QVERIFY(spy2.wait(1000));
         QCOMPARE(spy2.first().at(0).toString(), QString("canon-img-1"));
         QCOMPARE(spy2.first().at(1).toString(), path);
+        QCOMPARE(server.requestCount(), requestsAfterResolve);
+
+        // ...and a lookup reports the cached file the same way.
+        QSignalSpy spy3(&client, &BeanBaseClient::bagImageReady);
+        client.lookupBagImage("canon-img-1");
+        QVERIFY(spy3.wait(1000));
+        QCOMPARE(spy3.first().at(1).toString(), path);
         QCOMPARE(server.requestCount(), requestsAfterResolve);
     }
 

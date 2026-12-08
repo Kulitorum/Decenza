@@ -23,8 +23,14 @@ bool BeanUiService::supportsUrlExtraction() const { return ready() && m_state->c
 void BeanUiService::setNode(QRemoteObjectNode* node) {
     if (!RemoteServiceReplica::replace(this, node, m_node, m_state, m_nodeDestroyed,
                                       [this] { failPending(); })) return;
-    m_images.clear(); m_links.clear();
-    const auto changed = [this] { if (!ready()) failPending(); emit stateChanged(); };
+    m_images.clear(); m_links.clear(); m_imageLookups.clear(); m_wasReady = false;
+    const auto changed = [this] {
+        if (!ready()) failPending();
+        emit stateChanged();
+        // storedBagPhoto skips its lookup while disconnected; let those bindings ask again.
+        if (ready() && !m_wasReady) { ++m_imageRevision; emit imageRevisionChanged(); }
+        m_wasReady = ready();
+    };
     connect(m_state, &QRemoteObjectReplica::stateChanged, this, changed);
     connect(m_state, &QRemoteObjectReplica::notified, this, changed);
     connect(m_state, &BeanUiStateReplica::capabilitiesChanged, this, changed);
@@ -35,6 +41,8 @@ void BeanUiService::setNode(QRemoteObjectNode* node) {
                 + QString::fromLatin1(BeanImageKey::encodePathSegment(key)))).toString();
         if (!m_images.contains(key) && m_images.size() >= 1024) m_images.clear();
         m_images.insert(key, url);
+        ++m_imageRevision;
+        emit imageRevisionChanged();
         emit bagImageReady(key, url);
     });
     connect(m_state, &BeanUiStateReplica::linkResolved, this, [this](const QString& url, const QString& state) {
@@ -91,6 +99,8 @@ void BeanUiService::finish(const QString& id, const QString& operation, const QV
     } else if (!reason.isEmpty()) emit operationFailed(reason);
 }
 void BeanUiService::deliverFailure(const QString& id, const Pending& pending, const QString& reason) {
+    // A failed cache lookup only means no photo; forget it so a later binding retries.
+    if (pending.operation == "lookupImage") { m_imageLookups.remove(pending.token); return; }
     if (pending.operation == "communitySearch") emit communitySearchFailed(pending.token, reason);
     else if (pending.operation == "communityProfile") emit communityProfileFailed(id, pending.token, reason);
     else if (pending.operation == "researchBean") emit beanResearchFailed(pending.token, reason);
@@ -120,6 +130,17 @@ void BeanUiService::fetchCanonicalDetails(const QVariantMap& entry) { send("cano
 QString BeanUiService::bagImageKey(qint64 bagId,const QString& id) const { return BeanImageKey::forBag(bagId,id); }
 QString BeanUiService::bagImagePath(const QString& key) const { return m_images.value(key); }
 void BeanUiService::ensureBagImage(const QString& key,const QString& name,const QString& url) { if (!key.isEmpty()) send("ensureImage",{{"key",key},{"name",name},{"url",url}}); }
+QString BeanUiService::storedBagPhoto(qint64 bagId, const QString& canonicalId) {
+    const QString key = BeanImageKey::forBag(bagId, canonicalId);
+    if (key.isEmpty()) return {};
+    const QString url = m_images.value(key);
+    if (url.isEmpty() && ready() && !m_imageLookups.contains(key)) {
+        if (m_imageLookups.size() >= 1024) m_imageLookups.clear();
+        m_imageLookups.insert(key);
+        send("lookupImage", {{"key", key}}, key);
+    }
+    return url;
+}
 void BeanUiService::refreshBagImage(const QString& key,const QString& name,const QString& url) { if (!key.isEmpty()) send("refreshImage",{{"key",key},{"name",name},{"url",url}}); }
 void BeanUiService::replaceBagImageFromUrl(const QString& key,const QString& url) { if (!key.isEmpty()) send("replaceImage",{{"key",key},{"url",url}}); }
 QString BeanUiService::linkState(const QString& url) const { return m_links.value(url,QStringLiteral("unknown")); }

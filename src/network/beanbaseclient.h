@@ -96,6 +96,9 @@ public:
     Q_INVOKABLE void ensureBagImage(const QString& canonicalId,
                                     const QString& roastName,
                                     const QString& productUrl);
+    // Cache-only: emits bagImageReady (deferred) when the file exists, and
+    // nothing otherwise. Never touches the network.
+    void lookupBagImage(const QString& canonicalId);
     // The user edited the bag's product URL: re-resolve from the new URL,
     // overwriting the cached image (add-bag-detail-editing). ensureBagImage()
     // alone would take its cache-hit branch and keep serving the stale pixels.
@@ -347,6 +350,7 @@ private:
     void startBagImageResolve(const QString& canonicalId, const QString& roastName,
                               const QString& productUrl, bool force);
     void fetchProductPage(const QString& canonicalId, const QString& productUrl);
+    void emitCachedImage(const QString& canonicalId, const QString& path);
     // Shared body of the archive entry points. `done(snapshot, answered)`: a
     // non-empty snapshot is a hit; empty with answered=true is the API's own
     // "nothing here"; empty with answered=false means it never answered.

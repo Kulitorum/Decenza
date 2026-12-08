@@ -32,8 +32,7 @@ LayoutWidgetItem {
 
     // Live two-row fit for the flush pills (descriptive-recipe-names, mirrors
     // EspressoItem). selectedFlushPreset is an ABSOLUTE index → taps map through
-    // _flushPageStart. No icon. Widths MIRROR PresetPillRow's metrics (font 16
-    // bold, padding 40, spacing 12) — keep in sync (see PillFit.js).
+    // _flushPageStart. No icon. Widths come from PillFit.pillWidth.
     property int flushPageIndex: 0
     readonly property real _pillFitAvail: flushPillRow ? flushPillRow.effectiveMaxWidth - 2 * flushPillRow.ringOutset : Theme.scaled(600)
     // FontMetrics.advanceWidth() (not a mutated TextMetrics.text/.width) so
@@ -43,7 +42,7 @@ LayoutWidgetItem {
         var favs = RecipeContext.preferences.flushPresets || []
         var w = []
         for (let i = 0; i < favs.length; ++i)
-            w.push(flushPillMetrics.advanceWidth((favs[i] && favs[i].name) || "") + Theme.scaled(40))
+            w.push(PillFit.pillWidth(flushPillMetrics.advanceWidth((favs[i] && favs[i].name) || ""), null, Theme.scale))
         var sizes = PillFit.packPageSizes(w, Theme.scaled(12), _pillFitAvail, 2)
         if (sizes.length <= 1)
             return sizes

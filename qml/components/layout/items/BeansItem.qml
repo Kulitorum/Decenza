@@ -50,21 +50,16 @@ LayoutWidgetItem {
     // Live two-row fit (descriptive-recipe-names) — same approach as
     // RecipesItem: pack the MRU list into pages of AT MOST TWO ROWS at the pill
     // row's real available width, per-page count varying with name length.
-    // Widths MIRROR PresetPillRow's pill metrics (font 16 bold, padding 40,
-    // spacing 12); bean pills carry no icon, so no icon term. Keep in sync with
-    // PresetPillRow.qml / PillFit.js.
+    // Widths come from PillFit.pillWidth, the formula PresetPillRow uses.
     readonly property real _pillFitAvail: beansPillRow ? beansPillRow.effectiveMaxWidth - 2 * beansPillRow.ringOutset : Theme.scaled(600)
     // FontMetrics.advanceWidth() (not a mutated TextMetrics.text/.width) so
     // measuring inside a reactive binding doesn't self-trigger a binding loop.
     FontMetrics { id: beanPillMetrics; font.pixelSize: Theme.scaled(16); font.bold: true }
-    function _beanPillWidths() {
-        var out = []
-        for (let i = 0; i < inventoryBags.length; ++i)
-            out.push(beanPillMetrics.advanceWidth(BagName.shortName(inventoryBags[i])) + Theme.scaled(40))
-        return out
-    }
+    readonly property var _bagPills: inventoryBags.map(function(b) { return HomePresetActions.bagPill(b) })
     readonly property var _beanPageSizes: {
-        var widths = _beanPillWidths()
+        var widths = _bagPills.map(function(p) {
+            return PillFit.pillWidth(beanPillMetrics.advanceWidth(p.name), p, Theme.scale)
+        })
         var sizes = PillFit.packPageSizes(widths, Theme.scaled(12), _pillFitAvail, 2)
         if (sizes.length <= 1)
             return sizes
@@ -72,15 +67,17 @@ LayoutWidgetItem {
                                      Math.max(0, _pillFitAvail - 2 * Theme.scaled(48)), 2)
     }
     readonly property int beanPageCount: Math.max(1, _beanPageSizes.length)
-    readonly property var visibleBags: {
-        if (inventoryBags.length === 0)
+    function _pageSlice(list: var): var {
+        if (list.length === 0)
             return []
         var idx = Math.max(0, Math.min(beanPageIndex, _beanPageSizes.length - 1))
         var start = 0
         for (let p = 0; p < idx; ++p)
             start += _beanPageSizes[p]
-        return inventoryBags.slice(start, start + (_beanPageSizes[idx] || 0))
+        return list.slice(start, start + (_beanPageSizes[idx] || 0))
     }
+    readonly property var visibleBags: _pageSlice(inventoryBags)
+    readonly property var visibleBagPills: _pageSlice(_bagPills)
 
 
     Component.onCompleted: BagService.requestInventory()
@@ -287,7 +284,7 @@ LayoutWidgetItem {
         contentItem: PresetPillRow {
             id: beansPillRow
             maxWidth: Theme.scaled(600)
-            presets: root.visibleBags.map(function(b) { return { name: BagName.shortName(b) } })
+            presets: root.visibleBagPills
             selectedIndex: {
                 var list = root.visibleBags
                 for (let i = 0; i < list.length; ++i) {

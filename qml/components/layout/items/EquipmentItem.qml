@@ -54,8 +54,7 @@ LayoutWidgetItem {
     }
 
     // Live two-row fit (descriptive-recipe-names, mirrors RecipesItem). Equipment
-    // pills carry no icon. Widths MIRROR PresetPillRow's metrics — keep in sync
-    // (see PillFit.js).
+    // pills carry no icon. Widths come from PillFit.pillWidth.
     readonly property real _pillFitAvail: equipmentPillRow ? equipmentPillRow.effectiveMaxWidth - 2 * equipmentPillRow.ringOutset : Theme.scaled(600)
     // FontMetrics.advanceWidth() (not a mutated TextMetrics.text/.width) so
     // measuring inside a reactive binding doesn't self-trigger a binding loop.
@@ -63,7 +62,7 @@ LayoutWidgetItem {
     readonly property var _equipmentPageSizes: {
         var w = []
         for (let i = 0; i < inventoryEquipment.length; ++i)
-            w.push(equipmentPillMetrics.advanceWidth(equipmentLabel(inventoryEquipment[i])) + Theme.scaled(40))
+            w.push(PillFit.pillWidth(equipmentPillMetrics.advanceWidth(equipmentLabel(inventoryEquipment[i])), null, Theme.scale))
         var sizes = PillFit.packPageSizes(w, Theme.scaled(12), _pillFitAvail, 2)
         if (sizes.length <= 1)
             return sizes
