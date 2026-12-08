@@ -9,7 +9,6 @@
 #include "shotuploads.h"
 #include "webrequestguard.h"
 #include "visualizeruploader.h"
-#include "relayclient.h"
 #include "localnetworkaccess.h"
 #include "webdebuglogger.h"
 #include "../history/bagjoin.h"
@@ -19,6 +18,7 @@
 #include "../machine/machinestate.h"
 #include "../screensaver/screensavervideomanager.h"
 #include "../core/settings.h"
+#include "../core/settings_autowake.h"
 #include "../core/settings_brew.h"
 #include "../core/settings_dye.h"
 #include "../core/settings_network.h"
@@ -1623,14 +1623,13 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
                          "Allow: POST\r\n");
             return;
         }
-        if (path == "/api/power/wake" && m_device) {
-            m_device->wakeUp();
-            DIAG_DEBUG(NETWORK, "ShotServer") << "Wake command sent via web";
+        if (!m_powerHandler) {
+            sendResponse(socket, 503, "application/json", R"({"error":"Power control unavailable"})");
+            return;
         }
-        if (path == "/api/power/sleep" && m_device) {
-            m_device->goToSleep();
-            DIAG_DEBUG(NETWORK, "ShotServer") << "Sleep command sent via web";
-        }
+        const bool wake = path == "/api/power/wake";
+        m_powerHandler(wake);
+        DIAG_DEBUG(NETWORK, "ShotServer") << (wake ? "Wake" : "Sleep") << "command sent via web";
         sendJson(socket, path == "/api/power/wake" ? R"({"success":true,"action":"wake"})"
                                                    : R"({"success":true,"action":"sleep"})");
     }
@@ -1659,31 +1658,18 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
             QJsonDocument doc = QJsonDocument::fromJson(body);
             QString command = doc.object()["command"].toString().toLower();
 
-            if (command == "wake") {
-                if (m_device) {
-                    m_device->wakeUp();
-                    DIAG_DEBUG(NETWORK, "ShotServer") << "Wake command sent via /api/command";
-                }
-                sendJson(socket, R"({"success":true,"command":"wake"})");
-            } else if (command == "sleep") {
-                if (m_device) {
-                    m_device->goToSleep();
-                    DIAG_DEBUG(NETWORK, "ShotServer") << "Sleep command sent via /api/command";
-                }
-                sendJson(socket, R"({"success":true,"command":"sleep"})");
+            if ((command == "wake" || command == "sleep") && !m_powerHandler) {
+                sendResponse(socket, 503, "application/json", R"({"error":"Power control unavailable"})");
+            } else if (command == "wake" || command == "sleep") {
+                const bool wake = command == "wake";
+                m_powerHandler(wake);
+                DIAG_DEBUG(NETWORK, "ShotServer") << (wake ? "Wake" : "Sleep") << "command sent via /api/command";
+                sendJson(socket, wake ? R"({"success":true,"command":"wake"})"
+                                      : R"({"success":true,"command":"sleep"})");
             } else {
                 sendResponse(socket, 400, "application/json",
                     R"({"error":"Invalid command. Valid commands: wake, sleep"})");
             }
-        } else {
-            sendResponse(socket, 400, "application/json", R"({"error":"Missing request body"})");
-        }
-    }
-    else if (path == "/api/pocket/pair" && method == "POST") {
-        qsizetype bodyStart = request.indexOf("\r\n\r\n");
-        if (bodyStart >= 0) {
-            QByteArray body = request.mid(bodyStart + 4);
-            handlePocketPair(socket, body);
         } else {
             sendResponse(socket, 400, "application/json", R"({"error":"Missing request body"})");
         }
@@ -2495,35 +2481,6 @@ QString ShotServer::getLocalIpAddress() const
     return fallbackAddress.isEmpty() ? "127.0.0.1" : fallbackAddress;
 }
 
-void ShotServer::handlePocketPair(QTcpSocket* socket, const QByteArray& body)
-{
-    QJsonDocument doc = QJsonDocument::fromJson(body);
-    QString pairingToken = doc.object()["pairingToken"].toString();
-
-    if (pairingToken.isEmpty()) {
-        sendResponse(socket, 400, "application/json",
-            R"({"error":"Missing pairingToken"})");
-        return;
-    }
-
-    if (m_settings) {
-        m_settings->app()->setPocketPairingToken(pairingToken);
-    }
-
-    // Enable relay client if available
-    if (m_relayClient) {
-        m_relayClient->setEnabled(true);
-    }
-
-    QJsonObject result;
-    result["success"] = true;
-    result["deviceId"] = m_settings ? m_settings->app()->deviceId() : QString();
-    result["deviceName"] = QSysInfo::machineHostName();
-    sendJson(socket, QJsonDocument(result).toJson(QJsonDocument::Compact));
-
-    DIAG_DEBUG(NETWORK, "ShotServer") << "Pocket app paired successfully";
-}
-
 void ShotServer::handlePocketStatus(QTcpSocket* socket)
 {
     QJsonObject result;
@@ -2543,5 +2500,8 @@ void ShotServer::handlePocketStatus(QTcpSocket* socket)
         result["isHeating"] = m_machineState->isHeating();
         result["isReady"] = m_machineState->isReady();
     }
+    const std::optional<int> warmup = m_settings ? m_settings->autoWake()->averageWarmupSeconds()
+                                                 : std::nullopt;
+    result["averageWarmupSec"] = warmup ? QJsonValue(*warmup) : QJsonValue(QJsonValue::Null);
     sendJson(socket, QJsonDocument(result).toJson(QJsonDocument::Compact));
 }

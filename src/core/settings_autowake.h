@@ -3,6 +3,8 @@
 #include <QObject>
 #include "appsettings.h"
 #include <QVariantList>
+#include <QList>
+#include <optional>
 
 class SettingsAutoWake : public QObject {
     Q_OBJECT
@@ -29,6 +31,14 @@ public:
 
     int autoWakeStayAwakeMinutes() const;
     void setAutoWakeStayAwakeMinutes(int minutes);
+
+    // Full warm-ups (leaving Sleep to the first Ready), oldest first, at most
+    // kWarmupHistorySize. Pocket schedules its iOS ready notification from the median.
+    static constexpr qsizetype kWarmupHistorySize = 10;
+    QList<int> warmupHistorySeconds() const;
+    void recordWarmupSeconds(int seconds);
+    // Median, so one abandoned or unusual warm-up cannot drag it; empty with no history.
+    std::optional<int> averageWarmupSeconds() const;
 
 signals:
     void autoWakeEnabledChanged();

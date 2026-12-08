@@ -1522,39 +1522,6 @@ KeyboardAwareContainer {
                     }
                 }
 
-                // Pocket Integration (remote control via Pocket app)
-                SettingsCard {
-                    searchId: "pocketIntegration"
-                    title: TranslationManager.translate("settings.machine.pocketIntegrationTitle", "Pocket Integration")
-                    description: TranslationManager.translate("settings.machine.pocketIntegrationDesc", "Allow the Pocket app to view and control your screen remotely. Requires an active Pocket pairing.")
-                    showDescription: true
-                    keywords: ["pocket", "remote", "pair", "control", "screen"]
-
-                    RowLayout {
-                        Layout.fillWidth: true
-
-                        Text {
-                            text: TranslationManager.translate("settings.machine.pocketIntegration", "Enable Pocket Integration")
-                            color: Theme.textColor
-                            font.family: Theme.bodyFont.family
-                            font.pixelSize: Theme.scaled(14)
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        StyledSwitch {
-                            checked: appPreferenceWrite.displayedValue(
-                                         "screenCaptureEnabled",
-                                         machineTab.scalarPreference("app.screenCaptureEnabled", false))
-                            enabled: appPreferenceWrite.ready
-                            accessibleName: TranslationManager.translate("settings.machine.pocketIntegration", "Enable Pocket Integration")
-                            onClicked: {
-                                appPreferenceWrite.submit("screenCaptureEnabled", checked)
-                            }
-                        }
-                    }
-                }
-
                 // Simulation Mode — absent on builds with no simulator compiled in (tablet release).
                 SettingsCard {
                     searchId: "simulationMode"

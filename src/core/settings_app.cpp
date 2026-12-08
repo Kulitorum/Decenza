@@ -579,17 +579,6 @@ void SettingsApp::setSimulatedScaleEnabled(bool enabled) {
     }
 }
 
-bool SettingsApp::screenCaptureEnabled() const {
-    return m_settings.value("machine/screenCaptureEnabled", false).toBool();
-}
-
-void SettingsApp::setScreenCaptureEnabled(bool enabled) {
-    if (screenCaptureEnabled() != enabled) {
-        m_settings.setValue("machine/screenCaptureEnabled", enabled);
-        emit screenCaptureEnabledChanged();
-    }
-}
-
 bool SettingsApp::steamCoachVisualEnabled() const {
     return m_settings.value("steam/steamCoachVisualEnabled", false).toBool();
 }
@@ -639,11 +628,3 @@ QString SettingsApp::deviceId() const {
     return id;
 }
 
-// Pocket app pairing
-QString SettingsApp::pocketPairingToken() const {
-    return m_settings.value("pocket/pairingToken").toString();
-}
-
-void SettingsApp::setPocketPairingToken(const QString& token) {
-    m_settings.setValue("pocket/pairingToken", token);
-}

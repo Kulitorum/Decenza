@@ -303,7 +303,6 @@ extern "C" const char* __ubsan_default_options()
 #include "history/shotprojection.h"
 #include "mcp/mcpserver.h"
 #include "network/remoteaccess.h"
-#include "network/relayclient.h"
 #include "weather/weathermanager.h"
 #include "models/flowcalibrationmodel.h"
 
@@ -1956,22 +1955,6 @@ int main(int argc, char *argv[])
     mainController.shotServer()->setRemoteMcpAccess(&remoteAccess);
     // Note: registerAllTools() is deferred until after AccessibilityManager is created (below)
 
-    // Relay client for Pocket app remote control via AWS WebSocket
-    RelayClient relayClient(&de1Device, &machineState, &settings);
-    mainController.shotServer()->setRelayClient(&relayClient);
-    if (!settings.app()->pocketPairingToken().isEmpty() && settings.app()->screenCaptureEnabled()) {
-        relayClient.setEnabled(true);
-    }
-
-    // React to setting changes at runtime
-    QObject::connect(settings.app(), &SettingsApp::screenCaptureEnabledChanged, [&relayClient, &settings]() {
-        if (settings.app()->screenCaptureEnabled() && !settings.app()->pocketPairingToken().isEmpty()) {
-            relayClient.setEnabled(true);
-        } else {
-            relayClient.setEnabled(false);
-        }
-    });
-
 #ifdef Q_OS_ANDROID
     // Quiet anything that owns a long-lived QSocketNotifier before Android's
     // PackageInstaller takes over. The system reaps our fds during the install
@@ -1988,13 +1971,12 @@ int main(int argc, char *argv[])
     // We don't try to restore on cancel — the install either succeeds
     // (process replaced) or fails (rare; user can restart).
     // CrashReporter is wired separately below because it's declared later.
-    auto quietNetworkForApkInstall = [&mainController, &sharedNetworkManager, &relayClient]() {
+    auto quietNetworkForApkInstall = [&mainController, &sharedNetworkManager]() {
         DIAG_DEBUG(APP, "main") << "Quieting network services for APK install handover";
         if (auto* server = mainController.shotServer()) {
             server->stop();
         }
         sharedNetworkManager.clearConnectionCache();
-        relayClient.shutdown();
     };
     QObject::connect(mainController.updateChecker(), &UpdateChecker::aboutToDispatchInstall,
                      &mainController, quietNetworkForApkInstall);
@@ -2241,6 +2223,12 @@ int main(int argc, char *argv[])
         &mainController, &settings, &machineState, &de1Device,
         &bleManager, &batteryManager, &scaleProxy);
     machineControlServiceSource.setScreensaverManager(&screensaverManager);
+    mainController.shotServer()->setPowerHandler([&machineControlServiceSource](bool wake) {
+        if (wake)
+            machineControlServiceSource.wakeMachine();
+        else
+            (void)machineControlServiceSource.sleepMachine();  // REST reports the request, not delivery
+    });
     NativeEquipmentServiceSource equipmentServiceSource(
         mainController.equipmentStorage(), settings.dye(), mainController.shotHistory());
     equipmentServiceSource.setProfileKbResolver(
@@ -4304,11 +4292,9 @@ int main(int argc, char *argv[])
     checkpoint("engine.load(main.qml) returned");
     weatherManager.setQmlReady();  // Unblock weather fetch; guards against #718 (crash during QML incubation)
 
-    // Give RelayClient a handle to the main window for screen capture
     if (!engine.rootObjects().isEmpty()) {
         QQuickWindow* window = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst());
         if (window) {
-            relayClient.setWindow(window);
             // Which backend the device picked (Vulkan/GL/Metal/D3D) — for field reports of
             // rendering faults. Queued: the signal comes from the render thread. Logged now if
             // the first expose already initialised it.
@@ -4912,21 +4898,12 @@ int main(int argc, char *argv[])
     });
 
     // Cleanup on exit
-    QObject::connect(&app, &QCoreApplication::aboutToQuit, [&accessibilityManager, &batteryManager, &de1Device, &de1ReconnectTimer, &physicalScale, &engine, &weightThread, &relayClient, &machineStatusSnapshot, &mainController, &scaleReconnectTimer, &bleManager, &shotHistoryExporter, &settings]() {
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, [&accessibilityManager, &batteryManager, &de1Device, &de1ReconnectTimer, &physicalScale, &engine, &weightThread, &machineStatusSnapshot, &mainController, &scaleReconnectTimer, &bleManager, &shotHistoryExporter, &settings]() {
         DIAG_DEBUG(APP, "main") << "Application exiting - shutting down devices";
 
         // Leave an honest "disconnected" snapshot so the Home Screen widget
         // doesn't keep showing the last live state after the app is gone.
         machineStatusSnapshot.publishDisconnected();
-
-        // Stop relay client and screen capture FIRST — the capture timer grabs
-        // frames from the render thread. If it fires during the BLE drain wait
-        // loop below, grabWindow() can deadlock against a stopping render thread,
-        // freezing the app on quit (especially on Android/Samsung A8).
-        // Use shutdown() instead of setEnabled(false) because setEnabled(false) is
-        // a no-op when already disabled, and uses async socket close. shutdown()
-        // unconditionally destroys the capture service and aborts the socket.
-        relayClient.shutdown();
 
         // Set QML shuttingDown flag to prevent screensaver from activating.
         // Qt.quit() does NOT trigger ApplicationWindow.onClosing, so the QML-side

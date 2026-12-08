@@ -34,8 +34,6 @@ The following is a complete list of the servers Decenza can contact and why:
 
 - **Translations** (`api.decenza.coffee`) — if you download an additional UI language, the language list and language file are fetched from decenza.coffee.
 
-- **Remote control relay** (`wss://ws.decenza.coffee`) — if you enable remote access, the app opens a websocket to a relay server so you can control the machine from another device. Only active when enabled.
-
 - **DE1 firmware & screensaver downloads** — firmware images and optional screensaver videos are downloaded from their respective sources when you use those features.
 
 ## Local Web Server (LAN)

@@ -1426,6 +1426,12 @@ private slots:
         QTest::newRow("MCP setup page") << "/mcp/setup" << false;
         QTest::newRow("authenticator reset") << "/api/auth/reset" << false;
         QTest::newRow("traversal") << "/wasm/../legacy/" << false;
+        QTest::newRow("Pocket status") << "/api/pocket/status" << true;
+        QTest::newRow("Pocket wake") << "/api/power/wake" << true;
+        QTest::newRow("Pocket sleep") << "/api/power/sleep" << true;
+        QTest::newRow("removed Pocket pairing") << "/api/pocket/pair" << false;
+        QTest::newRow("Home Automation state") << "/api/state" << false;
+        QTest::newRow("Home Automation command") << "/api/command" << false;
     }
 
     void remoteRouteServesOnlyTheCurrentInterface()

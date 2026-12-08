@@ -6,6 +6,8 @@
 #include <QJsonObject>
 #include <QVariantMap>
 
+#include <algorithm>
+
 SettingsAutoWake::SettingsAutoWake(QObject* parent)
     : QObject(parent)
 {
@@ -98,4 +100,34 @@ void SettingsAutoWake::setAutoWakeStayAwakeMinutes(int minutes) {
         m_settings.setValue("autoWake/stayAwakeMinutes", minutes);
         emit autoWakeStayAwakeMinutesChanged();
     }
+}
+
+QList<int> SettingsAutoWake::warmupHistorySeconds() const {
+    QList<int> result;
+    const QVariantList stored = m_settings.value("autoWake/warmupSeconds").toList();
+    for (const QVariant& v : stored)
+        result.append(v.toInt());
+    return result;
+}
+
+void SettingsAutoWake::recordWarmupSeconds(int seconds) {
+    QList<int> history = warmupHistorySeconds();
+    history.append(seconds);
+    while (history.size() > kWarmupHistorySize)
+        history.removeFirst();
+    QVariantList stored;
+    for (int s : history)
+        stored.append(s);
+    m_settings.setValue("autoWake/warmupSeconds", stored);
+}
+
+std::optional<int> SettingsAutoWake::averageWarmupSeconds() const {
+    QList<int> history = warmupHistorySeconds();
+    if (history.isEmpty())
+        return std::nullopt;
+    std::sort(history.begin(), history.end());
+    const qsizetype mid = history.size() / 2;
+    if (history.size() % 2 == 1)
+        return history.at(mid);
+    return (history.at(mid - 1) + history.at(mid)) / 2;
 }

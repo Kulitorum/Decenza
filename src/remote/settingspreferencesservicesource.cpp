@@ -98,8 +98,6 @@ NativeSettingsPreferencesSource::NativeSettingsPreferencesSource(Settings* setti
                 [changed] { changed(QStringLiteral("app")); });
         connect(app, &SettingsApp::refillKitOverrideChanged, this,
                 [changed] { changed(QStringLiteral("app")); });
-        connect(app, &SettingsApp::screenCaptureEnabledChanged, this,
-                [changed] { changed(QStringLiteral("app")); });
         connect(app, &SettingsApp::developerTranslationUploadChanged, this,
                 [changed] { changed(QStringLiteral("app")); });
         connect(app, &SettingsApp::hideGhcSimulatorChanged, this,
@@ -434,7 +432,6 @@ QVariantMap NativeSettingsPreferencesSource::capturePreferences() const
         {QStringLiteral("app.temperatureUnit"), app->temperatureUnit()},
         {QStringLiteral("app.waterRefillPoint"), app->waterRefillPoint()},
         {QStringLiteral("app.refillKitOverride"), app->refillKitOverride()},
-        {QStringLiteral("app.screenCaptureEnabled"), app->screenCaptureEnabled()},
         {QStringLiteral("app.developerTranslationUpload"), app->developerTranslationUpload()},
         {QStringLiteral("app.hideGhcSimulator"), app->hideGhcSimulator()},
         {QStringLiteral("app.simulatedScaleEnabled"), app->simulatedScaleEnabled()},
@@ -596,7 +593,6 @@ bool NativeSettingsPreferencesSource::validateAndApply(const QString& domain,
     if (domain == QLatin1String("app")) {
         auto* app = m_settings->app();
         if (name == QLatin1String("launcherMode")
-            || name == QLatin1String("screenCaptureEnabled")
             || name == QLatin1String("developerTranslationUpload")
             || name == QLatin1String("hideGhcSimulator")
             || name == QLatin1String("simulatedScaleEnabled")
@@ -610,7 +606,6 @@ bool NativeSettingsPreferencesSource::validateAndApply(const QString& domain,
                 return false;
             }
             if (name == QLatin1String("launcherMode")) app->setLauncherMode(boolValue);
-            else if (name == QLatin1String("screenCaptureEnabled")) app->setScreenCaptureEnabled(boolValue);
             else if (name == QLatin1String("developerTranslationUpload")) app->setDeveloperTranslationUpload(boolValue);
             else if (name == QLatin1String("hideGhcSimulator")) app->setHideGhcSimulator(boolValue);
             else if (name == QLatin1String("simulatedScaleEnabled")) app->setSimulatedScaleEnabled(boolValue);

@@ -9,7 +9,7 @@
 
 // App-level settings: auto-update channel, backup schedule, developer/platform
 // flags, water level/refill, profile management bookkeeping (favorites,
-// current profile), device identity, Pocket pairing.
+// current profile), device identity.
 //
 // Split from Settings to keep settings.h's transitive-include footprint small.
 class SettingsApp : public QObject {
@@ -83,7 +83,6 @@ class SettingsApp : public QObject {
     Q_PROPERTY(bool simulatorAvailable READ simulatorAvailable CONSTANT FINAL)
     Q_PROPERTY(bool hideGhcSimulator READ hideGhcSimulator WRITE setHideGhcSimulator NOTIFY hideGhcSimulatorChanged FINAL)
     Q_PROPERTY(bool simulatedScaleEnabled READ simulatedScaleEnabled WRITE setSimulatedScaleEnabled NOTIFY simulatedScaleEnabledChanged FINAL)
-    Q_PROPERTY(bool screenCaptureEnabled READ screenCaptureEnabled WRITE setScreenCaptureEnabled NOTIFY screenCaptureEnabledChanged FINAL)
 
     // During-steam live coaching cues (LiveSteamCoach). Two independent opt-ins,
     // both OFF by default: `steamCoachVisualEnabled` shows the on-screen banner on
@@ -194,8 +193,6 @@ public:
     void setHideGhcSimulator(bool hide);
     bool simulatedScaleEnabled() const;
     void setSimulatedScaleEnabled(bool enabled);
-    bool screenCaptureEnabled() const;
-    void setScreenCaptureEnabled(bool enabled);
 
     // During-steam live coaching cues (independent visual + audio opt-ins)
     bool steamCoachVisualEnabled() const;
@@ -208,9 +205,6 @@ public:
     // Device identity (stable UUID for server communication)
     Q_INVOKABLE QString deviceId() const;
 
-    // Pocket app pairing token
-    Q_INVOKABLE QString pocketPairingToken() const;
-    void setPocketPairingToken(const QString& token);
 
 signals:
     void launcherModeChanged();
@@ -235,7 +229,6 @@ signals:
     void refractometerAutoTestChanged();
     void hideGhcSimulatorChanged();
     void simulatedScaleEnabledChanged();
-    void screenCaptureEnabledChanged();
     void steamCoachVisualEnabledChanged();
     void steamCoachAudioEnabledChanged();
     void steamViewModeChanged();

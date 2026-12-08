@@ -12,6 +12,7 @@
 #include "history/shotwaterjoin.h"
 #include "controllers/shottimingcontroller.h"
 #include "core/settings.h"
+#include "core/settings_autowake.h"
 #include "mocks/MockScaleDevice.h"
 #include "mocks/MockTransport.h"
 
@@ -1205,6 +1206,37 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(spy.count(), 1);
         QCOMPARE(f.state.phase(), MachineState::Phase::Sleep);
+    }
+
+    // Only a warm-up that runs from Sleep to Ready without sleeping again is recorded;
+    // Pocket's iOS ready notification is scheduled from these.
+    void warmupRecordedOnlyWhenSleepReachesReady()
+    {
+        TestFixture f;
+        AppSettings store;
+        const QVariant original = store.value("autoWake/warmupSeconds");
+        const auto restore = qScopeGuard([&] {
+            if (original.isValid())
+                store.setValue("autoWake/warmupSeconds", original);
+            else
+                store.remove("autoWake/warmupSeconds");
+        });
+        store.remove("autoWake/warmupSeconds");
+        SettingsAutoWake* autoWake = f.settings.autoWake();
+
+        f.setDE1State(DE1::State::Sleep, DE1::SubState::Ready);
+        f.setDE1State(DE1::State::Idle, DE1::SubState::Heating);
+        f.setDE1State(DE1::State::Sleep, DE1::SubState::Ready);
+        QVERIFY(autoWake->warmupHistorySeconds().isEmpty());
+
+        f.setDE1State(DE1::State::Idle, DE1::SubState::Heating);
+        f.setDE1State(DE1::State::Idle, DE1::SubState::Ready);
+        QCOMPARE(autoWake->warmupHistorySeconds().size(), 1);
+
+        // Ready again later in the same session is not another warm-up.
+        f.setDE1State(DE1::State::Idle, DE1::SubState::Heating);
+        f.setDE1State(DE1::State::Idle, DE1::SubState::Ready);
+        QCOMPARE(autoWake->warmupHistorySeconds().size(), 1);
     }
 
     void controlContextChangesOnRawOperationAndConnectionBoundaries()

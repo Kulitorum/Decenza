@@ -38,6 +38,9 @@ private:
     QVariantList m_origSchedule;
     bool m_origStayEnabled = false;
     int m_origStayMinutes = 0;
+    QVariant m_origWarmups;
+    AppSettings m_store;
+    static constexpr const char* kWarmupKey = "autoWake/warmupSeconds";
 
     // Build a 7-entry schedule (0=Mon .. 6=Sun) with every day disabled
     // except `dayIndex`, which is enabled at hour:minute.
@@ -79,12 +82,17 @@ private slots:
         m_origSchedule = m_settings.autoWakeSchedule();
         m_origStayEnabled = m_settings.autoWakeStayAwakeEnabled();
         m_origStayMinutes = m_settings.autoWakeStayAwakeMinutes();
+        m_origWarmups = m_store.value(kWarmupKey);
     }
 
     void cleanupTestCase() {
         m_settings.setAutoWakeSchedule(m_origSchedule);
         m_settings.setAutoWakeStayAwakeEnabled(m_origStayEnabled);
         m_settings.setAutoWakeStayAwakeMinutes(m_origStayMinutes);
+        if (m_origWarmups.isValid())
+            m_store.setValue(kWarmupKey, m_origWarmups);
+        else
+            m_store.remove(kWarmupKey);
     }
 
     void init() { QTest::failOnWarning();
@@ -257,6 +265,27 @@ private slots:
         QVERIFY2(!windowAt(QDateTime(base, QTime(6, 30))), "before defaulted 07:00 start");
         QVERIFY2(windowAt(QDateTime(base, QTime(7, 30))),  "inside the defaulted 07:00 window");
         QVERIFY2(!windowAt(QDateTime(base, QTime(9, 1))),  "after the defaulted window");
+    }
+
+    void averageWarmupIsMedianOfLastTen() {
+        m_store.remove(kWarmupKey);
+        QVERIFY(!m_settings.averageWarmupSeconds().has_value());
+
+        m_settings.recordWarmupSeconds(300);
+        QCOMPARE(m_settings.averageWarmupSeconds(), std::optional<int>(300));
+
+        // An abandoned hour-long warm-up must not move the estimate the way a mean would.
+        m_settings.recordWarmupSeconds(320);
+        m_settings.recordWarmupSeconds(3600);
+        QCOMPARE(m_settings.averageWarmupSeconds(), std::optional<int>(320));
+
+        m_settings.recordWarmupSeconds(340);
+        QCOMPARE(m_settings.averageWarmupSeconds(), std::optional<int>(330));
+
+        for (int i = 0; i < 10; ++i)
+            m_settings.recordWarmupSeconds(400);
+        QCOMPARE(m_settings.warmupHistorySeconds().size(), SettingsAutoWake::kWarmupHistorySize);
+        QCOMPARE(m_settings.averageWarmupSeconds(), std::optional<int>(400));
     }
 };
 

@@ -30,6 +30,11 @@ public:
     void publishPresentationEvent(const QString& event, const QVariantMap& payload = {});
     void setScreensaverManager(ScreensaverVideoManager* manager);
 
+    // The one wake and sleep: the Wasm operations, Pocket and the REST power API all
+    // come here, so the scale and screensaver follow the machine whichever was used.
+    void wakeMachine();
+    bool sleepMachine();
+
 private slots:
     void onSimulatedShotRequestCompleted(const QString& requestId, bool success, qint64 shotId);
 

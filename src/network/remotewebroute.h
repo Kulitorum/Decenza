@@ -29,8 +29,8 @@ inline QString pathOnly(const QString& rawPath)
     return cut >= 0 ? rawPath.left(cut) : rawPath;
 }
 
-// The routes the current web interface calls, taken from its request sites
-// (src/webclient, the shared src/remote facades). Deny by default: a path not
+// The routes the current web interface and the Pocket app call, taken from their
+// request sites (src/webclient, the shared src/remote facades, DecenzaPocket). Deny by default: a path not
 // named here is not served remotely. Checked on the raw path before routing.
 inline bool isAllowedPath(const QString& rawPath)
 {
@@ -46,6 +46,9 @@ inline bool isAllowedPath(const QString& rawPath)
         QLatin1String("/api/library/thumbnail"),
         // Diagnostic ZIP downloads.
         QLatin1String("/api/debug/file/zip"),
+        // The Pocket app and its home-screen widgets, admitted by the same safe URL.
+        QLatin1String("/api/pocket/status"),
+        QLatin1String("/api/power/wake"), QLatin1String("/api/power/sleep"),
     };
     for (const QLatin1String& candidate : exact) {
         if (path == candidate)

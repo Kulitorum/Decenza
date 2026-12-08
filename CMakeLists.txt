@@ -1029,8 +1029,6 @@ set(SOURCES
     src/network/locationprovider.cpp
     src/network/shotreporter.cpp
     src/network/crashreporter.cpp
-    src/network/relayclient.cpp
-    src/network/screencaptureservice.cpp
     src/network/wifiscalediscovery.cpp
     src/core/settingsserializer.cpp
     src/core/datamigrationclient.cpp
@@ -1285,8 +1283,6 @@ set(HEADERS
     src/network/locationprovider.h
     src/network/shotreporter.h
     src/network/crashreporter.h
-    src/network/relayclient.h
-    src/network/screencaptureservice.h
     src/mcp/mcpserver.h
     src/mcp/mcpsession.h
     src/mcp/mcptoolregistry.h
