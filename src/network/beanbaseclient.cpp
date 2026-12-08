@@ -317,6 +317,22 @@ void BeanBaseClient::ensureBagImage(const QString& canonicalId,
     startBagImageResolve(canonicalId, roastName, productUrl, /*force=*/false);
 }
 
+void BeanBaseClient::lookupBagImage(const QString& canonicalId) {
+    const QString existing = bagImagePath(canonicalId);
+    if (!existing.isEmpty())
+        emitCachedImage(canonicalId, existing);
+}
+
+// Deferred so a consumer that connects right after invoking still hears it
+// (same rationale as fetchCanonicalDetails).
+void BeanBaseClient::emitCachedImage(const QString& canonicalId, const QString& path) {
+    QPointer<BeanBaseClient> self(this);
+    QMetaObject::invokeMethod(this, [self, canonicalId, path]() {
+        if (self)
+            emit self->bagImageReady(canonicalId, path);
+    }, Qt::QueuedConnection);
+}
+
 void BeanBaseClient::startBagImageResolve(const QString& canonicalId,
                                           const QString& roastName,
                                           const QString& productUrl,
@@ -331,13 +347,7 @@ void BeanBaseClient::startBagImageResolve(const QString& canonicalId,
 
     const QString existing = force ? QString() : bagImagePath(canonicalId);
     if (!existing.isEmpty()) {
-        // Deferred re-emit so a consumer that connects right after invoking
-        // still hears it (same rationale as fetchCanonicalDetails).
-        QPointer<BeanBaseClient> self(this);
-        QMetaObject::invokeMethod(this, [self, canonicalId, existing]() {
-            if (self)
-                emit self->bagImageReady(canonicalId, existing);
-        }, Qt::QueuedConnection);
+        emitCachedImage(canonicalId, existing);
         return;
     }
 

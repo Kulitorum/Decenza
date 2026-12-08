@@ -9,14 +9,11 @@
 // EquipmentItem, FlushItem, HotWaterItem, and IdlePage's center-zone loaders —
 // replacing three prior behaviors (recipes/beans: fixed 5 per page; equipment:
 // fixed cap of 5; profiles/flush/hot-water: unbounded wrap) so the longer
-// bean+type+profile names never spill past two rows. The caller measures widths
-// with FontMetrics.advanceWidth() using a font that MIRRORS
-// PresetPillRow's pill metrics (font 16 bold, pillPadding, pillSpacing, icon) —
-// keep those in sync with PresetPillRow.qml; only the width formula is mirrored,
-// never the available width itself (the caller reads the row's real
-// effectiveMaxWidth), so drift can at worst cost one extra row, never data.
+// bean+type+profile names never spill past two rows. Callers build each width
+// with pillWidth() below, measuring the label in PresetPillRow's pill font
+// (16 bold); the available width is the row's real effectiveMaxWidth.
 //
-//   widths:     array of measured pill widths (text + icon + padding), in order
+//   widths:     array of pillWidth() results, in order
 //   spacing:    horizontal gap between pills in a row (PresetPillRow.pillSpacing)
 //   availWidth: usable width of the pill area (row effectiveMaxWidth minus any
 //               reserved arrow gutter)
@@ -61,6 +58,26 @@ function packPageSizes(widths, spacing, availWidth, maxRows) {
         i += count
     }
     return pages
+}
+
+// Width of one PresetPillRow pill, the single definition every row and every
+// page-packing caller measures with. `textWidth` is the measured label (font 16
+// bold); `preset` may carry `icon` (drink-type glyph) and/or `photo` (bag photo
+// URL). `scale` is Theme.scale; rounding matches Theme.scaled().
+var pillPadding = 40
+var iconSize = 20
+var photoSize = 34
+var contentGap = 6
+function scaled(value, scale) {
+    return Math.round(value * scale)
+}
+function pillWidth(textWidth, preset, scale) {
+    var w = textWidth + scaled(pillPadding, scale)
+    if (preset && preset.icon)
+        w += scaled(iconSize, scale) + scaled(contentGap, scale)
+    if (preset && preset.photo)
+        w += scaled(photoSize, scale) + scaled(contentGap, scale)
+    return w
 }
 
 // Keep the pill order the user is currently looking at (#1673).

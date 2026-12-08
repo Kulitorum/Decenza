@@ -55,25 +55,18 @@ LayoutWidgetItem {
     // names made a fixed "5 per page" spill past two rows, so instead pack the
     // MRU list into pages that each occupy AT MOST TWO ROWS at the pill row's
     // real available width. The per-page count varies with name length and from
-    // page to page. Widths are measured with metrics that MIRROR PresetPillRow's
-    // pill metrics (font 16 bold, icon 20+6, padding 40, spacing 12) — keep in
-    // sync with PresetPillRow.qml / PillFit.js. Only the width formula is
-    // mirrored; the available width comes from the row's real effectiveMaxWidth,
+    // page to page. Widths come from PillFit.pillWidth, the formula PresetPillRow
+    // uses; the available width comes from the row's real effectiveMaxWidth,
     // less the ring allowance the row itself reserves (PresetPillRow.ringOutset).
     readonly property real _pillFitAvail: recipesPillRow ? recipesPillRow.effectiveMaxWidth - 2 * recipesPillRow.ringOutset : Theme.scaled(600)
     // FontMetrics.advanceWidth() (not a mutated TextMetrics.text/.width) so
     // measuring inside a reactive binding doesn't self-trigger a binding loop.
     FontMetrics { id: recipePillMetrics; font.pixelSize: Theme.scaled(16); font.bold: true }
-    function _recipePillWidths() {
-        var out = []
-        for (let i = 0; i < inventoryRecipes.length; ++i)
-            // Recipe pills always carry a drink-type icon → always add its width.
-            out.push(recipePillMetrics.advanceWidth(inventoryRecipes[i].name || "")
-                     + Theme.scaled(20) + Theme.scaled(6) + Theme.scaled(40))
-        return out
-    }
+    readonly property var _recipePills: inventoryRecipes.map(function(r) { return HomePresetActions.recipePill(r) })
     readonly property var _recipePageSizes: {
-        var widths = _recipePillWidths()
+        var widths = _recipePills.map(function(p) {
+            return PillFit.pillWidth(recipePillMetrics.advanceWidth(p.name), p, Theme.scale)
+        })
         var sizes = PillFit.packPageSizes(widths, Theme.scaled(12), _pillFitAvail, 2)
         if (sizes.length <= 1)
             return sizes
@@ -83,15 +76,17 @@ LayoutWidgetItem {
                                      Math.max(0, _pillFitAvail - 2 * Theme.scaled(48)), 2)
     }
     readonly property int recipePageCount: Math.max(1, _recipePageSizes.length)
-    readonly property var visibleRecipes: {
-        if (inventoryRecipes.length === 0)
+    function _pageSlice(list: var): var {
+        if (list.length === 0)
             return []
         var idx = Math.max(0, Math.min(recipePageIndex, _recipePageSizes.length - 1))
         var start = 0
         for (let p = 0; p < idx; ++p)
             start += _recipePageSizes[p]
-        return inventoryRecipes.slice(start, start + (_recipePageSizes[idx] || 0))
+        return list.slice(start, start + (_recipePageSizes[idx] || 0))
     }
+    readonly property var visibleRecipes: _pageSlice(inventoryRecipes)
+    readonly property var visibleRecipePills: _pageSlice(_recipePills)
 
     Component.onCompleted: RecipeService.requestInventory()
 
@@ -278,17 +273,7 @@ LayoutWidgetItem {
         contentItem: PresetPillRow {
             id: recipesPillRow
             maxWidth: Theme.scaled(600)
-            // Drink-type icon per pill (add-recipe-wizard-tea): the stored
-            // drinkType, with a block-derived fallback for legacy rows (the
-            // DrinkType singleton — no profile lookup). A stale recipe (its
-            // linked bag finished) dims but still activates.
-            presets: root.visibleRecipes.map(function(r) {
-                return { name: r.name,
-                         icon: DrinkType.icon(DrinkType.fromRecipeMap(r)),
-                         dimmed: r.stale === true,
-                         stateHint: r.stale === true ? TranslationManager.translate(
-                             "recipes.pill.bagFinished", "bag finished") : "" }
-            })
+            presets: root.visibleRecipePills
             selectedIndex: {
                 var list = root.visibleRecipes
                 for (let i = 0; i < list.length; ++i) {

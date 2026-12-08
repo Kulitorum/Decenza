@@ -8,6 +8,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import Decenza
+import "layout/PillFit.js" as PillFit
 
 FocusScope {
     id: root
@@ -30,10 +31,11 @@ FocusScope {
     property bool modified: false
     // When modified, format as "Name (modified)" for read-only presets; otherwise "*Name".
     property bool modifiedIsReadOnly: false
-    // Optional per-preset icon: a preset may carry an `icon` url (e.g. the
-    // recipe pills' drink-type icon, add-recipe-wizard-tea). Presets without
-    // one render exactly as before. Colorized to match the pill text.
-    readonly property real pillIconSize: Theme.scaled(20)
+    // Optional per-preset `icon` url (the recipe pills' drink-type icon,
+    // colorized to match the text) and `photo` url (a cached bag photo, drawn
+    // between the icon and the label). Pill widths come from PillFit.pillWidth.
+    readonly property real pillIconSize: Theme.scaled(PillFit.iconSize)
+    readonly property real pillPhotoSize: Theme.scaled(PillFit.photoSize)
     // Width of the selected-pill ring. It is drawn OUTSIDE the pill, so it costs
     // no interior space and never changes what fits on the label (#1673).
     readonly property real selectionRingWidth: Theme.scaled(3)
@@ -163,7 +165,7 @@ FocusScope {
 
     // Calculate how many pills fit per row
     readonly property real pillSpacing: Theme.scaled(12)
-    readonly property real pillPadding: Theme.scaled(40)  // Horizontal padding inside pill
+    readonly property real pillPadding: Theme.scaled(PillFit.pillPadding)  // Horizontal padding inside pill
 
     // Cached rows model - populated by recalcTimer, not a binding
     property var rowsModel: []
@@ -225,9 +227,7 @@ FocusScope {
         var totalWidth = 0
         for (let i = 0; i < presets.length; i++) {
             let textWidth = measureTextWidth(pillLayoutName(i)) + (pillSuffixFn ? pillSuffixMaxWidth : 0)
-            if (presets[i] && presets[i].icon)
-                textWidth += pillIconSize + Theme.scaled(6)
-            let pillWidth = textWidth + pillPadding
+            let pillWidth = PillFit.pillWidth(textWidth, presets[i], Theme.scale)
             pillWidths.push(pillWidth)
             totalWidth += pillWidth
         }
@@ -443,7 +443,7 @@ FocusScope {
                         property bool isDimmed: pill.modelData && pill.modelData.preset && pill.modelData.preset.dimmed === true
                         property string stateHint: (pill.modelData && pill.modelData.preset && pill.modelData.preset.stateHint) || ""
 
-                        width: pillText.implicitWidth + root.pillPadding
+                        width: pillContent.implicitWidth + root.pillPadding
                         height: Theme.scaled(50)
                         radius: Theme.scaled(10)
                         // isDimmed already drops opacity < 1; otherwise, when a
@@ -502,8 +502,9 @@ FocusScope {
                         }
 
                         Row {
+                            id: pillContent
                             anchors.centerIn: parent
-                            spacing: Theme.scaled(6)
+                            spacing: Theme.scaled(PillFit.contentGap)
                             Image {
                                 visible: !!(pill.modelData.preset && pill.modelData.preset.icon)
                                 anchors.verticalCenter: parent.verticalCenter
@@ -517,6 +518,27 @@ FocusScope {
                                 layer.effect: MultiEffect {
                                     colorization: 1.0
                                     colorizationColor: pill.isSelected ? Theme.primaryContrastColor : Theme.textColor
+                                }
+                            }
+                            Rectangle {
+                                visible: !!(pill.modelData.preset && pill.modelData.preset.photo)
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: root.pillPhotoSize
+                                height: root.pillPhotoSize
+                                radius: Theme.scaled(4)
+                                color: Theme.backgroundColor
+                                border.color: Theme.borderColor
+                                border.width: 1
+                                Accessible.ignored: true
+                                Image {
+                                    anchors.fill: parent
+                                    anchors.margins: 1
+                                    source: (pill.modelData.preset && pill.modelData.preset.photo) || ""
+                                    sourceSize.width: root.pillPhotoSize * 2
+                                    sourceSize.height: root.pillPhotoSize * 2
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    Accessible.ignored: true
                                 }
                             }
                             Text {

@@ -2,6 +2,7 @@
 #include "rep_beanuiservice_replica.h"
 #include "remoteservice.h"
 #include <QHash>
+#include <QSet>
 #include <QPointer>
 #include <QUrl>
 class QRemoteObjectNode;
@@ -16,6 +17,7 @@ class BeanUiService final : public RemoteService
     Q_PROPERTY(QString selectedProvider READ selectedProvider NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool communityApiAvailable READ communityApiAvailable NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool currentProviderSupportsWebSearch READ currentProviderSupportsWebSearch NOTIFY stateChanged FINAL)
+    Q_PROPERTY(int imageRevision READ imageRevision NOTIFY imageRevisionChanged FINAL)
 public:
     ~BeanUiService() override;
     static void setPublishedNode(QRemoteObjectNode* node);
@@ -25,6 +27,7 @@ public:
     QString selectedProvider() const;
     bool communityApiAvailable() const;
     bool currentProviderSupportsWebSearch() const;
+    int imageRevision() const { return m_imageRevision; }
     Q_INVOKABLE void communitySearch(const QString& roaster, const QString& coffee, const QString& canonicalId);
     Q_INVOKABLE QString fetchCommunityProfile(const QString& shotId);
     Q_INVOKABLE QString researchBean(const QString& token, const QString& roaster,
@@ -42,6 +45,10 @@ public:
     // Returns a URL in both environments. Callers must not prepend file://.
     Q_INVOKABLE QString bagImagePath(const QString& key) const;
     Q_INVOKABLE void ensureBagImage(const QString& key, const QString& name, const QString& url);
+    // URL of a bag photo the host already has cached, or empty. A miss asks the
+    // host's cache once (never a download); a binding that also reads
+    // imageRevision re-evaluates when the answer arrives.
+    Q_INVOKABLE QString storedBagPhoto(qint64 bagId, const QString& canonicalId);
     Q_INVOKABLE void refreshBagImage(const QString& key, const QString& name, const QString& url);
     Q_INVOKABLE void replaceBagImageFromUrl(const QString& key, const QString& url);
     Q_INVOKABLE QString linkState(const QString& url) const;
@@ -70,6 +77,7 @@ public:
     Q_INVOKABLE void refreshVisualizerBags();
 signals:
     void stateChanged();
+    void imageRevisionChanged();
     void communityResultsReady(const QString& key, const QVariantMap& summary);
     void communitySearchFailed(const QString& key, const QString& status);
     void communityProfileReady(const QString& requestId, const QString& shotId, const QVariantMap& result);
@@ -103,5 +111,8 @@ private:
     QMetaObject::Connection m_nodeDestroyed;
     QHash<QString, Pending> m_pending;
     QHash<QString, QString> m_images, m_links;
+    QSet<QString> m_imageLookups;
+    int m_imageRevision = 0;
+    bool m_wasReady = false;
     QString m_searchId;
 };

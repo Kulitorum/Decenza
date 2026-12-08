@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Decenza
+import "BagName.js" as BagName
 
 // One select/second-tap policy for Home rows and compact layout pickers.
 QtObject {
@@ -96,6 +97,27 @@ QtObject {
             if (secondTapMayStart()) startEspresso()
         } else
             loadProfile(filename)
+    }
+
+    // One pill per recipe or bag, for the Home rows and the compact pickers.
+    // A stale recipe (linked bag finished) dims but still activates.
+    function recipePill(recipe: var): var {
+        const stale = recipe.stale === true
+        return { name: recipe.name || "",
+                 icon: DrinkType.icon(DrinkType.fromRecipeMap(recipe)),
+                 photo: bagPhoto(recipe.bagId || 0,
+                                 recipe.bag && recipe.bag.beanBaseId ? String(recipe.bag.beanBaseId) : ""),
+                 dimmed: stale,
+                 stateHint: stale ? TranslationManager.translate("recipes.pill.bagFinished", "bag finished") : "" }
+    }
+    function bagPill(bag: var): var {
+        return { name: BagName.shortName(bag),
+                 photo: bagPhoto(bag.id || 0, bag.beanBaseId ? String(bag.beanBaseId) : "") }
+    }
+    // Only a photo already in the cache, never a download. Reading imageRevision
+    // makes the calling binding re-run when a cache lookup answers.
+    function bagPhoto(bagId: double, canonicalId: string): string {
+        return BeanUiService.imageRevision >= 0 ? BeanUiService.storedBagPhoto(bagId, canonicalId) : ""
     }
 
     function tapRecipe(recipeId: double): void {
