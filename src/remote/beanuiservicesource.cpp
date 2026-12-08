@@ -8,8 +8,7 @@
 #include "history/coffeebagstorage.h"
 #include "ai/aimanager.h"
 #include "core/settings.h"
-#include "core/beanbaselogging.h"
-#include "core/logfields.h"
+#include "ai/operationlog.h"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUrl>
@@ -25,22 +24,32 @@ bool validHttpUrl(const QString& text)
         && (url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https"));
 }
 
-// The argument holding the address a user typed or pasted, for the operations
-// that read a product page; empty for every other operation.
+// The argument holding a bag's user-entered product link, for the operations
+// that read it; empty for every other operation.
 QString webAddressKey(const QString& operation)
 {
-    if (operation == QLatin1String("page") || operation == QLatin1String("extractUrl"))
+    if (operation == QLatin1String("page") || operation == QLatin1String("extractUrl")
+        || operation == QLatin1String("ensureImage") || operation == QLatin1String("refreshImage"))
         return QStringLiteral("url");
     if (operation == QLatin1String("researchBean")) return QStringLiteral("productUrl");
     return {};
 }
 
-// "roaster.com/coffee" parses as a bare path with no host, so it is completed
-// the way a browser's address bar would. An address with any scheme is left
-// for validHttpUrl to judge.
+// The AIOperationLog kind a refused product link is reported under.
+QString refusedAddressKind(const QString& operation)
+{
+    if (operation == QLatin1String("page") || operation == QLatin1String("extractUrl"))
+        return QStringLiteral("bagExtraction");
+    if (operation == QLatin1String("researchBean")) return QStringLiteral("beanWebResearch");
+    return {};
+}
+
+// "roaster.com/coffee" has no host, and "roaster.com:8080/x" parses with the
+// scheme "roaster.com"; fromUserInput completes both with http://.
+// validHttpUrl still judges the result.
 QString normalizedWebAddress(const QString& text)
 {
-    if (!QUrl(text).scheme().isEmpty()) return text;
+    if (!QUrl(text).host().isEmpty()) return text;
     const QUrl guessed = QUrl::fromUserInput(text);
     return guessed.isValid() ? guessed.toString(QUrl::FullyEncoded) : text;
 }
@@ -299,9 +308,12 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
         args.insert(addressKey, normalizedWebAddress(args.value(addressKey).toString().trimmed()));
     if (!validateArguments(op, args)) {
         const QString address = args.value(addressKey).toString();
-        if (!addressKey.isEmpty() && !address.isEmpty() && !validHttpUrl(address)) {
-            BEANBASE_INFO_STDERR("Extract", QStringLiteral("Refused page address for %1: not an http(s) web address (scheme=%2 length=%3)")
-                .arg(op, DecenzaLog::field(QUrl(address).scheme())).arg(address.size()));
+        const QString refusedKind = refusedAddressKind(op);
+        if (!refusedKind.isEmpty() && !address.isEmpty() && !validHttpUrl(address)) {
+            const auto operation = AIOperationLog::begin(refusedKind, true, args.value(QStringLiteral("bagId")).toLongLong());
+            operation->stage = QStringLiteral("validation");
+            operation->service = AIOperationLog::safeUrl(address);
+            operation->finish(QStringLiteral("rejected"), QStringLiteral("invalidUrl"));
             finish(id,{},QStringLiteral("invalidUrl")); return;
         }
         finish(id,{},QStringLiteral("invalidRequest")); return;
