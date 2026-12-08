@@ -210,7 +210,7 @@ jobs:
           core.setOutput('sha256', crypto.createHash('sha256').update(text).digest('hex'));
           core.info('Supplying all ' + names.length + ' assigned patch chunks directly in the review prompt.');
     - name: Use current Node runtime
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
       with:
         node-version: 26.11.1
         package-manager-cache: false
