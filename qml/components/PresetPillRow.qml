@@ -538,6 +538,9 @@ FocusScope {
                                     sourceSize.height: root.pillPhotoSize * 2
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
+                                    // A replaced bag photo keeps its URL; the pixmap cache would
+                                    // serve the old pixels (qquickpixmapcache.cpp:1917).
+                                    cache: false
                                     Accessible.ignored: true
                                 }
                             }
