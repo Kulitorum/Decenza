@@ -8,6 +8,8 @@
 #include "history/coffeebagstorage.h"
 #include "ai/aimanager.h"
 #include "core/settings.h"
+#include "core/beanbaselogging.h"
+#include "core/logfields.h"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUrl>
@@ -21,6 +23,26 @@ bool validHttpUrl(const QString& text)
     const QUrl url(text);
     return text.size() <= 4096 && url.isValid() && !url.host().isEmpty()
         && (url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https"));
+}
+
+// The argument holding the address a user typed or pasted, for the operations
+// that read a product page; empty for every other operation.
+QString webAddressKey(const QString& operation)
+{
+    if (operation == QLatin1String("page") || operation == QLatin1String("extractUrl"))
+        return QStringLiteral("url");
+    if (operation == QLatin1String("researchBean")) return QStringLiteral("productUrl");
+    return {};
+}
+
+// "roaster.com/coffee" parses as a bare path with no host, so it is completed
+// the way a browser's address bar would. An address with any scheme is left
+// for validHttpUrl to judge.
+QString normalizedWebAddress(const QString& text)
+{
+    if (!QUrl(text).scheme().isEmpty()) return text;
+    const QUrl guessed = QUrl::fromUserInput(text);
+    return guessed.isValid() ? guessed.toString(QUrl::FullyEncoded) : text;
 }
 
 bool validBagId(const QVariant& value)
@@ -269,8 +291,19 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
     if (start==ServiceRequestIds::Start::InvalidId) return;
     if (start==ServiceRequestIds::Start::LimitReached) { emit result(id,op,{},QStringLiteral("tooManyRequests")); return; }
     m_operations.insert(id,op);
-    if (QJsonDocument(QJsonObject::fromVariantMap(args)).toJson(QJsonDocument::Compact).size()>512*1024
-        || !validateArguments(op, args)) {
+    if (QJsonDocument(QJsonObject::fromVariantMap(args)).toJson(QJsonDocument::Compact).size()>512*1024) {
+        finish(id,{},QStringLiteral("invalidRequest")); return;
+    }
+    const QString addressKey = webAddressKey(op);
+    if (!addressKey.isEmpty() && args.value(addressKey).metaType().id() == QMetaType::QString)
+        args.insert(addressKey, normalizedWebAddress(args.value(addressKey).toString().trimmed()));
+    if (!validateArguments(op, args)) {
+        const QString address = args.value(addressKey).toString();
+        if (!addressKey.isEmpty() && !address.isEmpty() && !validHttpUrl(address)) {
+            BEANBASE_INFO_STDERR("Extract", QStringLiteral("Refused page address for %1: not an http(s) web address (scheme=%2 length=%3)")
+                .arg(op, DecenzaLog::field(QUrl(address).scheme())).arg(address.size()));
+            finish(id,{},QStringLiteral("invalidUrl")); return;
+        }
         finish(id,{},QStringLiteral("invalidRequest")); return;
     }
     const auto value=[&args](const char* key){return args.value(QLatin1String(key)).toString();};

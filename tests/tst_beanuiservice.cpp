@@ -219,6 +219,15 @@ private slots:
         const auto closeHandler = engine.evaluate(QStringLiteral("function closeDialog() ")
             + source.mid(closeStart, closeEnd - closeStart + 1));
         QVERIFY2(!closeHandler.isError(), qPrintable(closeHandler.toString()));
+        // The shipping savedBagId binding, as a getter on the fixture's root.
+        const QString bindingNeedle = QStringLiteral("readonly property int savedBagId: ");
+        const qsizetype binding = source.indexOf(bindingNeedle);
+        QVERIFY(binding >= 0);
+        const qsizetype bindingStart = binding + bindingNeedle.size();
+        const auto savedBagId = engine.evaluate(QStringLiteral(
+            "Object.defineProperty(this, 'savedBagId', {get: function() { return %1; }});")
+            .arg(source.mid(bindingStart, source.indexOf(QLatin1Char('\n'), bindingStart) - bindingStart)));
+        QVERIFY2(!savedBagId.isError(), qPrintable(savedBagId.toString()));
         const auto fixture = engine.evaluate(QStringLiteral(R"JS(
             var root = this, editBagId = 41, formMode = 'edit', bagKind = 'coffee';
             var _infoOperationId = '', _extractionRequestId = '', _fetchUrl = '';
@@ -292,6 +301,7 @@ private slots:
         QVERIFY2(run("onBagDetailsExtracted(newChild, url, {origin:'Peru', imageUrl:'https://image.example/current'});"), qPrintable(error));
         QCOMPARE(value("fOrigin").toString(), QStringLiteral("Peru"));
         QCOMPARE(value("BeanUiService.images[0].key").toString(), QStringLiteral("bag-42"));
+        QCOMPARE(value("BeanUiService.pages[BeanUiService.pages.length - 1].bagId").toInt(), 42);
         QVERIFY(!value("fetchingInfo").toBool());
         QCOMPARE(value("_extractionRequestId").toString(), QString());
 
@@ -310,6 +320,10 @@ private slots:
             "resetForm(); onBagDetailsExtracted(replacedChild, url, {garden:'Stale garden'});"), qPrintable(error));
         QVERIFY(value("BeanUiService.abandoned.indexOf(replacedPage) >= 0").toBool());
         QCOMPARE(value("fGarden").toString(), QString());
+
+        // #2323: a bag not yet saved sent -1, which the service refuses.
+        QVERIFY2(run("resetForm(); formMode = 'create'; editBagId = -1; startPageExtraction(url);"), qPrintable(error));
+        QCOMPARE(value("BeanUiService.pages[BeanUiService.pages.length - 1].bagId").toInt(), 0);
     }
 
     void communityOperationsAreScopedAndNeverReplayOnReconnect()
