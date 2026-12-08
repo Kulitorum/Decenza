@@ -104,7 +104,7 @@ void SettingsAutoWake::setAutoWakeStayAwakeMinutes(int minutes) {
 
 QList<int> SettingsAutoWake::warmupHistorySeconds() const {
     QList<int> result;
-    const QVariantList stored = m_settings.value("autoWake/warmupSeconds").toList();
+    const QVariantList stored = m_settings.value(kWarmupKey).toList();
     for (const QVariant& v : stored)
         result.append(v.toInt());
     return result;
@@ -118,7 +118,7 @@ void SettingsAutoWake::recordWarmupSeconds(int seconds) {
     QVariantList stored;
     for (int s : history)
         stored.append(s);
-    m_settings.setValue("autoWake/warmupSeconds", stored);
+    m_settings.setValue(kWarmupKey, stored);
 }
 
 std::optional<int> SettingsAutoWake::averageWarmupSeconds() const {

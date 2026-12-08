@@ -9,9 +9,13 @@ Lets the DecenzaPocket phone app pair with Decenza by scanning its remote link a
 ### Requirement: Pocket pairs by scanning the safe URL
 Pocket SHALL pair by scanning the safe URL's QR code from Decenza's Network card, or by accepting the pasted URL. It SHALL store the link only when it has the safe-URL shape: HTTPS, a `ts.net` host and a `/web/<token>` path. Decenza SHALL NOT serve the safe URL through any pairing endpoint.
 
+#### Scenario: Where to find the code
+- **WHEN** the user opens Pocket's pairing screen
+- **THEN** it tells them to turn on Remote Web Access on Decenza's Network card, which shows the code to scan
+
 #### Scenario: Scan the Network card
 - **WHEN** the user scans the QR code shown on Decenza's Network card
-- **THEN** Pocket stores the safe URL and opens the Decenza web interface
+- **THEN** Pocket stores the safe URL and shows the machine
 
 #### Scenario: Not a Decenza safe URL
 - **WHEN** the scanned or pasted text is not a safe URL
@@ -25,22 +29,37 @@ Pocket SHALL pair by scanning the safe URL's QR code from Decenza's Network card
 - **WHEN** the scanned link does not answer
 - **THEN** Pocket tells the user to check that Remote Web Access is on and reachable on the tablet
 
-### Requirement: Pocket shows the Decenza web interface
-Pocket's main screen SHALL show the web interface Decenza serves at the safe URL. Pocket SHALL NOT mirror the tablet's screen.
+### Requirement: Pocket main screen
+Pocket's main screen SHALL show the machine's state, temperature and water level, a control to turn the machine on or off, and a Web Interface button that opens the web interface Decenza serves at the safe URL. Pocket SHALL NOT mirror the tablet's screen.
 
 #### Scenario: Open Pocket away from home
 - **WHEN** a paired Pocket opens with Remote Web Access reachable
-- **THEN** it shows the Decenza web interface, or the authenticator sign-in when that is required
+- **THEN** it shows the machine's state, or asks for the authenticator code when that is required
 
-### Requirement: Pocket status endpoint
-Decenza SHALL provide a status endpoint reporting connection, machine state, phase, temperature, goal temperature, water level, whether it is heating, ready and awake, and the average warm-up time. It SHALL be reachable on the LAN and over the remote route.
+#### Scenario: Open the web interface
+- **WHEN** the user taps Web Interface
+- **THEN** Pocket shows the Decenza web interface filling the screen
 
-#### Scenario: Read status remotely
-- **WHEN** an admitted Pocket requests status over the remote route
-- **THEN** it receives the machine's current status including the average warm-up time
+### Requirement: Pocket reads Decenza over the web session
+The Pocket app SHALL read the machine's state and send wake and sleep through the same session the web interface uses. It SHALL work with a Decenza that has Remote Web Access and no Pocket-specific support. Decenza SHALL NOT provide a Pocket-specific endpoint.
+
+#### Scenario: Decenza without Pocket support
+- **WHEN** Pocket is paired with a Decenza that has Remote Web Access but predates this change
+- **THEN** Pocket shows the machine's state and can turn it on and off
+
+#### Scenario: Turn on from Pocket
+- **WHEN** the user taps Turn On while the machine is asleep
+- **THEN** the machine wakes and Pocket shows it warming
+
+### Requirement: Pocket follows Decenza's theme
+Pocket SHALL draw its own screens in Decenza's active colors and font sizes, read from the web session. It SHALL keep the last theme it read and use it until the session connects.
+
+#### Scenario: Theme changed on the tablet
+- **WHEN** the user changes Decenza's theme while Pocket is open
+- **THEN** Pocket's screens change to the new colors
 
 ### Requirement: Average warm-up time
-Decenza SHALL record the duration of each full warm-up, from leaving sleep to first reaching ready with no sleep in between. It SHALL report the median of the most recent ten as the average warm-up time in seconds, or no value when none has been recorded.
+Decenza SHALL record the duration of each full warm-up, from leaving sleep through heating to first reaching ready, with no sleep or loss of the DE1 connection in between. It SHALL report the median of the most recent ten as the average warm-up time in seconds on its power status, or no value when none has been recorded. Pocket SHALL record the full warm-ups it observes in the same way, and SHALL use the median of its own most recent ten when Decenza reports no average.
 
 #### Scenario: Warm-up recorded
 - **WHEN** the machine wakes from sleep and reaches ready without sleeping in between
@@ -52,7 +71,11 @@ Decenza SHALL record the duration of each full warm-up, from leaving sleep to fi
 
 #### Scenario: No history
 - **WHEN** no full warm-up has been recorded
-- **THEN** the status reports no average warm-up time
+- **THEN** the power status reports no average warm-up time
+
+#### Scenario: Decenza reports no average
+- **WHEN** Decenza's power status has no average warm-up time and Pocket has observed full warm-ups
+- **THEN** Pocket uses the median of its own observations
 
 ### Requirement: Widget power control
 The Pocket home-screen widget SHALL wake or sleep the machine by calling Decenza over the safe URL. It SHALL show the resulting state from the response.
@@ -65,8 +88,12 @@ The Pocket home-screen widget SHALL wake or sleep the machine by calling Decenza
 - **WHEN** the widget cannot reach Decenza
 - **THEN** it shows that Decenza is unreachable, distinct from asleep
 
+#### Scenario: Decenza too old for the widget
+- **WHEN** Decenza admits Pocket but does not serve its power status remotely
+- **THEN** the widget shows that Decenza needs an update
+
 ### Requirement: Widget periodic refresh
-The widget SHALL refresh the machine's state from the status endpoint periodically, at a requested interval of 15 minutes, subject to the platform's scheduling. It SHALL also refresh whenever Pocket reads a changed status.
+The widget SHALL refresh the machine's state from Decenza's power status periodically, at a requested interval of 15 minutes, subject to the platform's scheduling. It SHALL also refresh whenever Pocket reads a changed status.
 
 #### Scenario: Machine slept on the tablet
 - **WHEN** the machine goes to sleep from the tablet
@@ -84,18 +111,18 @@ After a wake started from Pocket, Android Pocket SHALL track the warm-up with an
 - **THEN** tracking stops with no ready alert
 
 ### Requirement: Estimated ready notification on iOS
-After a wake started from Pocket, iOS Pocket SHALL schedule a local notification saying the machine should be ready, at the wake time plus the average warm-up time. It SHALL cancel the notification when a later status read shows the machine asleep. It SHALL schedule nothing when no average is available.
+After a wake started from Pocket, iOS Pocket SHALL schedule a local notification saying the machine should be ready, at the wake time plus the average warm-up time (Decenza's, else Pocket's own). It SHALL cancel the notification when a later status read shows the machine asleep. It SHALL schedule nothing when no average is available.
 
 #### Scenario: Wake from the widget on iOS
 - **WHEN** the user wakes the machine from Pocket and an average warm-up time is known
 - **THEN** a "should be ready" notification fires at the wake time plus that average
 
 #### Scenario: No average yet
-- **WHEN** the average warm-up time is not available
+- **WHEN** neither Decenza nor Pocket has an average warm-up time
 - **THEN** no notification is scheduled
 
 ### Requirement: Ready alert while Pocket is open
-While Pocket is in the foreground and the machine is warming, Pocket SHALL track its status and play the ready sound when the machine reaches ready.
+While Pocket is in the foreground and the machine is warming, Pocket SHALL follow its state and play the ready sound when the machine reaches ready.
 
 #### Scenario: Watching the warm-up
 - **WHEN** Pocket is open and the machine goes from heating to ready

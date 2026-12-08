@@ -1292,6 +1292,7 @@ set(HEADERS
     src/network/remoteaccess.h
     src/network/remotewebhost.h
     src/network/remotewebroute.h
+    src/network/powerstatus.h
     src/core/capabilitytoken.h
     src/core/settingsserializer.h
     src/core/datamigrationclient.h

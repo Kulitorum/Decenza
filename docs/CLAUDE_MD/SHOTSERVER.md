@@ -1,6 +1,6 @@
 # ShotServer
 
-ShotServer hosts the browser client and shared transport, plus MCP, home automation, Pocket and device-migration routes.
+ShotServer hosts the browser client and shared transport, plus MCP, home automation and device-migration routes.
 
 ## TLS certificate files
 
@@ -10,7 +10,7 @@ avoids Windows' `OPENSSL_Applink` dependency and supports Unicode file paths.
 
 ## Browser entry points
 
-`/` opens the packaged Wasm app; `/wasm/` remains its compatible entry. The old HTML pages and their legacy-only upload, restore and management endpoints have been removed. Existing bookmarks to them no longer work. Authentication, MCP, documented home-automation routes, Pocket integration and device migration remain separate services.
+`/` opens the packaged Wasm app; `/wasm/` remains its compatible entry. The old HTML pages and their legacy-only upload, restore and management endpoints have been removed. Existing bookmarks to them no longer work. Authentication, MCP, documented home-automation routes and device migration remain separate services.
 
 The uncached entry stamps `/wasm/<manifest-sha256>/` as its asset base URL. The
 manifest includes the actual asset hashes, so rebuilding the same source with

@@ -40,7 +40,7 @@ private:
     int m_origStayMinutes = 0;
     QVariant m_origWarmups;
     AppSettings m_store;
-    static constexpr const char* kWarmupKey = "autoWake/warmupSeconds";
+    static constexpr const char* kWarmupKey = SettingsAutoWake::kWarmupKey;
 
     // Build a 7-entry schedule (0=Mon .. 6=Sun) with every day disabled
     // except `dayIndex`, which is enabled at hour:minute.
@@ -284,7 +284,7 @@ private slots:
 
         for (int i = 0; i < 10; ++i)
             m_settings.recordWarmupSeconds(400);
-        QCOMPARE(m_settings.warmupHistorySeconds().size(), SettingsAutoWake::kWarmupHistorySize);
+        QCOMPARE(m_settings.warmupHistorySeconds(), QList<int>(SettingsAutoWake::kWarmupHistorySize, 400));
         QCOMPARE(m_settings.averageWarmupSeconds(), std::optional<int>(400));
     }
 };

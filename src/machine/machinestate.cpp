@@ -680,9 +680,14 @@ void MachineState::updatePhase() {
             m_warmup.invalidate();
         } else if (oldPhase == Phase::Sleep) {
             m_warmup.start();
+            m_warmupHeated = false;
         }
+        if (m_phase == Phase::Heating)
+            m_warmupHeated = true;
+        // Only a wake that heated is a warm-up: a machine still hot, or the simulator, goes
+        // from Sleep to Ready directly and would pull the median towards zero.
         if (m_phase == Phase::Ready && m_warmup.isValid()) {
-            if (m_settings)
+            if (m_settings && m_warmupHeated)
                 m_settings->autoWake()->recordWarmupSeconds(int(m_warmup.elapsed() / 1000));
             m_warmup.invalidate();
         }

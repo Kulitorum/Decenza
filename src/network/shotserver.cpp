@@ -2,6 +2,7 @@
 #include "core/diagnosticlogging.h"
 #include "core/settings_app.h"
 #include "shotserver.h"
+#include "powerstatus.h"
 #include "shotserver_webroute.h"
 #include "ble/belkaportaldevice.h"
 #include "steampitchersnapshot.h"
@@ -927,6 +928,20 @@ void ShotServer::onDiscoveryDatagram()
     }
 }
 
+void ShotServer::respondToPower(QTcpSocket* socket, bool wake, const char* replyKey)
+{
+    if (!m_powerHandler) {
+        sendResponse(socket, 503, "application/json", R"({"error":"Power control unavailable"})");
+        return;
+    }
+    m_powerHandler(wake);
+    // INFO: "why did my machine wake?" is a user's question, and this can come from the internet.
+    DIAG_INFO(NETWORK, "ShotServer") << (wake ? "Wake" : "Sleep") << "requested over"
+                                     << (m_remoteWebClients.contains(socket) ? "Remote Web Access" : "the LAN");
+    QJsonObject reply{{"success", true}, {QString::fromLatin1(replyKey), wake ? "wake" : "sleep"}};
+    sendJson(socket, QJsonDocument(reply).toJson(QJsonDocument::Compact));
+}
+
 void ShotServer::handleRequest(QTcpSocket* socket, const QByteArray& request)
 {
     QString requestStr = QString::fromUtf8(request);
@@ -1597,22 +1612,21 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
         }
     }
     else if (path == "/api/power" || path == "/api/power/status") {
-        // Return current power state
-        QJsonObject result;
+        PowerStatusInputs status;
         if (m_device) {
-            bool isAwake = m_device->isConnected() &&
-                          (m_device->state() != DE1::State::Sleep &&
-                           m_device->state() != DE1::State::GoingToSleep);
-            result["connected"] = m_device->isConnected();
-            result["state"] = m_device->stateString();
-            result["substate"] = m_device->subStateString();
-            result["awake"] = isAwake;
-        } else {
-            result["connected"] = false;
-            result["state"] = "Unknown";
-            result["awake"] = false;
+            status.hasDevice = true;
+            status.connected = m_device->isConnected();
+            status.awake = status.connected && m_device->state() != DE1::State::Sleep
+                           && m_device->state() != DE1::State::GoingToSleep;
+            status.state = m_device->stateString();
+            status.substate = m_device->subStateString();
+            status.temperatureC = m_device->temperature();
         }
-        sendJson(socket, QJsonDocument(result).toJson(QJsonDocument::Compact));
+        if (m_machineState)
+            status.phase = m_machineState->phaseString();
+        if (m_settings)
+            status.averageWarmupSec = m_settings->autoWake()->averageWarmupSeconds();
+        sendJson(socket, QJsonDocument(powerStatusJson(status)).toJson(QJsonDocument::Compact));
     }
     // Wake and sleep take POST only: over plain HTTP a GET from an <img> on another
     // site is indistinguishable from curl (webrequestguard.h), and POST carries Origin.
@@ -1623,15 +1637,7 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
                          "Allow: POST\r\n");
             return;
         }
-        if (!m_powerHandler) {
-            sendResponse(socket, 503, "application/json", R"({"error":"Power control unavailable"})");
-            return;
-        }
-        const bool wake = path == "/api/power/wake";
-        m_powerHandler(wake);
-        DIAG_DEBUG(NETWORK, "ShotServer") << (wake ? "Wake" : "Sleep") << "command sent via web";
-        sendJson(socket, path == "/api/power/wake" ? R"({"success":true,"action":"wake"})"
-                                                   : R"({"success":true,"action":"sleep"})");
+        respondToPower(socket, path == "/api/power/wake", "action");
     }
     // Home Automation API endpoints
     else if (path == "/api/state") {
@@ -1658,14 +1664,8 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
             QJsonDocument doc = QJsonDocument::fromJson(body);
             QString command = doc.object()["command"].toString().toLower();
 
-            if ((command == "wake" || command == "sleep") && !m_powerHandler) {
-                sendResponse(socket, 503, "application/json", R"({"error":"Power control unavailable"})");
-            } else if (command == "wake" || command == "sleep") {
-                const bool wake = command == "wake";
-                m_powerHandler(wake);
-                DIAG_DEBUG(NETWORK, "ShotServer") << (wake ? "Wake" : "Sleep") << "command sent via /api/command";
-                sendJson(socket, wake ? R"({"success":true,"command":"wake"})"
-                                      : R"({"success":true,"command":"sleep"})");
+            if (command == "wake" || command == "sleep") {
+                respondToPower(socket, command == "wake", "command");
             } else {
                 sendResponse(socket, 400, "application/json",
                     R"({"error":"Invalid command. Valid commands: wake, sleep"})");
@@ -1673,9 +1673,6 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
         } else {
             sendResponse(socket, 400, "application/json", R"({"error":"Missing request body"})");
         }
-    }
-    else if (path == "/api/pocket/status") {
-        handlePocketStatus(socket);
     }
     else if (path == "/api/backup/manifest") {
         handleBackupManifest(socket);
@@ -2479,29 +2476,4 @@ QString ShotServer::getLocalIpAddress() const
     }
 
     return fallbackAddress.isEmpty() ? "127.0.0.1" : fallbackAddress;
-}
-
-void ShotServer::handlePocketStatus(QTcpSocket* socket)
-{
-    QJsonObject result;
-    if (m_device) {
-        result["connected"] = m_device->isConnected();
-        result["state"] = m_device->stateString();
-        result["temperature"] = m_device->temperature();
-        result["goalTemperature"] = m_device->goalTemperature();
-        result["waterLevelMl"] = m_device->waterLevelMl();
-        bool isAwake = m_device->isConnected() &&
-                      (m_device->state() != DE1::State::Sleep &&
-                       m_device->state() != DE1::State::GoingToSleep);
-        result["isAwake"] = isAwake;
-    }
-    if (m_machineState) {
-        result["phase"] = m_machineState->phaseString();
-        result["isHeating"] = m_machineState->isHeating();
-        result["isReady"] = m_machineState->isReady();
-    }
-    const std::optional<int> warmup = m_settings ? m_settings->autoWake()->averageWarmupSeconds()
-                                                 : std::nullopt;
-    result["averageWarmupSec"] = warmup ? QJsonValue(*warmup) : QJsonValue(QJsonValue::Null);
-    sendJson(socket, QJsonDocument(result).toJson(QJsonDocument::Compact));
 }

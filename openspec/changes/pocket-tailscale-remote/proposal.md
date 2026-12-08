@@ -6,11 +6,13 @@ DecenzaPocket reaches the machine only through the `ws.decenza.coffee` relay. Th
 
 ## What Changes
 
-- **BREAKING:** Pocket requires Decenza's Remote Web Access (Tailscale). The relay, the pairing token and screen mirroring are removed. Decenza and Pocket release together, and the new Pocket does not work with an older Decenza.
+- **BREAKING:** Pocket requires Decenza's Remote Web Access (Tailscale). The relay, the pairing token and screen mirroring are removed. The Pocket app works with any Decenza that has Remote Web Access; only its home-screen widgets need this release of Decenza.
 - Pocket pairs by scanning the Remote Web safe URL's QR code on Decenza's Network card, or by pasting the copied URL. It stores that URL in place of the pairing token. Decenza serves no pairing endpoint, so the link is never sent over the network to pair.
-- Pocket's main screen is the Wasm client served by Decenza, shown in a WebView. Screen mirroring (`ScreenCaptureService`, Pocket's `RemoteControlClient`) is removed.
-- Decenza exposes Pocket's native needs (status, wake, sleep, and average warm-up time) on the remote web route. They are admitted by the web capability and session, and backed by the same canonical machine-control code the Wasm services use.
-- Decenza records the time from wake to ready for each full warm-up and reports the median of recent ones.
+- Pocket keeps its own main screen (status card, Turn On/Off) and replaces the Remote Control button with a Web Interface button that opens the Wasm client Decenza serves, in a WebView. Screen mirroring (`ScreenCaptureService`, Pocket's `RemoteControlClient`) is removed.
+- The Pocket app reaches Decenza only through the web interface's own session: Qt Remote Objects over `/api/session/objects`, for status, wake/sleep and theme. Decenza has no Pocket-specific API: `/api/pocket/status` is removed.
+- Pocket's theme follows Decenza again, read from the session's appearance.
+- The widgets use Decenza's general power API on the remote web route: `GET /api/power/status` (which gains optional `temperature` and `averageWarmupSec`) and `POST /api/power/wake|sleep`, admitted by the web capability and session.
+- Decenza records the time from wake to ready for each full warm-up and reports the median of recent ones. Pocket also records the warm-ups it sees and uses its own median when Decenza reports none.
 - The Pocket widgets (iOS and Android) send wake/sleep to the safe URL and refresh status periodically (15 minutes requested). There is no push.
 - Android Pocket runs a short foreground service after a wake that it started. The service checks status every 10–15 s, shows warm-up progress, and posts the ready alert even when Pocket is closed.
 - iOS Pocket schedules a local "should be ready" notification at the wake time plus the average warm-up time.
@@ -23,15 +25,15 @@ DecenzaPocket reaches the machine only through the `ws.decenza.coffee` relay. Th
 ## Capabilities
 
 ### New Capabilities
-- `pocket-companion`: how the Pocket companion app pairs with Decenza and controls it over Remote Web Access. Covers QR pairing, the Pocket status and power endpoints, average warm-up time, widget refresh, and ready alerts.
+- `pocket-companion`: how the Pocket companion app pairs with Decenza and controls it over Remote Web Access. Covers QR pairing, the web-session client, theme, average warm-up time, widget refresh, and ready alerts.
 
 ### Modified Capabilities
-- `remote-web-access`: the remote web route also admits the Pocket status, power and warm-up endpoints, under the same capability and authenticator rules as the web interface.
+- `remote-web-access`: the remote web route also admits the power status, wake and sleep endpoints, under the same capability and authenticator rules as the web interface.
 
 ## Impact
 
-- **Decenza:** `src/network/relayclient.*`, `src/network/screencaptureservice.*`, `src/network/shotserver.*` (Pocket handlers), `src/network/remoteaccess.*` (route allowlist), `src/core/settings_app.*`, `src/remote/settingspreferencesservicesource.cpp`, `qml/pages/settings/SettingsMachineTab.qml`, `src/main.cpp`, `tests/tst_relayclient.cpp`, `CMakeLists.txt`, `tests/CMakeLists.txt`, `PRIVACY.md`, settings-search entries, translations, and warm-up recording in the machine-state or controller layer.
-- **DecenzaPocket** (separate repo): networking, QR-scan pairing (camera permission and a QR decoder), QML pages, the Android and iOS widgets, notifications, `build.gradle`, CI workflows (Qt 6.12.1, Qt WebView, IPA release asset), `PRIVACY.md`, `PrivacyInfo.xcprivacy`, README.
+- **Decenza:** `src/network/relayclient.*`, `src/network/screencaptureservice.*`, `src/network/shotserver.*` (power status fields, `/api/pocket/status` removed), `src/network/remotewebroute.h` (route allowlist), `src/network/powerstatus.h`, `src/core/settings_app.*`, `src/remote/settingspreferencesservicesource.cpp`, `qml/pages/settings/SettingsMachineTab.qml`, `src/main.cpp`, `tests/tst_relayclient.cpp`, `CMakeLists.txt`, `tests/CMakeLists.txt`, `PRIVACY.md`, settings-search entries, translations, and warm-up recording in the machine-state or controller layer.
+- **DecenzaPocket** (separate repo): networking (a Qt Remote Objects session client, adding the Qt RemoteObjects and WebSockets modules), QR-scan pairing (camera permission and a QR decoder), QML pages, the Android and iOS widgets, notifications, `build.gradle`, CI workflows (Qt 6.12.1, Qt WebView, IPA release asset), `PRIVACY.md`, `PrivacyInfo.xcprivacy`, README.
 - **decenza-shotmap backend** (separate repo): `backend/lambdas/wsMessage.ts`, `getDeviceState.ts`, `shared/fcm.ts`, connection and FCM-token storage, and the `server/main.ts` routes.
 - **Users:** existing Pocket users must update both apps and enable Remote Web Access. When the machine changes state somewhere else, the Android widget no longer updates instantly; it now refreshes periodically.
 - **Manual:** the wiki's Pocket and Remote Web Access entries.

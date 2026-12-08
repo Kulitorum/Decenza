@@ -32,9 +32,10 @@ public:
     int autoWakeStayAwakeMinutes() const;
     void setAutoWakeStayAwakeMinutes(int minutes);
 
-    // Full warm-ups (leaving Sleep to the first Ready), oldest first, at most
-    // kWarmupHistorySize. Pocket schedules its iOS ready notification from the median.
+    // Full warm-ups (leaving Sleep, through Heating, to the first Ready), oldest first, at
+    // most kWarmupHistorySize. /api/power/status reports their median.
     static constexpr qsizetype kWarmupHistorySize = 10;
+    static constexpr const char* kWarmupKey = "autoWake/warmupSeconds";
     QList<int> warmupHistorySeconds() const;
     void recordWarmupSeconds(int seconds);
     // Median, so one abandoned or unusual warm-up cannot drag it; empty with no history.

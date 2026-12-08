@@ -181,6 +181,8 @@ private:
     LogCollapse m_requestLog{LogCollapse::kChangesOnly};
 
     void handleRequest(QTcpSocket* socket, const QByteArray& request);
+    // Wake or sleep through m_powerHandler, and the JSON reply under replyKey.
+    void respondToPower(QTcpSocket* socket, bool wake, const char* replyKey);
     bool tryUpgradeSessionWebSocket(QTcpSocket* socket);
     void handleRemoteSessionConnectionClosed(QTcpSocket* socketIdentity);
     QJsonObject sessionStateSnapshot() const;
@@ -222,8 +224,6 @@ private:
 
     // Layout editor web UI
     void handleLayoutApi(QTcpSocket* socket, const QString& method, const QString& path);
-
-    void handlePocketStatus(QTcpSocket* socket);
 
     // HTTPS / TLS
     bool setupTls();
