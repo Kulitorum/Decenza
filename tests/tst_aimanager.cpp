@@ -999,6 +999,48 @@ private slots:
         QCOMPARE(settings.ai()->aiProvider(), QStringLiteral("openai"));
     }
 
+    // #2323: a pasted address was refused as "invalidRequest", shown verbatim.
+    void beanPageAddressIsCompletedOrRefusedAsInvalidUrl()
+    {
+        ExtractionPageNetwork nam;
+        Settings settings;
+        AiSettingsGuard guard(&settings);
+        AIManager mgr(&nam, &settings);
+        BeanBaseClient beans(&nam, &settings);
+        NativeBeanUiServiceSource source(&beans, &mgr, &settings, nullptr, nullptr);
+        QSignalSpy results(&source, &BeanUiStateSource::result);
+
+        source.invoke("typed", "page", {{"url", " roaster.example/bag?id=7 "}, {"bagId", qint64(5)}});
+        QCOMPARE(nam.pages.size(), 1);
+        QCOMPARE(nam.pages.last()->url().host(), QStringLiteral("roaster.example"));
+        QCOMPARE(nam.pages.last()->url().path(), QStringLiteral("/bag"));
+        nam.pages.last()->complete(QByteArrayLiteral("<html><body>")
+            + QByteArrayLiteral("Coffee from Colombia. ").repeated(8)
+            + QByteArrayLiteral("</body></html>"));
+        QTRY_COMPARE(results.size(), 1);
+        QVERIFY(results.last().at(3).toString().isEmpty());
+
+        source.invoke("port", "page", {{"url", "roaster.example:8080/bag"}, {"bagId", qint64(5)}});
+        QCOMPARE(nam.pages.size(), 2);
+        QCOMPARE(nam.pages.last()->url().port(), 8080);
+        source.invoke("image", "refreshImage", {{"key", "bag-5"}, {"name", "Guji"}, {"url", "roaster.example/bag"}});
+        QCOMPARE(nam.pages.size(), 3);
+        QCOMPARE(nam.pages.last()->url().host(), QStringLiteral("roaster.example"));
+
+        const QRegularExpression rejected("kind=bagExtraction stage=validation .*bagId=5 .*"
+            "url=invalid-or-non-http-url terminal outcome=rejected reason=invalidUrl");
+        QTest::ignoreMessage(QtWarningMsg, rejected);
+        source.invoke("ftp", "page", {{"url", "ftp://roaster.example/bag"}, {"bagId", qint64(5)}});
+        QCOMPARE(results.last().at(3).toString(), QStringLiteral("invalidUrl"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("kind=bagExtraction stage=validation .*outcome=rejected reason=invalidUrl"));
+        source.invoke("stage2", "extractUrl", {{"url", "file:///etc/passwd"},
+            {"kind", "coffee"}, {"operationId", ""}});
+        QCOMPARE(results.last().at(3).toString(), QStringLiteral("invalidUrl"));
+        source.invoke("shape", "page", {{"url", "roaster.example/bag"}});
+        QCOMPARE(results.last().at(3).toString(), QStringLiteral("invalidRequest"));
+        QCOMPARE(nam.pages.size(), 3);
+    }
+
     void reusedDiagnosticIdentityCannotTerminateAnInFlightRequest()
     {
         DiagnosticCapture logs;

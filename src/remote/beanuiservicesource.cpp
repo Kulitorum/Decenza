@@ -8,6 +8,7 @@
 #include "history/coffeebagstorage.h"
 #include "ai/aimanager.h"
 #include "core/settings.h"
+#include "ai/operationlog.h"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUrl>
@@ -21,6 +22,36 @@ bool validHttpUrl(const QString& text)
     const QUrl url(text);
     return text.size() <= 4096 && url.isValid() && !url.host().isEmpty()
         && (url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https"));
+}
+
+// The argument holding a bag's user-entered product link, for the operations
+// that read it; empty for every other operation.
+QString webAddressKey(const QString& operation)
+{
+    if (operation == QLatin1String("page") || operation == QLatin1String("extractUrl")
+        || operation == QLatin1String("ensureImage") || operation == QLatin1String("refreshImage"))
+        return QStringLiteral("url");
+    if (operation == QLatin1String("researchBean")) return QStringLiteral("productUrl");
+    return {};
+}
+
+// The AIOperationLog kind a refused product link is reported under.
+QString refusedAddressKind(const QString& operation)
+{
+    if (operation == QLatin1String("page") || operation == QLatin1String("extractUrl"))
+        return QStringLiteral("bagExtraction");
+    if (operation == QLatin1String("researchBean")) return QStringLiteral("beanWebResearch");
+    return {};
+}
+
+// "roaster.com/coffee" has no host, and "roaster.com:8080/x" parses with the
+// scheme "roaster.com"; fromUserInput completes both with http://.
+// validHttpUrl still judges the result.
+QString normalizedWebAddress(const QString& text)
+{
+    if (!QUrl(text).host().isEmpty()) return text;
+    const QUrl guessed = QUrl::fromUserInput(text);
+    return guessed.isValid() ? guessed.toString(QUrl::FullyEncoded) : text;
 }
 
 bool validBagId(const QVariant& value)
@@ -269,8 +300,22 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
     if (start==ServiceRequestIds::Start::InvalidId) return;
     if (start==ServiceRequestIds::Start::LimitReached) { emit result(id,op,{},QStringLiteral("tooManyRequests")); return; }
     m_operations.insert(id,op);
-    if (QJsonDocument(QJsonObject::fromVariantMap(args)).toJson(QJsonDocument::Compact).size()>512*1024
-        || !validateArguments(op, args)) {
+    if (QJsonDocument(QJsonObject::fromVariantMap(args)).toJson(QJsonDocument::Compact).size()>512*1024) {
+        finish(id,{},QStringLiteral("invalidRequest")); return;
+    }
+    const QString addressKey = webAddressKey(op);
+    if (!addressKey.isEmpty() && args.value(addressKey).metaType().id() == QMetaType::QString)
+        args.insert(addressKey, normalizedWebAddress(args.value(addressKey).toString().trimmed()));
+    if (!validateArguments(op, args)) {
+        const QString address = args.value(addressKey).toString();
+        const QString refusedKind = refusedAddressKind(op);
+        if (!refusedKind.isEmpty() && !address.isEmpty() && !validHttpUrl(address)) {
+            const auto operation = AIOperationLog::begin(refusedKind, true, args.value(QStringLiteral("bagId")).toLongLong());
+            operation->stage = QStringLiteral("validation");
+            operation->service = AIOperationLog::safeUrl(address);
+            operation->finish(QStringLiteral("rejected"), QStringLiteral("invalidUrl"));
+            finish(id,{},QStringLiteral("invalidUrl")); return;
+        }
         finish(id,{},QStringLiteral("invalidRequest")); return;
     }
     const auto value=[&args](const char* key){return args.value(QLatin1String(key)).toString();};

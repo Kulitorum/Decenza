@@ -60,6 +60,8 @@ DecenzaDialog {
     property string bagKind: "coffee"
     readonly property bool isTea: bagKind === "tea"
     property int editBagId: -1
+    // The saved bag's id, or 0 for a bag not yet saved: services refuse -1 (#2323).
+    readonly property int savedBagId: formMode === "edit" && editBagId > 0 ? editBagId : 0
     property bool _awaitingCreate: false
     // Bean Search in the new-bag form: a snapshot of the identity when Suggestions
     // was tapped (never bound to the fields — typing must not search Visualizer).
@@ -545,7 +547,7 @@ DecenzaDialog {
         // from is discarded even when the next bag is the same coffee.
         root._pageSearchToken = "findpage:" + root.editBagId + ":" + root._pageSearchSeq
         root._pageSearchOperationId = BeanUiService.findProductPage(
-            root._pageSearchToken, root.fRoaster.trim(), root.fCoffee.trim(), root.bagKind, root.editBagId)
+            root._pageSearchToken, root.fRoaster.trim(), root.fCoffee.trim(), root.bagKind, root.savedBagId)
     }
 
     // Read the page at `url`: the second half of Get info, entered either
@@ -556,7 +558,7 @@ DecenzaDialog {
         root._fetchUrl = url
         root.infoStatus = TranslationManager.translate(
             "changebeans.form.getInfo.fetching", "Reading page…")
-        root._infoOperationId = BeanUiService.fetchPageText(root._fetchUrl, root.editBagId)
+        root._infoOperationId = BeanUiService.fetchPageText(root._fetchUrl, root.savedBagId)
     }
 
     function abandonInfoExtraction() {
@@ -986,7 +988,7 @@ DecenzaDialog {
         // A URL changed to a non-empty value re-resolves the bag image — the
         // cached og:image pixels describe the old page. Create mode does it in
         // onBagCreated, once the save shows the bag is new rather than reused.
-        var imageKey = BeanUiService.bagImageKey(formMode === "edit" ? editBagId : 0, fBeanBaseId)
+        var imageKey = BeanUiService.bagImageKey(savedBagId, fBeanBaseId)
         if (formMode === "edit" && imageKey.length > 0 && fLink.trim() !== _openedLink && fLink.trim().length > 0)
             BeanUiService.refreshBagImage(imageKey, fCoffee.trim(), fLink.trim())
         var fields = formFields()
@@ -1862,8 +1864,7 @@ DecenzaDialog {
                             // not win. cacheBagImageFromUrl's cache-hit-wins is
                             // for warming a bag that has no photo yet.
                             if (fields["imageUrl"]) {
-                                let imgKey = BeanUiService.bagImageKey(
-                                    root.formMode === "edit" ? root.editBagId : 0, root.fBeanBaseId)
+                                let imgKey = BeanUiService.bagImageKey(root.savedBagId, root.fBeanBaseId)
                                 if (imgKey.length > 0)
                                     BeanUiService.replaceBagImageFromUrl(imgKey, String(fields["imageUrl"]))
                                 else
