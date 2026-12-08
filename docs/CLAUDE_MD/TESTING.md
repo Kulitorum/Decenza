@@ -679,7 +679,12 @@ cmake --build <build-dir> --target shot_eval
 
 # Machine-readable output for diffing
 ./shot_eval --json ~/shot_corpus/ > results.json
+
+# Every shot in a whole database (opened read-only)
+./shot_eval --db shots.db --json > results.json
 ```
+
+`--db` reads the samples and recorded phase markers the app's own recompute uses, and the summary counts grind badges that differ from the ones the database stored. A user's backup (`/api/backup/shots`) works as-is.
 
 Accepts two JSON shapes:
 
@@ -701,6 +706,14 @@ The tool autodetects based on the root-level keys. Both include enough goal data
 ### Settle replay — the saved final weight
 
 `./shot_eval --settle-replay <dir>` estimates post-stop settling from stored graph curves (ShotServer `/api/shot/<id>` JSON). It shares `ScaleFlow` buffer/slope arithmetic and settling thresholds with runtime, but its inputs differ: extraction graphs cache weights at DE1 cadence, can duplicate or omit scale arrivals, use different timestamps, and omit rejected settling readings. Its graph-derived flow and rate-rise decisions are approximate and cannot establish worker-flow parity. Output and help label this limitation explicitly. The historical October 2026 simulation matched recorded weights to 0.1 g on 224 of 406 curves; that is an exploratory agreement count, not runtime validation. Exact rate-rise validation requires raw worker samples and timestamps. `--settling` instead reads older per-sample logs without times and models only the amount test; both modes use the shared beverage mapping, including legacy brace-wrapped types.
+
+### Genius Grind replay — `grind_replay`
+
+`tools/grind_replay/` replays a shots.db in time order through the real `DialingBlocks::grindSuggestionFor`: before each shot is put back, it asks what Genius Grind would have suggested for that bag and profile, and scores it against where the user settled (the top-rated 50+ shot, else the median of the last three). Built only with tests, because it links the test tree's `decenza_dialingblockslib`. `--no-on-target` and `--grind-badge <ids>` change the data, not the code, to test a gate change before writing it. Only bags with a rated shot have a trustworthy endpoint; for unrated ones the median favours the latest-shot rule.
+
+```bash
+./tests/grind_replay --db shots.db --json replay.json
+```
 
 ### Regression corpus — `tests/data/shots/`
 

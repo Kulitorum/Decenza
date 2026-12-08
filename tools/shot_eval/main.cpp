@@ -6,7 +6,7 @@
 // Inputs: one or more visualizer.coffee-format JSON files (download via
 //   curl https://visualizer.coffee/api/shots/<uuid>/download > shot.json
 // and point this tool at the saved file). Glob patterns and directories
-// are accepted.
+// are accepted. `--db shots.db` reads a Decenza database instead.
 //
 // Phase-mode inference: visualizer payloads don't carry the per-frame
 // isFlowMode flag Decenza uses internally, so we derive it at each sample
@@ -35,6 +35,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -74,6 +77,8 @@ struct LoadedShot {
 
     double pourStart = 0.0;
     double pourEnd = 0.0;
+
+    int storedGrindIssue = -1;  // --db only: the badge column as saved; -1 = not from a database
 };
 
 double toDouble(const QJsonValue& v)
@@ -532,6 +537,89 @@ bool loadShotFile(const QString& path, LoadedShot& out, QString* errOut)
     out.pourStart = pourStartFromCurves(out.pressure, out.flow);
     out.pourEnd = out.pressure.last().x();
     return true;
+}
+
+QVector<QPointF> seriesFromBlob(const QJsonObject& root, const QString& key)
+{
+    const QJsonObject s = root.value(key).toObject();
+    const QJsonArray t = s.value("t").toArray();
+    const QJsonArray v = s.value("v").toArray();
+    QVector<QPointF> out;
+    const qsizetype n = std::min(t.size(), v.size());
+    out.reserve(n);
+    for (qsizetype i = 0; i < n; ++i) out.append(QPointF(t[i].toDouble(), v[i].toDouble()));
+    return out;
+}
+
+// Every espresso-path shot in a Decenza shots.db, read-only, with the inputs the
+// app's badge recompute uses: the sample blob, the recorded phase markers (with
+// exit reasons) and yield_override as the target, which is what
+// ShotHistoryStorage's record query loads into ShotRecord::targetWeight.
+bool loadShotsFromDb(const QString& path, QList<LoadedShot>& out, QString* errOut)
+{
+    const QString conn = QStringLiteral("shot_eval_db");
+    bool ok = false;
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conn);
+        db.setDatabaseName(path);
+        db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY"));
+        if (!db.open()) {
+            if (errOut) *errOut = db.lastError().text();
+        } else {
+            QSqlQuery phasesQ(db);
+            phasesQ.prepare(QStringLiteral(
+                "SELECT time_offset, label, frame_number, is_flow_mode, transition_reason "
+                "FROM shot_phases WHERE shot_id = :id ORDER BY time_offset, id"));
+            QSqlQuery q(db);
+            ok = q.exec(QStringLiteral(
+                "SELECT s.id, s.profile_name, COALESCE(s.beverage_type, ''), s.duration_seconds, "
+                "       COALESCE(s.enjoyment, 0), COALESCE(s.dose_weight, 0), COALESCE(s.final_weight, 0), "
+                "       COALESCE(s.yield_override, 0), COALESCE(s.grinder_setting, ''), "
+                "       COALESCE(s.grind_issue_detected, 0), ss.data_blob "
+                "FROM shots s JOIN shot_samples ss ON ss.shot_id = s.id ORDER BY s.id"));
+            if (!ok && errOut) *errOut = q.lastError().text();
+            while (ok && q.next()) {
+                LoadedShot s;
+                s.path = path;
+                s.id = q.value(0).toString();
+                s.profileTitle = q.value(1).toString();
+                s.beverageType = q.value(2).toString();
+                s.durationSec = q.value(3).toDouble();
+                s.enjoyment = q.value(4).toInt();
+                s.doseG = q.value(5).toDouble();
+                s.yieldG = q.value(6).toDouble();
+                s.targetWeightG = q.value(7).toDouble();
+                s.grinderSetting = q.value(8).toString();
+                s.storedGrindIssue = q.value(9).toInt() ? 1 : 0;
+                const QJsonObject blob =
+                    QJsonDocument::fromJson(qUncompress(q.value(10).toByteArray())).object();
+                s.pressure = seriesFromBlob(blob, QStringLiteral("pressure"));
+                s.flow = seriesFromBlob(blob, QStringLiteral("flow"));
+                s.pressureGoal = seriesFromBlob(blob, QStringLiteral("pressureGoal"));
+                s.flowGoal = seriesFromBlob(blob, QStringLiteral("flowGoal"));
+                if (s.pressure.size() < 5) continue;
+                phasesQ.bindValue(QStringLiteral(":id"), q.value(0));
+                if (phasesQ.exec()) {
+                    while (phasesQ.next()) {
+                        HistoryPhaseMarker m;
+                        m.time = phasesQ.value(0).toDouble();
+                        m.label = phasesQ.value(1).toString();
+                        m.frameNumber = phasesQ.value(2).toInt();
+                        m.isFlowMode = phasesQ.value(3).toInt() != 0;
+                        m.transitionReason = phasesQ.value(4).toString();
+                        s.phases.append(m);
+                    }
+                }
+                s.conductance = Conductance::fromPressureFlow(s.pressure, s.flow);
+                s.conductanceDerivative = Conductance::derivative(s.conductance);
+                s.pourStart = pourStartFromCurves(s.pressure, s.flow);
+                s.pourEnd = s.pressure.last().x();
+                out.append(s);
+            }
+        }
+    }
+    QSqlDatabase::removeDatabase(conn);
+    return ok;
 }
 
 const char* severityName(ShotAnalysis::ChannelingSeverity s)
@@ -1329,6 +1417,8 @@ QJsonObject toJsonRow(const EvaluatedShot& ev)
     grind["sampleCount"] = ev.grindSamples;
     grind["issue"] = ev.grindIssue;
     o["grind"] = grind;
+    if (ev.shot.storedGrindIssue >= 0)
+        o["storedGrindIssue"] = ev.shot.storedGrindIssue == 1;
 
     // verdictCategory (drives the app's tint) + the expert-band fire
     // decision per shot — the A6.1/A6.2 instrument. `summaryVerdict` is the
@@ -1387,13 +1477,20 @@ int main(int argc, char** argv)
         "pre-fall plateau). Reports estimated saved weights; graph-derived flow "
         "cannot verify runtime rate-rise decisions without raw worker samples.");
     parser.addOption(settleReplayOpt);
+    QCommandLineOption dbOpt("db",
+        "Evaluate every shot in a Decenza shots.db (opened read-only) instead of "
+        "JSON files, using its recorded phase markers. The table summary reports "
+        "how many grind badges differ from the ones the database stored.",
+        "shots.db");
+    parser.addOption(dbOpt);
     parser.process(app);
 
     const QStringList inputs = parser.positionalArguments();
     const bool validating = parser.isSet(validateOpt);
     const bool settlingMode = parser.isSet(settlingOpt);
     const bool settleReplayMode = parser.isSet(settleReplayOpt);
-    if (inputs.isEmpty() && !validating) {
+    const bool dbMode = parser.isSet(dbOpt);
+    if (inputs.isEmpty() && !validating && !dbMode) {
         parser.showHelp(1);
     }
     if (validating && settlingMode) {
@@ -1504,9 +1601,20 @@ int main(int argc, char** argv)
         return failed == 0 ? 0 : 1;
     }
 
+    QList<EvaluatedShot> results;
     QStringList files;
-    expandInputPaths(inputs, files);
-    if (files.isEmpty()) {
+    if (dbMode) {
+        QList<LoadedShot> shots;
+        QString err;
+        if (!loadShotsFromDb(parser.value(dbOpt), shots, &err)) {
+            QTextStream(stderr) << "cannot read " << parser.value(dbOpt) << ": " << err << '\n';
+            return 1;
+        }
+        for (const auto& shot : shots) results.append(evaluate(shot));
+    } else {
+        expandInputPaths(inputs, files);
+    }
+    if (!dbMode && files.isEmpty()) {
         QTextStream(stderr) << "no input files found\n";
         return 1;
     }
@@ -1547,7 +1655,6 @@ int main(int argc, char** argv)
         return 0;
     }
 
-    QList<EvaluatedShot> results;
     for (const auto& f : files) {
         LoadedShot shot;
         QString err;
@@ -1576,6 +1683,15 @@ int main(int argc, char** argv)
         out << '\n'
             << QStringLiteral("Summary: %1 shots — %2 relaxed, %3 tightened, %4 unchanged.\n")
                    .arg(results.size()).arg(downgraded).arg(upgraded).arg(same);
+        if (dbMode) {
+            int newBadge = 0, lostBadge = 0;
+            for (const auto& ev : results) {
+                if (ev.grindIssue && ev.shot.storedGrindIssue == 0) ++newBadge;
+                if (!ev.grindIssue && ev.shot.storedGrindIssue == 1) ++lostBadge;
+            }
+            out << QStringLiteral("Grind badge vs stored: %1 newly set, %2 cleared.\n")
+                       .arg(newBadge).arg(lostBadge);
+        }
     }
     return 0;
 }
