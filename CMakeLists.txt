@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Decenza VERSION 2.2.0 LANGUAGES C CXX)
+project(Decenza VERSION 2.2.1 LANGUAGES C CXX)
 
 include("${CMAKE_SOURCE_DIR}/cmake/DecenzaQtVersion.cmake")
 include("${CMAKE_SOURCE_DIR}/cmake/wasm_package_identity.cmake")
