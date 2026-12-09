@@ -557,7 +557,7 @@ QVector<QPointF> seriesFromBlob(const QJsonObject& root, const QString& key)
     return out;
 }
 
-// Every espresso-path shot in a Decenza shots.db, read-only, with the inputs the
+// Every shot in a Decenza shots.db, read-only, with the inputs the
 // app's badge recompute uses: the sample blob, the recorded phase markers (with
 // exit reasons) and yield_override as the target, which is what
 // ShotHistoryStorage's record query loads into ShotRecord::targetWeight.

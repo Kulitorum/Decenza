@@ -20,6 +20,8 @@
 #include "history/bagjoin.h"
 #include "ai/dialing_blocks.h"
 #include "ai/shotsummarizer.h"
+#include "ai/profileshapeindex.h"
+#include "profile/profile.h"
 #include "core/grinderaliases.h"
 
 #include <QCommandLineParser>
@@ -46,7 +48,6 @@ struct Shot {
     qint64 id = 0;
     qint64 ts = 0;
     qint64 pkg = 0;
-    QString kbRaw;
     QString kb;
     QString profileName;
     QString settingStr;
@@ -141,7 +142,6 @@ int main(int argc, char** argv)
         }
         storage.close();
     }
-    ShotSummarizer::computeProfileKbId(QStringLiteral("warm"), QStringLiteral("advanced"));
 
     QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("replay"));
     db.setDatabaseName(work);
@@ -158,7 +158,7 @@ int main(int argc, char** argv)
     {
         QSqlQuery q(db);
         const QString sql = QStringLiteral(
-            "SELECT s.id, s.timestamp, COALESCE(s.equipment_id,0), COALESCE(s.profile_kb_id,''), "
+            "SELECT s.id, s.timestamp, COALESCE(s.equipment_id,0), COALESCE(s.profile_json,''), "
             "       COALESCE(s.profile_name,''), COALESCE(s.grinder_setting,''), COALESCE(s.enjoyment,0), "
             "       %1, %2, %3, LOWER(COALESCE(s.beverage_type,'')), COALESCE(eg.model,'') "
             "FROM shots s %4 LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder' "
@@ -174,7 +174,6 @@ int main(int argc, char** argv)
             s.id = q.value(0).toLongLong();
             s.ts = q.value(1).toLongLong();
             s.pkg = q.value(2).toLongLong();
-            s.kbRaw = q.value(3).toString();
             s.profileName = q.value(4).toString();
             s.settingStr = q.value(5).toString();
             s.enjoyment = q.value(6).toInt();
@@ -184,9 +183,16 @@ int main(int argc, char** argv)
             const QString bev = q.value(10).toString();
             s.espresso = bev.isEmpty() || bev == QLatin1String("espresso");
             s.grinder = q.value(11).toString();
-            s.kb = ShotSummarizer::resolveKbId(s.kbRaw);
-            if (s.kb.isEmpty())
+            // The app asks with the active profile's catalog id
+            // (ProfileManager::kbIdForTitle): its own resolution by title, editor
+            // type and shape, one id or none. The shot's saved profile stands in.
+            const Profile profile = Profile::fromJson(QJsonDocument::fromJson(q.value(3).toByteArray()));
+            if (!profile.steps().isEmpty()) {
+                const QStringList ids = resolveProfileKb(profile).ids;
+                s.kb = ids.size() == 1 ? ids.first() : QString();
+            } else {
                 s.kb = ShotSummarizer::computeProfileKbId(s.profileName);
+            }
             s.setting = parseSetting(s.grinder, s.settingStr);
             const QString roastKey = (s.roast.isEmpty() || s.roast == QLatin1String("--")) ? QString() : s.roast;
             s.bagKey = QString::number(s.pkg) + QLatin1Char('|') + BagJoin::identityKey(s.brand, s.type)
