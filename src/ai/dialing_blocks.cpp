@@ -6,6 +6,7 @@
 #include "../history/shothistorystorage.h"
 #include "../history/shotprojection.h"
 #include "../history/shotcomparison.h"
+#include "../history/shotbadgeprojection.h"
 #include "../history/bagid.h"
 #include "../history/bagjoin.h"
 #include "../history/equipmentstorage.h"
@@ -1185,6 +1186,9 @@ struct CalRow {
     // Here only because it is rated 75+: it failed a per-shot rule (badge, 15 g)
     // that a rating outranks. Never mined, never clustered.
     bool ratedOnly = false;
+    // Its Shot Summary's criticisms, computed now; only for rows that can be
+    // the latest good shot (rankCandidates).
+    decenza::CriticismRank criticism;
 };
 
 // Unknown grinders fall back to a default entry (NumericWithSuffix), which accepts
@@ -1196,25 +1200,44 @@ const GrinderAliases::GrinderEntry& grinderEntryOrDefault(const QString& grinder
     return entry ? *entry : kDefaultGrinder;
 }
 
+// A shot rated 1-49 is a bad shot: it never counts, not even as the latest.
+bool isGoodRating(const CalRow& r)
+{
+    return !(r.enjoyment > 0 && r.enjoyment < kCalibBadRatingBelow);
+}
+
+// Analyze each row that can be the latest good shot, once, so every pick in
+// selectStartingShots orders them by what their Shot Summary shows now.
+// Read-only and bag-bounded: measured ~2 ms a shot (sanitizer Debug, M-series
+// Mac); bags run a median 25 and at most 119 shots on the histories replayed.
+void rankCandidates(QSqlDatabase& db, QList<CalRow>& rows)
+{
+    for (CalRow& r : rows) {
+        if (std::isnan(r.ugs) || !r.currentBatch || !isGoodRating(r)) continue;
+        if (const auto d = ShotHistoryStorage::analyzeStoredShotStatic(db, r.id))
+            r.criticism = decenza::criticismRank(*d);
+    }
+}
+
 // The starting shot and every profile's own setting (add-genius-grind-widget): one
 // rule for the AI block, the recipe wizard and the Genius Grind widget. Only the
 // current bag's shots count.
 void selectStartingShots(const QList<CalRow>& rows, GrindCalibrationStatus& st)
 {
-    // A shot rated 1-49 is a bad shot: it never counts, not even as the latest.
-    // Everything else in `rows` passed the dialed-in gate, is rated 75+, or is a
+    // Everything in `rows` passed the dialed-in gate, is rated 75+, or is a
     // marked anchor (the user's own pick).
-    const auto isGood = [](const CalRow& r) {
-        return !(r.enjoyment > 0 && r.enjoyment < kCalibBadRatingBelow);
-    };
-    // Rated: the highest rating 75+, newest on a tie. Latest: the newest good shot.
+    // Rated: the highest rating 75+, newest on a tie. Latest: the least-criticised
+    // good shot, newest on a tie (genius-grind-least-criticised-start).
     enum class Pick { Rated, Latest };
     const auto pick = [&](const auto& accept, Pick mode) -> const CalRow* {
         const CalRow* best = nullptr;
         for (const CalRow& r : rows) {
             if (std::isnan(r.ugs) || !r.currentBatch || !accept(r)) continue;
             if (mode == Pick::Latest) {
-                if (isGood(r) && (!best || r.ts > best->ts)) best = &r;
+                // Least-criticised first, the newest of equals.
+                if (isGoodRating(r) && (!best || r.criticism < best->criticism
+                                  || (r.criticism == best->criticism && r.ts > best->ts)))
+                    best = &r;
             } else if (r.enjoyment >= kCalibReproduceRating
                        && (!best || r.enjoyment > best->enjoyment
                            || (r.enjoyment == best->enjoyment && r.ts > best->ts))) {
@@ -1659,6 +1682,7 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
         st.validHi = validHi;
     }
     if (keyValid) st.conversionKey = conversionKey;
+    rankCandidates(db, rows);
     selectStartingShots(rows, st);
 
     const bool haveAnchor = st.start.isValid();

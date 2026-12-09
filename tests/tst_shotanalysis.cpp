@@ -2295,6 +2295,9 @@ private slots:
 
         QCOMPARE(r.detectors.verdictCategory, QStringLiteral("expertBandDeviation"));
         QVERIFY(!r.detectors.pourTruncated);
+        // Below the floor: distance from 6.0.
+        QVERIFY2(qFuzzyCompare(r.detectors.expertBandMissFraction, 1.5 / 6.0),
+                 qPrintable(QString::number(r.detectors.expertBandMissFraction)));
         bool sawVerdict = false;
         for (const QVariant& v : r.lines) {
             const QVariantMap m = v.toMap();
@@ -2619,6 +2622,9 @@ private slots:
                 QVERIFY2(!t.contains(d, Qt::CaseInsensitive),
                          qPrintable("A-Flow band line must not state a grind direction: " + t));
             QCOMPARE(r.detectors.verdictCategory, QStringLiteral("expertBandDeviation"));
+            // Above the ceiling: distance from 9.0, what the calibration ranks by.
+            QVERIFY2(qFuzzyCompare(r.detectors.expertBandMissFraction, 1.2 / 9.0),
+                     qPrintable(QString::number(r.detectors.expertBandMissFraction)));
         }
 
         // ~7.0 bar peak = on Janek's target, off the limiter → silent.
@@ -2632,6 +2638,7 @@ private slots:
             QVERIFY2(!findKind(r.lines, QStringLiteral("expert_band_deviation"), line),
                      "A-Flow ~7 bar is on-target (6-9) — must stay silent");
             QVERIFY(r.detectors.verdictCategory != QStringLiteral("expertBandDeviation"));
+            QCOMPARE(r.detectors.expertBandMissFraction, 0.0);
         }
     }
 
@@ -3168,6 +3175,62 @@ private slots:
 
         const auto flags = decenza::deriveBadgesFromAnalysis(d);
         QVERIFY(flags.skipFirstFrameDetected);
+    }
+
+    // Groups for the grind calibration's ordering (genius-grind-least-criticised-start).
+    // Each row sets one or more signals; the last group matched wins.
+    void criticismRank_data()
+    {
+        QTest::addColumn<QString>("channeling");
+        QTest::addColumn<QString>("flowTrend");
+        QTest::addColumn<double>("bandMiss");
+        QTest::addColumn<bool>("choked");
+        QTest::addColumn<bool>("preinfusionOnly");
+        QTest::addColumn<bool>("truncated");  // the pour failed: no flow reading
+        QTest::addColumn<int>("group");
+        QTest::addColumn<double>("distance");
+        QTest::newRow("clean")           << "none"      << "stable"  << 0.0 << false << false << false << 0 << 0.0;
+        QTest::newRow("preinfusionOnly") << "none"      << "stable"  << 0.0 << false << true  << false << 0 << 0.0;
+        QTest::newRow("transient")       << "transient" << "stable"  << 0.0 << false << false << false << 1 << 0.0;
+        QTest::newRow("flowRising")      << "none"      << "rising"  << 0.0 << false << false << false << 1 << 0.0;
+        QTest::newRow("flowFalling")     << "none"      << "falling" << 0.0 << false << false << false << 1 << 0.0;
+        QTest::newRow("band")            << "none"      << "stable"  << 1.2 << false << false << false << 2 << 1.2;
+        QTest::newRow("bandOverPrep")    << "transient" << "rising"  << 0.4 << false << false << false << 2 << 0.4;
+        QTest::newRow("truncatedLast")   << "none"      << "stable"  << 0.0 << false << false << true  << 3
+                                         << std::numeric_limits<double>::infinity();
+        QTest::newRow("badgeOverBand")   << "transient" << "stable"  << 1.2 << true  << false << false << 3 << 0.3;
+    }
+
+    void criticismRank()
+    {
+        QFETCH(QString, channeling);
+        QFETCH(QString, flowTrend);
+        QFETCH(double, bandMiss);
+        QFETCH(bool, choked);
+        QFETCH(bool, preinfusionOnly);
+        QFETCH(bool, truncated);
+        QFETCH(int, group);
+        QFETCH(double, distance);
+        ShotAnalysis::DetectorResults d;
+        d.channelingSeverity = channeling;
+        d.flowTrend = flowTrend;
+        d.expertBandMissFraction = bandMiss;
+        d.grindHasData = !truncated;
+        d.pourTruncated = truncated;
+        d.grindChokedPuck = choked;
+        d.grindFlowDeltaMlPerSec = -0.3;
+        d.preinfusionObserved = preinfusionOnly;
+        const decenza::CriticismRank r = decenza::criticismRank(d);
+        QCOMPARE(r.group, group);
+        QCOMPARE(r.distance, distance);
+    }
+
+    void criticismRank_ordersByGroupThenDistance()
+    {
+        using R = decenza::CriticismRank;
+        QVERIFY((R{1, 0.0} < R{2, 0.1}));
+        QVERIFY((R{2, 0.3} < R{2, 1.2}));
+        QVERIFY(!(R{2, 1.2} < R{2, 1.2}));
     }
 
     void badgeProjection_applyBadgesToTarget_writesAllFourFields()

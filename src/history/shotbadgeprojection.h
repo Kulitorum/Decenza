@@ -1,5 +1,6 @@
 #pragma once
 
+#include <limits>
 #include "ai/shotanalysis.h"
 
 #include <QString>
@@ -50,6 +51,40 @@ inline BadgeFlags deriveBadgesFromAnalysis(const ShotAnalysis::DetectorResults& 
             || d.grindLimiterPinned
             || std::abs(d.grindFlowDeltaMlPerSec) > ShotAnalysis::FLOW_DEVIATION_THRESHOLD);
     return flags;
+}
+
+// How strongly a shot's Shot Summary criticises it, for ordering a bag's good
+// shots in the grind calibration (grinder-ugs-calibration: "Good shots SHALL
+// be ordered by their Shot Summary criticisms"). Lower sorts first; compare
+// group, then distance. Never stored: the expert band must not be persisted.
+struct CriticismRank {
+    int group = 0;          // 0 none, 1 puck prep, 2 outside expert band, 3 a badge now
+    double distance = 0.0;  // within the group: band miss fraction, or |flow delta|
+
+    bool operator<(const CriticismRank& o) const
+    {
+        return group != o.group ? group < o.group : distance < o.distance;
+    }
+    bool operator==(const CriticismRank& o) const
+    {
+        return group == o.group && distance == o.distance;
+    }
+};
+
+inline CriticismRank criticismRank(const ShotAnalysis::DetectorResults& d)
+{
+    const BadgeFlags b = deriveBadgesFromAnalysis(d);
+    if (b.pourTruncatedDetected || b.channelingDetected || b.grindIssueDetected
+        || b.skipFirstFrameDetected)
+        // No flow reading (a truncated pour suppresses it) sorts last, not first.
+        return {3, d.grindHasData ? std::abs(d.grindFlowDeltaMlPerSec)
+                                  : std::numeric_limits<double>::infinity()};
+    if (d.expertBandMissFraction > 0.0)
+        return {2, d.expertBandMissFraction};
+    if (d.channelingSeverity == QStringLiteral("transient")
+        || d.flowTrend == QStringLiteral("rising") || d.flowTrend == QStringLiteral("falling"))
+        return {1, 0.0};
+    return {};
 }
 
 // Convenience: apply the projection directly to a target whose field names

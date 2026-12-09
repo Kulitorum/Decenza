@@ -295,6 +295,11 @@ public:
     // (when non-null) is set true when a write happened, false otherwise — used by
     // requestShot to decide whether to emit shotBadgesUpdated.
     enum class PortalCalibration { Include, Skip };
+    // Read-only: a stored shot's Shot Summary detector results, computed as
+    // loadShotRecordStatic computes them, with none of its writes and only the
+    // columns the analysis needs. nullopt when the shot does not exist.
+    static std::optional<ShotAnalysis::DetectorResults> analyzeStoredShotStatic(QSqlDatabase& db,
+                                                                                qint64 shotId);
     static ShotRecord loadShotRecordStatic(QSqlDatabase& db, qint64 shotId,
                                             bool* outBadgesPersisted = nullptr,
                                             const char* requestedBy = "unspecified",

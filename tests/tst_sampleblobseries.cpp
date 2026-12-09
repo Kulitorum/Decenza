@@ -360,6 +360,23 @@ private slots:
         const qint64 updatedAtBefore = readUpdatedAt();
         QVERIFY(updatedAtBefore > 0);
 
+        // The grind calibration's read-only analysis sees the same stale shot,
+        // with a stale badge too, and must write none of it back.
+        withTempDb(path, "shs_test_resistance_analyze", [&](QSqlDatabase& db) {
+            QSqlQuery stale(db);
+            QVERIFY(stale.exec(QStringLiteral("UPDATE shots SET channeling_detected = 1, "
+                                              "updated_at = %1 WHERE id = %2")
+                                   .arg(updatedAtBefore).arg(shotId)));
+            QVERIFY(ShotHistoryStorage::analyzeStoredShotStatic(db, shotId).has_value());
+            QVERIFY(!ShotHistoryStorage::analyzeStoredShotStatic(db, shotId + 1000).has_value());
+            QSqlQuery badge(db);
+            QVERIFY(badge.exec(QStringLiteral("SELECT channeling_detected FROM shots WHERE id = %1").arg(shotId)));
+            QVERIFY(badge.next());
+            QCOMPARE(badge.value(0).toInt(), 1);
+        });
+        QCOMPARE(readBlob(), blobBefore);
+        QCOMPARE(readUpdatedAt(), updatedAtBefore);
+
         withTempDb(path, "shs_test_resistance_load", [&](QSqlDatabase& db) {
             ShotRecord loaded = ShotHistoryStorage::loadShotRecordStatic(db, shotId);
             QVERIFY(!loaded.resistance.isEmpty());

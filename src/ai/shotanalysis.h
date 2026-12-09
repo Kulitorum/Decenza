@@ -630,6 +630,11 @@ public:
         //   "minorIssuesGrindCoarse"      — caution-only + grind too coarse
         //   "minorIssues"                 — caution-only, no clear grind direction
         QString verdictCategory;
+        // How far outside the expert band the shot ran, as a fraction of the rail
+        // it crossed, so bar and ml/s bands compare; 0 when the band line did not
+        // fire. Read by the grind calibration's ranking (decenza::criticismRank),
+        // never stored.
+        double expertBandMissFraction = 0.0;
     };
 
     // Combined output of the shot-summary pipeline. `lines` is the prose

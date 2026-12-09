@@ -685,6 +685,17 @@ intentionally NOT exposed as a separate field; external agents read
 The four legacy badge booleans (`channelingDetected`, etc.) on
 `convertShotRecord` remain available for backwards compatibility.
 
+### Genius Grind ranks its starting shots by the same results
+
+When no shot of the bag is rated 75+, the grind calibration starts from the
+least-criticised good shot (`decenza::criticismRank` in
+`history/shotbadgeprojection.h`): no criticism, then transient channeling or a
+flow trend, then outside the expert band (nearest first, by
+`DetectorResults::expertBandMissFraction`), then anything that badges now. It gets
+the results from `ShotHistoryStorage::analyzeStoredShotStatic`, which shares
+the load path's `analyzeShot` call but writes nothing, so a stored badge can be
+stale while the ranking is not. Nothing is persisted.
+
 ---
 
 ## 4. Persistence semantics
