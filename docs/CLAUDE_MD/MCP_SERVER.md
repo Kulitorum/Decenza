@@ -859,7 +859,7 @@ Both are populated by a single call to `ShotAnalysis::analyzeShot`, so they cann
     "checked": true, "hasData": true,
     "direction": "tooFine" | "tooCoarse" | "onTarget" | "chokedPuck" | "yieldOvershoot",
     "deltaMlPerSec": -0.6, "sampleCount": 142,
-    "chokedPuck": false, "yieldOvershoot": false, "verifiedClean": false,
+    "chokedPuck": false, "yieldOvershoot": false, "limiterPinned": false, "verifiedClean": false,
     "yieldRatio": 0.64,                                  // finalWeightG / targetWeightG; absent when either is 0
     "coverage": "verified" | "notAnalyzable" | "skipped",  // present unless pourTruncated cascade is active
     "gates": {                                           // present whenever Arm 2 (choked-puck arm) walked the pour;
@@ -909,7 +909,7 @@ Both are populated by a single call to `ShotAnalysis::analyzeShot`, so they cann
 - **Flow sub-arm** fires when `passed && meanPressurizedFlowMlPerSec < chokedFlowMaxMlPerSec`. `passed` requires `flowSamples >= minSamples && pressurizedDurationSec >= minPressurizedSec` (the original 15s ≥ 4 bar gate).
 - **Yield sub-arm** fires when `flowSamples >= minSamples && yieldRatio < chokedYieldRatioMax`. Looser gate — only requires that the puck briefly saw meaningful pressure, not that the pressurized window was sustained.
 
-Either sub-arm sets `chokedPuck = true`. The per-sample pressure floor is `minPressureBar`. The yield-overshoot arm runs in parallel without any pressurized-window gate and fires on `yieldRatio > yieldOvershootRatioMin`.
+Either sub-arm sets `chokedPuck = true`. The per-sample pressure floor is `minPressureBar`. The yield-overshoot arm runs in parallel without any pressurized-window gate and fires on `yieldRatio > yieldOvershootRatioMin`. `limiterPinned` means flow stayed under goal with pressure at a flow step's limiter, so it reads as `"tooFine"` even when `deltaMlPerSec` is inside tolerance.
 
 When a detector's `checked` (or `hasData`) flag is `false`, the detector was suppressed — most often by the `pourTruncated` cascade, but also by beverage-type skips (filter / pourover) or per-profile analysis flags (e.g. `flow_trend_ok`). Treat that as "no signal for this detector," not "clean signal."
 

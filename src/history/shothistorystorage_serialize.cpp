@@ -253,6 +253,7 @@ ShotProjection ShotHistoryStorage::convertShotRecord(const ShotRecord& record)
             grind["sampleCount"] = static_cast<qlonglong>(d.grindSampleCount);
             grind["chokedPuck"] = d.grindChokedPuck;
             grind["yieldOvershoot"] = d.grindYieldOvershoot;
+            grind["limiterPinned"] = d.grindLimiterPinned;
             grind["verifiedClean"] = d.grindVerifiedClean;
             if (d.grindGateYieldRatio > 0.0) {
                 grind["yieldRatio"] = d.grindGateYieldRatio;

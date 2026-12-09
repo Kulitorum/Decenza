@@ -336,7 +336,7 @@ public:
         bool chokedPuck = false;     // true when the pressure-mode choke check fired — either mean pressurized flow below CHOKED_FLOW_MAX_MLPS (severe) or yield/target below CHOKED_YIELD_RATIO_MAX (moderate)
         bool yieldOvershoot = false; // true when yield/target > YIELD_OVERSHOOT_RATIO_MIN — gusher; mutually exclusive with chokedPuck only on the yield-ratio sub-arm (one < 0.85, the other > 1.20). chokedPuck's flow sub-arm could in principle co-fire, but a gusher cannot satisfy its 15s × 4 bar gate in practice.
         bool limiterPinned = false;  // flow held under goal at the step's pressure limiter (GRIND_LIMITER_PIN_*): too fine
-        bool verifiedClean = false;  // true when the choked-puck loop saw enough pressurized samples to speak (≥ 5 samples, ≥ 15s ≥ 4 bar) AND neither chokedPuck nor yieldOvershoot fired AND |delta| ≤ FLOW_DEVIATION_THRESHOLD. Distinguishes "verified clean" from "no data" so the summary can emit a positive [good] line on profiles where today the detector silently passes.
+        bool verifiedClean = false;  // true when the choked-puck loop saw enough pressurized samples to speak (≥ 5 samples, ≥ 15s ≥ 4 bar) AND none of chokedPuck, yieldOvershoot or limiterPinned fired AND |delta| ≤ FLOW_DEVIATION_THRESHOLD. Distinguishes "verified clean" from "no data" so the summary can emit a positive [good] line on profiles where today the detector silently passes.
 
         // Gate inputs / outputs from the choked-puck arm (Arm 2). Populated
         // whenever Arm 2 walks the pressure-mode samples — even when the
@@ -426,8 +426,8 @@ public:
                                          const QVector<double>& framePressureLimitsBar = {});
 
     // Returns true if the grind direction check flags a meaningful deviation
-    // (|delta| > FLOW_DEVIATION_THRESHOLD, chokedPuck fired, or yieldOvershoot
-    // fired). Returns false when the check is skipped, there is insufficient
+    // (|delta| > FLOW_DEVIATION_THRESHOLD, or chokedPuck, yieldOvershoot or
+    // limiterPinned fired). Returns false when the check is skipped, there is insufficient
     // data, or deviation is within tolerance.
     static bool detectGrindIssue(const QVector<QPointF>& flow,
                                   const QVector<QPointF>& flowGoal,

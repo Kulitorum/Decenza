@@ -1,3 +1,4 @@
+#include <QFile>
 #include <QtTest>
 
 #include "ai/shotanalysis.h"
@@ -1329,10 +1330,16 @@ private slots:
         QCOMPARE(pinned.detectors.grindDirection, QStringLiteral("tooFine"));
         QVERIFY(pinned.detectors.verdictCategory.endsWith(QLatin1String("GrindFine")));
         QVERIFY(decenza::deriveBadgesFromAnalysis(pinned.detectors).grindIssueDetected);
-        bool hasLine = false;
+        // The dialog translates this line by kind; its English fallback must stay the C++ text.
+        QString text;
         for (const QVariant& v : pinned.lines)
-            hasLine |= v.toMap().value(QStringLiteral("kind")).toString() == QLatin1String("grind_limiter_pinned");
-        QVERIFY(hasLine);
+            if (v.toMap().value(QStringLiteral("kind")).toString() == QLatin1String("grind_limiter_pinned"))
+                text = v.toMap().value(QStringLiteral("text")).toString();
+        QVERIFY(!text.isEmpty());
+        QFile dialog(QStringLiteral(DECENZA_SOURCE_DIR) + QStringLiteral("/qml/components/ShotAnalysisDialog.qml"));
+        QVERIFY(dialog.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString qml = QString::fromUtf8(dialog.readAll());
+        QVERIFY2(qml.contains(QLatin1Char('"') + text + QLatin1Char('"')), qPrintable(text));
     }
 
     void flowVsGoal_dynamicBloomDecay_silencedByStationarityGate()

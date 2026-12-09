@@ -3091,7 +3091,10 @@ private slots:
             marker.isFlowMode = m.value("isFlowMode").toBool();
             r.phases.append(marker);
         }
-        QVERIFY2(hasPinnedLine(ShotHistoryStorage::convertShotRecord(r).summaryLines), "storage path");
+        const ShotProjection projection = ShotHistoryStorage::convertShotRecord(r);
+        QVERIFY2(hasPinnedLine(projection.summaryLines), "storage path");
+        // MCP reads the cause from the grind block, beside chokedPuck and yieldOvershoot.
+        QVERIFY(projection.detectorResults.value("grind").toMap().value("limiterPinned").toBool());
     }
 
     // The whole change, end to end at the analysis layer: a renamed copy of a

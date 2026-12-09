@@ -40,6 +40,18 @@ DecenzaDialog {
         return shotData?.summaryLines ?? []
     }
 
+    // Lines arrive in English, which the AI and MCP keep; translate them here by
+    // kind. A fallback must be a literal for the string scanner, and must equal
+    // the C++ text (tst_shotanalysis checks it). Kinds with no key show as sent.
+    function lineText(line: var): string {
+        switch (line.kind) {
+        case "grind_limiter_pinned":
+            return TranslationManager.translate("shotAnalysis.line.grindLimiterPinned",
+                "Flow stayed under target with pressure at the step's limit — grind too fine")
+        }
+        return line.text
+    }
+
     contentItem: ColumnLayout {
         spacing: Theme.spacingSmall
 
@@ -73,7 +85,7 @@ DecenzaDialog {
                     spacing: Theme.spacingSmall
 
                     Accessible.role: Accessible.StaticText
-                    Accessible.name: modelData.text
+                    Accessible.name: analysisDialog.lineText(modelData)
                     Accessible.focusable: true
 
                     // Colored dot for non-verdict lines
@@ -95,7 +107,7 @@ DecenzaDialog {
 
                     Text {
                         Layout.fillWidth: true
-                        text: analysisRow.modelData.text
+                        text: analysisDialog.lineText(analysisRow.modelData)
                         font: analysisRow.modelData.type === "verdict" ? Theme.subtitleFont : Theme.bodyFont
                         color: analysisRow.modelData.type === "verdict" ? Theme.textColor : Theme.textSecondaryColor
                         wrapMode: Text.Wrap
