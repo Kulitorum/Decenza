@@ -203,7 +203,7 @@ ShotProjection ShotHistoryStorage::convertShotRecord(const ShotRecord& record)
                 inputs.analysisFlags, inputs.firstFrameSeconds,
                 record.targetWeight, record.summary.finalWeight,
                 inputs.frameCount, inputs.expertBand,
-                profileKbResolved);
+                profileKbResolved, inputs.framePressureLimitsBar);
             analysisPtr = &analysisOwned;
 
             // The shot's OWN derivation, for the "Based on X" line. Only a

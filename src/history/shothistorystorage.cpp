@@ -1539,7 +1539,7 @@ qint64 ShotHistoryStorage::saveShot(ShotDataModel* shotData,
             inputs.analysisFlags, inputs.firstFrameSeconds,
             data.targetWeight, data.finalWeight,
             inputs.frameCount, inputs.expertBand,
-            profileKbResolved);
+            profileKbResolved, inputs.framePressureLimitsBar);
         decenza::applyBadgesToTarget(data, analysis.detectors);
 
         if (data.portalPresent) {
@@ -2975,7 +2975,7 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
             inputs.analysisFlags, inputs.firstFrameSeconds,
             record.targetWeight, record.summary.finalWeight,
             inputs.frameCount, inputs.expertBand,
-            profileKbResolved);
+            profileKbResolved, inputs.framePressureLimitsBar);
         decenza::applyBadgesToTarget(record, analysis.detectors);
         // Cache the AnalysisResult on the ShotRecord so convertShotRecord
         // (called next in the requestShot path) doesn't have to re-run

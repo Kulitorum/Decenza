@@ -2284,6 +2284,15 @@ QString Profile::describeFrames() const
     return result;
 }
 
+QVector<double> Profile::flowStepPressureLimitsBar() const
+{
+    QVector<double> out;
+    out.reserve(m_steps.size());
+    for (const ProfileFrame& f : m_steps)
+        out.append(f.isFlowControl() ? f.maxFlowOrPressure : 0.0);
+    return out;
+}
+
 QString Profile::describeFramesFromJson(const QString& json)
 {
     if (json.isEmpty()) return QString();

@@ -474,7 +474,8 @@ private:
         const QStringList& kbIds,
         double firstFrameSeconds,
         double targetWeightG,
-        int frameCount) const;
+        int frameCount,
+        const QVector<double>& framePressureLimitsBar) const;
 
     // Shared prompt sections
     static QString sharedCorePhilosophy();

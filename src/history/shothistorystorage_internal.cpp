@@ -52,6 +52,8 @@ AnalysisInputs prepareAnalysisInputs(const QString& profileKbId,
     const ProfileFrameInfo frameInfo = profileFrameInfoFromJson(profileJson);
     inputs.firstFrameSeconds = frameInfo.firstFrameSeconds;
     inputs.frameCount = frameInfo.frameCount;
+    if (frameInfo.profile)
+        inputs.framePressureLimitsBar = frameInfo.profile->flowStepPressureLimitsBar();
 
     // Resolve the KB from the shot's OWN stored profile, not from the
     // persisted id. Two reasons, one old and one new:

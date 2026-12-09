@@ -321,7 +321,8 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
     const QVector<QPointF>& pressure,
     double targetWeightG,
     double finalWeightG,
-    bool profileKbResolved)
+    bool profileKbResolved,
+    const QVector<double>& framePressureLimitsBar)
 {
     GrindCheck result;
 
@@ -364,7 +365,7 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
     // post-limiter-engaged tail. Without them the lever preinfusion shape
     // (pump-ramp at start + pressure ceiling activates at end) reads as a
     // sustained "too fine" delta even on clean shots.
-    struct Range { double start; double end; };
+    struct Range { double start; double end; double limitBar = 0.0; };
     QVector<Range> flowModeRanges;
     // Arm 1 (flow-vs-goal averaging) only runs when we have profile context.
     // When matchProfileKey returned empty (no exact alias, no #1198 prefix
@@ -424,25 +425,30 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
                     end -= GRIND_LIMITER_TAIL_SKIP_SEC;
                 }
             }
-            if (end > start) flowModeRanges.append({start, end});
+            const int frame = phases[i].frameNumber;
+            const double limit = (frame >= 0 && frame < framePressureLimitsBar.size())
+                ? framePressureLimitsBar[frame] : 0.0;
+            if (end > start) flowModeRanges.append({start, end, limit});
         }
     }
     // Flow-vs-goal averaging path. Skipped when no flow-mode windows
     // qualify or when the profile carries no flow goal.
     if (!flowModeRanges.isEmpty() && !flowGoal.isEmpty()) {
-        auto inFlowMode = [&flowModeRanges](double t) {
+        auto rangeAt = [&flowModeRanges](double t) -> const Range* {
             for (const auto& r : flowModeRanges) {
-                if (t >= r.start && t <= r.end) return true;
+                if (t >= r.start && t <= r.end) return &r;
             }
-            return false;
+            return nullptr;
         };
 
         double actualSum = 0, goalSum = 0;
         qsizetype count = 0;
+        qsizetype pinned = 0;
         for (const auto& fp : flow) {
             const double t = fp.x();
             if (t < pourStart || t > pourEnd) continue;
-            if (!inFlowMode(t)) continue;
+            const Range* range = rangeAt(t);
+            if (!range) continue;
             const double goal = findValueAtTime(flowGoal, t);
             if (goal < FLOW_GOAL_MIN_AVG) continue;  // preinfusion sentinel / unset goal
             // Stationarity gate: skip samples where flow_goal is changing
@@ -472,12 +478,19 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
             actualSum += fp.y();
             goalSum += goal;
             ++count;
+            if (range->limitBar > 0.0 && !pressure.isEmpty()
+                && findValueAtTime(pressure, t) >= range->limitBar - GRIND_LIMITER_PIN_MARGIN_BAR
+                && fp.y() < goal * (1.0 - GRIND_LIMITER_PIN_SHORTFALL)) {
+                ++pinned;
+            }
         }
 
         result.sampleCount = count;
         if (count >= 5) {
             result.hasData = true;
             result.delta = (actualSum / count) - (goalSum / count);
+            result.limiterPinned =
+                static_cast<double>(pinned) / static_cast<double>(count) >= GRIND_LIMITER_PIN_FRACTION;
         }
     }
 
@@ -590,6 +603,7 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
             // short-circuit on chokedPuck before reading delta.
         } else if (flowArmGatesPassed
                    && !result.yieldOvershoot
+                   && !result.limiterPinned
                    && std::abs(result.delta) <= FLOW_DEVIATION_THRESHOLD) {
             // Flow-arm gates passed, no choke fired, no overshoot, and
             // Arm 1 (if it ran) found delta within tolerance. The puck
@@ -621,7 +635,8 @@ bool ShotAnalysis::detectGrindIssue(const QVector<QPointF>& flow,
                                             beverageType, analysisFlags, pressure,
                                             targetWeightG, finalWeightG);
     if (r.skipped || !r.hasData) return false;
-    return r.chokedPuck || r.yieldOvershoot || std::abs(r.delta) > FLOW_DEVIATION_THRESHOLD;
+    return r.chokedPuck || r.yieldOvershoot || r.limiterPinned
+        || std::abs(r.delta) > FLOW_DEVIATION_THRESHOLD;
 }
 
 bool ShotAnalysis::detectPourTruncated(const QVector<QPointF>& pressure,
@@ -746,7 +761,8 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
     double finalWeightG,
     int expectedFrameCount,
     const std::optional<ExpertBand>& expertBand,
-    bool profileKbResolved)
+    bool profileKbResolved,
+    const QVector<double>& framePressureLimitsBar)
 {
     AnalysisResult result;
     QVariantList& lines = result.lines;
@@ -921,7 +937,7 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
                             beverageType, analysisFlags,
                             pressure,
                             targetWeightG, finalWeightG,
-                            profileKbResolved);
+                            profileKbResolved, framePressureLimitsBar);
     // Mirror channelingChecked / flowTrendChecked: `checked` reflects whether
     // the detector ran, not whether it was reachable. pourTruncated cascade
     // and the beverage / grind_check_skip skip path both leave grindChecked
@@ -932,6 +948,7 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
     d.grindHasData = grind.hasData;
     d.grindChokedPuck = grind.chokedPuck;
     d.grindYieldOvershoot = grind.yieldOvershoot;
+    d.grindLimiterPinned = grind.limiterPinned;
     d.grindVerifiedClean = grind.verifiedClean;
     d.grindFlowDeltaMlPerSec = grind.delta;
     d.grindSampleCount = grind.sampleCount;
@@ -991,6 +1008,14 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
                 "puck choked, grind way too fine");
             line["type"] = QStringLiteral("warning");
             line["kind"] = QStringLiteral("grind_choked_puck");
+            lines.append(line);
+        } else if (grind.limiterPinned) {
+            d.grindDirection = QStringLiteral("tooFine");
+            QVariantMap line;
+            line["text"] = QStringLiteral("Flow stayed under target with pressure at the step's limit \u2014 "
+                "grind too fine");
+            line["type"] = QStringLiteral("caution");
+            line["kind"] = QStringLiteral("grind_limiter_pinned");
             lines.append(line);
         } else if (grind.delta < -FLOW_DEVIATION_THRESHOLD) {
             d.grindDirection = QStringLiteral("tooFine");
@@ -1261,7 +1286,8 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
         // too fine": sustained dC/dt elevation doesn't tell us which
         // direction grind is off, and a real collapse would show as a
         // gusher, not the slow shot that the old heuristic often matched.
-        const bool grindFine = grind.hasData && grind.delta < -FLOW_DEVIATION_THRESHOLD;
+        const bool grindFine = grind.hasData
+            && (grind.limiterPinned || grind.delta < -FLOW_DEVIATION_THRESHOLD);
         const bool grindCoarse = grind.hasData && grind.delta > FLOW_DEVIATION_THRESHOLD;
         if (grindFine) {
             d.verdictCategory = QStringLiteral("puckIntegrityGrindFine");
@@ -1277,7 +1303,8 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
         // No puck-integrity warning: if the only caution is a grind direction,
         // name the direction explicitly rather than giving a generic "minor
         // issues" verdict.
-        const bool grindFine = grind.hasData && grind.delta < -FLOW_DEVIATION_THRESHOLD;
+        const bool grindFine = grind.hasData
+            && (grind.limiterPinned || grind.delta < -FLOW_DEVIATION_THRESHOLD);
         const bool grindCoarse = grind.hasData && grind.delta > FLOW_DEVIATION_THRESHOLD;
         if (grindFine) {
             d.verdictCategory = QStringLiteral("minorIssuesGrindFine");
