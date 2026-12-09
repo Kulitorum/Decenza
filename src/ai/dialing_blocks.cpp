@@ -1098,7 +1098,6 @@ constexpr qsizetype kCalibMinEndpointN      = 2;     // a 1-shot "median" is one
 constexpr qsizetype kCalibMinValidatedPairs = 3;     // below this → directional only
 constexpr double kCalibMaxSpreadRatio   = 0.6;   // dimensionless: IQR ≤ ratio·|key| (grinder-portable, D1a)
 constexpr double kCalibCap              = 1.5;   // UGS beyond validated range before going directional
-constexpr qint64 kCalibUndatedBatchDays = 90;    // single-linkage gap for undated roast batches (D1b)
 // The espresso filter of both "latest shot on this package" reads, spelled as
 // calibrationShotRejection's notEspresso is (lowercased, untrimmed).
 constexpr char kEspressoShotSql[] = "AND LOWER(COALESCE(beverage_type, '')) IN ('', 'espresso') ";
@@ -1329,7 +1328,7 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
     const QString curBean = BagJoin::beanLabel(cur.beanBrand, cur.beanType);
     const QString curBeanKey = BagJoin::identityKey(cur.beanBrand, cur.beanType);
     const bool curDated = isDated(cur.roastDate);
-    const qint64 batchGapSec = kCalibUndatedBatchDays * 24 * 3600;
+    const qint64 batchGapSec = kUndatedBatchGapDays * 24 * 3600;
 
     // Resolve the current profile's UGS for directional reference (D5a).
     QString curKbId = ShotSummarizer::resolveKbId(cur.profileKbId);

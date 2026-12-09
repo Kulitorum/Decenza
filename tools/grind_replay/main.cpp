@@ -41,6 +41,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 namespace {
 
@@ -75,12 +76,12 @@ bool exec(QSqlDatabase& db, const QString& sql)
     return false;
 }
 
-QSet<qint64> readIds(const QString& path)
+std::optional<QSet<qint64>> readIds(const QString& path)
 {
     QSet<qint64> ids;
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly))
-        return ids;
+        return std::nullopt;
     const QByteArray data = f.readAll();
     const QJsonDocument doc = QJsonDocument::fromJson(data);
     if (doc.isArray()) {
@@ -129,11 +130,12 @@ int main(int argc, char** argv)
 
     QTemporaryDir tmp;
     const QString work = tmp.path() + QStringLiteral("/replay.db");
-    if (!QFile::copy(p.value(QStringLiteral("db")), work)) {
-        err << "cannot copy " << p.value(QStringLiteral("db")) << "\n";
+    // A snapshot, not a file copy: a database the app has open keeps recent
+    // writes in its WAL file.
+    if (ShotHistoryStorage::createBackupStatic(p.value(QStringLiteral("db")), work).isEmpty()) {
+        err << "cannot snapshot " << p.value(QStringLiteral("db")) << "\n";
         return 1;
     }
-    QFile::setPermissions(work, QFile::ReadOwner | QFile::WriteOwner);
     {
         ShotHistoryStorage storage;
         if (!storage.initialize(work)) {
@@ -155,6 +157,7 @@ int main(int argc, char** argv)
 
     // Every shot, original values, oldest first.
     QList<Shot> shots;
+    QHash<QString, std::pair<qint64, int>> undatedBag;  // pkg|bean -> last shot time, bag number
     {
         QSqlQuery q(db);
         const QString sql = QStringLiteral(
@@ -194,9 +197,18 @@ int main(int argc, char** argv)
                 s.kb = ShotSummarizer::computeProfileKbId(s.profileName);
             }
             s.setting = parseSetting(s.grinder, s.settingStr);
-            const QString roastKey = (s.roast.isEmpty() || s.roast == QLatin1String("--")) ? QString() : s.roast;
-            s.bagKey = QString::number(s.pkg) + QLatin1Char('|') + BagJoin::identityKey(s.brand, s.type)
-                     + QLatin1Char('|') + roastKey;
+            const QString beanKey = QString::number(s.pkg) + QLatin1Char('|') + BagJoin::identityKey(s.brand, s.type);
+            QString roastKey = s.roast;
+            if (s.roast.isEmpty() || s.roast == QLatin1String("--")) {
+                // Undated: a new bag after the same gap the app's calibration uses.
+                auto bag = undatedBag.find(beanKey);
+                if (bag == undatedBag.end())
+                    bag = undatedBag.insert(beanKey, {s.ts, 0});
+                else if (s.ts - std::exchange(bag->first, s.ts) > DialingBlocks::kUndatedBatchGapDays * 24 * 3600)
+                    ++bag->second;
+                roastKey = QStringLiteral("~undated#") + QString::number(bag->second);
+            }
+            s.bagKey = beanKey + QLatin1Char('|') + roastKey;
             s.groupKey = s.bagKey + QLatin1Char('|') + s.kb;
             shots.append(s);
         }
@@ -253,7 +265,12 @@ int main(int argc, char** argv)
         variant << QStringLiteral("noOnTarget");
     }
     if (p.isSet(QStringLiteral("grind-badge"))) {
-        const QSet<qint64> ids = readIds(p.value(QStringLiteral("grind-badge")));
+        const std::optional<QSet<qint64>> read = readIds(p.value(QStringLiteral("grind-badge")));
+        if (!read || read->isEmpty()) {
+            err << "--grind-badge: no shot ids read from " << p.value(QStringLiteral("grind-badge")) << "\n";
+            return 2;
+        }
+        const QSet<qint64>& ids = *read;
         QStringList list;
         for (qint64 id : ids) list << QString::number(id);
         if (!list.isEmpty())
