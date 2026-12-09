@@ -544,6 +544,9 @@ QVariantMap grindSuggestionFor(QSqlDatabase& db, qint64 packageId, const QString
                                const QString& beanType, const QString& roastDate,
                                const QString& profileKbId);
 
+// Undated shots of one coffee more than this far apart belong to different bags.
+constexpr qint64 kUndatedBatchGapDays = 90;
+
 // Mark `shotId` as its package's `side` anchor. Returns an empty string on
 // success, else the refusal code (the per-shot codes above, notFound, noPackage,
 // noGrinder, writeFailed, or a pair status). Nothing is written on refusal.

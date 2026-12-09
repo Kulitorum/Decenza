@@ -1469,6 +1469,15 @@ target_compile_definitions(tst_dialing_blocks PRIVATE
     PROFILES_DIR="${CMAKE_SOURCE_DIR}/resources/profiles"
     SHOTS_CORPUS_DIR="${CMAKE_SOURCE_DIR}/tests/data/shots")
 
+# grind_replay (tools/grind_replay): replays a shots.db through the real Genius
+# Grind. Declared here because the libraries it links exist only in the test tree.
+add_executable(grind_replay
+    ${CMAKE_SOURCE_DIR}/tools/grind_replay/main.cpp
+    ${CMAKE_BINARY_DIR}/version_code.cpp
+    $<TARGET_OBJECTS:decenza_testairesources>
+)
+target_link_libraries(grind_replay PRIVATE decenza_dialingblockslib decenza_shotlib)
+
 # --- tst_shotrecord_cache: ShotRecord::cachedAnalysis dedup + fallback ---
 add_decenza_test(tst_shotrecord_cache
     tst_shotrecord_cache.cpp

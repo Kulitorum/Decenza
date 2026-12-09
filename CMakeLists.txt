@@ -2737,21 +2737,21 @@ if(NOT ANDROID AND NOT IOS)
         tools/shot_eval/main.cpp
         src/ai/shotanalysis.cpp
         src/ai/conductance.cpp
-        # Lean KB-resolution cluster (split out of the monolith). shot_eval
-        # resolves analysisFlags + expertBand via the SAME ShotSummarizer
-        # functions prepareAnalysisInputs calls — identical inputs FOR THE
-        # CURRENT CORPUS (title-matches a KB key directly, no profile JSON)
-        # WITHOUT dragging Profile (→ Qt Bluetooth via profileframe) into a
-        # curve-eval CLI. NOT a general app-parity guarantee: editorType is
-        # empty here vs the app's real value, so the editor-type fallback
-        # path is not exercised — see the scoped note in main.cpp's
-        # "App parity (scoped)" block.
         src/ai/shotsummarizer_kb.cpp
+        # The app's analysis inputs (prepareAnalysisInputs): the shot's own
+        # profile resolved by title, then by frame shape, then the stored id.
+        # Profile's sources need the same links as profile_sync's.
+        src/history/shothistorystorage_internal.cpp
+        src/ai/profileshapeindex.cpp
+        src/profile/profile.cpp
+        src/profile/de1apptclfields.cpp
+        src/profile/profileframe.cpp
+        src/profile/profilegenerator.cpp
+        src/profile/profileanalyzer.cpp
+        src/profile/profileparams.cpp
+        src/ble/protocol/binarycodec.cpp
     )
-    # Qt6::Sql is linked for the QSqlDatabase include pulled in via
-    # history/shothistorystorage.h (where HistoryPhaseMarker lives). The
-    # tool itself doesn't open any databases.
-    target_link_libraries(shot_eval PRIVATE Qt6::Core Qt6::Sql)
+    target_link_libraries(shot_eval PRIVATE Qt6::Core Qt6::Sql Qt6::Network Qt6::Gui Qt6::Bluetooth)
     target_include_directories(shot_eval PRIVATE ${CMAKE_SOURCE_DIR}/src)
     # Target-scoped resource: BASE=resources keeps the files at :/ai/<name>
     # (identical to resources/ai.qrc's prefix="/" mapping), and the unique
@@ -2768,6 +2768,7 @@ if(NOT ANDROID AND NOT IOS)
             "${CMAKE_SOURCE_DIR}/resources/ai/profile_knowledge.json"
             "${CMAKE_SOURCE_DIR}/resources/ai/espresso_dial_in_reference.md"
             "${CMAKE_SOURCE_DIR}/resources/ai/claude_agent.md"
+            ${DECENZA_PROFILE_FILES}  # :/profiles/*, the shape index's catalog
     )
 
     # saw_replay: Phase 0 simulator for SAW prediction model proposals.
