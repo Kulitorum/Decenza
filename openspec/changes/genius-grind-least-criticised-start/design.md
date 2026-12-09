@@ -29,11 +29,11 @@ Every caller of the calibration already runs off the main thread: the Genius Gri
 - 0: no criticism;
 - 1: transient channeling, or flow trend `rising`/`falling`;
 - 2: outside the expert band, distance = how far outside;
-- 3: any badge `decenza::deriveBadgesFromAnalysis` sets now, distance = `|grindFlowDeltaMlPerSec|`.
+- 3: any badge `decenza::deriveBadgesFromAnalysis` sets now, distance = `|grindFlowDeltaMlPerSec|`; a shot with no flow reading (a truncated pour) sorts last.
 
 Group 3 is reachable because the dialed-in gate reads the stored badge columns, which converge only when a shot is opened: a shot saved under an older detector can pass the gate and still show a badge-level fault now. A flow-off-goal caution always sets the grind badge, so it has no group of its own.
 
-The last group matched wins. `DetectorResults` gains `expertBandMissBy` (0 when the band did not fire), set where the band line is built, so the distance is not re-derived from the line's text. Distances in group 2 compare bar against bar on pressure-band profiles and ml/s against ml/s on flow-band ones. A bag mixing both is compared across units, which only reorders within group 2.
+The last group matched wins. `DetectorResults` gains `expertBandMissFraction` (0 when the band did not fire), set where the band line is built, so the distance is not re-derived from the line's text. It is the miss as a fraction of the rail crossed, so a bag mixing a pressure-band and a flow-band profile compares like with like.
 
 **D5. `Pick::Latest` orders by (group, distance), then newest.** The rated branch is untouched. A shot whose samples are missing, or whose analysis yields no data, is group 0: that is what the Shot Summary shows it as.
 

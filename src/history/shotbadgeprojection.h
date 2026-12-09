@@ -1,5 +1,6 @@
 #pragma once
 
+#include <limits>
 #include "ai/shotanalysis.h"
 
 #include <QString>
@@ -58,7 +59,7 @@ inline BadgeFlags deriveBadgesFromAnalysis(const ShotAnalysis::DetectorResults& 
 // group, then distance. Never stored: the expert band must not be persisted.
 struct CriticismRank {
     int group = 0;          // 0 none, 1 puck prep, 2 outside expert band, 3 a badge now
-    double distance = 0.0;  // within the group: band miss, or |flow delta|
+    double distance = 0.0;  // within the group: band miss fraction, or |flow delta|
 
     bool operator<(const CriticismRank& o) const
     {
@@ -75,9 +76,11 @@ inline CriticismRank criticismRank(const ShotAnalysis::DetectorResults& d)
     const BadgeFlags b = deriveBadgesFromAnalysis(d);
     if (b.pourTruncatedDetected || b.channelingDetected || b.grindIssueDetected
         || b.skipFirstFrameDetected)
-        return {3, d.grindHasData ? std::abs(d.grindFlowDeltaMlPerSec) : 0.0};
-    if (d.expertBandMissBy > 0.0)
-        return {2, d.expertBandMissBy};
+        // No flow reading (a truncated pour suppresses it) sorts last, not first.
+        return {3, d.grindHasData ? std::abs(d.grindFlowDeltaMlPerSec)
+                                  : std::numeric_limits<double>::infinity()};
+    if (d.expertBandMissFraction > 0.0)
+        return {2, d.expertBandMissFraction};
     if (d.channelingSeverity == QStringLiteral("transient")
         || d.flowTrend == QStringLiteral("rising") || d.flowTrend == QStringLiteral("falling"))
         return {1, 0.0};

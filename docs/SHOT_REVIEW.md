@@ -691,7 +691,7 @@ When no shot of the bag is rated 75+, the grind calibration starts from the
 least-criticised good shot (`decenza::criticismRank` in
 `history/shotbadgeprojection.h`): no criticism, then transient channeling or a
 flow trend, then outside the expert band (nearest first, by
-`DetectorResults::expertBandMissBy`), then anything that badges now. It gets
+`DetectorResults::expertBandMissFraction`), then anything that badges now. It gets
 the results from `ShotHistoryStorage::analyzeStoredShotStatic`, which shares
 the load path's `analyzeShot` call but writes nothing, so a stored badge can be
 stale while the ranking is not. Nothing is persisted.

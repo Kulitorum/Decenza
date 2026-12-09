@@ -1,6 +1,6 @@
 ## 1. Analysis
 
-- [x] 1.1 Add `expertBandMissBy` to `ShotAnalysis::DetectorResults`, set where the band line is built in `analyzeShot` (0 when the band does not fire); a `tst_shotanalysis` case for a 10.2 bar peak against a 6-9 band reads 1.2
+- [x] 1.1 Add `expertBandMissFraction` to `ShotAnalysis::DetectorResults`, set where the band line is built in `analyzeShot` (0 when the band does not fire); a `tst_shotanalysis` case for a 10.2 bar peak against a 6-9 band reads 1.2/9
 - [x] 1.2 Add `decenza::criticismRank(const DetectorResults&)` in `src/history/shotbadgeprojection.h` (groups 0-3 and distance per design D4); a `tst_shotanalysis` data-driven case per group, including "last group matched wins" and a preinfusion-only shot in group 0
 
 ## 2. Read-only analysis of a stored shot
