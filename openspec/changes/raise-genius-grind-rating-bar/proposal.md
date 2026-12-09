@@ -25,5 +25,5 @@ Measured on the shots actually pulled at each suggested grind, same bag and prof
 
 - `src/ai/dialing_blocks.cpp`: the one rating constant becomes two (reproduce 75, bad 50).
 - `tests/tst_dialing_blocks.cpp`: fixtures that rely on a 60 or 70 rating outranking.
-- The Genius Grind dialog's `noStart` reason text stays true (shots under 50 are not used).
+- `qml/components/GeniusGrindDialog.qml`: the `noStart` reason names both ways a shot counts (rated 75+, or on target weight), under a new key `geniusGrind.reason.noStartBar75`.
 - Same rule for every surface that reads `selectStartingShots`: the Genius Grind widget, the recipe wizard and the AI advisor's calibration block.
