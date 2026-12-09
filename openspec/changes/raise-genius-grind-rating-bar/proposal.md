@@ -20,6 +20,7 @@ Measured on the shots actually pulled at each suggested grind, same bag and prof
 
 ### Modified Capabilities
 - `grinder-ugs-calibration`: the rating that outranks the metrics moves from 50 to 75; 50-74 becomes neutral.
+- `dialing-context-payload`: the `grinderCalibration` block's dialed-in filter and own-setting sources state the same 75 bar.
 
 ## Impact
 
