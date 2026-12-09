@@ -239,6 +239,8 @@ DecenzaDialog {
             return TranslationManager.translate("changebeans.form.getInfo.notAWebPage", "That address is not a web page")
         case "emptyPage":
             return TranslationManager.translate("changebeans.form.getInfo.emptyPage", "The page returned no readable text")
+        case "blocked":
+            return TranslationManager.translate("changebeans.form.getInfo.blocked", "The shop's website refused the request. Try again later")
         case "busy":
             return TranslationManager.translate("changebeans.form.getInfo.busy", "The AI is busy — try again in a moment")
         case "notConfigured":
@@ -1726,13 +1728,14 @@ DecenzaDialog {
                         function onPageTextFailed(url, error, operationId) {
                             if (!root.fetchingInfo || operationId !== root._infoOperationId
                                     || url !== root._fetchUrl) return
-                            // Stage 2 (add-recipe-wizard-tea): an empty page is
-                            // the JS-rendered-shop signature — let the provider
-                            // fetch the URL itself via its web-fetch tool. Other
-                            // failures (bad URL, site down) would fail there too.
-                            if (error === "emptyPage" && BeanUiService.supportsUrlExtraction()) {
-                                root.infoStatus = TranslationManager.translate(
-                                    "changebeans.form.getInfo.stage2", "Page is script-rendered — asking the AI to fetch it…")
+                            // Stage 2 (add-recipe-wizard-tea): an empty or blocked
+                            // page goes to the provider's own web fetch.
+                            if (BeanUiService.providerFetchMayRead(error) && BeanUiService.supportsUrlExtraction()) {
+                                root.infoStatus = error === "blocked"
+                                    ? TranslationManager.translate("changebeans.form.getInfo.stage2Blocked",
+                                        "The shop's website refused the request — asking the AI to fetch it…")
+                                    : TranslationManager.translate("changebeans.form.getInfo.stage2",
+                                        "Page is script-rendered — asking the AI to fetch it…")
                                 root._extractionRequestId = BeanUiService.extractCoffeeBagDetailsFromUrl(
                                     url, url, root.bagKind, operationId)
                                 return

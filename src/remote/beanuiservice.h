@@ -61,6 +61,8 @@ public:
     Q_INVOKABLE QVariantMap applyExtraction(const QString& blob, const QVariantMap& extracted,
         const QVariantMap& current) const;
     Q_INVOKABLE QString fetchPageText(const QString& url, qint64 bagId = 0);
+    // A failed page read the provider's own web fetch may still get (core/pagefetchfailure.h).
+    Q_INVOKABLE bool providerFetchMayRead(const QString& error) const;
     Q_INVOKABLE void abandonPageOperation(const QString& id);
     Q_INVOKABLE void abandonDiagnosticOperation(const QString& id);
     Q_INVOKABLE QString extractCoffeeBagDetails(const QString& token, const QString& text,

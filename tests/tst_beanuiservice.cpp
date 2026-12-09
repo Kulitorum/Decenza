@@ -261,6 +261,7 @@ private slots:
                     this.extracts.push({id: id, pageId: pageId, kind: kind, stage: 2}); return id;
                 },
                 supportsUrlExtraction: function() { return true; },
+                providerFetchMayRead: function(error) { return error === 'emptyPage' || error === 'blocked'; },
                 applyExtraction: function(blob, fields, current) {
                     return BlobTransforms.applyExtraction(blob, fields, current);
                 },

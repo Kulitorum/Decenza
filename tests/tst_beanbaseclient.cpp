@@ -2105,6 +2105,18 @@ private slots:
         QCOMPARE(failed.last().at(1).toString(), QString("notAWebPage"));
         server.setContentType("text/html");
 
+        // A site refusing the device (403/429, a bot or rate block) is the
+        // stable "blocked" code the provider fetch can take over, not Qt's
+        // transport text.
+        server.respondForPathWithStatus("/refused", "429 Too Many Requests", "slow down");
+        server.respondForPathWithStatus("/forbidden", "403 Forbidden", "no bots");
+        for (const char* path : {"/refused", "/forbidden"}) {
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("terminal outcome=failed reason=pageBlocked_noProviderContinuation"));
+            client.fetchPageText(server.baseUrl() + path);
+            QVERIFY(failed.wait(5000));
+            QCOMPARE(failed.last().at(1).toString(), QString("blocked"));
+        }
+
         // HTTP errors surface Qt's error string (reply->error() covers 4xx).
         // A 404 now asks the archive first; pointed at the same stub, which
         // 404s the availability request too, that is a fault and the PAGE's
