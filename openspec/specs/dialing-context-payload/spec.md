@@ -555,11 +555,11 @@ When no precondition (3) source exists, the block SHALL still be present but in 
 
 #### Dialed-in qualification filter
 
-A shot qualifies to be mined into calibration pairs only when ALL hold (a shot rated 50+ that fails the weight or badge rule can still be the starting shot or an own setting, per `grinder-ugs-calibration`, but is never mined):
+A shot qualifies to be mined into calibration pairs only when ALL hold (a shot rated 75+ that fails the weight or badge rule can still be the starting shot or an own setting, per `grinder-ugs-calibration`, but is never mined):
 
 - `final_weight >= 15g`, AND
 - no quality badge is set (`grind_issue_detected = 0`, `channeling_detected = 0`, `pour_truncated_detected = 0`, `skip_first_frame_detected = 0`), AND
-- at least one quality signal: `enjoyment >= 50`, OR `|final_weight − targetWeightG| <= 0.10 · targetWeightG`, OR a refractometer reading is present.
+- at least one quality signal: `enjoyment >= 75`, OR `|final_weight − targetWeightG| <= 0.10 · targetWeightG`, OR a refractometer reading is present.
 
 Badge columns default to 0 for shots predating the badge migrations. The weak `final_weight >= 5g`/"no badge only" filter is REMOVED — it admitted undershoot and aborted experiments that corrupted the per-profile medians.
 
@@ -577,7 +577,7 @@ When the resolved shot's equipment package holds a valid calibration anchor pair
 
 #### Per-coffee anchor (intercept)
 
-The numeric intercept SHALL be the calibration's starting shot for the resolved shot's `coffeeBatch` (same batch-level identity as the conversion-key derivation), as defined by `grinder-ugs-calibration` ("The calibration's starting shot SHALL follow ratings"): one rule, so this block, the recipe wizard and the Genius Grind widget start from the same shot. The anchor SHALL NOT be drawn from a different roast batch of the same bean. A profile's recommended setting SHALL be:
+The numeric intercept SHALL be the calibration's starting shot for the resolved shot's `coffeeBatch` (same batch-level identity as the conversion-key derivation), as defined by `grinder-ugs-calibration` ("The calibration's starting shot SHALL follow ratings of 75 and above"): one rule, so this block, the recipe wizard and the Genius Grind widget start from the same shot. The anchor SHALL NOT be drawn from a different roast batch of the same bean. A profile's recommended setting SHALL be:
 
 ```
 rgs(target) = anchorSetting + (UGS_target − UGS_anchorProfile) · conversionKey
@@ -615,7 +615,7 @@ When the resolved shot's own profile has no known canonical UGS, ordering agains
 
 Each `profiles` entry SHALL carry `profileName`, `ugs`, and `source`. `source` is one of:
 
-- `"rated"`, `"history"`, `"sameUgs"` — the profile has an own setting under `grinder-ugs-calibration` ("A profile SHALL get the bag's own setting when it has one"): its highest-rated shot rated 50+ (`rated`), its latest good shot (`history`), or the top-rated shot rated 50+ at its UGS (`sameUgs`); `rgs` is that shot's setting, with its `rpm` when the grinder takes an RPM and the shot recorded one. A shot rated under 50 SHALL never supply one.
+- `"rated"`, `"history"`, `"sameUgs"` — the profile has an own setting under `grinder-ugs-calibration` ("A profile SHALL get the bag's own setting when it has one"): its highest-rated shot rated 75+ (`rated`), its latest good shot (`history`), or the top-rated shot rated 75+ at its UGS (`sameUgs`); `rgs` is that shot's setting, with its `rpm` when the grinder takes an RPM and the shot recorded one. A shot rated under 50 SHALL never supply one.
 - `"derived"` — UGS within the validated range; `rgs` is computed from anchor + conversionKey.
 - `"directional"` — UGS outside the extrapolation window OR no numeric key/anchor available; NO `rgs`; carries `direction` (`"finer"`/`"coarser"`) derived from KB UGS ordering vs the resolved shot's own profile (anchor-free; omitted when the current profile has no canonical UGS).
 
