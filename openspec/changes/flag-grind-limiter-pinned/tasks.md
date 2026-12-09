@@ -16,7 +16,7 @@
 
 - [x] 3.1 Add one profile-layer helper returning each frame's pressure limit (flow steps only, 0 otherwise) from a parsed `Profile`; verify with a test on a D-Flow profile (`[0, 0, 8.5]`) and a pressure-only profile (all 0).
 - [x] 3.2 Carry the limits in `AnalysisInputs` from `prepareAnalysisInputs` and pass them at the save, load and `convertShotRecord` `analyzeShot` calls; pass the same helper's result from `ShotSummarizer`'s history slow path. Verify with a test that analyses one limiter-pinned shot through save, load and the history summary path and gets limiter-pinned from all three.
-- [ ] 3.3 Add a limiter-pinned D-Flow / Q shot from Jeff's tablet (one of the 15 shot_eval newly badges, e.g. 1175) to `tests/data/shots/` with a manifest entry expecting `grindIssue: true`; verify `shot_eval --validate tests/data/shots/manifest.json` passes and fails with the arm disabled.
+- [x] 3.3 Add the limiter-pinned D-Flow / Q shot from Jeff's tablet (Oct 10, 11:31 AM; its own export) as `tests/data/shots/dflow_q_limiter_pinned.json`, expecting `grindIssue: true`. Its flow sits 0.393 ml/s under goal, inside the 0.4 tolerance; `shot_eval --validate` passes 23/23 and fails on this fixture alone with the arm disabled
 
 ## 4. Integration checks
 

@@ -874,18 +874,18 @@ curated corpus of shot fixtures and prints (or validates) the verdicts.
   lever-clean (Cremina, E61, Damian LRv3, classic Italian), lever / E61
   failure modes (80's Espresso choked moderate / puck failure, classic
   Italian fast, Londinium gusher, blooming aborted / choker, puck-failure
-  short gusher), grind-fine (Malabar D-Flow), and Adaptive v2 cases (Gagne).
+  short gusher), grind-fine (Malabar D-Flow, a D-Flow / Q shot pinned at its
+  limiter), and Adaptive v2 cases (Gagne).
 - **Manifest**: `tests/data/shots/manifest.json` — golden verdicts per
   fixture.
-- **CTest target**: `shot_corpus_regression` (declared in
-  `tests/CMakeLists.txt`) runs `shot_eval --validate manifest.json`. Linux
-  CI catches detector regressions before merge.
+- **Test**: `tst_shotcorpus` (declared in `tests/CMakeLists.txt`) runs
+  `shot_eval --validate manifest.json` as part of the regular suite.
 
 To add a fixture:
 
 1. Drop the captured shot JSON in `tests/data/shots/`.
 2. Add an entry to `manifest.json` with the expected badge / verdict.
-3. Run `shot_eval --validate` locally (or via the ctest target) to confirm.
+3. Run `shot_eval --validate` locally (or `tst_shotcorpus`) to confirm.
 4. Commit both files together so the manifest documents the new golden.
 
 ---

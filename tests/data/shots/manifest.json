@@ -192,6 +192,14 @@
         "expertBandFired": true,
         "verdictCategory": "expertBandDeviation"
       }
+    },
+    {
+      "file": "dflow_q_limiter_pinned.json",
+      "description": "Issue #2321: a real D-Flow / Q shot from Jeff's tablet, 18.1 g to 36.1 g at Niche Zero 10.25. Pouring step targets 1.8 ml/s with a 10 bar limiter; pressure sat at the limiter for most of the pour while flow ran 0.39 ml/s under goal, just inside FLOW_DEVIATION_THRESHOLD (0.4), so the flow arm alone stays silent. The limiter-pinned arm must fire.",
+      "expect": {
+        "grindIssue": true,
+        "pourTruncated": false
+      }
     }
   ]
 }
