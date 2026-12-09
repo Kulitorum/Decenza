@@ -2,6 +2,11 @@
 
 Genius Grind treats any shot rated 50 or above as one to reproduce: the highest-rated one wins over every later shot of the bag. A rating is shown as enjoyment out of 100, and users who rate mostly rate 70+, so a 50-69 is a shot they did not love. Replaying the shot history (`tools/grind_replay`) showed the cost: on Jeff's tablet every suggestion on a bag for two weeks was 6, from one shot rated 59, while he was pulling 16-16.5; Mark's D-Flow advice stayed on a 57 and a 64 while he pulled 15.5-18.5.
 
+Measured on the shots actually pulled at each suggested grind, same bag and profile, wherever the 75 rule changes a suggestion:
+- **Grind kept on the next shot** (every profile): tablet D-Flow 12% -> 69%; Mark D-Flow 32% -> 63%, Mark's other profiles 59% -> 93%. Partly self-fulfilling, since the fallback is the latest good shot.
+- **Flow vs the profile's goal** (`shot_eval --db`, D-Flow only, independent of what the user did next): tablet 0.44 -> 0.25 ml/s with grind badges 31% -> 20%; Mark 0.15 -> 0.09 ml/s, badges 37% -> 0%.
+- A bar of 70 measures the same; 75 is chosen as "a shot worth reproducing".
+
 ## What Changes
 
 - A shot to reproduce is one rated **75 or above** (was 50). Only those outrank later shots, badges, the target weight and the 15 g floor.
