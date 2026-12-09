@@ -608,7 +608,7 @@ On the `pressure-peak` axis, when an out-of-band shot also pegged the machine's 
 
 ### Requirement: The expert-band signal SHALL NOT influence any badge
 
-The expert-band check SHALL contribute only to `summaryLines` and the `verdictCategory` value `expertBandDeviation`. It SHALL NOT alter any badge or `decenza::deriveBadgesFromAnalysis`, SHALL NOT synthesize a confidence or quality score, and SHALL NOT persist anything beyond the recomputed summary line.
+The expert-band check SHALL contribute only to `summaryLines`, the `verdictCategory` value `expertBandDeviation`, and the grind calibration's ordering of a bag's good shots. It SHALL NOT alter any badge or `decenza::deriveBadgesFromAnalysis`, SHALL NOT produce a shown or stored score, and SHALL NOT persist anything beyond the recomputed summary line.
 
 #### Scenario: Four-badge projection is byte-identical with and without the band line
 
@@ -621,6 +621,11 @@ The expert-band check SHALL contribute only to `summaryLines` and the `verdictCa
 - **WHEN** a shot is a true gusher/choke (an intrinsic `detectGrindIssue`/`GrindCheck` fault) AND is also outside the cited band
 - **THEN** the grind badge SHALL be set by the intrinsic detector exactly as today
 - **AND** the expert-band line SHALL render as additional corroborating prose without being the cause of the badge state
+
+#### Scenario: A corrected band table re-ranks the calibration's shots
+
+- **WHEN** a shot fell outside the band under one table, the table is corrected so it no longer does, and the calibration is computed again
+- **THEN** the shot SHALL be ranked as having no band criticism, from the band recomputed for it then
 
 ### Requirement: The band line and tint SHALL be recomputed every open from current code and table, never frozen at save
 

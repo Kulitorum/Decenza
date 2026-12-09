@@ -615,7 +615,7 @@ When the resolved shot's own profile has no known canonical UGS, ordering agains
 
 Each `profiles` entry SHALL carry `profileName`, `ugs`, and `source`. `source` is one of:
 
-- `"rated"`, `"history"`, `"sameUgs"` — the profile has an own setting under `grinder-ugs-calibration` ("A profile SHALL get the bag's own setting when it has one"): its highest-rated shot rated 75+ (`rated`), its latest good shot (`history`), or the top-rated shot rated 75+ at its UGS (`sameUgs`); `rgs` is that shot's setting, with its `rpm` when the grinder takes an RPM and the shot recorded one. A shot rated under 50 SHALL never supply one.
+- `"rated"`, `"history"`, `"sameUgs"` — the profile has an own setting under `grinder-ugs-calibration` ("A profile SHALL get the bag's own setting when it has one"): its highest-rated shot rated 75+ (`rated`), its least-criticised good shot (`history`, ordered by its Shot Summary criticisms under `grinder-ugs-calibration`), or the top-rated shot rated 75+ at its UGS (`sameUgs`); `rgs` is that shot's setting, with its `rpm` when the grinder takes an RPM and the shot recorded one. A shot rated under 50 SHALL never supply one.
 - `"derived"` — UGS within the validated range; `rgs` is computed from anchor + conversionKey.
 - `"directional"` — UGS outside the extrapolation window OR no numeric key/anchor available; NO `rgs`; carries `direction` (`"finer"`/`"coarser"`) derived from KB UGS ordering vs the resolved shot's own profile (anchor-free; omitted when the current profile has no canonical UGS).
 

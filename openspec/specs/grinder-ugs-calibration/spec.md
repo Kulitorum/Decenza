@@ -280,7 +280,7 @@ For a bag with a roast date, the current bag SHALL be the shots of that coffee w
 
 ### Requirement: A profile SHALL get the bag's own setting when it has one
 
-A profile's own setting SHALL be the first of, in the current bag: its highest-rated shot rated 75+; its latest good shot; the highest-rated shot rated 75+ at the same UGS on any profile. The suggestion SHALL give it with or without a key and with no range check; the AI payload only with a key.
+A profile's own setting SHALL be the first of, in the current bag: its highest-rated shot rated 75+; its least-criticised good shot; the highest-rated shot rated 75+ at the same UGS on any profile. The suggestion SHALL give it with or without a key and with no range check; the AI payload only with a key.
 
 #### Scenario: A rated shot on the target profile gives its own setting
 
@@ -290,13 +290,19 @@ A profile's own setting SHALL be the first of, in the current bag: its highest-r
 
 #### Scenario: Unrated shots give the latest one, not their median
 
-- **GIVEN** a bag with unrated dialed-in Rao Allongé shots at 31, 30 and then 29.5
+- **GIVEN** a bag with unrated dialed-in Rao Allongé shots at 31, 30 and then 29.5, none criticised
 - **WHEN** the suggestion for Rao Allongé is computed
 - **THEN** it is 29.5
 
+#### Scenario: Unrated shots give the least-criticised one
+
+- **GIVEN** a bag with unrated dialed-in D-Flow / Q shots at 5, then 4.5 and 4 that both peaked above the profile's band
+- **WHEN** the suggestion for D-Flow / Q is computed
+- **THEN** it is 5
+
 #### Scenario: A so-so rating does not hold the setting
 
-- **GIVEN** a bag with a dialed-in Rao Allongé shot at 30 rated 60, then unrated dialed-in shots at 31 and 31.5
+- **GIVEN** a bag with a dialed-in Rao Allongé shot at 30 rated 60, then unrated dialed-in shots at 31 and 31.5, none criticised
 - **WHEN** the suggestion for Rao Allongé is computed
 - **THEN** it is 31.5
 
@@ -429,7 +435,7 @@ The wizard's "Use" action SHALL set the grind field to the suggested number, and
 
 ### Requirement: The calibration's starting shot SHALL follow ratings of 75 and above
 
-The starting shot SHALL be the first of, in the current bag: the highest-rated shot rated 75+ (so a shot rated 90 beats one rated 80); the latest good shot (dialed in, or rated 75+ whatever its badges or weight, and never rated under 50). Ties SHALL go to the most recent shot. A profile with no own setting SHALL get the starting shot moved by the key, only with a published key and inside the validated range.
+The starting shot SHALL be the first of, in the current bag: the highest-rated shot rated 75+ (so a shot rated 90 beats one rated 80); the least-criticised good shot (dialed in, or rated 75+ whatever its badges or weight, and never rated under 50). Ties between rated shots SHALL go to the most recent shot. A profile with no own setting SHALL get the starting shot moved by the key, only with a published key and inside the validated range.
 
 #### Scenario: A highly rated shot on another profile starts the estimate
 
@@ -445,7 +451,7 @@ The starting shot SHALL be the first of, in the current bag: the highest-rated s
 
 #### Scenario: A shot rated 60 does not
 
-- **GIVEN** a bag with a dialed-in Cremina rated 60 and a later unrated dialed-in D-Flow
+- **GIVEN** a bag with a dialed-in Cremina rated 60 and a later unrated dialed-in D-Flow, neither criticised
 - **WHEN** the calibration is computed
 - **THEN** the D-Flow shot is the starting shot
 
@@ -454,6 +460,12 @@ The starting shot SHALL be the first of, in the current bag: the highest-rated s
 - **GIVEN** the bag's highest-rated shot is rated 75 or above and carries a channeling badge
 - **WHEN** the calibration is computed
 - **THEN** that shot is the starting shot
+
+#### Scenario: Rating outranks a criticism
+
+- **GIVEN** the bag's only shot rated 75 or above peaked above its profile's band, and a later unrated shot has no criticism
+- **WHEN** the calibration is computed
+- **THEN** the rated shot is the starting shot
 
 #### Scenario: The most recent wins a tie
 
@@ -465,4 +477,50 @@ The starting shot SHALL be the first of, in the current bag: the highest-rated s
 
 - **GIVEN** a bag with no shot rated 75 or above and an unrated dialed-in shot
 - **WHEN** the calibration is computed
-- **THEN** the starting shot is the bag's latest good shot
+- **THEN** the starting shot is the bag's least-criticised good shot
+
+### Requirement: Good shots SHALL be ordered by their Shot Summary criticisms
+
+A bag's "least-criticised good shot" SHALL be the good shot whose Shot Summary, computed now, falls first in this order: (1) no criticism; (2) only transient channeling or flow rising or falling; (3) outside the profile's expert band, nearest the band first; (4) a fault the summary badges, nearest the flow goal first. A shot SHALL fall under the last group it matches, and the most recent shot SHALL win a tie.
+
+#### Scenario: A clean older shot beats a newer shot above the band
+
+- **GIVEN** a bag with an unrated dialed-in D-Flow / Q shot at 5 with no criticism, then a later one at 4.5 that peaked at 10.2 bar against the profile's 6-9 bar band
+- **WHEN** the starting shot is picked
+- **THEN** it is the shot at 5
+
+#### Scenario: The shot nearest the band wins when every shot missed it
+
+- **GIVEN** a bag whose good shots all peaked above a 9 bar band, at 10.4, 9.3 and 10.1 bar, newest last
+- **WHEN** the starting shot is picked
+- **THEN** it is the shot that peaked at 9.3 bar
+
+#### Scenario: A prep-only criticism comes before a band miss
+
+- **GIVEN** a bag with a shot that drew a transient channeling caution and a newer shot outside the band
+- **WHEN** the starting shot is picked
+- **THEN** it is the shot with the transient channeling caution
+
+#### Scenario: A badge-level fault comes last even when its stored badge is out of date
+
+- **GIVEN** a bag whose newest good shot is stored without a badge but whose summary, computed now, shows a choked puck, and an older shot outside the band
+- **WHEN** the starting shot is picked
+- **THEN** it is the older shot
+
+#### Scenario: Among equals the newest wins
+
+- **GIVEN** a bag with three good shots, none criticised
+- **WHEN** the starting shot is picked
+- **THEN** it is the newest of them
+
+#### Scenario: Observations are not criticisms
+
+- **GIVEN** a bag whose newest good shot's summary carries only a preinfusion reading or "could not analyze grind", and an older shot with no lines at all
+- **WHEN** the starting shot is picked
+- **THEN** it is the newest shot
+
+#### Scenario: A shot whose summary cannot be computed
+
+- **GIVEN** a bag whose newest good shot has no recorded samples to analyze, and an older shot that peaked above the band
+- **WHEN** the starting shot is picked
+- **THEN** the newest shot counts as having no criticism and is the starting shot
