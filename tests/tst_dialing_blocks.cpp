@@ -2848,6 +2848,16 @@ private slots:
             QCOMPARE(suggest(kLow, QStringLiteral("Londinium")).value(QStringLiteral("reason")).toString(),
                      QStringLiteral("notCalibrated"));
 
+            // A shot rated 50-74 is not a bad one: dialed in and newest, it is the latest good shot.
+            const QString kSoSo = QStringLiteral("SoSoBean");
+            ggSeed(db, QStringLiteral("s1"), 3500, QStringLiteral("Cremina"),
+                   QStringLiteral("cremina-lever-machine"), QStringLiteral("21"), 0, 36.0, kSoSo);
+            ggSeed(db, QStringLiteral("s2"), 3510, QStringLiteral("Cremina"),
+                   QStringLiteral("cremina-lever-machine"), QStringLiteral("22"), 60, 36.0, kSoSo);
+            r = suggest(kSoSo, QStringLiteral("Cremina"));
+            QCOMPARE(r.value(QStringLiteral("setting")).toString(), QStringLiteral("22"));
+            QCOMPARE(r.value(QStringLiteral("source")).toString(), QStringLiteral("history"));
+
             // Only low-rated shots: nothing to start from.
             const QString kBad = QStringLiteral("BadBean");
             ggSeed(db, QStringLiteral("b1"), 4000, QStringLiteral("Cremina"),
