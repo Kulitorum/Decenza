@@ -22,9 +22,10 @@
 
 #include "ai/conductance.h"
 #include "ai/shotanalysis.h"
-#include "ai/shotsummarizer.h"                  // KB-cluster: flags + expert band
+#include "ai/shotsummarizer.h"                  // computeProfileKbId
 #include "history/shothistorystorage.h"  // HistoryPhaseMarker
 #include "history/shotbadgeprojection.h"         // deriveBadgesFromAnalysis
+#include "history/shothistorystorage_internal.h"  // prepareAnalysisInputs
 #include "controllers/settlingconstants.h"
 #include "machine/scaleflow.h"
 #include "profile/beveragetype.h"
@@ -79,6 +80,9 @@ struct LoadedShot {
     double pourEnd = 0.0;
 
     int storedGrindIssue = -1;  // --db only: the badge column as saved; -1 = not from a database
+    bool fromDb = false;
+    QString storedKbId;   // --db only: profile_kb_id as saved
+    QString profileJson;  // the shot's own profile, when the source carries one
 };
 
 double toDouble(const QJsonValue& v)
@@ -396,6 +400,8 @@ bool loadDecenzaFormat(const QJsonObject& root, LoadedShot& out, QString* errOut
     const QJsonObject totals = root.value("totals").toObject();
 
     out.profileTitle = profile.value("title").toString();
+    if (!profile.isEmpty())
+        out.profileJson = QString::fromUtf8(QJsonDocument(profile).toJson(QJsonDocument::Compact));
     out.beverageType = profile.value("beverage_type").toString();
     if (!elapsed.isEmpty()) out.durationSec = toDouble(elapsed.last());
 
@@ -575,7 +581,8 @@ bool loadShotsFromDb(const QString& path, QList<LoadedShot>& out, QString* errOu
                 "SELECT s.id, s.profile_name, COALESCE(s.beverage_type, ''), s.duration_seconds, "
                 "       COALESCE(s.enjoyment, 0), COALESCE(s.dose_weight, 0), COALESCE(s.final_weight, 0), "
                 "       COALESCE(s.yield_override, 0), COALESCE(s.grinder_setting, ''), "
-                "       COALESCE(s.grind_issue_detected, 0), ss.data_blob "
+                "       COALESCE(s.grind_issue_detected, 0), ss.data_blob, "
+                "       COALESCE(s.profile_kb_id, ''), COALESCE(s.profile_json, '') "
                 "FROM shots s JOIN shot_samples ss ON ss.shot_id = s.id ORDER BY s.id"));
             if (!ok && errOut) *errOut = q.lastError().text();
             while (ok && q.next()) {
@@ -591,6 +598,9 @@ bool loadShotsFromDb(const QString& path, QList<LoadedShot>& out, QString* errOu
                 s.targetWeightG = q.value(7).toDouble();
                 s.grinderSetting = q.value(8).toString();
                 s.storedGrindIssue = q.value(9).toInt() ? 1 : 0;
+                s.fromDb = true;
+                s.storedKbId = q.value(11).toString();
+                s.profileJson = q.value(12).toString();
                 const QJsonObject blob =
                     QJsonDocument::fromJson(qUncompress(q.value(10).toByteArray())).object();
                 s.pressure = seriesFromBlob(blob, QStringLiteral("pressure"));
@@ -736,54 +746,32 @@ EvaluatedShot evaluate(const LoadedShot& s)
         ev.maskPct = 100.0 * maskSec / pourSpan;
     }
 
-    // --- App parity (scoped — read this) ---
-    // Route through the ONE production analyzeShot with the SAME inputs the
-    // app resolves (analysisFlags + expertBand + profileKbResolved gate),
-    // instead of the old empty-flags reimpl that silently diverged on
-    // flow_trend_ok suppression + the expert-band line.
-    //
-    // editorType is inferred from the title prefix below — keep in sync
-    // with Profile::editorType (src/profile/profile.cpp:344). A title
-    // starting with "D-Flow" / "A-Flow" identifies the editor namespace,
-    // which lets matchProfileKey's editor-type-default fallback resolve
-    // custom-titled editor profiles ("D-Flow / Malabar") to the editor-
-    // default KB entry the same way prepareAnalysisInputs does in the
-    // live app. Without this, shot_eval would silently drop those
-    // fixtures into the unresolved bucket and the new profileKbResolved
-    // gate (openspec skip-grind-arm1-when-kb-unresolved) would skip
-    // Arm 1 on them — a false divergence from production. The "*"
-    // leading-character convention for renamed copies is honored for
-    // the same reason. Pressure/flow/advanced editor types have no
-    // title prefix in this convention and no editor-default KB entry
-    // either, so they fall through to "" with the same consequence on
-    // both sides. TstShotCorpus validates shot_eval against its own
-    // manifest baseline, not against the live app — but the title-prefix
-    // inference closes the largest known divergence (#1198 +
-    // skip-grind-arm1-when-kb-unresolved era).
-    QString editorTypeHint;
-    {
+    // App parity: the same analyzeShot inputs the app builds, from
+    // prepareAnalysisInputs over the shot's own profile (title, then frame
+    // shape, then the stored id). A database row supplies its stored id; a file
+    // has none, so its title match stands in, as the app stores at save time.
+    // The editor hint mirrors Profile::editorType (src/profile/profile.cpp)
+    // for files with no profile to read it from.
+    QString storedKbId = s.storedKbId;
+    if (!s.fromDb) {
         const QString t = s.profileTitle.startsWith(QLatin1Char('*'))
             ? s.profileTitle.mid(1) : s.profileTitle;
+        QString editorTypeHint;
         if (t.startsWith(QStringLiteral("D-Flow"), Qt::CaseInsensitive))
             editorTypeHint = QStringLiteral("dflow");
         else if (t.startsWith(QStringLiteral("A-Flow"), Qt::CaseInsensitive))
             editorTypeHint = QStringLiteral("aflow");
+        storedKbId = ShotSummarizer::computeProfileKbId(s.profileTitle, editorTypeHint);
     }
-    const QString kbId =
-        ShotSummarizer::computeProfileKbId(s.profileTitle, editorTypeHint);
-    const QStringList analysisFlags = ShotSummarizer::getAnalysisFlags(kbId);
-    const std::optional<ShotAnalysis::ExpertBand> expertBand =
-        ShotSummarizer::expertBandForKbId(kbId);
-    // Resolved kbId gates grind Arm 1 on; an unresolved one gates it off.
-    // See openspec change skip-grind-arm1-when-kb-unresolved.
-    const bool profileKbResolved = !kbId.isEmpty();
+    const decenza::storage::detail::AnalysisInputs inputs =
+        decenza::storage::detail::prepareAnalysisInputs(storedKbId, s.profileJson);
 
     const ShotAnalysis::AnalysisResult R = ShotAnalysis::analyzeShot(
         s.pressure, s.flow, /*weight=*/{}, s.conductanceDerivative, s.phases,
         s.beverageType, s.durationSec, s.pressureGoal, s.flowGoal,
-        analysisFlags, /*firstFrameConfiguredSeconds=*/-1.0,
-        s.targetWeightG, s.yieldG, /*expectedFrameCount=*/-1, expertBand,
-        profileKbResolved);
+        inputs.analysisFlags, inputs.firstFrameSeconds,
+        s.targetWeightG, s.yieldG, inputs.frameCount, inputs.expertBand,
+        inputs.profileKbResolved);
 
     const decenza::BadgeFlags badges =
         decenza::deriveBadgesFromAnalysis(R.detectors);

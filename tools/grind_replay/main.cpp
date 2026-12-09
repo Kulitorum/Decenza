@@ -275,7 +275,7 @@ int main(int argc, char** argv)
     for (qsizetype i = 0; i < shots.size(); ++i) {
         const Shot& s = shots[i];
         if (scorable(s) && settled.contains(s.groupKey)) {
-            const QVariantMap sug = DialingBlocks::grindSuggestionFor(db, s.pkg, s.brand, s.type, s.roast, s.kbRaw.isEmpty() ? s.kb : s.kbRaw);
+            const QVariantMap sug = DialingBlocks::grindSuggestionFor(db, s.pkg, s.brand, s.type, s.roast, s.kb);
             QJsonObject r;
             r[QStringLiteral("id")] = s.id;
             r[QStringLiteral("ts")] = s.ts;

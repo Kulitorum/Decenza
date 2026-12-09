@@ -684,7 +684,9 @@ cmake --build <build-dir> --target shot_eval
 ./shot_eval --db shots.db --json > results.json
 ```
 
-`--db` reads the samples and recorded phase markers the app's own recompute uses, and the summary counts grind badges that differ from the ones the database stored. A user's backup (`/api/backup/shots`) works as-is.
+Every shot's analysis inputs come from the app's `prepareAnalysisInputs`, over the shot's own profile, so a profile resolves by title or frame shape exactly as in the app.
+
+`--db` reads the samples, recorded phase markers, stored profile and profile id the app's own recompute uses, and the summary counts grind badges that differ from the ones the database stored. A user's backup (`/api/backup/shots`) works as-is.
 
 Accepts two JSON shapes:
 
