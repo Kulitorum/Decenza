@@ -1195,6 +1195,7 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
                 !std::isnan(observed) && (belowFloor || aboveCeiling);
             if (outside) {
                 expertBandFired = true;
+                d.expertBandMissBy = belowFloor ? *band.lo - observed : observed - *band.hi;
                 // Band-shape-aware phrasing. Two-sided keeps the exact
                 // pre-reshape wording ("outside the LO–HI band"); a
                 // one-sided cited rail (floor/ceiling — e.g. Allongé

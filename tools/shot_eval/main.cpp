@@ -71,6 +71,7 @@ struct LoadedShot {
     QVector<QPointF> flow;
     QVector<QPointF> pressureGoal;
     QVector<QPointF> flowGoal;
+    QVector<QPointF> weight;  // database rows only; feeds the preinfusion-drip line
 
     QList<HistoryPhaseMarker> phases;
     QVector<QPointF> conductance;
@@ -607,6 +608,7 @@ bool loadShotsFromDb(const QString& path, QList<LoadedShot>& out, QString* errOu
                 s.flow = seriesFromBlob(blob, QStringLiteral("flow"));
                 s.pressureGoal = seriesFromBlob(blob, QStringLiteral("pressureGoal"));
                 s.flowGoal = seriesFromBlob(blob, QStringLiteral("flowGoal"));
+                s.weight = seriesFromBlob(blob, QStringLiteral("weight"));
                 if (s.pressure.size() < 5) continue;
                 phasesQ.bindValue(QStringLiteral(":id"), q.value(0));
                 if (phasesQ.exec()) {
@@ -665,6 +667,7 @@ struct EvaluatedShot {
     QString verdict;             // channeling-severity label for the table view (NOT the user-facing verdict)
     QString summaryVerdict;      // user-facing verdict text from the production analyzeShot path
     QString verdictCategory;     // DetectorResults::verdictCategory (drives the app's tint)
+    decenza::CriticismRank criticism;  // the grind calibration's ordering of this shot
     bool expertBandFired = false;
     QString expertBandText;      // the expert_band_deviation observation line, if any
 };
@@ -768,7 +771,7 @@ EvaluatedShot evaluate(const LoadedShot& s)
         decenza::storage::detail::prepareAnalysisInputs(storedKbId, s.profileJson);
 
     const ShotAnalysis::AnalysisResult R = ShotAnalysis::analyzeShot(
-        s.pressure, s.flow, /*weight=*/{}, s.conductanceDerivative, s.phases,
+        s.pressure, s.flow, s.weight, s.conductanceDerivative, s.phases,
         s.beverageType, s.durationSec, s.pressureGoal, s.flowGoal,
         inputs.analysisFlags, inputs.firstFrameSeconds,
         s.targetWeightG, s.yieldG, inputs.frameCount, inputs.expertBand,
@@ -787,6 +790,7 @@ EvaluatedShot evaluate(const LoadedShot& s)
     ev.grindIssue    = badges.grindIssueDetected;     // the app's badge
     ev.pourTruncated = badges.pourTruncatedDetected;   // the app's badge
     ev.verdictCategory = R.detectors.verdictCategory;
+    ev.criticism = decenza::criticismRank(R.detectors);
 
     for (const QVariant& v : R.lines) {
         const QVariantMap m = v.toMap();
@@ -1421,6 +1425,10 @@ QJsonObject toJsonRow(const EvaluatedShot& ev)
     if (ev.expertBandFired)
         expertBand["text"] = ev.expertBandText;
     o["expertBand"] = expertBand;
+    // Genius Grind's ranking of this shot: 0 none, 1 puck prep, 2 outside the
+    // expert band, 3 a badge now; distance orders within a group.
+    o["criticismGroup"] = ev.criticism.group;
+    o["criticismDistance"] = ev.criticism.distance;
 
     return o;
 }

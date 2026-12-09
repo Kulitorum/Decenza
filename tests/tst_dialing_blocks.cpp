@@ -2682,6 +2682,97 @@ private slots:
         }
     }
 
+    // An unrated D-Flow / Q shot stored with curves whose pour peaks at peakBar,
+    // so the calibration's analysis sees the profile's 6-9 bar band. peakBar < 0
+    // stores no samples at all.
+    qint64 ggSeedQ(QSqlDatabase& db, const QString& uuid, qint64 ts, const QString& setting,
+                   double peakBar, int enjoyment = 0)
+    {
+        QFile f(QStringLiteral(PROFILES_DIR) + QStringLiteral("/d_flow_q.json"));
+        if (!f.open(QIODevice::ReadOnly)) return -1;
+        const qint64 id = insertShot(db, ShotRow{
+            .uuid = uuid, .timestamp = ts, .profileName = QStringLiteral("D-Flow / Q"),
+            .profileKbId = QStringLiteral("d-flow-q-variant"), .beverageType = QStringLiteral("espresso"),
+            .finalWeight = 36.0, .beanBrand = QStringLiteral("TestRoaster"),
+            .beanType = QStringLiteral("TestBean"), .grinderModel = QStringLiteral("Niche Zero"),
+            .grinderBurrs = QStringLiteral("63mm conical"), .grinderSetting = setting,
+            .enjoyment = enjoyment, .profileJson = QString::fromUtf8(f.readAll()),
+            .targetWeight = 36.0 });
+        if (peakBar < 0) return id;
+        QList<HistoryPhaseMarker> phases;
+        QVector<QPointF> pr, fl, wt, dc, pg, fg;
+        ShotCurveFixtures::bandFixture(peakBar, phases, pr, fl, wt, dc, pg, fg);
+        const auto series = [](const QVector<QPointF>& pts) {
+            QJsonArray t, v;
+            for (const QPointF& p : pts) { t.append(p.x()); v.append(p.y()); }
+            return QJsonObject{{QStringLiteral("t"), t}, {QStringLiteral("v"), v}};
+        };
+        const QJsonObject root{{QStringLiteral("pressure"), series(pr)}, {QStringLiteral("flow"), series(fl)},
+                               {QStringLiteral("weight"), series(wt)}, {QStringLiteral("pressureGoal"), series(pg)},
+                               {QStringLiteral("flowGoal"), series(fg)}};
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("INSERT INTO shot_samples (shot_id, sample_count, data_blob) VALUES (?, ?, ?)"));
+        q.addBindValue(id);
+        q.addBindValue(pr.size());
+        q.addBindValue(qCompress(QJsonDocument(root).toJson(QJsonDocument::Compact), 9));
+        if (!q.exec()) return -1;
+        for (const HistoryPhaseMarker& m : phases) {
+            q.prepare(QStringLiteral("INSERT INTO shot_phases (shot_id, time_offset, label, frame_number, is_flow_mode) "
+                                     "VALUES (?, ?, ?, ?, ?)"));
+            q.addBindValue(id);
+            q.addBindValue(m.time);
+            q.addBindValue(m.label);
+            q.addBindValue(m.frameNumber);
+            q.addBindValue(m.isFlowMode ? 1 : 0);
+            if (!q.exec()) return -1;
+        }
+        return id;
+    }
+
+    // grinder-ugs-calibration: "Good shots SHALL be ordered by their Shot Summary
+    // criticisms" (genius-grind-least-criticised-start). Each case is its own bag.
+    void geniusGrind_leastCriticisedStart_data()
+    {
+        // peaks/settings/ratings newest last; expected = index of the starting shot
+        QTest::addColumn<QList<double>>("peaks");
+        QTest::addColumn<QStringList>("settings");
+        QTest::addColumn<QList<int>>("ratings");
+        QTest::addColumn<int>("expected");
+        QTest::newRow("clean older beats newer above band")
+            << QList<double>{8.0, 10.2} << QStringList{"5", "4.5"} << QList<int>{0, 0} << 0;
+        QTest::newRow("nearest the band when all missed it")
+            << QList<double>{10.4, 9.6, 10.1} << QStringList{"4", "4.5", "5"} << QList<int>{0, 0, 0} << 1;
+        QTest::newRow("newest of equals")
+            << QList<double>{8.0, 7.5, 8.2} << QStringList{"4", "4.5", "5"} << QList<int>{0, 0, 0} << 2;
+        QTest::newRow("rating outranks a criticism")
+            << QList<double>{10.2, 8.0} << QStringList{"4", "5"} << QList<int>{80, 0} << 0;
+        QTest::newRow("no samples counts as no criticism")
+            << QList<double>{10.2, -1.0} << QStringList{"4", "5"} << QList<int>{0, 0} << 1;
+    }
+
+    void geniusGrind_leastCriticisedStart()
+    {
+        QFETCH(QList<double>, peaks);
+        QFETCH(QStringList, settings);
+        QFETCH(QList<int>, ratings);
+        QFETCH(int, expected);
+        const QString path = freshDbPath();
+        initAndClose(path);
+        withRawDb(path, QStringLiteral("gg_least"), [&](QSqlDatabase& db) {
+            QList<qint64> ids;
+            for (qsizetype i = 0; i < peaks.size(); ++i) {
+                ids.append(ggSeedQ(db, QStringLiteral("q-%1").arg(i), 1000 + 10 * i, settings[i],
+                                   peaks[i], ratings[i]));
+                QVERIFY(ids.last() > 0);
+            }
+            const qint64 pkg = projectionForShot(db, ids.first()).equipmentId;
+            const QVariantMap r = DialingBlocks::grindSuggestionFor(db, pkg, QStringLiteral("TestRoaster"),
+                QStringLiteral("TestBean"), QString(), kbOf(QStringLiteral("D-Flow / Q")));
+            QCOMPARE(r.value(QStringLiteral("startShotId")).toLongLong(), ids[expected]);
+            QCOMPARE(r.value(QStringLiteral("setting")).toString(), settings[expected]);
+        });
+    }
+
     void geniusGrind_startingShotFollowsRatings()
     {
         const QString path = freshDbPath();

@@ -2652,6 +2652,98 @@ ShotHistoryStorage::loadPortalCalibrationPointsStatic(QSqlDatabase& db, qint64 b
     return out;
 }
 
+namespace {
+
+void readShotPhases(QSqlDatabase& db, qint64 shotId, QList<HistoryPhaseMarker>& out)
+{
+    QSqlQuery query(db);
+    if (!query.prepare("SELECT time_offset, label, frame_number, is_flow_mode, transition_reason "
+                       "FROM shot_phases WHERE shot_id = ? ORDER BY time_offset"))
+        return;
+    query.bindValue(0, shotId);
+    if (query.exec()) {
+        while (query.next()) {
+            HistoryPhaseMarker marker;
+            marker.time = query.value(0).toDouble();
+            marker.label = query.value(1).toString();
+            marker.frameNumber = query.value(2).toInt();
+            marker.isFlowMode = query.value(3).toInt() != 0;
+            marker.transitionReason = query.value(4).toString();
+            out.append(marker);
+        }
+    }
+}
+
+// For shots predating migration 9, profile_kb_id was not stored in the DB.
+// Derive it from the stored profile JSON so that channeling/grind suppression
+// flags still apply to old shots.
+void fillLegacyProfileKbId(ShotRecord& record)
+{
+    if (!record.profileKbId.isEmpty() || record.profileJson.isEmpty())
+        return;
+    const QJsonDocument kbDoc = QJsonDocument::fromJson(record.profileJson.toUtf8());
+    if (!kbDoc.isNull()) {
+        record.profileKbId = ShotSummarizer::computeProfileKbId(
+            kbDoc.object()[QStringLiteral("title")].toString(),
+            kbDoc.object()[QStringLiteral("legacy_profile_type")].toString());
+    }
+}
+
+// The one analyzeShot call for a stored shot, shared by the load path and
+// analyzeStoredShotStatic so the grind calibration ranks shots by exactly what
+// the Shot Summary shows. As on the save path, the gate comes from
+// AnalysisInputs, which re-resolves from the shot's own stored profile.
+ShotAnalysis::AnalysisResult analyzeLoadedRecord(const ShotRecord& record,
+                                                 const decenza::storage::detail::AnalysisInputs& inputs)
+{
+    return ShotAnalysis::analyzeShot(
+        record.pressure, record.flow, record.weight,
+        record.conductanceDerivative,
+        record.phases, record.summary.beverageType, record.summary.duration,
+        record.pressureGoal, record.flowGoal,
+        inputs.analysisFlags, inputs.firstFrameSeconds,
+        record.targetWeight, record.summary.finalWeight,
+        inputs.frameCount, inputs.expertBand,
+        inputs.profileKbResolved, inputs.framePressureLimitsBar);
+}
+
+} // namespace
+
+std::optional<ShotAnalysis::DetectorResults>
+ShotHistoryStorage::analyzeStoredShotStatic(QSqlDatabase& db, qint64 shotId)
+{
+    ShotRecord record;
+    {
+        // Only the columns analyzeLoadedRecord reads, mapped as loadShotRecordStatic
+        // maps them; the full row carries debug_log, too heavy to read per shot here.
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral(
+            "SELECT profile_json, duration_seconds, final_weight, yield_override, "
+            "beverage_type, profile_kb_id FROM shots WHERE id = ?"));
+        q.bindValue(0, shotId);
+        if (!q.exec() || !q.next())
+            return std::nullopt;
+        record.profileJson = q.value(0).toString();
+        record.summary.duration = q.value(1).toDouble();
+        record.summary.finalWeight = q.value(2).toDouble();
+        record.targetWeight = q.value(3).toDouble();
+        record.summary.beverageType = q.value(4).toString();
+        record.profileKbId = q.value(5).toString();
+    }
+    {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("SELECT data_blob FROM shot_samples WHERE shot_id = ?"));
+        q.bindValue(0, shotId);
+        if (q.exec() && q.next())
+            decompressSampleData(q.value(0).toByteArray(), &record);  // no corrected blob: nothing written
+    }
+    readShotPhases(db, shotId, record.phases);
+    fillLegacyProfileKbId(record);
+    const auto inputs = decenza::storage::detail::prepareAnalysisInputs(record.profileKbId,
+                                                                         record.profileJson);
+    return analyzeLoadedRecord(record, inputs).detectors;
+}
+
 ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 shotId,
                                                      bool* outBadgesPersisted, const char* requestedBy,
                                                      PortalCalibration portalCalibration)
@@ -2893,22 +2985,7 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
         }
     }
 
-    if (query.prepare("SELECT time_offset, label, frame_number, is_flow_mode, transition_reason "
-                      "FROM shot_phases WHERE shot_id = ? ORDER BY time_offset")) {
-        query.bindValue(0, shotId);
-        if (query.exec()) {
-            while (query.next()) {
-                HistoryPhaseMarker marker;
-                marker.time = query.value(0).toDouble();
-                marker.label = query.value(1).toString();
-                marker.frameNumber = query.value(2).toInt();
-                marker.isFlowMode = query.value(3).toInt() != 0;
-                marker.transitionReason = query.value(4).toString();
-                record.phases.append(marker);
-            }
-        }
-        query.finish();
-    }
+    readShotPhases(db, shotId, record.phases);
 
     if (portalCalibration == PortalCalibration::Include && record.portalSummary.meanRawEcPerG > 0.0
         && PortalTailAnalyzer::hasReferenceProvenance(record.weightSource, record.portalMountingMode)) {
@@ -2924,17 +3001,7 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
         computePhaseSummaries(record);
     }
 
-    // For shots predating migration 9, profile_kb_id was not stored in the DB.
-    // Derive it from the stored profile JSON so that channeling/grind suppression
-    // flags still apply to old shots.
-    if (record.profileKbId.isEmpty() && !record.profileJson.isEmpty()) {
-        QJsonDocument kbDoc = QJsonDocument::fromJson(record.profileJson.toUtf8());
-        if (!kbDoc.isNull()) {
-            record.profileKbId = ShotSummarizer::computeProfileKbId(
-                kbDoc.object()[QStringLiteral("title")].toString(),
-                kbDoc.object()[QStringLiteral("legacy_profile_type")].toString());
-        }
-    }
+    fillLegacyProfileKbId(record);
 
     // Always recompute every quality badge from the loaded curve data, so that
     // detector improvements take effect on existing shots without a one-shot
@@ -2962,20 +3029,7 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
     // helper interprets as "all badges false."
     {
         const AnalysisInputs inputs = prepareAnalysisInputs(record.profileKbId, record.profileJson);
-        // Same as the save path: the gate comes from AnalysisInputs, which
-        // re-resolves from the shot's own stored profile (by title, then by
-        // shape). An empty persisted id no longer means "no context" — it is
-        // also what every shape-resolved profile carries.
-        const bool profileKbResolved = inputs.profileKbResolved;
-        auto analysis = ShotAnalysis::analyzeShot(
-            record.pressure, record.flow, record.weight,
-            record.conductanceDerivative,
-            record.phases, record.summary.beverageType, record.summary.duration,
-            record.pressureGoal, record.flowGoal,
-            inputs.analysisFlags, inputs.firstFrameSeconds,
-            record.targetWeight, record.summary.finalWeight,
-            inputs.frameCount, inputs.expertBand,
-            profileKbResolved, inputs.framePressureLimitsBar);
+        auto analysis = analyzeLoadedRecord(record, inputs);
         decenza::applyBadgesToTarget(record, analysis.detectors);
         // Cache the AnalysisResult on the ShotRecord so convertShotRecord
         // (called next in the requestShot path) doesn't have to re-run
