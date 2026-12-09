@@ -174,7 +174,7 @@ DecenzaDialog {
         case "noShots":
             return TranslationManager.translate("geniusGrind.reason.noShots", "No shots of this coffee on this equipment yet.")
         case "noStart":
-            return TranslationManager.translate("geniusGrind.reason.noStart", "No good shot of this coffee yet. Shots rated under 50 are not used.")
+            return TranslationManager.translate("geniusGrind.reason.noStartBar75", "No good shot of this coffee yet: rate one 75 or more, or hit its target weight. Shots rated under 50 are not used.")
         case "profileNotOnChart":
             return TranslationManager.translate("geniusGrind.reason.profileNotOnChart", "This profile is not on the UGS chart.")
         case "notCalibrated":

@@ -1106,10 +1106,12 @@ constexpr char kEspressoShotSql[] = "AND LOWER(COALESCE(beverage_type, '')) IN (
 // grinders (add-genius-grind-widget design): 10 ungated pairs beat keeping the same
 // grind on both (DF83V 2.40 vs 2.75, Mignon 0.52 vs 0.56); 3 and 5 did not on one.
 constexpr qsizetype kCalibMinUngatedPairs = 10;
-// Ratings are the user's taste call and outrank the metrics: 50+ counts as a good
-// shot whatever its badges or weight, 1-49 as a bad one even if it hit its weight.
-// Among good shots the highest rating wins, so a 75+ shot always beats a 60.
-constexpr int kCalibGoodRating = 50;
+// Ratings are the user's taste call. 75+ is a shot to reproduce: it counts whatever
+// its badges or weight, and the highest rating wins. 1-49 is a bad shot, never used
+// even if it hit its weight. 50-74 counts as an unrated shot does, through the
+// dialed-in gate (raise-genius-grind-rating-bar).
+constexpr int kCalibReproduceRating = 75;
+constexpr int kCalibBadRatingBelow = 50;
 
 // The shot columns calibration reads, as stored. Not loadShotRecordStatic: that
 // loader re-runs the badge detectors and persists any drift, and calibration only
@@ -1181,7 +1183,7 @@ struct CalRow {
     QString batch;          // assigned below
     bool currentBatch = false;
     int enjoyment = 0;      // 0 = unrated
-    // Here only because it is rated 50+: it failed a per-shot rule (badge, 15 g)
+    // Here only because it is rated 75+: it failed a per-shot rule (badge, 15 g)
     // that a rating outranks. Never mined, never clustered.
     bool ratedOnly = false;
 };
@@ -1201,12 +1203,12 @@ const GrinderAliases::GrinderEntry& grinderEntryOrDefault(const QString& grinder
 void selectStartingShots(const QList<CalRow>& rows, GrindCalibrationStatus& st)
 {
     // A shot rated 1-49 is a bad shot: it never counts, not even as the latest.
-    // Everything else in `rows` passed the dialed-in gate, is rated 50+, or is a
+    // Everything else in `rows` passed the dialed-in gate, is rated 75+, or is a
     // marked anchor (the user's own pick).
     const auto isGood = [](const CalRow& r) {
-        return !(r.enjoyment > 0 && r.enjoyment < kCalibGoodRating);
+        return !(r.enjoyment > 0 && r.enjoyment < kCalibBadRatingBelow);
     };
-    // Rated: the highest rating 50+, newest on a tie. Latest: the newest good shot.
+    // Rated: the highest rating 75+, newest on a tie. Latest: the newest good shot.
     enum class Pick { Rated, Latest };
     const auto pick = [&](const auto& accept, Pick mode) -> const CalRow* {
         const CalRow* best = nullptr;
@@ -1214,7 +1216,7 @@ void selectStartingShots(const QList<CalRow>& rows, GrindCalibrationStatus& st)
             if (std::isnan(r.ugs) || !r.currentBatch || !accept(r)) continue;
             if (mode == Pick::Latest) {
                 if (isGood(r) && (!best || r.ts > best->ts)) best = &r;
-            } else if (r.enjoyment >= kCalibGoodRating
+            } else if (r.enjoyment >= kCalibReproduceRating
                        && (!best || r.enjoyment > best->enjoyment
                            || (r.enjoyment == best->enjoyment && r.ts > best->ts))) {
                 best = &r;
@@ -1350,9 +1352,9 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
     };
     QHash<qint64, QString> anchorRejection;  // anchor shot id -> why it does not count
 
-    // Dialed-in qualification: ≥15g + no quality badge AND (rated ≥50 OR
+    // Dialed-in qualification: ≥15g + no quality badge AND (rated ≥75 OR
     // landed within 10% of stop-at-weight target OR has a refractometer
-    // reading). A shot rated 50+ that fails the weight or badge rule is kept as
+    // reading). A shot rated 75+ that fails the weight or badge rule is kept as
     // ratedOnly: it can start a suggestion but is never mined.
     QSqlQuery q(db);
     // Package-scoped, like every other advice read. The endpoint medians below
@@ -1413,17 +1415,17 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
 
         const QString rejection = calibrationShotRejection(q.value(14).toString(), finalW,
                                                            q.value(15).toInt() > 0);
-        // A rating of 50+ outranks a badge and the 15 g floor, but never the
+        // A rating of 75+ outranks a badge and the 15 g floor, but never the
         // beverage type: a non-coffee drink says nothing about a coffee grind.
         bool ratedOnly = false;
         if (!rejection.isEmpty()) {
             if (isAnchor) anchorRejection.insert(shotId, rejection);
-            if (enj < kCalibGoodRating || rejection == QLatin1String("notEspresso")) continue;
+            if (enj < kCalibReproduceRating || rejection == QLatin1String("notEspresso")) continue;
             ratedOnly = true;
         }
 
         // Dialed-in gate. A marked anchor is exempt: it is the user's own pick.
-        const bool ratedOk  = enj >= kCalibGoodRating;
+        const bool ratedOk  = enj >= kCalibReproduceRating;
         const bool onTarget = targetW > 0.0 && std::abs(finalW - targetW) <= 0.10 * targetW;
         const bool hasTds   = tds > 0.0;
         const bool dialedIn = ratedOk || onTarget || hasTds;

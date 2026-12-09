@@ -2059,7 +2059,7 @@ private slots:
     //
     // Fixtures default beanBrand/beanType empty and use close
     // timestamps, so every dialed-in shot is one undated roast batch.
-    // A shot qualifies as dialed-in via enjoyment >= 50 (insertShot
+    // A shot qualifies as dialed-in via enjoyment >= 75 (insertShot
     // writes no roast_date / drink_tds; targetWeight → yield_override,
     // not profile_json, so the on-target path is not exercised here).
     // ------------------------------------------------------------------
@@ -2590,18 +2590,18 @@ private slots:
                 cur = calSeed(db, QStringLiteral("g-gs-%1").arg(i), 1200 + i,
                         QStringLiteral("Gentle & Sweet"), QStringLiteral("gentle-and-sweet"), QStringLiteral("6"));
             }
-            // Rated 50 but 12 g: it may start a suggestion, never feed the key. Mined, its
+            // Rated 75 but 12 g: it may start a suggestion, never feed the key. Mined, its
             // A-Flow (UGS 1.5) pair with Londinium (slope 12) would fail the spread gate.
             for (int i = 0; i < 2; ++i)
                 ggSeed(db, QStringLiteral("g-af-%1").arg(i), 1300 + i, QStringLiteral("A-Flow"),
-                       QStringLiteral("a-flow"), QStringLiteral("20"), 50, 12.0);
+                       QStringLiteral("a-flow"), QStringLiteral("20"), 75, 12.0);
             const qint64 pkg = projectionForShot(db, cur).equipmentId;
             const auto suggest = [&](const char* brand, const char* profile) {
                 return DialingBlocks::grindSuggestionFor(db, pkg, QString::fromLatin1(brand),
                     QStringLiteral("TestBean"), QString(), kbOf(QString::fromLatin1(profile)));
             };
 
-            // calSeed rates every shot 80, above the A-Flow 50s, so the newest of them
+            // calSeed rates every shot 80, above the A-Flow 75s, so the newest of them
             // starts it (Gentle & Sweet, UGS 2, setting 6):
             // Adaptive v2 (UGS 1.25) = 6 + (1.25 − 2)·2 = 4.5.
             const QVariantMap av = suggest("TestRoaster", "Adaptive v2");
@@ -2718,10 +2718,16 @@ private slots:
                    QStringLiteral("9"), 95);
             QCOMPARE(suggest(QStringLiteral("Adaptive v2")).value(QStringLiteral("startShotId")).toLongLong(), rated);
 
-            // 50+ still comes before the latest unrated shot.
-            setRating(rated, 60);
+            // 75+ still comes before the latest unrated shot.
+            setRating(rated, 80);
             QCOMPARE(suggest(QStringLiteral("Adaptive v2")).value(QStringLiteral("setting")).toString(),
                      QStringLiteral("4"));
+            // 60 is not a shot to reproduce: the latest good shot (Gentle & Sweet 6)
+            // starts it, 6 + (1.25 − 2)·2 = 4.5.
+            setRating(rated, 60);
+            QCOMPARE(suggest(QStringLiteral("Adaptive v2")).value(QStringLiteral("setting")).toString(),
+                     QStringLiteral("4.5"));
+            setRating(rated, 80);
 
             // A rating outranks a badge.
             QSqlQuery badge(db);
@@ -2811,10 +2817,17 @@ private slots:
             QCOMPARE(r.value(QStringLiteral("ugsDelta")).toDouble(), 8.0);
             QCOMPARE(r.value(QStringLiteral("ugsDirection")).toString(), QStringLiteral("finer"));
 
-            // Rated 50 though it missed its weight: its own setting, no key.
+            // Rated 60 and missed its weight: not a shot to reproduce, and not dialed in.
+            const QString kMid = QStringLiteral("MidBean");
+            ggSeed(db, QStringLiteral("m1"), 1900, QStringLiteral("Cremina"),
+                   QStringLiteral("cremina-lever-machine"), QStringLiteral("21.5"), 60, 30.0, kMid);
+            QCOMPARE(suggest(kMid, QStringLiteral("Cremina")).value(QStringLiteral("reason")).toString(),
+                     QStringLiteral("noStart"));
+
+            // Rated 80 though it missed its weight: its own setting, no key.
             const QString kCr = QStringLiteral("CrBean");
             ggSeed(db, QStringLiteral("c1"), 2000, QStringLiteral("Cremina"),
-                   QStringLiteral("cremina-lever-machine"), QStringLiteral("21.5"), 50, 30.0, kCr);
+                   QStringLiteral("cremina-lever-machine"), QStringLiteral("21.5"), 80, 30.0, kCr);
             r = suggest(kCr, QStringLiteral("Cremina"));
             QCOMPARE(r.value(QStringLiteral("setting")).toString(), QStringLiteral("21.5"));
             QCOMPARE(r.value(QStringLiteral("source")).toString(), QStringLiteral("rated"));
@@ -2834,6 +2847,16 @@ private slots:
             // Same UGS needs a rated shot: the unrated 21 does not carry to Londinium.
             QCOMPARE(suggest(kLow, QStringLiteral("Londinium")).value(QStringLiteral("reason")).toString(),
                      QStringLiteral("notCalibrated"));
+
+            // A shot rated 50-74 is not a bad one: dialed in and newest, it is the latest good shot.
+            const QString kSoSo = QStringLiteral("SoSoBean");
+            ggSeed(db, QStringLiteral("s1"), 3500, QStringLiteral("Cremina"),
+                   QStringLiteral("cremina-lever-machine"), QStringLiteral("21"), 0, 36.0, kSoSo);
+            ggSeed(db, QStringLiteral("s2"), 3510, QStringLiteral("Cremina"),
+                   QStringLiteral("cremina-lever-machine"), QStringLiteral("22"), 60, 36.0, kSoSo);
+            r = suggest(kSoSo, QStringLiteral("Cremina"));
+            QCOMPARE(r.value(QStringLiteral("setting")).toString(), QStringLiteral("22"));
+            QCOMPARE(r.value(QStringLiteral("source")).toString(), QStringLiteral("history"));
 
             // Only low-rated shots: nothing to start from.
             const QString kBad = QStringLiteral("BadBean");
