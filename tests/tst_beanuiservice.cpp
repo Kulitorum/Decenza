@@ -199,7 +199,8 @@ private slots:
         engine.globalObject().setProperty(QStringLiteral("BlobTransforms"), engine.newQObject(transforms));
         for (const QString& name : {QStringLiteral("startPageExtraction"), QStringLiteral("abandonInfoExtraction"),
                  QStringLiteral("resetForm"), QStringLiteral("onPageTextReady"), QStringLiteral("onPageTextFailed"),
-                 QStringLiteral("onBagDetailsExtracted"), QStringLiteral("onBagDetailsExtractionFailed")}) {
+                 QStringLiteral("onBagDetailsExtracted"), QStringLiteral("onBagDetailsExtractionFailed"),
+                 QStringLiteral("blockedEverywhere")}) {
             const QString function = extract(name);
             QVERIFY2(!function.isEmpty(), qPrintable(name));
             const auto loaded = engine.evaluate(function);
@@ -230,7 +231,8 @@ private slots:
         QVERIFY2(!savedBagId.isError(), qPrintable(savedBagId.toString()));
         const auto fixture = engine.evaluate(QStringLiteral(R"JS(
             var root = this, editBagId = 41, formMode = 'edit', bagKind = 'coffee';
-            var _infoOperationId = '', _extractionRequestId = '', _fetchUrl = '';
+            var _infoOperationId = '', _extractionRequestId = '', _fetchUrl = '', _pageFailure = '';
+            var blockedEverywhereText = 'blocked everywhere';
             var _pageSearchOperationId = '', _awaitingCreate = false;
             var fetchingInfo = false, infoStatus = '', _extractionCorrections = [];
             var fBeanBaseId = '', fBeanBaseData = '', fRoastLevel = '';
@@ -261,6 +263,7 @@ private slots:
                     this.extracts.push({id: id, pageId: pageId, kind: kind, stage: 2}); return id;
                 },
                 supportsUrlExtraction: function() { return true; },
+                providerFetchMayRead: function(error) { return error === 'emptyPage' || error === 'blocked'; },
                 applyExtraction: function(blob, fields, current) {
                     return BlobTransforms.applyExtraction(blob, fields, current);
                 },
@@ -320,6 +323,22 @@ private slots:
             "resetForm(); onBagDetailsExtracted(replacedChild, url, {garden:'Stale garden'});"), qPrintable(error));
         QVERIFY(value("BeanUiService.abandoned.indexOf(replacedPage) >= 0").toBool());
         QCOMPARE(value("fGarden").toString(), QString());
+
+        // #2322: blocked here and the AI's fetch failed or came back empty -> say
+        // why; an error raised before any fetch still shows as itself.
+        QVERIFY2(run("resetForm(); bagKind = 'coffee'; startPageExtraction(url);"
+            "onPageTextFailed(url, 'blocked', _infoOperationId);"
+            "onBagDetailsExtractionFailed(_extractionRequestId, url, 'provider says 403');"), qPrintable(error));
+        QCOMPARE(value("infoStatus").toString(), QStringLiteral("blocked everywhere"));
+        QVERIFY2(run("startPageExtraction(url); onPageTextFailed(url, 'blocked', _infoOperationId);"
+            "onBagDetailsExtracted(_extractionRequestId, url, {});"), qPrintable(error));
+        QCOMPARE(value("infoStatus").toString(), QStringLiteral("blocked everywhere"));
+        QVERIFY2(run("startPageExtraction(url); onPageTextFailed(url, 'blocked', _infoOperationId);"
+            "onBagDetailsExtractionFailed(_extractionRequestId, url, 'busy');"), qPrintable(error));
+        QCOMPARE(value("infoStatus").toString(), QStringLiteral("busy"));
+        QVERIFY2(run("startPageExtraction(url); onPageTextFailed(url, 'emptyPage', _infoOperationId);"
+            "onBagDetailsExtractionFailed(_extractionRequestId, url, 'provider says 403');"), qPrintable(error));
+        QCOMPARE(value("infoStatus").toString(), QStringLiteral("provider says 403"));
 
         // #2323: a bag not yet saved sent -1, which the service refuses.
         QVERIFY2(run("resetForm(); formMode = 'create'; editBagId = -1; startPageExtraction(url);"), qPrintable(error));

@@ -201,6 +201,8 @@ DecenzaDialog {
     property string _fetchUrl: ""
     property string _infoOperationId: ""
     property string _extractionRequestId: ""
+    // The local read's failure code when the provider was asked to fetch instead.
+    property string _pageFailure: ""
     // Set while a search the USER asked for is in flight. It decides two things
     // that always coincide: read the found page on accept rather than asking for
     // a second press, and say so when the search comes back empty.
@@ -239,6 +241,8 @@ DecenzaDialog {
             return TranslationManager.translate("changebeans.form.getInfo.notAWebPage", "That address is not a web page")
         case "emptyPage":
             return TranslationManager.translate("changebeans.form.getInfo.emptyPage", "The page returned no readable text")
+        case "blocked":
+            return TranslationManager.translate("changebeans.form.getInfo.blocked", "The shop's website refused the request. Try again later")
         case "busy":
             return TranslationManager.translate("changebeans.form.getInfo.busy", "The AI is busy — try again in a moment")
         case "notConfigured":
@@ -556,10 +560,22 @@ DecenzaDialog {
         abandonInfoExtraction()
         root.fetchingInfo = true
         root._fetchUrl = url
+        root._pageFailure = ""
         root.infoStatus = TranslationManager.translate(
             "changebeans.form.getInfo.fetching", "Reading page…")
         root._infoOperationId = BeanUiService.fetchPageText(root._fetchUrl, root.savedBagId)
     }
+
+    // The shop refused this device and the AI then came back empty or failed:
+    // the provider was most likely refused too, so say that rather than echo its
+    // error. Errors raised before any fetch (busy, not configured) still show.
+    function blockedEverywhere(error) {
+        return root._pageFailure === "blocked"
+            && ["busy", "notConfigured", "urlFetchUnsupported"].indexOf(error) < 0
+    }
+    readonly property string blockedEverywhereText: TranslationManager.translate(
+        "changebeans.form.getInfo.blockedEverywhere",
+        "The shop's website blocks automated requests, from this device and from the AI. Enter the details by hand")
 
     function abandonInfoExtraction() {
         const operationId = root._infoOperationId
@@ -1726,13 +1742,15 @@ DecenzaDialog {
                         function onPageTextFailed(url, error, operationId) {
                             if (!root.fetchingInfo || operationId !== root._infoOperationId
                                     || url !== root._fetchUrl) return
-                            // Stage 2 (add-recipe-wizard-tea): an empty page is
-                            // the JS-rendered-shop signature — let the provider
-                            // fetch the URL itself via its web-fetch tool. Other
-                            // failures (bad URL, site down) would fail there too.
-                            if (error === "emptyPage" && BeanUiService.supportsUrlExtraction()) {
-                                root.infoStatus = TranslationManager.translate(
-                                    "changebeans.form.getInfo.stage2", "Page is script-rendered — asking the AI to fetch it…")
+                            // Stage 2 (add-recipe-wizard-tea): an empty or blocked
+                            // page goes to the provider's own web fetch.
+                            if (BeanUiService.providerFetchMayRead(error) && BeanUiService.supportsUrlExtraction()) {
+                                root.infoStatus = error === "blocked"
+                                    ? TranslationManager.translate("changebeans.form.getInfo.stage2Blocked",
+                                        "The shop's website refused the request — asking the AI to fetch it…")
+                                    : TranslationManager.translate("changebeans.form.getInfo.stage2",
+                                        "Page is script-rendered — asking the AI to fetch it…")
+                                root._pageFailure = error
                                 root._extractionRequestId = BeanUiService.extractCoffeeBagDetailsFromUrl(
                                     url, url, root.bagKind, operationId)
                                 return
@@ -1899,6 +1917,8 @@ DecenzaDialog {
                                 root.infoStatus = applied > 0
                                     ? TranslationManager.translate("changebeans.form.getInfo.applied",
                                           "%1 field(s) filled from the page").arg(applied)
+                                    : root.blockedEverywhere("") && Object.keys(fields).length === 0
+                                    ? root.blockedEverywhereText
                                     : TranslationManager.translate("changebeans.form.getInfo.nothing",
                                           "Nothing new found on the page")
                             }
@@ -1910,7 +1930,8 @@ DecenzaDialog {
                                     || requestToken !== root._fetchUrl) return
                             root._extractionRequestId = ""
                             root.fetchingInfo = false
-                            root.infoStatus = root.infoErrorText(error)
+                            root.infoStatus = root.blockedEverywhere(error)
+                                ? root.blockedEverywhereText : root.infoErrorText(error)
                             if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled)
                                 AccessibilityManager.announce(root.infoStatus)
                         }

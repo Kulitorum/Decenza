@@ -2,6 +2,7 @@
 #include "serviceoperation.h"
 #include "core/beanimagekey.h"
 #include "core/communityhelpers.h"
+#include "core/pagefetchfailure.h"
 #include "network/beanbase_blob.h"
 #include <QRemoteObjectNode>
 #include <QUrl>
@@ -153,6 +154,7 @@ QVariantMap BeanUiService::applyExtraction(const QString& blob,const QVariantMap
     const auto out=BeanBaseBlob::applyExtraction(blob,extracted,current);
     return {{"blob",out.blob},{"applied",out.applied},{"corrections",out.corrections}};
 }
+bool BeanUiService::providerFetchMayRead(const QString& error) const { return PageFetchFailure::providerFetchMayRead(error); }
 QString BeanUiService::fetchPageText(const QString& url,qint64 bagId) { return send("page",{{"url",url},{"bagId",bagId}},url); }
 void BeanUiService::abandonPageOperation(const QString& id) {
     if (id.isEmpty()) return;

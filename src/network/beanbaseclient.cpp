@@ -1,6 +1,7 @@
 #include "beanbaseclient.h"
 #include "beanbase_blob.h"
 #include "core/beanbaselogging.h"
+#include "core/pagefetchfailure.h"
 
 #include <QDebug>
 #include <QDir>
@@ -732,7 +733,7 @@ QString BeanBaseClient::fetchPageText(const QString& url, qint64 bagId) {
     const auto operation = AIOperationLog::begin(QStringLiteral("bagExtraction"), true, bagId);
     operation->service = AIOperationLog::safeUrl(url);
     operation->stage = QStringLiteral("localFetch");
-    // Failure reasons: stable codes ("invalidUrl", "notAWebPage", "emptyPage")
+    // Failure reasons: stable codes ("invalidUrl", "notAWebPage", "emptyPage", "blocked")
     // the QML layer translates; transport failures pass Qt's errorString.
     const QUrl parsed(url);
     if (!parsed.isValid() || !parsed.scheme().startsWith(QLatin1String("http"))) {
@@ -808,6 +809,14 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
                     }, operation);
                 return;
             }
+            if (PageFetchFailure::isBlockedStatus(status)) {
+                // Same hand-off as an empty page below: a consumer may continue
+                // this operation with the provider's own fetch during delivery.
+                emit pageTextFailed(reportUrl, QString(PageFetchFailure::kBlocked), operation->id);
+                if (!operation->providerInvoked)
+                    operation->finish(QStringLiteral("failed"), QStringLiteral("pageBlocked_noProviderContinuation"));
+                return;
+            }
             operation->finish(QStringLiteral("failed"), QStringLiteral("pageFetchFailed"));
             emit pageTextFailed(reportUrl, pageError, operation->id);
             return;
@@ -837,7 +846,7 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
             operation->stage = QStringLiteral("pageInterpretation");
             // Existing direct consumers may hand this operation to the provider's
             // URL reader during signal delivery. Only a stopped ladder fails here.
-            emit pageTextFailed(reportUrl, QStringLiteral("emptyPage"), operation->id);
+            emit pageTextFailed(reportUrl, QString(PageFetchFailure::kEmptyPage), operation->id);
             if (!operation->providerInvoked)
                 operation->finish(QStringLiteral("failed"), QStringLiteral("emptyPage_noProviderContinuation"));
             return;
