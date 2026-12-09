@@ -139,7 +139,8 @@ void ShotSummarizer::runShotAnalysisAndPopulate(ShotSummary& summary,
     const QStringList& kbIds,
     double firstFrameSeconds,
     double targetWeightG,
-    int frameCount) const
+    int frameCount,
+    const QVector<double>& framePressureLimitsBar) const
 {
     // profileKbResolved gates grind Arm 1: "do we have any profile context at
     // all". Read off the caller's resolved set, NOT off summary.profileKbId —
@@ -156,7 +157,7 @@ void ShotSummarizer::runShotAnalysisAndPopulate(ShotSummary& summary,
         pressureGoal, flowGoal, analysisFlags,
         firstFrameSeconds, targetWeightG, summary.finalWeight,
         frameCount, expertBandForKbIds(kbIds),
-        profileKbResolved);
+        profileKbResolved, framePressureLimitsBar);
     summary.summaryLines = analysis.lines;
     summary.pourTruncatedDetected = analysis.detectors.pourTruncated;
 }
@@ -336,9 +337,11 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
     double firstFrameSeconds = -1.0;
     int frameCount = -1;
     QStringList kbIds;
+    QVector<double> framePressureLimitsBar;
     if (profileDoc.isObject()) {
         const Profile p = Profile::fromJson(profileDoc);
         frameCount = static_cast<int>(p.steps().size());
+        framePressureLimitsBar = p.flowStepPressureLimitsBar();
         // Both of these need frames, and for the same reason the guard is
         // load-bearing rather than defensive: a default-constructed Profile is
         // titled "Default", which is a REAL shipped profile carrying
@@ -369,7 +372,7 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
         summary.pressureCurve, summary.flowCurve, summary.weightCurve,
         derivCurve, historyMarkers,
         summary.pressureGoalCurve, summary.flowGoalCurve, analysisFlags,
-        kbIds, firstFrameSeconds, targetWeightG, frameCount);
+        kbIds, firstFrameSeconds, targetWeightG, frameCount, framePressureLimitsBar);
 
     return summary;
 }

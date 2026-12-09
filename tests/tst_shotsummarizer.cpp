@@ -3014,6 +3014,89 @@ private slots:
         return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
     }
 
+    // flag-grind-limiter-pinned: the analysis paths read each flow step's limiter
+    // from the shot's own saved profile. D-Flow / Q pours at 1.8 ml/s with a 10 bar
+    // limiter; this shot held 1.5 ml/s at 9.8 bar, inside the 0.4 ml/s flow tolerance,
+    // so only the limiter-pinned arm can flag it. Save and load share
+    // prepareAnalysisInputs with convertShotRecord.
+    void limiterPinned_reachesTheStorageAndHistorySummaryPaths()
+    {
+        const QString profileJson = shippedProfileJson(QStringLiteral("d_flow_q.json"));
+        QVERIFY(!profileJson.isEmpty());
+        const auto inputs = decenza::storage::detail::prepareAnalysisInputs(QString(), profileJson);
+        QCOMPARE(inputs.framePressureLimitsBar, (QVector<double>{0.0, 0.0, 10.0}));
+
+        QVariantList pressure, flow, flowGoal, weight, derivative, phases;
+        appendFlat(pressure, 0.0, 7.9, 3.0);
+        appendFlat(pressure, 8.0, 36.0, 9.8);
+        appendFlat(flow, 0.0, 7.9, 4.0);
+        appendFlat(flow, 8.0, 36.0, 1.5);
+        appendFlat(flowGoal, 0.0, 7.9, 0.0);
+        appendFlat(flowGoal, 8.0, 36.0, 1.8);
+        appendFlat(weight, 0.0, 36.0, 36.0);
+        appendFlat(derivative, 0.0, 36.0, 0.0);
+        appendPhase(phases, 0.0, QStringLiteral("Filling"), 0);
+        appendPhase(phases, 6.0, QStringLiteral("Infusing"), 1);
+        appendPhase(phases, 8.0, QStringLiteral("Pouring"), 2, /*isFlowMode=*/true);
+
+        const auto hasPinnedLine = [](const QVariantList& lines) {
+            for (const QVariant& v : lines)
+                if (v.toMap().value(QStringLiteral("kind")).toString() == QLatin1String("grind_limiter_pinned"))
+                    return true;
+            return false;
+        };
+
+        QVariantMap shot;
+        shot["beverageType"] = QStringLiteral("espresso");
+        shot["durationSec"] = 36.0;
+        shot["finalWeightG"] = 36.0;
+        shot["targetWeightG"] = 36.0;
+        shot["profileName"] = QStringLiteral("D-Flow / Q");
+        shot["profileJson"] = profileJson;
+        shot["pressure"] = pressure;
+        shot["flow"] = flow;
+        shot["flowGoal"] = flowGoal;
+        shot["pressureGoal"] = QVariantList();
+        shot["weight"] = weight;
+        shot["conductanceDerivative"] = derivative;
+        shot["phases"] = phases;
+        ShotSummarizer summarizer;
+        QVERIFY2(hasPinnedLine(summarizer.summarizeFromHistory(ShotProjection::fromVariantMap(shot)).summaryLines),
+                 "history summary path");
+
+        const auto points = [](const QVariantList& in) {
+            QVector<QPointF> out;
+            for (const QVariant& v : in)
+                out.append(QPointF(v.toMap().value("x").toDouble(), v.toMap().value("y").toDouble()));
+            return out;
+        };
+        ShotRecord r;
+        r.summary.id = 1;  // convertShotRecord returns an empty projection for id 0
+        r.summary.beverageType = QStringLiteral("espresso");
+        r.summary.duration = 36.0;
+        r.summary.finalWeight = 36.0;
+        r.targetWeight = 36.0;
+        r.profileJson = profileJson;
+        r.pressure = points(pressure);
+        r.flow = points(flow);
+        r.flowGoal = points(flowGoal);
+        r.weight = points(weight);
+        r.conductanceDerivative = points(derivative);
+        for (const QVariant& v : phases) {
+            const QVariantMap m = v.toMap();
+            HistoryPhaseMarker marker;
+            marker.time = m.value("time").toDouble();
+            marker.label = m.value("label").toString();
+            marker.frameNumber = m.value("frameNumber").toInt();
+            marker.isFlowMode = m.value("isFlowMode").toBool();
+            r.phases.append(marker);
+        }
+        const ShotProjection projection = ShotHistoryStorage::convertShotRecord(r);
+        QVERIFY2(hasPinnedLine(projection.summaryLines), "storage path");
+        // MCP reads the cause from the grind block, beside chokedPuck and yieldOvershoot.
+        QVERIFY(projection.detectorResults.value("grind").toMap().value("limiterPinned").toBool());
+    }
+
     // The whole change, end to end at the analysis layer: a renamed copy of a
     // documented profile, with NO persisted kbId, still receives that entry's
     // suppression flags — so its shot is not told a by-design curve is a fault.

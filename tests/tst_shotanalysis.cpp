@@ -1,3 +1,4 @@
+#include <QFile>
 #include <QtTest>
 
 #include "ai/shotanalysis.h"
@@ -1247,6 +1248,100 @@ private slots:
     // ml/s "actual above goal" delta on a clean 90/100 shot. The
     // stationarity gate (introduced in PR Kulitorum/Decenza#1141) must reject every sample
     // inside the rapidly-decaying goal window.
+    // Limiter-pinned arm: one flow-mode step (frame 1) at a 1.8 ml/s goal. Flow sits
+    // 0.3 ml/s under goal, inside FLOW_DEVIATION_THRESHOLD, so only this arm can fire.
+    void flowVsGoal_limiterPinned_data()
+    {
+        QTest::addColumn<double>("pressureBar");
+        QTest::addColumn<double>("pinnedUntil");   // pressure sits at pressureBar until here, 6 bar after
+        QTest::addColumn<double>("flowMlPerSec");
+        QTest::addColumn<bool>("withLimits");
+        QTest::addColumn<bool>("expected");
+        QTest::newRow("held at the limit") << 9.8 << 30.0 << 1.5 << true << true;
+        QTest::newRow("under goal well below the limit") << 7.0 << 30.0 << 1.53 << true << false;
+        QTest::newRow("briefly at the limit") << 9.8 << 12.0 << 1.5 << true << false;
+        QTest::newRow("no limits supplied") << 9.8 << 30.0 << 1.5 << false << false;
+    }
+
+    void flowVsGoal_limiterPinned()
+    {
+        QFETCH(double, pressureBar);
+        QFETCH(double, pinnedUntil);
+        QFETCH(double, flowMlPerSec);
+        QFETCH(bool, withLimits);
+        QFETCH(bool, expected);
+
+        const QList<HistoryPhaseMarker> phases{
+            phase(0.0, "Preinfusion", 0, /*isFlowMode=*/false),
+            phase(4.0, "Pouring", 1, /*isFlowMode=*/true),
+        };
+        const QVector<QPointF> flow = concat(flatSeries(0.0, 3.9, 4.0), flatSeries(4.0, 30.0, flowMlPerSec));
+        const QVector<QPointF> flowGoal = concat(flatSeries(0.0, 3.9, 0.0), flatSeries(4.0, 30.0, 1.8));
+        QVector<QPointF> pressure = concat(flatSeries(0.0, 3.9, 3.0), flatSeries(4.0, pinnedUntil, pressureBar));
+        if (pinnedUntil < 30.0) pressure = concat(pressure, flatSeries(pinnedUntil + 0.1, 30.0, 6.0));
+        const QVector<double> limits = withLimits ? QVector<double>{0.0, 10.0} : QVector<double>{};
+
+        const auto r = ShotAnalysis::analyzeFlowVsGoal(
+            flow, flowGoal, phases, /*pourStart=*/4.0, /*pourEnd=*/30.0, QStringLiteral("espresso"),
+            {}, pressure, /*targetWeightG=*/36.0, /*finalWeightG=*/36.0, /*profileKbResolved=*/true, limits);
+        QVERIFY(r.hasData);
+        QVERIFY2(std::abs(r.delta) <= ShotAnalysis::FLOW_DEVIATION_THRESHOLD,
+                 qPrintable(QStringLiteral("delta %1 must sit inside the flow tolerance").arg(r.delta)));
+        QCOMPARE(r.limiterPinned, expected);
+
+        // Without limits the arm is invisible: every other field matches the limited run.
+        if (!withLimits) {
+            const auto limited = ShotAnalysis::analyzeFlowVsGoal(
+                flow, flowGoal, phases, 4.0, 30.0, QStringLiteral("espresso"),
+                {}, pressure, 36.0, 36.0, true, QVector<double>{0.0, 10.0});
+            QCOMPARE(r.delta, limited.delta);
+            QCOMPARE(r.sampleCount, limited.sampleCount);
+            QCOMPARE(r.chokedPuck, limited.chokedPuck);
+            QCOMPARE(r.yieldOvershoot, limited.yieldOvershoot);
+        }
+    }
+
+    // What a limiter-pinned shot shows: the badge, a too-fine caution, the grind-fine
+    // verdict, and never verified clean. Every frame is flow-mode, so the choked-puck
+    // arm reads the whole pour and the shot is verified clean without the limits.
+    void analyzeShot_limiterPinned_readsAsGrindTooFine()
+    {
+        const QList<HistoryPhaseMarker> phases{
+            phase(0.0, "Preinfusion", 0, /*isFlowMode=*/true),
+            phase(4.0, "Pouring", 1, /*isFlowMode=*/true),
+        };
+        const QVector<QPointF> flow = concat(flatSeries(0.0, 3.9, 4.0), flatSeries(4.0, 30.0, 1.5));
+        const QVector<QPointF> flowGoal = concat(flatSeries(0.0, 3.9, 0.0), flatSeries(4.0, 30.0, 1.8));
+        const QVector<QPointF> pressure = concat(flatSeries(0.0, 3.9, 3.0), flatSeries(4.0, 30.0, 9.8));
+        const QVector<QPointF> weight = flatSeries(0.0, 30.0, 36.0);
+        const QVector<QPointF> none;
+
+        const auto analyse = [&](const QVector<double>& limits) {
+            return ShotAnalysis::analyzeShot(pressure, flow, weight, none, phases,
+                QStringLiteral("espresso"), 30.0, none, flowGoal, {}, -1.0, 36.0, 36.0, -1,
+                std::nullopt, true, limits);
+        };
+        const auto plain = analyse({});
+        QVERIFY2(plain.detectors.grindVerifiedClean, "precondition: clean without the limits");
+
+        const auto pinned = analyse({0.0, 10.0});
+        QVERIFY(pinned.detectors.grindLimiterPinned);
+        QVERIFY(!pinned.detectors.grindVerifiedClean);
+        QCOMPARE(pinned.detectors.grindDirection, QStringLiteral("tooFine"));
+        QVERIFY(pinned.detectors.verdictCategory.endsWith(QLatin1String("GrindFine")));
+        QVERIFY(decenza::deriveBadgesFromAnalysis(pinned.detectors).grindIssueDetected);
+        // The dialog translates this line by kind; its English fallback must stay the C++ text.
+        QString text;
+        for (const QVariant& v : pinned.lines)
+            if (v.toMap().value(QStringLiteral("kind")).toString() == QLatin1String("grind_limiter_pinned"))
+                text = v.toMap().value(QStringLiteral("text")).toString();
+        QVERIFY(!text.isEmpty());
+        QFile dialog(QStringLiteral(DECENZA_SOURCE_DIR) + QStringLiteral("/qml/components/ShotAnalysisDialog.qml"));
+        QVERIFY(dialog.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString qml = QString::fromUtf8(dialog.readAll());
+        QVERIFY2(qml.contains(QLatin1Char('"') + text + QLatin1Char('"')), qPrintable(text));
+    }
+
     void flowVsGoal_dynamicBloomDecay_silencedByStationarityGate()
     {
         // 6 s flow-mode bloom phase + 6 s pressure-mode tail. The bloom
@@ -2993,6 +3088,16 @@ private slots:
 
         const auto flags = decenza::deriveBadgesFromAnalysis(d);
         QVERIFY(flags.grindIssueDetected);
+    }
+
+    void badgeProjection_limiterPinnedWithinFlowTolerance_firesBadge()
+    {
+        ShotAnalysis::DetectorResults d;
+        d.grindChecked = true;
+        d.grindHasData = true;
+        d.grindLimiterPinned = true;
+        d.grindFlowDeltaMlPerSec = -0.2;
+        QVERIFY(decenza::deriveBadgesFromAnalysis(d).grindIssueDetected);
     }
 
     void badgeProjection_grindDeltaAboveThreshold_firesBadge()

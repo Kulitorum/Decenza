@@ -18,8 +18,8 @@
 //     channeling surfaces as a "Transient channel at Xs" caution line in the
 //     dialog and as channelingSeverity == "transient" in MCP, but the
 //     boolean badge stays false (matches PR Kulitorum/Decenza#922's invariant).
-//   - grindIssueDetected fires on chokedPuck OR yieldOvershoot OR
-//     |flowDelta| > FLOW_DEVIATION_THRESHOLD, mirroring ShotAnalysis::
+//   - grindIssueDetected fires on chokedPuck OR yieldOvershoot OR limiterPinned
+//     OR |flowDelta| > FLOW_DEVIATION_THRESHOLD, mirroring ShotAnalysis::
 //     detectGrindIssue's semantics.
 //   - pourTruncated and skipFirstFrame are 1:1 with their struct fields.
 //
@@ -47,6 +47,7 @@ inline BadgeFlags deriveBadgesFromAnalysis(const ShotAnalysis::DetectorResults& 
     flags.grindIssueDetected = d.grindHasData
         && (d.grindChokedPuck
             || d.grindYieldOvershoot
+            || d.grindLimiterPinned
             || std::abs(d.grindFlowDeltaMlPerSec) > ShotAnalysis::FLOW_DEVIATION_THRESHOLD);
     return flags;
 }

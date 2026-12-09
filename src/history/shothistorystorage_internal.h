@@ -60,6 +60,8 @@ struct AnalysisInputs {
     double firstFrameSeconds = -1.0;
     int frameCount = -1;
     std::optional<ShotAnalysis::ExpertBand> expertBand;  // cited per-profile band (D14); nullopt → no-op
+    // From the shot's own saved profile; empty when it did not parse.
+    QVector<double> framePressureLimitsBar;
 
     // Gates grind Arm 1 (openspec: skip-grind-arm1-when-kb-unresolved).
     //

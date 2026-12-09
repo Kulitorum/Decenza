@@ -659,6 +659,7 @@ struct EvaluatedShot {
     qsizetype grindSamples = 0;
     bool grindHasData = false;
     bool grindSkipped = false;
+    bool grindLimiterPinned = false;
     bool skippedInProd = false;  // production-path short-circuit (cleaning/filter/etc)
     bool pourTruncated = false;  // peak pressure never reached PRESSURE_FLOOR_BAR
     QString verdict;             // channeling-severity label for the table view (NOT the user-facing verdict)
@@ -771,7 +772,7 @@ EvaluatedShot evaluate(const LoadedShot& s)
         s.beverageType, s.durationSec, s.pressureGoal, s.flowGoal,
         inputs.analysisFlags, inputs.firstFrameSeconds,
         s.targetWeightG, s.yieldG, inputs.frameCount, inputs.expertBand,
-        inputs.profileKbResolved);
+        inputs.profileKbResolved, inputs.framePressureLimitsBar);
 
     const decenza::BadgeFlags badges =
         decenza::deriveBadgesFromAnalysis(R.detectors);
@@ -782,6 +783,7 @@ EvaluatedShot evaluate(const LoadedShot& s)
     ev.grindSamples = R.detectors.grindSampleCount;
     ev.grindHasData = R.detectors.grindHasData;
     ev.grindSkipped = !R.detectors.grindChecked;
+    ev.grindLimiterPinned = R.detectors.grindLimiterPinned;
     ev.grindIssue    = badges.grindIssueDetected;     // the app's badge
     ev.pourTruncated = badges.pourTruncatedDetected;   // the app's badge
     ev.verdictCategory = R.detectors.verdictCategory;
@@ -1404,6 +1406,7 @@ QJsonObject toJsonRow(const EvaluatedShot& ev)
     grind["delta"] = ev.grindDelta;
     grind["sampleCount"] = ev.grindSamples;
     grind["issue"] = ev.grindIssue;
+    grind["limiterPinned"] = ev.grindLimiterPinned;
     o["grind"] = grind;
     if (ev.shot.storedGrindIssue >= 0)
         o["storedGrindIssue"] = ev.shot.storedGrindIssue == 1;
