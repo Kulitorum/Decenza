@@ -555,6 +555,13 @@ private slots:
         QVERIFY(BeanBaseClient::parseArchiveSnapshot(
             "{\"archived_snapshots\":\"soon\"}", &ok).isEmpty());
         QVERIFY(!ok);
+
+        // The archive's own lookup timed out: the envelope, empty, plus an
+        // `error`. Read as "no capture", it hid a page that has one (#2322).
+        QVERIFY(BeanBaseClient::parseArchiveSnapshot(
+            "{\"archived_snapshots\":{},\"error\":{\"code\":\"timeout\","
+            "\"message\":\"client timeout at 5.0 seconds\"}}", &ok).isEmpty());
+        QVERIFY(!ok);
     }
 
     // A content type that is not an image must not be cached as one: the file
@@ -1946,33 +1953,58 @@ private slots:
     }
 
 
-    // No-capture and archive fault both name the PAGE — see requestPageText.
-    void getInfoReportsThePageWhenTheArchiveHasNothingOrFaults() {
-        for (const QByteArray& archiveStatus : {QByteArray("200 OK"), QByteArray("429 Too Many Requests")}) {
-            ArchiveStub stub;
-            stub.server.respondForPathWithStatus("/wayback/available", archiveStatus,
-                                                 "{\"archived_snapshots\":{}}");
-            stub.server.respondForPathWithStatus("/dead", "404 Not Found", "gone");
+    // No capture names the PAGE's error. An archive that never answers, after
+    // its retries, says to try again later. Every lookup sends the archive's
+    // own timeout, which otherwise cuts it off at 5 s.
+    void getInfoArchiveMissOrFault_data() {
+        QTest::addColumn<QByteArray>("archiveStatus");
+        QTest::addColumn<QByteArray>("archiveBody");
+        QTest::addColumn<qsizetype>("asks");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("no capture") << QByteArray("200 OK") << QByteArray("{\"archived_snapshots\":{}}")
+                                    << qsizetype(1) << QString("pageFailed_lookupReturnedNoCapture");
+        // A rate limit is not retried at once: that only extends it.
+        QTest::newRow("archive 429") << QByteArray("429 Too Many Requests") << QByteArray("{}")
+                                     << qsizetype(1) << QString("pageFailed_lookupUnanswered");
+        QTest::newRow("archive 503") << QByteArray("503 Service Unavailable") << QByteArray("down")
+                                     << qsizetype(3) << QString("pageFailed_lookupUnanswered");
+        QTest::newRow("archive timed out")
+            << QByteArray("200 OK")
+            << QByteArray("{\"archived_snapshots\":{},\"error\":{\"code\":\"timeout\"}}")
+            << qsizetype(3) << QString("pageFailed_lookupUnanswered");
+    }
+    void getInfoArchiveMissOrFault() {
+        QFETCH(QByteArray, archiveStatus);
+        QFETCH(QByteArray, archiveBody);
+        QFETCH(qsizetype, asks);
+        QFETCH(QString, reason);
+        ArchiveStub stub;
+        stub.server.respondForPathWithStatus("/wayback/available", archiveStatus, archiveBody);
+        stub.server.respondForPathWithStatus("/dead", "404 Not Found", "gone");
 
-            BeanBaseClient client(&m_nam, &m_settings);
-            client.setArchiveBaseUrl(stub.server.baseUrl());
-            QSignalSpy failed(&client, &BeanBaseClient::pageTextFailed);
-            // The USER sees the page's error either way, but the LOG keeps the
-            // distinction: "no capture" and "the archive refused to answer"
-            // send a reader to different places, and a 429 succeeds on retry.
-            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(
-                archiveStatus == QByteArray("200 OK") ? "terminal outcome=failed reason=pageFailed_lookupReturnedNoCapture"
-                                                      : "terminal outcome=failed reason=pageFailed_lookupUnanswered"));
-            client.fetchPageText(stub.server.baseUrl() + "/dead");
-            QVERIFY(failed.wait(5000));
-            QCOMPARE(failed.last().at(0).toString(), stub.server.baseUrl() + "/dead");
-            // The page's own transport error, never "the archive said no" and
-            // never a stable code the UI would translate into a page verdict.
-            const QString reason = failed.last().at(1).toString();
-            QVERIFY(!reason.isEmpty());
-            QVERIFY(reason != QStringLiteral("emptyPage"));
-            QVERIFY(reason != QStringLiteral("notAWebPage"));
+        BeanBaseClient client(&m_nam, &m_settings);
+        client.setArchiveBaseUrl(stub.server.baseUrl());
+        QSignalSpy failed(&client, &BeanBaseClient::pageTextFailed);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("terminal outcome=failed reason=" + reason));
+        client.fetchPageText(stub.server.baseUrl() + "/dead");
+        QVERIFY(failed.wait(5000));
+        QCOMPARE(failed.last().at(0).toString(), stub.server.baseUrl() + "/dead");
+        const QString error = failed.last().at(1).toString();
+        if (reason == QStringLiteral("pageFailed_lookupReturnedNoCapture")) {
+            // The page's own transport error, never a code the UI would
+            // translate into a verdict about the archive.
+            QVERIFY(!error.isEmpty());
+            QVERIFY(error != QStringLiteral("archiveUnavailable"));
+        } else {
+            QCOMPARE(error, QStringLiteral("archiveUnavailable"));
         }
+        qsizetype asked = 0;
+        for (const QString& line : stub.server.requestLines())
+            if (line.contains("/wayback/available")) {
+                asked++;
+                QVERIFY2(line.contains("timeout=20"), qPrintable(line));
+            }
+        QCOMPARE(asked, asks);
     }
 
     // One extra fetch, never a chain: a snapshot that is itself gone is the end

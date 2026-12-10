@@ -43,6 +43,16 @@ constexpr int kCanonicalDebounceMs = 350;
 // Surfaces as OperationCanceledError; handlers distinguish our own
 // supersede-abort (reply already detached) from a timeout (still active).
 constexpr int kTransferTimeoutMs = 15000;
+
+// The availability API gives up after 5 s by default and answers an empty
+// envelope with an `error`; its `timeout` parameter raises that. Measured
+// 2026-12-10: a page that timed out twice at the default returned a capture at
+// timeout=30. Our own wait stays longer than the archive's, so it answers first.
+constexpr int kArchiveLookupTimeoutSec = 20;
+constexpr int kArchiveLookupTransferTimeoutMs = (kArchiveLookupTimeoutSec + 5) * 1000;
+// Asks after the first that did not answer. A second query is usually fast:
+// 3.2 s, then 0.2 s, for the same page in one test.
+constexpr int kArchiveLookupRetries = 2;
 constexpr qsizetype kMaxCanonicalSearchResponseBytes = 2 * 1024 * 1024;
 
 // Visualizer API column -> our blob key (the vocabulary downstream consumers —
@@ -934,18 +944,17 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
                             failBlockedPage(reportUrl, operation);
                             return;
                         }
-                        // The USER is told about the page either way: nothing
-                        // here marks a bag dead, so the fault/miss distinction
-                        // carries no consequence for them, and naming the
-                        // archive would point them at a service they never
-                        // asked about. The LOG keeps it, because "no capture"
-                        // and "the archive refused to answer" send a reader to
-                        // different places — a rate limit succeeds on retry.
+                        // No capture: the page's own error. An archive that never
+                        // answered, even after retries, may answer later, so the
+                        // user is told to try again rather than that it is gone.
                         operation->stage = QStringLiteral("archiveLookup");
                         operation->finish(QStringLiteral("failed"), answered
                             ? QStringLiteral("pageFailed_lookupReturnedNoCapture")
                             : QStringLiteral("pageFailed_lookupUnanswered"));
-                        emit pageTextFailed(reportUrl, pageError, operation->id);
+                        emit pageTextFailed(reportUrl,
+                                            answered ? pageError
+                                                     : QString(PageFetchFailure::kArchiveUnavailable),
+                                            operation->id);
                     }, operation);
                 return;
             }
@@ -1092,6 +1101,11 @@ QString BeanBaseClient::parseArchiveSnapshot(const QByteArray& json, bool* ok) {
     const QJsonValue snapshots = doc.object().value(QStringLiteral("archived_snapshots"));
     if (!snapshots.isObject())
         return fault();
+    // The envelope the archive sends when its own lookup timed out: empty
+    // `archived_snapshots` plus an `error`. It is not a "no capture" answer.
+    if (doc.object().contains(QStringLiteral("error"))
+        && !snapshots.toObject().contains(QStringLiteral("closest")))
+        return fault();
 
     if (ok)
         *ok = true;
@@ -1122,28 +1136,43 @@ QString BeanBaseClient::parseArchiveSnapshot(const QByteArray& json, bool* ok) {
 void BeanBaseClient::fetchArchiveAvailability(const QString& productUrl,
                                              std::function<void(const QString&, bool)> done,
                                              const AIOperationLog::Ptr& operation) {
+    fetchArchiveAvailabilityAttempt(productUrl, std::move(done), operation, kArchiveLookupRetries);
+}
+
+void BeanBaseClient::fetchArchiveAvailabilityAttempt(const QString& productUrl,
+                                                    std::function<void(const QString&, bool)> done,
+                                                    const AIOperationLog::Ptr& operation,
+                                                    int retriesLeft) {
     QUrl url(QStringLiteral("%1/wayback/available").arg(m_archiveBaseUrl));
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("url"), productUrl);
+    query.addQueryItem(QStringLiteral("timeout"), QString::number(kArchiveLookupTimeoutSec));
     url.setQuery(query);
 
     QNetworkRequest request{url};
-    request.setTransferTimeout(kTransferTimeoutMs);
+    request.setTransferTimeout(kArchiveLookupTransferTimeoutMs);
 
     QNetworkReply* reply = m_networkManager->get(request);
-    connect(reply, &QNetworkReply::finished, this, [reply, operation, ownedDone = std::move(done)]() {
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, productUrl, operation, retriesLeft, ownedDone = std::move(done)]() mutable {
         reply->deleteLater();
         if (operation)
             operation->network(QStringLiteral("archiveLookup"), reply->url().toString(),
                                reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(),
                                int(reply->error()));
-        if (reply->error() != QNetworkReply::NoError) {
-            ownedDone({}, false);  // Archive fault — never a "no capture" verdict.
+        bool answered = false;
+        QString snapshot;
+        if (reply->error() == QNetworkReply::NoError)
+            snapshot = parseArchiveSnapshot(reply->readAll(), &answered);
+        // A fault is never a "no capture" verdict: ask again, at once — but not
+        // into a rate limit, which an immediate retry only extends.
+        const bool rateLimited =
+            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 429;
+        if (!answered && !rateLimited && retriesLeft > 0) {
+            fetchArchiveAvailabilityAttempt(productUrl, std::move(ownedDone), operation, retriesLeft - 1);
             return;
         }
-        bool wellFormed = false;
-        const QString snapshot = parseArchiveSnapshot(reply->readAll(), &wellFormed);
-        ownedDone(snapshot, wellFormed);
+        ownedDone(snapshot, answered);
     });
 }
 
