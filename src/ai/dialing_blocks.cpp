@@ -1208,8 +1208,9 @@ bool isGoodRating(const CalRow& r)
 
 // Analyze each row that can be the latest good shot, once, so every pick in
 // selectStartingShots orders them by what their Shot Summary shows now.
-// Read-only and bag-bounded: measured ~2 ms a shot (sanitizer Debug, M-series
-// Mac); bags run a median 25 and at most 119 shots on the histories replayed.
+// Read-only and bag-bounded. Whole calibration on an SM-X210 tablet (build 3699,
+// 2026-12-09), MCP call to block logged: 87-247 ms across bags of 28-115 shots;
+// time tracks the gated rows ranked, not the bag's size. Worker threads only.
 void rankCandidates(QSqlDatabase& db, QList<CalRow>& rows)
 {
     for (CalRow& r : rows) {
