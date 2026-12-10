@@ -914,8 +914,11 @@ private slots:
         QTRY_COMPARE(reason, QString());
         QCOMPARE(ready.size(), 1);
         QCOMPARE(client.bagImagePath("bag-7"), cacheDir.filePath("kept/bag-7"));
-        client.replaceBagImageFromUrl("bag-7", "http://127.0.0.1:1/photo.jpg");
+        FakeBeanBaseServer server;
+        server.respondForPath("/photo.jpg", pngBody("PAGEPHOTO"));
+        client.replaceBagImageFromUrl("bag-7", server.baseUrl() + "/photo.jpg");
         QVERIFY(!ready.wait(300));
+        QCOMPARE(server.requestCount(), 0);
         const QImage kept(client.bagImagePath("bag-7"));
         QCOMPARE(kept.size(), big.size().scaled(BeanImageKey::ImportLongSidePx, BeanImageKey::ImportLongSidePx, Qt::KeepAspectRatio));
 
