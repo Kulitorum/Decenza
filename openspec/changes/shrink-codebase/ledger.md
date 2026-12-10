@@ -134,7 +134,7 @@ Done on branch `shrink-dead-code`, 2026-12-10: 1,534 lines net out of `src/` and
 
 More went than the survey listed, because removing an uncalled function often left its own helpers, members, signals and includes with no user. The larger knock-ons: the `requestThumbnailCapture` signal with its handler in `main.qml`; `m_backupInProgress` and the `packageCreated` signal in the history storage; the browser-opening path in `DecentAccount`; the `flowRateShort` parameter of `MachineState::updateCachedFlowRates`.
 
-Left in place:
+Left in place. Task 3.4 takes the first row, 3.7 the last, and 3.6 the rest:
 
 | Code | Why |
 |---|---|

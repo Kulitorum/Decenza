@@ -35,6 +35,8 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 - [ ] 3.3 Remove unused settings and translation keys; verify `tst_settings` passes and no stored setting a user could hold is dropped without a migration note in the ledger
 - [ ] 3.4 Rule on each row of the ledger's "Possibly a lost hookup" table: trace what the product does in that situation today and record the verdict as bug or dead code, with the evidence; a bug gets its own issue or fix, dead code is removed with its tests
 - [ ] 3.5 Remove test-only shipped code per the ledger's classification: only-tested rows with their tests, mixed rows after porting, seams after moving each test to a public path or a `DECENZA_TESTING` friend; verify the full suite passes and a search for each removed name returns nothing
+- [ ] 3.6 Work through the ledger's "Left in place" table from the dead-code removal: the two listener-less signals whose emits need a restructure, the three write-only members, `currentVideoChanged`, the firmware cache's sidecar-meta code, the `emitLegacyCompletionSignals` flag across the equipment and recipe storage, and the medium-confidence rows (log macros against `check_log_markers.py`, constants, enum values, `Theme.qml` properties against `Theme[name]` lookups); remove what a search and a read prove unused, and record the reason for anything kept
+- [ ] 3.7 Remove the platform code that lost its only caller, `StorageHelper.copyFile` (Android) and `ios/SafariViewHelper`; hold the merge for an Android and an iOS build, since the macOS build compiles neither
 
 ## 4. Duplication clusters
 
