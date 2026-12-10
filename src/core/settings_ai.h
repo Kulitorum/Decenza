@@ -48,6 +48,9 @@ public:
     void setOpenaiEndpoint(const QString& endpoint);
 
     QString anthropicEndpoint() const;
+    // Empty (the provider's default) or an http(s) URL with a host. Setters
+    // store anything else as empty.
+    static bool isValidEndpoint(const QString& endpoint);
     void setAnthropicEndpoint(const QString& endpoint);
 
     QString openrouterApiKey() const;

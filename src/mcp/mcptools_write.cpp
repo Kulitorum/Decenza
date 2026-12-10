@@ -751,6 +751,14 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 return;
             }
 
+            for (const char* key : {"ollamaEndpoint", "openaiEndpoint", "anthropicEndpoint"}) {
+                if (args.contains(key) && !SettingsAI::isValidEndpoint(args[key].toString())) {
+                    respond(QJsonObject{{"error", QString("Invalid %1: must be empty or an http(s) URL")
+                                                       .arg(QLatin1StringView(key))}});
+                    return;
+                }
+            }
+
             // Validate aiModel against the target provider's catalog BEFORE any
             // mutation (some setters below apply immediately). The model applies
             // to the provider being set in this same call if present, else the

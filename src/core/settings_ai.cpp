@@ -1,9 +1,37 @@
 #include "settings_ai.h"
 #include "settings.h"
+#include "core/applogging.h"
+
+#include <QUrl>
+
+namespace {
+constexpr const char* kEndpointKeys[] = {
+    "ai/ollamaEndpoint", "ai/openaiEndpoint", "ai/anthropicEndpoint"};
+}
 
 SettingsAI::SettingsAI(QObject* parent)
     : QObject(parent)
 {
+    // A bad endpoint fails every request with Qt's "protocol unknown" (#2322),
+    // and it can arrive from a restore or an older build. Clear it, so the
+    // provider's default address applies. The value is never logged: a pasted
+    // API key is the likeliest thing in it.
+    for (const char* key : kEndpointKeys) {
+        if (!isValidEndpoint(m_settings.value(key).toString())) {
+            m_settings.remove(key);
+            APP_WARN_STDERR("Settings", QStringLiteral("Cleared an invalid custom AI endpoint: %1")
+                                            .arg(QLatin1StringView(key)));
+        }
+    }
+}
+
+bool SettingsAI::isValidEndpoint(const QString& endpoint)
+{
+    if (endpoint.isEmpty())
+        return true;
+    const QUrl url(endpoint, QUrl::StrictMode);  // a stray space is invalid, not encoded
+    return url.isValid() && !url.host().isEmpty()
+        && (url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https"));
 }
 
 QString SettingsAI::aiProvider() const {
@@ -58,7 +86,8 @@ QString SettingsAI::ollamaEndpoint() const {
     return m_settings.value("ai/ollamaEndpoint", "").toString();
 }
 
-void SettingsAI::setOllamaEndpoint(const QString& endpoint) {
+void SettingsAI::setOllamaEndpoint(const QString& requested) {
+    const QString endpoint = isValidEndpoint(requested) ? requested : QString();
     if (ollamaEndpoint() != endpoint) {
         m_settings.setValue("ai/ollamaEndpoint", endpoint);
         emit ollamaEndpointChanged();
@@ -94,7 +123,8 @@ QString SettingsAI::openaiEndpoint() const {
     return m_settings.value("ai/openaiEndpoint", "").toString();
 }
 
-void SettingsAI::setOpenaiEndpoint(const QString& endpoint) {
+void SettingsAI::setOpenaiEndpoint(const QString& requested) {
+    const QString endpoint = isValidEndpoint(requested) ? requested : QString();
     if (openaiEndpoint() != endpoint) {
         m_settings.setValue("ai/openaiEndpoint", endpoint);
         emit openaiEndpointChanged();
@@ -106,7 +136,8 @@ QString SettingsAI::anthropicEndpoint() const {
     return m_settings.value("ai/anthropicEndpoint", "").toString();
 }
 
-void SettingsAI::setAnthropicEndpoint(const QString& endpoint) {
+void SettingsAI::setAnthropicEndpoint(const QString& requested) {
+    const QString endpoint = isValidEndpoint(requested) ? requested : QString();
     if (anthropicEndpoint() != endpoint) {
         m_settings.setValue("ai/anthropicEndpoint", endpoint);
         emit anthropicEndpointChanged();

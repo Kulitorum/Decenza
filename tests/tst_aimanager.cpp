@@ -210,6 +210,29 @@ private:
 
 private slots:
     void init() { QTest::failOnWarning(); }
+
+    // A saved endpoint that is not an http(s) URL failed every request with
+    // "protocol unknown" (#2322). It is cleared at startup and never saved.
+    void invalidCustomEndpointIsCleared() {
+        AppSettings raw;
+        const QVariant saved = raw.value("ai/anthropicEndpoint");
+        raw.setValue("ai/anthropicEndpoint", "sk-ant-api03-pasted-key");
+        raw.sync();
+        QTest::ignoreMessage(QtWarningMsg,
+            QRegularExpression("Cleared an invalid custom AI endpoint: ai/anthropicEndpoint"));
+        SettingsAI ai;
+        QCOMPARE(ai.anthropicEndpoint(), QString());
+
+        ai.setAnthropicEndpoint("api.anthropic.com");
+        QCOMPARE(ai.anthropicEndpoint(), QString());
+        ai.setAnthropicEndpoint("https://api.anthropic.com ");
+        QCOMPARE(ai.anthropicEndpoint(), QString());
+        ai.setAnthropicEndpoint("https://proxy.example/");
+        QCOMPARE(ai.anthropicEndpoint(), QString("https://proxy.example/"));
+
+        if (saved.isValid()) raw.setValue("ai/anthropicEndpoint", saved);
+        else raw.remove("ai/anthropicEndpoint");
+    }
     void conversationSourceSuppressesDuplicatePublications()
     {
         QNetworkAccessManager network;

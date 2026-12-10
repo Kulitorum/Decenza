@@ -19,7 +19,6 @@
 #include "ai/aimanager.h"
 
 #include <QMetaType>
-#include <QUrl>
 
 
 namespace {
@@ -1038,18 +1037,9 @@ bool NativeSettingsPreferencesSource::validateAndApply(const QString& domain,
         }
         if (name == QLatin1String("ollamaEndpoint") || name == QLatin1String("openaiEndpoint")
             || name == QLatin1String("anthropicEndpoint")) {
-            if (value.metaType().id() != QMetaType::QString || value.toString().size() > 2048) {
-                *reason = QStringLiteral("invalidValue"); return false;
-            }
-            if (value.toString().isEmpty()) {
-                if (name == QLatin1String("ollamaEndpoint")) ai->setOllamaEndpoint(QString());
-                else if (name == QLatin1String("openaiEndpoint")) ai->setOpenaiEndpoint(QString());
-                else ai->setAnthropicEndpoint(QString());
-                return true;
-            }
-            const QUrl url(value.toString());
-            if (!url.isValid() || (url.scheme() != QLatin1String("http")
-                                   && url.scheme() != QLatin1String("https"))) {
+            // Refused rather than cleared, so the user is told what they typed is wrong.
+            if (value.metaType().id() != QMetaType::QString || value.toString().size() > 2048
+                || !SettingsAI::isValidEndpoint(value.toString())) {
                 *reason = QStringLiteral("invalidValue"); return false;
             }
             if (name == QLatin1String("ollamaEndpoint")) ai->setOllamaEndpoint(value.toString());
