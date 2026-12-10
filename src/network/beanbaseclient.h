@@ -381,6 +381,8 @@ private:
     // caller matches on the URL it asked for however the fetch was redirected
     // through the archive. `archiveFallback` is false on the retry, which is
     // what bounds the recursion at one extra fetch.
+    // For the log: who refused a 403/429 and over which connection.
+    static QString blockedReplyDetails(QNetworkReply* reply);
     void failBlockedPage(const QString& reportUrl, const AIOperationLog::Ptr& operation);
     void requestPageText(const QString& fetchUrl, const QString& reportUrl, bool archiveFallback,
                          bool originBlocked, const AIOperationLog::Ptr& operation);

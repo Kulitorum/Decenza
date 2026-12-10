@@ -13,8 +13,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QMetaEnum>
 #include <QMetaObject>
 #include <QNetworkAccessManager>
+#include <QNetworkInformation>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
@@ -584,12 +586,15 @@ void BeanBaseClient::fetchProductPage(const QString& canonicalId, const QString&
             // A site refusing this device still has the page: read the photo from a capture.
             // queryArchiveSnapshot asks once per (bag, url) and never about a snapshot.
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            if (PageFetchFailure::isBlockedStatus(status))
+            if (PageFetchFailure::isBlockedStatus(status)) {
+                BEANBASE_WARN_STDERR("Image", QStringLiteral("Product page refused: %1")
+                    .arg(blockedReplyDetails(reply)));
                 queryArchiveSnapshot(canonicalId, productUrl,
                                      [this, canonicalId](const QString& snapshot, bool /*answered*/) {
                                          if (!snapshot.isEmpty())
                                              fetchProductPage(canonicalId, snapshot);
                                      });
+            }
             return;
         }
         const QString imageUrl = extractProductImage(reply->readAll());
@@ -832,6 +837,46 @@ QString BeanBaseClient::fetchPageText(const QString& url, qint64 bagId) {
 }
 
 // static
+QString BeanBaseClient::blockedReplyDetails(QNetworkReply* reply) {
+    // Tells a Cloudflare bot check (it scores the device's address or connection)
+    // from a shop's rate limit; both answer 429. No remote prose reaches the log
+    // (LOGGING.md, AI operation outcomes): headers are reduced to tokens, the body
+    // to a yes/no.
+    const auto token = [](const QByteArray& value) {
+        QString out;
+        for (const QChar c : QString::fromLatin1(value.left(40)))
+            if (c.isLetterOrNumber() || QStringLiteral("._-/").contains(c))
+                out += c;
+        return out.isEmpty() ? QStringLiteral("none") : out;
+    };
+    const QByteArray retryAfter = reply->rawHeader("Retry-After").trimmed();
+    bool numeric = false;
+    const int retrySec = retryAfter.toInt(&numeric);
+    const QByteArray body = reply->peek(64 * 1024);
+    const bool challengePage = body.contains("challenge-platform") || body.contains("cf-chl")
+                               || body.contains("cf_chl");
+    QString transport = QStringLiteral("unknown");
+    if (const auto* info = QNetworkInformation::instance()) {
+        if (const char* key = QMetaEnum::fromType<QNetworkInformation::TransportMedium>().valueToKey(
+                int(info->transportMedium())))
+            transport = QString::fromLatin1(key);
+    }
+    return QStringLiteral("host=%1 status=%2 server=%3 cloudflare=%4 mitigated=%5 retryAfterSec=%6 "
+                          "challengePage=%7 http2=%8 transport=%9")
+        .arg(reply->url().host(),
+             QString::number(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()),
+             token(reply->rawHeader("Server")),
+             reply->hasRawHeader("cf-ray") ? QStringLiteral("yes") : QStringLiteral("no"),
+             token(reply->rawHeader("cf-mitigated")),
+             retryAfter.isEmpty() ? QStringLiteral("none")
+                                  : numeric ? QString::number(retrySec) : QStringLiteral("date"),
+             challengePage ? QStringLiteral("yes") : QStringLiteral("no"),
+             reply->attribute(QNetworkRequest::Http2WasUsedAttribute).toBool() ? QStringLiteral("yes")
+                                                                                : QStringLiteral("no"),
+             transport);
+}
+
+// static
 bool BeanBaseClient::archiveRetryApplies(int httpStatus, bool archiveFallback) {
     // A delisted page (404/410), or one the site refuses this device (403/429):
     // the page exists, so a capture is the best copy the device can read, and it
@@ -871,6 +916,9 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
             // A capture of a blocked page that cannot be read still ends as
             // `blocked`, so the provider's own fetch of the page stays on offer.
             const bool blocked = originBlocked || PageFetchFailure::isBlockedStatus(status);
+            if (PageFetchFailure::isBlockedStatus(status))
+                BEANBASE_WARN_STDERR("Extract", QStringLiteral("Page refused: %1")
+                    .arg(blockedReplyDetails(reply)));
             if (archiveRetryApplies(status, archiveFallback)) {
                 fetchArchiveAvailability(
                     reportUrl, [this, reportUrl, pageError, blocked, operation](const QString& snapshot, bool answered) {
