@@ -580,8 +580,18 @@ void BeanBaseClient::fetchProductPage(const QString& canonicalId, const QString&
     QNetworkReply* reply = m_networkManager->get(request);
     connect(reply, &QNetworkReply::finished, this, [this, reply, canonicalId, productUrl]() {
         reply->deleteLater();
-        if (reply->error() != QNetworkReply::NoError)
+        if (reply->error() != QNetworkReply::NoError) {
+            // A site refusing this device still has the page: read the photo from a capture.
+            // queryArchiveSnapshot asks once per (bag, url) and never about a snapshot.
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (PageFetchFailure::isBlockedStatus(status))
+                queryArchiveSnapshot(canonicalId, productUrl,
+                                     [this, canonicalId](const QString& snapshot, bool /*answered*/) {
+                                         if (!snapshot.isEmpty())
+                                             fetchProductPage(canonicalId, snapshot);
+                                     });
             return;
+        }
         const QString imageUrl = extractProductImage(reply->readAll());
         if (imageUrl.isEmpty())
             return;
@@ -817,27 +827,38 @@ QString BeanBaseClient::fetchPageText(const QString& url, qint64 bagId) {
     //
     // A URL that is already a snapshot has nowhere further to fall back to, so
     // it asks the archive nothing.
-    requestPageText(archiveRawForm(url), url, !isArchiveUrl(url), operation);
+    requestPageText(archiveRawForm(url), url, !isArchiveUrl(url), false, operation);
     return operation->id;
 }
 
 // static
 bool BeanBaseClient::archiveRetryApplies(int httpStatus, bool archiveFallback) {
-    // Only 404/410 asks the archive. Every other failure — a timeout, a DNS
-    // error, a 5xx, a 403 — leaves the page's own error standing: none of them
-    // says the page is DELISTED, and answering them from a years-old snapshot
-    // would hide a broken connection behind stale content.
-    return archiveFallback && (httpStatus == 404 || httpStatus == 410);
+    // A delisted page (404/410), or one the site refuses this device (403/429):
+    // the page exists, so a capture is the best copy the device can read, and it
+    // needs no AI provider. A timeout, DNS error or 5xx leaves the page's own
+    // error standing: answering a broken connection from a capture would hide it.
+    return archiveFallback
+        && (httpStatus == 404 || httpStatus == 410 || PageFetchFailure::isBlockedStatus(httpStatus));
+}
+
+void BeanBaseClient::failBlockedPage(const QString& reportUrl, const AIOperationLog::Ptr& operation) {
+    // Same hand-off as an empty page: a consumer may continue this operation
+    // with the provider's own fetch during delivery.
+    emit pageTextFailed(reportUrl, QString(PageFetchFailure::kBlocked), operation->id);
+    if (!operation->providerInvoked)
+        operation->finish(QStringLiteral("failed"), QStringLiteral("pageBlocked_noProviderContinuation"));
 }
 
 void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& reportUrl,
-                                     bool archiveFallback, const AIOperationLog::Ptr& operation) {
+                                     bool archiveFallback, bool originBlocked,
+                                     const AIOperationLog::Ptr& operation) {
     QNetworkRequest request{QUrl(fetchUrl)};
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setTransferTimeout(kTransferTimeoutMs);
     QNetworkReply* reply = m_networkManager->get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, reportUrl, archiveFallback, operation]() {
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, reportUrl, archiveFallback, originBlocked, operation]() {
         reply->deleteLater();
         operation->network(isArchiveUrl(reply->url().toString()) ? QStringLiteral("archiveReplay")
                                                                 : QStringLiteral("localFetch"),
@@ -847,14 +868,22 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
         if (reply->error() != QNetworkReply::NoError) {
             const QString pageError = reply->errorString();
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            // A capture of a blocked page that cannot be read still ends as
+            // `blocked`, so the provider's own fetch of the page stays on offer.
+            const bool blocked = originBlocked || PageFetchFailure::isBlockedStatus(status);
             if (archiveRetryApplies(status, archiveFallback)) {
                 fetchArchiveAvailability(
-                    reportUrl, [this, reportUrl, pageError, operation](const QString& snapshot, bool answered) {
+                    reportUrl, [this, reportUrl, pageError, blocked, operation](const QString& snapshot, bool answered) {
                         if (!snapshot.isEmpty()) {
                             // reportUrl, not the snapshot: the caller gates
                             // completion on the URL it sent. `false`: a snapshot
                             // that is itself gone ends the line, never a chain.
-                            requestPageText(archiveRawForm(snapshot), reportUrl, false, operation);
+                            requestPageText(archiveRawForm(snapshot), reportUrl, false, blocked, operation);
+                            return;
+                        }
+                        // No capture of a blocked page: the provider's own fetch may still read it.
+                        if (blocked) {
+                            failBlockedPage(reportUrl, operation);
                             return;
                         }
                         // The USER is told about the page either way: nothing
@@ -872,12 +901,8 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
                     }, operation);
                 return;
             }
-            if (PageFetchFailure::isBlockedStatus(status)) {
-                // Same hand-off as an empty page below: a consumer may continue
-                // this operation with the provider's own fetch during delivery.
-                emit pageTextFailed(reportUrl, QString(PageFetchFailure::kBlocked), operation->id);
-                if (!operation->providerInvoked)
-                    operation->finish(QStringLiteral("failed"), QStringLiteral("pageBlocked_noProviderContinuation"));
+            if (blocked) {
+                failBlockedPage(reportUrl, operation);
                 return;
             }
             operation->finish(QStringLiteral("failed"), QStringLiteral("pageFetchFailed"));

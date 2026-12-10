@@ -381,8 +381,9 @@ private:
     // caller matches on the URL it asked for however the fetch was redirected
     // through the archive. `archiveFallback` is false on the retry, which is
     // what bounds the recursion at one extra fetch.
+    void failBlockedPage(const QString& reportUrl, const AIOperationLog::Ptr& operation);
     void requestPageText(const QString& fetchUrl, const QString& reportUrl, bool archiveFallback,
-                         const AIOperationLog::Ptr& operation);
+                         bool originBlocked, const AIOperationLog::Ptr& operation);
     void startLinkStateProbe(const QString& url, bool useGet);
     void finishLinkStateProbe(const QString& url, const QString& state);
     // fallbackImageUrl is tried whenever the first URL yields nothing usable

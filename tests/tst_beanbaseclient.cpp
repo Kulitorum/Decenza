@@ -1213,6 +1213,33 @@ private slots:
 
     // The roaster's asset host usually outlives the product page, but not
     // always. When the original is gone the archive's own copy stands in.
+    // A product page the site refuses this device still has its photo in a
+    // capture, so the photo lookup asks the archive, once per (bag, url).
+    void blockedProductPageAsksTheArchiveForItsPhoto() {
+        ArchiveStub stub;
+        stub.server.respondForPathWithStatus("/wayback/available", "200 OK", "{\"archived_snapshots\":{}}");
+        stub.server.respondForPathWithStatus("/product", "429 Too Many Requests", "slow down");
+        QTemporaryDir cacheDir;
+        BeanBaseClient client(&m_nam, &m_settings);
+        client.setArchiveBaseUrl(stub.server.baseUrl());
+        client.setImageCacheDir(cacheDir.path());
+        const auto asked = [&stub]() {
+            qsizetype n = 0;
+            for (const QString& line : stub.server.requestLines())
+                if (line.contains("/wayback/available"))
+                    n++;
+            return n;
+        };
+        const QString url = stub.server.baseUrl() + "/product";
+        client.ensureBagImage("bag-3", "Blend", url);
+        QTRY_COMPARE(asked(), qsizetype(1));
+        const qsizetype pageFetches = stub.server.requestCount();
+        client.refreshBagImage("bag-3", "Blend", url);
+        QTRY_COMPARE(stub.server.requestCount(), pageFetches + 1);
+        QTest::qWait(200);
+        QCOMPARE(asked(), qsizetype(1));
+    }
+
     void bagImageFallsBackToArchivedAsset() {
         FakeBeanBaseServer server;
         const QString host = QStringLiteral("127.0.0.1:%1").arg(server.baseUrl().section(':', -1));
@@ -1956,8 +1983,9 @@ private slots:
         QTest::newRow("410 asks")                << 410 << true  << true;
         QTest::newRow("500 does not")            << 500 << true  << false;
         QTest::newRow("503 does not")            << 503 << true  << false;
-        QTest::newRow("403 does not")            << 403 << true  << false;
-        QTest::newRow("429 does not")            << 429 << true  << false;
+        QTest::newRow("403 asks")                << 403 << true  << true;
+        QTest::newRow("429 asks")                << 429 << true  << true;
+        QTest::newRow("429 on a retry does not") << 429 << false << false;
         QTest::newRow("transport does not")      << 0   << true  << false;
         QTest::newRow("404 on a retry does not") << 404 << false << false;
     }
@@ -2166,23 +2194,29 @@ private slots:
         QCOMPARE(failed.last().at(1).toString(), QString("notAWebPage"));
         server.setContentType("text/html");
 
-        // A site refusing the device (403/429, a bot or rate block) is the
-        // stable "blocked" code the provider fetch can take over, not Qt's
-        // transport text.
+        // A site refusing the device (403/429, a bot or rate block) asks the
+        // archive first; with no capture it is the stable "blocked" code the
+        // provider fetch can take over, not Qt's transport text.
+        client.setArchiveBaseUrl(server.baseUrl());
+        server.respondForPath("/wayback/available", "{\"archived_snapshots\":{}}");
         server.respondForPathWithStatus("/refused", "429 Too Many Requests", "slow down");
         server.respondForPathWithStatus("/forbidden", "403 Forbidden", "no bots");
+        qsizetype archiveAsks = 0;
         for (const char* path : {"/refused", "/forbidden"}) {
             QTest::ignoreMessage(QtWarningMsg, QRegularExpression("terminal outcome=failed reason=pageBlocked_noProviderContinuation"));
             client.fetchPageText(server.baseUrl() + path);
             QVERIFY(failed.wait(5000));
             QCOMPARE(failed.last().at(1).toString(), QString("blocked"));
+            qsizetype asked = 0;
+            for (const QString& line : server.requestLines())
+                if (line.contains("/wayback/available"))
+                    asked++;
+            QCOMPARE(asked, ++archiveAsks);
         }
 
         // HTTP errors surface Qt's error string (reply->error() covers 4xx).
-        // A 404 now asks the archive first; pointed at the same stub, which
-        // 404s the availability request too, that is a fault and the PAGE's
-        // error is what reaches the user.
-        client.setArchiveBaseUrl(server.baseUrl());
+        // A 404 asks the archive first, and with no capture the PAGE's error
+        // is what reaches the user.
         server.respondWith("404 Not Found", "gone");
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("terminal outcome=failed reason=pageFailed_lookup"));
         client.fetchPageText(server.baseUrl() + "/nothing-here");
