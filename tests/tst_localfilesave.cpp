@@ -382,6 +382,7 @@ private slots:
         QVERIFY(file.open(QIODevice::WriteOnly));
         QVERIFY(file.resize(FileBundlePolicy::MaximumLanguageJsonBytes + 1));
         file.close();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("Selection refused: languageJson fileSizeLimit")));
         selection.inspectFiles(QStringLiteral("large"), {url}, QStringLiteral("languageJson"));
         QTRY_COMPARE(inspected.size(), 3);
         QVERIFY(!inspected.last().at(1).toBool());
