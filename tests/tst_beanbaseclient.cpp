@@ -93,6 +93,7 @@ public:
                     const QByteArray resp =
                         "HTTP/1.1 " + statusLine + "\r\n"
                         "Content-Type: " + m_contentType + "\r\n"
+                        + m_extraHeaders +
                         "Content-Length: " + QByteArray::number(body.size()) + "\r\n"
                         "Connection: close\r\n"
                         "\r\n" + body;
@@ -145,6 +146,9 @@ public:
     // JSON default the API-shaped tests rely on.
     void setContentType(const QByteArray& contentType) { m_contentType = contentType; }
 
+    // Extra header lines on every response, each ending in CRLF.
+    void setExtraHeaders(const QByteArray& headers) { m_extraHeaders = headers; }
+
     qsizetype requestCount() const { return m_requestLines.size(); }
     QStringList requestLines() const { return m_requestLines; }
 
@@ -152,6 +156,7 @@ private:
     QTcpServer m_server;
     QByteArray m_statusLine = "200 OK";
     QByteArray m_contentType = "application/json";
+    QByteArray m_extraHeaders;
     // NOTE: no raw string literals anywhere in this file — moc miscounts the
     // braces inside "..." and silently drops every class declared after one,
     // which breaks the test class's vtable at link time.
@@ -1231,9 +1236,11 @@ private slots:
             return n;
         };
         const QString url = stub.server.baseUrl() + "/product";
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Product page refused: host=127.0.0.1 status=429 "));
         client.ensureBagImage("bag-3", "Blend", url);
         QTRY_COMPARE(asked(), qsizetype(1));
         const qsizetype pageFetches = stub.server.requestCount();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Product page refused: host=127.0.0.1 status=429 "));
         client.refreshBagImage("bag-3", "Blend", url);
         QTRY_COMPARE(stub.server.requestCount(), pageFetches + 1);
         QTest::qWait(200);
@@ -2199,10 +2206,19 @@ private slots:
         // provider fetch can take over, not Qt's transport text.
         client.setArchiveBaseUrl(server.baseUrl());
         server.respondForPath("/wayback/available", "{\"archived_snapshots\":{}}");
-        server.respondForPathWithStatus("/refused", "429 Too Many Requests", "slow down");
+        server.respondForPathWithStatus("/refused", "429 Too Many Requests",
+                                        "<script src=\"/cdn-cgi/challenge-platform/x.js\"></script>");
         server.respondForPathWithStatus("/forbidden", "403 Forbidden", "no bots");
+        // The log says who refused: a Cloudflare bot check, not a rate limit.
+        server.setExtraHeaders("Server: cloudflare\r\ncf-ray: 8f1\r\ncf-mitigated: challenge\r\n"
+                               "Retry-After: 30\r\n");
         qsizetype archiveAsks = 0;
         for (const char* path : {"/refused", "/forbidden"}) {
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(
+                QByteArray(path) == "/refused"
+                    ? "Page refused: host=127.0.0.1 status=429 server=cloudflare cloudflare=yes mitigated=challenge "
+                      "retryAfterSec=30 challengePage=yes http2=no transport="
+                    : "Page refused: host=127.0.0.1 status=403 .* challengePage=no "));
             QTest::ignoreMessage(QtWarningMsg, QRegularExpression("terminal outcome=failed reason=pageBlocked_noProviderContinuation"));
             client.fetchPageText(server.baseUrl() + path);
             QVERIFY(failed.wait(5000));
@@ -2213,6 +2229,8 @@ private slots:
                     asked++;
             QCOMPARE(asked, ++archiveAsks);
         }
+
+        server.setExtraHeaders({});
 
         // HTTP errors surface Qt's error string (reply->error() covers 4xx).
         // A 404 asks the archive first, and with no capture the PAGE's error
