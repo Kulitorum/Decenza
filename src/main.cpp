@@ -4260,12 +4260,11 @@ int main(int argc, char *argv[])
     // for the unrelated reason in the next paragraph.
     //
     // DE1DeviceType was the last runtime qmlRegisterUncreatableType in that shape and is removed
-    // here; nothing in qml/ or tests/ referenced it. AIConversation, CoffeeBagStorage,
-    // EquipmentStorage and UnifiedBeanSearchModel went earlier, to QML_ELEMENT + QML_UNCREATABLE
-    // in their own headers — a runtime registration is invisible to qmltyperegistrar, so it never
-    // reaches Decenza.qmltypes and qmllint cannot resolve the type behind the properties that
-    // return it. QML reaches the first three through a controller property, never by type name;
-    // nothing in QML reaches UnifiedBeanSearchModel.
+    // here; nothing in qml/ or tests/ referenced it. AIConversation, CoffeeBagStorage and
+    // EquipmentStorage went earlier, to QML_ELEMENT + QML_UNCREATABLE in their own headers — a
+    // runtime registration is invisible to qmltyperegistrar, so it never reaches Decenza.qmltypes
+    // and qmllint cannot resolve the type behind the properties that return it. QML reaches them
+    // through a controller property, never by type name.
 
     // The CREATABLE types that used to be registered here — StrangeAttractorRenderer,
     // FastLineRenderer, DocumentFormatter and the four Pipe*Geometry types —

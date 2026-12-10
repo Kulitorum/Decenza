@@ -708,11 +708,6 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             m_settings->brew()->setBrewYieldAnchor(value, mode);
     });
 
-    // Unified bean search (Change Beans dialog): inventory + canonical
-    // autocomplete + shot history in one ranked model.
-    m_beanSearch = new UnifiedBeanSearchModel(this);
-    m_beanSearch->setSources(m_bagStorage, m_beanbase, m_shotHistory->databasePath());
-
     // Coffee Management sync needs the local DB to read the uploaded shot's
     // bag and persist the remote ids back onto it.
     m_visualizer->setLocalDbPath(m_shotHistory->databasePath());

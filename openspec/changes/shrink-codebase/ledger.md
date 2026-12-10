@@ -159,10 +159,21 @@ Left in place. Task 3.4 takes the first row, 3.7 the last, and 3.6 the rest. The
 | Unused includes and forward declarations: `settings_theme.cpp` (`QStandardPaths`, `QDir`), `translationmanager.cpp` (`<limits>`), `settings_network.cpp` and `profileimporter.h` (`QUrl`), `profileimporter.cpp` (`QStandardPaths`, the iOS `Foundation` import), `updateservicesource.h` (`class QThread`), `layoutservicesource.h` (`QMetaObject`) | Left by the removals |
 | Comments that go with the rows above: `firmwareassetcache.h:29`, `shothistorystorage.h` "Internal wrappers", `unifiedbeansearchmodel.h:42` | Each becomes true or goes when its row is done |
 | `ScreensaverVideoManager::onDownloadFinished` | A failed download is deleted with no log line. Not dead code: it needs one log line |
+| `UnifiedBeanSearchModel::linkStateRank` and `bagIdInvariantHolds` | Public, called only inside `unifiedbeansearchmodel.cpp`; can be file-local. Found by the merge audit of pull request 2340. |
+| The `UnifiedBeanSearchModel` class name | Static functions only since task 3.11, so no longer a model; a rename touches four files and `BEAN_BASE.md`. Found by the merge audit of pull request 2340. |
+| Comments at `beanbaseclient.cpp:1282` and `tst_beanbaseclient.cpp:647` | They explain the unresolvable-link guard by naming `rebuild()`, the model function task 3.11 removed. Left for the Bean Base client fixes, which rewrite that area. Found by the merge audit of pull request 2340. |
 
 Two removed functions, `SettingsNetwork::openDiscussUrl` and `ShotHistoryStorage::performDatabaseCopy`, had an iOS or Android branch inside them. A text search finds no caller on any platform, but neither removal has been compiled on iOS or Android.
 
 One comment was wrong because of dead code: `existingShotIds` said the storage's ready flag "is genuinely false in the field" after a failed post-backup reopen. Only `performDatabaseCopy` cleared it, and nothing called that. The comment now says the flag is false until `initialize()` finishes.
+
+### Removal (task 3.11)
+
+Done on branch `remove-orphan-bean-search`, 2026-12-10: `MainController::m_beanSearch` and the instance half of `UnifiedBeanSearchModel` (15 functions, the list-model roles, properties, signals and QML registration). The class is now static functions only. One test went with it, `modelBagIdRoleExposesInventoryBagId`, which drove the removed `data()` roles; `tst_coffeebags.cpp:2852` still asserts the bag id through `mergeLanes`.
+
+Behaviour change: a bag change no longer starts a hidden inventory read, list rebuild and link checks. Traced before building: the Change Beans search builds its own client per search and never read those answers. Only the MCP `bean_search` tool and the suggested-page check could, for a link identical to an inventory bag's. Not timed.
+
+Checked: Qt Creator build clean, 204 of 204 tests. The live search's ordering code is untouched and covered by the four `orderByLinkState` tests in `tst_coffeebags` and by `tst_beansearchservice`. Not opened in the running app.
 
 ### Needs approval before removal
 
@@ -194,6 +205,8 @@ Classified 2026-12-10 by reading the calling tests; each row is in `survey/findi
 | Seam | 75 | 408 | 0 | Test moved to a public path or a `friend`, then removed; each row says whether a path exists |
 | Dead after all | 1 | 2 | 0 | `ShotServer::clientConnected`, removed with the dead code |
 
+Added by task 3.11: `CoffeeBagStorage::requestInventory()` and its `inventoryReady` signal lost their only shipped caller with the unreachable bean search model; its `inventoryFailed` signal never had a listener. `tst_coffeebags.cpp:796` and `:3319` still call them; the app reads inventory through `requestInventoryWithCompletion`. Classify and remove under task 3.5.
+
 One whole test target goes: `tst_remotesteamgraphsnapshot`, with its `decenza_steamgraphtestlib` library and the 238-line `RemoteSteamGraphSnapshot` class.
 
 Not in this group: the 154 lines that `tools/profile_sync.cpp` calls. A built developer tool is a real caller.
@@ -212,6 +225,8 @@ Tested or documented as a feature, called by nothing shipped. Task 3.4 rules on 
 | `GrinderAliases::burrGeometry` | `docs/CLAUDE_MD/AI_ADVISOR.md:856` says the advisor prompt gets burr geometry from it. Nothing called it. |
 | `TranslationManager::translationNotice` | Emitted so a clean stop would not show in error styling. Nothing listened, so it shows as an error. |
 | Community relative grind: `communityRelativeGrind`, `micronsFromLinear`, `linearFromMicrons`, `MicronScale` | A feature built dark and never read. |
+| `BeanBaseClient::cancelQueuedLinkProbes` | Meant to drop a superseded search's queued link checks so they do not hold up the current one. Its only caller was the unreachable model removed under task 3.11. The live search builds a client per search (`beansearchservicesource.cpp:40`), so it has no shared queue to cancel. Found while doing 3.11. |
+| `BeanBaseClient`'s session link cache (`m_linkStateByUrl`) | Comments at `beanbaseclient.cpp:1211` and `mcptools_beansearch.cpp:235` describe one cache per session that stops a repeated search re-checking links. The cache is per client and the Change Beans search builds a new client per search, so each search checks every linked row again and republishes the list once per answer. Read from the source, not measured. Found while doing 3.11. |
 | `MainController::loadShotWithMetadata(shotId, doseOverride)` | Its comment says the dose override makes a loaded shot match the auto-favorite card. Nothing calls it, and `AutoFavoritesPage.qml:517` loads through `HistoryService` with no dose. Found by the audit of pull request 2338. |
 
 ## Edge cases (task 1.5)

@@ -39,7 +39,6 @@
 #include "../history/coffeebagstorage.h"
 #include "../history/equipmentstorage.h"
 #include "../history/recipestorage.h"
-#include "../history/unifiedbeansearchmodel.h"
 #include "../history/shotimporter.h"
 #include "../profile/profileconverter.h"
 #include "../profile/profileimporter.h"
@@ -1026,7 +1025,6 @@ private:
     // it to RecipeStorage to convert legacy absolute temps into offsets. Run
     // at startup and re-run after imports that can land legacy-source rows.
     void requestRecipeTempOffsetConversion();
-    UnifiedBeanSearchModel* m_beanSearch = nullptr;
     ShotImporter* m_shotImporter = nullptr;
     ProfileConverter* m_profileConverter = nullptr;
     ProfileImporter* m_profileImporter = nullptr;
