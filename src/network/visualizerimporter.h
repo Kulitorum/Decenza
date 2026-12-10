@@ -59,10 +59,6 @@ public:
     // Import selected shots by their IDs
     Q_INVOKABLE void importSelectedShots(const QStringList& shotIds, bool overwriteExisting);
 
-    // Extract shot ID from a Visualizer URL
-    // Returns empty string if URL is not a valid Visualizer shot URL
-    Q_INVOKABLE QString extractShotId(const QString& url) const;
-
     // Called after duplicate dialog - save with overwrite or new name
     Q_INVOKABLE void saveOverwrite();
     Q_INVOKABLE void saveAsNew();

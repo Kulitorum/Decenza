@@ -41,8 +41,6 @@ public:
 
     // Raw flow integral (for diagnostics)
     double rawFlowIntegral() const { return m_rawFlowIntegral; }
-    Q_INVOKABLE void resetRawFlowIntegral() { m_rawFlowIntegral = 0.0; emit rawFlowIntegralChanged(); }
-    Q_INVOKABLE void resetWeight();
 
 public slots:
     void tare() override;
@@ -62,7 +60,6 @@ signals:
 private:
     void updateEstimatedWeight();  // Recalculate cup weight from raw integral
 
-    double m_accumulatedWeight = 0.0;
     double m_rawFlowIntegral = 0.0;  // Raw flow integral for diagnostics
     double m_dose = 0.0;             // Dose weight in grams (for puck absorption)
     Settings* m_settings = nullptr;

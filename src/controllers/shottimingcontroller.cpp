@@ -154,7 +154,6 @@ void ShotTimingController::startShot()
     m_flowRate = 0;
     m_smoothedFlowRate = 0.0;
     m_flowRateInitialized = false;
-    m_flowRateShort = 0;
     m_stopAtWeightTriggered = false;
     m_frameWeightSkipSent = -1;
     m_weightExitFrames.clear();
@@ -475,7 +474,6 @@ void ShotTimingController::onWeightSample(double weight, double flowRate, double
 
     emit weightSourceUsed(servingWeightSource());
     m_weight = weight;
-    m_flowRateShort = flowRateShort;
 
     // Apply EMA smoothing to flow rate for display/recording (alpha=0.3, ~0.6s at 5Hz)
     // Combined with 1s LSLR window gives ~1.6s effective smoothing
@@ -577,12 +575,6 @@ void ShotTimingController::tare()
     m_tareState = TareState::Complete;
     emit tareCompleteChanged();
     emit weightChanged();
-}
-
-void ShotTimingController::onTareTimeout()
-{
-    // No longer used - tare is fire-and-forget now
-    // Weight samples are ignored until extraction starts (preheating phase)
 }
 
 void ShotTimingController::onDisplayTimerTick()

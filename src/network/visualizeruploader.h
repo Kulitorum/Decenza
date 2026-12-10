@@ -100,7 +100,6 @@ class VisualizerUploader : public QObject, public ShotUploadDestination {
 
     Q_PROPERTY(bool uploading READ isUploading NOTIFY uploadingChanged)
     Q_PROPERTY(QString lastUploadStatus READ lastUploadStatus NOTIFY lastUploadStatusChanged)
-    Q_PROPERTY(QString lastShotUrl READ lastShotUrl NOTIFY lastShotUrlChanged)
     Q_PROPERTY(bool connecting READ connecting NOTIFY connectingChanged)
 
 public:
@@ -113,7 +112,6 @@ public:
     // accepting any later snapshot clears it.
     bool beanRepairMissedWork() const { return m_beanRepairMissedWork; }
     QString lastUploadStatus() const { return m_lastUploadStatus; }
-    QString lastShotUrl() const { return m_lastShotUrl; }
 
     void setDevice(DE1Device* device) { m_device = device; }
     void setStorage(ShotHistoryStorage* storage) { m_storage = storage; }
@@ -189,7 +187,6 @@ public:
     // connectAccount() resets it so a toggle on visualizer.coffee converges
     // on the next upload.
     enum class CmState { Unknown, Active, NoCoffeeManagement, PremiumNoCm };
-    CmState cmState() const { return m_cmState; }
     // Whether a bag edit is pushed in this state: only a definitive CM-off
     // stops it. Unknown pushes: only a bag Coffee Management created has a
     // visualizerBagId, so the PATCH answers for itself (200 lands, 403 caches
@@ -244,18 +241,12 @@ public:
 signals:
     void uploadingChanged();
     void lastUploadStatusChanged();
-    void lastShotUrlChanged();
-    void uploadSuccess(const QString& shotId, const QString& url);
-    // Like uploadSuccess but carries the originating local shots.id so
+    // Carries the originating local shots.id so
     // MainController can persist the link without a UI page. dbShotId is
     // 0 when the upload had no associated local row (should not happen
     // on the normal paths).
     void uploadSucceededForShot(qint64 dbShotId, const QString& visualizerId, const QString& url);
     void uploadFailed(const QString& error);
-    // Emitted when an upload attempt is rejected by policy rather than
-    // an actual failure (maintenance profile, too-short shot). Listeners
-    // that track real failure conditions should NOT react to this.
-    void uploadSkipped(const QString& reason);
     // A send ShotUploads made is over, after its last attempt: an empty error and
     // skip reason mean it was uploaded, updated, or had nothing to send.
     void savedShotFinished(qint64 shotId, const QString& error, const QString& skipReason);
@@ -514,7 +505,7 @@ private:
 
     // Single mutation point for m_cmState — every CM-probe transition flows
     // through here so there is one place to log old->new. The CM probing is
-    // notoriously fiddly to debug; reads still use m_cmState / cmState()
+    // notoriously fiddly to debug; reads still use m_cmState
     // directly. No-op when the state is unchanged.
     void setCmState(CmState state);
 

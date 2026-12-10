@@ -10,7 +10,6 @@
 #include <QJsonArray>
 #include <QLoggingCategory>
 #include <QNetworkAccessManager>
-#include <QSaveFile>
 #include <QStandardPaths>
 
 Q_LOGGING_CATEGORY(firmwareLog, "decenza.firmware")
@@ -252,15 +251,6 @@ bool FirmwareAssetCache::hasCacheOverride() const {
     return !m_cacheRoot.isEmpty();
 }
 
-QString FirmwareAssetCache::currentUrl() const {
-    QString error;
-    const auto entry = selectedEntry(&error);
-    if (!entry) {
-        return QString::fromLatin1(FIRMWARE_MANIFEST_RESOURCE);
-    }
-    return entry->resourcePath();
-}
-
 void FirmwareAssetCache::setChannel(Channel channel) {
     if (m_channel == channel) return;
     m_channel = channel;
@@ -290,10 +280,6 @@ std::optional<Header> FirmwareAssetCache::cachedHeader() const {
     }
     QByteArray bytes = f.read(HEADER_SIZE);
     return parseHeader(bytes);
-}
-
-bool FirmwareAssetCache::versionMatchesMeta(uint32_t headerVersion) const {
-    return m_meta.version == 0 || m_meta.version == headerVersion;
 }
 
 void FirmwareAssetCache::clearCache() {
@@ -335,18 +321,6 @@ void FirmwareAssetCache::loadMetaFromDisk() {
     }
 }
 
-void FirmwareAssetCache::saveMetaToDisk() {
-    if (!hasCacheOverride()) return;
-    ensureCacheDir();
-    QSaveFile f(metaPath());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        DIAG_CWARN(DE1, "Firmware", firmwareLog) << "Cannot write sidecar meta:" << f.errorString();
-        return;
-    }
-    f.write(serializeMeta(m_meta));
-    f.commit();
-}
-
 void FirmwareAssetCache::failDownload(const QString& reason) {
     emit downloadFailed(reason);
 }
@@ -380,12 +354,6 @@ std::optional<FirmwareCatalogEntry> FirmwareAssetCache::selectedEntry(QString* e
         *error = QStringLiteral("Bundled firmware manifest has no %1 build").arg(wanted);
     }
     return std::nullopt;
-}
-
-QString FirmwareAssetCache::selectedVersionLabel() const {
-    QString error;
-    const auto entry = selectedEntry(&error);
-    return entry ? entry->versionLabel : QString();
 }
 
 QString FirmwareAssetCache::selectedChannelLabel() const {

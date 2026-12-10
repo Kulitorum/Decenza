@@ -71,22 +71,6 @@ public:
      */
     static ProfileParams prepAFlow(const Profile& profile, bool* derived = nullptr);
 
-    /**
-     * Convert a profile to params mode if possible.
-     * Populates profileParams if successful. editorType() is derived at runtime.
-     * @param profile The profile to convert (modified in place)
-     * @return true if conversion was successful
-     */
-    static bool convertToParamsMode(Profile& profile);
-
-    /**
-     * Force convert any profile to params mode.
-     * Even complex profiles will be simplified to fit the D-Flow pattern.
-     * This may result in loss of advanced settings.
-     * @param profile The profile to convert (modified in place)
-     */
-    static void forceConvertToParams(Profile& profile);
-
 private:
     // Frame pattern detection
     static bool isFillFrame(const ProfileFrame& frame);

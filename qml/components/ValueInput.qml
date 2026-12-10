@@ -1136,10 +1136,6 @@ Item {
         return root.hasFineGear ? index - 1 : index
     }
 
-    function gearToLabelIndex(gear) {
-        return root.hasFineGear ? gear + 1 : gear
-    }
-
     function announceGearChange(gear) {
         if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
             let effectiveStep = gearToStep(gear)

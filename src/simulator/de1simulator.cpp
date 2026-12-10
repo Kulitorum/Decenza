@@ -224,7 +224,6 @@ void DE1Simulator::startEspresso()
     m_totalVolume = 0.0;
     m_outputVolume = 0.0;
     m_scaleWeight = 0.0;
-    m_waterInPuck = false;
     m_puckFilled = false;
     m_channelIntensity = 0.0;
     m_lastChannelTime = 0.0;
@@ -238,7 +237,6 @@ void DE1Simulator::startEspresso()
     m_targetFlow = 0.0;
 
     // Reset valve and plumbing state
-    m_valveOpen = false;
     m_plumbingVolume = 0.0;
     m_plumbingPressure = 0.0;
 
@@ -620,9 +618,7 @@ void DE1Simulator::executeFrame()
 
         // After preheat duration, open the valve
         if (shotTime >= PREHEAT_DURATION && m_groupTemp >= targetTemp - 2.0) {
-            m_valveOpen = true;
             m_frameStartTime = shotTime;
-            m_waterInPuck = true;
             SIM_LOG(QStringLiteral("Valve opening at %1 bar, releasing into puck")
                         .arg(m_plumbingPressure, 0, 'f', 2));
 

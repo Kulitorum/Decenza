@@ -46,7 +46,6 @@ class MqttClient : public QObject {
     // True only once the broker has accepted the login AND the command subscriptions.
     Q_PROPERTY(bool connected READ isConnected NOTIFY connectedChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
-    Q_PROPERTY(int reconnectAttempts READ reconnectAttempts NOTIFY reconnectAttemptsChanged)
     Q_PROPERTY(QString currentProfile READ currentProfile WRITE setCurrentProfile NOTIFY currentProfileChanged)
 
 public:
@@ -57,7 +56,6 @@ public:
 
     bool isConnected() const { return m_connected; }
     QString status() const { return m_status; }
-    int reconnectAttempts() const { return m_reconnectAttempts; }
     QString currentProfile() const { return m_currentProfile; }
     void setCurrentProfile(const QString& profile);
     void setCurrentProfileFilename(const QString& filename);
@@ -108,8 +106,6 @@ public slots:
 signals:
     void connectedChanged();
     void statusChanged();
-    void reconnectAttemptsChanged();
-    void commandReceived(const QString& command);
     void profileSelectRequested(const QString& profileFilename);
     // From the Home Assistant select, which shows titles; MainController resolves it.
     void profileTitleSelectRequested(const QString& profileTitle);

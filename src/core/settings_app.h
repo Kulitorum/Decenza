@@ -112,7 +112,6 @@ public:
     void setSelectedFavoriteProfile(int index);
     Q_INVOKABLE void addFavoriteProfile(const QString& name, const QString& filename);
     Q_INVOKABLE void removeFavoriteProfile(int index);
-    Q_INVOKABLE void moveFavoriteProfile(int from, int to);
     Q_INVOKABLE QVariantMap getFavoriteProfile(int index) const;
     Q_INVOKABLE bool isFavoriteProfile(const QString& filename) const;
     Q_INVOKABLE bool updateFavoriteProfile(const QString& oldFilename, const QString& newFilename, const QString& newTitle);
@@ -120,7 +119,7 @@ public:
 
     // Bulk rewrite of display order, for ProfileManager::resortFavorites()
     // (profile-favorites-order alpha/usage modes) — reordering ~50 entries one
-    // moveFavoriteProfile() at a time is both slower and, mid-sequence, would
+    // move at a time is both slower and, mid-sequence, would
     // fire favoriteProfilesChanged() with a partially-reordered list. Any
     // filename in `filenamesInOrder` not currently a favorite is ignored; any
     // current favorite missing from it is dropped — callers always pass a

@@ -41,9 +41,7 @@ class StrangeAttractorRenderer : public QQuickPaintedItem {
 
     Q_PROPERTY(bool running READ running WRITE setRunning NOTIFY runningChanged)
     Q_PROPERTY(int pointsPerFrame READ pointsPerFrame WRITE setPointsPerFrame NOTIFY pointsPerFrameChanged)
-    Q_PROPERTY(int totalPoints READ totalPoints NOTIFY totalPointsChanged)
     Q_PROPERTY(QString attractorName READ attractorName NOTIFY attractorNameChanged)
-    Q_PROPERTY(QString colormapName READ colormapName NOTIFY colormapNameChanged)
 
 public:
     explicit StrangeAttractorRenderer(QQuickItem* parent = nullptr);
@@ -57,9 +55,7 @@ public:
     int pointsPerFrame() const { return m_pointsPerFrame; }
     void setPointsPerFrame(int points);
 
-    int totalPoints() const { return m_totalPoints; }
     QString attractorName() const;
-    QString colormapName() const;
 
     Q_INVOKABLE void reset();
     Q_INVOKABLE void randomize();
@@ -67,9 +63,7 @@ public:
 signals:
     void runningChanged();
     void pointsPerFrameChanged();
-    void totalPointsChanged();
     void attractorNameChanged();
-    void colormapNameChanged();
 
 protected:
     void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
@@ -96,13 +90,9 @@ private:
     // Project 3D point to 2D screen coordinates
     QPointF project(double x, double y, double z);
 
-    // HSL to RGB conversion
-    QColor hslToRgb(double h, double s, double l);
-
 private:
     bool m_running = false;
     int m_pointsPerFrame = 500;
-    int m_totalPoints = 0;
 
     // Attractor state
     AttractorType m_attractorType = AttractorType::Lorenz;
@@ -123,7 +113,6 @@ private:
 
     // Colormap (256 colors from black through palette to white)
     QVector<QRgb> m_colormap;
-    double m_baseHue = 0.0;
 
     // Double-buffered output images (prevents race between render thread and main thread)
     QImage m_frontBuffer;  // Read by paint() on render thread

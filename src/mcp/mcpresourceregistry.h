@@ -160,8 +160,6 @@ public:
         return (it != m_resources.constEnd()) && it.value().isAsync;
     }
 
-    bool hasResource(const QString& uri) const { return m_resources.contains(uri); }
-
 private:
     QHash<QString, McpResourceDefinition> m_resources;
 };

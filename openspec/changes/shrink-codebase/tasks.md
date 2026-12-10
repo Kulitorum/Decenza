@@ -1,0 +1,64 @@
+# Tasks
+
+Every pull request below is one lens on one subsystem, and is verified by a Qt Creator build, the full test suite and a read of its `text-invariants` run (design.md, decisions 2 and 8). Tasks name only the checks beyond those.
+
+## 1. Baseline and ledger
+
+- [x] 1.1 Save the survey scripts (line counts by area, comment blocks by length, repeated windows) in `survey/` in this change directory, and add the comment-stripping diff script; verify a re-run reproduces the design.md baseline within 1%
+- [x] 1.2 Create `ledger.md` with the baseline table and the columns from design.md decision 1; verify each number matches the 1.1 output
+- [x] 1.3 Dead-code pass over `src/` and `qml/`: unreferenced functions and classes, QML files never instantiated, unused `Q_INVOKABLE`s and properties, unused settings and translation keys; verify each ledger entry records the QML, string-literal, `.rep`, Java and Swift searches that found no reference
+- [x] 1.4 Comment pass: per-subsystem counts of blocks of 7 lines or more and of restating one-liners, including a sample of the 2-3 line blocks the first survey skipped; verify the ledger holds a count per subsystem
+- [x] 1.5 Edge-case pass: class each self-declared belt-and-braces site and each mechanism family (BLE retries, stale and generation guards, `QPointer` guards in `src/remote`, the 74 `QTimer::singleShot` calls) as evidenced, unreachable or improbable; verify every entry names its evidence or its absence
+- [x] 1.6 Order the remaining groups by the ledger's counts and record the order in the ledger
+
+## 2. Comments
+
+Each task: trim to design.md decision 4; verify the comment-stripped diff is empty and every source and measurement survives.
+
+- [ ] 2.1 Logging headers: one explanation of tiers and suffixes in `logtags.h`, each `*logging.h` keeps only why its marker is separate; also verify `scripts/check_log_markers.py` passes
+- [ ] 2.2 `src/main.cpp`
+- [ ] 2.3 `src/ble`
+- [ ] 2.4 `src/controllers`
+- [ ] 2.5 `src/mcp`
+- [ ] 2.6 `src/profile` and `src/machine`
+- [ ] 2.7 `src/core`
+- [ ] 2.8 `src/history`
+- [ ] 2.9 `src/network`
+- [ ] 2.10 `src/ai`
+- [ ] 2.11 `src/remote` and the remaining `src/` directories
+- [ ] 2.12 `qml/`, keeping labels on anonymous items
+
+## 3. Dead code
+
+- [x] 3.1 Remove the ledger's dead C++ in one pull request with 3.2, with any test that covered only the removed code; verify a search for each removed name returns nothing
+- [x] 3.2 Remove the ledger's dead QML files and their `qt_add_qml_module` entries; verify the build prints `QML diagnostics gate passed`
+- [ ] 3.3 Remove unused settings and translation keys; verify `tst_settings` passes and no stored setting a user could hold is dropped without a migration note in the ledger
+- [ ] 3.4 Rule on each row of the ledger's "Possibly a lost hookup" table: trace what the product does in that situation today and record the verdict as bug or dead code, with the evidence; a bug gets its own issue or fix, dead code is removed with its tests
+- [ ] 3.5 Remove test-only shipped code per the ledger's classification: only-tested rows with their tests, mixed rows after porting, seams after moving each test to a public path or a `DECENZA_TESTING` friend; verify the full suite passes and a search for each removed name returns nothing
+
+## 4. Duplication clusters
+
+- [ ] 4.1 The seven layout items (`FlushItem`, `HotWaterItem`, `SteamItem`, `EspressoItem`, `BeansItem`, `EquipmentItem`, `RecipesItem`) onto one shared base; verify `tst_customwidgethtml` passes and each widget is opened in the running app
+- [ ] 4.2 `DFlowEditorPage.qml` and `SimpleProfileEditorPage.qml` shared blocks into a component; verify `tst_profileeditorparity` passes and both editors are opened in the running app
+- [ ] 4.3 The five providers in `aiprovider.cpp` onto shared request and reply handling; verify `tst_aimanager` passes and the selected provider and model are still the only ones called
+- [ ] 4.4 `flowcalibrationservice` with `sensorcalibrationservice`, and the backup, update, import and data-migration service headers; verify their service tests pass
+- [ ] 4.5 `androidusbhelper.cpp` with `androidusbscalehelper.cpp`; hold the merge for an Android build, since the macOS build does not compile them
+- [ ] 4.6 Any further cluster the ledger lists above 40 shared lines; verify the re-run clone count for those files drops to zero
+
+## 5. Improbable edge cases
+
+- [ ] 5.1 Remove the branches classed unreachable, one subsystem per pull request; verify each pull request lists every caller that was read
+- [ ] 5.2 Present the improbable list for approval, one named item each with what it guards and what removing it changes; done when each item has a recorded yes or no in the ledger
+- [ ] 5.3 Remove the approved items; any that alters a spec requirement is moved to its own change with a delta instead
+
+## 6. HTTP server spike
+
+- [ ] 6.1 Write the finding from design.md decision 7 into the ledger: platform support, feature gaps and lines removable; no code changes
+
+## 7. Close-out
+
+- [ ] 7.1 Re-run the survey scripts and record the final counts against the baseline in the ledger
+
+## Workflow follow-up
+
+- Archive the change with `openspec archive shrink-codebase --yes` once the review requirements are met.

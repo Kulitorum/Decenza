@@ -43,7 +43,6 @@ class AIManager : public QObject {
     Q_PROPERTY(QStringList availableProviders READ availableProviders CONSTANT)
     Q_PROPERTY(bool isConfigured READ isConfigured NOTIFY configurationChanged)
     Q_PROPERTY(bool isAnalyzing READ isAnalyzing NOTIFY analyzingChanged)
-    Q_PROPERTY(QString lastRecommendation READ lastRecommendation NOTIFY recommendationReceived)
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorOccurred)
     Q_PROPERTY(QString lastTestResult READ lastTestResult NOTIFY testResultChanged)
     Q_PROPERTY(bool lastTestSuccess READ lastTestSuccess NOTIFY testResultChanged)
@@ -91,7 +90,6 @@ public:
     bool isConfigured() const;
     bool currentProviderSupportsWebSearch() const;
     bool isAnalyzing() const { return m_analyzing; }
-    QString lastRecommendation() const { return m_lastRecommendation; }
     QString lastError() const { return m_lastError; }
     QString lastTestResult() const { return m_lastTestResult; }
     bool lastTestSuccess() const { return m_lastTestSuccess; }
@@ -138,7 +136,6 @@ public:
     Q_INVOKABLE QString switchConversation(const QVariant& shotData);
     QString switchConversationFor(AIConversation* conversation, const QVariant& shotData);
     Q_INVOKABLE void loadMostRecentConversation();
-    Q_INVOKABLE void clearCurrentConversation();
     void clearConversationFor(AIConversation* conversation);
     // Accepts QVariant (not const ShotProjection&) so QML can pass either a
     // real ShotProjection or the plain-JS edit clone from
@@ -175,21 +172,6 @@ public:
     // isMistakeShot above: QML may pass the plain-JS edit clone. C++ callers
     // (e.g. mcptools_dialing) wrap with QVariant::fromValue(shot).
     Q_INVOKABLE QString buildShotAnalysisProseForShot(const QVariant& shotData);
-
-    // The whole user turn, as one JSON object: the shot's own payload
-    // (`shot` / `shotAnalysis` / `currentBean` / `profile` / `tastingFeedback` /
-    // `sawPrediction`), the context blocks the last `requestRecentShotContext`
-    // resolved, and the user's `question` and `shotLabel` as their own fields.
-    //
-    // One assembler for both surfaces: `ai_advisor_invoke` builds the same object
-    // from the same helpers. The question is a FIELD rather than text
-    // concatenated around the object, so reading it back is a field read — the
-    // wrapped shape is what forced `getConversationText`'s recovery heuristic and
-    // `extractShotFields`' hand-written brace scanner, both of which now serve
-    // stored history only.
-    Q_INVOKABLE QString buildConversationUserPrompt(const QVariant& shotData,
-                                                    const QString& question,
-                                                    const QString& shotLabel);
 
     // Merge the DB-derived context blocks into a user-prompt envelope, and add
     // the one block that cannot come from the database pass: `sawPrediction`
@@ -466,8 +448,6 @@ signals:
     // and are cached. Carries no payload — see emitRecentShotContext.
     void recentShotContextReady();
     void conversationContextReady(AIConversation* conversation);
-    void conversationResponseReceived(const QString& response);
-    void conversationErrorOccurred(const QString& error);
 
 private slots:
     void onAnalysisComplete(const QString& response);
@@ -516,7 +496,6 @@ private:
 
     // State
     bool m_analyzing = false;
-    QString m_lastRecommendation;
     QString m_lastError;
     QString m_lastTestResult;
     bool m_lastTestSuccess = false;
@@ -540,7 +519,7 @@ private:
     // Cache the resolved context blocks and emit `recentShotContextReady`
     // (empty when stale). `requestRecentShotContext`'s main-thread lambda calls
     // this after the background DB work resolves; the cached blocks are what
-    // `buildConversationUserPrompt` folds into the turn's payload.
+    // `buildConversationUserPromptFor` folds into the turn's payload.
     void emitRecentShotContext(AIConversation* conversation,
                                const DialingBlocks::AdvisorContextBlocks& blocks,
                                qint64 contextShotId, int serial);

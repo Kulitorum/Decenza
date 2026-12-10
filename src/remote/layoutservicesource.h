@@ -24,7 +24,6 @@ private:
                   bool success, const QString& reason = {});
 
     QPointer<SettingsNetwork> m_settings;
-    QMetaObject::Connection m_layoutChanged;
     ServiceRequestIds m_requests;
     qint64 m_revision = 0;
 };

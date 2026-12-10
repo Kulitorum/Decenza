@@ -414,24 +414,6 @@ QVariantMap SettingsTheme::derivedBackgroundColors() const {
                           : BackgroundPresets::deriveAsVariantMap(QColor(c.value));
 }
 
-QString SettingsTheme::skinPath() const {
-    // Look for skins in standard locations
-    QStringList searchPaths = {
-        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/skins/" + skin(),
-        ":/skins/" + skin(),
-        "./skins/" + skin()
-    };
-
-    for (const QString& path : searchPaths) {
-        if (QDir(path).exists()) {
-            return path;
-        }
-    }
-
-    // Default fallback
-    return ":/skins/default";
-}
-
 // -- Light/Dark default palettes --
 
 const QVariantMap& SettingsTheme::darkDefaults() {
@@ -609,10 +591,6 @@ void SettingsTheme::setEditingPalette(const QString& palette) {
         m_editingPalette = p;
         emit editingPaletteChanged();
     }
-}
-
-QVariantMap SettingsTheme::editingPaletteColors() const {
-    return paletteColors(m_editingPalette);
 }
 
 QVariantMap SettingsTheme::paletteColors(const QString& palette) const {
@@ -1000,15 +978,6 @@ void SettingsTheme::setScreenBrightness(double brightness) {
     }
 }
 
-void SettingsTheme::setThemeColor(const QString& colorName, const QString& colorValue) {
-    setEditingPaletteColor(colorName, colorValue);
-}
-
-QString SettingsTheme::getThemeColor(const QString& colorName) const {
-    QVariantMap colors = customThemeColors();
-    return colors.value(colorName).toString();
-}
-
 void SettingsTheme::resetThemeToDefault() {
     m_settings.remove("theme/customColorsDark");
     m_settings.remove("theme/customColorsLight");
@@ -1111,11 +1080,6 @@ void SettingsTheme::setFontSize(const QString& fontName, int size) {
     QVariantMap sizes = customFontSizes();
     sizes[fontName] = clamped;
     setCustomFontSizes(sizes);
-}
-
-int SettingsTheme::getFontSize(const QString& fontName) const {
-    QVariantMap sizes = customFontSizes();
-    return sizes.value(fontName, 0).toInt();
 }
 
 void SettingsTheme::resetFontSizesToDefault() {

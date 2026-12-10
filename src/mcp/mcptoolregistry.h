@@ -504,19 +504,10 @@ public:
         return true;
     }
 
-    bool hasTool(const QString& name) const { return m_tools.contains(name); }
-
     bool isAsyncTool(const QString& name) const
     {
         auto it = m_tools.constFind(name);
         return (it != m_tools.constEnd()) && it.value().isAsync;
-    }
-
-    // Returns the category of a tool ("read", "control", "settings") or empty string
-    QString toolCategory(const QString& name) const
-    {
-        auto it = m_tools.constFind(name);
-        return (it != m_tools.constEnd()) ? it.value().category : QString();
     }
 
 private:

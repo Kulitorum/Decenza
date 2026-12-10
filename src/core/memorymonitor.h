@@ -18,8 +18,6 @@ class QQmlApplicationEngine;
 class MemoryMonitor : public QObject {
     Q_OBJECT
 
-    Q_PROPERTY(double currentRssMB READ currentRssMB NOTIFY sampleTaken)
-    Q_PROPERTY(double peakRssMB READ peakRssMB NOTIFY sampleTaken)
     Q_PROPERTY(int qobjectCount READ qobjectCount NOTIFY sampleTaken)
 
 public:
@@ -40,9 +38,6 @@ public:
     double peakRssMB() const;
     double startupRssMB() const;
     int qobjectCount() const { return m_lastQObjectCount; }
-    quint64 currentRssBytes() const { return m_lastRss; }
-    quint64 peakRssBytes() const { return m_peakRss; }
-    quint64 startupRssBytes() const { return m_startupRss; }
 
     QJsonObject toJson() const;
     QString toSummaryString() const;

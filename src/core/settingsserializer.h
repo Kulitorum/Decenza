@@ -38,11 +38,4 @@ public:
      * @return List of keys for sensitive data (API keys, passwords).
      */
     static QStringList sensitiveKeys();
-
-private:
-    // Helper to convert QVariant to JSON-compatible value
-    static QJsonValue variantToJson(const QVariant& value);
-
-    // Helper to convert JSON value back to QVariant
-    static QVariant jsonToVariant(const QJsonValue& value, const QString& key);
 };

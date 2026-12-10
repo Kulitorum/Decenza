@@ -4,7 +4,6 @@
 #include "core/settings_decent.h"
 #include "network/httpauth.h"
 
-#include <QDesktopServices>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaEnum>
@@ -13,16 +12,10 @@
 #include <QNetworkRequest>
 #include <QUrl>
 #include <QUrlQuery>
-#include <QUuid>
 
 #include <algorithm>
 
 namespace {
-void openInBrowser(const QUrl& url) {
-    if (!QDesktopServices::openUrl(url))
-        DIAG_WARN(DECENT, "DecentAccount") << "no browser could open" << url.host();
-}
-
 // How a request ended, for the log: time taken, HTTP status, Qt's error code.
 QString replyOutcome(const QNetworkReply* reply, const QElapsedTimer& timer) {
     return QStringLiteral("after %1 ms, HTTP %2, %3")
@@ -79,12 +72,6 @@ DecentAccount::DecentAccount(QNetworkAccessManager* network, SettingsDecent* set
 {
     connect(m_settings, &SettingsDecent::accountChanged, this, &DecentAccount::stateChanged);
     connect(m_settings, &SettingsDecent::machinesChanged, this, &DecentAccount::machinesChanged);
-    connect(this, &DecentAccount::accountUrlReady, this,
-            [this](const QString& requestId, const QUrl& url) {
-        if (requestId != m_browserRequestId) return;
-        m_browserRequestId.clear();
-        openInBrowser(url);
-    });
 }
 
 DecentAccount::State DecentAccount::state() const {
@@ -302,11 +289,6 @@ void DecentAccount::reportAuthFailure() {
     m_settings->setNeedsSignIn(true);
     DIAG_WARN(DECENT, "DecentAccount") << "the server rejected the stored credentials (HTTP 401); "
                                           "Decent uploads stop until the account is signed in again";
-}
-
-void DecentAccount::openAccountInBrowser() {
-    m_browserRequestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    requestAccountUrl(m_browserRequestId);
 }
 
 void DecentAccount::requestAccountUrl(const QString& requestId) {

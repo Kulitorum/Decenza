@@ -199,10 +199,7 @@ public:
     // Async writes — all emit packagesChanged() on success.
     // The map carries package fields plus grinder identity (brand/model/burrs);
     // rpmCapable is derived from the registry, not taken from the map.
-    Q_INVOKABLE void requestCreatePackage(const QVariantMap& package);     // packageCreated()
-    // Request-correlated completion for HTTP clients. The legacy packageCreated
-    // signal is suppressed for this request so unrelated listeners cannot
-    // mistake a remote completion for their own pending save.
+    // Request-correlated completion: only this caller hears the result.
     void requestCreatePackageWithCompletion(const QVariantMap& package, QObject* context,
                                             PackageCreateCompletion completion);
     Q_INVOKABLE void requestUpdatePackage(qint64 packageId, const QVariantMap& fields); // packageUpdated()
@@ -422,7 +419,6 @@ signals:
     void inventoryFailed(const QString& reason);
     void packageReady(qint64 packageId, const QVariantMap& package); // empty if not found
     void packageFailed(qint64 packageId, const QString& reason);
-    void packageCreated(qint64 packageId, const QVariantMap& package); // id -1 on failure
     void packageUpdated(qint64 packageId, bool success);
     // Emitted immediately BEFORE packageUpdated(id, false) when the update failed
     // for a reason the caller can act on — currently only "nameInUse"
@@ -453,8 +449,7 @@ private:
                                    std::optional<QVariantMap> expectedEditable,
                                    bool emitLegacyCompletionSignals);
     void requestCreatePackageImpl(const QVariantMap& packageMap, QObject* completionContext,
-                                  PackageCreateCompletion completion,
-                                  bool emitLegacyCompletionSignals);
+                                  PackageCreateCompletion completion);
     void requestDeletePackageImpl(qint64 packageId, QObject* completionContext,
                                   PackageDeleteCompletion completion,
                                   bool emitLegacyCompletionSignals);

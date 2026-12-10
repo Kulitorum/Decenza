@@ -54,8 +54,8 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
     // McpToolRegistry::categoryMinLevel taxonomy: read/control/settings;
     // anything else is rejected as deny-all). Makes a paid outbound
     // call to the configured AI provider and emits AIManager signals
-    // the in-app advisor's QML overlay listens to (lastRecommendation,
-    // recommendationReceived). The call is rejected when isAnalyzing
+    // the in-app advisor's QML overlay listens to
+    // (recommendationReceived). The call is rejected when isAnalyzing
     // is already true, both up-front and after the background DB load
     // hops back to the main thread (race window).
     registry->registerAsyncTool(

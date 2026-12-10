@@ -63,12 +63,6 @@ QVariantList SensorCalibrationService::sensors() const { return snapshot().value
 QString SensorCalibrationService::errorMessage() const { return replicaConnected() ? m_state->errorMessage() : QStringLiteral("Sensor calibration is disconnected"); }
 bool SensorCalibrationService::connected() const { return ready() && snapshot().value(QStringLiteral("connected")).toBool(); }
 int SensorCalibrationService::sensorCount() const { return static_cast<int>(snapshot().value(QStringLiteral("sensors")).toList().size()); }
-QVariantMap SensorCalibrationService::sensorState(int sensor) const
-{
-    const QVariantList sensors = snapshot().value(QStringLiteral("sensors")).toList();
-    return sensor >= 0 && sensor < sensors.size() ? sensors.at(sensor).toMap() : QVariantMap();
-}
-
 QString SensorCalibrationService::newRequestId() const
 {
     return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();

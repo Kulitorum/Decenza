@@ -2,7 +2,6 @@
 #include "capabilitytoken.h"
 #include "settings.h"
 
-#include <QUuid>
 #include <QRandomGenerator>
 
 SettingsMcp::SettingsMcp(QObject* parent)
@@ -45,11 +44,6 @@ void SettingsMcp::setMcpConfirmationLevel(int level) {
 
 QString SettingsMcp::mcpApiKey() const {
     return m_settings.value("mcp/apiKey", "").toString();
-}
-
-void SettingsMcp::regenerateMcpApiKey() {
-    m_settings.setValue("mcp/apiKey", QUuid::createUuid().toString(QUuid::WithoutBraces));
-    emit mcpApiKeyChanged();
 }
 
 // --- Remote MCP connector ---

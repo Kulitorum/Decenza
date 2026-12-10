@@ -77,7 +77,6 @@ public:
     Q_INVOKABLE void nextShot();
     Q_INVOKABLE void selectShot(int index);
     Q_INVOKABLE void save();
-    Q_INVOKABLE void resetToFactory();
 
 signals:
     void multiplierChanged();

@@ -111,11 +111,6 @@ public:
      */
     Q_INVOKABLE QString getConversationText() const;
 
-    /**
-     * Get the system prompt used for this conversation (for AI report)
-     */
-    Q_INVOKABLE QString getSystemPrompt() const { return m_systemPrompt; }
-
     // What changed between this shot and the previous shot in this conversation,
     // as a field on the turn's payload rather than a prose banner glued to the
     // front of it. Empty object when there is no previous shot to compare with;

@@ -449,7 +449,6 @@ void TranslationManager::setTranslation(const QString& key, const QString& trans
         if (!wasOverride) m_userOverrides.remove(key);
         DIAG_WARN(APP, "TranslationManager") << "Edit of" << key << "was NOT saved and has been rolled back";
         emit translationsChanged();
-        emit translationChanged(key);
         return;
     }
 
@@ -464,26 +463,6 @@ void TranslationManager::setTranslation(const QString& key, const QString& trans
     recalculateUntranslatedCount();
     m_translationVersion++;
     emit translationsChanged();
-    emit translationChanged(key);
-}
-
-void TranslationManager::deleteTranslation(const QString& key)
-{
-    if (m_translations.contains(key)) {
-        const QString previous = m_translations.value(key);
-        m_translations.remove(key);
-        if (!saveTranslations()) {
-            m_translations[key] = previous;   // deletion not persisted; do not show it as gone
-            DIAG_WARN(APP, "TranslationManager") << "Deletion of" << key << "was NOT saved and has been rolled back";
-            emit translationsChanged();
-            emit translationChanged(key);
-            return;
-        }
-        recalculateUntranslatedCount();
-        m_translationVersion++;
-        emit translationsChanged();
-        emit translationChanged(key);
-    }
 }
 
 // --- Language management ---
@@ -2000,22 +1979,6 @@ void TranslationManager::onTranslationUploaded(QNetworkReply* reply)
 
 // --- Utility ---
 
-QVariantList TranslationManager::getUntranslatedStrings() const
-{
-    QVariantList result;
-
-    for (auto it = m_stringRegistry.constBegin(); it != m_stringRegistry.constEnd(); ++it) {
-        if (!m_translations.contains(it.key()) || m_translations.value(it.key()).isEmpty()) {
-            result.append(QVariantMap{
-                {"key", it.key()},
-                {"fallback", it.value()}
-            });
-        }
-    }
-
-    return result;
-}
-
 QVariantList TranslationManager::getAllStrings() const
 {
     QVariantList result;
@@ -2120,11 +2083,6 @@ int TranslationManager::getTranslationPercent(const QString& langCode) const
     }
 
     return (translated * 100) / total;
-}
-
-QVariantList TranslationManager::getGroupedStrings() const
-{
-    return getGroupedStringsPage(0, std::numeric_limits<int>::max());
 }
 
 QVariantList TranslationManager::getGroupedStringsPage(int offset, int limit) const
@@ -2251,75 +2209,6 @@ bool TranslationManager::setGroupTranslation(const QString& fallback, const QStr
     m_translationVersion++;
     emit translationsChanged();
     return true;
-}
-
-bool TranslationManager::isGroupSplit(const QString& fallback) const
-{
-    QStringList keys = getKeysForFallback(fallback);
-    if (keys.size() <= 1) return false;
-
-    QString firstTranslation;
-    bool hasFirst = false;
-
-    for (const QString& key : keys) {
-        QString translation = m_translations.value(key);
-        if (!translation.isEmpty()) {
-            if (!hasFirst) {
-                firstTranslation = translation;
-                hasFirst = true;
-            } else if (translation != firstTranslation) {
-                return true;  // Different translations found
-            }
-        }
-    }
-
-    return false;
-}
-
-void TranslationManager::mergeGroupTranslation(const QString& key)
-{
-    // Find the fallback for this key
-    QString fallback = m_stringRegistry.value(key);
-    if (fallback.isEmpty()) return;
-
-    // Find the most common translation among keys with this fallback
-    QStringList keys = getKeysForFallback(fallback);
-    QMap<QString, int> translationCounts;
-
-    for (const QString& k : keys) {
-        QString translation = m_translations.value(k);
-        if (!translation.isEmpty()) {
-            translationCounts[translation]++;
-        }
-    }
-
-    // Find the most common translation
-    QString mostCommon;
-    int maxCount = 0;
-    for (auto it = translationCounts.constBegin(); it != translationCounts.constEnd(); ++it) {
-        if (it.value() > maxCount) {
-            maxCount = it.value();
-            mostCommon = it.key();
-        }
-    }
-
-    // Set this key to use the most common translation
-    if (!mostCommon.isEmpty()) {
-        // Rollback on a refused save, like every other edit path: no QML calls this today, but
-        // it is a Q_INVOKABLE — one line of QML away from reachable — and an exposed mutator
-        // that displays a change it could not persist is the exact bug this file kept growing.
-        const bool hadPrevious = m_translations.contains(key);
-        const QString previous = m_translations.value(key);
-        m_translations[key] = mostCommon;
-        if (!saveTranslations()) {
-            if (hadPrevious) m_translations[key] = previous;
-            else m_translations.remove(key);
-            DIAG_WARN(APP, "TranslationManager") << "Group merge for" << key << "was NOT saved and has been rolled back";
-            return;
-        }
-        m_translationVersion++;
-        emit translationsChanged();
-    }
 }
 
 int TranslationManager::uniqueStringCount() const

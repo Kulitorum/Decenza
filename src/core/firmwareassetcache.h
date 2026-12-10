@@ -35,16 +35,8 @@ struct MetaJson {
     qint64   downloadedAtEpoch = 0; // wall-clock seconds since epoch
 };
 
-// JSON encode / decode. parseMeta returns std::nullopt on malformed
-// input or wrong field types (e.g. a string where a number is required).
-inline QByteArray serializeMeta(const MetaJson& meta) {
-    QJsonObject obj;
-    obj.insert(QStringLiteral("etag"),              meta.etag);
-    obj.insert(QStringLiteral("version"),           static_cast<qint64>(meta.version));
-    obj.insert(QStringLiteral("downloadedAtEpoch"), meta.downloadedAtEpoch);
-    return QJsonDocument(obj).toJson(QJsonDocument::Compact);
-}
-
+// Returns std::nullopt on malformed input or wrong field types (e.g. a
+// string where a number is required).
 inline std::optional<MetaJson> parseMeta(const QByteArray& json) {
     QJsonParseError err;
     QJsonDocument doc = QJsonDocument::fromJson(json, &err);
@@ -77,23 +69,6 @@ inline std::optional<MetaJson> parseMeta(const QByteArray& json) {
     meta.version           = static_cast<uint32_t>(versionV.toVariant().toLongLong());
     meta.downloadedAtEpoch = atV.toVariant().toLongLong();
     return meta;
-}
-
-// Compute the HTTP Range header to resume a partial download. Returns
-// std::nullopt when a Range isn't appropriate (empty cache, full cache,
-// or cache already larger than server's expected total — which means
-// the cache is stale or corrupt and must be wiped).
-//
-// `expectedTotal < 0` means "server total unknown" — we still want to
-// resume from whatever's already on disk.
-inline std::optional<QByteArray> rangeHeaderFor(qint64 existingSize, qint64 expectedTotal) {
-    if (existingSize <= 0) {
-        return std::nullopt;
-    }
-    if (expectedTotal >= 0 && existingSize >= expectedTotal) {
-        return std::nullopt;
-    }
-    return QByteArray("bytes=") + QByteArray::number(existingSize) + "-";
 }
 
 struct FirmwareCatalogEntry {
@@ -201,21 +176,11 @@ public:
     Channel channel() const { return m_channel; }
     void setChannel(Channel channel);
 
-    // Compatibility diagnostic string: now the selected bundled resource path.
-    QString currentUrl() const;
-
     QString cachePath() const;                // <root>/bootfwupdate.dat
     QString metaPath() const;                 // <root>/bootfwupdate.dat.meta.json
     std::optional<Header> cachedHeader() const;
-    std::optional<MetaJson> cachedMeta() const { return m_meta; }
-
-    // True when `headerVersion` agrees with the version the sidecar recorded
-    // for the ETag this channel is currently serving — the check that tells a
-    // genuine partial of this revision apart from a leftover of another one.
-    bool versionMatchesMeta(uint32_t headerVersion) const;
 
     std::optional<FirmwareCatalogEntry> selectedEntry(QString* error = nullptr) const;
-    QString selectedVersionLabel() const;
     QString selectedChannelLabel() const;
     QString selectedReleaseNotes() const;
     bool usesBundledSource() const { return !hasCacheOverride(); }
@@ -243,7 +208,6 @@ private:
     bool hasCacheOverride() const;
     void ensureCacheDir() const;
     void loadMetaFromDisk();
-    void saveMetaToDisk();
     void failDownload(const QString& reason);
 
     QNetworkAccessManager* m_manager      = nullptr;

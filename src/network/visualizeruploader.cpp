@@ -580,9 +580,7 @@ void VisualizerUploader::onUploadFinished(QNetworkReply* reply)
         if (!shotId.isEmpty()) {
             m_lastShotUrl = QString::fromLatin1(VISUALIZER_BASE_URL) + QStringLiteral("/shots/") + shotId;
             m_lastUploadStatus = tr_("visualizer.status.uploadSuccess", "Upload successful");
-            emit lastShotUrlChanged();
             emit lastUploadStatusChanged();
-            emit uploadSuccess(shotId, m_lastShotUrl);
             // Authoritative C++ writeback path: carry the originating
             // local shots.id so MainController can persist the link
             // regardless of which (if any) UI page is alive.
@@ -1200,13 +1198,8 @@ bool VisualizerUploader::validateUpload(const ShotProjection& shot)
         const QString reason = tr_("visualizer.skip.maintenance", "maintenance profile (%1)").arg(beverageType);
         m_lastUploadStatus = tr_("visualizer.status.skipped", "Skipped: %1").arg(reason);
         emit lastUploadStatusChanged();
-        // Policy skip, not an error — uploadSkipped lets the page clear its
-        // in-flight flags without surfacing a red error to UI listeners that
-        // treat uploadFailed as a real failure. The page wraps the reason
-        // with a translated "Upload skipped:" prefix; emit just the reason
-        // payload so the C++ "Skipped:" prefix doesn't double up.
+        // Policy skip, not an error: reported through m_jobSkipReason, not uploadFailed.
         m_jobSkipReason = reason;
-        emit uploadSkipped(reason);
         DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Skipping upload for maintenance profile:" << beverageType;
         return false;
     }
@@ -1226,10 +1219,8 @@ bool VisualizerUploader::validateUpload(const ShotProjection& shot)
         const QString reason = tr_("visualizer.skip.tooShort", "shot too short (%1s < %2s)").arg(duration, 0, 'f', 1).arg(minDuration, 0, 'f', 0);
         m_lastUploadStatus = tr_("visualizer.status.skipped", "Skipped: %1").arg(reason);
         emit lastUploadStatusChanged();
-        // Policy skip, not an error — see uploadSkipped rationale on the
-        // maintenance branch above. Emit just the reason payload.
+        // Policy skip, not an error — see the maintenance branch above.
         m_jobSkipReason = reason;
-        emit uploadSkipped(reason);
         DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Shot too short, not uploading";
         return false;
     }

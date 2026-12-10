@@ -1243,7 +1243,6 @@ void MainController::loadShotWithMetadataForRequest(const QString& requestId, qi
 void MainController::finishShotMetadataLoad(qint64 shotId, bool success,
                                              const QString& requestId)
 {
-    emit shotMetadataLoaded(shotId, success);
     if (!requestId.isEmpty())
         emit shotMetadataLoadRequestCompleted(requestId, shotId, success);
 }
@@ -2379,7 +2378,7 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
     m_recipeStorage->requestTouchLastUsed(recipeId);
     m_applyingRecipe = false;
 
-    // Queued like shotMetadataLoaded: lands after the queued dose write, so
+    // Queued: lands after the queued dose write, so
     // a UI navigating on this signal shows the recipe's dose, not the
     // profile default.
     m_recipeApplyQueue.finishLater(this, applyGeneration,
@@ -2809,14 +2808,6 @@ void MainController::copyToClipboard(const QString& text) {
         cb->setText(text, QClipboard::Clipboard);
         DIAG_DEBUG(APP, "MainController") << "Copied to clipboard:" << text;
     }
-}
-
-QString MainController::pasteFromClipboard() const {
-    auto* cb = QGuiApplication::clipboard();
-    if (!cb) return {};
-    QString text = cb->text(QClipboard::Clipboard);
-    DIAG_DEBUG(APP, "MainController") << "Paste from clipboard:" << text;
-    return text;
 }
 
 void MainController::onShotSettingsReported(double deviceSteamTargetC, int deviceSteamDurationSec,
@@ -4677,7 +4668,6 @@ void MainController::onEspressoCycleStarted() {
         emit goalsChanged();
     }
     m_lastFlow = 0;
-    m_tareDone = true;
     if (m_shotDataModel) {
         m_shotDataModel->clear();
     }
@@ -5050,7 +5040,6 @@ void MainController::onShotEnded() {
                     // Now that we have a valid shot ID, show the metadata page
                     if (showPostShot) {
                         DIAG_DEBUG(SHOT, "MainController") << "Showing post-shot review page with shotId:" << shotId;
-                        emit shotEndedShowMetadata(shotId);
                         emit shotEndedShowMetadataForOperation(shotId, completedOperationId);
                     }
                 } else {
@@ -5065,7 +5054,6 @@ void MainController::onShotEnded() {
                     // shot via lastSavedShotId).
                     if (showPostShot) {
                         DIAG_WARN(STORAGE, "MainController") << "Shot save failed - leaving espresso page without a review target";
-                        emit shotEndedShowMetadata(0);
                         emit shotEndedShowMetadataForOperation(0, completedOperationId);
                     }
                 }
@@ -5091,9 +5079,8 @@ void MainController::onShotEnded() {
     } else {
         DIAG_WARN(STORAGE, "MainController") << "Could not save shot - history not ready!";
 
-        // Leave the espresso page; 0 = no shot to review (see signal doc).
+        // Leave the espresso page; 0 = no shot to review (see shotEndedShowMetadataForOperation).
         if (showPostShot) {
-            emit shotEndedShowMetadata(0);
             emit shotEndedShowMetadataForOperation(0, completedOperationId);
         }
     }
@@ -5118,7 +5105,7 @@ void MainController::onShotEnded() {
     // callback above, once the row exists. Do NOT upload here — before
     // save there is no row to upload from or to link.
 
-    // Note: shotEndedShowMetadata is emitted from the shotSaved callback above,
+    // Note: shotEndedShowMetadataForOperation is emitted from the shotSaved callback above,
     // after m_lastSavedShotId is set, so PostShotReviewPage gets a valid shot ID.
     // That path logs the outcome ("Showing post-shot review page"), so nothing here.
 

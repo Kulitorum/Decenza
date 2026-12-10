@@ -358,7 +358,6 @@ private:
     // connection's context is gone either way.
     bool m_awaitingFirmwareUpdateAck = false;
     QString m_lastPowerEventReason;
-    int m_lastPowerEventCode = -1;
     // Set on intentional shutdown paths so onDisconnected logs the close as
     // expected and skips noisy follow-up handling. Set at:
     //   - disconnectFromScale (user close)

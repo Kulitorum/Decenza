@@ -568,37 +568,15 @@ public:
     // thread, pass by value — ProfileManager itself is main-thread-only.
     QString beverageTypeForTitle(const QString& profileTitle) const;
     QHash<QString, QString> beverageTypeByTitleSnapshot() const;
-    // Installed-catalog lookup: profile title (trimmed, lower-cased) → base
-    // espresso_temperature (°C). Read-only web/MCP recipe surfaces fold this
-    // with the recipe's stored offset to show the RESULTING brew temperature
-    // (a recipe carries only the offset). Same snapshot-on-main-thread contract
-    // as beverageTypeByTitleSnapshot for background-thread closures.
-    QHash<QString, double> espressoTempByTitleSnapshot() const;
     // Exact-title snapshot used by ShotServer's recipe shot-plan projection.
     // Profile frames were already read during refreshProfiles(); request
     // handlers must not reopen profile files on the UI thread.
     QHash<QString, RecipeProfileDisplayNumbers> recipeProfileDisplaySnapshot() const;
     QHash<QString, WaterAmount::ProfileDefaults> recipeBrewDefaultsSnapshot() const;
 
-    // Installed titles, EXACT — not trimmed or lower-cased like the two
-    // snapshots above. Those are lookups where a near-match is better than
-    // nothing; this one answers "will this recipe activate", and activation
-    // resolves through findProfileByTitle, which compares exactly. Reusing a
-    // case-folded key here would let the web call a recipe fine that the app
-    // marks as missing its profile — the surface drift CLAUDE.md warns about.
-    // Same snapshot-on-main-thread contract as the two above.
-    QSet<QString> installedTitlesSnapshot() const {
-        QSet<QString> titles;
-        titles.reserve(m_allProfiles.size());
-        for (const ProfileInfo& info : m_allProfiles)
-            titles.insert(info.title);
-        return titles;
-    }
-
     // === Read-only protection ===
     Q_INVOKABLE bool isCurrentProfileReadOnly() const;
     Q_INVOKABLE bool isBuiltInFilename(const QString& filename) const;
-    Q_INVOKABLE bool resetProfileToDefault(const QString& filename);
 
     // === Profile editing ===
     Q_INVOKABLE void uploadProfileFromParams(const QVariantMap& profileParams);

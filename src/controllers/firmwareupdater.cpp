@@ -613,7 +613,6 @@ void FirmwareUpdater::beginErasePhase() {
         failWith(QStringLiteral("No DE1 transport configured"), false);
         return;
     }
-    m_eraseInProgressSeen = false;
     m_eraseRequestAcked   = false;
 
     // Subscribe to write ACKs before the erase request goes out, so its own
@@ -744,8 +743,7 @@ void FirmwareUpdater::loadCachedPayload() {
     m_firmwareBytes = f.readAll();
 
     // Fingerprint what we are about to write to flash. The cache now rejects
-    // a spliced file before it gets here (FirmwareAssetCache::versionMatchesMeta
-    // on the resume path, plus the size ceiling and structural checks in
+    // a spliced file before it gets here (the size ceiling and structural checks in
     // validateFile), so this is no longer the only line of defence — but it is
     // the only one that states, in a submitted log, exactly which bytes went
     // to the machine. Compare against the selected Decaid manifest entry.
@@ -918,7 +916,6 @@ void FirmwareUpdater::onFwMapResponse(uint16_t windowIncrement, uint8_t fwToEras
         if (fwToErase == 1) {
             // "Still erasing." Older firmware emits this before the
             // completion notification; v1333+ skips it. Informational.
-            m_eraseInProgressSeen = true;
             return;
         }
         if (windowIncrement != 0 || fwToMap != 1) {

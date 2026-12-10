@@ -738,7 +738,6 @@ void MachineState::updatePhase() {
                 m_hotWaterTareBaseline = 0.0;
                 m_hotWaterTareTimeMs = 0;
                 m_hotWaterMaxEffectiveWeight = 0.0;
-                m_hotWaterSawTriggerWeight = -1.0;
                 m_hotWaterTargetAdjustG = 0.0;
                 m_lastAutoTareTime = 0;  // Reset holdoff for new flow cycle
                 m_preinfusionVolume = 0.0;
@@ -1206,7 +1205,6 @@ void MachineState::finishWaterCapture(bool interrupted, bool allowLearning)
                 .arg(overshoot, 0, 'f', 2).arg(n + 1));
         }
     }
-    m_hotWaterSawTriggerWeight = -1;
     emit hotWaterResultReady(m_waterCycleId, m_waterResult.toMap());
 }
 
@@ -1257,7 +1255,6 @@ void MachineState::checkStopAtWeightHotWater(double weight) {
         m_stopAtWeightTriggered = true;
         m_hotWaterFrozenWeight = effectiveWeight;      // Freeze UI display at trigger weight
         m_waterTriggerWeight = qMax(0.0, weight - m_waterWeightReference + m_waterWeightOffset);
-        m_hotWaterSawTriggerWeight = weight;            // Raw scale weight for learning overshoot
         // INFO: the stop itself is the user-facing answer to "why did my hot
         // water stop there". Once per dispense.
         SAW_INFO_STDERR("HotWater",
@@ -1511,9 +1508,8 @@ void MachineState::updatePreShotZeroOffset(double offsetG) {
     emit scaleWeightChanged();
 }
 
-void MachineState::updateCachedFlowRates(double flowRate, double flowRateShort) {
+void MachineState::updateCachedFlowRates(double flowRate) {
     m_cachedFlowRate = flowRate;
-    m_cachedFlowRateShort = flowRateShort;
     if (m_flowRateEmitTimer.elapsed() >= 100) {  // 10Hz cap
         m_flowRateEmitTimer.restart();
         m_flowRateTrailingTimer->stop();

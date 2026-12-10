@@ -47,9 +47,6 @@ public:
     QString currentFile() const { return m_currentFile; }
     QString statusMessage() const { return m_statusMessage; }
 
-    // Detect default DE1 app profiles path
-    Q_INVOKABLE QString detectDE1AppProfilesPath() const;
-
     // Convert all .tcl files from source to destination directory
     // Returns true if conversion started, false if already running or paths invalid
     // If overwriteExisting is false, profiles that already exist will be skipped

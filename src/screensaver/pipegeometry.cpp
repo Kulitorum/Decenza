@@ -140,15 +140,6 @@ void PipeElbowGeometry::setPipeRadius(float radius)
     emit pipeRadiusChanged();
 }
 
-void PipeElbowGeometry::setBendRadius(float radius)
-{
-    if (qFuzzyCompare(m_bendRadius, radius))
-        return;
-    m_bendRadius = radius;
-    updateGeometry();
-    emit bendRadiusChanged();
-}
-
 void PipeElbowGeometry::setSides(int sides)
 {
     if (m_sides == sides || sides < 3)

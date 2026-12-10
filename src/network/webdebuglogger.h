@@ -57,9 +57,6 @@ public:
     // destroyed logger — see the comment on create().
     ~WebDebugLogger() override;
 
-    // Get recent log lines (for polling)
-    QStringList getLines(int afterIndex, int* lastIndex = nullptr) const;
-
     // Get all lines in buffer
     QStringList getAllLines() const;
 

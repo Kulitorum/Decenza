@@ -134,7 +134,6 @@ void SettingsAI::setProviderModel(const QString& providerId, const QString& mode
     if (providerId.isEmpty()) return;
     if (providerModel(providerId) != modelId) {
         m_settings.setValue("ai/model/" + providerId, modelId);
-        emit providerModelChanged();
         emit configurationChanged();
     }
 }

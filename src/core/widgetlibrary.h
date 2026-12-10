@@ -78,18 +78,10 @@ public:
     Q_INVOKABLE bool hasThumbnail(const QString& entryId) const;
     Q_INVOKABLE bool hasThumbnailCompact(const QString& entryId) const;
 
-    /// Request QML to capture a thumbnail for the given entry (async, fire-and-forget)
-    Q_INVOKABLE void triggerThumbnailCapture(const QString& entryId);
-
-    // Filtering
-    Q_INVOKABLE QVariantList entriesByType(const QString& type) const;
-
 signals:
     void entriesChanged();
     void selectedEntryIdChanged();
     void entryAdded(const QString& entryId);
-    void entryRemoved(const QString& entryId);
-    void requestThumbnailCapture(const QString& entryId);
     void thumbnailSaved(const QString& entryId);
 
 private:

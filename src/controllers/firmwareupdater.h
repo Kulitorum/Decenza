@@ -246,14 +246,6 @@ private:
     qsizetype   m_chunksQueued     = 0;   // handed to BleTransport
     qsizetype   m_chunksAcked      = 0;   // confirmed by DE1 via writeComplete
 
-    // Erase state. de1app's spec describes *two* notifications — fwToErase=1
-    // (in progress), then fwToErase=0 (complete) — but v1333+ sends only the
-    // second, so progression cannot be gated on having seen the first. This
-    // records whether it arrived, for the log and for older firmware; the
-    // transition is driven by the completion notification alone (with the
-    // post-erase timer as fallback).
-    bool        m_eraseInProgressSeen = false;
-
     // Dismissed-version memory. When the user taps the banner's "x",
     // availableVersion is pinned here; subsequent checks that return
     // the same version don't re-surface the banner. A strictly newer

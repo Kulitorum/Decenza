@@ -53,7 +53,6 @@ public:
     double extractionDuration() const { return m_extractionEndTime; }
     bool isTareComplete() const { return m_tareState == TareState::Complete; }
     double currentWeight() const { return m_weight; }
-    TareState tareState() const { return m_tareState; }
     bool isSawSettling() const { return m_sawSettling; }
 
     // Configuration
@@ -120,10 +119,6 @@ signals:
     void weightBaselineReady(double time, double weight);
     void weightSourceUsed(const QString& source);
 
-    // Stop conditions
-    void stopAtWeightReached();
-    void perFrameWeightReached(int frameNumber);
-
     // SAW learning - emits drip (grams after stop) and flow rate for learning
     void sawLearningComplete(double drip, double flowAtStop, double overshoot);
 
@@ -132,7 +127,6 @@ signals:
     void shotProcessingReady();
 
 private slots:
-    void onTareTimeout();
     void onDisplayTimerTick();
     void onSettlingComplete();
 
@@ -166,7 +160,6 @@ private:
     double m_flowRate = 0;
     double m_smoothedFlowRate = 0.0;  // EMA-smoothed flow rate for display/recording
     bool m_flowRateInitialized = false; // First sample bootstraps EMA
-    double m_flowRateShort = 0;  // 500ms LSLR for SOW decisions (less stale than 1s)
     double m_targetWeight = 0;
     bool m_stopAtWeightTriggered = false;
     int m_frameWeightSkipSent = -1;  // Frame for which we've sent weight-based skip
@@ -237,7 +230,6 @@ private:
 
     // Tare state machine
     TareState m_tareState = TareState::Idle;
-    QTimer m_tareTimeout;
 
     // Display timer (for smooth UI updates between BLE samples)
     QTimer m_displayTimer;

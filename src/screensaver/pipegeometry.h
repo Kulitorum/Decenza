@@ -47,7 +47,6 @@ class PipeElbowGeometry : public QQuick3DGeometry {
     QML_ELEMENT
 
     Q_PROPERTY(float pipeRadius READ pipeRadius WRITE setPipeRadius NOTIFY pipeRadiusChanged)
-    Q_PROPERTY(float bendRadius READ bendRadius WRITE setBendRadius NOTIFY bendRadiusChanged)
     Q_PROPERTY(int sides READ sides WRITE setSides NOTIFY sidesChanged)
     Q_PROPERTY(int segments READ segments WRITE setSegments NOTIFY segmentsChanged)
 
@@ -57,9 +56,6 @@ public:
     float pipeRadius() const { return m_pipeRadius; }
     void setPipeRadius(float radius);
 
-    float bendRadius() const { return m_bendRadius; }
-    void setBendRadius(float radius);
-
     int sides() const { return m_sides; }
     void setSides(int sides);
 
@@ -68,7 +64,6 @@ public:
 
 signals:
     void pipeRadiusChanged();
-    void bendRadiusChanged();
     void sidesChanged();
     void segmentsChanged();
 

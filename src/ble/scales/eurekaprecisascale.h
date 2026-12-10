@@ -25,7 +25,6 @@ public slots:
 
     void setUnitToGrams();
     void turnOff();
-    void beepTwice();
 
 private slots:
     void onTransportConnected();

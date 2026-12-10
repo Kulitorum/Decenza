@@ -24,7 +24,6 @@ void FlowScale::setDose(double doseGrams) {
 }
 
 void FlowScale::tare() {
-    m_accumulatedWeight = 0.0;
     m_rawFlowIntegral = 0.0;
     setWeight(0.0);
     setFlowRate(0.0);
@@ -66,24 +65,17 @@ void FlowScale::updateEstimatedWeight() {
     if (estimatedCupWeight < 0.0)
         estimatedCupWeight = 0.0;
 
-    m_accumulatedWeight = estimatedCupWeight;
     setWeight(estimatedCupWeight);
 }
 
 void FlowScale::reset() {
-    m_accumulatedWeight = 0.0;
     m_rawFlowIntegral = 0.0;
     setWeight(0.0);
     setFlowRate(0.0);
 }
 
-void FlowScale::resetWeight() {
-    tare();  // Same as tare - reset accumulated weight
-}
-
 void FlowScale::setSimulatedWeight(double weight) {
     // Directly set weight from simulator (bypasses flow integration)
-    m_accumulatedWeight = weight;
     setWeight(weight);
 
     // Estimate flow rate from weight change (for display)

@@ -76,7 +76,6 @@ signals:
     void anthropicEndpointChanged();
     void openrouterApiKeyChanged();
     void tasteIntakeOnAskChanged();
-    void providerModelChanged();
 
     // Aggregate signal — emitted whenever any AI setting changes. Lets consumers
     // (e.g. AIManager) refresh all providers without subscribing to each signal.

@@ -343,11 +343,6 @@ void ProfileSaveHelper::cancelPending()
     m_pending.reset();
 }
 
-bool ProfileSaveHelper::hasPending() const
-{
-    return m_pending.has_value();
-}
-
 QString ProfileSaveHelper::downloadedProfilesPath()
 {
     QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);

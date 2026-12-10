@@ -147,10 +147,6 @@ void FlowCalibrationModel::save() {
     }
 }
 
-void FlowCalibrationModel::resetToFactory() {
-    setMultiplier(1.0);
-}
-
 void FlowCalibrationModel::loadCurrentShot() {
     if (m_currentIndex < 0 || m_currentIndex >= m_shotIds.size() || !m_storage || m_loading) return;
 

@@ -38,7 +38,6 @@ public:
     ~UsbScaleManager() override;
 
     bool isScaleConnected() const;
-    bool isScaleAvailable() const { return m_scaleAvailable; }
     UsbDecentScale* scale() const { return m_scale; }
 
     void startPolling();

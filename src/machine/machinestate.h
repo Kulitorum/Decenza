@@ -143,7 +143,7 @@ public:
     double smoothedScaleFlowRate() const;
 
     // Called by WeightProcessor (via signal) to update cached flow rate
-    void updateCachedFlowRates(double flowRate, double flowRateShort);
+    void updateCachedFlowRates(double flowRate);
     // WeightProcessor adopted (or cleared) the shot's post-tare zero. Public for the
     // same reason updateCachedFlowRates() is: it is wired from main.cpp across the
     // worker-thread boundary.
@@ -298,7 +298,6 @@ private:
 
     // Cached flow rates from WeightProcessor (updated via signal from worker thread)
     double m_cachedFlowRate = 0.0;
-    double m_cachedFlowRateShort = 0.0;
 
     // Throttled debug logging for scale weight during active phases
 
@@ -335,7 +334,6 @@ private:
     qint64 m_lastHotWaterTareWarnMs = 0;
     double m_hotWaterMaxEffectiveWeight = 0.0;  // Peak effective weight seen (guards baseline clearing)
     double m_hotWaterFrozenWeight = -1.0;       // Effective weight at SAW trigger (-1 = not frozen). Reset on every new flow cycle start.
-    double m_hotWaterSawTriggerWeight = -1.0;  // Raw scale weight at SAW trigger for learning overshoot (-1 = no trigger)
     double m_hotWaterTargetAdjustG = 0.0;      // This pour's -/+ on the saved water volume. Reset on every new flow cycle start and on a vessel change.
 
     void beginWaterCapture();

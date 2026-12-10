@@ -35,7 +35,6 @@ Item {
     property double recipeBaselineTemp: 0
     property var profileStepTemps: []
     property double recipeTempOffsetC: 0
-    readonly property double _yieldBaseline: baselineYieldG > 0 ? baselineYieldG : profileYield
     readonly property double _tempHlBaseline: recipeBaselineTemp > 0 ? recipeBaselineTemp : profileTemp
     property int grindRpm: RecipeContext.preferences.dyeGrinderRpm || 0
     property bool rpmCapable: RecipeContext.preferences.grinderRpmCapable === true
@@ -49,10 +48,6 @@ Item {
         return ""
     }
 
-    readonly property bool _tempOverride:
-        tempOverridden && Math.abs(overrideTemp - _tempHlBaseline) > 0.1
-    readonly property bool _yieldOverride:
-        yieldOverridden && _yieldBaseline > 0 && Math.abs(targetWeight - _yieldBaseline) > 0.1
     readonly property bool _isCleaning: isCleaning
 
     function _has(key) { return itemOrder && itemOrder.indexOf(key) !== -1 }
@@ -123,7 +118,6 @@ Item {
 
     readonly property string text: _formatted.text
     readonly property string _rich: _formatted.rich
-    readonly property color _color: planView.contentColor
 
     signal clicked()
     implicitWidth: planView.implicitWidth

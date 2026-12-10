@@ -270,8 +270,8 @@ NativeLayoutServiceSource::NativeLayoutServiceSource(SettingsNetwork* settings, 
         setErrorMessage(QStringLiteral("Layout settings are unavailable."));
         return;
     }
-    m_layoutChanged = connect(settings, &SettingsNetwork::layoutConfigurationChanged,
-                              this, [this] { publishSnapshot(true); });
+    connect(settings, &SettingsNetwork::layoutConfigurationChanged,
+            this, [this] { publishSnapshot(true); });
     connect(settings, &QObject::destroyed, this, [this] {
         m_settings.clear();
         setReady(false);

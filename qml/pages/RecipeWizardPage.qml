@@ -242,7 +242,6 @@ T.Page {
     // pills, and auto-naming). The wizard's own picker keeps the LONG forms
     // ("Latte / Cappuccino"); everything downstream uses the short ones.
     function drinkTypeLabel(t) { return DrinkType.longLabel(t) }
-    function drinkTypeIcon(t) { return DrinkType.icon(t) }
     function drinkTypeIcons(t) { return DrinkType.icons(t) }
 
     // --- form state (same vocabulary as the old composer) ------------------
@@ -1874,7 +1873,7 @@ T.Page {
         // window now — no collapse-to-summary).
         // Profile/bag seeds run synchronously so the details step is never
         // blank; the shot-history tier lands async via
-        // latestShotForBeanProfileReady and OVERWRITES them (history that
+        // RecipeContext.requestHistory and OVERWRITES them (history that
         // actually worked is the top priority — design D6), guarded by
         // _detailsUserEdited so a typed value is never clobbered.
         if (isTeaDrink) {

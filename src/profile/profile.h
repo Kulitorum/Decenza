@@ -204,7 +204,6 @@ public:
     void setMaximumFlow(double flow) { m_maximumFlow = flow; }
 
     double minimumPressure() const { return m_minimumPressure; }
-    void setMinimumPressure(double pressure) { m_minimumPressure = pressure; }
 
     // === Simple Profile Parameters (settings_2a/2b) ===
     // Used by Visualizer to reconstruct simple profiles
@@ -420,9 +419,6 @@ public:
 
     // Generate all frame data for upload (8 bytes each + extension frames + tail)
     QList<QByteArray> toFrameBytes() const;
-
-    // Generate a single frame for direct control mode
-    QByteArray toDirectControlFrame(int frameIndex, const ProfileFrame& frame) const;
 
     // === Read-Only Flag ===
     // Matches de1app's read_only field (integer):

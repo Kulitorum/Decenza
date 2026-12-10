@@ -1034,14 +1034,3 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
 
     return importOk;
 }
-
-QJsonValue SettingsSerializer::variantToJson(const QVariant& value)
-{
-    return QJsonValue::fromVariant(value);
-}
-
-QVariant SettingsSerializer::jsonToVariant(const QJsonValue& value, const QString& key)
-{
-    Q_UNUSED(key)
-    return value.toVariant();
-}

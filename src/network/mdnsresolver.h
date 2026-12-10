@@ -221,7 +221,6 @@ enum class BrowseBackend {
 };
 
 void setBrowseBackend(BrowseBackend backend);
-BrowseBackend browseBackend();
 
 /**
  * Which implementation resolves a ".local" HOSTNAME — the other half of the

@@ -719,25 +719,6 @@ qint64 WebDebugLogger::writtenSequence() const
     return *m_writtenSequence;
 }
 
-QStringList WebDebugLogger::getLines(int afterIndex, int* lastIndex) const
-{
-    QMutexLocker locker(&m_mutex);
-
-    if (lastIndex) {
-        *lastIndex = static_cast<int>(m_lines.size());
-    }
-
-    if (afterIndex >= m_lines.size()) {
-        return QStringList();
-    }
-
-    if (afterIndex <= 0) {
-        return m_lines;
-    }
-
-    return m_lines.mid(afterIndex);
-}
-
 QStringList WebDebugLogger::getAllLines() const
 {
     QMutexLocker locker(&m_mutex);

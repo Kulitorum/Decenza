@@ -492,22 +492,6 @@ function stateMatchesLocationHash(stateValue, hashValue) {
                               : current.route === parsed.entry.route
 }
 
-function sameStack(left, right) {
-    return JSON.stringify(normalizeStack(left)) === JSON.stringify(normalizeStack(right))
-}
-
-function isStackPrefix(prefix, stack) {
-    var safePrefix = normalizeStack(prefix)
-    var safeStack = normalizeStack(stack)
-    if (!safePrefix || !safeStack || safePrefix.length > safeStack.length)
-        return false
-    for (var i = 0; i < safePrefix.length; ++i) {
-        if (JSON.stringify(safePrefix[i]) !== JSON.stringify(safeStack[i]))
-            return false
-    }
-    return true
-}
-
 function commonStackPrefixLength(left, right) {
     var safeLeft = normalizeStack(left)
     var safeRight = normalizeStack(right)

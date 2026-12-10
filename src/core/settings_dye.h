@@ -90,9 +90,6 @@ private:
     // none), resolved from the active package (add-puckprep-equipment). The Edit
     // Equipment form prefills its checkboxes from this when adding new gear.
     Q_PROPERTY(QString dyePuckPrepCanonical READ dyePuckPrepCanonical NOTIFY dyePuckPrepChanged FINAL)
-    // One-line registry summary of the active basket (wall/flow/precision/dose),
-    // empty for none or a custom off-registry basket.
-    Q_PROPERTY(QString dyeBasketSummary READ dyeBasketSummary NOTIFY dyeBasketChanged FINAL)
     Q_PROPERTY(QString dyeGrinderSetting READ dyeGrinderSetting WRITE setDyeGrinderSetting NOTIFY dyeGrinderSettingChanged FINAL)
     // Grinder rpm dial-in (add-equipment-packages); shown only when the active
     // package's grinder is rpmCapable. 0 = unset.
@@ -198,7 +195,6 @@ public:
 
     QString dyeBasketBrand() const { return m_dyeBasketBrand; }
     QString dyeBasketModel() const { return m_dyeBasketModel; }
-    QString dyeBasketSummary() const { return m_dyeBasketSummary; }
     QString dyePuckPrepCanonical() const { return m_dyePuckPrepCanonical; }
 
     QString dyeGrinderSetting() const;

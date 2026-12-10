@@ -66,17 +66,6 @@ QString VisualizerImporter::authHeader() const {
     return QString::fromLatin1(basicAuthHeader(username, password));
 }
 
-QString VisualizerImporter::extractShotId(const QString& url) const {
-    QRegularExpression re(R"(visualizer\.coffee/(?:api/)?shots/([a-f0-9-]{36}))");
-    QRegularExpressionMatch match = re.match(url);
-
-    if (match.hasMatch()) {
-        return match.captured(1);
-    }
-
-    return QString();
-}
-
 void VisualizerImporter::importFromShotId(const QString& shotId) {
     if (shotId.isEmpty()) {
         m_lastError = tr_("visualizer.error.noShotId", "No shot ID provided");

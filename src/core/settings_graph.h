@@ -104,11 +104,6 @@ public:
     QString rightAxisMode() const;
     void setRightAxisMode(const QString& mode);
 
-    // Advance the right-axis mode one step and persist it, returning the new value. Three
-    // graphs share this control; the cycle order belongs in one place rather than being
-    // re-typed as a ternary chain in each of them.
-    Q_INVOKABLE QString cycleRightAxisMode();
-
     // Static and pure so the rules are testable without a settings store on disk.
 
     // Anything that is not 1, 2 or 3 — unset, zero, negative, non-numeric, 7 — is the default.

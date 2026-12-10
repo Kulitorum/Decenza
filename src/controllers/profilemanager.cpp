@@ -1403,23 +1403,6 @@ bool ProfileManager::isBuiltInFilename(const QString& filename) const {
     return QFile::exists(QStringLiteral(":/profiles/") + filename + QStringLiteral(".json"));
 }
 
-bool ProfileManager::resetProfileToDefault(const QString& filename) {
-    if (!isBuiltInFilename(filename)) return false;
-
-    // Remove user copies from all storage locations
-    if (m_profileStorage && m_profileStorage->isConfigured()) {
-        m_profileStorage->deleteProfile(filename);
-    }
-    QFile::remove(userProfilesPath() + "/" + filename + ".json");
-    QFile::remove(downloadedProfilesPath() + "/" + filename + ".json");
-
-    // Refresh and reload from the built-in QRC resource
-    refreshProfiles();
-    loadProfile(filename);
-    DIAG_DEBUG(PROFILES, "ProfileManager") << "Reset built-in profile to default:" << filename;
-    return true;
-}
-
 Profile ProfileManager::loadProfileByFilename(const QString& filename, bool* found) const {
     if (found) *found = true;
     // 1. ProfileStorage (SAF folder on Android). Reads WITHOUT consuming
@@ -1508,14 +1491,6 @@ QHash<QString, QString> ProfileManager::beverageTypeByTitleSnapshot() const {
     map.reserve(m_allProfiles.size());
     for (const ProfileInfo& info : m_allProfiles)
         map.insert(info.title.trimmed().toLower(), info.beverageType.trimmed().toLower());
-    return map;
-}
-
-QHash<QString, double> ProfileManager::espressoTempByTitleSnapshot() const {
-    QHash<QString, double> map;
-    map.reserve(m_allProfiles.size());
-    for (const ProfileInfo& info : m_allProfiles)
-        map.insert(info.title.trimmed().toLower(), info.espressoTemperature);
     return map;
 }
 

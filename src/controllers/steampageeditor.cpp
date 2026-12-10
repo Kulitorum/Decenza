@@ -147,26 +147,6 @@ bool SteamPageEditor::deletePreset(const QString& requestId, const QString& revi
                    {QStringLiteral("expectedName"), expectedName}}, requestId, revision);
 }
 
-bool SteamPageEditor::movePreset(const QString& requestId, const QString& revision,
-                                 int fromIndex, const QString& expectedFromName,
-                                 int toIndex, const QString& expectedToName)
-{
-    return submit(QStringLiteral("move-preset"),
-                  {{QStringLiteral("fromIndex"), fromIndex},
-                   {QStringLiteral("expectedFromName"), expectedFromName},
-                   {QStringLiteral("toIndex"), toIndex},
-                   {QStringLiteral("expectedToName"), expectedToName}}, requestId, revision);
-}
-
-bool SteamPageEditor::setPitcherWeight(const QString& requestId, const QString& revision,
-                                       int index, const QString& expectedName, double weightG)
-{
-    return submit(QStringLiteral("set-pitcher-weight"),
-                  {{QStringLiteral("index"), index},
-                   {QStringLiteral("expectedName"), expectedName},
-                   {QStringLiteral("weightG"), weightG}}, requestId, revision);
-}
-
 bool SteamPageEditor::storeCurrentPitcherWeight(const QString& requestId,
                                                 const QString& revision, int index,
                                                 const QString& expectedName)

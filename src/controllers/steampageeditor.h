@@ -40,11 +40,6 @@ public:
                                   const QString& name);
     Q_INVOKABLE bool deletePreset(const QString& requestId, const QString& expectedRevision,
                                   int index, const QString& expectedName);
-    Q_INVOKABLE bool movePreset(const QString& requestId, const QString& expectedRevision,
-                                int fromIndex, const QString& expectedFromName,
-                                int toIndex, const QString& expectedToName);
-    Q_INVOKABLE bool setPitcherWeight(const QString& requestId, const QString& expectedRevision,
-                                      int index, const QString& expectedName, double weightG);
     Q_INVOKABLE bool storeCurrentPitcherWeight(const QString& requestId, const QString& expectedRevision,
                                                int index, const QString& expectedName);
     Q_INVOKABLE bool clearPitcherWeight(const QString& requestId, const QString& expectedRevision,

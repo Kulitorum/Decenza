@@ -55,7 +55,6 @@ src/mcp/
 - `registerTool(name, description, inputSchema, handler, category)` — category is "read", "control", or "settings"
 - `listTools(accessLevel)` → JSON array filtered by access level
 - `callTool(name, arguments, accessLevel, confirmationLevel)` → JSON result
-- `hasTool(name)` → bool
 
 **McpResourceRegistry** — resource definitions + readers:
 - `registerResource(uri, name, description, mimeType, reader)`

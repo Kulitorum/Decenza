@@ -63,10 +63,6 @@ Item {
         loops: Animation.Infinite
     }
 
-    function fetchShots() {
-        ScreensaverService.refreshShotMap()
-    }
-
     function applyShotMapData(data) {
         if (!data || !data.shots)
             return

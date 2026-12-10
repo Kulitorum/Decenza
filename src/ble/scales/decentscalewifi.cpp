@@ -733,7 +733,6 @@ void DecentScaleWifi::onDisconnected() {
     m_loggedFrameShapes.clear();
     m_awaitingFirmwareUpdateAck = false;
     m_lastPowerEventReason.clear();
-    m_lastPowerEventCode = -1;
     m_userInitiatedShutdown = false;
 
     // Reconnect is owned by main.cpp's scaleReconnectTimer (it already runs
@@ -902,7 +901,6 @@ void DecentScaleWifi::handlePowerFrame(const QJsonObject& obj) {
     }
 
     m_lastPowerEventReason = reason;
-    m_lastPowerEventCode = reasonCode;
     // Mark the imminent disconnect as expected so onDisconnected logs it
     // accordingly instead of as an unexpected drop. Reconnect itself is
     // owned by main.cpp's scaleReconnectTimer.

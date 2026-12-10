@@ -61,9 +61,6 @@ public:
     enum class PreviousCrash { None, Pending, DiscardedOnExit, DiscardFailed };
     static PreviousCrash previousCrash();
 
-    /// Read and clear the crash log (call after showing to user)
-    static QString readAndClearCrashLog();
-
     /// Read the crash log without clearing it
     static QString readCrashLog();
 

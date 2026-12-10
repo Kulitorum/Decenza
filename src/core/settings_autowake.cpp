@@ -55,29 +55,6 @@ void SettingsAutoWake::setAutoWakeSchedule(const QVariantList& schedule) {
     emit autoWakeScheduleChanged();
 }
 
-void SettingsAutoWake::setAutoWakeDayEnabled(int dayIndex, bool enabled) {
-    if (dayIndex < 0 || dayIndex > 6) return;
-
-    QVariantList schedule = autoWakeSchedule();
-    QVariantMap day = schedule[dayIndex].toMap();
-    day["enabled"] = enabled;
-    schedule[dayIndex] = day;
-    setAutoWakeSchedule(schedule);
-}
-
-void SettingsAutoWake::setAutoWakeDayTime(int dayIndex, int hour, int minute) {
-    if (dayIndex < 0 || dayIndex > 6) return;
-    if (hour < 0 || hour > 23) return;
-    if (minute < 0 || minute > 59) return;
-
-    QVariantList schedule = autoWakeSchedule();
-    QVariantMap day = schedule[dayIndex].toMap();
-    day["hour"] = hour;
-    day["minute"] = minute;
-    schedule[dayIndex] = day;
-    setAutoWakeSchedule(schedule);
-}
-
 bool SettingsAutoWake::autoWakeStayAwakeEnabled() const {
     return m_settings.value("autoWake/stayAwakeEnabled", false).toBool();
 }

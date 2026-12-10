@@ -308,7 +308,6 @@ void MqttClient::connectWithHost(const QString& address)
     if (!m_isReconnecting) {
         m_reconnectAttempts = 0;
         m_slowRetryAnnounced = false;
-        emit reconnectAttemptsChanged();
     }
     m_isReconnecting = false;
     m_failureOverride.clear();
@@ -529,7 +528,6 @@ void MqttClient::onSessionUp()
     m_reconnectTimer.stop();
     m_reconnectAttempts = 0;
     m_slowRetryAnnounced = false;
-    emit reconnectAttemptsChanged();
 
     // "Connected" waits for the subscription acknowledgements (updateVerifiedState()).
     setupSubscriptions();
@@ -626,7 +624,6 @@ void MqttClient::disconnectFromBroker()
     m_attemptDeadline.stop();
     m_reconnectAttempts = 0;
     m_slowRetryAnnounced = false;
-    emit reconnectAttemptsChanged();
 
     if (m_pendingSocket)
         abandonSocket(m_pendingSocket);   // never reached Qt MQTT: no callback follows
@@ -851,20 +848,16 @@ void MqttClient::handleCommand(const QString& command)
             m_device->wakeUp();
             DIAG_DEBUG(NETWORK, "MqttClient") << "Wake command executed";
         }
-        emit commandReceived("wake");
     } else if (command == "sleep") {
         if (m_device) {
             m_device->goToSleep();
             DIAG_DEBUG(NETWORK, "MqttClient") << "Sleep command executed";
         }
-        emit commandReceived("sleep");
     } else if (command == "steam_on") {
         emit steamOnRequested();
-        emit commandReceived("steam_on");
         DIAG_DEBUG(NETWORK, "MqttClient") << "Steam on command executed";
     } else if (command == "steam_off") {
         emit steamOffRequested();
-        emit commandReceived("steam_off");
         DIAG_DEBUG(NETWORK, "MqttClient") << "Steam off command executed";
     } else if (command == "stop") {
         if (!stopAllowedInCurrentPhase()) {
@@ -879,7 +872,6 @@ void MqttClient::handleCommand(const QString& command)
         }
         DIAG_INFO(NETWORK, "MqttClient") << "Stop command accepted in phase" << m_machineState->phaseString();
         emit stopRequested();
-        emit commandReceived("stop");
     } else {
         DIAG_WARN(NETWORK, "MqttClient") << "Unknown command:" << command;
     }
@@ -970,7 +962,6 @@ void MqttClient::onReconnectTimerTick()
     }
 
     m_reconnectAttempts++;
-    emit reconnectAttemptsChanged();
 
     if (m_reconnectAttempts > MAX_FAST_RECONNECT_ATTEMPTS) {
         DIAG_DEBUG(NETWORK, "MqttClient") << "Reconnection attempt" << m_reconnectAttempts << "(slow retry)";
@@ -1024,7 +1015,6 @@ void MqttClient::onNetworkReachabilityChanged(bool reachable)
     // A regained network gets a full FAST budget and an immediate attempt.
     m_reconnectAttempts = 0;
     m_slowRetryAnnounced = false;
-    emit reconnectAttemptsChanged();
     m_reconnectTimer.stop();
     m_isReconnecting = false;
     connectToBroker();
@@ -1047,7 +1037,6 @@ void MqttClient::onSettingsChanged()
     m_reconnectTimer.stop();
     m_reconnectAttempts = 0;
     m_slowRetryAnnounced = false;
-    emit reconnectAttemptsChanged();
     m_status = "Disabled";
     emit statusChanged();
 }

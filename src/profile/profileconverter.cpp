@@ -16,39 +16,6 @@ ProfileConverter::ProfileConverter(QObject* parent)
 {
 }
 
-QString ProfileConverter::detectDE1AppProfilesPath() const
-{
-    // Common locations for DE1 app profiles
-    QStringList possiblePaths = {
-#ifdef Q_OS_WIN
-        "C:/code/de1app/de1plus/profiles",
-        QDir::homePath() + "/de1app/de1plus/profiles",
-        QDir::homePath() + "/Documents/de1app/de1plus/profiles",
-#endif
-#ifdef Q_OS_ANDROID
-        "/sdcard/de1plus/profiles",
-        "/storage/emulated/0/de1plus/profiles",
-#endif
-        QDir::homePath() + "/de1plus/profiles",
-        QDir::homePath() + "/Documents/de1plus/profiles",
-    };
-
-    for (const QString& path : possiblePaths) {
-        QDir dir(path);
-        if (dir.exists()) {
-            // Check if it contains .tcl files
-            QStringList tclFiles = dir.entryList(QStringList() << "*.tcl", QDir::Files);
-            if (!tclFiles.isEmpty()) {
-                DIAG_DEBUG(PROFILES, "ProfileConverter") << "Found DE1 app profiles at" << path
-                         << "with" << tclFiles.size() << "profiles";
-                return path;
-            }
-        }
-    }
-
-    return QString();
-}
-
 bool ProfileConverter::convertProfiles(const QString& sourceDir, const QString& destDir, bool overwriteExisting)
 {
     if (m_converting) {
