@@ -566,9 +566,8 @@ DecenzaDialog {
         root._infoOperationId = BeanUiService.fetchPageText(root._fetchUrl, root.savedBagId)
     }
 
-    // The shop refused this device and the AI then came back empty or failed:
-    // the provider was most likely refused too, so say that rather than echo its
-    // error. Errors raised before any fetch (busy, not configured) still show.
+    // The shop refused this device and the AI then came back empty or failed.
+    // Errors raised before any fetch (busy, not configured) still show alone.
     function blockedEverywhere(error) {
         return root._pageFailure === "blocked"
             && ["busy", "notConfigured", "urlFetchUnsupported"].indexOf(error) < 0
@@ -1936,8 +1935,14 @@ DecenzaDialog {
                                     || requestToken !== root._fetchUrl) return
                             root._extractionRequestId = ""
                             root.fetchingInfo = false
+                            // Name the AI's own error: an overloaded or out-of-quota
+                            // provider is not the shop refusing it, and only the
+                            // error says which (#2322).
                             root.infoStatus = root.blockedEverywhere(error)
-                                ? root.blockedEverywhereText : root.infoErrorText(error)
+                                ? TranslationManager.translate("changebeans.form.getInfo.blockedThenAiFailed",
+                                      "The shop's website refused this device, and the AI failed: %1")
+                                      .arg(root.infoErrorText(error))
+                                : root.infoErrorText(error)
                             if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled)
                                 AccessibilityManager.announce(root.infoStatus)
                         }
