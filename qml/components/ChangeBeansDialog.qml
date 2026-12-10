@@ -1881,12 +1881,18 @@ DecenzaDialog {
                             // editing, so a cached photo of the OLD page must
                             // not win. cacheBagImageFromUrl's cache-hit-wins is
                             // for warming a bag that has no photo yet.
+                            let imgKey = BeanUiService.bagImageKey(root.savedBagId, root.fBeanBaseId)
                             if (fields["imageUrl"]) {
-                                let imgKey = BeanUiService.bagImageKey(root.savedBagId, root.fBeanBaseId)
                                 if (imgKey.length > 0)
                                     BeanUiService.replaceBagImageFromUrl(imgKey, String(fields["imageUrl"]))
                                 else
                                     root._extractedImageUrl = String(fields["imageUrl"])
+                            } else if (imgKey.length > 0 && root._pageFailure !== "blocked") {
+                                // Re-read the page for its photo, so Get info also
+                                // retries one an earlier attempt missed. Not for a
+                                // page that refused this device; a failed refresh
+                                // keeps the current photo.
+                                BeanUiService.refreshBagImage(imgKey, root.fCoffee.trim(), root._fetchUrl)
                             }
                             root.detailsExpanded = true
                             // A correction is reported as a correction, naming
@@ -2289,16 +2295,70 @@ DecenzaDialog {
                         // the press would spend a page fetch to render "No AI
                         // provider configured".
                         RowLayout {
+                            id: infoRow
                             Layout.leftMargin: Theme.scaled(20)
                             Layout.rightMargin: Theme.scaled(20)
                             spacing: Theme.scaled(10)
                             // canFindProductPage carries the configured-provider
                             // test, so the link arm is the only one that needs it.
-                            visible: root.canFindProductPage
+                            readonly property bool canGetInfo: root.canFindProductPage
                                      || (root.linkIsUsable && BeanUiService
                                          && BeanUiService.isConfigured)
+                            // A saved bag only: its photo is kept under the bag's key.
+                            readonly property string photoKey: BeanUiService.bagImageKey(root.savedBagId, root.fBeanBaseId)
+                            property string photoImportKey: ""
+                            readonly property bool photoBusy: bagPhotoUpload.busy || photoImportKey.length > 0
+                            visible: canGetInfo || photoKey.length > 0
+
+                            // The screensaver's photo path: pick a file, upload it
+                            // through ImportService, then the bean service keeps it.
+                            function startPhotoUpload(fileUrl: url): void {
+                                if (photoBusy || !ImportService.ready || !BeanUiService.ready) return
+                                root.infoStatus = TranslationManager.translate(
+                                    "changebeans.form.addPhoto.adding", "Adding photo…")
+                                if (!bagPhotoUpload.start([fileUrl], "bagPhoto", ({})))
+                                    finishPhoto(false, "uploadUnavailable")
+                            }
+                            function finishPhoto(success: bool, reason: string): void {
+                                photoImportKey = ""
+                                root.infoStatus = success
+                                    ? TranslationManager.translate("changebeans.form.addPhoto.added", "Photo added")
+                                    : reason === "cancelled" ? ""
+                                    : reason === "invalidImage"
+                                    ? TranslationManager.translate("changebeans.form.addPhoto.invalid",
+                                        "That file isn't a photo the app can read")
+                                    : TranslationManager.translate("changebeans.form.addPhoto.failed",
+                                        "Couldn't add the photo (%1)").arg(reason)
+                                if (root.infoStatus.length > 0 && AccessibilityManager.enabled)
+                                    AccessibilityManager.announce(root.infoStatus)
+                            }
+
+                            DecenzaFileDialog {
+                                id: bagPhotoPicker
+                                title: TranslationManager.translate("changebeans.form.addPhoto.pick", "Choose a bag photo")
+                                nameFilters: ["Photos (*.jpg *.jpeg *.png *.webp)"]
+                                onAccepted: infoRow.startPhotoUpload(selectedFile)
+                            }
+                            LocalFileTransfer {
+                                id: bagPhotoUpload
+                                onFinished: function(success, result, reason) {
+                                    if (!success) { infoRow.finishPhoto(false, reason); return }
+                                    infoRow.photoImportKey = infoRow.photoKey
+                                    BeanUiService.importBagImage(infoRow.photoKey, result.transferId)
+                                }
+                            }
+                            Connections {
+                                target: BeanUiService
+                                function onBagImageImported(key) {
+                                    if (key === infoRow.photoImportKey) infoRow.finishPhoto(true, "")
+                                }
+                                function onBagImageImportFailed(key, reason) {
+                                    if (key === infoRow.photoImportKey) infoRow.finishPhoto(false, reason)
+                                }
+                            }
 
                             AccessibleButton {
+                                visible: infoRow.canGetInfo
                                 enabled: !root.fetchingInfo && !root._searchingForPage
                                 // Two modes, one intent. With a URL the action
                                 // reads that page; without one it finds the page
@@ -2323,6 +2383,15 @@ DecenzaDialog {
                                     // by the once-per-bag automatic marker.
                                     root.startProductPageSearch(true)
                                 }
+                            }
+
+                            AccessibleButton {
+                                visible: infoRow.photoKey.length > 0
+                                enabled: !infoRow.photoBusy && ImportService.ready && BeanUiService.ready
+                                text: TranslationManager.translate("changebeans.form.addPhoto", "Add photo")
+                                accessibleName: TranslationManager.translate("changebeans.form.addPhoto.accessible",
+                                    "Choose a photo file to use as this bag's photo")
+                                onClicked: bagPhotoPicker.open()
                             }
 
                             Text {

@@ -12,6 +12,7 @@
 #include <QVariantList>
 
 #include <functional>
+#include <memory>
 
 #include <QtQmlIntegration/qqmlintegration.h>
 class QNetworkAccessManager;
@@ -253,11 +254,11 @@ public:
     // The HTML -> squished-plain-text reduction. Static + public for tests.
     static QString extractPageText(const QByteArray& html);
 
-    // og:image URL extraction from product-page HTML (property= or name=,
-    // og:image:secure_url variant, either attribute order; protocol-relative
-    // URLs normalized to https). Empty when absent or not an absolute http(s)
-    // URL. Static + public for tests.
-    static QString extractOgImage(const QByteArray& html);
+    // The product photo URL in product-page HTML: og:image (property= or name=,
+    // og:image:secure_url variant, either attribute order), else the first
+    // schema.org Product image in JSON-LD. Protocol-relative URLs become https;
+    // empty when absent or not an absolute http(s) URL. Static + public for tests.
+    static QString extractProductImage(const QByteArray& html);
 
     // Stage-2 extraction photo (add-recipe-wizard-tea): the model returned
     // the product photo's URL directly (no og:image on JS-rendered shops).
@@ -271,6 +272,12 @@ public:
     // will ever yield (an SPA has no og:image to re-scrape). The write itself
     // is atomic, so the old photo survives until the new bytes land.
     Q_INVOKABLE void replaceBagImageFromUrl(const QString& imageKey, const QString& imageUrl);
+    // A photo the user imported (a staged upload file) becomes the bag's photo
+    // under `key`, replacing any cached one. `done` gets "" or a reason
+    // ("invalidImage", "writeFailed", "invalidRequest"); keepAlive is held until then.
+    void storeBagImageFile(const QString& key, const QString& filePath,
+                           std::shared_ptr<void> keepAlive,
+                           std::function<void(const QString&)> done);
 
     // Test seam: redirect requests at a local fake server. Production code
     // never calls this; the default is the live service.
@@ -381,6 +388,8 @@ private:
     // (unreachable, empty, oversized, or not a picture) — the archive's own
     // copy of an asset whose roaster-hosted original is gone. Empty for every
     // non-archived page, which is the common case.
+    void writeBagImage(const QString& key, const QByteArray& bytes);
+    static bool writeBagImageFile(const QByteArray& bytes, const QString& dir, const QString& path);
     void downloadBagImage(const QString& canonicalId, const QString& imageUrl,
                           const QString& fallbackImageUrl = QString());
     QString imageCacheDir() const;

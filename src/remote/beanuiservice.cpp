@@ -97,6 +97,8 @@ void BeanUiService::finish(const QString& id, const QString& operation, const QV
     } else if (operation == "findPage") {
         if (reason.isEmpty()) emit productPageFound(pending.token, values.value("url").toString());
         else emit productPageSearchFailed(pending.token, reason);
+    } else if (operation == "importImage") {
+        emit bagImageImported(pending.token);
     } else if (!reason.isEmpty()) emit operationFailed(reason);
 }
 void BeanUiService::deliverFailure(const QString& id, const Pending& pending, const QString& reason) {
@@ -110,6 +112,7 @@ void BeanUiService::deliverFailure(const QString& id, const Pending& pending, co
     else if (pending.operation == "page") emit pageTextFailed(pending.token, reason, id);
     else if (pending.operation == "extract" || pending.operation == "extractUrl") emit bagDetailsExtractionFailed(id, pending.token, reason);
     else if (pending.operation == "findPage") emit productPageSearchFailed(pending.token, reason);
+    else if (pending.operation == "importImage") emit bagImageImportFailed(pending.token, reason);
     else emit operationFailed(reason);
 }
 void BeanUiService::failPending() {
@@ -128,6 +131,9 @@ void BeanUiService::search(const QString& query) {
     m_searchId = send("search", {{"query",query}}, query);
 }
 void BeanUiService::fetchCanonicalDetails(const QVariantMap& entry) { send("canonical",{{"entry",entry}}); }
+QString BeanUiService::importBagImage(const QString& key, const QString& transferId) {
+    return send("importImage", {{"key", key}, {"transferId", transferId}}, key);
+}
 QString BeanUiService::bagImageKey(qint64 bagId,const QString& id) const { return BeanImageKey::forBag(bagId,id); }
 QString BeanUiService::bagImagePath(const QString& key) const { return m_images.value(key); }
 void BeanUiService::ensureBagImage(const QString& key,const QString& name,const QString& url) { if (!key.isEmpty()) send("ensureImage",{{"key",key},{"name",name},{"url",url}}); }

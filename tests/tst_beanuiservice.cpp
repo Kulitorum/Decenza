@@ -268,7 +268,9 @@ private slots:
                     return BlobTransforms.applyExtraction(blob, fields, current);
                 },
                 bagImageKey: function(id) { return 'bag-' + id; },
-                replaceBagImageFromUrl: function(key, url) { this.images.push({key: key, url: url}); }
+                replaceBagImageFromUrl: function(key, url) { this.images.push({key: key, url: url}); },
+                refreshes: [],
+                refreshBagImage: function(key, name, url) { this.refreshes.push({key: key, url: url}); }
             };
             var url = 'https://roaster.example/same-bag';
             resetForm(); startPageExtraction(url);
@@ -323,6 +325,14 @@ private slots:
             "resetForm(); onBagDetailsExtracted(replacedChild, url, {garden:'Stale garden'});"), qPrintable(error));
         QVERIFY(value("BeanUiService.abandoned.indexOf(replacedPage) >= 0").toBool());
         QCOMPARE(value("fGarden").toString(), QString());
+
+        // A stage-1 read with no photo URL re-reads the page for the bag's photo (#2322).
+        QCOMPARE(value("BeanUiService.refreshes.length").toInt(), 0);
+        QVERIFY2(run("startPageExtraction(url); onPageTextReady(url, 'page', _infoOperationId);"
+            "onBagDetailsExtracted(_extractionRequestId, url, {origin:'Kenya'});"), qPrintable(error));
+        QCOMPARE(value("BeanUiService.refreshes.length").toInt(), 1);
+        QCOMPARE(value("BeanUiService.refreshes[0].key").toString(), QStringLiteral("bag-42"));
+        QCOMPARE(value("BeanUiService.refreshes[0].url").toString(), value("url").toString());
 
         // #2322: blocked here and the AI's fetch failed or came back empty -> say
         // why; an error raised before any fetch still shows as itself.

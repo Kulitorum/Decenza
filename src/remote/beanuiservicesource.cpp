@@ -9,6 +9,10 @@
 #include "ai/aimanager.h"
 #include "core/settings.h"
 #include "ai/operationlog.h"
+#include <QDir>
+#include <QFileInfo>
+#include <QTemporaryDir>
+#include <memory>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUrl>
@@ -367,6 +371,22 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
         return;
     }
     if (!m_beans) {finish(id,{},QStringLiteral("disconnected"));return;}
+    if (op=="importImage") {
+        // The ScreensaverService.importMedia path: the client uploaded the file
+        // through ImportService, and this takes the completed transfer.
+        if (!m_takeTransfer) { finish(id,{},QStringLiteral("disconnected")); return; }
+        auto owned = m_takeTransfer(value("transferId"), QStringLiteral("bagPhoto"));
+        if (!owned) { finish(id,{},QStringLiteral("unknownTransfer")); return; }
+        auto upload = std::shared_ptr<QTemporaryDir>(std::move(owned));
+        const QFileInfoList files = QDir(upload->path()).entryInfoList(QDir::Files | QDir::NoSymLinks);
+        if (files.size() != 1) { finish(id,{},QStringLiteral("invalidImage")); return; }
+        QPointer<NativeBeanUiServiceSource> guard(this);
+        m_beans->storeBagImageFile(value("key"), files.first().absoluteFilePath(), upload,
+            [guard, id](const QString& reason) {
+                if (guard && guard->m_operations.contains(id)) guard->finish(id, {}, reason);
+            });
+        return;
+    }
     if (op=="search") {
         if (value("query").trimmed().isEmpty()) { finish(id,{{"entries",QVariantList{}}}); return; }
         auto* client=new BeanBaseClient(&m_network,m_settings,this);
@@ -423,7 +443,7 @@ bool NativeBeanUiServiceSource::validateArguments(const QString& operation, cons
     static const QHash<QString, QStringList> allowed{
         {"search", {"query"}}, {"canonical", {"entry"}},
         {"ensureImage", {"key", "name", "url"}}, {"refreshImage", {"key", "name", "url"}},
-        {"lookupImage", {"key"}},
+        {"lookupImage", {"key"}}, {"importImage", {"key", "transferId"}},
         {"replaceImage", {"key", "url"}}, {"probeLink", {"url"}},
         {"page", {"url", "bagId"}}, {"extract", {"text", "kind", "operationId"}},
         {"extractUrl", {"url", "kind", "operationId"}},
@@ -461,6 +481,8 @@ bool NativeBeanUiServiceSource::validateArguments(const QString& operation, cons
             && validText(args, "url", 4096) && (args.value("url").toString().isEmpty() || validHttpUrl(args.value("url").toString()));
     if (operation == QLatin1String("lookupImage"))
         return validText(args, "key", 512, false);
+    if (operation == QLatin1String("importImage"))
+        return validText(args, "key", 512, false) && validText(args, "transferId", 64, false);
     if (operation == QLatin1String("replaceImage"))
         return validText(args, "key", 512, false) && validText(args, "url", 4096, false)
             && validHttpUrl(args.value("url").toString());
