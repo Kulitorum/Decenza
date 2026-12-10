@@ -284,7 +284,8 @@ public:
     void setVisualizerBaseUrl(const QString& baseUrl) { m_visualizerBaseUrl = baseUrl; }
     // Test seam: the Internet Archive availability API's host.
     void setArchiveBaseUrl(const QString& baseUrl) { m_archiveBaseUrl = baseUrl; }
-    // Test seam: cache directory override (default: CacheLocation/bagimages).
+    // Test seam: cache directory override (default: CacheLocation/bagimages);
+    // added photos then go to its "kept" subfolder.
     void setImageCacheDir(const QString& dir) { m_imageCacheDir = dir; }
 
     // Parses the /api/canonical_coffee_bags JSON ({data:[…]}) into entries:
@@ -389,10 +390,12 @@ private:
     // copy of an asset whose roaster-hosted original is gone. Empty for every
     // non-archived page, which is the common case.
     void writeBagImage(const QString& key, const QByteArray& bytes);
-    static bool writeBagImageFile(const QByteArray& bytes, const QString& dir, const QString& path);
+    static bool writeBagImageFile(const QByteArray& bytes, const QString& dir, const QString& path, bool evict);
     void downloadBagImage(const QString& canonicalId, const QString& imageUrl,
                           const QString& fallbackImageUrl = QString());
     QString imageCacheDir() const;
+    QString keptPhotoDir() const;
+    QString keptPhotoPath(const QString& key) const;
 
     QNetworkAccessManager* m_networkManager = nullptr;  // Non-owning
     QString m_visualizerBaseUrl;

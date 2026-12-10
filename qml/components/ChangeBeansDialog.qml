@@ -2306,6 +2306,8 @@ DecenzaDialog {
                                          && BeanUiService.isConfigured)
                             // A saved bag only: its photo is kept under the bag's key.
                             readonly property string photoKey: BeanUiService.bagImageKey(root.savedBagId, root.fBeanBaseId)
+                            // The bag the photo is for, fixed when the upload starts: the
+                            // dialog is reused, so photoKey may be another bag by the end.
                             property string photoImportKey: ""
                             readonly property bool photoBusy: bagPhotoUpload.busy || photoImportKey.length > 0
                             visible: canGetInfo || photoKey.length > 0
@@ -2313,7 +2315,8 @@ DecenzaDialog {
                             // The screensaver's photo path: pick a file, upload it
                             // through ImportService, then the bean service keeps it.
                             function startPhotoUpload(fileUrl: url): void {
-                                if (photoBusy || !ImportService.ready || !BeanUiService.ready) return
+                                if (photoBusy || photoKey.length === 0 || !ImportService.ready || !BeanUiService.ready) return
+                                photoImportKey = photoKey
                                 root.infoStatus = TranslationManager.translate(
                                     "changebeans.form.addPhoto.adding", "Adding photo…")
                                 if (!bagPhotoUpload.start([fileUrl], "bagPhoto", ({})))
@@ -2343,8 +2346,7 @@ DecenzaDialog {
                                 id: bagPhotoUpload
                                 onFinished: function(success, result, reason) {
                                     if (!success) { infoRow.finishPhoto(false, reason); return }
-                                    infoRow.photoImportKey = infoRow.photoKey
-                                    BeanUiService.importBagImage(infoRow.photoKey, result.transferId)
+                                    BeanUiService.importBagImage(infoRow.photoImportKey, result.transferId)
                                 }
                             }
                             Connections {

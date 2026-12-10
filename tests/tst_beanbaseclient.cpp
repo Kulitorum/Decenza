@@ -894,8 +894,9 @@ private slots:
     }
 
     void storeBagImageFileScalesAndRejectsNonImages() {
-        // An imported photo is kept scaled to the long-side cap and replaces the
-        // cached photo; a file that is not an image is refused and keeps it.
+        // An imported photo is kept scaled to the long-side cap, outside the
+        // evictable cache, and a later page photo does not replace it; a file
+        // that is not an image is refused and keeps it.
         QTemporaryDir dir;
         QImage big(3000, 2000, QImage::Format_RGB32);
         big.fill(Qt::darkYellow);
@@ -912,6 +913,9 @@ private slots:
         client.storeBagImageFile("bag-7", photo, nullptr, [&reason](const QString& r) { reason = r; });
         QTRY_COMPARE(reason, QString());
         QCOMPARE(ready.size(), 1);
+        QCOMPARE(client.bagImagePath("bag-7"), cacheDir.filePath("kept/bag-7"));
+        client.replaceBagImageFromUrl("bag-7", "http://127.0.0.1:1/photo.jpg");
+        QVERIFY(!ready.wait(300));
         const QImage kept(client.bagImagePath("bag-7"));
         QCOMPARE(kept.size(), big.size().scaled(BeanImageKey::ImportLongSidePx, BeanImageKey::ImportLongSidePx, Qt::KeepAspectRatio));
 

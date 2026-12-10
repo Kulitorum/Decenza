@@ -271,6 +271,19 @@ QString BeanBaseClient::imageCacheDir() const {
         + QStringLiteral("/bagimages");
 }
 
+// Photos the user added: app data, never evicted, and looked up before the cache.
+QString BeanBaseClient::keptPhotoDir() const {
+    if (!m_imageCacheDir.isEmpty())
+        return m_imageCacheDir + QStringLiteral("/kept");
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        + QStringLiteral("/bagphotos");
+}
+
+QString BeanBaseClient::keptPhotoPath(const QString& key) const {
+    const QString path = keptPhotoDir() + QLatin1Char('/') + key;
+    return QFile::exists(path) ? path : QString();
+}
+
 namespace {
 // Magic numbers for the formats a roaster's product photo is actually in.
 // Enough to tell a picture from the HTML a soft-404 serves; not a decoder.
@@ -309,6 +322,9 @@ bool isSafeCacheFilename(const QString& id) {
 QString BeanBaseClient::bagImagePath(const QString& canonicalId) const {
     if (!isSafeCacheFilename(canonicalId))
         return {};
+    const QString kept = keptPhotoPath(canonicalId);
+    if (!kept.isEmpty())
+        return kept;
     const QString path = imageCacheDir() + QLatin1Char('/') + canonicalId;
     return QFile::exists(path) ? path : QString();
 }
@@ -347,7 +363,8 @@ void BeanBaseClient::startBagImageResolve(const QString& canonicalId,
         return;
     }
 
-    const QString existing = force ? QString() : bagImagePath(canonicalId);
+    // A photo the user added wins over the shop's, so not even a refresh fetches one.
+    const QString existing = force ? keptPhotoPath(canonicalId) : bagImagePath(canonicalId);
     if (!existing.isEmpty()) {
         emitCachedImage(canonicalId, existing);
         return;
@@ -376,6 +393,8 @@ void BeanBaseClient::startBagImageResolve(const QString& canonicalId,
 
 void BeanBaseClient::replaceBagImageFromUrl(const QString& imageKey, const QString& imageUrl) {
     if (!isSafeCacheFilename(imageKey) || imageUrl.trimmed().isEmpty())
+        return;
+    if (!keptPhotoPath(imageKey).isEmpty())
         return;
     // No cache-hit short-circuit: replacing the entry is the point. The attempt
     // guard is re-armed so a failed download doesn't retry all session.
@@ -638,16 +657,20 @@ void BeanBaseClient::writeBagImage(const QString& key, const QByteArray& bytes) 
     const QString dir = imageCacheDir();
     const QString path = dir + QLatin1Char('/') + key;
     QPointer<BeanBaseClient> self(this);
-    QThread* worker = QThread::create([bytes, dir, path]() { writeBagImageFile(bytes, dir, path); });
+    QThread* worker = QThread::create([bytes, dir, path]() { writeBagImageFile(bytes, dir, path, true); });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
-    connect(worker, &QThread::finished, this, [self, key, path]() {
-        if (self && QFile::exists(path))
-            emit self->bagImageReady(key, path);
+    connect(worker, &QThread::finished, this, [self, key]() {
+        if (!self)
+            return;
+        const QString shown = self->bagImagePath(key);
+        if (!shown.isEmpty())
+            emit self->bagImageReady(key, shown);
     });
     worker->start();
 }
 
-bool BeanBaseClient::writeBagImageFile(const QByteArray& bytes, const QString& dir, const QString& path) {
+bool BeanBaseClient::writeBagImageFile(const QByteArray& bytes, const QString& dir, const QString& path,
+                                       bool evict) {
     if (!QDir().mkpath(dir)) {
         BEANBASE_WARN_STDERR("Image", QStringLiteral("Cannot create cache dir %1").arg(dir));
         return false;
@@ -669,6 +692,8 @@ bool BeanBaseClient::writeBagImageFile(const QByteArray& bytes, const QString& d
                                           .arg(path, f.errorString()));
         return false;
     }
+    if (!evict)
+        return true;
     // Keep the cache a cache: evict oldest-written files beyond the
     // cap (Time|Reversed = oldest first), never the one just written.
     // A concurrent worker for another id could evict this file between
@@ -699,7 +724,7 @@ void BeanBaseClient::storeBagImageFile(const QString& key, const QString& filePa
         if (done) done(QStringLiteral("invalidRequest"));
         return;
     }
-    const QString dir = imageCacheDir();
+    const QString dir = keptPhotoDir();
     const QString path = dir + QLatin1Char('/') + key;
     auto reason = std::make_shared<QString>();
     QPointer<BeanBaseClient> self(this);
@@ -709,7 +734,7 @@ void BeanBaseClient::storeBagImageFile(const QString& key, const QString& filePa
             filePath, BeanImageKey::ImportLongSidePx, BeanImageKey::MaxImportBytes, kBagImageMaxBytes);
         if (bytes.isEmpty())
             *reason = QStringLiteral("invalidImage");
-        else if (!writeBagImageFile(bytes, dir, path))
+        else if (!writeBagImageFile(bytes, dir, path, false))
             *reason = QStringLiteral("writeFailed");
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
