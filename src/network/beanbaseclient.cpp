@@ -141,7 +141,8 @@ QNetworkRequest canonicalSearchRequest(const QString& visualizerBaseUrl, const Q
     return request;
 }
 
-// The only URLs this client sends a request to.
+// The only URLs this client sends a request to. Private and loopback hosts
+// pass on purpose: some users self-host what a bag's link points at.
 bool isHttpUrl(const QUrl& url) {
     return url.isValid() && !url.host().isEmpty()
         && (url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https"));
