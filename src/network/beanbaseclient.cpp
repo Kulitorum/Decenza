@@ -1279,8 +1279,8 @@ void BeanBaseClient::finishLinkStateProbe(const QString& url, const QString& sta
         m_linkStateByUrl.insert(url, state);
     } else {
         // Unresolvable stays "unknown" to every reader — but remember that we
-        // asked, or an offline device re-sends the probe every time a caller
-        // asks about this URL again.
+        // asked, or an offline device re-probes every row on every rebuild, and
+        // rebuild runs per lane arrival and per debounced keystroke.
         m_linkStateUnresolvable.insert(url);
     }
     // EVERY probe answers, including the one with no verdict. A consumer that
