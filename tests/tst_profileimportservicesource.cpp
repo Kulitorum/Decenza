@@ -256,6 +256,8 @@ private slots:
         QTest::newRow("native-backup") << QStringLiteral("backupArchive") << QStringLiteral("backup.zip") << true;
         QTest::newRow("legacy-backup") << QStringLiteral("backupArchive") << QStringLiteral("backup.dcbackup") << true;
         QTest::newRow("unsupported-database-backup") << QStringLiteral("backupArchive") << QStringLiteral("backup.db") << false;
+        QTest::newRow("bag-photo") << QStringLiteral("bagPhoto") << QStringLiteral("Bag.JPG") << true;
+        QTest::newRow("unsupported-bag-photo") << QStringLiteral("bagPhoto") << QStringLiteral("bag.gif") << false;
     }
 
     void hostConsumerUploadsRetainOnlyCompleteSingleUseFiles()

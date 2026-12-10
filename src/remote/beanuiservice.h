@@ -51,6 +51,9 @@ public:
     Q_INVOKABLE QString storedBagPhoto(qint64 bagId, const QString& canonicalId);
     Q_INVOKABLE void refreshBagImage(const QString& key, const QString& name, const QString& url);
     Q_INVOKABLE void replaceBagImageFromUrl(const QString& key, const QString& url);
+    // Store a photo the user uploaded through ImportService (kind "bagPhoto") as
+    // the bag's photo; answers with bagImageImported or bagImageImportFailed.
+    Q_INVOKABLE QString importBagImage(const QString& key, const QString& transferId);
     Q_INVOKABLE QString linkState(const QString& url) const;
     Q_INVOKABLE void probeLinkState(const QString& url);
     Q_INVOKABLE QString mergeEditorDetails(const QString& blob, const QVariantMap& details,
@@ -98,6 +101,8 @@ signals:
     void bagDetailsExtractionFailed(const QString& requestId, const QString& token, const QString& reason);
     void productPageFound(const QString& token, const QString& url);
     void productPageSearchFailed(const QString& token, const QString& reason);
+    void bagImageImported(const QString& key);
+    void bagImageImportFailed(const QString& key, const QString& reason);
     void operationFailed(const QString& reason);
 private:
     struct Pending { QString operation; QString token; QString parentRequestId; };

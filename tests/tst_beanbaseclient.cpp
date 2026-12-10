@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <QImage>
 
 #include "network/beanbaseclient.h"
 #include "helpers/diagnosticcapture.h"
@@ -835,37 +836,97 @@ private slots:
     // Bag image resolution: og:image extraction + file cache
     // ====================================================
 
-    void extractOgImageVariants() {
+    void extractProductImageVariants() {
         // Canonical attribute order.
-        QCOMPARE(BeanBaseClient::extractOgImage(
+        QCOMPARE(BeanBaseClient::extractProductImage(
             "<html><head><meta property=\"og:image\" content=\"https://cdn.x/a.jpg\"></head></html>"),
             QString("https://cdn.x/a.jpg"));
         // Reversed attribute order.
-        QCOMPARE(BeanBaseClient::extractOgImage(
+        QCOMPARE(BeanBaseClient::extractProductImage(
             "<meta content=\"https://cdn.x/b.jpg\" property=\"og:image\"/>"),
             QString("https://cdn.x/b.jpg"));
         // name= instead of property=, single quotes, secure_url variant.
-        QCOMPARE(BeanBaseClient::extractOgImage(
+        QCOMPARE(BeanBaseClient::extractProductImage(
             "<meta name='og:image:secure_url' content='https://cdn.x/c.jpg'>"),
             QString("https://cdn.x/c.jpg"));
         // Protocol-relative URL normalized to https.
-        QCOMPARE(BeanBaseClient::extractOgImage(
+        QCOMPARE(BeanBaseClient::extractProductImage(
             "<meta property=\"og:image\" content=\"//cdn.x/d.jpg\">"),
             QString("https://cdn.x/d.jpg"));
         // Absent / unrelated meta tags / relative path -> empty.
-        QCOMPARE(BeanBaseClient::extractOgImage("<html><meta charset=\"utf-8\"></html>"), QString());
-        QCOMPARE(BeanBaseClient::extractOgImage(
+        QCOMPARE(BeanBaseClient::extractProductImage("<html><meta charset=\"utf-8\"></html>"), QString());
+        QCOMPARE(BeanBaseClient::extractProductImage(
             "<meta property=\"og:image\" content=\"/relative.jpg\">"), QString());
-        QCOMPARE(BeanBaseClient::extractOgImage(""), QString());
+        QCOMPARE(BeanBaseClient::extractProductImage(""), QString());
         // Hostile schemes never pass the absolute-http filter.
-        QCOMPARE(BeanBaseClient::extractOgImage(
+        QCOMPARE(BeanBaseClient::extractProductImage(
             "<meta property=\"og:image\" content=\"file:///etc/passwd\">"), QString());
         // og:image:width (common real-world tag, listed before og:image) must
         // not match the property anchor — the real image URL still wins.
-        QCOMPARE(BeanBaseClient::extractOgImage(
+        QCOMPARE(BeanBaseClient::extractProductImage(
             "<meta property=\"og:image:width\" content=\"1200\">"
             "<meta property=\"og:image\" content=\"https://cdn.x/e.jpg\">"),
             QString("https://cdn.x/e.jpg"));
+
+        // #2322: no og:image (WooCommerce) -> the schema.org Product image in
+        // JSON-LD, found inside @graph past a non-Product node.
+        QCOMPARE(BeanBaseClient::extractProductImage(
+            "<script type=\"application/ld+json\">{\"@graph\":["
+            "{\"@type\":\"BreadcrumbList\",\"image\":\"https://cdn.x/crumb.jpg\"},"
+            "{\"@type\":\"Product\",\"image\":\"https:\\/\\/cdn.x\\/f.jpg\"}]}</script>"),
+            QString("https://cdn.x/f.jpg"));
+        // ImageObject in a list, @type given as a list.
+        QCOMPARE(BeanBaseClient::extractProductImage(
+            "<script type='application/ld+json'>[{\"@type\":[\"Product\"],"
+            "\"image\":[{\"@type\":\"ImageObject\",\"url\":\"//cdn.x/g.jpg\"}]}]</script>"),
+            QString("https://cdn.x/g.jpg"));
+        // og:image still wins over product data.
+        QCOMPARE(BeanBaseClient::extractProductImage(
+            "<meta property=\"og:image\" content=\"https://cdn.x/og.jpg\">"
+            "<script type=\"application/ld+json\">{\"@type\":\"Product\",\"image\":\"https://cdn.x/p.jpg\"}</script>"),
+            QString("https://cdn.x/og.jpg"));
+        // A non-Product image, broken JSON, or a hostile scheme is no photo.
+        QCOMPARE(BeanBaseClient::extractProductImage(
+            "<script type=\"application/ld+json\">{\"@type\":\"Organization\",\"image\":\"https://cdn.x/logo.jpg\"}</script>"
+            "<script type=\"application/ld+json\">{not json</script>"
+            "<script type=\"application/ld+json\">{\"@type\":\"Product\",\"image\":\"file:///etc/passwd\"}</script>"),
+            QString());
+    }
+
+    void storeBagImageFileScalesAndRejectsNonImages() {
+        // An imported photo is kept scaled to the long-side cap, outside the
+        // evictable cache, and a later page photo does not replace it; a file
+        // that is not an image is refused and keeps it.
+        QTemporaryDir dir;
+        QImage big(3000, 2000, QImage::Format_RGB32);
+        big.fill(Qt::darkYellow);
+        const QString photo = dir.filePath("bag.jpg");
+        QVERIFY(big.save(photo, "JPEG"));
+        const QString notPhoto = dir.filePath("bag.png");
+        { QFile f(notPhoto); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("<html>no</html>"); }
+
+        QTemporaryDir cacheDir;
+        BeanBaseClient client(&m_nam, &m_settings);
+        client.setImageCacheDir(cacheDir.path());
+        QSignalSpy ready(&client, &BeanBaseClient::bagImageReady);
+        QString reason = "unset";
+        client.storeBagImageFile("bag-7", photo, nullptr, [&reason](const QString& r) { reason = r; });
+        QTRY_COMPARE(reason, QString());
+        QCOMPARE(ready.size(), 1);
+        QCOMPARE(client.bagImagePath("bag-7"), cacheDir.filePath("kept/bag-7"));
+        FakeBeanBaseServer server;
+        server.respondForPath("/photo.jpg", pngBody("PAGEPHOTO"));
+        client.replaceBagImageFromUrl("bag-7", server.baseUrl() + "/photo.jpg");
+        QVERIFY(!ready.wait(300));
+        QCOMPARE(server.requestCount(), 0);
+        const QImage kept(client.bagImagePath("bag-7"));
+        QCOMPARE(kept.size(), big.size().scaled(BeanImageKey::ImportLongSidePx, BeanImageKey::ImportLongSidePx, Qt::KeepAspectRatio));
+
+        reason = "unset";
+        client.storeBagImageFile("bag-7", notPhoto, nullptr, [&reason](const QString& r) { reason = r; });
+        QTRY_COMPARE(reason, QString("invalidImage"));
+        QCOMPARE(ready.size(), 1);
+        QCOMPARE(QImage(client.bagImagePath("bag-7")).size(), kept.size());
     }
 
     void ensureBagImageResolvesAndCaches() {

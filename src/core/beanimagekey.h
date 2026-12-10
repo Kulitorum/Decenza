@@ -3,6 +3,13 @@
 #include <QUrl>
 #include <QString>
 namespace BeanImageKey {
+// Largest bag photo kept, downloaded or imported.
+inline constexpr qint64 MaxPhotoBytes = 8 * 1024 * 1024;
+// Largest photo file a user may import; it is scaled down before it is kept.
+inline constexpr qint64 MaxImportBytes = 40 * 1024 * 1024;
+// Longest side of an imported photo once stored.
+inline constexpr int ImportLongSidePx = 1024;
+
 inline QString forBag(qint64 bagId, const QString& canonicalId)
 {
     if (!canonicalId.isEmpty()) return canonicalId;

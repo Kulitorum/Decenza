@@ -2382,6 +2382,11 @@ int main(int argc, char *argv[])
     NativeDataMigrationServiceSource dataMigrationServiceSource(mainController.dataMigration());
     NativeImportServiceSource importServiceSource(mainController.shotImporter(), mainController.profileImporter(), mainController.shotHistory());
     screensaverServiceSource.setImportService(&importServiceSource);
+    beanUiServiceSource.setTakeTransfer([imports = QPointer<NativeImportServiceSource>(&importServiceSource)](
+            const QString& transferId, const QString& kind) -> std::unique_ptr<QTemporaryDir> {
+        if (!imports) return {};
+        return imports->takeCompletedTransfer(transferId, kind);
+    });
     backupServiceSource.setImportService(&importServiceSource);
     updateServiceSource.setImportService(&importServiceSource);
     updateServiceSource.setInstallAllowed([&machineState] { return !machineState.isOperating(); });

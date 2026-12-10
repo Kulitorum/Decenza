@@ -2,6 +2,7 @@
 #include "beanbase_blob.h"
 #include "core/beanbaselogging.h"
 #include "core/pagefetchfailure.h"
+#include "core/photoscaling.h"
 
 #include <QDebug>
 #include <QDir>
@@ -56,7 +57,7 @@ constexpr struct { const char* apiKey; const char* blobKey; } kAttrMap[] = {
     {"tasting_notes", "tastingNotes"},
     {"elevation", "elevation"},
     // The roaster's product page. Consumers: the details popup's open-page
-    // button and ensureBagImage's og:image resolution.
+    // button and ensureBagImage's photo resolution.
     {"url", "link"},
 };
 
@@ -72,7 +73,7 @@ constexpr int kMaxLinkProbesInFlight = 4;
 
 // Bag image cache limits: a product photo is typically 100 KB–2 MB; the cap
 // keeps the whole cache a bounded, evictable convenience.
-constexpr qint64 kBagImageMaxBytes = 8 * 1024 * 1024;
+constexpr qint64 kBagImageMaxBytes = BeanImageKey::MaxPhotoBytes;
 constexpr qint64 kBagImageCacheCapBytes = 30 * 1024 * 1024;
 }  // namespace
 
@@ -270,6 +271,19 @@ QString BeanBaseClient::imageCacheDir() const {
         + QStringLiteral("/bagimages");
 }
 
+// Photos the user added: app data, never evicted, and looked up before the cache.
+QString BeanBaseClient::keptPhotoDir() const {
+    if (!m_imageCacheDir.isEmpty())
+        return m_imageCacheDir + QStringLiteral("/kept");
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        + QStringLiteral("/bagphotos");
+}
+
+QString BeanBaseClient::keptPhotoPath(const QString& key) const {
+    const QString path = keptPhotoDir() + QLatin1Char('/') + key;
+    return QFile::exists(path) ? path : QString();
+}
+
 namespace {
 // Magic numbers for the formats a roaster's product photo is actually in.
 // Enough to tell a picture from the HTML a soft-404 serves; not a decoder.
@@ -308,6 +322,9 @@ bool isSafeCacheFilename(const QString& id) {
 QString BeanBaseClient::bagImagePath(const QString& canonicalId) const {
     if (!isSafeCacheFilename(canonicalId))
         return {};
+    const QString kept = keptPhotoPath(canonicalId);
+    if (!kept.isEmpty())
+        return kept;
     const QString path = imageCacheDir() + QLatin1Char('/') + canonicalId;
     return QFile::exists(path) ? path : QString();
 }
@@ -346,7 +363,8 @@ void BeanBaseClient::startBagImageResolve(const QString& canonicalId,
         return;
     }
 
-    const QString existing = force ? QString() : bagImagePath(canonicalId);
+    // A photo the user added wins over the shop's, so not even a refresh fetches one.
+    const QString existing = force ? keptPhotoPath(canonicalId) : bagImagePath(canonicalId);
     if (!existing.isEmpty()) {
         emitCachedImage(canonicalId, existing);
         return;
@@ -375,6 +393,8 @@ void BeanBaseClient::startBagImageResolve(const QString& canonicalId,
 
 void BeanBaseClient::replaceBagImageFromUrl(const QString& imageKey, const QString& imageUrl) {
     if (!isSafeCacheFilename(imageKey) || imageUrl.trimmed().isEmpty())
+        return;
+    if (!keptPhotoPath(imageKey).isEmpty())
         return;
     // No cache-hit short-circuit: replacing the entry is the point. The attempt
     // guard is re-armed so a failed download doesn't retry all session.
@@ -562,7 +582,7 @@ void BeanBaseClient::fetchProductPage(const QString& canonicalId, const QString&
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError)
             return;
-        const QString imageUrl = extractOgImage(reply->readAll());
+        const QString imageUrl = extractProductImage(reply->readAll());
         if (imageUrl.isEmpty())
             return;
         // Roaster asset hosts routinely outlive the product pages that named
@@ -623,67 +643,110 @@ void BeanBaseClient::downloadBagImage(const QString& canonicalId, const QString&
             return;
         }
 
-        // File write + eviction off the main thread (disk-I/O rule). The write
-        // is atomic (QSaveFile: temp file, verified write, commit-or-discard) so
-        // a disk-full or crash mid-write can never leave a truncated file that
-        // satisfies bagImagePath() and suppresses re-resolution forever. The
-        // completion hops back via the `this` connection context and emits when
-        // a file is present at the path — after a refresh whose download failed
-        // that is the PREVIOUS photo, which is the intended outcome: the bag
-        // keeps the picture it had rather than losing it to a failed refresh.
-        const QString dir = imageCacheDir();
-        const QString path = dir + QLatin1Char('/') + canonicalId;
-        QPointer<BeanBaseClient> self(this);
-        QThread* worker = QThread::create([bytes, dir, path]() {
-            if (!QDir().mkpath(dir)) {
-                BEANBASE_WARN_STDERR("Image", QStringLiteral("Cannot create cache dir %1").arg(dir));
-                return;
-            }
-            // QSaveFile, not QFile+rename: it commits atomically OVER an
-            // existing target. QFile::rename refuses a destination that already
-            // exists, which a refresh always has now that the old photo is kept
-            // until the new bytes land — so every refresh would "fail" its
-            // write and silently keep serving the stale image.
-            QSaveFile f(path);
-            const bool ok = f.open(QIODevice::WriteOnly)
-                && f.write(bytes) == bytes.size()
-                && f.commit();
-            if (!ok) {
-                // A local disk fault (full disk, permissions) — unlike the
-                // expected network/og:image misses, this is worth a log line.
-                // QSaveFile discards its own temp file on a failed commit.
-                BEANBASE_WARN_STDERR("Image", QStringLiteral("Write failed for %1 - %2")
-                                                  .arg(path, f.errorString()));
-                return;
-            }
-            // Keep the cache a cache: evict oldest-written files beyond the
-            // cap (Time|Reversed = oldest first), never the one just written.
-            // A concurrent worker for another id could evict this file between
-            // the emit and the QML load — cosmetic and self-healing (next
-            // session re-resolves), so not worth serializing.
-            QFileInfoList files = QDir(dir).entryInfoList(QDir::Files, QDir::Time | QDir::Reversed);
-            qint64 total = 0;
-            for (const QFileInfo& fi : files)
-                total += fi.size();
-            for (const QFileInfo& fi : files) {
-                if (total <= kBagImageCacheCapBytes)
-                    break;
-                if (fi.filePath() == path)
-                    continue;
-                if (!QFile::remove(fi.filePath())) {
-                    BEANBASE_WARN_STDERR("Image", QStringLiteral("Eviction failed for %1").arg(fi.filePath()));
-                    continue;  // Don't credit the failed removal against the cap.
-                }
-                total -= fi.size();
-            }
-        });
-        connect(worker, &QThread::finished, worker, &QObject::deleteLater);
-        connect(worker, &QThread::finished, this, [self, canonicalId, path]() {
-            if (self && QFile::exists(path))
-                emit self->bagImageReady(canonicalId, path);
-        });
-        worker->start();
+        writeBagImage(canonicalId, bytes);
     });
+}
+
+// File write + eviction off the main thread (disk-I/O rule). The write is
+// atomic (QSaveFile: temp file, verified write, commit-or-discard) so a
+// disk-full or crash mid-write can never leave a truncated file that satisfies
+// bagImagePath() and suppresses re-resolution forever. The completion emits
+// when a file is present at the path — after a refresh whose download failed
+// that is the PREVIOUS photo, which is the intended outcome.
+void BeanBaseClient::writeBagImage(const QString& key, const QByteArray& bytes) {
+    const QString dir = imageCacheDir();
+    const QString path = dir + QLatin1Char('/') + key;
+    QPointer<BeanBaseClient> self(this);
+    QThread* worker = QThread::create([bytes, dir, path]() { writeBagImageFile(bytes, dir, path, true); });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    connect(worker, &QThread::finished, this, [self, key]() {
+        if (!self)
+            return;
+        const QString shown = self->bagImagePath(key);
+        if (!shown.isEmpty())
+            emit self->bagImageReady(key, shown);
+    });
+    worker->start();
+}
+
+bool BeanBaseClient::writeBagImageFile(const QByteArray& bytes, const QString& dir, const QString& path,
+                                       bool evict) {
+    if (!QDir().mkpath(dir)) {
+        BEANBASE_WARN_STDERR("Image", QStringLiteral("Cannot create cache dir %1").arg(dir));
+        return false;
+    }
+    // QSaveFile, not QFile+rename: it commits atomically OVER an
+    // existing target. QFile::rename refuses a destination that already
+    // exists, which a refresh always has now that the old photo is kept
+    // until the new bytes land — so every refresh would "fail" its
+    // write and silently keep serving the stale image.
+    QSaveFile f(path);
+    const bool ok = f.open(QIODevice::WriteOnly)
+        && f.write(bytes) == bytes.size()
+        && f.commit();
+    if (!ok) {
+        // A local disk fault (full disk, permissions) — unlike the
+        // expected network/og:image misses, this is worth a log line.
+        // QSaveFile discards its own temp file on a failed commit.
+        BEANBASE_WARN_STDERR("Image", QStringLiteral("Write failed for %1 - %2")
+                                          .arg(path, f.errorString()));
+        return false;
+    }
+    if (!evict)
+        return true;
+    // Keep the cache a cache: evict oldest-written files beyond the
+    // cap (Time|Reversed = oldest first), never the one just written.
+    // A concurrent worker for another id could evict this file between
+    // the emit and the QML load — cosmetic and self-healing (next
+    // session re-resolves), so not worth serializing.
+    QFileInfoList files = QDir(dir).entryInfoList(QDir::Files, QDir::Time | QDir::Reversed);
+    qint64 total = 0;
+    for (const QFileInfo& fi : files)
+        total += fi.size();
+    for (const QFileInfo& fi : files) {
+        if (total <= kBagImageCacheCapBytes)
+            break;
+        if (fi.filePath() == path)
+            continue;
+        if (!QFile::remove(fi.filePath())) {
+            BEANBASE_WARN_STDERR("Image", QStringLiteral("Eviction failed for %1").arg(fi.filePath()));
+            continue;  // Don't credit the failed removal against the cap.
+        }
+        total -= fi.size();
+    }
+    return true;
+}
+
+void BeanBaseClient::storeBagImageFile(const QString& key, const QString& filePath,
+                                       std::shared_ptr<void> keepAlive,
+                                       std::function<void(const QString&)> done) {
+    if (!isSafeCacheFilename(key)) {
+        if (done) done(QStringLiteral("invalidRequest"));
+        return;
+    }
+    const QString dir = keptPhotoDir();
+    const QString path = dir + QLatin1Char('/') + key;
+    auto reason = std::make_shared<QString>();
+    QPointer<BeanBaseClient> self(this);
+    // Decode, scale and write off the main thread; keepAlive holds the staged upload until then.
+    QThread* worker = QThread::create([filePath, dir, path, reason, keepAlive]() {
+        const QByteArray bytes = PhotoScaling::scaledForKeeping(
+            filePath, BeanImageKey::ImportLongSidePx, BeanImageKey::MaxImportBytes, kBagImageMaxBytes);
+        if (bytes.isEmpty())
+            *reason = QStringLiteral("invalidImage");
+        else if (!writeBagImageFile(bytes, dir, path, false))
+            *reason = QStringLiteral("writeFailed");
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    connect(worker, &QThread::finished, this, [self, key, path, reason, done]() {
+        if (!self) return;
+        if (reason->isEmpty()) {
+            self->m_imageAttempted.insert(key);
+            emit self->bagImageReady(key, path);
+        }
+        if (done) done(*reason);
+    });
+    worker->start();
 }
 
 QString BeanBaseClient::mergeEditorDetails(const QString& blob, const QVariantMap& details,
@@ -1162,7 +1225,66 @@ void BeanBaseClient::finishLinkStateProbe(const QString& url, const QString& sta
     }
 }
 
-QString BeanBaseClient::extractOgImage(const QByteArray& html) {
+namespace {
+// An absolute http(s) image URL, protocol-relative normalized to https; empty otherwise.
+QString absoluteImageUrl(const QString& raw) {
+    const QString url = raw.trimmed();
+    if (url.startsWith(QLatin1String("//")))
+        return QStringLiteral("https:") + url;
+    if (url.startsWith(QLatin1String("http")))
+        return url;
+    return {};
+}
+
+// schema.org `image`: a URL, an ImageObject ({url} or {contentUrl}), or a list of either.
+QString schemaImageUrl(const QJsonValue& image) {
+    if (image.isString())
+        return absoluteImageUrl(image.toString());
+    if (image.isObject()) {
+        const QJsonObject o = image.toObject();
+        const QString url = absoluteImageUrl(o.value(QLatin1String("url")).toString());
+        return url.isEmpty() ? absoluteImageUrl(o.value(QLatin1String("contentUrl")).toString()) : url;
+    }
+    if (image.isArray()) {
+        for (const QJsonValue& v : image.toArray()) {
+            const QString url = schemaImageUrl(v);
+            if (!url.isEmpty())
+                return url;
+        }
+    }
+    return {};
+}
+
+bool isSchemaProduct(const QJsonObject& o) {
+    const QJsonValue type = o.value(QLatin1String("@type"));
+    if (type.isArray())
+        return type.toArray().contains(QJsonValue(QStringLiteral("Product")));
+    return type.toString() == QLatin1String("Product");
+}
+
+// The first Product's image in a JSON-LD value: an object, a list, or an @graph.
+QString jsonLdProductImage(const QJsonValue& value) {
+    if (value.isArray()) {
+        for (const QJsonValue& v : value.toArray()) {
+            const QString url = jsonLdProductImage(v);
+            if (!url.isEmpty())
+                return url;
+        }
+        return {};
+    }
+    if (!value.isObject())
+        return {};
+    const QJsonObject o = value.toObject();
+    if (isSchemaProduct(o)) {
+        const QString url = schemaImageUrl(o.value(QLatin1String("image")));
+        if (!url.isEmpty())
+            return url;
+    }
+    return jsonLdProductImage(o.value(QLatin1String("@graph")));
+}
+} // namespace
+
+QString BeanBaseClient::extractProductImage(const QByteArray& html) {
     const QString text = QString::fromUtf8(html);
     // Any <meta …> tag declaring og:image (property= or name=, secure_url
     // variant), in either attribute order; take its content attribute.
@@ -1183,10 +1305,21 @@ QString BeanBaseClient::extractOgImage(const QByteArray& html) {
         const auto content = kContentRe.match(tag);
         if (!content.hasMatch())
             continue;
-        const QString url = content.captured(1).trimmed();
-        if (url.startsWith(QLatin1String("//")))
-            return QStringLiteral("https:") + url;  // Protocol-relative.
-        if (url.startsWith(QLatin1String("http")))
+        const QString url = absoluteImageUrl(content.captured(1));
+        if (!url.isEmpty())
+            return url;
+    }
+
+    // No og:image: the schema.org Product data that shops publish for search
+    // engines names the photo too (WooCommerce does; #2322's Lantern page).
+    static const QRegularExpression kJsonLdRe(
+        QStringLiteral("<script\\b[^>]*type\\s*=\\s*[\"']application/ld\\+json[\"'][^>]*>(.*?)</script>"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    auto scripts = kJsonLdRe.globalMatch(text);
+    while (scripts.hasNext()) {
+        const QJsonDocument doc = QJsonDocument::fromJson(scripts.next().captured(1).toUtf8());
+        const QString url = jsonLdProductImage(doc.isArray() ? QJsonValue(doc.array()) : QJsonValue(doc.object()));
+        if (!url.isEmpty())
             return url;
     }
     return {};
