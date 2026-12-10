@@ -39,9 +39,9 @@ public:
     };
 
     // A real (set) bag id is exclusive to Inventory-tier rows (every other
-    // tier carries bagId == -1). Expressed in enum terms so mergeLanes and the
-    // tests can assert it directly. Shares the bag-id threshold with
-    // bagIdIsSet() so the two can't drift.
+    // tier carries bagId == -1). Expressed in enum terms so mergeLanes can
+    // assert it directly. Shares the bag-id threshold with bagIdIsSet() so the
+    // two can't drift.
     static constexpr bool bagIdInvariantHolds(Tier tier, qint64 bagId) {
         return !bagIdIsSet(bagId) || tier == Tier::Inventory;
     }

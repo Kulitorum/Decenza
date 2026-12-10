@@ -644,7 +644,7 @@ private slots:
     }
 
     // An unresolvable probe is asked ONCE. Without the negative cache an
-    // offline device re-probes every row on every rebuild, all session.
+    // offline device re-sends it every time a caller asks, all session.
     void linkStateUnresolvableIsNotReProbed() {
         FakeBeanBaseServer server;
         server.respondForPathWithStatus("/flaky", "503 Service Unavailable", "down");
