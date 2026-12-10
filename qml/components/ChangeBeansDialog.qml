@@ -2304,8 +2304,10 @@ DecenzaDialog {
                             readonly property bool canGetInfo: root.canFindProductPage
                                      || (root.linkIsUsable && BeanUiService
                                          && BeanUiService.isConfigured)
-                            // A saved bag only: its photo is kept under the bag's key.
-                            readonly property string photoKey: BeanUiService.bagImageKey(root.savedBagId, root.fBeanBaseId)
+                            // A saved bag only. A bag being created from a Bean Base result
+                            // already has a key (the canonical id), so the key alone is not enough.
+                            readonly property string photoKey: root.savedBagId > 0
+                                ? BeanUiService.bagImageKey(root.savedBagId, root.fBeanBaseId) : ""
                             // The bag the photo is for, fixed when the upload starts: the
                             // dialog is reused, so photoKey may be another bag by the end.
                             property string photoImportKey: ""
