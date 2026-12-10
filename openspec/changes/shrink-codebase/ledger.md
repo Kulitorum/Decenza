@@ -161,7 +161,8 @@ Left in place. Task 3.4 takes the first row, 3.7 the last, and 3.6 the rest. The
 | `ScreensaverVideoManager::onDownloadFinished` | A failed download is deleted with no log line. Not dead code: it needs one log line |
 | `UnifiedBeanSearchModel::linkStateRank` and `bagIdInvariantHolds` | Public, called only inside `unifiedbeansearchmodel.cpp`; can be file-local. Found by the merge audit of pull request 2340. |
 | The `UnifiedBeanSearchModel` class name | Static functions only since task 3.11, so no longer a model; a rename touches four files and `BEAN_BASE.md`. Found by the merge audit of pull request 2340. |
-| Comments at `beanbaseclient.cpp:1282` and `tst_beanbaseclient.cpp:647` | They explain the unresolvable-link guard by naming `rebuild()`, the model function task 3.11 removed. Left for the Bean Base client fixes, which rewrite that area. Found by the merge audit of pull request 2340. |
+| `BeanBaseClient::bagLinkRecovered` | A signal nothing in the app listens to: `BagLinkController` takes the recovered link from `bagLinkRecoveryFinished`. Two tests spy on it. Found while fixing the Bean Base client audit findings. |
+| `BeanBaseClient`'s 350 ms search debounce (`m_canonicalDebounceTimer`) | A timer used as a debounce. Every caller of `search()` is now the MCP tool or a client built for one search, so it may debounce nothing and add 350 ms to each search. Trace whether the screens debounce typing themselves before removing it: if they do not, a cancelled per-search client never sending is what limits requests per keystroke. Found while fixing the Bean Base client audit findings. |
 
 Two removed functions, `SettingsNetwork::openDiscussUrl` and `ShotHistoryStorage::performDatabaseCopy`, had an iOS or Android branch inside them. A text search finds no caller on any platform, but neither removal has been compiled on iOS or Android.
 

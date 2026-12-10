@@ -76,8 +76,8 @@ public:
     // not data). When productUrl is empty (a blob linked before `link` was
     // captured, or an entry the API served without a url), the URL is first
     // recovered by re-searching the canonical API by roastName and matching
-    // the id — a recovered URL is also announced via bagLinkRecovered so
-    // consumers can backfill the blob. One attempt per canonical id per app
+    // the id — the recovered URL is announced via bagLinkRecoveryFinished so
+    // BagLinkController can backfill the blob. One attempt per canonical id per app
     // session; silent on every failure path (no og:image, network error, page
     // gone) — consumers keep their placeholder; only local disk faults warn.
     // Emits bagImageReady(canonicalId, filePath) on success, and re-emits it
@@ -119,8 +119,8 @@ public:
     // Recover the product URL for a blob that lacks `link`, independent of the
     // image state (a bag whose image is already cached still needs its reorder
     // URL). Re-searches the canonical API by roastName, matches the id, and
-    // emits bagLinkRecovered on success. One attempt per id per session;
-    // silent on failure. ensureBagImage routes its legacy branch through this.
+    // always ends in bagLinkRecoveryFinished (an empty link on a miss). One
+    // attempt per id per session. ensureBagImage routes its legacy branch through this.
     Q_INVOKABLE void recoverBagLink(const QString& canonicalId, const QString& roastName);
 
     // Validate a bag's stored product URL once (pick-time). Follows redirects
@@ -161,8 +161,10 @@ public:
     // as live so results appear at once and only ever sink as answers arrive.
     // Session-cached per URL, so repeating a search costs nothing.
     Q_INVOKABLE QString linkState(const QString& url) const;
-    // Resolve a URL's state if it is not already known. Bounded: at most
-    // kMaxLinkProbesInFlight run at once, the rest queue.
+    // Resolve a URL's state, answering through linkStateResolved. A state
+    // already known is answered without a request. Bounded: at most
+    // kMaxLinkProbesInFlight run at once, the rest queue. An empty or non-http
+    // URL is ignored and gets no answer.
     Q_INVOKABLE void probeLinkState(const QString& url);
     // Drop probes queued for a superseded result set (see the definition).
     Q_INVOKABLE void cancelQueuedLinkProbes();
@@ -301,8 +303,8 @@ public:
 signals:
     // query is echoed back so a consumer can discard stale results.
     void searchResults(const QString& query, const QVariantList& entries);
-    // status tokens ("network" | "parse" | "superseded") that the QML layer
-    // maps to a localized string.
+    // status tokens ("network" | "parse" | "superseded" | "responseTooLarge")
+    // that the QML layer maps to a localized string.
     void searchFailed(const QString& query, const QString& status);
 
     // Best-effort attribute enrichment for a previously selected entry.
@@ -315,11 +317,11 @@ signals:
     // for AI extraction. url is echoed back so stale results are discardable.
     void pageTextReady(const QString& url, const QString& text, const QString& operationId);
     void pageTextFailed(const QString& url, const QString& error, const QString& operationId);
-    // The image re-search recovered a product URL for a blob that lacked
-    // `link` (linked before the url→link capture). BagLinkController backfills
-    // the stored blob so shared views can offer the reorder link.
-    void bagLinkRecovered(const QString& canonicalId, const QString& link);
+    // recoverBagLink() ended; `link` is the recovered product URL, empty on a
+    // miss. BagLinkController backfills the stored blob from it.
     void bagLinkRecoveryFinished(const QString& canonicalId, const QString& link);
+    // Emitted beside it on a hit. Nothing in the app listens.
+    void bagLinkRecovered(const QString& canonicalId, const QString& link);
 
     // Outcome of validateBagLink(). resolved carries the final URL the stored
     // link resolved to (following redirects) — equal to the input when nothing
@@ -341,15 +343,17 @@ signals:
     void bagLinkArchived(const QString& canonicalId, const QString& link);
 
     // A probed URL's state settled: "live", "archived", "none", or "unknown"
-    // when the probe reached no verdict. Every probe emits exactly once — a
-    // consumer waiting on this must never be left waiting — and "unknown" is
-    // reported as itself rather than as "none", because an inconclusive probe
-    // is not evidence that a page is gone.
+    // when the probe reached no verdict. Every probeLinkState() call for an
+    // http(s) URL is answered — a consumer waiting on this must never be left
+    // waiting — though calls made while one probe runs share its answer.
+    // "unknown" is reported as itself rather than as "none", because an
+    // inconclusive probe is not evidence that a page is gone.
     void linkStateResolved(const QString& url, const QString& state);
 
 private:
 #ifdef DECENZA_TESTING
     friend class tst_BeanSearchService;
+    friend class tst_BeanBaseClient;
 #endif
     void doSendCanonicalSearch(const QString& query);
     // Shared body of ensureBagImage/refreshBagImage. force=true skips the
@@ -385,10 +389,12 @@ private:
     // through the archive. `archiveFallback` is false on the retry, which is
     // what bounds the recursion at one extra fetch.
     // For the log: who refused a 403/429 and over which connection.
-    static QString blockedReplyDetails(QNetworkReply* reply);
+    static QString blockedReplyDetails(QNetworkReply* reply, const QByteArray& body);
     void failBlockedPage(const QString& reportUrl, const AIOperationLog::Ptr& operation);
     void requestPageText(const QString& fetchUrl, const QString& reportUrl, bool archiveFallback,
                          bool originBlocked, const AIOperationLog::Ptr& operation);
+    void answerLinkStateLater(const QString& url);
+    static QNetworkReply* deleteWhenFinished(QNetworkReply* reply);
     void startLinkStateProbe(const QString& url, bool useGet);
     void finishLinkStateProbe(const QString& url, const QString& state);
     // fallbackImageUrl is tried whenever the first URL yields nothing usable
