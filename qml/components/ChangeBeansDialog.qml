@@ -243,6 +243,9 @@ DecenzaDialog {
             return TranslationManager.translate("changebeans.form.getInfo.emptyPage", "The page returned no readable text")
         case "blocked":
             return TranslationManager.translate("changebeans.form.getInfo.blocked", "The shop's website refused the request. Try again later")
+        case "archiveUnavailable":
+            return TranslationManager.translate("changebeans.form.getInfo.archiveUnavailable",
+                "The page is gone from the shop's website, and its saved copy couldn't be reached. Try again later")
         case "busy":
             return TranslationManager.translate("changebeans.form.getInfo.busy", "The AI is busy — try again in a moment")
         case "notConfigured":

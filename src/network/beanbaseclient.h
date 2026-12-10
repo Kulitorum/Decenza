@@ -377,6 +377,9 @@ private:
     void fetchArchiveAvailability(const QString& productUrl,
                                   std::function<void(const QString&, bool)> done,
                                   const AIOperationLog::Ptr& operation = {});
+    void fetchArchiveAvailabilityAttempt(const QString& productUrl,
+                                         std::function<void(const QString&, bool)> done,
+                                         const AIOperationLog::Ptr& operation, int retriesLeft);
     // The page-text GET itself. `reportUrl` is what the signals echo, so the
     // caller matches on the URL it asked for however the fetch was redirected
     // through the archive. `archiveFallback` is false on the retry, which is
