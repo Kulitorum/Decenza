@@ -3036,29 +3036,11 @@ private slots:
         QCOMPARE(merged[1].toMap().value("coffeeName").toString(), QString("Old"));
     }
 
-    // TierRole emits the raw enum value and ChangeBeansDialog.qml compares
-    // `model.tier === 0` for Inventory. Enum-vs-enum assertions elsewhere
+    // Each row carries the raw enum value as `tier`, and ChangeBeansDialog.qml
+    // compares it with 0 for Inventory. Enum-vs-enum assertions elsewhere
     // would not catch that number moving.
     void tierEnumValuesMatchQmlContract() {
         QCOMPARE(static_cast<int>(Tier::Inventory), 0);
-    }
-
-    // BagIdRole must expose the real bag id for an inventory row (mirrored from
-    // "id"), not -1. ChangeBeansDialog.qml compares `model.bagId ===
-    // Settings.dye.activeBagId` to mark the active bag, so a -1 here would
-    // never highlight it. Drives the model through data() directly.
-    void modelBagIdRoleExposesInventoryBagId() {
-        UnifiedBeanSearchModel model;
-        model.m_inventory = QVariantList{
-            QVariantMap{{"id", 7}, {"roasterName", "Roaster"}, {"coffeeName", "A"},
-                        {"beanBaseId", ""}, {"inInventory", true}, {"lastUsedEpoch", 100}}};
-        model.rebuild();
-
-        QCOMPARE(model.rowCount(), 1);
-        const QModelIndex idx = model.index(0);
-        QCOMPARE(model.data(idx, UnifiedBeanSearchModel::TierRole).toInt(),
-                 static_cast<int>(Tier::Inventory));
-        QCOMPARE(model.data(idx, UnifiedBeanSearchModel::BagIdRole).toLongLong(), qint64(7));
     }
 
     // ==========================================

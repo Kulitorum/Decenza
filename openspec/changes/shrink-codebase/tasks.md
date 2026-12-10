@@ -40,7 +40,7 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 - [ ] 3.8 Second dead-code pass over what the first could not search by name: the 2,079 declarations whose name is shared across classes and the 224 with names of five letters or fewer; use Qt Creator's reference search per symbol, and add the verified rows to the ledger
 - [ ] 3.9 After pull request 2338 merges, on the next launch of a build from `main`, read the log for QML errors after opening the widget library, the recipe wizard and a shot plan; record the result in the ledger
 - [ ] 3.10 On the next release's iOS and Android builds, confirm both compile with `SettingsNetwork::openDiscussUrl` and `ShotHistoryStorage::performDatabaseCopy` gone, and record the result in the ledger
-- [ ] 3.11 Remove `MainController::m_beanSearch` and the instance half of `UnifiedBeanSearchModel` (model roles, `setQuery`, `rebuild`, its QML registration), keeping the statics the live search uses; name the behaviour change in the pull request (bag changes stop triggering an inventory read and link probes nobody sees); verify the bean search tests pass and Change Beans search still orders by link state
+- [x] 3.11 Remove `MainController::m_beanSearch` and the instance half of `UnifiedBeanSearchModel` (model roles, `setQuery`, `rebuild`, its QML registration), keeping the statics the live search uses; name the behaviour change in the pull request (bag changes stop triggering an inventory read and link checks; their answers reached only the MCP `bean_search` tool and the suggested-page check, never the Change Beans list, which builds its own client per search); verify the bean search tests pass and Change Beans search still orders by link state
 
 ## 4. Duplication clusters
 
