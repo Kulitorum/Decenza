@@ -1,5 +1,6 @@
 #include "localfileselection.h"
 #include "filebundlepolicy.h"
+#include "core/diagnosticlogging.h"
 
 #include <QFileInfo>
 #include <QDir>
@@ -168,6 +169,13 @@ QString LocalFileSelection::pathForUrl(const QUrl& url)
     // toLocalFile() would discard the selected browser File handle.
     if (url.scheme() == QLatin1String("weblocalfile"))
         return url.toString(QUrl::FullyEncoded);
+#ifdef Q_OS_ANDROID
+    // Android's open picker returns a content:// document. Qt's content file engine opens it
+    // for reading and reports its display name as fileName() (qfileinfo.cpp:829,
+    // androidcontentfileengine.cpp:246-248, Qt 6.12.1), so the type check still sees ".jpg".
+    if (url.scheme() == QLatin1String("content"))
+        return url.toString(QUrl::FullyEncoded);
+#endif
     return {};
 }
 
@@ -347,6 +355,7 @@ void LocalFileSelection::inspectResolvedFiles(const QString& requestId, const QS
                                     {QStringLiteral("size"), file.size}});
     }
     if (!reason.isEmpty()) {
+        DIAG_WARN(APP, "LocalFileSelection") << "Selection refused:" << kind << reason;
 #ifdef __EMSCRIPTEN__
         for (const SelectedFile& file : files)
             if (file.wasmRegistered) QWasmFileEngineHandler::removeFile(file.path);
