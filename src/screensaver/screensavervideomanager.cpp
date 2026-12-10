@@ -1503,7 +1503,6 @@ void ScreensaverVideoManager::onDownloadFinished()
     }
 
     bool success = (m_downloadReply->error() == QNetworkReply::NoError);
-    QString errorString = m_downloadReply->errorString();
 
     m_downloadFile->close();
     m_downloadReply->deleteLater();
@@ -1513,7 +1512,6 @@ void ScreensaverVideoManager::onDownloadFinished()
         m_downloadFile->remove();
         delete m_downloadFile;
         m_downloadFile = nullptr;
-        emit downloadError(errorString);
 
         // Try next video
         QTimer::singleShot(1000, this, &ScreensaverVideoManager::processDownloadQueue);
@@ -1901,22 +1899,6 @@ void ScreensaverVideoManager::markVideoCorrupt(const QString& source)
     }
     // Not found in the catalog cache index — likely personal media (handled by
     // deletePersonalMedia) or already evicted. Either way, no further action.
-}
-
-QVariantList ScreensaverVideoManager::creditsList() const
-{
-    QVariantList credits;
-
-    for (const VideoItem& item : std::as_const(m_catalog)) {
-        QVariantMap credit;
-        credit["author"] = item.author;
-        credit["authorUrl"] = item.authorUrl;
-        credit["sourceUrl"] = item.sourceUrl;
-        credit["duration"] = item.durationSeconds;
-        credits.append(credit);
-    }
-
-    return credits;
 }
 
 QString ScreensaverVideoManager::getExternalCachePath() const

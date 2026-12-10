@@ -11,7 +11,6 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QDesktopServices>
 #include <QHash>
 #include <QUrl>
 #include <QVector>
@@ -338,18 +337,6 @@ QString SettingsNetwork::discussShotUrl() const {
     if (app == discussAppClaudeDesktop()) return claudeRcSessionUrl();
     if (app >= 0 && app < urls.size()) return urls[app];
     return urls[0];
-}
-
-void SettingsNetwork::openDiscussUrl(const QString& url) {
-    if (url.isEmpty()) return;
-
-#ifdef Q_OS_IOS
-    if (discussShotApp() == discussAppClaudeDesktop()) {
-        if (openInSafariView(url)) return;
-    }
-#endif
-
-    QDesktopServices::openUrl(QUrl(url));
 }
 
 void SettingsNetwork::dismissDiscussOverlay() {

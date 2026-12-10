@@ -38,7 +38,6 @@ class ShotHistoryStorage : public QObject {
 
     Q_PROPERTY(int totalShots READ totalShots NOTIFY totalShotsChanged)
     Q_PROPERTY(bool isReady READ isReady NOTIFY readyChanged)
-    Q_PROPERTY(bool loadingFiltered READ loadingFiltered NOTIFY loadingFilteredChanged)
 
 public:
     explicit ShotHistoryStorage(QObject* parent = nullptr);
@@ -53,7 +52,6 @@ public:
     Q_INVOKABLE bool bagGrindNoticePending() const { return m_bagGrindNoticePending; }
     Q_INVOKABLE void acknowledgeBagGrindNotice();
     int totalShots() const { return m_totalShots; }
-    bool loadingFiltered() const { return m_loadingFiltered; }
 
     // The version a database lands on after the full migration chain. BUMP THIS
     // WITH EVERY NEW MIGRATION. It exists because the tests spelled the terminal
@@ -186,18 +184,6 @@ public:
                                                     qint64 excludeShotId = -1,
                                                     bool* ok = nullptr);
 
-    // Async: profiles used with a bean, for the recipe wizard's ranked profile
-    // step (add-recipe-wizard-tea). Emits rankedProfilesForBeanReady() with
-    // {"withBean": [...], "similar": [...]}, each entry {profileName, lastUsed},
-    // recency-ordered, similar deduped against withBean. Similarity is
-    // teaType (the shot's bag's blob) when teaType is non-empty, else
-    // roast level. Beverage-type filtering is NOT done here — the wizard
-    // intersects these names with its drink-type-filtered profile list.
-    Q_INVOKABLE void requestRankedProfilesForBean(const QString& beanBrand,
-                                                  const QString& beanType,
-                                                  const QString& roastLevel,
-                                                  const QString& teaType = QString());
-
     // Static version for background-thread use — caller provides the connection.
     static QVariantMap loadRankedProfilesForBeanStatic(QSqlDatabase& db,
                                                        const QString& beanBrand,
@@ -214,38 +200,14 @@ public:
     // Static version for background-thread use — caller provides the connection.
     static QVariantMap loadProfileUsageStatic(QSqlDatabase& db);
 
-    // Async: the most recent shot with this exact bean+profile pair — the
-    // wizard's details-step prefill source (dose/yield/temp/grind that
-    // actually worked, beating profile defaults). Emits
-    // latestShotForBeanProfileReady() with an empty map when no such shot.
-    Q_INVOKABLE void requestLatestShotForBeanProfile(const QString& beanBrand,
-                                                     const QString& beanType,
-                                                     const QString& profileName);
-
     // Static version for background-thread use — caller provides the connection.
     static QVariantMap loadLatestShotForBeanProfileStatic(QSqlDatabase& db,
                                                           const QString& beanBrand,
                                                           const QString& beanType,
                                                           const QString& profileName);
 
-    // Async: the latest grind dialed for this bean regardless of profile —
-    // exact bean identity first, same roast level as fallback. Feeds the
-    // wizard's grind hint (the value plus WHICH profile it was dialed for,
-    // so a UGS direction can be shown when the picked profile differs).
-    // Emits latestGrindForBeanReady() with an empty map when nothing matches.
-    // equipmentId > 0 scopes the hint to the selected package, then to packages
-    // sharing its grinder+basket identity (ignoring puck prep); a different
-    // grinder or basket never qualifies. 0 keeps the unscoped behavior (a recipe
-    // deliberately configured with no package). The echoed reply carries
-    // queryEquipmentId so a stale selection's reply can be dropped.
-    Q_INVOKABLE void requestLatestGrindForBean(const QString& beanBrand,
-                                               const QString& beanType,
-                                               const QString& roastLevel,
-                                               qint64 equipmentId = 0);
-
-    // Correlated counterparts for remote/shared UI requests. They share the
-    // same canonical queries as the legacy signals above but never notify
-    // unrelated QML callers that happen to have the same request in flight.
+    // Correlated requests for remote/shared UI: the reply goes only to the caller
+    // that sent the requestId, never to another caller with the same request in flight.
     void requestShotForRequest(const QString& requestId, qint64 shotId);
     void requestRankedProfilesForBeanRequest(const QString& requestId,
                                              const QString& beanBrand,
@@ -263,8 +225,8 @@ public:
                                          qint64 equipmentId = 0);
     void requestRecipeGrindDefault(const QString& requestId, const QString& beanBaseId,
                                    const QString& beanBrand, const QString& beanType);
-    // Correlated filter choices for shared recipe/bean forms. These use the
-    // same canonical DISTINCT queries as the synchronous native getters.
+    // Correlated filter choices for shared recipe/bean forms, over the canonical
+    // DISTINCT queries.
     void requestDistinctBeanBrandsForRequest(const QString& requestId);
     void requestDistinctBeanTypesForBrandForRequest(const QString& requestId,
                                                     const QString& beanBrand);
@@ -275,7 +237,8 @@ public:
 
     // Static version for background-thread use — caller provides the connection.
     // Result keys: grinderSetting, rpm, profileName, matchLevel ("bean"|"similarRoast").
-    // equipmentId: see requestLatestGrindForBean (0 = unscoped, byte-identical to before).
+    // equipmentId > 0 scopes the hint to that package, then to packages sharing its
+    // grinder+basket identity (ignoring puck prep); 0 = unscoped.
     static QVariantMap loadLatestGrindForBeanStatic(QSqlDatabase& db,
                                                     const QString& beanBrand,
                                                     const QString& beanType,
@@ -452,12 +415,9 @@ public:
     // the user is typing: hoist it to a property refreshed on load and on
     // historyDataChanged(). PostShotReviewPage and ChangeBeansDialog both had to
     // be fixed for exactly that.
-    Q_INVOKABLE QStringList getDistinctBeanBrands();
-    Q_INVOKABLE QStringList getDistinctBaristas();
 
     // Get filter options with parent-based filtering (live reads)
     Q_INVOKABLE QStringList getDistinctGrinderBrands();
-    Q_INVOKABLE QStringList getDistinctGrinderModelsForBrand(const QString& grinderBrand);
     Q_INVOKABLE QStringList getDistinctGrinderBurrsForModel(const QString& grinderBrand, const QString& grinderModel);
     Q_INVOKABLE QStringList getDistinctGrinderSettingsForGrinder(const QString& grinderModel);
 
@@ -496,9 +456,6 @@ public:
                                                       double doseBucket = 0.0,
                                                       double targetWeight = 0.0,
                                                       const QString& requestId = {});
-
-    // Async: runs backup on background thread, emits backupFinished()
-    Q_INVOKABLE void requestCreateBackup(const QString& destPath);
 
     // Async: runs import on background thread, emits importDatabaseFinished()
     Q_INVOKABLE void requestImportDatabase(const QString& filePath, bool merge);
@@ -710,7 +667,6 @@ signals:
     void shotsFilteredRequestReady(const QString& requestId, int offset,
                                    const QVariantList& results, int totalCount,
                                    const QString& reason);
-    void loadingFilteredChanged();
     void shotReady(qint64 shotId, const ShotProjection& shot);
     void shotOutcomeReady(qint64 shotId, const QVariantMap& outcome);
     void shotOutcomeRequestReady(const QString& requestId, qint64 shotId,
@@ -719,10 +675,7 @@ signals:
                                        const QVariantMap& state, const QString& reason);
     void distinctBaristasRequestReady(const QString& requestId,
                                       const QStringList& values, const QString& reason);
-    void rankedProfilesForBeanReady(const QVariantMap& result);
     void profileUsageReady(const QVariantMap& usage);
-    void latestShotForBeanProfileReady(const QVariantMap& shot);
-    void latestGrindForBeanReady(const QVariantMap& grind);
     void shotRequestReady(const QString& requestId, qint64 shotId,
                           const QVariantMap& shot, const QString& reason);
     void mostRecentShotIdRequestReady(const QString& requestId, qint64 shotId,
@@ -773,7 +726,6 @@ signals:
     void autoFavoriteGroupDetailsRequestReady(const QString& requestId, const QVariantMap& details, const QString& reason);
     void autoFavoritesReady(const QVariantList& results);
     void autoFavoriteGroupDetailsReady(const QVariantMap& details);
-    void backupFinished(bool success, const QString& resultPath);
     void visualizerInfoUpdated(qint64 shotId, bool success);
     void decentUploadStateUpdated(qint64 shotId, bool success);
     void uploadOutcomeUpdated(qint64 shotId, bool success);
@@ -902,10 +854,6 @@ private:
     // Helper for converting QVector<QPointF> to JSON object with t/v arrays
     static QJsonObject pointsToJsonObject(const QVector<QPointF>& points);
 
-    // Core backup helper: checkpoint + close + copy + reopen
-    // Returns true on success, false on failure
-    bool performDatabaseCopy(const QString& destPath);
-
     QSqlDatabase m_db;
     QString m_dbPath;
     bool m_ready = false;
@@ -913,7 +861,6 @@ private:
     int m_schemaVersion = 1;
     bool m_bagGrindNoticePending = false;
     qint64 m_lastSavedShotId = 0;
-    std::atomic<bool> m_backupInProgress{false};  // Prevent concurrent backup/export operations (thread-safe)
     std::atomic<bool> m_importInProgress{false};   // Prevent concurrent import/restore operations (thread-safe)
 
     // Deduped narration of what grindStepForGrinder() derived — see its definition.
@@ -931,7 +878,6 @@ private:
     QHash<QString, QString> m_lastGrindStepReport;
 
     // Async filter support
-    bool m_loadingFiltered = false;
     int m_filterSerial = 0;
 
     // Shared flag for destructor safety in background thread lambdas.

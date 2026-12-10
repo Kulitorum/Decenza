@@ -586,14 +586,12 @@ void StrangeAttractorRenderer::reset() {
     m_density.fill(0.0f);
     m_maxDensity = 0.0f;
     m_displayMaxDensity = 0.0f;
-    m_totalPoints = 0;
     m_frameCount = 0;
     {
         QMutexLocker locker(&m_imageMutex);
         m_frontBuffer.fill(Qt::black);
         m_backBuffer.fill(Qt::black);
     }
-    emit totalPointsChanged();
     update();
 }
 
@@ -613,7 +611,6 @@ void StrangeAttractorRenderer::randomize() {
     initializeAttractor();
 
     emit attractorNameChanged();
-    emit colormapNameChanged();
 
     // Reset warmup phase for dynamic centering
     m_warmupPhase = true;
@@ -625,14 +622,12 @@ void StrangeAttractorRenderer::randomize() {
     m_density.fill(0.0f);
     m_maxDensity = 0.0f;
     m_displayMaxDensity = 0.0f;
-    m_totalPoints = 0;
     m_frameCount = 0;
     {
         QMutexLocker locker(&m_imageMutex);
         m_frontBuffer.fill(Qt::black);
         m_backBuffer.fill(Qt::black);
     }
-    emit totalPointsChanged();
     update();
 }
 
@@ -647,16 +642,6 @@ QString StrangeAttractorRenderer::attractorName() const {
     case AttractorType::Rossler:   return QStringLiteral("Rössler");
     case AttractorType::Sprott:    return QStringLiteral("Sprott");
     default:                       return QStringLiteral("Unknown");
-    }
-}
-
-QString StrangeAttractorRenderer::colormapName() const {
-    switch (m_colormapType) {
-    case ColormapType::Inferno: return QStringLiteral("Inferno");
-    case ColormapType::Viridis: return QStringLiteral("Viridis");
-    case ColormapType::Magma:   return QStringLiteral("Magma");
-    case ColormapType::Plasma:  return QStringLiteral("Plasma");
-    default:                    return QStringLiteral("Unknown");
     }
 }
 
@@ -742,29 +727,6 @@ void StrangeAttractorRenderer::initializeColormap() {
     }
 }
 
-QColor StrangeAttractorRenderer::hslToRgb(double h, double s, double l) {
-    // Normalize values
-    h = fmod(h, 360.0);
-    if (h < 0) h += 360.0;
-    s = qBound(0.0, s, 100.0) / 100.0;
-    l = qBound(0.0, l, 100.0) / 100.0;
-
-    // HSL to RGB conversion
-    double c = (1.0 - qAbs(2.0 * l - 1.0)) * s;
-    double x = c * (1.0 - qAbs(fmod(h / 60.0, 2.0) - 1.0));
-    double m = l - c / 2.0;
-
-    double r, g, b;
-    if (h < 60)       { r = c; g = x; b = 0; }
-    else if (h < 120) { r = x; g = c; b = 0; }
-    else if (h < 180) { r = 0; g = c; b = x; }
-    else if (h < 240) { r = 0; g = x; b = c; }
-    else if (h < 300) { r = x; g = 0; b = c; }
-    else              { r = c; g = 0; b = x; }
-
-    return QColor::fromRgbF(r + m, g + m, b + m);
-}
-
 void StrangeAttractorRenderer::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {
     QQuickPaintedItem::geometryChange(newGeometry, oldGeometry);
 
@@ -800,9 +762,7 @@ void StrangeAttractorRenderer::resizeBuffer() {
     }
 
     // Just reset the counters, don't reinitialize attractor (keeps zoom/offset)
-    m_totalPoints = 0;
     m_frameCount = 0;
-    emit totalPointsChanged();
 }
 
 QPointF StrangeAttractorRenderer::project(double x, double y, double z) {
@@ -920,7 +880,6 @@ void StrangeAttractorRenderer::onRenderTick() {
             }
         }
 
-        m_totalPoints++;
     }
 
     if (m_warmupPhase) return;  // Don't update display during warmup
@@ -931,7 +890,6 @@ void StrangeAttractorRenderer::onRenderTick() {
     if (m_frameCount % m_updateImageEvery == 0) {
         updateImage();
         update();
-        emit totalPointsChanged();
     }
 }
 

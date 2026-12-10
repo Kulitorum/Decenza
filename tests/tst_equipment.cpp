@@ -514,7 +514,6 @@ private slots:
                      QString("Basket setup renamed"));
         });
 
-        QSignalSpy legacyCreateSpy(&storage, &EquipmentStorage::packageCreated);
         QSignalSpy legacyDeleteSpy(&storage, &EquipmentStorage::packageDeleted);
         bool createCompleted = false;
         bool deleteCompleted = false;
@@ -533,7 +532,6 @@ private slots:
             });
         QTRY_VERIFY(createCompleted);
         QTRY_VERIFY(deleteCompleted);
-        QCOMPARE(legacyCreateSpy.count(), 0);
         QCOMPARE(legacyDeleteSpy.count(), 0);
     }
 

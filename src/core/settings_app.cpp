@@ -169,31 +169,6 @@ void SettingsApp::removeFavoriteProfile(int index) {
     }
 }
 
-void SettingsApp::moveFavoriteProfile(int from, int to) {
-    QByteArray data = m_settings.value("profile/favorites").toByteArray();
-    QJsonDocument doc = QJsonDocument::fromJson(data);
-    QJsonArray arr = doc.array();
-
-    if (from >= 0 && from < arr.size() && to >= 0 && to < arr.size() && from != to) {
-        QJsonValue item = arr[from];
-        arr.removeAt(from);
-        arr.insert(to, item);
-        m_settings.setValue("profile/favorites", QJsonDocument(arr).toJson());
-
-        // Update selection to follow the moved item if it was selected
-        int selected = selectedFavoriteProfile();
-        if (selected == from) {
-            setSelectedFavoriteProfile(to);
-        } else if (from < selected && to >= selected) {
-            setSelectedFavoriteProfile(selected - 1);
-        } else if (from > selected && to <= selected) {
-            setSelectedFavoriteProfile(selected + 1);
-        }
-
-        emit favoriteProfilesChanged();
-    }
-}
-
 QVariantMap SettingsApp::getFavoriteProfile(int index) const {
     QByteArray data = m_settings.value("profile/favorites").toByteArray();
     QJsonDocument doc = QJsonDocument::fromJson(data);

@@ -2587,9 +2587,9 @@ private slots:
         QTest::addColumn<int>("expectedEffective");
         // The `stored > 0` guard in effectiveFontSizes()/fontSizeOverrides() is the only
         // thing standing between a corrupt QSettings blob and pixelSize 0 (invisible
-        // text). Every one of these is reachable: getFontSize() returns 0 for a missing
-        // key, the web POST /api/theme/font takes a JSON body, and customFontSizes()
-        // round-trips through JSON where a string silently .toInt()s to 0.
+        // text). Every one of these is reachable: the web POST /api/theme/font takes a
+        // JSON body, and customFontSizes() round-trips through JSON where a string
+        // silently .toInt()s to 0.
         QTest::newRow("zero")        << QVariant(0)      << 14;
         QTest::newRow("negative")    << QVariant(-5)     << 14;
         QTest::newRow("non-numeric") << QVariant("big")  << 14;

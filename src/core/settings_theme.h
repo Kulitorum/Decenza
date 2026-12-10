@@ -22,7 +22,6 @@ class SettingsTheme : public QObject {
 
     // Skin (asset folder selection)
     Q_PROPERTY(QString skin READ skin WRITE setSkin NOTIFY skinChanged FINAL)
-    Q_PROPERTY(QString skinPath READ skinPath NOTIFY skinChanged FINAL)
 
     // Theme palette
     Q_PROPERTY(QVariantMap customThemeColors READ customThemeColors WRITE setCustomThemeColors NOTIFY customThemeColorsChanged FINAL)
@@ -146,7 +145,6 @@ public:
 
     QString skin() const;
     void setSkin(const QString& skin);
-    QString skinPath() const;
 
     QVariantMap customThemeColors() const;
     void setCustomThemeColors(const QVariantMap& colors);
@@ -209,7 +207,6 @@ public:
     // QColor here would pull QtGui into everything that includes it.
     Q_INVOKABLE QString adjustedForContrast(const QString& foreground,
                                             const QString& background) const;
-    Q_INVOKABLE QVariantMap editingPaletteColors() const;
     QVariantMap paletteColors(const QString& palette) const;
     Q_INVOKABLE void setEditingPaletteColor(const QString& colorName, const QString& colorValue);
     void setPaletteColor(const QString& palette, const QString& colorName,
@@ -230,8 +227,6 @@ public:
     QJsonObject screenEffectJson() const;
     void applyScreenEffect(const QJsonObject& screenEffect);
 
-    Q_INVOKABLE void setThemeColor(const QString& colorName, const QString& colorValue);
-    Q_INVOKABLE QString getThemeColor(const QString& colorName) const;
     Q_INVOKABLE void resetThemeToDefault();
     Q_INVOKABLE QVariantList getPresetThemes() const;
     // Returns whether a theme of that name existed and was applied.
@@ -275,7 +270,6 @@ public:
     QVariantMap fontSizeOverrides() const;
     void setCustomFontSizes(const QVariantMap& sizes);
     Q_INVOKABLE void setFontSize(const QString& fontName, int size);
-    Q_INVOKABLE int getFontSize(const QString& fontName) const;
     Q_INVOKABLE void resetFontSizesToDefault();
 
     QString flashColorName() const { return m_flashColorName; }

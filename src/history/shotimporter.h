@@ -30,9 +30,6 @@ class ShotImporter : public QObject {
     Q_PROPERTY(bool isExtracting READ isExtracting NOTIFY isExtractingChanged)
     Q_PROPERTY(int totalFiles READ totalFiles NOTIFY progressChanged)
     Q_PROPERTY(int processedFiles READ processedFiles NOTIFY progressChanged)
-    Q_PROPERTY(int importedFiles READ importedFiles NOTIFY progressChanged)
-    Q_PROPERTY(int skippedFiles READ skippedFiles NOTIFY progressChanged)
-    Q_PROPERTY(int failedFiles READ failedFiles NOTIFY progressChanged)
     Q_PROPERTY(QString currentFile READ currentFile NOTIFY currentFileChanged)
     Q_PROPERTY(QString statusMessage READ statusMessage NOTIFY statusMessageChanged)
 
@@ -44,9 +41,6 @@ public:
     bool isExtracting() const { return m_extracting; }
     int totalFiles() const { return m_totalFiles; }
     int processedFiles() const { return m_processedFiles; }
-    int importedFiles() const { return m_importedFiles; }
-    int skippedFiles() const { return m_skippedFiles; }
-    int failedFiles() const { return m_failedFiles; }
     QString currentFile() const { return m_currentFile; }
     QString statusMessage() const { return m_statusMessage; }
 
@@ -54,7 +48,6 @@ public:
     // If overwriteExisting is true, duplicate shots will be replaced instead of skipped
     Q_INVOKABLE void importFromZip(const QString& zipPath, bool overwriteExisting = false);
     Q_INVOKABLE void importFromDirectory(const QString& dirPath, bool overwriteExisting = false);
-    Q_INVOKABLE void importSingleFile(const QString& filePath, bool overwriteExisting = false);
 
     // Auto-detect DE1 app history folder
     Q_INVOKABLE QString detectDE1AppHistoryPath();

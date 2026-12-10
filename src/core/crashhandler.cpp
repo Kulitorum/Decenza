@@ -1218,16 +1218,6 @@ CrashHandler::PreviousCrash CrashHandler::previousCrash()
     return PreviousCrash::Pending;
 }
 
-QString CrashHandler::readAndClearCrashLog()
-{
-    QString content = readCrashLog();
-
-    // Remove the crash log after reading
-    QFile::remove(crashLogPath());
-
-    return content;
-}
-
 QString CrashHandler::readCrashLog()
 {
     QString path = crashLogPath();

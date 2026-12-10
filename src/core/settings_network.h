@@ -138,7 +138,6 @@ public:
     QString claudeRcSessionUrl() const;
     void setClaudeRcSessionUrl(const QString& url);
     Q_INVOKABLE QString discussShotUrl() const;
-    Q_INVOKABLE void openDiscussUrl(const QString& url);
     Q_INVOKABLE void dismissDiscussOverlay();
 
     // WiFi scale IP cache (mDNS resilience). Keyed by bare hostname

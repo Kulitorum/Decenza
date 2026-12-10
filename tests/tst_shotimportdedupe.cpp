@@ -383,7 +383,7 @@ private slots:
             // Pad so destination ids cannot coincide with source ids (1,2,3).
             // Distinct profile names AND a wide timestamp gap: importShotRecord
             // treats same-profile shots within 5 s as near-duplicates
-            // (shothistorystorage.cpp:4829), which silently collapsed these to a
+            // (shothistorystorage.cpp:4904), which silently collapsed these to a
             // single row when they shared a name and were 1 s apart.
             for (int i = 0; i < 5; i++)
                 QVERIFY(dest.importShotRecord(makeShot(QStringLiteral("pad-%1").arg(i),

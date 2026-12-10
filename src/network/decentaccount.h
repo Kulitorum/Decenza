@@ -52,9 +52,6 @@ public:
     // with linkFinished, Cancelled if unlink() interrupts it.
     Q_INVOKABLE void link(const QString& email, const QString& password);
     Q_INVOKABLE void unlink();
-    // Opens the account's machine page in the browser, signed in through a
-    // single-use authenticated redirect; falls back to the plain page.
-    Q_INVOKABLE void openAccountInBrowser();
     // Returns the existing single-use authenticated account redirect to the
     // requesting UI. The request ID is echoed so remote callers can route the
     // URL only to the tab that initiated it.
@@ -109,5 +106,4 @@ private:
     bool m_unreportedSerialNoted = false;
     QElapsedTimer m_linkTimer;
     QString m_pendingEmail;
-    QString m_browserRequestId;
 };

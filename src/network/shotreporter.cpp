@@ -176,20 +176,17 @@ void ShotReporter::onReplyFinished(QNetworkReply* reply)
             DIAG_DEBUG(APP, "ShotReporter") << "Success - event_id:" << eventId;
             m_lastError.clear();
             emit lastErrorChanged();
-            emit shotReported(eventId);
         } else {
             QString error = obj["error"].toString();
             DIAG_DEBUG(APP, "ShotReporter") << "API error -" << error;
             m_lastError = error;
             emit lastErrorChanged();
-            emit shotReportFailed(error);
         }
     } else if (statusCode == 409) {
         // Duplicate idempotency key - treat as success
         DIAG_DEBUG(APP, "ShotReporter") << "Duplicate event (409), treating as success";
         m_lastError.clear();
         emit lastErrorChanged();
-        emit shotReported("");
     } else {
         QString error;
         if (statusCode == 400) {
@@ -204,7 +201,6 @@ void ShotReporter::onReplyFinished(QNetworkReply* reply)
         DIAG_DEBUG(APP, "ShotReporter") << "Failed -" << error;
         m_lastError = error;
         emit lastErrorChanged();
-        emit shotReportFailed(error);
     }
 }
 

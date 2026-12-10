@@ -144,34 +144,6 @@ Rectangle {
         return d
     }
 
-    // Resolve variables with sample/live values
-    function resolveContent(text) {
-        if (!text) return ""
-        var result = text
-        var vars = {
-            "%TEMP%": "93.2", "%STEAM_TEMP%": "155\u00B0",
-            "%PRESSURE%": "9.0", "%FLOW%": "2.1",
-            "%WATER%": "78", "%WATER_ML%": "850",
-            "%WEIGHT%": "36.2", "%SHOT_TIME%": "28.5",
-            "%TARGET_WEIGHT%": "36.0", "%VOLUME%": "42",
-            "%PROFILE%": TranslationManager.translate("layout.sample.profile", "Profile"),
-            "%STATE%": TranslationManager.translate("layout.sample.state", "Idle"),
-            "%TARGET_TEMP%": "93.0",
-            "%SCALE%": TranslationManager.translate("layout.sample.scale", "Scale"),
-            "%TIME%": Theme.clockTime(new Date()),
-            "%DATE%": Qt.formatDate(new Date(), "yyyy-MM-dd"),
-            "%RATIO%": "2.0", "%DOSE%": "18.0",
-            "%CONNECTED%": TranslationManager.translate("layout.sample.connected", "Online"),
-            "%CONNECTED_COLOR%": "",
-            "%DEVICES%": TranslationManager.translate("layout.sample.devices", "Machine")
-        }
-        for (let token in vars) {
-            if (result.indexOf(token) >= 0)
-                result = result.replace(new RegExp(token.replace(/%/g, "\\%"), "g"), vars[token])
-        }
-        return result
-    }
-
     function typeBadgeColor(type) {
         switch (type) {
             case "item": return Theme.primaryColor

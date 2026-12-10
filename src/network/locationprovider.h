@@ -34,8 +34,6 @@ public:
     QString city() const;
     QString countryCode() const;
 
-    LocationInfo currentLocation() const { return m_currentLocation; }
-
     // Get rounded coordinates for privacy (1 decimal ~11km)
     double roundedLatitude() const;
     double roundedLongitude() const;

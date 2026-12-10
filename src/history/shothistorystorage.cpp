@@ -48,10 +48,6 @@
 #include <cmath>
 #include "core/dbutils.h"
 
-#ifdef Q_OS_ANDROID
-#include <QJniObject>
-#endif
-
 // Internal helpers (use12h, ProfileFrameInfo, AnalysisInputs,
 // profileFrameInfoFromJson, prepareAnalysisInputs) are declared in
 // shothistorystorage_internal.h and shared with shothistorystorage_serialize.cpp
@@ -1421,8 +1417,8 @@ qint64 ShotHistoryStorage::saveShot(ShotDataModel* shotData,
                                      double targetWeight,
                                      const QString& stoppedBy)
 {
-    if (!m_ready || m_backupInProgress || !shotData) {
-        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Cannot save shot - not ready, backup in progress, or no data";
+    if (!m_ready || !shotData) {
+        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Cannot save shot - not ready or no data";
         emit shotSavedWithUuid(-1, {});
         emit shotSaved(-1);
         return -1;
@@ -4023,88 +4019,6 @@ void ShotHistoryStorage::updateTotalShots()
     });
 }
 
-bool ShotHistoryStorage::performDatabaseCopy(const QString& destPath)
-{
-    // This method assumes caller has:
-    // 1. Set m_backupInProgress = true
-    // 2. Checked that m_dbPath is valid
-
-    DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "Performing database copy to" << destPath;
-
-    // Checkpoint WAL to ensure all data is in main database file
-    checkpoint();
-
-    // Close database temporarily to ensure clean copy
-    m_db.close();
-
-    // Copy file using platform-specific method
-    bool success = false;
-#ifdef Q_OS_ANDROID
-    // On Android, use Java file API for scoped storage compatibility
-    success = QJniObject::callStaticMethod<jboolean>(
-        "io/github/kulitorum/decenza_de1/StorageHelper",
-        "copyFile",
-        "(Ljava/lang/String;Ljava/lang/String;)Z",
-        QJniObject::fromString(m_dbPath).object<jstring>(),
-        QJniObject::fromString(destPath).object<jstring>());
-    DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "Java copyFile result:" << success;
-#else
-    // Desktop/iOS: use Qt's QFile::copy
-    success = QFile::copy(m_dbPath, destPath);
-#endif
-
-    // Reopen database — this is critical, retry if first attempt fails
-    if (!m_db.open()) {
-        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "First reopen attempt failed, retrying:" << m_db.lastError().text();
-        // Wait briefly and retry once
-        QThread::msleep(100);
-        if (!m_db.open()) {
-            DIAG_ERROR(STORAGE, "ShotHistoryStorage") << "CRITICAL - Failed to reopen database after backup:" << m_db.lastError().text();
-            m_ready = false;
-            emit readyChanged();
-            emit errorOccurred("Critical: Database connection lost after backup. Please restart the app.");
-            return false;
-        }
-    }
-
-    return success;
-}
-
-void ShotHistoryStorage::requestCreateBackup(const QString& destPath)
-{
-    if (m_backupInProgress) {
-        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Backup already in progress";
-        emit backupFinished(false, QString());
-        return;
-    }
-
-    if (m_dbPath.isEmpty()) {
-        emit errorOccurred("Database path not set");
-        emit backupFinished(false, QString());
-        return;
-    }
-
-    m_backupInProgress = true;
-
-    const QString dbPath = m_dbPath;
-    auto destroyed = m_destroyed;
-
-    runDetachedDbThread([this, dbPath, destPath, destroyed]() {
-        QString resultPath = createBackupStatic(dbPath, destPath);
-
-        if (*destroyed) return;
-        QMetaObject::invokeMethod(this, [this, resultPath, destroyed]() {
-            if (*destroyed) {
-                DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "backup callback dropped (object destroyed)";
-                return;
-            }
-            m_backupInProgress = false;
-            emit backupFinished(!resultPath.isEmpty(), resultPath);
-        }, Qt::QueuedConnection);
-    });
-
-}
-
 void ShotHistoryStorage::checkpoint()
 {
     if (!m_db.isOpen()) {
@@ -4800,9 +4714,8 @@ std::optional<QSet<qint64>> ShotHistoryStorage::existingShotIds(const QSet<qint6
 {
     // Not ready is NOT "these shots do not exist" — see the header. The caller
     // deletes what does not resolve, so answering "nothing resolves" from a
-    // database we never asked would strip every reference. m_ready is genuinely
-    // false in the field: it is cleared when the post-backup reopen fails
-    // (performDatabaseCopy, shothistorystorage.cpp:3943).
+    // database we never asked would strip every reference. m_ready is false
+    // until initialize() finishes.
     if (!m_ready) return std::nullopt;
     if (ids.isEmpty()) return QSet<qint64>();
 

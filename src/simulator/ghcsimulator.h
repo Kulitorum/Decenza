@@ -73,7 +73,6 @@ signals:
 private:
     void setAllLeds(const QColor& color);
     void setLedRange(int start, int count, const QColor& color);
-    void updateFunctionLeds();
     void updateEspressoLeds(double pressure, double flow);
 
     // LED positions (clockwise from 12:00):

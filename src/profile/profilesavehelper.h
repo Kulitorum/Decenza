@@ -19,8 +19,7 @@ class MainController;
  * State model: the helper is either idle (no pending profile) or awaiting
  * duplicate resolution (has pending profile). Resolution methods
  * (saveOverwrite, saveAsNew, saveWithNewName) are only valid after
- * saveProfile() returns SaveResult::PendingResolution. Check hasPending()
- * before calling them. cancelPending() returns the helper to idle state.
+ * saveProfile() returns SaveResult::PendingResolution. cancelPending() returns the helper to idle state.
  */
 class ProfileSaveHelper : public QObject {
     Q_OBJECT
@@ -52,14 +51,11 @@ public:
     // wait for the user and then call saveOverwrite/saveAsNew/saveWithNewName.
     [[nodiscard]] SaveResult saveProfile(const Profile& profile, const QString& filename);
 
-    // Duplicate resolution actions — only valid when hasPending() is true
+    // Duplicate resolution actions — only valid after saveProfile() returns PendingResolution
     void saveOverwrite();
     void saveAsNew();
     void saveWithNewName(const QString& newName);
     void cancelPending();
-
-    // Whether there is a pending profile awaiting duplicate resolution
-    bool hasPending() const;
 
     // Path to the downloaded profiles folder.
     // Returns empty string if the directory does not exist and cannot be created.

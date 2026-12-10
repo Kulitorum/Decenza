@@ -1,0 +1,342 @@
+# Ledger
+
+Every removal under this change traces to a row here. Counts come from the scripts in `survey/`, run from the repo root.
+
+## Baseline
+
+`main` at `6d6e62b43`, 2026-12-10.
+
+`python3 openspec/changes/shrink-codebase/survey/weight.py`
+
+| Area | Total lines | Comment-only | Blank | Code |
+|---|---|---|---|---|
+| `src/` | 259,510 | 49,625 | 24,218 | 185,667 |
+| `qml/` | 120,762 | 14,009 | 11,216 | 95,537 |
+
+Comment blocks, vendored and generated files left out: 18,838 blocks, 63,632 lines.
+
+| Block length | Blocks | Lines | Cites a source | Carries history wording |
+|---|---|---|---|---|
+| 1 | 7,795 | 7,795 | 0.3% | 0.2% |
+| 2-3 | 5,892 | 14,328 | 3.2% | 2.3% |
+| 4-6 | 3,005 | 14,133 | 7.0% | 5.0% |
+| 7-12 | 1,431 | 12,618 | 12.9% | 13.8% |
+| 13-25 | 578 | 9,762 | 21.5% | 24.7% |
+| 26-50 | 120 | 3,931 | 44.2% | 44.2% |
+| 51+ | 17 | 1,065 | 52.9% | 76.5% |
+
+`python3 openspec/changes/shrink-codebase/survey/clones.py . 8 .cpp .h .mm` (and `.qml`; `12 --rename` for the renamed row)
+
+| Repeated windows | Code lines | Inside a repeat | Cross-file |
+|---|---|---|---|
+| C++, 8 lines, exact | 242,953 | 5,603 (2.3%) | 1,340 |
+| C++, 12 lines, identifiers abstracted | 242,953 | 7,358 (3.0%) | 3,381 |
+| QML, 8 lines, exact | 82,398 | 2,096 (2.5%) | 1,683 |
+
+The C++ rows include `tests/` and `tools/`.
+
+## Row format
+
+Candidate tables below use: location, lens, lines removable, risk class, evidence, status, pull request. Status is one of `candidate`, `verified`, `approved`, `declined`, `done`.
+
+## Comments (task 1.4)
+
+Estimated lines that fail the CLAUDE.md comment rule, per subsystem. These order the work; they are not targets.
+
+| Subsystem | Comment lines | Blocks of 7+ | Lines in them | Of those blocks, with history wording | One-liners | Est. cut: one-liners | Est. cut: 2-3 line | Est. cut: 7+ line | Est. total |
+|---|---|---|---|---|---|---|---|---|---|
+| `src/ble` | 9,260 | 367 | 5,028 | 76 | 561 | 129 | 39 | 2,112 | 2,280 |
+| `src/core` | 8,319 | 284 | 3,862 | 62 | 1,107 | 277 | 186 | 1,622 | 2,085 |
+| `src/ai` | 4,766 | 200 | 2,613 | 17 | 273 | 68 | 63 | 1,097 | 1,228 |
+| `src/controllers` | 4,969 | 195 | 2,347 | 44 | 448 | 131 | 74 | 986 | 1,191 |
+| `src/history` | 4,946 | 163 | 2,058 | 27 | 420 | 105 | 111 | 864 | 1,080 |
+| `src/network` | 5,249 | 150 | 1,986 | 25 | 660 | 179 | 0 | 834 | 1,013 |
+| `qml/components` | 5,497 | 132 | 1,467 | 19 | 1,007 | 189 | 134 | 616 | 939 |
+| `src/mcp` | 3,477 | 157 | 1,889 | 38 | 268 | 34 | 44 | 793 | 871 |
+| `src/profile` | 2,424 | 98 | 1,204 | 20 | 355 | 133 | 32 | 506 | 671 |
+| `qml/pages` | 3,985 | 97 | 1,100 | 17 | 749 | 78 | 114 | 462 | 654 |
+| `src/(root)` | 1,955 | 85 | 1,102 | 20 | 143 | 39 | 7 | 463 | 509 |
+| `src/machine` | 1,735 | 65 | 921 | 9 | 97 | 8 | 42 | 387 | 437 |
+| `qml/(root)` | 1,294 | 43 | 547 | 9 | 168 | 56 | 49 | 230 | 335 |
+| `qml/components/layout` | 1,727 | 40 | 443 | 6 | 275 | 40 | 67 | 186 | 293 |
+| `qml/pages/settings` | 1,452 | 24 | 232 | 5 | 531 | 66 | 58 | 97 | 221 |
+| `src/usb` | 777 | 24 | 314 | 5 | 124 | 31 | 10 | 132 | 173 |
+| `src/screensaver` | 513 | 6 | 86 | 3 | 266 | 89 | 7 | 36 | 132 |
+| `src/simulator` | 346 | 8 | 97 | 2 | 127 | 50 | 15 | 41 | 106 |
+| `src/models` | 206 | 3 | 36 | 2 | 71 | 12 | 0 | 15 | 27 |
+| `src/remote` | 427 | 1 | 9 | 0 | 57 | 0 | 0 | 4 | 4 |
+| **Total** | 63,632 | | 27,341 | 406 | 7,707 | 1,714 | 1,052 | 11,483 | 14,249 |
+
+Six subsystems with under 150 comment lines each (308 lines together) are left out. Blocks of 4-6 lines (14,133 lines) are not in the table: all six read by hand passed, so they are assumed to give about 10%, roughly 1,400 lines.
+
+How the estimates were made:
+
+- **One-liners and 2-3 line blocks.** 1,114 were sampled (`weight.py --sample`, up to 30 one-liners and 20 short blocks per subsystem) and labelled by a Haiku classifier. Against 57 labelled by hand it agreed on 89%: it found all 10 hand-labelled cuts and flagged 6 more. The one-liner column is therefore its count times 10/16.
+  - One-liners: 35% labelled as restating the code, 48% as saying something the code does not, 16% as section banners or labels on anonymous QML items, which stay.
+  - 2-3 line blocks: 83% pass, 13% could lose about half, 2% restate or narrate history.
+- **Blocks of 7 lines or more.** 26 were read by hand: about 30% of the lines in 7-12 line blocks, 45% in 13-25 and 65% in 26+ were drafting history, repetition or material documented elsewhere. Applied to the baseline that is 42% of all lines in such blocks, used flat per subsystem here.
+- Per-subsystem figures rest on 30 samples or fewer and are rough. The total is steadier: about 15,000 lines with the 4-6 line blocks.
+
+One cluster stands apart: the 20 logging helper headers (`*logging.h` and `logtags.h`) hold 945 comment lines in 1,541, each repeating the tier and suffix explanation.
+
+## Dead code (task 1.3)
+
+Four inventories by Sonnet readers on 2026-12-10, kept whole in `survey/findings/dead-*.md`. Every C++ row was then re-checked here with `git grep -w` for the name (plus `set<Name>`, `<name>Changed` and `on<Name>` where they apply) over `src`, `qml`, `tests`, `tools`, `android`, `ios`, `resources`, `macos` and `scripts`, discounting comments and the declaring class's own files. Line counts are floors: members, includes and attached comments that would also go are mostly not counted.
+
+| Class | Meaning | Rows | Lines | Status |
+|---|---|---|---|---|
+| Dead C++ reachable from QML (`Q_INVOKABLE`, slot, property, signal) | No use outside the declaring class | 96 | 843 | verified; 141 of 142 rows confirmed |
+| Dead C++ internals | No use anywhere | 57 | 522 | verified |
+| Dead C++ internals, uncertain | Unused log macros, constants, enum values | 5 | 63 | candidate; see notes |
+| Dead QML and JS | No use in `qml`, `src`, `tests`, `tools` | 10 functions, 3 properties | 77 | verified for the six largest; no string dispatch found |
+| Dead QML properties, uncertain | Script only | 21 | 22 | candidate |
+| Settings and keys that change nothing | Stored or exposed, read by nothing | 9 | about 170 | candidate; needs approval, see below |
+| Test-only C++ | Used by tests and nothing shipped | 120 | about 1,310 | classified; see below |
+| **Removable without a decision** | | | **about 1,440** (1,534 removed, see below) | |
+
+Largest dead rows:
+
+| Location | What | Lines |
+|---|---|---|
+| `src/profile/profileanalyzer.cpp:268,281` | `convertToParamsMode`, `forceConvertToParams` | 121 |
+| `src/history/shothistorystorage.h:196,221,241` | Three `request*ForBean*` invokables and their `*Ready` signals; the `load*Static` helpers stay | about 110 |
+| `src/core/translationmanager.h` | `mergeGroupTranslation`, `isGroupSplit`, `deleteTranslation`, `getGroupedStrings`, `getUntranslatedStrings` | about 110 |
+| `src/profile/profileimporter.h:66-67` | `importProfileFromUrl`, `importProfileWithName` | 83 |
+| `src/core/grinderaliases.h:326` | `burrGeometry` | 52 |
+| `src/history/shothistorystorage.cpp:4026` | `performDatabaseCopy` | 51 |
+| `src/history/shothistorystorage.h:501` | `requestCreateBackup` and `backupFinished` | about 38 |
+| `src/profile/profileconverter.h:51` | `detectDE1AppProfilesPath` | 33 |
+| `src/screensaver/strangeattractorrenderer.h:100` | `hslToRgb` | 26 |
+| `qml/components/library/LibraryItemCard.qml:148` | `resolveContent()` | 25 |
+| `src/network/lastshotsnapshotlimits.h`, `layoutsnapshotlimits.h` | Headers nothing includes | 20 |
+| `qml/components/SharedAppNavigation.qml:275` | `goToPressureEditor`, `goToFlowEditor`, `goToAdvancedEditor` | 15 |
+| `qml/components/BrowserRouteHistory.js:495` | `sameStack`, `isStackPrefix` | 16 |
+
+By subsystem, dead C++ lines: `src/core` 446, `src/profile` 283, `src/history` 257, `src/screensaver` 109, `src/controllers` 108, `src/network` 96, `src/ble` 48, others under 30 each.
+
+No whole QML file is dead, no `.cpp` is missing from CMake, and there are no `#if 0` blocks or commented-out code runs of five lines or more.
+
+Corrections made on re-check:
+
+- `DE1Device::usbChargerOn` is used (`batterymanager.cpp:447`). Dropped.
+- `compareScalars`, `uncoveredTclKeys`, `keysLostByRewrite` and `frameDiffReport` (154 lines) are called by `tools/profile_sync.cpp`, a built developer tool. Not dead.
+
+Not yet settled (tasks 3.6 and 3.8):
+
+- The 45 unused `*_TAGGED` and `*_STDERR` log macros look like deliberately symmetric families. Check `scripts/check_log_markers.py` before removing any.
+- Seven unused `Theme.qml` properties: `Theme[name]` lookups exist (`main.qml:1167`, `SettingsThemesTab.qml:280`), so a colour reached by string would not show in a search.
+- 2,079 declarations share a name across classes (mostly `src/remote` and `src/webclient` mirrors) and 224 have names of five letters or fewer. Neither group was searched, so this section undercounts.
+- Platform-guarded code was skipped, per the non-goals.
+
+### Removal (tasks 3.1 and 3.2)
+
+Done on branch `shrink-dead-code`, 2026-12-10: 1,534 lines net out of `src/` and `qml/` (1,449 and 85, across 120 files). Qt Creator build clean with the QML lint gate, 204 of 204 tests, and the build-free per-PR checks pass. A search for every name removed from C++ finds no reference left in QML, tests, tools, resources or platform code.
+
+More went than the survey listed, because removing an uncalled function often left its own helpers, members, signals and includes with no user. The larger knock-ons: the `requestThumbnailCapture` signal with its handler in `main.qml`; `m_backupInProgress` and the `packageCreated` signal in the history storage; the browser-opening path in `DecentAccount`; the `flowRateShort` parameter of `MachineState::updateCachedFlowRates`.
+
+Left in place. Task 3.4 takes the first row, 3.7 the last, and 3.6 the rest. The second table is what the merge audit of pull request 2338 added:
+
+| Code | Why |
+|---|---|
+| `burrGeometry`, `translationNotice` | On the lost-hookup list; task 3.4 rules first |
+| `AIManager::recentShotContextReady`, `MainController::simulatedShotSaved` | No listener, but each emit is the whole body of an `if`; removing them means restructuring |
+| `SteamHealthTracker::m_lastSteamFlow`, `ScreensaverVideoManager::m_lastUpdatedUtc`, `WeatherManager::m_lastUpdate` | Write-only. The first is loaded from settings and the other two take the current time, so all three are plain removals the first pass skipped |
+| `ScreensaverVideoManager::currentVideoChanged` | No listener now that the four `current*` properties are gone |
+| `FirmwareAssetCache` sidecar meta: `m_meta`, `m_metaLoaded`, `loadMetaFromDisk`, `parseMeta` | Reads a file into a member nothing reads; wants its own look |
+| `emitLegacyCompletionSignals` across `equipmentstorage` and `recipestorage` | About 60 sites; whether any legacy wrapper is still live was not checked |
+| The medium-confidence rows: log macros, constants, enum values, `Theme.qml` properties | As noted above |
+| `StorageHelper.copyFile` (Android, Java), `ios/SafariViewHelper` with `SettingsNetwork::dismissDiscussOverlay` and its call at `qml/main.qml:3194` | Their only callers were removed here, and the dismiss path now closes a view nothing can open. Not compiled on macOS, so not touched |
+
+| Found by the audit | Why |
+|---|---|
+| `MainController::m_beanSearch` (task 3.11) | The only `UnifiedBeanSearchModel` instance. With its property gone nothing can read it, but it still runs: every bag change re-reads the inventory, flushes the shared link-probe queue and probes each bag's link. Removing it changes behaviour, so it has its own task |
+| `ShotHistoryStorage::checkpoint()`, `ProfileAnalyzer::canConvertToParams()`, `ShotHistoryStorage::getDistinctGrinders()` and `getDistinctBeanTypes()` | Their only callers were removed here (the last was already uncalled) |
+| `VisualizerUploader::uploadFailed` (7 emits) and `m_lastShotUrl` | No listener, same shape as the removed `uploadSuccess`; the member is now a local in all but name |
+| The `"deactivate"` operation arm in `recipeservicesource.cpp` and its guard in `recipeservice.cpp` | `requestDeactivateRecipe` was its only sender |
+| `PipeElbowGeometry` and `PipeCapGeometry` | Whole `QML_ELEMENT` classes no QML uses |
+| `SettingsMcp::mcpApiKeyChanged`, `SettingsDye::m_dyeBasketSummary`, `EquipmentStorage::requestCreatePackageWithCompletion` | A signal with no emitter left, a member with no reader that still takes part in a change test, and a wrapper that only forwards |
+| `MainController::m_frameWeightSkipSent`; `ShotTimingController::m_frameWeightSkipSent`, `m_targetWeight`, `setTargetWeight`, `TareState::Pending`; `FlowScale::tare()` and `reset()` | Only ever reset or written, never read; the last two have identical bodies |
+| Unused includes and forward declarations: `settings_theme.cpp` (`QStandardPaths`, `QDir`), `translationmanager.cpp` (`<limits>`), `settings_network.cpp` and `profileimporter.h` (`QUrl`), `profileimporter.cpp` (`QStandardPaths`, the iOS `Foundation` import), `updateservicesource.h` (`class QThread`), `layoutservicesource.h` (`QMetaObject`) | Left by the removals |
+| Comments that go with the rows above: `firmwareassetcache.h:29`, `shothistorystorage.h` "Internal wrappers", `unifiedbeansearchmodel.h:42` | Each becomes true or goes when its row is done |
+| `ScreensaverVideoManager::onDownloadFinished` | A failed download is deleted with no log line. Not dead code: it needs one log line |
+
+Two removed functions, `SettingsNetwork::openDiscussUrl` and `ShotHistoryStorage::performDatabaseCopy`, had an iOS or Android branch inside them. A text search finds no caller on any platform, but neither removal has been compiled on iOS or Android.
+
+One comment was wrong because of dead code: `existingShotIds` said the storage's ready flag "is genuinely false in the field" after a failed post-backup reopen. Only `performDatabaseCopy` cleared it, and nothing called that. The comment now says the flag is false until `initialize()` finishes.
+
+### Needs approval before removal
+
+These are stored on users' devices, exposed over MCP, or part of a file format. Removing one changes something outside the source, so each is approved by name or left.
+
+| Setting | What removal changes |
+|---|---|
+| `visualizerExtendedMetadata` | Leaves the MCP settings surface, which means a `McpSurfaceVersion` bump. Today the MCP schema describes an effect the setting does not have. |
+| `colorGroups` | Exported theme files stop carrying `groups`, and imported ones drop it. |
+| `skin`, `shotServerHostname`, `dyeShotDateTime`, `communityRelativeGrind` | Leave settings export and import. Existing stored values are orphaned. |
+| `webAuth/credentialId`, `webAuth/credentialPublicKey` | Two stored keys stop being cleared. |
+| `skinPath`, `dyeBasketSummary` | Nothing; not stored. These two can go with the dead C++ above. |
+
+### Test-only code
+
+Decided 2026-12-10: shipped code that only tests reach is removed, not kept. Code is tested through the interface the app uses; where a test needs to see inside a class, the project's pattern is a `friend` declaration under `DECENZA_TESTING` (`docs/CLAUDE_MD/TESTING.md`), which ships nothing.
+
+About 1,310 lines in 120 rows. Each row is one of:
+
+- **Only tested**: the tests assert on the function itself. The function and those tests go together.
+- **Seam**: tests call it to stage or observe other, live code. The test moves to a public path or a `friend` and the seam goes. Where neither works, the row is recorded with the reason.
+
+Classified 2026-12-10 by reading the calling tests; each row is in `survey/findings/test-only.md`.
+
+| Class | Rows | Shipped lines | Test lines that go | What happens |
+|---|---|---|---|---|
+| Only tested | 36 | 781 | about 950 | Function and its tests removed |
+| Mixed | 8 | 118 | about 330 to port | Own-result tests ported to the live path, then removed |
+| Seam | 75 | 408 | 0 | Test moved to a public path or a `friend`, then removed; each row says whether a path exists |
+| Dead after all | 1 | 2 | 0 | `ShotServer::clientConnected`, removed with the dead code |
+
+One whole test target goes: `tst_remotesteamgraphsnapshot`, with its `decenza_steamgraphtestlib` library and the 238-line `RemoteSteamGraphSnapshot` class.
+
+Not in this group: the 154 lines that `tools/profile_sync.cpp` calls. A built developer tool is a real caller.
+
+### Possibly a lost hookup, not dead code
+
+Tested or documented as a feature, called by nothing shipped. Task 3.4 rules on each: a bug to fix, or dead code to remove. None of these is in the dead-code pull request.
+
+| Code | Why it looks lost |
+|---|---|
+| `RecipeWiringController::shouldDeactivateOnVesselChange` | Its pitcher sibling is called at `maincontroller.cpp:1849`; the vessel one is not, so a vessel swap never deactivates a recipe. |
+| `SettingsDye::persistYieldSpecToBag` | Comments at `maincontroller.cpp:647` and `settings_dye.cpp:586` say the Update Bag write goes through it. Nothing calls it. |
+| `SettingsConnectionsService::resolveLogDownloadUrl` | A validator that rejects off-origin and arbitrary paths, with no caller. |
+| `ShotHistoryStorage::neighbourShotIdStatic` | Tested as the web page's Newer and Older ordering; the shipped page uses something else. |
+| `EquipmentStorage::supersedeOrEditGrinderStatic` | 330 lines of tests and no shipped caller. |
+| `GrinderAliases::burrGeometry` | `docs/CLAUDE_MD/AI_ADVISOR.md:856` says the advisor prompt gets burr geometry from it. Nothing called it. |
+| `TranslationManager::translationNotice` | Emitted so a clean stop would not show in error styling. Nothing listened, so it shows as an error. |
+| Community relative grind: `communityRelativeGrind`, `micronsFromLinear`, `linearFromMicrons`, `MicronScale` | A feature built dark and never read. |
+| `MainController::loadShotWithMetadata(shotId, doseOverride)` | Its comment says the dose override makes a loaded shot match the auto-favorite card. Nothing calls it, and `AutoFavoritesPage.qml:517` loads through `HistoryService` with no dose. Found by the audit of pull request 2338. |
+
+## Edge cases (task 1.5)
+
+Four inventories, made by Sonnet readers on 2026-12-10 and kept whole in `survey/findings/`. Line counts are their estimates, about ±15%. A row is `candidate` until its evidence has been re-read; the ones re-read so far say so.
+
+Classes are from design.md decision 5, plus **specified**: an `openspec/specs/` requirement demands the behaviour, so it is out of scope here.
+
+| Family | Inventory | Code lines | Result |
+|---|---|---|---|
+| Self-declared defensive sites | 108 comment hits: 58 not guards, 7 evidenced, 35 improbable guards, 2 unreachable | 180 improbable, 8 unreachable | Small. Goes to approval as one list. |
+| Retry and recovery | 43 mechanisms: 22 specified, 7 evidenced, 14 improbable, 0 unreachable | 2,245 specified, 510 evidenced, 797 improbable | Over half is required by specs. The removable part is repeated shapes. |
+| Stale and generation guards | 26 mechanisms in about 24 classes | 240 evidenced by tests, 245 improbable | One hand-written counter shape; a shared token would roughly halve 485 lines. |
+| `QPointer` in `src/remote` | 545 lines, four repeated idioms | about 1,200 across idioms A, B and D | The largest edge-case finding. See below. |
+| One-shot timers | 199: 46 timeouts, 19 periodic, 18 deferrals, 16 auto-dismiss, 52 other, 38 delay guards, 10 debounces | about 300 in delay guards and debounces | A rule-conformance list. Replacing a timer with an event rarely removes lines, so only the redundant sends below are candidates here (5.2); the rest goes to the maintainer under 7.2. |
+
+### `QPointer` idioms in `src/remote`
+
+| Idiom | Sites | Can the target die first? | Class | Status |
+|---|---|---|---|---|
+| A. Host source holds `QPointer<Domain>` and null-checks it at the top of each handler | 159 members in 41 files, about 680 check lines | No. The sources are locals in `main()` at `main.cpp:2222-2411`, declared after `Settings` (1150), `DE1Device` (1251), `MachineState` (1269), `MainController` (1279) and `AIManager` (1854), so they are destroyed first. The checks are exercised only by tests that pass `nullptr` (44 sites). | Unreachable in production | Declaration order re-read. Removal means references in place of pointers and reworking those tests. |
+| A, exception | 6 members holding `NativeImportServiceSource` | Yes. It is declared at `main.cpp:2383`, after its holders. | Evidenced | Keep |
+| B. `QPointer<Self> guard(this)` re-checked after each emit | 163-193 declarations, about 290 use lines | Only if a connected slot deletes the service or rebinds it during the emit. Tests that drive this are synthetic re-entrancy tests. | Improbable | Candidate. Several sites re-check with nothing between that could re-enter. |
+| C. Replica snapshot compared after a call that can re-enter | 33 sites | Yes. Replicas are swapped on reconnect. | Evidenced | Keep; shares a shape with B |
+| D. File-static `s_publishedNode` with its setter and getter, copied per service | 30 files, about 250 lines | Not a lifetime question | Duplication | File count re-read. One shared slot replaces 30 copies. |
+
+### Retry and recovery: what is not specified
+
+Repeated shapes, each a duplication candidate that keeps behaviour:
+
+| Shape | Copies | Where |
+|---|---|---|
+| Reconnect ladder with a 5/30/60 s ramp and an attempt counter | 3 | `main.cpp`: DE1, scale, refractometer. Scale and refractometer share `reconnectDelays` (`main.cpp:2650`); the DE1 has its own. |
+| Exponential backoff with a capped shift | 4 | `mqttclient.h:244`, `relayclient.cpp:180`, `profilemanager.cpp:224`, `aiprovider.cpp:136` |
+| Watchdog that re-issues the notify enable N times, then disconnects | 4 | Decent Scale (cites #1519), Eclair, Varia Aku, Acaia ident |
+| 429 retry with a fixed delay | 3 | `translationmanager.cpp` near 1074, 1370, 1864 |
+| Transient upload retry | 2 | `ShotUploads` helper; `visualizerimporter` hand-copies it |
+| SQLite lock retry | 3 shapes | `DbWriteTxn::begin`, the shot-save loop, reopen-once |
+
+Improbable mechanisms, largest first. None cites a field log, issue or reproduction.
+
+| Mechanism | Code lines |
+|---|---|
+| Translation API 429 retries | 131 |
+| Relay WebSocket reconnect backoff | 93 |
+| SQLite lock retries | 88 |
+| Post-shot-review metadata full-state resave | 67 |
+| Acaia ident and config init retry | 54 |
+| Atomheart Eclair weight watchdog | 50 |
+| Varia Aku weight watchdog | 50 |
+| AI provider HTTP retry | 46 |
+| Visualizer: 404 relink (42), history-import download retry (33) | 75 |
+| Update download Content-Length retry | 41 |
+| DE1 service-discovery retry | 40 |
+| Remote access listener reaper and rebind | 39 |
+| Deferred wake owed to connect | 23 |
+
+Three were named as worth a caller-by-caller read to test for unreachable: the DE1 service-discovery retry, the Acaia ident retry and the deferred wake (task 5.1).
+
+Stacked retries, recorded because a lower layer may make an upper one redundant (task 5.5):
+
+- Five mechanisms act on "DE1 will not connect": service-discovery retry, the 35 s connect watchdog, the zombie-link check, the reconnect ladder, and wedge or binder-death recovery.
+- The GATT write retry sits under the MMR read retry, the profile-upload retry, the ShotSettings drift resend and the charger resend.
+- The AI provider's automatic retry sits under the user's retry, which restarts it.
+- Each SQLite lock retry can itself wait the full 5 s `busy_timeout`.
+
+### Self-declared defensive sites
+
+Unreachable (both small, both read):
+
+| Location | What it guards | Evidence | Code lines |
+|---|---|---|---|
+| `src/ble/de1device.cpp:526` | `setSimulationMode(true)` on a build with no simulator | The only caller is `main.cpp:1263`, fed by a getter that is hard-false without `DECENZA_SIMULATOR`. Machine-facing. | 7 |
+| `src/ble/blemanager.h:253` | Empty `kind` in the scale latch | The reader found every production caller passing a non-empty literal. Callers not yet re-read. | 1 |
+
+Improbable, four code lines or more. The full list of 35, with what each would take to occur, is in `survey/findings/defensive-sites.md`.
+
+| Location | What it guards | Evidence cited | Machine-facing | Code lines |
+|---|---|---|---|---|
+| `qtscalebletransport.{h,cpp}` `isLinkReady()` | Write, read or notify into a torn-down controller | iOS crashes #1400 and #1405 in a sibling transport; "no Android/desktop crash report yet" | No | 35 |
+| `updatechecker.cpp:1230` and `:1289` | Stale APK left when a later check finds no update | None. The two blocks are identical, re-read. | No | 24 |
+| `visualizershotlist.h` page ceiling | More than 5,000 shots in one window | None; the header calls it belt-and-braces | No | 20 |
+| `translationmanager.cpp:3150` | Cancel called re-entrantly from a progress signal | The comment says it was never a fixed defect | No | 10 |
+| `profilesavehelper.cpp:373` | Null controller | None | No | 9 |
+| `machinestate.cpp:900` | Machine skipped preheating | None | Scale only | 8 |
+| `firmwareupdater.cpp:362` | Leaving the flash state by an unknown route | None | Yes | 8 |
+| `databasebackupmanager.cpp:546` | Worker finished without a result | None | No | 7 |
+| `shotserver.cpp:578` | Socket closed while state reads Connected | #1295 looked and did not observe it | No | 7 |
+| `main.qml:258` | Reboot dialog left open | None | No | 6 |
+| `maincontroller.cpp:3011` | Disconnect between a check and a resend | The comment says it cannot change | Yes | 5 |
+| `decentscale.cpp:476` | Firmware version changes mid-connect | None | No | 5 |
+| `shotserver.cpp:441`, `mcptools_scale.cpp:36`, `usbscalemanager.h:166` | Leftover map entries; null scale; missed hotplug broadcast | None | No | 4 each |
+
+### Redundant sends from the timer inventory
+
+Each sends a command again on a timer in case the first was dropped. None cites a log.
+
+| Location | What |
+|---|---|
+| `bookooscale.cpp:124` | Second notify enable at 500 ms |
+| `decentscale.cpp:250` | LCD wake again at 500 ms |
+| `acaiascale.cpp:557` and `:562` | Tare sent three times |
+
+## Totals and order (task 1.6)
+
+What the survey found, against 380,272 lines in `src/` and `qml/`:
+
+| Lens | Lines | Needs |
+|---|---|---|
+| Comments that fail the rule | about 14,250 | Nothing; verified by the comment-stripped diff |
+| Dead code | about 1,440 | Nothing |
+| `src/remote` host null checks (idiom A) | about 680 | Rework of the tests that pass `nullptr` |
+| Duplication: measured clone clusters | up to 3,000 cross-file | A clearer extraction per cluster (design.md decision 6) |
+| Duplication: `s_publishedNode` (250), generation token (about 240), retry shapes (not sized) | about 500 | The same |
+| Improbable mechanisms | about 1,500: retries 797, re-entrancy guards 290, generation guards 245, defensive sites 180 | Approval by name |
+| Settings that change nothing | about 170 | Approval by name |
+| Test-only code | about 1,310 | Its tests removed or moved to a public path |
+
+The survey supports removing about 16,000 lines without a decision and up to about 22,000 with every approval, which is 4% to 6% of the tree. Nine tenths of that is comments. The code itself is mostly live and mostly not duplicated.
+
+Order, and the reason for each place:
+
+1. **Dead code (group 3), all of it first.** It is small, and trimming comments on code about to be deleted is wasted work. One pull request for all dead C++ and QML (decided 2026-12-10). The two unstored settings (`skinPath`, `dyeBasketSummary`) go with it; the rest of 3.3 waits for approval. The lost-hookup rulings (3.4) and the test-only removals (3.5) follow as their own pull requests.
+2. **Comments (group 2), by removable lines.** Logging headers (2.1), then `src/ble` 2,280, `src/core` 2,085, `src/ai` 1,228, `src/controllers` 1,191, `src/history` 1,080, `src/network` 1,013, `qml/` about 1,600, `src/mcp` 871, `src/profile` and `src/machine` 1,108, `src/main.cpp` and the rest. This moves 2.2 and 2.5 down and 2.7, 2.10 up from the order tasks.md lists them in.
+3. **`src/remote` idioms (4.7, then 5.4).** The shared published-node slot first (a pure extraction across 30 files), then the host null checks with their tests. These are larger than any cluster the proposal named.
+4. **Named clusters (4.1 to 4.4)** in the order listed, then the generation token (4.8), the retry shapes (4.9) and the stale-APK blocks (4.10). 4.5 stays held for an Android build.
+5. **The improbable list (5.2)** goes to the maintainer once, as one list: the tables in this file, plus `survey/findings/defensive-sites.md` for the short ones. Nothing in it is removed before that. The unreachable reads (5.1) and the stacked-retry reads (5.5) come first, since they move rows on or off that list.
+6. **The HTTP spike (6.1)** is independent and can run at any point.

@@ -429,7 +429,6 @@ bool WidgetLibrary::removeEntry(const QString& entryId)
     }
     saveIndex();
     emit entriesChanged();
-    emit entryRemoved(entryId);
 
     if (m_selectedEntryId == entryId) {
         setSelectedEntryId(QString());
@@ -633,26 +632,6 @@ bool WidgetLibrary::hasThumbnail(const QString& entryId) const
 bool WidgetLibrary::hasThumbnailCompact(const QString& entryId) const
 {
     return m_thumbCompactExists.contains(entryId);
-}
-
-void WidgetLibrary::triggerThumbnailCapture(const QString& entryId)
-{
-    if (entryId.isEmpty()) return;
-    QVariantMap entry = getEntry(entryId);
-    if (entry.isEmpty()) return;
-    emit requestThumbnailCapture(entryId);
-}
-
-// --- Filtering ---
-
-QVariantList WidgetLibrary::entriesByType(const QString& type) const
-{
-    QVariantList filtered;
-    for (const QVariant& v : m_index) {
-        if (v.toMap()["type"].toString() == type)
-            filtered.append(v);
-    }
-    return filtered;
 }
 
 // --- Private helpers ---

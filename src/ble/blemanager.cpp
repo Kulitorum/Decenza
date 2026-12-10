@@ -300,7 +300,6 @@ void BLEManager::onHostModeStateChanged(QBluetoothLocalDevice::HostMode mode)
             // Power-off leg done — bring it back up, and re-arm the watchdog so
             // the power-ON leg is itself covered (powerOn never landing must not
             // leave the radio off).
-            m_recoverySawPoweredOff = true;
             btDebug(QStringLiteral("adapter powered off during recovery — powering back on"));
             setAdapterPower(true);
             m_adapterRecoverySafetyTimer->start();
@@ -399,7 +398,6 @@ void BLEManager::finishAdapterRecovery(bool adapterOn)
 #ifndef Q_OS_IOS
     m_adapterRecoverySafetyTimer->stop();
     m_adapterRecoveryInFlight = false;
-    m_recoverySawPoweredOff = false;
     m_wedgeSince = QDateTime();
 
     if (adapterOn) {
@@ -581,7 +579,6 @@ void BLEManager::maybeRecoverWedgedStack(const QString& reason)
     }
 
     m_adapterRecoveryInFlight = true;
-    m_recoverySawPoweredOff = false;
     m_lastAdapterRecovery = now;
     m_adapterRecoveryCount++;
     m_wedgeSince = QDateTime();
@@ -969,15 +966,6 @@ QVariantList BLEManager::discoveredScales() const {
         result.append(map);
     }
     return result;
-}
-
-QBluetoothDeviceInfo BLEManager::getScaleDeviceInfo(const QString& address) const {
-    for (const auto& entry : m_scales) {
-        if (entry.address.compare(address, Qt::CaseInsensitive) == 0) {
-            return entry.device;  // Default-constructed for WiFi entries.
-        }
-    }
-    return QBluetoothDeviceInfo();
 }
 
 QString BLEManager::getScaleType(const QString& address) const {
@@ -2782,11 +2770,6 @@ void BLEManager::setRefractometerHunt(bool active, const QString& reason) {
 void BLEManager::setSavedDE1Address(const QString& address, const QString& name) {
     m_savedDE1Address = address;
     m_savedDE1Name = name;
-}
-
-void BLEManager::clearSavedDE1() {
-    m_savedDE1Address.clear();
-    m_savedDE1Name.clear();
 }
 
 void BLEManager::tryDirectConnectToDE1() {

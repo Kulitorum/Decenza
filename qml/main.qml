@@ -3113,15 +3113,6 @@ T.ApplicationWindow {
         }
     }
 
-    // Helper to announce arbitrary text for accessibility (used for non-page announcements)
-    function announceNavigation(text) {
-        if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
-            AccessibilityManager.announce(text)
-        }
-    }
-
-    // Clean up text for TTS (replace underscores, expand units, etc.)
-
     property bool screensaverActive: false
 
     Connections {
@@ -3930,9 +3921,6 @@ T.ApplicationWindow {
     Connections {
         target: WidgetLibrary
         function onEntryAdded(entryId) {
-            root.triggerLibraryThumbnailCapture(entryId)
-        }
-        function onRequestThumbnailCapture(entryId) {
             root.triggerLibraryThumbnailCapture(entryId)
         }
     }

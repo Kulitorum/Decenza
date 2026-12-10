@@ -430,7 +430,6 @@ public:
     // latch/clear then write through to this store.
     void setSettings(SettingsHardware* settings);
 
-    Q_INVOKABLE QBluetoothDeviceInfo getScaleDeviceInfo(const QString& address) const;
     Q_INVOKABLE QString getScaleType(const QString& address) const;
     Q_INVOKABLE void connectToScale(const QString& address);  // Manual scale selection
     // Connect to a WiFi scale by a manually-entered IP or mDNS name (the "Add
@@ -557,7 +556,6 @@ public:
 
     // DE1 address management
     void setSavedDE1Address(const QString& address, const QString& name);
-    Q_INVOKABLE void clearSavedDE1();
 
     Q_INVOKABLE void openLocationSettings();
     Q_INVOKABLE void openBluetoothSettings();
@@ -1239,7 +1237,6 @@ private:
     QDateTime m_wedgeSince;                 // When the wedge condition first held (invalid = not currently wedged)
     bool m_adapterRecoveryInFlight = false; // A powerOff→powerOn cycle is underway
     bool m_rearmWhenBluetoothOn = false;    // A binder death happened with Bluetooth off
-    bool m_recoverySawPoweredOff = false;   // powerOff took effect; now awaiting power-on
     bool m_recoveryLeftAdapterOff = false;  // A cycle ended with the adapter still off (our doing, not the user's)
     QDateTime m_lastAdapterRecovery;        // For the inter-cycle backoff
     int m_adapterRecoveryCount = 0;         // Diagnostic: cycles this session

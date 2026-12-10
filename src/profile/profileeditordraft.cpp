@@ -46,15 +46,6 @@ bool ProfileEditorDraft::createNewProfile(const QString& editorType, const QStri
     return true;
 }
 
-bool ProfileEditorDraft::paramsBased() const
-{
-    if (!m_hasProfile) return false;
-    const QString editorType = m_profile.editorType();
-    return editorType == QLatin1String("dflow") || editorType == QLatin1String("aflow")
-        || m_profile.profileType() == QLatin1String("settings_2a")
-        || m_profile.profileType() == QLatin1String("settings_2b");
-}
-
 bool ProfileEditorDraft::setProfile(const QVariantMap& value)
 {
     if (!m_hasProfile) return false;

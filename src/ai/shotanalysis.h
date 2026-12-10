@@ -204,13 +204,6 @@ public:
     // Find Y value at a given time using linear search (data assumed sorted by X).
     static double findValueAtTime(const QVector<QPointF>& data, double time);
 
-    // --- User-facing shot summary ---
-
-    struct SummaryLine {
-        QString text;
-        QString type;  // "good", "caution", "warning", "observation", "verdict"
-    };
-
     // Thresholds for flow-vs-goal grind detection
     static constexpr double FLOW_GOAL_MIN_AVG = 0.3;    // ml/s — ignore goal periods with very low target (preinfusion)
     static constexpr double FLOW_DEVIATION_THRESHOLD = 0.4;  // ml/s avg deviation to flag grind issue

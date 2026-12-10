@@ -39,9 +39,7 @@ private:
     ServiceRequestIds m_requests;
     QStringList m_inventoryRequestIds;
     QVariantList m_inventory;
-    QVariantList m_finishedBags;
     bool m_inventoryReadInFlight = false;
     bool m_inventoryDirty = false;
-    bool m_inventoryReady = false;
     bool m_loading = false;
 };

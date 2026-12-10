@@ -51,7 +51,6 @@ public:
     void setMcpConfirmationLevel(int level);
 
     QString mcpApiKey() const;
-    Q_INVOKABLE void regenerateMcpApiKey();
 
     // --- Remote MCP connector ---
     bool remoteMcpEnabled() const;

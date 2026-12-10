@@ -193,7 +193,3 @@ void EurekaPrecisaScale::sleep() {
 void EurekaPrecisaScale::turnOff() {
     sendCommand(QByteArray::fromHex("AA023232"));
 }
-
-void EurekaPrecisaScale::beepTwice() {
-    sendCommand(QByteArray::fromHex("AA023737"));
-}

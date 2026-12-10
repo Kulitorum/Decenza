@@ -17,7 +17,6 @@ class ProfileEditorDraft : public QObject
     Q_PROPERTY(bool modified READ modified NOTIFY modifiedChanged FINAL)
     Q_PROPERTY(QString sourceFilename READ sourceFilename NOTIFY sourceChanged FINAL)
     Q_PROPERTY(QString sourceRevision READ sourceRevision NOTIFY sourceChanged FINAL)
-    Q_PROPERTY(bool paramsBased READ paramsBased NOTIFY profileChanged FINAL)
     Q_PROPERTY(double maxSettableFlow READ maxSettableFlow CONSTANT FINAL)
     Q_PROPERTY(double defaultPressureFlowLimit READ defaultPressureFlowLimit CONSTANT FINAL)
 
@@ -28,7 +27,6 @@ public:
     bool modified() const { return m_modified; }
     QString sourceFilename() const { return m_sourceFilename; }
     QString sourceRevision() const { return m_sourceRevision; }
-    bool paramsBased() const;
     double maxSettableFlow() const { return Profile::kMaxSettableFlow; }
     double defaultPressureFlowLimit() const { return Profile::kDefaultPressureFlowLimit; }
 

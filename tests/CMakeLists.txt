@@ -524,8 +524,8 @@ add_decenza_test(tst_firmwareheader
     tst_firmwareheader.cpp
 )
 
-# --- tst_firmwareassetcachehelpers: pure helpers (MetaJson JSON round-trip,
-# Range-header computation). Network-driven FirmwareAssetCache class is
+# --- tst_firmwareassetcachehelpers: manifest parsing, channel selection and
+# bundled-file validation. Network-driven FirmwareAssetCache class is
 # covered by the integration test in tst_firmwareflow. ---
 add_decenza_test(tst_firmwareassetcachehelpers
     tst_firmwareassetcachehelpers.cpp

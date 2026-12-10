@@ -134,7 +134,6 @@ public:
 
     // Translation editing
     Q_INVOKABLE void setTranslation(const QString& key, const QString& translation);
-    Q_INVOKABLE void deleteTranslation(const QString& key);
 
     // Language management
     Q_INVOKABLE bool addLanguage(const QString& langCode, const QString& displayName, const QString& nativeName = QString());
@@ -292,15 +291,11 @@ public:
     Q_INVOKABLE void submitTranslation();
 
     // Utility
-    Q_INVOKABLE QVariantList getUntranslatedStrings() const;
     Q_INVOKABLE QVariantList getAllStrings() const;
-    Q_INVOKABLE QVariantList getGroupedStrings() const;  // Groups by fallback text
     QVariantList getGroupedStringsPage(int offset, int limit) const;
     int groupedStringCount() const;
     Q_INVOKABLE QStringList getKeysForFallback(const QString& fallback) const;
     Q_INVOKABLE bool setGroupTranslation(const QString& fallback, const QString& translation);  // Sets for all keys with fallback
-    Q_INVOKABLE bool isGroupSplit(const QString& fallback) const;  // True if keys have different translations
-    Q_INVOKABLE void mergeGroupTranslation(const QString& key);  // Resets key to use group's common translation
     Q_INVOKABLE bool isRtlLanguage(const QString& langCode) const;
     Q_INVOKABLE bool isRemoteLanguage(const QString& langCode) const;  // Available for download but not yet downloaded
     bool communityLanguageAvailable(const QString& langCode) const;
@@ -352,7 +347,6 @@ signals:
 
     void translationsChanged();
     void catalogRevisionChanged();
-    void translationChanged(const QString& key);
     void languageDownloaded(const QString& langCode, bool success, const QString& error);
     void languageListDownloaded(bool success);
 

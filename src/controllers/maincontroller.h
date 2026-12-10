@@ -207,7 +207,6 @@ class MainController : public QObject,
     // always re-converges to activeRecipeId, so the highlight never ends
     // disagreeing with the active recipe.
     Q_PROPERTY(qint64 selectedRecipeId READ selectedRecipeId NOTIFY selectedRecipeIdChanged)
-    Q_PROPERTY(UnifiedBeanSearchModel* beanSearch READ beanSearch CONSTANT FINAL)
     Q_PROPERTY(ShotImporter* shotImporter READ shotImporter CONSTANT FINAL)
     Q_PROPERTY(ProfileConverter* profileConverter READ profileConverter CONSTANT FINAL)
     Q_PROPERTY(ProfileImporter* profileImporter READ profileImporter CONSTANT FINAL)
@@ -326,7 +325,6 @@ public:
     bool temperatureIsRealOverride() const;
     bool yieldIsRealOverride() const;
     qint64 selectedRecipeId() const { return m_recipeSelection.selected(); }
-    UnifiedBeanSearchModel* beanSearch() const { return m_beanSearch; }
     ShotImporter* shotImporter() const { return m_shotImporter; }
     ProfileConverter* profileConverter() const { return m_profileConverter; }
     ProfileImporter* profileImporter() const { return m_profileImporter; }
@@ -374,9 +372,6 @@ public:
                                 const QVariantMap& committedRecipe);
     QString shotStopReasonForPresentation() const;
 
-    // For simulator integration
-    void handleShotSample(const ShotSample& sample) { onShotSampleReceived(sample); }
-
     // Uses shot history. `doseOverride`, when > 0, overrides the shot record's dose
     // so the loaded recipe matches the auto-favorite card (which buckets dose to
     // the nearest 0.5 g). Pass 0 to use the shot's saved dose unchanged.
@@ -386,7 +381,7 @@ public:
     // The recipe name Apply gives a community suggestion (numbered on a clash).
     Q_INVOKABLE static QString communityRecipeName(const QString& coffee, const QString& profileTitle);
     // Same native operation with an invocation-specific completion for remote
-    // service callers; legacy callers continue to receive shotMetadataLoaded.
+    // service callers.
     void loadShotWithMetadataForRequest(const QString& requestId, qint64 shotId);
 
     // --- Recipes (add-recipes) ---
@@ -432,7 +427,6 @@ public:
 
     // Clipboard
     Q_INVOKABLE void copyToClipboard(const QString& text);
-    Q_INVOKABLE QString pasteFromClipboard() const;
 
 
     // Wait until every storage's background DB WRITE worker has finished, or the
@@ -616,15 +610,13 @@ signals:
     // Accessibility: emitted when extraction frame changes
     void frameChanged(int frameIndex, const QString& frameName, const QString& transitionReason);
 
-    // DYE: emitted when shot ends and should show metadata page
+    // DYE: emitted when shot ends and should show metadata page.
     // shotId of the just-saved shot, or 0 when the save failed / history
     // was unavailable — the navigation handler must not fall back to
     // lastSavedShotId, which still points at the PREVIOUS shot in those
     // cases (opening it would let its edits sticky-sync forward).
-    void shotEndedShowMetadata(qint64 shotId);
-    // Correlated form for shared shells. The token is captured when this shot
-    // ends, so a delayed storage callback cannot attach an old result to a new
-    // espresso cycle. Keep the legacy signal for existing native callers.
+    // The token is captured when this shot ends, so a delayed storage
+    // callback cannot attach an old result to a new espresso cycle.
     void shotEndedShowMetadataForOperation(qint64 shotId, qint64 operationId);
     // The machine-state presentation events are queued. Capture flow identity
     // at their synchronous transition edges so delayed delivery cannot attach
@@ -665,8 +657,6 @@ signals:
     // Shot aborted because saved scale is not connected
     void shotAbortedNoScale();
 
-    // Shot metadata loaded from history (for async loadShotWithMetadata)
-    void shotMetadataLoaded(qint64 shotId, bool success);
     // recipeName: the recipe Apply saved ("" when none); selected: it was activated.
     void communitySuggestionApplied(const QString& key, bool ok, const QString& recipeName, bool selected);
     void shotMetadataLoadRequestCompleted(const QString& requestId, qint64 shotId,
@@ -899,7 +889,6 @@ private:
     double m_prevPressure = 0;
     double m_prevFlow = 0;
     bool m_prevValid = false;
-    bool m_tareDone = false;  // Track if we've tared for this shot
     QString m_pendingStopReason;  // #1161: QML-reported stop reason for the in-flight shot
 
     QString m_currentFrameName;  // For accessibility announcements

@@ -514,20 +514,15 @@ qint64 EquipmentStorage::createPackageStatic(QSqlDatabase& db, const QVariantMap
     return id;
 }
 
-void EquipmentStorage::requestCreatePackage(const QVariantMap& packageMap)
-{
-    requestCreatePackageImpl(packageMap, nullptr, {}, true);
-}
-
 void EquipmentStorage::requestCreatePackageWithCompletion(
     const QVariantMap& packageMap, QObject* context, PackageCreateCompletion completion)
 {
-    requestCreatePackageImpl(packageMap, context, std::move(completion), false);
+    requestCreatePackageImpl(packageMap, context, std::move(completion));
 }
 
 void EquipmentStorage::requestCreatePackageImpl(
     const QVariantMap& packageMap, QObject* completionContext,
-    PackageCreateCompletion completion, bool emitLegacyCompletionSignals)
+    PackageCreateCompletion completion)
 {
     QPointer<QObject> contextGuard(completionContext);
     auto newId = std::make_shared<qint64>(-1);
@@ -542,11 +537,8 @@ void EquipmentStorage::requestCreatePackageImpl(
             else if (!failReason.isEmpty())
                 (*created)[QStringLiteral("error")] = failReason;
         },
-        // Write: emit regardless — *newId is -1 on failure, a terminal status.
-        [this, newId, created, contextGuard, completion,
-         emitLegacyCompletionSignals](bool) {
-            if (emitLegacyCompletionSignals)
-                emit packageCreated(*newId, *created);
+        // Write: complete regardless — *newId is -1 on failure, a terminal status.
+        [this, newId, created, contextGuard, completion](bool) {
             if (*newId > 0)
                 emit packagesChanged();
             if (completion && contextGuard)
@@ -1028,7 +1020,7 @@ qint64 EquipmentStorage::createPackageWithGrinderStatic(QSqlDatabase& db, Equipm
     // deliberately carries no uniqueness guard: same-grinder packages that differ
     // only by basket or puck prep are distinct gear and both derive
     // "{brand} {model}". Active-name uniqueness (block-duplicate-active-names) is
-    // enforced one level up, in requestCreatePackage / requestUpdatePackage, and
+    // enforced one level up, in requestCreatePackageImpl / requestUpdatePackage, and
     // applies to a name the USER entered or changed. Direct callers here —
     // migration and device import — reproduce gear the user already owns rather
     // than accept new input, so they are correctly exempt.

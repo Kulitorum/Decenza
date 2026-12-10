@@ -162,15 +162,13 @@ private:
     double m_outputVolume = 0.0;    // Water that has exited puck (yield)
     double m_scaleWeight = 0.0;     // Simulated scale reading
 
-    // Valve and plumbing state
-    bool m_valveOpen = false;           // Group head valve (closed during preheat)
+    // Plumbing state
     double m_plumbingVolume = 0.0;      // Water accumulated in hoses during preheat
     double m_plumbingPressure = 0.0;    // Pressure built up in plumbing
 
     // Puck physics state
     double m_puckResistance = 4.0;
     double m_baseResistance = 4.0;  // Resistance before noise
-    bool m_waterInPuck = false;
     bool m_puckFilled = false;
 
     // Channeling simulation

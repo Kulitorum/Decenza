@@ -643,11 +643,6 @@ void ShotHistoryStorage::requestShotsFilteredImpl(const QString& requestId,
     QVariantList countBindValues = bindValues;
     bindValues << limit << offset;
 
-    if (requestId.isEmpty() && !m_loadingFiltered) {
-        m_loadingFiltered = true;
-        emit loadingFilteredChanged();
-    }
-
     auto destroyed = m_destroyed;
     runDetachedDbThread(
         [this, dbPath, sql, countSql, bindValues, countBindValues, requestId, offset,
@@ -796,8 +791,6 @@ void ShotHistoryStorage::requestShotsFilteredImpl(const QString& requestId,
                     }
                     if (requestId.isEmpty()) {
                         if (serial != m_filterSerial) return;
-                        m_loadingFiltered = false;
-                        emit loadingFilteredChanged();
                     }
                     // Without this the caller cannot tell a failed query from an
                     // empty history — QML renders the ordinary "no shots" state
@@ -918,37 +911,6 @@ QVariantList ShotHistoryStorage::loadRecentShotsByKbIdStatic(QSqlDatabase& db, c
                    << kbId << "bucket" << scope.bucket() << ":" << query.lastError().text();
     }
     return results;
-}
-
-void ShotHistoryStorage::requestRankedProfilesForBean(const QString& beanBrand,
-                                                      const QString& beanType,
-                                                      const QString& roastLevel,
-                                                      const QString& teaType)
-{
-    if (!m_ready) {
-        emit rankedProfilesForBeanReady(QVariantMap());
-        return;
-    }
-
-    const QString dbPath = m_dbPath;
-    auto destroyed = m_destroyed;
-    runDetachedDbThread([this, dbPath, beanBrand, beanType, roastLevel, teaType, destroyed]() {
-        QVariantMap result;
-        withTempDb(dbPath, "shs_rankedprof", [&](QSqlDatabase& db) {
-            result = loadRankedProfilesForBeanStatic(db, beanBrand, beanType, roastLevel, teaType);
-        });
-        // Echo the queried bean so a caller can drop a stale reply that lands
-        // after the user switched beans (the QML wizard's stale-reply guard).
-        result.insert(QStringLiteral("queryBrand"), beanBrand);
-        result.insert(QStringLiteral("queryType"), beanType);
-
-        if (*destroyed) return;
-        QMetaObject::invokeMethod(this, [this, ownedResult = std::move(result), destroyed]() {
-            if (*destroyed) return;
-            emit rankedProfilesForBeanReady(ownedResult);
-        }, Qt::QueuedConnection);
-    });
-
 }
 
 QVariantMap ShotHistoryStorage::loadRankedProfilesForBeanStatic(QSqlDatabase& db,
@@ -1089,32 +1051,6 @@ QVariantMap ShotHistoryStorage::loadProfileUsageStatic(QSqlDatabase& db)
     return result;
 }
 
-void ShotHistoryStorage::requestLatestShotForBeanProfile(const QString& beanBrand,
-                                                         const QString& beanType,
-                                                         const QString& profileName)
-{
-    if (!m_ready || profileName.isEmpty() || (beanBrand.isEmpty() && beanType.isEmpty())) {
-        emit latestShotForBeanProfileReady(QVariantMap());
-        return;
-    }
-
-    const QString dbPath = m_dbPath;
-    auto destroyed = m_destroyed;
-    runDetachedDbThread([this, dbPath, beanBrand, beanType, profileName, destroyed]() {
-        QVariantMap shot;
-        withTempDb(dbPath, "shs_beanprof", [&](QSqlDatabase& db) {
-            shot = loadLatestShotForBeanProfileStatic(db, beanBrand, beanType, profileName);
-        });
-
-        if (*destroyed) return;
-        QMetaObject::invokeMethod(this, [this, ownedShot = std::move(shot), destroyed]() {
-            if (*destroyed) return;
-            emit latestShotForBeanProfileReady(ownedShot);
-        }, Qt::QueuedConnection);
-    });
-
-}
-
 QVariantMap ShotHistoryStorage::loadLatestShotForBeanProfileStatic(QSqlDatabase& db,
                                                                    const QString& beanBrand,
                                                                    const QString& beanType,
@@ -1170,42 +1106,6 @@ QVariantMap ShotHistoryStorage::loadLatestShotForBeanProfileStatic(QSqlDatabase&
         shot["yieldAnchorValue"] = shot["targetWeightG"].toDouble();
     }
     return shot;
-}
-
-void ShotHistoryStorage::requestLatestGrindForBean(const QString& beanBrand,
-                                                   const QString& beanType,
-                                                   const QString& roastLevel,
-                                                   qint64 equipmentId)
-{
-    if (!m_ready || (beanBrand.isEmpty() && beanType.isEmpty() && roastLevel.isEmpty())) {
-        emit latestGrindForBeanReady(QVariantMap());
-        return;
-    }
-
-    const QString dbPath = m_dbPath;
-    auto destroyed = m_destroyed;
-    runDetachedDbThread([this, dbPath, beanBrand, beanType, roastLevel, equipmentId, destroyed]() {
-        QVariantMap grind;
-        withTempDb(dbPath, "shs_beangrind", [&](QSqlDatabase& db) {
-            grind = loadLatestGrindForBeanStatic(db, beanBrand, beanType, roastLevel, equipmentId);
-        });
-        // Echo the query so QML can drop a stale reply (a "no grind" result is
-        // still tagged so its own stale copy can be filtered — the QML side
-        // keys the empty case on the absence of grinderSetting, not the map).
-        // queryEquipmentId lets the wizard drop a reply for a since-changed
-        // equipment selection (the package is part of what the query answered).
-        grind.insert(QStringLiteral("queryBrand"), beanBrand);
-        grind.insert(QStringLiteral("queryType"), beanType);
-        grind.insert(QStringLiteral("queryRoast"), roastLevel);
-        grind.insert(QStringLiteral("queryEquipmentId"), equipmentId);
-
-        if (*destroyed) return;
-        QMetaObject::invokeMethod(this, [this, ownedGrind = std::move(grind), destroyed]() {
-            if (*destroyed) return;
-            emit latestGrindForBeanReady(ownedGrind);
-        }, Qt::QueuedConnection);
-    });
-
 }
 
 void ShotHistoryStorage::requestShotForRequest(const QString& requestId, qint64 shotId)
@@ -2091,11 +1991,6 @@ QStringList ShotHistoryStorage::getDistinctValues(const QString& column)
                        "WHERE %1 IS NOT NULL AND %1 != '' ORDER BY %1").arg(expr, joins));
 }
 
-QStringList ShotHistoryStorage::getDistinctBeanBrands()
-{
-    return getDistinctValues("bean_brand");
-}
-
 QStringList ShotHistoryStorage::getDistinctBeanTypes()
 {
     return getDistinctValues("bean_type");
@@ -2118,11 +2013,6 @@ QStringList ShotHistoryStorage::getDistinctGrinderSettings()
     QStringList settings = getDistinctValues("grinder_setting");
     sortGrinderSettings(settings);
     return settings;
-}
-
-QStringList ShotHistoryStorage::getDistinctBaristas()
-{
-    return getDistinctValues("barista");
 }
 
 void ShotHistoryStorage::requestDistinctBaristasForRequest(const QString& requestId)
@@ -2543,18 +2433,6 @@ QStringList ShotHistoryStorage::getDistinctGrinderBrands()
         QStringLiteral("SELECT DISTINCT brand FROM equipment_items "
                        "WHERE kind = 'grinder' AND brand IS NOT NULL AND brand != '' "
                        "ORDER BY brand"));
-}
-
-QStringList ShotHistoryStorage::getDistinctGrinderModelsForBrand(const QString& grinderBrand)
-{
-    if (grinderBrand.isEmpty())
-        return getDistinctGrinders();
-
-    return queryDistinctList(
-        QStringLiteral("SELECT DISTINCT model FROM equipment_items "
-                       "WHERE kind = 'grinder' AND brand = ? AND model IS NOT NULL AND model != '' "
-                       "ORDER BY model"),
-        {grinderBrand});
 }
 
 QStringList ShotHistoryStorage::getDistinctGrinderBurrsForModel(const QString& grinderBrand, const QString& grinderModel)

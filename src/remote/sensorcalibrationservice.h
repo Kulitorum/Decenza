@@ -29,7 +29,6 @@ public:
     QString errorMessage() const;
     bool connected() const;
     bool busy() const { return !m_pending.isEmpty(); }
-    QVariantMap sensorState(int sensor) const;
     int sensorCount() const;
 
     void setNode(QRemoteObjectNode* node) override;

@@ -21,9 +21,6 @@ public:
     QVariantList autoWakeSchedule() const;
     void setAutoWakeSchedule(const QVariantList& schedule);
 
-    Q_INVOKABLE void setAutoWakeDayEnabled(int dayIndex, bool enabled);
-    Q_INVOKABLE void setAutoWakeDayTime(int dayIndex, int hour, int minute);
-
     bool autoWakeStayAwakeEnabled() const;
     void setAutoWakeStayAwakeEnabled(bool enabled);
 

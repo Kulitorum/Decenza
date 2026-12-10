@@ -1021,13 +1021,6 @@ void AIManager::emitRecentShotContext(AIConversation* conversation,
         emit recentShotContextReady();
 }
 
-QString AIManager::buildConversationUserPrompt(const QVariant& shotData,
-                                               const QString& question,
-                                               const QString& shotLabel)
-{
-    return buildConversationUserPromptFor(m_conversation, shotData, question, shotLabel);
-}
-
 QString AIManager::buildConversationUserPromptFor(AIConversation* conversation,
                                                   const QVariant& shotData,
                                                   const QString& question,
@@ -1604,7 +1597,6 @@ void AIManager::onAnalysisComplete(const QString& response)
         }
     }
     m_analyzing = false;
-    m_lastRecommendation = response;
     m_lastError.clear();
 
     // File receipt records provider delivery; the main-log verdict above records interpretation.
@@ -1642,7 +1634,6 @@ void AIManager::onAnalysisComplete(const QString& response)
         const QPointer<AIConversation> owner = std::exchange(m_conversationRequestOwner, {});
         if (owner)
             owner->onAnalysisComplete(response);
-        emit conversationResponseReceived(response);
     } else {
         emit recommendationReceived(response);
     }
@@ -1681,7 +1672,6 @@ void AIManager::onAnalysisFailed(const QString& error)
         const QPointer<AIConversation> owner = std::exchange(m_conversationRequestOwner, {});
         if (owner)
             owner->onAnalysisFailed(error);
-        emit conversationErrorOccurred(error);
     } else {
         emit errorOccurred(error);
     }
@@ -1961,11 +1951,6 @@ void AIManager::loadMostRecentConversation()
     m_conversation->loadFromStorage();
     DIAG_DEBUG(AI, "AIManager") << "Loaded most recent conversation:" << entry.key
              << "(" << entry.label() << ")";
-}
-
-void AIManager::clearCurrentConversation()
-{
-    clearConversationFor(m_conversation);
 }
 
 void AIManager::clearConversationFor(AIConversation* conversation)

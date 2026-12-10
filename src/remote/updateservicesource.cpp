@@ -221,11 +221,9 @@ void NativeUpdateServiceSource::execute(QString id, QString operation, QVariantM
                 failure = updater && !updater->errorMessage().isEmpty() ? updater->errorMessage() : QStringLiteral("installFailed");
             if (!callbackGuard) return;
             m_apkRequest.clear();
-            m_apkWorker = nullptr;
             finish(id, operation, failure.isEmpty(), {{QStringLiteral("accepted"), failure.isEmpty()}}, failure);
         }, Qt::QueuedConnection);
         connect(worker, &QThread::finished, worker, &QObject::deleteLater);
-        m_apkWorker = worker;
         worker->start();
         return;
     }

@@ -51,7 +51,6 @@ public:
     Q_INVOKABLE void requestDeleteRecipe(qint64 id);
     Q_INVOKABLE void requestRelinkRecipeToBag(qint64 id, qint64 bagId);
     Q_INVOKABLE QString requestActivateRecipe(qint64 id);
-    Q_INVOKABLE void requestDeactivateRecipe();
 signals:
     void stateChanged();
     void recipesChanged();

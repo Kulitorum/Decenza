@@ -311,8 +311,6 @@ private:
     QPointer<TranslationManager> m_translationManager;
     MainController* m_mainController = nullptr;
     AIManager* m_aiManager = nullptr;
-    bool m_aiTestInFlight = false;
-    bool m_mqttConnectInFlight = false;
     WidgetLibrary* m_widgetLibrary = nullptr;
     class RemoteAccess* m_remoteMcpAccess = nullptr;
     BatteryManager* m_batteryManager = nullptr;

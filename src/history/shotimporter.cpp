@@ -108,25 +108,6 @@ void ShotImporter::importFromDirectory(const QString& dirPath, bool overwriteExi
     startImport(shotFiles, overwriteExisting);
 }
 
-void ShotImporter::importSingleFile(const QString& filePath, bool overwriteExisting)
-{
-    if (m_importing) {
-        emit importError("shotimporter.error.alreadyInProgress", "Import already in progress");
-        return;
-    }
-
-    if (!filePath.endsWith(".shot", Qt::CaseInsensitive)) {
-        emit importError("shotimporter.error.notShotFile", "File must be a .shot file");
-        return;
-    }
-
-    m_importing = true;
-    m_cancelled = false;
-    emit isImportingChanged();
-
-    startImport(QStringList() << filePath, overwriteExisting);
-}
-
 QString ShotImporter::detectDE1AppHistoryPath()
 {
     // Common locations for DE1 app history folder

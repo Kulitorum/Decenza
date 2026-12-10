@@ -79,8 +79,6 @@ signals:
     void enabledChanged();
     void locationStatusChanged();
     void lastErrorChanged();
-    void shotReported(const QString& eventId);
-    void shotReportFailed(const QString& error);
 
 private slots:
     void onReplyFinished(QNetworkReply* reply);

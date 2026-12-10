@@ -155,12 +155,3 @@ QString SettingsGraph::nextRightAxisMode(const QString& current) {
     if (current == kRightAxisTemperature) return kRightAxisFlow;
     return kRightAxisWeight;
 }
-
-QString SettingsGraph::cycleRightAxisMode() {
-    // Advance from the RESOLVED mode, not the raw stored one. On the first tap after an
-    // upgrade the new key is still absent, and stepping from that empty value would discard
-    // the user's superseded weight/temperature choice instead of continuing from it.
-    const QString next = nextRightAxisMode(rightAxisMode());
-    setRightAxisMode(next);
-    return next;
-}

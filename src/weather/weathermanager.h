@@ -43,7 +43,6 @@ class WeatherManager : public QObject {
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(QString provider READ providerName NOTIFY weatherChanged)
     Q_PROPERTY(QString locationName READ locationName NOTIFY weatherChanged)
-    Q_PROPERTY(QDateTime lastUpdate READ lastUpdate NOTIFY weatherChanged)
     Q_PROPERTY(QVariantList hourlyForecast READ hourlyForecast NOTIFY weatherChanged)
     Q_PROPERTY(bool useImperialUnits READ useImperialUnits NOTIFY weatherChanged)
 
@@ -62,7 +61,6 @@ public:
     bool loading() const { return m_loading; }
     QString providerName() const;
     QString locationName() const { return m_locationName; }
-    QDateTime lastUpdate() const { return m_lastUpdate; }
     QVariantList hourlyForecast() const;
     bool useImperialUnits() const;
 

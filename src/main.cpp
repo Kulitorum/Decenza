@@ -1287,7 +1287,7 @@ int main(int argc, char *argv[])
     MachineStatusSnapshot machineStatusSnapshot(&de1Device, &machineState);
     // shotPersisted fires once a LIVE shot is stored: post SAW-settling
     // (finalized), espresso only (steam never saves a shot), and unconditionally
-    // — unlike shotEndedShowMetadata it does not depend on the post-shot-review
+    // — unlike shotEndedShowMetadataForOperation it does not depend on the post-shot-review
     // setting. It only fires for a successful save, so there is no shotId<=0
     // case here. MainController's dev-only generateFakeShotData() persists a row
     // without emitting it, so a simulated shot deliberately leaves the tile
@@ -1336,7 +1336,6 @@ int main(int argc, char *argv[])
 
     // SAW stop, per-frame weight exit, and graph markings are now handled by
     // WeightProcessor signals (stopNow, skipFrame) wired below.
-    // ShotTimingController::stopAtWeightReached and perFrameWeightReached are no longer emitted.
 
     // SAW learning is keyed per (profile, scale) — and "scale" has to mean the scale that
     // actually served the shot, not the one nominated as primary in Settings. The two
@@ -1509,8 +1508,8 @@ int main(int argc, char *argv[])
     // WeightProcessor → MachineState: cached flow rate for QML property.
     // Using &machineState as context ensures lambda runs on the main thread.
     QObject::connect(&weightProcessor, &WeightProcessor::flowRatesReady,
-                     &machineState, [&machineState](double, double flowRate, double flowRateShort) {
-                         machineState.updateCachedFlowRates(flowRate, flowRateShort);
+                     &machineState, [&machineState](double, double flowRate, double) {
+                         machineState.updateCachedFlowRates(flowRate);
                      });
 
     // WeightProcessor → MachineState: the shot's post-tare zero offset, so the live
@@ -4265,7 +4264,8 @@ int main(int argc, char *argv[])
     // EquipmentStorage and UnifiedBeanSearchModel went earlier, to QML_ELEMENT + QML_UNCREATABLE
     // in their own headers — a runtime registration is invisible to qmltyperegistrar, so it never
     // reaches Decenza.qmltypes and qmllint cannot resolve the type behind the properties that
-    // return it. QML reaches those four through MainController properties, never by type name.
+    // return it. QML reaches the first three through a controller property, never by type name;
+    // nothing in QML reaches UnifiedBeanSearchModel.
 
     // The CREATABLE types that used to be registered here — StrangeAttractorRenderer,
     // FastLineRenderer, DocumentFormatter and the four Pipe*Geometry types —

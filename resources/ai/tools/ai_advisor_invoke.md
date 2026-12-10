@@ -22,9 +22,9 @@ It still spawns a worker thread and reads the shot row from SQLite.
 
 ## Side effects and failure
 
-When not a dry run, the response also reaches the in-app conversation overlay: it updates
-`lastRecommendation` and fires `recommendationReceived`. The tool returns an error if the advisor
-is already busy with another request.
+When not a dry run, the response is also saved to the stored conversation for that bean and
+profile, so the in-app advisor shows it. The tool returns an error if the advisor is already busy
+with another request.
 
 Optional overrides let a caller substitute custom system/user prompts to test alternate prompt
 shapes against the same provider configuration.

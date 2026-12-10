@@ -38,7 +38,6 @@ private:
     QPointer<DE1Device> m_device;
     QPointer<NativeImportServiceSource> m_imports;
     std::function<bool()> m_installAllowed;
-    QPointer<QThread> m_apkWorker;
     QString m_apkRequest;
     std::function<void()> m_checkAllUpdates;
     ServiceRequestIds m_requests;

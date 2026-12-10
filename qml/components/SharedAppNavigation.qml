@@ -273,22 +273,6 @@ T.StackView {
         root.pushPage(dflowEditorPage)
     }
 
-    function goToPressureEditor() {
-        if (!startNavigation()) return
-        root.pushPage(pressureEditorPage)
-    }
-
-    function goToFlowEditor() {
-        if (!startNavigation()) return
-        root.pushPage(flowEditorPage)
-    }
-
-    function goToAdvancedEditor() {
-        if (!startNavigation()) return
-        // Explicitly go to Advanced editor
-        root.pushPage(profileEditorPage)
-    }
-
     function goToProfileSelector() {
         if (!startNavigation()) return
         root.pushPage(profileSelectorPage)
