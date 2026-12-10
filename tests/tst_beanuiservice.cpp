@@ -334,12 +334,15 @@ private slots:
         QCOMPARE(value("BeanUiService.refreshes[0].key").toString(), QStringLiteral("bag-42"));
         QCOMPARE(value("BeanUiService.refreshes[0].url").toString(), value("url").toString());
 
-        // #2322: blocked here and the AI's fetch failed or came back empty -> say
-        // why; an error raised before any fetch still shows as itself.
+        // #2322: blocked here and the AI came back empty -> blocked everywhere;
+        // the AI failed -> its own error, since an overloaded or out-of-quota
+        // provider is not the shop refusing it. An error raised before any
+        // fetch still shows as itself.
         QVERIFY2(run("resetForm(); bagKind = 'coffee'; startPageExtraction(url);"
             "onPageTextFailed(url, 'blocked', _infoOperationId);"
-            "onBagDetailsExtractionFailed(_extractionRequestId, url, 'provider says 403');"), qPrintable(error));
-        QCOMPARE(value("infoStatus").toString(), QStringLiteral("blocked everywhere"));
+            "onBagDetailsExtractionFailed(_extractionRequestId, url, 'Gemini error: overloaded');"), qPrintable(error));
+        QCOMPARE(value("infoStatus").toString(),
+                 QStringLiteral("The shop's website refused this device, and the AI failed: Gemini error: overloaded"));
         QVERIFY2(run("startPageExtraction(url); onPageTextFailed(url, 'blocked', _infoOperationId);"
             "onBagDetailsExtracted(_extractionRequestId, url, {});"), qPrintable(error));
         QCOMPARE(value("infoStatus").toString(), QStringLiteral("blocked everywhere"));
