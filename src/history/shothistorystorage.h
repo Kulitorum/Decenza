@@ -206,9 +206,8 @@ public:
                                                           const QString& beanType,
                                                           const QString& profileName);
 
-    // Correlated counterparts for remote/shared UI requests. They share the
-    // same canonical queries as the legacy signals above but never notify
-    // unrelated QML callers that happen to have the same request in flight.
+    // Correlated requests for remote/shared UI: the reply goes only to the caller
+    // that sent the requestId, never to another caller with the same request in flight.
     void requestShotForRequest(const QString& requestId, qint64 shotId);
     void requestRankedProfilesForBeanRequest(const QString& requestId,
                                              const QString& beanBrand,
@@ -226,8 +225,8 @@ public:
                                          qint64 equipmentId = 0);
     void requestRecipeGrindDefault(const QString& requestId, const QString& beanBaseId,
                                    const QString& beanBrand, const QString& beanType);
-    // Correlated filter choices for shared recipe/bean forms. These use the
-    // same canonical DISTINCT queries as the synchronous native getters.
+    // Correlated filter choices for shared recipe/bean forms, over the canonical
+    // DISTINCT queries.
     void requestDistinctBeanBrandsForRequest(const QString& requestId);
     void requestDistinctBeanTypesForBrandForRequest(const QString& requestId,
                                                     const QString& beanBrand);
@@ -238,7 +237,8 @@ public:
 
     // Static version for background-thread use — caller provides the connection.
     // Result keys: grinderSetting, rpm, profileName, matchLevel ("bean"|"similarRoast").
-    // equipmentId: see requestLatestGrindForBean (0 = unscoped, byte-identical to before).
+    // equipmentId > 0 scopes the hint to that package, then to packages sharing its
+    // grinder+basket identity (ignoring puck prep); 0 = unscoped.
     static QVariantMap loadLatestGrindForBeanStatic(QSqlDatabase& db,
                                                     const QString& beanBrand,
                                                     const QString& beanType,

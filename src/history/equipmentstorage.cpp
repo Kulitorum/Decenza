@@ -537,7 +537,7 @@ void EquipmentStorage::requestCreatePackageImpl(
             else if (!failReason.isEmpty())
                 (*created)[QStringLiteral("error")] = failReason;
         },
-        // Write: emit regardless — *newId is -1 on failure, a terminal status.
+        // Write: complete regardless — *newId is -1 on failure, a terminal status.
         [this, newId, created, contextGuard, completion](bool) {
             if (*newId > 0)
                 emit packagesChanged();

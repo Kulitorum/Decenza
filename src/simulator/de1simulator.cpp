@@ -236,7 +236,7 @@ void DE1Simulator::startEspresso()
     m_targetPressure = 0.0;
     m_targetFlow = 0.0;
 
-    // Reset valve and plumbing state
+    // Reset plumbing state
     m_plumbingVolume = 0.0;
     m_plumbingPressure = 0.0;
 

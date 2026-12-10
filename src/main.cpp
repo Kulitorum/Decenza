@@ -4264,7 +4264,8 @@ int main(int argc, char *argv[])
     // EquipmentStorage and UnifiedBeanSearchModel went earlier, to QML_ELEMENT + QML_UNCREATABLE
     // in their own headers — a runtime registration is invisible to qmltyperegistrar, so it never
     // reaches Decenza.qmltypes and qmllint cannot resolve the type behind the properties that
-    // return it. QML reaches those four through MainController properties, never by type name.
+    // return it. QML reaches the first three through a controller property, never by type name;
+    // nothing in QML reaches UnifiedBeanSearchModel.
 
     // The CREATABLE types that used to be registered here — StrangeAttractorRenderer,
     // FastLineRenderer, DocumentFormatter and the four Pipe*Geometry types —

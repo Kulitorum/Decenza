@@ -3113,8 +3113,6 @@ T.ApplicationWindow {
         }
     }
 
-    // Clean up text for TTS (replace underscores, expand units, etc.)
-
     property bool screensaverActive: false
 
     Connections {

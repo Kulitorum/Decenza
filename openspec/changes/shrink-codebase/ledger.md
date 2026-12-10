@@ -134,18 +134,31 @@ Done on branch `shrink-dead-code`, 2026-12-10: 1,534 lines net out of `src/` and
 
 More went than the survey listed, because removing an uncalled function often left its own helpers, members, signals and includes with no user. The larger knock-ons: the `requestThumbnailCapture` signal with its handler in `main.qml`; `m_backupInProgress` and the `packageCreated` signal in the history storage; the browser-opening path in `DecentAccount`; the `flowRateShort` parameter of `MachineState::updateCachedFlowRates`.
 
-Left in place. Task 3.4 takes the first row, 3.7 the last, and 3.6 the rest:
+Left in place. Task 3.4 takes the first row, 3.7 the last, and 3.6 the rest. The second table is what the merge audit of pull request 2338 added:
 
 | Code | Why |
 |---|---|
 | `burrGeometry`, `translationNotice` | On the lost-hookup list; task 3.4 rules first |
 | `AIManager::recentShotContextReady`, `MainController::simulatedShotSaved` | No listener, but each emit is the whole body of an `if`; removing them means restructuring |
-| `SteamHealthTracker::m_lastSteamFlow`, `ScreensaverVideoManager::m_lastUpdatedUtc`, `WeatherManager::m_lastUpdate` | Write-only, but a write calls something |
+| `SteamHealthTracker::m_lastSteamFlow`, `ScreensaverVideoManager::m_lastUpdatedUtc`, `WeatherManager::m_lastUpdate` | Write-only. The first is loaded from settings and the other two take the current time, so all three are plain removals the first pass skipped |
 | `ScreensaverVideoManager::currentVideoChanged` | No listener now that the four `current*` properties are gone |
 | `FirmwareAssetCache` sidecar meta: `m_meta`, `m_metaLoaded`, `loadMetaFromDisk`, `parseMeta` | Reads a file into a member nothing reads; wants its own look |
 | `emitLegacyCompletionSignals` across `equipmentstorage` and `recipestorage` | About 60 sites; whether any legacy wrapper is still live was not checked |
 | The medium-confidence rows: log macros, constants, enum values, `Theme.qml` properties | As noted above |
-| `StorageHelper.copyFile` (Android, Java), `ios/SafariViewHelper` | Their only callers were removed here. Not compiled on macOS, so not touched |
+| `StorageHelper.copyFile` (Android, Java), `ios/SafariViewHelper` with `SettingsNetwork::dismissDiscussOverlay` and its call at `qml/main.qml:3194` | Their only callers were removed here, and the dismiss path now closes a view nothing can open. Not compiled on macOS, so not touched |
+
+| Found by the audit | Why |
+|---|---|
+| `MainController::m_beanSearch` (task 3.11) | The only `UnifiedBeanSearchModel` instance. With its property gone nothing can read it, but it still runs: every bag change re-reads the inventory, flushes the shared link-probe queue and probes each bag's link. Removing it changes behaviour, so it has its own task |
+| `ShotHistoryStorage::checkpoint()`, `ProfileAnalyzer::canConvertToParams()`, `ShotHistoryStorage::getDistinctGrinders()` and `getDistinctBeanTypes()` | Their only callers were removed here (the last was already uncalled) |
+| `VisualizerUploader::uploadFailed` (7 emits) and `m_lastShotUrl` | No listener, same shape as the removed `uploadSuccess`; the member is now a local in all but name |
+| The `"deactivate"` operation arm in `recipeservicesource.cpp` and its guard in `recipeservice.cpp` | `requestDeactivateRecipe` was its only sender |
+| `PipeElbowGeometry` and `PipeCapGeometry` | Whole `QML_ELEMENT` classes no QML uses |
+| `SettingsMcp::mcpApiKeyChanged`, `SettingsDye::m_dyeBasketSummary`, `EquipmentStorage::requestCreatePackageWithCompletion` | A signal with no emitter left, a member with no reader that still takes part in a change test, and a wrapper that only forwards |
+| `MainController::m_frameWeightSkipSent`; `ShotTimingController::m_frameWeightSkipSent`, `m_targetWeight`, `setTargetWeight`, `TareState::Pending`; `FlowScale::tare()` and `reset()` | Only ever reset or written, never read; the last two have identical bodies |
+| Unused includes and forward declarations: `settings_theme.cpp` (`QStandardPaths`, `QDir`), `translationmanager.cpp` (`<limits>`), `settings_network.cpp` and `profileimporter.h` (`QUrl`), `profileimporter.cpp` (`QStandardPaths`, the iOS `Foundation` import), `updateservicesource.h` (`class QThread`), `layoutservicesource.h` (`QMetaObject`) | Left by the removals |
+| Comments that go with the rows above: `firmwareassetcache.h:29`, `shothistorystorage.h` "Internal wrappers", `unifiedbeansearchmodel.h:42` | Each becomes true or goes when its row is done |
+| `ScreensaverVideoManager::onDownloadFinished` | A failed download is deleted with no log line. Not dead code: it needs one log line |
 
 Two removed functions, `SettingsNetwork::openDiscussUrl` and `ShotHistoryStorage::performDatabaseCopy`, had an iOS or Android branch inside them. A text search finds no caller on any platform, but neither removal has been compiled on iOS or Android.
 
@@ -199,6 +212,7 @@ Tested or documented as a feature, called by nothing shipped. Task 3.4 rules on 
 | `GrinderAliases::burrGeometry` | `docs/CLAUDE_MD/AI_ADVISOR.md:856` says the advisor prompt gets burr geometry from it. Nothing called it. |
 | `TranslationManager::translationNotice` | Emitted so a clean stop would not show in error styling. Nothing listened, so it shows as an error. |
 | Community relative grind: `communityRelativeGrind`, `micronsFromLinear`, `linearFromMicrons`, `MicronScale` | A feature built dark and never read. |
+| `MainController::loadShotWithMetadata(shotId, doseOverride)` | Its comment says the dose override makes a loaded shot match the auto-favorite card. Nothing calls it, and `AutoFavoritesPage.qml:517` loads through `HistoryService` with no dose. Found by the audit of pull request 2338. |
 
 ## Edge cases (task 1.5)
 

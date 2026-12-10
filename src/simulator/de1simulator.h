@@ -162,7 +162,7 @@ private:
     double m_outputVolume = 0.0;    // Water that has exited puck (yield)
     double m_scaleWeight = 0.0;     // Simulated scale reading
 
-    // Valve and plumbing state
+    // Plumbing state
     double m_plumbingVolume = 0.0;      // Water accumulated in hoses during preheat
     double m_plumbingPressure = 0.0;    // Pressure built up in plumbing
 

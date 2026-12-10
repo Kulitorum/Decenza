@@ -53,9 +53,8 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
     // ai_advisor_invoke — registered at "control" tier (matches the
     // McpToolRegistry::categoryMinLevel taxonomy: read/control/settings;
     // anything else is rejected as deny-all). Makes a paid outbound
-    // call to the configured AI provider and emits AIManager signals
-    // the in-app advisor's QML overlay listens to
-    // (recommendationReceived). The call is rejected when isAnalyzing
+    // call to the configured AI provider and appends the reply to the
+    // stored conversation the in-app advisor shows. The call is rejected when isAnalyzing
     // is already true, both up-front and after the background DB load
     // hops back to the main thread (race window).
     registry->registerAsyncTool(
