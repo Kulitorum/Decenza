@@ -77,4 +77,4 @@ A citation whose premise the design has since moved past counts as no citation. 
 
 ## Open Questions
 
-- Subsystem order after the logging headers. The ledger's per-subsystem counts decide it.
+- None open. The subsystem order was settled by the ledger's counts (task 1.6).

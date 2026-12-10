@@ -32,11 +32,14 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 
 - [x] 3.1 Remove the ledger's dead C++ in one pull request with 3.2, with any test that covered only the removed code; verify a search for each removed name returns nothing
 - [x] 3.2 Remove the ledger's dead QML files and their `qt_add_qml_module` entries; verify the build prints `QML diagnostics gate passed`
-- [ ] 3.3 Remove unused settings and translation keys; verify `tst_settings` passes and no stored setting a user could hold is dropped without a migration note in the ledger
+- [ ] 3.3 Present the ledger's "Needs approval before removal" settings for a yes or no by name, then remove the approved ones and any orphaned translation keys; verify `tst_settings` passes, `McpSurfaceVersion` is bumped if a setting leaves the MCP surface, and no stored setting a user could hold is dropped without a migration note in the ledger
 - [ ] 3.4 Rule on each row of the ledger's "Possibly a lost hookup" table: trace what the product does in that situation today and record the verdict as bug or dead code, with the evidence; a bug gets its own issue or fix, dead code is removed with its tests
 - [ ] 3.5 Remove test-only shipped code per the ledger's classification: only-tested rows with their tests, mixed rows after porting, seams after moving each test to a public path or a `DECENZA_TESTING` friend; verify the full suite passes and a search for each removed name returns nothing
-- [ ] 3.6 Work through the ledger's "Left in place" table from the dead-code removal: the two listener-less signals whose emits need a restructure, the three write-only members, `currentVideoChanged`, the firmware cache's sidecar-meta code, the `emitLegacyCompletionSignals` flag across the equipment and recipe storage, and the medium-confidence rows (log macros against `check_log_markers.py`, constants, enum values, `Theme.qml` properties against `Theme[name]` lookups); remove what a search and a read prove unused, and record the reason for anything kept
+- [ ] 3.6 Work through the ledger's "Left in place" table from the dead-code removal: the two listener-less signals whose emits need a restructure, the three write-only members, `currentVideoChanged`, the firmware cache's sidecar-meta code, the `emitLegacyCompletionSignals` flag across the equipment and recipe storage, and the medium-confidence rows (log macros against `check_log_markers.py`, constants, enum values, `Theme.qml` properties against `Theme[name]` lookups), and the `layout.sample.*` translation keys whose only reader, `LibraryItemCard.resolveContent`, was removed; remove what a search and a read prove unused, and record the reason for anything kept
 - [ ] 3.7 Remove the platform code that lost its only caller, `StorageHelper.copyFile` (Android) and `ios/SafariViewHelper`; hold the merge for an Android and an iOS build, since the macOS build compiles neither
+- [ ] 3.8 Second dead-code pass over what the first could not search by name: the 2,079 declarations whose name is shared across classes and the 224 with names of five letters or fewer; use Qt Creator's reference search per symbol, and add the verified rows to the ledger
+- [ ] 3.9 Pull request 2338 before merge: read its `text-invariants` run; have the app launched once and read the log for QML errors after opening the library, the recipe wizard and a shot plan; run `audit-code` on the final commit and post the report; resolve every P1 and P2 Codex thread
+- [ ] 3.10 On the next release's iOS and Android builds, confirm both compile with `SettingsNetwork::openDiscussUrl` and `ShotHistoryStorage::performDatabaseCopy` gone, and record the result in the ledger
 
 ## 4. Duplication clusters
 
@@ -46,12 +49,18 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 - [ ] 4.4 `flowcalibrationservice` with `sensorcalibrationservice`, and the backup, update, import and data-migration service headers; verify their service tests pass
 - [ ] 4.5 `androidusbhelper.cpp` with `androidusbscalehelper.cpp`; hold the merge for an Android build, since the macOS build does not compile them
 - [ ] 4.6 Any further cluster the ledger lists above 40 shared lines; verify the re-run clone count for those files drops to zero
+- [ ] 4.7 `src/remote`: one shared published-node slot in place of the `s_publishedNode` static, setter and getter copied into 30 service files; verify the service tests pass
+- [ ] 4.8 One shared generation token in place of the hand-written counters in about 24 classes (the ledger's stale-guard inventory), starting with the 13 identical `capturedGen` blocks in `updatechecker.cpp`; verify the tests that drive each guard still pass
+- [ ] 4.9 The repeated retry shapes in the ledger: the three reconnect ladders in `main.cpp`, the four capped backoffs, the four notify-enable watchdogs, the three 429 retries in `translationmanager.cpp`, the upload retry copied into `visualizerimporter`, and the three SQLite lock retries; size each first and record the count, then extract the ones that come out clearer than the copies
+- [ ] 4.10 The two identical stale-APK cleanup blocks at `updatechecker.cpp:1230` and `:1289` into one function
 
 ## 5. Improbable edge cases
 
-- [ ] 5.1 Remove the branches classed unreachable, one subsystem per pull request; verify each pull request lists every caller that was read
-- [ ] 5.2 Present the improbable list for approval, one named item each with what it guards and what removing it changes; done when each item has a recorded yes or no in the ledger
+- [ ] 5.1 Remove the branches classed unreachable, one subsystem per pull request; verify each pull request lists every caller that was read. Before removing, read every caller for the rows the ledger marks unverified: the scale-latch empty-`kind` fallback (`blemanager.h:253`), and the three mechanisms named as candidates (the DE1 service-discovery retry, the Acaia ident retry, the deferred wake), and record each as unreachable or improbable
+- [ ] 5.2 Present the improbable list for approval, one named item each with what it guards and what removing it changes: the 35 self-declared defensive sites, the 14 improbable retry mechanisms, the improbable generation guards, the `QPointer<Self>` re-entrancy guards in `src/remote`, and the redundant timed re-sends; done when each item has a recorded yes or no in the ledger
 - [ ] 5.3 Remove the approved items; any that alters a spec requirement is moved to its own change with a delta instead
+- [ ] 5.4 `src/remote` host sources: replace the 159 `QPointer<Domain>` members and their null checks with references, keeping `NativeImportServiceSource`'s holders as they are, and rework the 44 test sites that pass `nullptr`; verify the service tests pass
+- [ ] 5.5 For each stack of retries in the ledger (DE1 connect, the DE1 write path, AI provider under user retry, SQLite lock retries on a 5 s `busy_timeout`), read whether the lower layer makes an upper one redundant and record the answer; redundant layers join the 5.2 list
 
 ## 6. HTTP server spike
 
@@ -60,6 +69,7 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 ## 7. Close-out
 
 - [ ] 7.1 Re-run the survey scripts and record the final counts against the baseline in the ledger
+- [ ] 7.2 Take the findings that are outside this change to the maintainer for a decision each, and record it in the ledger as its own change, an issue, or declined: the 38 delay-guard timers and 10 debounces that stand against the no-timers-as-guards rule (`survey/findings/timers.md`)
 
 ## Workflow follow-up
 

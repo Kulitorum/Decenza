@@ -121,7 +121,7 @@ Corrections made on re-check:
 - `DE1Device::usbChargerOn` is used (`batterymanager.cpp:447`). Dropped.
 - `compareScalars`, `uncoveredTclKeys`, `keysLostByRewrite` and `frameDiffReport` (154 lines) are called by `tools/profile_sync.cpp`, a built developer tool. Not dead.
 
-Not yet settled:
+Not yet settled (tasks 3.6 and 3.8):
 
 - The 45 unused `*_TAGGED` and `*_STDERR` log macros look like deliberately symmetric families. Check `scripts/check_log_markers.py` before removing any.
 - Seven unused `Theme.qml` properties: `Theme[name]` lookups exist (`main.qml:1167`, `SettingsThemesTab.qml:280`), so a colour reached by string would not show in a search.
@@ -212,7 +212,7 @@ Classes are from design.md decision 5, plus **specified**: an `openspec/specs/` 
 | Retry and recovery | 43 mechanisms: 22 specified, 7 evidenced, 14 improbable, 0 unreachable | 2,245 specified, 510 evidenced, 797 improbable | Over half is required by specs. The removable part is repeated shapes. |
 | Stale and generation guards | 26 mechanisms in about 24 classes | 240 evidenced by tests, 245 improbable | One hand-written counter shape; a shared token would roughly halve 485 lines. |
 | `QPointer` in `src/remote` | 545 lines, four repeated idioms | about 1,200 across idioms A, B and D | The largest edge-case finding. See below. |
-| One-shot timers | 199: 46 timeouts, 19 periodic, 18 deferrals, 16 auto-dismiss, 52 other, 38 delay guards, 10 debounces | about 300 in delay guards and debounces | A rule-conformance list. Replacing a timer with an event rarely removes lines, so only the redundant sends below are candidates. |
+| One-shot timers | 199: 46 timeouts, 19 periodic, 18 deferrals, 16 auto-dismiss, 52 other, 38 delay guards, 10 debounces | about 300 in delay guards and debounces | A rule-conformance list. Replacing a timer with an event rarely removes lines, so only the redundant sends below are candidates here (5.2); the rest goes to the maintainer under 7.2. |
 
 ### `QPointer` idioms in `src/remote`
 
@@ -255,9 +255,9 @@ Improbable mechanisms, largest first. None cites a field log, issue or reproduct
 | Remote access listener reaper and rebind | 39 |
 | Deferred wake owed to connect | 23 |
 
-Three were named as worth a caller-by-caller read to test for unreachable: the DE1 service-discovery retry, the Acaia ident retry and the deferred wake.
+Three were named as worth a caller-by-caller read to test for unreachable: the DE1 service-discovery retry, the Acaia ident retry and the deferred wake (task 5.1).
 
-Stacked retries, recorded because a lower layer may make an upper one redundant:
+Stacked retries, recorded because a lower layer may make an upper one redundant (task 5.5):
 
 - Five mechanisms act on "DE1 will not connect": service-discovery retry, the 35 s connect watchdog, the zombie-link check, the reconnect ladder, and wedge or binder-death recovery.
 - The GATT write retry sits under the MMR read retry, the profile-upload retry, the ShotSettings drift resend and the charger resend.
@@ -322,7 +322,7 @@ Order, and the reason for each place:
 
 1. **Dead code (group 3), all of it first.** It is small, and trimming comments on code about to be deleted is wasted work. One pull request for all dead C++ and QML (decided 2026-12-10). The two unstored settings (`skinPath`, `dyeBasketSummary`) go with it; the rest of 3.3 waits for approval. The lost-hookup rulings (3.4) and the test-only removals (3.5) follow as their own pull requests.
 2. **Comments (group 2), by removable lines.** Logging headers (2.1), then `src/ble` 2,280, `src/core` 2,085, `src/ai` 1,228, `src/controllers` 1,191, `src/history` 1,080, `src/network` 1,013, `qml/` about 1,600, `src/mcp` 871, `src/profile` and `src/machine` 1,108, `src/main.cpp` and the rest. This moves 2.2 and 2.5 down and 2.7, 2.10 up from the order tasks.md lists them in.
-3. **`src/remote` idioms, under 4.6 and 5.1.** The shared published-node slot first (a pure extraction across 30 files), then the host null checks with their tests. These were not known when tasks.md was written and are larger than any cluster named in group 4.
-4. **Named clusters (4.1 to 4.4)** in the order listed, then the retry shapes under 4.6: the three reconnect ladders in `main.cpp`, the four backoffs, the three 429 retries. 4.5 stays held for an Android build.
-5. **The improbable list (5.2)** goes to the maintainer once, as one list: the tables in this file, plus `survey/findings/defensive-sites.md` for the short ones. Nothing in it is removed before that.
+3. **`src/remote` idioms (4.7, then 5.4).** The shared published-node slot first (a pure extraction across 30 files), then the host null checks with their tests. These are larger than any cluster the proposal named.
+4. **Named clusters (4.1 to 4.4)** in the order listed, then the generation token (4.8), the retry shapes (4.9) and the stale-APK blocks (4.10). 4.5 stays held for an Android build.
+5. **The improbable list (5.2)** goes to the maintainer once, as one list: the tables in this file, plus `survey/findings/defensive-sites.md` for the short ones. Nothing in it is removed before that. The unreachable reads (5.1) and the stacked-retry reads (5.5) come first, since they move rows on or off that list.
 6. **The HTTP spike (6.1)** is independent and can run at any point.
