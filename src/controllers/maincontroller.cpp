@@ -4971,12 +4971,9 @@ void MainController::onShotEnded() {
         } else {
             m_savingShot = true;
 
-            // Capture timestamp now (before async save) so it reflects shot end time
-            QString shotDateTime = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm");
-
             // Connect to shotSavedWithUuid for completion (single-shot, auto-disconnects)
             connect(m_shotHistory, &ShotHistoryStorage::shotSavedWithUuid, this,
-                    [this, finalWeight, shotDateTime, showPostShot, duration,
+                    [this, finalWeight, showPostShot, duration,
                      completedOperationId, reviewSetup, doseWeight, stampBagId = metadata.bagId,
                      waterResultIncluded = !metadata.hotWaterResultJson.isEmpty()](qint64 shotId, const QString& uuid) {
                 // Stamp the actual dose onto the active bag ("last used with
@@ -5014,9 +5011,6 @@ void MainController::onShotEnded() {
 
                     // Uploaded from the saved row, so only a shot that saved is uploaded.
                     m_shotUploads->shotSaved(shotId);
-
-                    // Set shot date/time for display on metadata page
-                    m_settings->dye()->setDyeShotDateTime(shotDateTime);
 
                     // Update the drink weight with actual final weight from this shot
                     m_settings->dye()->setDyeDrinkWeight(finalWeight);

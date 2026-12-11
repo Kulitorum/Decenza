@@ -666,7 +666,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 {"uploadAutomatically", QJsonObject{{"type", "boolean"}, {"description", "Upload each shot when it finishes, to every destination switched on"}}},
                 {"updateAutomatically", QJsonObject{{"type", "boolean"}, {"description", "Send a shot's edits to every destination already holding it"}}},
                 {"uploadMinDurationSec", QJsonObject{{"type", "number"}, {"description", "Shots shorter than this are not uploaded (seconds)"}}},
-                {"visualizerExtendedMetadata", QJsonObject{{"type", "boolean"}, {"description", "Upload extended metadata"}}},
                 {"visualizerShowAfterShot", QJsonObject{{"type", "boolean"}, {"description", "Show visualizer after shot"}}},
                 {"visualizerClearNotesOnStart", QJsonObject{{"type", "boolean"}, {"description", "Clear notes when starting a shot"}}},
                 // Update
@@ -1396,11 +1395,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 double v = args["uploadMinDurationSec"].toDouble();
                 addSetter([settings, v]() { settings->upload()->setMinDuration(v); });
                 updated << "uploadMinDurationSec";
-            }
-            if (args.contains("visualizerExtendedMetadata")) {
-                bool v = args["visualizerExtendedMetadata"].toBool();
-                addSetter([settings, v]() { settings->visualizer()->setVisualizerExtendedMetadata(v); });
-                updated << "visualizerExtendedMetadata";
             }
             if (args.contains("visualizerShowAfterShot")) {
                 bool v = args["visualizerShowAfterShot"].toBool();

@@ -631,17 +631,6 @@ void SettingsDye::setDyeBarista(const QString& value) {
     }
 }
 
-QString SettingsDye::dyeShotDateTime() const {
-    return m_settings.value("dye/shotDateTime", "").toString();
-}
-
-void SettingsDye::setDyeShotDateTime(const QString& value) {
-    if (dyeShotDateTime() != value) {
-        m_settings.setValue("dye/shotDateTime", value);
-        emit dyeShotDateTimeChanged();
-    }
-}
-
 // Bean Base link state
 
 QString SettingsDye::dyeBeanBaseId() const {

@@ -20,12 +20,8 @@ class BackgroundImageCatalog;
 class SettingsTheme : public QObject {
     Q_OBJECT
 
-    // Skin (asset folder selection)
-    Q_PROPERTY(QString skin READ skin WRITE setSkin NOTIFY skinChanged FINAL)
-
     // Theme palette
     Q_PROPERTY(QVariantMap customThemeColors READ customThemeColors WRITE setCustomThemeColors NOTIFY customThemeColorsChanged FINAL)
-    Q_PROPERTY(QVariantList colorGroups READ colorGroups WRITE setColorGroups NOTIFY colorGroupsChanged FINAL)
     Q_PROPERTY(QString activeThemeName READ activeThemeName WRITE setActiveThemeName NOTIFY activeThemeNameChanged FINAL)
     Q_PROPERTY(QString darkThemeName READ darkThemeName WRITE setDarkThemeName NOTIFY darkThemeNameChanged FINAL)
     Q_PROPERTY(QString lightThemeName READ lightThemeName WRITE setLightThemeName NOTIFY lightThemeNameChanged FINAL)
@@ -143,14 +139,8 @@ class SettingsTheme : public QObject {
 public:
     explicit SettingsTheme(QObject* parent = nullptr);
 
-    QString skin() const;
-    void setSkin(const QString& skin);
-
     QVariantMap customThemeColors() const;
     void setCustomThemeColors(const QVariantMap& colors);
-
-    QVariantList colorGroups() const;
-    void setColorGroups(const QVariantList& groups);
 
     QString activeThemeName() const;
     void setActiveThemeName(const QString& name);
@@ -283,9 +273,7 @@ public:
     void setScreenBrightness(double brightness);
 
 signals:
-    void skinChanged();
     void customThemeColorsChanged();
-    void colorGroupsChanged();
     void activeThemeNameChanged();
     void darkThemeNameChanged();
     void lightThemeNameChanged();

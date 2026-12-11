@@ -149,17 +149,6 @@ void SettingsNetwork::setShotServerEnabled(bool enabled) {
     }
 }
 
-QString SettingsNetwork::shotServerHostname() const {
-    return m_settings.value("shotServer/hostname", "").toString();
-}
-
-void SettingsNetwork::setShotServerHostname(const QString& hostname) {
-    if (shotServerHostname() != hostname) {
-        m_settings.setValue("shotServer/hostname", hostname);
-        emit shotServerHostnameChanged();
-    }
-}
-
 int SettingsNetwork::shotServerPort() const {
     return m_settings.value("shotServer/port", 8888).toInt();
 }

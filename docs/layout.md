@@ -322,5 +322,5 @@ All layout-related logging is tagged with `[IdlePage]` for easy filtering. Loggi
 ## Pending Work
 
 - **StatusBar customization**: The plan includes making the StatusBar show custom content on IdlePage (replacing default left/right with `topLeft`/`topRight` zone items). Currently the top zones render inside IdlePage itself, not in the system StatusBar.
-- **Visibility toggle replacement**: `Settings.showHistoryButton`, `Settings.visualizerExtendedMetadata`, and `Settings.autoFavoritesEnabled` should be replaced with `Settings.hasItemType("history")`, `Settings.hasItemType("beans")`, and `Settings.hasItemType("autofavorites")` respectively.
+- **Visibility toggle replacement**: `Settings.showHistoryButton` and `Settings.autoFavoritesEnabled` should be replaced with `Settings.hasItemType("history")` and `Settings.hasItemType("autofavorites")` respectively.
 - **Debug logging cleanup**: `[IdlePage]` logging in LayoutItemDelegate, LayoutBarZone, LayoutCenterZone, and IdlePage should be removed once the system is stable.

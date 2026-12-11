@@ -103,7 +103,6 @@ private:
     Q_PROPERTY(double dyeDrinkEy READ dyeDrinkEy WRITE setDyeDrinkEy NOTIFY dyeDrinkEyChanged FINAL)
     Q_PROPERTY(QString dyeShotNotes READ dyeShotNotes WRITE setDyeShotNotes NOTIFY dyeShotNotesChanged FINAL)
     Q_PROPERTY(QString dyeBarista READ dyeBarista WRITE setDyeBarista NOTIFY dyeBaristaChanged FINAL)
-    Q_PROPERTY(QString dyeShotDateTime READ dyeShotDateTime WRITE setDyeShotDateTime NOTIFY dyeShotDateTimeChanged FINAL)
 
     // Bean Base (Loffee Labs) link state — sticky like the bean fields.
     // dyeBeanBaseId empty = unlinked (the free-text-only path most beans use).
@@ -285,9 +284,6 @@ public:
     QString dyeBarista() const;
     void setDyeBarista(const QString& value);
 
-    QString dyeShotDateTime() const;
-    void setDyeShotDateTime(const QString& value);
-
     QString dyeBeanBaseId() const;
     void setDyeBeanBaseId(const QString& value);
 
@@ -394,7 +390,6 @@ signals:
     void dyeDrinkEyChanged();
     void dyeShotNotesChanged();
     void dyeBaristaChanged();
-    void dyeShotDateTimeChanged();
     void dyeBeanBaseIdChanged();
     void dyeBeanBaseDataChanged();
     void activeBagIdChanged();
