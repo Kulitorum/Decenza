@@ -33,7 +33,6 @@ class SettingsNetwork : public QObject {
 
     // Shot server (HTTP API)
     Q_PROPERTY(bool shotServerEnabled READ shotServerEnabled WRITE setShotServerEnabled NOTIFY shotServerEnabledChanged FINAL)
-    Q_PROPERTY(QString shotServerHostname READ shotServerHostname WRITE setShotServerHostname NOTIFY shotServerHostnameChanged FINAL)
     Q_PROPERTY(int shotServerPort READ shotServerPort WRITE setShotServerPort NOTIFY shotServerPortChanged FINAL)
     Q_PROPERTY(bool webSecurityEnabled READ webSecurityEnabled WRITE setWebSecurityEnabled NOTIFY webSecurityEnabledChanged FINAL)
     // Remote Web Access: the web interface through the embedded Tailscale Funnel,
@@ -102,8 +101,6 @@ public:
     // Shot server
     bool shotServerEnabled() const;
     void setShotServerEnabled(bool enabled);
-    QString shotServerHostname() const;
-    void setShotServerHostname(const QString& hostname);
     int shotServerPort() const;
     void setShotServerPort(int port);
     bool webSecurityEnabled() const;
@@ -245,7 +242,6 @@ signals:
     void bagSortFieldChanged();
     void bagSortDirectionChanged();
     void shotServerEnabledChanged();
-    void shotServerHostnameChanged();
     void shotServerPortChanged();
     void webSecurityEnabledChanged();
     void remoteWebEnabledChanged();

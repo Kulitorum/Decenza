@@ -185,8 +185,6 @@ bool ShotServer::completeTotpSetup(const QString& secret, const QString& code)
     // Store the verified secret
     if (m_settings) {
         m_settings->setValue("webAuth/totpSecret", secret);
-        m_settings->setValue("webAuth/credentialId", QVariant());
-        m_settings->setValue("webAuth/credentialPublicKey", QVariant());
         m_settings->sync();
     }
 

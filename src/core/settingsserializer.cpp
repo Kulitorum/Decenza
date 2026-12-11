@@ -211,7 +211,6 @@ QJsonObject SettingsSerializer::exportToJson(Settings* settings, bool includeSen
 
     // UI settings
     QJsonObject ui;
-    ui["skin"] = settings->theme()->skin();
     // screenBrightness is intentionally NOT exported — it's a device-local
     // runtime state (e.g. dimmed during screensaver) that would cause the
     // importing device to inherit an inappropriate brightness level (#495)
@@ -265,12 +264,6 @@ QJsonObject SettingsSerializer::exportToJson(Settings* settings, bool includeSen
         theme["customColorsLight"] = QJsonDocument::fromJson(lightData).object();
     }
 
-    // Color groups
-    QJsonArray colorGroups;
-    for (const QVariant& group : settings->theme()->colorGroups()) {
-        colorGroups.append(QJsonValue::fromVariant(group));
-    }
-    theme["colorGroups"] = colorGroups;
     root["theme"] = theme;
 
     // Visualizer settings
@@ -291,7 +284,6 @@ QJsonObject SettingsSerializer::exportToJson(Settings* settings, bool includeSen
     visualizer["autoUpload"] = settings->upload()->autoUpload();
     visualizer["autoUpdate"] = settings->upload()->autoUpdate();
     visualizer["minDuration"] = settings->upload()->minDuration();
-    visualizer["extendedMetadata"] = settings->visualizer()->visualizerExtendedMetadata();
     visualizer["showAfterShot"] = settings->visualizer()->visualizerShowAfterShot();
     visualizer["clearNotesOnStart"] = settings->visualizer()->visualizerClearNotesOnStart();
     visualizer["communityMinEnjoyment"] = settings->visualizer()->communityMinEnjoyment();
@@ -333,13 +325,11 @@ QJsonObject SettingsSerializer::exportToJson(Settings* settings, bool includeSen
     // drinkTds/drinkEy are session-scratch (not persisted), so skip backup/restore.
     dye["shotNotes"] = settings->dye()->dyeShotNotes();
     dye["barista"] = settings->dye()->dyeBarista();
-    dye["shotDateTime"] = settings->dye()->dyeShotDateTime();
     root["dye"] = dye;
 
     // Shot server settings
     QJsonObject shotServer;
     shotServer["enabled"] = settings->network()->shotServerEnabled();
-    shotServer["hostname"] = settings->network()->shotServerHostname();
     shotServer["port"] = settings->network()->shotServerPort();
     shotServer["webSecurityEnabled"] = settings->network()->webSecurityEnabled();
     root["shotServer"] = shotServer;
@@ -710,7 +700,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
     // UI settings
     if (json.contains("ui") && !excludeKeys.contains("ui")) {
         QJsonObject ui = json["ui"].toObject();
-        if (ui.contains("skin")) settings->theme()->setSkin(ui["skin"].toString());
         // screenBrightness intentionally skipped on import — device-local runtime state (#495)
         if (ui.contains("waterLevelDisplayUnit")) settings->app()->setWaterLevelDisplayUnit(ui["waterLevelDisplayUnit"].toString());
         if (ui.contains("temperatureUnit")) settings->app()->setTemperatureUnit(ui["temperatureUnit"].toString());
@@ -778,15 +767,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
             settings->setValue("theme/customColorsLight",
                 QJsonDocument(theme["customColorsLight"].toObject()).toJson());
         }
-
-        if (theme.contains("colorGroups")) {
-            QVariantList groups;
-            QJsonArray arr = theme["colorGroups"].toArray();
-            for (const QJsonValue& v : arr) {
-                groups.append(v.toVariant());
-            }
-            settings->theme()->setColorGroups(groups);
-        }
     }
 
     // Visualizer settings
@@ -800,7 +780,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         if (visualizer.contains("autoUpload")) settings->upload()->setAutoUpload(visualizer["autoUpload"].toBool());
         if (visualizer.contains("autoUpdate")) settings->upload()->setAutoUpdate(visualizer["autoUpdate"].toBool());
         if (visualizer.contains("minDuration")) settings->upload()->setMinDuration(visualizer["minDuration"].toDouble());
-        if (visualizer.contains("extendedMetadata")) settings->visualizer()->setVisualizerExtendedMetadata(visualizer["extendedMetadata"].toBool());
         if (visualizer.contains("showAfterShot")) settings->visualizer()->setVisualizerShowAfterShot(visualizer["showAfterShot"].toBool());
         if (visualizer.contains("clearNotesOnStart")) settings->visualizer()->setVisualizerClearNotesOnStart(visualizer["clearNotesOnStart"].toBool());
         if (visualizer.contains("communityMinEnjoyment")) settings->visualizer()->setCommunityMinEnjoyment(visualizer["communityMinEnjoyment"].toInt());
@@ -852,14 +831,12 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         // espressoEnjoyment in an older backup is ignored — see settings_dye.h.
         if (dye.contains("shotNotes")) settings->dye()->setDyeShotNotes(dye["shotNotes"].toString());
         if (dye.contains("barista")) settings->dye()->setDyeBarista(dye["barista"].toString());
-        if (dye.contains("shotDateTime")) settings->dye()->setDyeShotDateTime(dye["shotDateTime"].toString());
     }
 
     // Shot server settings
     if (json.contains("shotServer") && !excludeKeys.contains("shotServer")) {
         QJsonObject shotServer = json["shotServer"].toObject();
         if (shotServer.contains("enabled")) settings->network()->setShotServerEnabled(shotServer["enabled"].toBool());
-        if (shotServer.contains("hostname")) settings->network()->setShotServerHostname(shotServer["hostname"].toString());
         if (shotServer.contains("port")) settings->network()->setShotServerPort(shotServer["port"].toInt());
         if (shotServer.contains("webSecurityEnabled")) settings->network()->setWebSecurityEnabled(shotServer["webSecurityEnabled"].toBool());
     }

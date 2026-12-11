@@ -315,7 +315,6 @@ void registerSettingsReadTools(McpToolRegistry* registry, Settings* settings,
             if (include("uploadAutomatically", "upload")) result["uploadAutomatically"] = settings->upload()->autoUpload();
             if (include("updateAutomatically", "upload")) result["updateAutomatically"] = settings->upload()->autoUpdate();
             if (include("uploadMinDurationSec", "upload")) result["uploadMinDurationSec"] = settings->upload()->minDuration();
-            if (include("visualizerExtendedMetadata", "upload")) result["visualizerExtendedMetadata"] = settings->visualizer()->visualizerExtendedMetadata();
             if (mainController && mainController->decentAccount() && include("decentAccountState", "upload"))
                 result["decentAccountState"] = QString::fromLatin1(QMetaEnum::fromType<DecentAccount::State>().valueToKey(
                     int(mainController->decentAccount()->state())));

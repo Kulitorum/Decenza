@@ -51,17 +51,6 @@ void SettingsTheme::setGlassChrome(bool enabled) {
     }
 }
 
-QString SettingsTheme::skin() const {
-    return m_settings.value("ui/skin", "default").toString();
-}
-
-void SettingsTheme::setSkin(const QString& skin) {
-    if (this->skin() != skin) {
-        m_settings.setValue("ui/skin", skin);
-        emit skinChanged();
-    }
-}
-
 QUrl SettingsTheme::backgroundImageUrl() const {
     return localImageUrl(backgroundImagePath());
 }
@@ -694,30 +683,6 @@ void SettingsTheme::setCustomThemeColors(const QVariantMap& colors) {
     emit customThemeColorsChanged();
 }
 
-QVariantList SettingsTheme::colorGroups() const {
-    QByteArray data = m_settings.value("theme/colorGroups").toByteArray();
-    if (data.isEmpty()) {
-        return QVariantList();
-    }
-    QJsonDocument doc = QJsonDocument::fromJson(data);
-    QJsonArray arr = doc.array();
-
-    QVariantList result;
-    for (const QJsonValue& v : arr) {
-        result.append(v.toObject().toVariantMap());
-    }
-    return result;
-}
-
-void SettingsTheme::setColorGroups(const QVariantList& groups) {
-    QJsonArray arr;
-    for (const QVariant& v : groups) {
-        arr.append(QJsonObject::fromVariantMap(v.toMap()));
-    }
-    m_settings.setValue("theme/colorGroups", QJsonDocument(arr).toJson());
-    emit colorGroupsChanged();
-}
-
 QString SettingsTheme::activeThemeName() const {
     return m_isDarkMode ? darkThemeName() : lightThemeName();
 }
@@ -979,11 +944,9 @@ void SettingsTheme::setScreenBrightness(double brightness) {
 void SettingsTheme::resetThemeToDefault() {
     m_settings.remove("theme/customColorsDark");
     m_settings.remove("theme/customColorsLight");
-    m_settings.remove("theme/colorGroups");
     setDarkThemeName("Default Dark");
     setLightThemeName("Default Light");
     emit customThemeColorsChanged();
-    emit colorGroupsChanged();
 }
 
 // Font size customization
@@ -1328,12 +1291,6 @@ bool SettingsTheme::saveThemeToFile(const QString& filePath) {
     else
         root["colorsLight"] = QJsonObject::fromVariantMap(lightDefaults());
 
-    QJsonArray groupsArr;
-    for (const QVariant& g : colorGroups()) {
-        groupsArr.append(QJsonObject::fromVariantMap(g.toMap()));
-    }
-    root["groups"] = groupsArr;
-
     QFile file(path);
     if (file.open(QIODevice::WriteOnly)) {
         file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
@@ -1383,14 +1340,6 @@ bool SettingsTheme::loadThemeFromFile(const QString& filePath) {
     }
     applySavedAppearance(root.value(QStringLiteral("appearance")).toObject());
     emit customThemeColorsChanged();
-
-    if (root.contains("groups")) {
-        QVariantList groups;
-        for (const QJsonValue& v : root["groups"].toArray()) {
-            groups.append(v.toObject().toVariantMap());
-        }
-        setColorGroups(groups);
-    }
 
     return true;
 }

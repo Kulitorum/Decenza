@@ -50,17 +50,6 @@ void SettingsVisualizer::setVisualizerEnabled(bool enabled) {
     }
 }
 
-bool SettingsVisualizer::visualizerExtendedMetadata() const {
-    return m_settings.value("visualizer/extendedMetadata", false).toBool();
-}
-
-void SettingsVisualizer::setVisualizerExtendedMetadata(bool enabled) {
-    if (visualizerExtendedMetadata() != enabled) {
-        m_settings.setValue("visualizer/extendedMetadata", enabled);
-        emit visualizerExtendedMetadataChanged();
-    }
-}
-
 bool SettingsVisualizer::visualizerShowAfterShot() const {
     return m_settings.value("visualizer/showAfterShot", true).toBool();
 }

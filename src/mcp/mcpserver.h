@@ -158,7 +158,9 @@ struct PendingConfirmation {
 // and create takes inInventory:false; bean_search points at the bag tool.
 // 1.29.0: bag create reuses the bag of the same roast (reply carries reused); bag update's
 // frozenDate without defrostDate freezes the bag now, keeping an opened bag's portion in use.
-inline constexpr const char* McpSurfaceVersion = "1.29.0";
+// 1.30.0: settings_get and settings_set drop visualizerExtendedMetadata, which changed nothing.
+// Not visible to the fingerprint.
+inline constexpr const char* McpSurfaceVersion = "1.30.0";
 // Fingerprint of the tool surface this version was recorded against. Update it in
 // the same edit as the version; the check prints the value to paste.
 inline constexpr const char* McpSurfaceFingerprint = "d8c6cbeeb921";

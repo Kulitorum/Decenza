@@ -214,13 +214,20 @@ Kept, with the reason:
 
 These are stored on users' devices, exposed over MCP, or part of a file format. Removing one changes something outside the source, so each is approved by name or left.
 
-| Setting | What removal changes |
-|---|---|
-| `visualizerExtendedMetadata` | Leaves the MCP settings surface, which means a `McpSurfaceVersion` bump. Today the MCP schema describes an effect the setting does not have. |
-| `colorGroups` | Exported theme files stop carrying `groups`, and imported ones drop it. |
-| `skin`, `shotServerHostname`, `dyeShotDateTime`, `communityRelativeGrind` | Leave settings export and import. Existing stored values are orphaned. |
-| `webAuth/credentialId`, `webAuth/credentialPublicKey` | Two stored keys stop being cleared. |
-| `skinPath`, `dyeBasketSummary` | Nothing; not stored. These two can go with the dead C++ above. |
+Task 3.3, decided 2026-12-11. The history of each was read first, to rule out a lost hookup: none is one.
+
+| Setting | History | Decision |
+|---|---|---|
+| `visualizerExtendedMetadata` | Its UI gate went in `19eb3fa4e`, whose message records that the upload never checked it. | Removed. It leaves `settings_get`, `settings_set` and settings export and import; `McpSurfaceVersion` 1.30.0. |
+| `colorGroups` | Added with the theme editor (`8ffdbe4c0`); nothing ever created or showed a group. | Removed, with the `groups` key of theme files and the `colorGroups` key of settings exports. |
+| `skin` | In the first commit, for skins never built; its only reader, `skinPath`, went in #2338. | Removed. |
+| `shotServerHostname` | Added with the web server (`0fb305d69`); nothing ever read it. | Removed. |
+| `dyeShotDateTime` | The post-shot page moved to the saved shot's own time in `4f5785448`; the setting stayed, written after each save and never read. | Removed, with that write in `MainController`. |
+| `webAuth/credentialId`, `webAuth/credentialPublicKey` | Keys of the passkey sign-in that `e5f8d5762` replaced with authenticator codes. | The clearing of both is removed. |
+| `skinPath`, `dyeBasketSummary` | Not stored. | Removed earlier, in #2338 and #2346. |
+| `communityRelativeGrind` | The switch of community relative grind, a feature built dark. It is not in settings export; the earlier note here said it was. | Left for task 3.4, which rules on the feature. |
+
+Migration note: no migration. These stored keys stay on devices that hold them, and nothing reads them: `visualizer/extendedMetadata`, `theme/colorGroups`, `ui/skin`, `shotServer/hostname`, `dye/shotDateTime`, `webAuth/credentialId`, `webAuth/credentialPublicKey`. An older settings export or theme file that carries them imports without them. None had a translation key.
 
 ### Test-only code
 
