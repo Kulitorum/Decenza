@@ -13,7 +13,7 @@
 
 # The tag this source tree expects. Not a cache variable: it is the pin, and a
 # stale build directory must not be able to silently disagree with it.
-set(_TSNET_EXPECTED_TAG "decenza-v1.104.2-1")
+set(_TSNET_EXPECTED_TAG "decenza-v1.106.4-2")
 
 set(TSNET_TAG "${_TSNET_EXPECTED_TAG}" CACHE STRING "libtailscale prebuilt release tag")
 
@@ -47,13 +47,13 @@ set(TSNET_DOWNLOAD_DIR "${CMAKE_BINARY_DIR}/tsnet-${TSNET_TAG}")
 # Per-platform artifact + expected SHA-256 (from manifest.json).
 if(IOS)
     set(_tsnet_zip "libtailscale-ios.zip")
-    set(_tsnet_sha "da12c3cd1e37c2ab67cbe8e788c308e73ef50b34f0ae2969f3540742f89481e0")
+    set(_tsnet_sha "139668e891bf2ade6efc226b95898052a910f5b4515de3871733576011e8d7a3")
 elseif(ANDROID)
     set(_tsnet_zip "libtailscale-android.zip")
-    set(_tsnet_sha "7728fdc1ebee0ecd11a6f46e9645dd900805d65068e74b084b2b4725a6a70f82")
+    set(_tsnet_sha "be8eb5f1dd6635902fff934ff2f68e2747af1c897ab33e0ee3be3056f1473447")
 elseif(APPLE)
     set(_tsnet_zip "libtailscale-macos.zip")
-    set(_tsnet_sha "9ea362e298060ba4ad59682cf1616bd2c9d906fb6be4e3744d2bae1a07519770")
+    set(_tsnet_sha "01bd167fa32053e27f00a4bd75afee603bad165c6193c083b1fc633e732c6baa")
 else()
     message(FATAL_ERROR "ENABLE_TSNET: no prebuilt libtailscale artifact for this platform yet "
                         "(supported: macOS, Android, iOS). Use Mode C (BYO URL) instead.")
