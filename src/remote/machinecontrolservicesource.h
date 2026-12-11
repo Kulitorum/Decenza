@@ -30,6 +30,12 @@ public:
     void publishPresentationEvent(const QString& event, const QVariantMap& payload = {});
     void setScreensaverManager(ScreensaverVideoManager* manager);
 
+    // Wake and sleep with the scale and screensaver following the machine. The Wasm
+    // operations and the REST power API come here; MQTT, MCP and main.qml still call the
+    // DE1 directly.
+    void wakeMachine();
+    bool sleepMachine();
+
 private slots:
     void onSimulatedShotRequestCompleted(const QString& requestId, bool success, qint64 shotId);
 

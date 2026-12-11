@@ -135,6 +135,9 @@ public:
     // settings page (Settings.mcp holds the persisted config; this owns the
     // running-state, composed connector URL, and Tailscale login URL).
     void setRemoteMcpAccess(class RemoteAccess* access) { m_remoteMcpAccess = access; }
+    // Wake (true) or sleep (false) through the machine-control source, so the REST
+    // power API does what the web interface does.
+    void setPowerHandler(std::function<void(bool wake)> handler) { m_powerHandler = std::move(handler); }
 
     // RemoteWebHost: Remote Web Access connections handed over by RemoteAccess.
     // Implemented in shotserver_remoteweb.cpp.
@@ -143,9 +146,6 @@ public:
     bool remoteWebAdmissionValid(const QString& admissionId) const override;
     void adoptRemoteWebConnection(QTcpSocket* socket) override;
     void endRemoteWebSessions() override;
-
-    // Relay client for Pocket app remote control
-    void setRelayClient(class RelayClient* client) { m_relayClient = client; }
 
     // System status for web telemetry
     void setBatteryManager(BatteryManager* manager) { m_batteryManager = manager; }
@@ -181,6 +181,8 @@ private:
     LogCollapse m_requestLog{LogCollapse::kChangesOnly};
 
     void handleRequest(QTcpSocket* socket, const QByteArray& request);
+    // Wake or sleep through m_powerHandler, and the JSON reply under replyKey.
+    void respondToPower(QTcpSocket* socket, bool wake, const char* replyKey);
     bool tryUpgradeSessionWebSocket(QTcpSocket* socket);
     void handleRemoteSessionConnectionClosed(QTcpSocket* socketIdentity);
     QJsonObject sessionStateSnapshot() const;
@@ -222,10 +224,6 @@ private:
 
     // Layout editor web UI
     void handleLayoutApi(QTcpSocket* socket, const QString& method, const QString& path);
-
-    // Pocket app pairing
-    void handlePocketPair(QTcpSocket* socket, const QByteArray& body);
-    void handlePocketStatus(QTcpSocket* socket);
 
     // HTTPS / TLS
     bool setupTls();
@@ -315,8 +313,8 @@ private:
     class RemoteAccess* m_remoteMcpAccess = nullptr;
     BatteryManager* m_batteryManager = nullptr;
     McpServer* m_mcpServer = nullptr;
+    std::function<void(bool wake)> m_powerHandler;
     MemoryMonitor* m_memoryMonitor = nullptr;
-    class RelayClient* m_relayClient = nullptr;
     // The ONE way a socket leaves this class. Every container that can hold a
     // socket pointer is cleared here, then the socket is closed and deleted.
     //

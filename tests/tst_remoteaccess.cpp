@@ -40,6 +40,7 @@
 #include "core/settings_network.h"
 #include "core/capabilitytoken.h"
 #include "network/remotewebroute.h"
+#include "network/powerstatus.h"
 #include <QNetworkInterface>
 #include <QUuid>
 
@@ -1426,6 +1427,14 @@ private slots:
         QTest::newRow("MCP setup page") << "/mcp/setup" << false;
         QTest::newRow("authenticator reset") << "/api/auth/reset" << false;
         QTest::newRow("traversal") << "/wasm/../legacy/" << false;
+        QTest::newRow("power status") << "/api/power/status" << true;
+        QTest::newRow("power wake") << "/api/power/wake" << true;
+        QTest::newRow("power sleep") << "/api/power/sleep" << true;
+        QTest::newRow("power status alias") << "/api/power" << false;
+        QTest::newRow("unlisted power path") << "/api/power/reboot" << false;
+        QTest::newRow("no Pocket-specific API") << "/api/pocket/status" << false;
+        QTest::newRow("Home Automation state") << "/api/state" << false;
+        QTest::newRow("Home Automation command") << "/api/command" << false;
     }
 
     void remoteRouteServesOnlyTheCurrentInterface()
@@ -1433,6 +1442,46 @@ private slots:
         QFETCH(QString, path);
         QFETCH(bool, allowed);
         QCOMPARE(RemoteWebRoute::isAllowedPath(path), allowed);
+    }
+
+    // Pocket's widgets read these fields; an unknown value is absent, never 0.
+    void powerStatusReportsOnlyWhatIsKnown_data()
+    {
+        QTest::addColumn<bool>("hasDevice");
+        QTest::addColumn<bool>("connected");
+        QTest::addColumn<int>("warmupSec");  // -1: no history
+        QTest::addColumn<bool>("expectTemperature");
+        QTest::addColumn<bool>("expectWarmup");
+        QTest::newRow("connected, no warm-up history") << true << true << -1 << true << false;
+        QTest::newRow("connected, warm-up of 0 s") << true << true << 0 << true << true;
+        QTest::newRow("DE1 disconnected") << true << false << 300 << false << true;
+        QTest::newRow("no device") << false << false << 300 << false << true;
+    }
+
+    void powerStatusReportsOnlyWhatIsKnown()
+    {
+        QFETCH(bool, hasDevice);
+        QFETCH(bool, connected);
+        QFETCH(int, warmupSec);
+        QFETCH(bool, expectTemperature);
+        QFETCH(bool, expectWarmup);
+        PowerStatusInputs in;
+        in.hasDevice = hasDevice;
+        in.connected = connected;
+        in.awake = connected;
+        in.state = QStringLiteral("Idle");
+        in.substate = QStringLiteral("Ready");
+        in.phase = QStringLiteral("Ready");
+        in.temperatureC = 93.1;
+        if (warmupSec >= 0)
+            in.averageWarmupSec = warmupSec;
+        const QJsonObject status = powerStatusJson(in);
+        QCOMPARE(status.value("connected").toBool(), connected);
+        QCOMPARE(status.contains("temperature"), expectTemperature);
+        QCOMPARE(status.contains("averageWarmupSec"), expectWarmup);
+        if (expectWarmup)
+            QCOMPARE(status.value("averageWarmupSec").toInt(), warmupSec);
+        QCOMPARE(status.value("phase").toString(), QStringLiteral("Ready"));
     }
 
     void admissionCookieIsReadFromTheCookieHeader()

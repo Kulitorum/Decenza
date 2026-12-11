@@ -243,6 +243,40 @@ void NativeMachineControlServiceSource::publishPresentationEvent(
     emit presentationEvent(eventSourceId(), nextSequence, event, payload);
 }
 
+void NativeMachineControlServiceSource::wakeMachine()
+{
+    if (!m_device)
+        return;
+    // Keep the screensaver wake path on the host: DE1Device owns deferred
+    // wake semantics for disconnected/connecting devices, while BLEManager
+    // suppresses physical reconnect attempts for simulated devices. A
+    // headless DE1 is still a real machine and must receive the same wake.
+    if (m_screensaverManager) m_screensaverManager->setScreensaverActive(false);
+    m_device->wakeUp();
+    if (!m_device->simulationMode() && !m_device->isConnected() && !m_device->isConnecting()
+        && m_bleManager) {
+        m_bleManager->tryDirectConnectToDE1();
+    }
+
+    if (m_scaleDevice && m_scaleDevice->connected()) {
+        m_scaleDevice->wake();
+    } else if (m_bleManager) {
+        // BLEManager also guards simulated scales and saved simulator IDs.
+        m_bleManager->tryDirectConnectToScale();
+    }
+}
+
+bool NativeMachineControlServiceSource::sleepMachine()
+{
+    if (!m_device)
+        return false;
+    if (m_scaleDevice && m_scaleDevice->connected())
+        m_scaleDevice->disableLcd();
+    const bool sleepSent = m_device->goToSleep();
+    if (m_screensaverManager) m_screensaverManager->setScreensaverActive(true);
+    return sleepSent;
+}
+
 void NativeMachineControlServiceSource::setScreensaverManager(ScreensaverVideoManager* manager)
 {
     m_screensaverManager = manager;
@@ -437,10 +471,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             finish(requestId, operation, false, QStringLiteral("Sleep is unavailable right now."));
             return;
         }
-        if (m_scaleDevice && m_scaleDevice->connected())
-            m_scaleDevice->disableLcd();
-        const bool sleepSent = m_device->goToSleep();
-        if (m_screensaverManager) m_screensaverManager->setScreensaverActive(true);
+        const bool sleepSent = sleepMachine();
         finish(requestId, operation, true, {}, {{QStringLiteral("sleepSent"), sleepSent}});
         return;
     }
@@ -451,26 +482,9 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             return;
         }
 
-        // Keep the screensaver wake path on the host: DE1Device owns deferred
-        // wake semantics for disconnected/connecting devices, while BLEManager
-        // suppresses physical reconnect attempts for simulated devices. A
-        // headless DE1 is still a real machine and must receive the same wake.
         const bool simulated = m_device->simulationMode();
         const bool headless = m_device->isHeadless();
-        if (m_screensaverManager) m_screensaverManager->setScreensaverActive(false);
-        m_device->wakeUp();
-        if (!simulated && !m_device->isConnected() && !m_device->isConnecting()
-            && m_bleManager) {
-            m_bleManager->tryDirectConnectToDE1();
-        }
-
-        if (m_scaleDevice && m_scaleDevice->connected()) {
-            m_scaleDevice->wake();
-        } else if (m_bleManager) {
-            // BLEManager also guards simulated scales and saved simulator IDs.
-            m_bleManager->tryDirectConnectToScale();
-        }
-
+        wakeMachine();
         finish(requestId, operation, true, {},
                {{QStringLiteral("wakeRequested"), true},
                 {QStringLiteral("simulated"), simulated},

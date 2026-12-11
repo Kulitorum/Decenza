@@ -68,7 +68,6 @@ struct SettingsRestore final
         , temperatureUnit(targetSettings->app()->temperatureUnit())
         , waterRefillPoint(targetSettings->app()->waterRefillPoint())
         , refillKitOverride(targetSettings->app()->refillKitOverride())
-        , screenCaptureEnabled(targetSettings->app()->screenCaptureEnabled())
         , keepWarm(targetSettings->brew()->keepWarmWhenIdle())
         , letRecipeDecide(targetSettings->brew()->letRecipeDecide())
         , autoFlush(targetSettings->brew()->steamAutoFlushSeconds())
@@ -107,7 +106,6 @@ struct SettingsRestore final
         settings->app()->setTemperatureUnit(temperatureUnit);
         settings->app()->setWaterRefillPoint(waterRefillPoint);
         settings->app()->setRefillKitOverride(refillKitOverride);
-        settings->app()->setScreenCaptureEnabled(screenCaptureEnabled);
         settings->brew()->setKeepWarmWhenIdle(keepWarm);
         settings->brew()->setLetRecipeDecide(letRecipeDecide);
         settings->brew()->setSteamAutoFlushSeconds(autoFlush);
@@ -181,7 +179,6 @@ struct SettingsRestore final
     QString temperatureUnit;
     int waterRefillPoint;
     int refillKitOverride;
-    bool screenCaptureEnabled;
     bool keepWarm;
     bool letRecipeDecide;
     int autoFlush;
@@ -735,7 +732,6 @@ private slots:
             QString snapshotKey;
         };
         const bool launcherMode = !f.settings.app()->launcherMode();
-        const bool screenCapture = !f.settings.app()->screenCaptureEnabled();
         const bool letRecipeDecide = !f.settings.brew()->letRecipeDecide();
         const bool showAfterShot = !f.settings.visualizer()->visualizerShowAfterShot();
         const bool clearNotes = !f.settings.visualizer()->visualizerClearNotesOnStart();
@@ -756,8 +752,6 @@ private slots:
              QStringLiteral("app.refillKitOverride")},
             {QStringLiteral("app"), QStringLiteral("refillKitOverride"), 2,
              QStringLiteral("app.refillKitOverride")},
-            {QStringLiteral("app"), QStringLiteral("screenCaptureEnabled"), screenCapture,
-             QStringLiteral("app.screenCaptureEnabled")},
             {QStringLiteral("brew"), QStringLiteral("letRecipeDecide"), letRecipeDecide,
              QStringLiteral("brew.letRecipeDecide")},
             {QStringLiteral("brew"), QStringLiteral("steamAutoFlushSeconds"), 0,

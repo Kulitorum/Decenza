@@ -287,18 +287,6 @@
       ]
     },
     {
-      "tabId": "machine",
-      "cardId": "pocketIntegration",
-      "title": "Pocket Integration",
-      "keywords": [
-        "pocket",
-        "remote",
-        "pair",
-        "control",
-        "screen"
-      ]
-    },
-    {
       "externalRoute": "profileSelector",
       "title": "Auto-Load Profile",
       "keywords": [
