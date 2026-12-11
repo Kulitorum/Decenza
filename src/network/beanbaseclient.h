@@ -76,10 +76,10 @@ public:
     // not data). When productUrl is empty (a blob linked before `link` was
     // captured, or an entry the API served without a url), the URL is first
     // recovered by re-searching the canonical API by roastName and matching
-    // the id — a recovered URL is also announced via bagLinkRecovered so
-    // consumers can backfill the blob. One attempt per canonical id per app
-    // session; silent on every failure path (no og:image, network error, page
-    // gone) — consumers keep their placeholder; only local disk faults warn.
+    // the id — the recovered URL is announced via bagLinkRecoveryFinished so
+    // BagLinkController can backfill the blob. One attempt per canonical id per app
+    // session. On every failure (no og:image, network error, page gone)
+    // consumers keep their placeholder.
     // Emits bagImageReady(canonicalId, filePath) on success, and re-emits it
     // (deferred) when the file already exists.
     Q_INVOKABLE QString bagImagePath(const QString& canonicalId) const;
@@ -101,26 +101,21 @@ public:
     // nothing otherwise. Never touches the network.
     void lookupBagImage(const QString& canonicalId);
     // The user edited the bag's product URL: re-resolve from the new URL,
-    // overwriting the cached image (add-bag-detail-editing). ensureBagImage()
-    // alone would take its cache-hit branch and keep serving the stale pixels.
+    // overwriting the cached image. ensureBagImage() alone would take its
+    // cache-hit branch and keep serving the stale pixels.
     //
-    // Resolve-THEN-swap: the old file stays in place until the new bytes land
-    // (downloadBagImage commits through QSaveFile, which replaces the target
-    // atomically — and, unlike QFile::rename, will replace one that already
-    // exists, which is what keeping the old file requires). Evicting
-    // up front left the bag with NO photo for the length of a network round
-    // trip, which a consumer that re-reads immediately — the web /beans grid
-    // reloads the instant the save returns — renders as the photo vanishing on
-    // save, and permanently if the new page has no og:image. A stale photo is
-    // the lesser wrong, and it is what the user already had.
+    // The old file stays in place until the new bytes land. A consumer that
+    // re-reads at once (the web /beans grid reloads when the save returns)
+    // would otherwise see the photo vanish, for good if the new page has no
+    // og:image.
     Q_INVOKABLE void refreshBagImage(const QString& canonicalId,
                                      const QString& roastName,
                                      const QString& productUrl);
     // Recover the product URL for a blob that lacks `link`, independent of the
     // image state (a bag whose image is already cached still needs its reorder
     // URL). Re-searches the canonical API by roastName, matches the id, and
-    // emits bagLinkRecovered on success. One attempt per id per session;
-    // silent on failure. ensureBagImage routes its legacy branch through this.
+    // always ends in bagLinkRecoveryFinished (an empty link on a miss). One
+    // attempt per id per session. ensureBagImage routes its legacy branch through this.
     Q_INVOKABLE void recoverBagLink(const QString& canonicalId, const QString& roastName);
 
     // Validate a bag's stored product URL once (pick-time). Follows redirects
@@ -129,12 +124,10 @@ public:
     //     Shopify handle alias is normalized to the durable canonical URL.
     //   • confirmed 404/410        → the Internet Archive is asked for a
     //     capture. A hit is bagLinkArchived(id, snapshotUrl), which becomes the
-    //     bag's link; a confirmed no-capture is bagLinkDead(id), on which the
-    //     consumer clears the dead link (and marks it so recovery never re-adds
-    //     the same dead URL from the canonical API); an archive fault is
-    //     neither, so a later session retries.
+    //     bag's link; anything else is bagLinkDead(id), on which the consumer
+    //     marks the link dead and keeps the URL.
     //   • transient error (timeout/DNS/5xx) → neither, so it can retry later.
-    // One GET per (canonical id, url) per session; BagCard additionally gates on a
+    // One GET per (canonical id, url) per session; BagLinkController additionally gates on a
     // persisted linkChecked marker so it is genuinely once-per-bag, not a
     // per-view probe. Independent of the image cache, so previewing a result
     // (which caches the photo) can't cause the validation to be skipped.
@@ -147,11 +140,10 @@ public:
     // the original URL. Never called for a live URL — no URL reaches the
     // archive until the roaster has been asked first.
     //
-    // Silent unless it finds a capture: this entry point only ever UPGRADES a
-    // link. The bag is already marked dead by the 404 that sent it here, so a
-    // miss and an archive failure need not be told apart — which is just as
-    // well, since the availability API answers both with the same empty
-    // envelope.
+    // Only ever upgrades a link, and always ends in bagArchiveLookupFinished.
+    // The bag is already marked dead by the 404 that sent it here, so a miss
+    // and an archive failure need not be told apart; the availability API
+    // answers both with the same empty envelope.
     Q_INVOKABLE void lookupArchivedLink(const QString& canonicalId, const QString& productUrl);
 
     // --- Link state, for ordering Bean Base search results ---
@@ -159,10 +151,13 @@ public:
     // gone but the Internet Archive has a capture), "none" (gone with no
     // capture, or no URL at all). "unknown" means not yet resolved, and orders
     // as live so results appear at once and only ever sink as answers arrive.
-    // Session-cached per URL, so repeating a search costs nothing.
+    // Cached per URL for this client's life.
     Q_INVOKABLE QString linkState(const QString& url) const;
-    // Resolve a URL's state if it is not already known. Bounded: at most
-    // kMaxLinkProbesInFlight run at once, the rest queue.
+    // Resolve a URL's state, answering through linkStateResolved. A state
+    // already known is answered without a request, and so is a URL this client
+    // will not request (not http(s), or no host), as "unknown". Bounded: at
+    // most kMaxLinkProbesInFlight run at once, the rest queue. An empty URL
+    // gets no answer.
     Q_INVOKABLE void probeLinkState(const QString& url);
     // Drop probes queued for a superseded result set (see the definition).
     Q_INVOKABLE void cancelQueuedLinkProbes();
@@ -182,8 +177,7 @@ public:
     // Whether a failed page fetch is worth asking the archive about. Pure and
     // public because a plain-HTTP loopback stub cannot reach this decision:
     // parseArchiveSnapshot upgrades a capture URL to https, so the retry never
-    // lands on the stub and `status` short-circuits the gate before the caller's
-    // own flag is read — which made the network form of this test unfailable.
+    // lands on the stub.
     static bool archiveRetryApplies(int httpStatus, bool archiveFallback);
 
     // The `id_` form of a snapshot URL: the ORIGINAL page bytes, with no
@@ -301,8 +295,8 @@ public:
 signals:
     // query is echoed back so a consumer can discard stale results.
     void searchResults(const QString& query, const QVariantList& entries);
-    // status tokens ("network" | "parse" | "superseded") that the QML layer
-    // maps to a localized string.
+    // status tokens ("network" | "parse" | "superseded" | "responseTooLarge")
+    // that the QML layer maps to a localized string.
     void searchFailed(const QString& query, const QString& status);
 
     // Best-effort attribute enrichment for a previously selected entry.
@@ -315,16 +309,16 @@ signals:
     // for AI extraction. url is echoed back so stale results are discardable.
     void pageTextReady(const QString& url, const QString& text, const QString& operationId);
     void pageTextFailed(const QString& url, const QString& error, const QString& operationId);
-    // The image re-search recovered a product URL for a blob that lacked
-    // `link` (linked before the url→link capture). BagLinkController backfills
-    // the stored blob so shared views can offer the reorder link.
-    void bagLinkRecovered(const QString& canonicalId, const QString& link);
+    // recoverBagLink() ended; `link` is the recovered product URL, empty on a
+    // miss. BagLinkController backfills the stored blob from it.
     void bagLinkRecoveryFinished(const QString& canonicalId, const QString& link);
+    // Emitted beside it on a hit. Nothing in the app listens.
+    void bagLinkRecovered(const QString& canonicalId, const QString& link);
 
     // Outcome of validateBagLink(). resolved carries the final URL the stored
     // link resolved to (following redirects) — equal to the input when nothing
     // changed, so the consumer can stamp "checked" without a rewrite; dead
-    // fires only on a confirmed 404/410 so the consumer clears the link.
+    // fires only after a confirmed 404/410.
     void bagLinkResolved(const QString& canonicalId, const QString& link);
     void bagLinkDead(const QString& canonicalId);
     // Completion includes transient faults that intentionally have no verdict.
@@ -335,16 +329,15 @@ signals:
                                   bool answered);
 
     // The dead link had a capture: `link` is the snapshot URL, which becomes
-    // the bag's link. Distinct from bagLinkRecovered, whose consumer ignores it
-    // when the blob already holds a link — which is exactly the state here, the
-    // dead URL still being in the blob at that moment.
+    // the bag's link.
     void bagLinkArchived(const QString& canonicalId, const QString& link);
 
     // A probed URL's state settled: "live", "archived", "none", or "unknown"
-    // when the probe reached no verdict. Every probe emits exactly once — a
-    // consumer waiting on this must never be left waiting — and "unknown" is
-    // reported as itself rather than as "none", because an inconclusive probe
-    // is not evidence that a page is gone.
+    // when the probe reached no verdict. Every probeLinkState() call with a
+    // non-empty URL is answered, since a consumer waiting on this must never
+    // be left waiting; calls made while one probe runs share its answer.
+    // "unknown" is reported as itself rather than as "none", because an
+    // inconclusive probe is not evidence that a page is gone.
     void linkStateResolved(const QString& url, const QString& state);
 
 private:
@@ -363,40 +356,41 @@ private:
     // non-empty snapshot is a hit; empty with answered=true is the API's own
     // "nothing here"; empty with answered=false means it never answered.
     //
-    // `answered` is honest but nearly unusable for a verdict: archive.org
-    // returns the same empty `archived_snapshots` envelope for a URL it never
-    // archived and for one it cannot look up right now. Only the extraction
-    // log still reads it, to say which of the two it looked like. No caller
-    // decides a bag's fate on it — the link check's own 404 does that.
+    // `answered` cannot settle a bag's fate: archive.org returns the same
+    // empty `archived_snapshots` envelope for a URL it never archived and for
+    // one it cannot look up right now, so the link check's own 404 does that.
     void queryArchiveSnapshot(const QString& canonicalId, const QString& productUrl,
                               std::function<void(const QString&, bool)> done);
     // The availability request itself, with no guard of its own. Three callers
     // gate it differently and ask the same question: queryArchiveSnapshot once
     // per (bag, url), the link-state probe once per url, and the extraction
     // fallback not at all — a user who presses Get info twice asked twice.
+    // The last two read `answered`: it picks the page-text failure message,
+    // and whether a probed link ends "none" or "unknown".
     void fetchArchiveAvailability(const QString& productUrl,
                                   std::function<void(const QString&, bool)> done,
                                   const AIOperationLog::Ptr& operation = {});
     void fetchArchiveAvailabilityAttempt(const QString& productUrl,
                                          std::function<void(const QString&, bool)> done,
                                          const AIOperationLog::Ptr& operation, int retriesLeft);
+    // For the log: who refused a 403/429 and over which connection.
+    static QString blockedReplyDetails(QNetworkReply* reply, const QByteArray& body);
+    void failBlockedPage(const QString& reportUrl, const AIOperationLog::Ptr& operation);
     // The page-text GET itself. `reportUrl` is what the signals echo, so the
     // caller matches on the URL it asked for however the fetch was redirected
     // through the archive. `archiveFallback` is false on the retry, which is
     // what bounds the recursion at one extra fetch.
-    // For the log: who refused a 403/429 and over which connection.
-    static QString blockedReplyDetails(QNetworkReply* reply);
-    void failBlockedPage(const QString& reportUrl, const AIOperationLog::Ptr& operation);
     void requestPageText(const QString& fetchUrl, const QString& reportUrl, bool archiveFallback,
                          bool originBlocked, const AIOperationLog::Ptr& operation);
+    void answerLinkStateLater(const QString& url);
     void startLinkStateProbe(const QString& url, bool useGet);
     void finishLinkStateProbe(const QString& url, const QString& state);
+    void writeBagImage(const QString& key, const QByteArray& bytes);
+    static bool writeBagImageFile(const QByteArray& bytes, const QString& dir, const QString& path, bool evict);
     // fallbackImageUrl is tried whenever the first URL yields nothing usable
     // (unreachable, empty, oversized, or not a picture) — the archive's own
     // copy of an asset whose roaster-hosted original is gone. Empty for every
     // non-archived page, which is the common case.
-    void writeBagImage(const QString& key, const QByteArray& bytes);
-    static bool writeBagImageFile(const QByteArray& bytes, const QString& dir, const QString& path, bool evict);
     void downloadBagImage(const QString& canonicalId, const QString& imageUrl,
                           const QString& fallbackImageUrl = QString());
     QString imageCacheDir() const;
@@ -431,8 +425,8 @@ private:
     QSet<QString> m_linkValidationInFlight;
     QSet<QString> m_archiveAttempted;  // queryArchiveSnapshot: one query per (id, url) per session
     static QString linkGuardKey(const QString& canonicalId, const QString& url) {
-        // Canonical ids are UUIDs and urls are http(s), so neither part can
-        // contain the separator and no two distinct inputs share a key.
+        // Neither an id nor an http(s) URL contains a newline, so no two
+        // distinct inputs share a key.
         return canonicalId + QLatin1Char('\n') + url.trimmed();
     }
 
