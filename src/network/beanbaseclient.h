@@ -361,14 +361,14 @@ private:
     // `answered` cannot settle a bag's fate: archive.org returns the same
     // empty `archived_snapshots` envelope for a URL it never archived and for
     // one it cannot look up right now, so the link check's own 404 does that.
-    // It picks the page-text failure message, and whether a probed link ends
-    // "none" or "unknown".
     void queryArchiveSnapshot(const QString& canonicalId, const QString& productUrl,
                               std::function<void(const QString&, bool)> done);
     // The availability request itself, with no guard of its own. Three callers
     // gate it differently and ask the same question: queryArchiveSnapshot once
     // per (bag, url), the link-state probe once per url, and the extraction
     // fallback not at all — a user who presses Get info twice asked twice.
+    // The last two read `answered`: it picks the page-text failure message,
+    // and whether a probed link ends "none" or "unknown".
     void fetchArchiveAvailability(const QString& productUrl,
                                   std::function<void(const QString&, bool)> done,
                                   const AIOperationLog::Ptr& operation = {});

@@ -873,11 +873,11 @@ private slots:
         for (const QString& unrequestable : {QStringLiteral("https:/roaster.example/p"),
                                              QStringLiteral("ftp://roaster.example/p")}) {
             client.probeLinkState(unrequestable);
+            QVERIFY(m_nam.findChildren<QNetworkReply*>().isEmpty());
             QVERIFY(spy.wait(2000));
             QCOMPARE(spy.last().at(0).toString(), unrequestable);
             QCOMPARE(spy.last().at(1).toString(), QString("unknown"));
         }
-        QVERIFY(m_nam.findChildren<QNetworkReply*>().isEmpty());
     }
 
     // ====================================================

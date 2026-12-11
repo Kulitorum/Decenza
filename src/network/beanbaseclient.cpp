@@ -117,8 +117,8 @@ struct CappedBody {
 };
 
 // Every reply this client creates goes through here, before the caller
-// connects its own finished handler: slots run in connection order, and the
-// last bytes are taken here. A cap of 0 is for a request whose answer is its
+// connects its own finished handler: slots run in connection order
+// (qobject.cpp:3080-3082), and the last bytes are taken here. A cap of 0 is for a request whose answer is its
 // status alone. The reply deletes itself, because a caller's handler is bound
 // to its client and never runs if that client is deleted first.
 std::shared_ptr<CappedBody> readCapped(QNetworkReply* reply, qint64 maxBytes) {
@@ -716,8 +716,9 @@ bool BeanBaseClient::writeBagImageFile(const QByteArray& bytes, const QString& d
         BEANBASE_WARN_STDERR("Image", QStringLiteral("Cannot create cache dir %1").arg(dir));
         return false;
     }
-    // QSaveFile commits atomically over an existing target, which a refresh
-    // always has; QFile::rename refuses one.
+    // QSaveFile commits atomically over an existing target (renameOverwrite,
+    // qsavefile.cpp:413), which a refresh usually has; QFile::rename refuses
+    // one (qfile.cpp:643).
     QSaveFile f(path);
     const bool ok = f.open(QIODevice::WriteOnly)
         && f.write(bytes) == bytes.size()
@@ -927,10 +928,8 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
                            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(),
                            fetched ? int(QNetworkReply::NoError) : int(reply->error()));
         if (!fetched) {
+            const QString pageError = reply->errorString();
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            // An error page cut off at the cap carries abort()'s error, not its own.
-            const QString pageError = body->truncated ? QStringLiteral("HTTP %1").arg(status)
-                                                      : reply->errorString();
             // A capture of a blocked page that cannot be read still ends as
             // `blocked`, so the provider's own fetch of the page stays on offer.
             const bool blocked = originBlocked || PageFetchFailure::isBlockedStatus(status);
