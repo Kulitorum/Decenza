@@ -117,7 +117,7 @@ void AtomheartEclairScale::onCharacteristicsDiscoveryFinished(const QBluetoothUu
     // state is deferred until the first weight frame actually arrives (see
     // tickleWatchdog), so a scale that never streams weight is reported as not
     // connected rather than appearing connected-but-stuck-at-0g.
-    ECLAIR_LOG("Scheduling notification enable in 200ms (de1app timing)");
+    ECLAIR_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(200));
     QTimer::singleShot(200, this, [this]() {
         if (!m_transport || !m_characteristicsReady) {
             ECLAIR_WARN("Transport gone before notification enable");

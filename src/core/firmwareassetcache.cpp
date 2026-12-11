@@ -4,13 +4,14 @@
 #include <limits>
 
 #include <QCryptographicHash>
-#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QLoggingCategory>
 #include <QNetworkAccessManager>
-#include <QStandardPaths>
 
 Q_LOGGING_CATEGORY(firmwareLog, "decenza.firmware")
 
@@ -254,9 +255,8 @@ bool FirmwareAssetCache::hasCacheOverride() const {
 void FirmwareAssetCache::setChannel(Channel channel) {
     if (m_channel == channel) return;
     m_channel = channel;
-    if (hasCacheOverride()) {
-        clearCache();
-    }
+    if (hasCacheOverride())
+        QFile::remove(cachePath());
 }
 
 QString FirmwareAssetCache::cachePath() const {
@@ -265,12 +265,8 @@ QString FirmwareAssetCache::cachePath() const {
         const auto entry = selectedEntry(&error);
         return entry ? entry->resourcePath() : QString();
     }
-    ensureCacheDir();
+    QDir().mkpath(m_cacheRoot);
     return QDir(m_cacheRoot).filePath(QStringLiteral("bootfwupdate.dat"));
-}
-
-QString FirmwareAssetCache::metaPath() const {
-    return cachePath() + QStringLiteral(".meta.json");
 }
 
 std::optional<Header> FirmwareAssetCache::cachedHeader() const {
@@ -280,45 +276,6 @@ std::optional<Header> FirmwareAssetCache::cachedHeader() const {
     }
     QByteArray bytes = f.read(HEADER_SIZE);
     return parseHeader(bytes);
-}
-
-void FirmwareAssetCache::clearCache() {
-    if (!hasCacheOverride()) {
-        m_meta = {};
-        m_metaLoaded = false;
-        return;
-    }
-    QFile::remove(cachePath());
-    QFile::remove(metaPath());
-    m_meta = {};
-    m_metaLoaded = false;
-}
-
-void FirmwareAssetCache::ensureCacheDir() const {
-    if (m_cacheRoot.isEmpty()) {
-        const_cast<FirmwareAssetCache*>(this)->m_cacheRoot =
-            QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
-                .filePath(QStringLiteral("firmware"));
-    }
-    QDir().mkpath(m_cacheRoot);
-}
-
-void FirmwareAssetCache::loadMetaFromDisk() {
-    if (m_metaLoaded || !hasCacheOverride()) return;
-    m_metaLoaded = true;
-
-    QFile f(metaPath());
-    if (!f.open(QIODevice::ReadOnly)) {
-        return;
-    }
-    QByteArray bytes = f.readAll();
-    auto parsed = parseMeta(bytes);
-    if (parsed) {
-        m_meta = *parsed;
-    } else {
-        DIAG_CWARN(DE1, "Firmware", firmwareLog) << "Malformed sidecar meta at" << metaPath()
-                               << "- ignoring";
-    }
 }
 
 void FirmwareAssetCache::failDownload(const QString& reason) {
@@ -370,7 +327,6 @@ void FirmwareAssetCache::checkForUpdate(uint32_t installedVersion) {
     m_installedVersion = installedVersion;
 
     if (hasCacheOverride()) {
-        loadMetaFromDisk();
         const auto header = cachedHeader();
         if (!header) {
             CheckResult errorResult;

@@ -446,6 +446,7 @@ private:
     void writeThroughToActivePackage(const QString& field, const QVariant& value);
     // Refresh the grinder-identity display cache from a resolved package map.
     void applyEquipmentIdentity(const QVariantMap& pkg);
+    void applyBasketAndPuckPrep(const QVariantMap& pkg);
 
     mutable AppSettings m_settings;
     CoffeeBagStorage* m_bagStorage = nullptr;    // Non-owning; attached post-init.
@@ -497,7 +498,6 @@ private:
     QString m_dyeEquipmentName;  // active package display name (resolved, not persisted)
     QString m_dyeBasketBrand;    // active package basket identity (resolved, not persisted)
     QString m_dyeBasketModel;
-    QString m_dyeBasketSummary;  // registry summary of the active basket (resolved)
     QString m_dyePuckPrepCanonical;  // active package puck-prep canonical string (resolved)
     mutable QString m_dyeGrinderSettingCache;
     mutable int m_dyeGrinderRpmCache = 0;

@@ -448,8 +448,6 @@ private:
                                    std::optional<QString> expectedName,
                                    std::optional<QVariantMap> expectedEditable,
                                    bool emitLegacyCompletionSignals);
-    void requestCreatePackageImpl(const QVariantMap& packageMap, QObject* completionContext,
-                                  PackageCreateCompletion completion);
     void requestDeletePackageImpl(qint64 packageId, QObject* completionContext,
                                   PackageDeleteCompletion completion,
                                   bool emitLegacyCompletionSignals);

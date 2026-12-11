@@ -248,7 +248,6 @@ void VisualizerUploader::sendFinished(qint64 shotId, Attempt last)
     if (last.outcome == Outcome::Transient) {
         m_lastUploadStatus = tr_("visualizer.status.failed", "Failed: %1").arg(error);
         emit lastUploadStatusChanged();
-        emit uploadFailed(error);
         DIAG_WARN(VISUALIZER, "VisualizerUploader") << QStringLiteral("shot %1 not uploaded after %2 attempt(s) (HTTP %3: %4)")
             .arg(shotId).arg(last.attempts).arg(last.httpStatus).arg(error);
     }
@@ -271,7 +270,6 @@ bool VisualizerUploader::uploadShotFromHistory(const ShotProjection& shotData)
     if (!shotData.isValid()) {
         const QString message = tr_("visualizer.upload.noShotData", "No shot data available");
         noteJobFailure(message);
-        emit uploadFailed(message);
         return false;
     }
     if (!validateUpload(shotData))
@@ -398,7 +396,6 @@ bool VisualizerUploader::updateShotOnVisualizer(const QString& visualizerId, con
                                                 quint32 fields, const QString& visualizerBagId)
 {
     if (visualizerId.isEmpty()) {
-        emit uploadFailed(tr_("visualizer.error.noVizId", "No visualizer ID for update"));
         return false;
     }
 
@@ -410,7 +407,6 @@ bool VisualizerUploader::updateShotOnVisualizer(const QString& visualizerId, con
         m_lastUploadStatus = tr_("visualizer.upload.noCredentials", "No credentials configured");
         emit lastUploadStatusChanged();
         noteJobFailure(tr_("visualizer.upload.credentialsMissing", "Visualizer credentials not configured"), visualizerId);
-        emit uploadFailed(tr_("visualizer.upload.credentialsMissing", "Visualizer credentials not configured"));
         return false;
     }
 
@@ -482,7 +478,6 @@ void VisualizerUploader::onUpdateFinished(QNetworkReply* reply, const QString& v
         } else {
             m_lastUploadStatus = tr_("visualizer.status.failed", "Failed: %1").arg(errorMsg);
             emit lastUploadStatusChanged();
-            emit uploadFailed(errorMsg);
             DIAG_WARN(VISUALIZER, "VisualizerUploader") << QStringLiteral("Update failed: remoteShotId=%1 httpStatus=%2 networkError=%3")
                 .arg(DecenzaLog::field(visualizerId)).arg(statusCode).arg(int(reply->error()));
         }
@@ -578,13 +573,13 @@ void VisualizerUploader::onUploadFinished(QNetworkReply* reply)
 
         QString shotId = obj["id"].toString();
         if (!shotId.isEmpty()) {
-            m_lastShotUrl = QString::fromLatin1(VISUALIZER_BASE_URL) + QStringLiteral("/shots/") + shotId;
+            const QString shotUrl = QString::fromLatin1(VISUALIZER_BASE_URL) + QStringLiteral("/shots/") + shotId;
             m_lastUploadStatus = tr_("visualizer.status.uploadSuccess", "Upload successful");
             emit lastUploadStatusChanged();
             // Authoritative C++ writeback path: carry the originating
             // local shots.id so MainController can persist the link
             // regardless of which (if any) UI page is alive.
-            emit uploadSucceededForShot(m_uploadingDbShotId, shotId, m_lastShotUrl);
+            emit uploadSucceededForShot(m_uploadingDbShotId, shotId, shotUrl);
             if (m_uploadingDbShotId == m_jobShotId)
                 clearJobDirty();
             DIAG_INFO(VISUALIZER, "VisualizerUploader") << "Upload successful: shotTimestamp=" << diagnosticShotTimestamp
@@ -619,7 +614,6 @@ void VisualizerUploader::onUploadFinished(QNetworkReply* reply)
         } else {
             m_lastUploadStatus = tr_("visualizer.status.failed", "Failed: %1").arg(errorMsg);
             emit lastUploadStatusChanged();
-            emit uploadFailed(errorMsg);
             DIAG_WARN(VISUALIZER, "VisualizerUploader") << QStringLiteral("Upload failed: shotId=%1 httpStatus=%2 networkError=%3")
                 .arg(diagnosticShotId).arg(statusCode).arg(int(reply->error()));
         }
@@ -1198,7 +1192,7 @@ bool VisualizerUploader::validateUpload(const ShotProjection& shot)
         const QString reason = tr_("visualizer.skip.maintenance", "maintenance profile (%1)").arg(beverageType);
         m_lastUploadStatus = tr_("visualizer.status.skipped", "Skipped: %1").arg(reason);
         emit lastUploadStatusChanged();
-        // Policy skip, not an error: reported through m_jobSkipReason, not uploadFailed.
+        // Policy skip, not an error: reported through m_jobSkipReason.
         m_jobSkipReason = reason;
         DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Skipping upload for maintenance profile:" << beverageType;
         return false;
@@ -1211,7 +1205,6 @@ bool VisualizerUploader::validateUpload(const ShotProjection& shot)
         m_lastUploadStatus = tr_("visualizer.upload.noCredentials", "No credentials configured");
         emit lastUploadStatusChanged();
         noteJobFailure(tr_("visualizer.upload.credentialsMissing", "Visualizer credentials not configured"));
-        emit uploadFailed(tr_("visualizer.upload.credentialsMissing", "Visualizer credentials not configured"));
         return false;
     }
 

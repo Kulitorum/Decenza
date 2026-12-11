@@ -963,7 +963,6 @@ void ScreensaverVideoManager::parseCatalog(const QByteArray& data)
     }
 
     m_catalog = newCatalog;
-    m_lastUpdatedUtc = QDateTime::currentDateTimeUtc();
 
     emit catalogUpdated();
 
@@ -1669,7 +1668,6 @@ QString ScreensaverVideoManager::getNextVideoSource()
             m_currentMediaDate.clear();
         }
         m_currentVideoSourceUrl.clear();  // No external source for personal media
-        emit currentVideoChanged();
         QString personalDir = m_cacheDir + "/personal";
         QString localPath = personalDir + "/" + item.path;
         return QUrl::fromLocalFile(localPath).toString();
@@ -1678,7 +1676,6 @@ QString ScreensaverVideoManager::getNextVideoSource()
     // For catalog media, use regular source URL and clear date
     m_currentVideoSourceUrl = item.sourceUrl.isEmpty() ? item.authorUrl : item.sourceUrl;
     m_currentMediaDate.clear();
-    emit currentVideoChanged();
 
     // Return cached media path (keyed by media URL)
     QString cacheKey = buildVideoUrl(item);

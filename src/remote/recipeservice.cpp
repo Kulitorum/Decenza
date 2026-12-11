@@ -218,7 +218,7 @@ void RecipeService::report(const QString& uiId, const QString& operation, qint64
         emit recipeDeleted(originalId, success);
     } else if (operation == QLatin1String("activate")) {
         emit recipeActivated(originalId, success);
-    } else if (operation != QLatin1String("deactivate")) {
+    } else {
         if (!success) emit recipeUpdateFailed(originalId, reason);
         if (!guard) return;
         emit recipeUpdated(originalId, success);

@@ -15,7 +15,7 @@ class SettingsMcp : public QObject {
     Q_PROPERTY(bool mcpEnabled READ mcpEnabled WRITE setMcpEnabled NOTIFY mcpEnabledChanged FINAL)
     Q_PROPERTY(int mcpAccessLevel READ mcpAccessLevel WRITE setMcpAccessLevel NOTIFY mcpAccessLevelChanged FINAL)
     Q_PROPERTY(int mcpConfirmationLevel READ mcpConfirmationLevel WRITE setMcpConfirmationLevel NOTIFY mcpConfirmationLevelChanged FINAL)
-    Q_PROPERTY(QString mcpApiKey READ mcpApiKey NOTIFY mcpApiKeyChanged FINAL)
+    Q_PROPERTY(QString mcpApiKey READ mcpApiKey CONSTANT FINAL)
 
     // Remote MCP connector (public-internet reachability for Claude/ChatGPT
     // mobile connectors). See docs/CLAUDE_MD/MCP_SERVER.md and the
@@ -77,7 +77,6 @@ signals:
     void mcpEnabledChanged();
     void mcpAccessLevelChanged();
     void mcpConfirmationLevelChanged();
-    void mcpApiKeyChanged();
     void remoteMcpEnabledChanged();
     void remoteMcpModeChanged();
     void remoteMcpPortChanged();

@@ -625,9 +625,6 @@ signals:
     void lastSavedShotIdChanged();
     void espressoOperationIdChanged();
     void reviewOperationGenerationChanged();
-    // generateFakeShotData()'s row was stored. Not emitted when that save is skipped or
-    // fails, so a listener never opens a stale shot.
-    void simulatedShotSaved(qint64 shotId);
     void simulatedShotRequestCompleted(const QString& requestId, bool success, qint64 shotId);
 
     // A real espresso shot has been persisted, carrying the SAME finalized
@@ -844,7 +841,6 @@ private:
     int m_lastFrameNumber = -1;
     double m_filteredGoalPressure = 0.0;
     double m_filteredGoalFlow = 0.0;
-    int m_frameWeightSkipSent = -1;  // Frame number for which we've sent a weight-based skip command
     double m_frameStartTime = 0;     // Shot-relative time when current frame started
 
     // ShotSettings drift auto-heal tracking. The written values live on

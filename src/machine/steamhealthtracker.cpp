@@ -16,7 +16,6 @@ SteamHealthTracker::SteamHealthTracker(QObject* parent)
     auto history = loadHistory();
     m_sessionCount = static_cast<int>(history.size());
     m_lastWarnedSession = m_settings.value("steam/lastWarnedSession", -99).toInt();
-    m_lastSteamFlow = m_settings.value("steam/lastTrackedFlow", 0).toInt();
     m_lastSteamTemp = m_settings.value("steam/lastTrackedTemp", 0).toInt();
     m_pendingAutoReset = m_settings.value("steam/pendingAutoReset", false).toBool();
     m_establishingAfterReset = m_settings.value("steam/establishingAfterReset", false).toBool();
@@ -198,9 +197,7 @@ void SteamHealthTracker::onSessionComplete(SteamDataModel* model, int steamFlowS
     checkTrend(history, steamFlowSetting, steamTempSetting);
 
     // Cache stats and persist last-used settings for startup
-    m_lastSteamFlow = steamFlowSetting;
     m_lastSteamTemp = steamTempSetting;
-    m_settings.setValue("steam/lastTrackedFlow", steamFlowSetting);
     m_settings.setValue("steam/lastTrackedTemp", steamTempSetting);
     updateCachedStats(history, steamTempSetting);
 

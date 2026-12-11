@@ -54,7 +54,6 @@
 #define MMR_WARN(msg)           DE1_WARN_TAGGED("MMR", msg)
 #define MMR_WARN_STDERR(msg)    DE1_WARN_STDERR_TAGGED("MMR", msg)
 #define FW_LOG(msg)             DE1_LOG_STDERR_TAGGED("Firmware", msg)
-#define FW_INFO(msg)            DE1_INFO_TAGGED("Firmware", msg)
 #define FW_WARN(msg)            DE1_WARN_TAGGED("Firmware", msg)
 #define PHASE_LOG(msg)          DE1_LOG_STDERR_TAGGED("Phase", msg)
 #define WATER_LOG(msg)          DE1_LOG_STDERR_TAGGED("WaterLevel", msg)

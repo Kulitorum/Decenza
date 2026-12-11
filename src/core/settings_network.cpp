@@ -12,7 +12,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QHash>
-#include <QUrl>
 #include <QVector>
 
 #ifdef Q_OS_IOS

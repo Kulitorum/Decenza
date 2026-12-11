@@ -599,7 +599,6 @@ void WeatherManager::storeForecasts(const QList<HourlyForecast>& forecasts, Weat
 {
     m_forecasts = forecasts;
     m_provider = provider;
-    m_lastUpdate = QDateTime::currentDateTime();
     m_valid = true;
     m_fetchInProgress = false;
 

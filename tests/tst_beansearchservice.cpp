@@ -15,7 +15,6 @@
 #include <QUuid>
 #include <utility>
 
-#include "core/settings.h"
 #include "history/coffeebagstorage.h"
 #include "history/equipmentstorage.h"
 #include "history/unifiedbeansearchmodel.h"
@@ -284,8 +283,7 @@ private slots:
 
         CoffeeBagStorage storage;
         storage.initialize(path);
-        Settings settings;
-        NativeBeanSearchServiceSource source(&storage, &settings, path);
+        NativeBeanSearchServiceSource source(&storage, path);
         QRemoteObjectHost host;
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("bean-search-test:///native")),
                                QRemoteObjectHost::AllowExternalRegistration));
@@ -335,8 +333,7 @@ private slots:
 
         CoffeeBagStorage storage;
         storage.initialize(path);
-        Settings settings;
-        NativeBeanSearchServiceSource source(&storage, &settings, path);
+        NativeBeanSearchServiceSource source(&storage, path);
         QSignalSpy results(&source, &BeanSearchStateSimpleSource::resultsReady);
         const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         // Empty coffee search is the shipping Manual entry path: inventory
@@ -416,8 +413,7 @@ private slots:
         });
         CoffeeBagStorage storage;
         storage.initialize(path);
-        Settings settings;
-        auto source = std::make_unique<NativeBeanSearchServiceSource>(&storage, &settings, path);
+        auto source = std::make_unique<NativeBeanSearchServiceSource>(&storage, path);
         const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         int published = 0;
         QPointer<BeanBaseClient> client;
@@ -488,8 +484,7 @@ private slots:
         });
         CoffeeBagStorage storage;
         storage.initialize(path);
-        Settings settings;
-        auto source = std::make_unique<NativeBeanSearchServiceSource>(&storage, &settings, path);
+        auto source = std::make_unique<NativeBeanSearchServiceSource>(&storage, path);
         const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         int published = 0;
         connect(source.get(), &BeanSearchStateSimpleSource::resultsReady, this,
@@ -540,8 +535,7 @@ private slots:
 
         CoffeeBagStorage storage;
         storage.initialize(path);
-        Settings settings;
-        NativeBeanSearchServiceSource source(&storage, &settings, path);
+        NativeBeanSearchServiceSource source(&storage, path);
         QSignalSpy results(&source, &BeanSearchStateSimpleSource::resultsReady);
         QStringList cancelledIds;
         for (int index = 0; index < 12; ++index) {
@@ -590,8 +584,7 @@ private slots:
             createSearchTables(db);
         });
 
-        Settings settings;
-        auto source = std::make_unique<NativeBeanSearchServiceSource>(nullptr, &settings, path);
+        auto source = std::make_unique<NativeBeanSearchServiceSource>(nullptr, path);
         int published = 0;
         connect(source.get(), &BeanSearchStateSimpleSource::resultsReady, this,
                 [&published] { ++published; });
@@ -622,8 +615,7 @@ private slots:
 
         CoffeeBagStorage storage;
         storage.initialize(path);
-        Settings settings;
-        NativeBeanSearchServiceSource source(&storage, &settings, path);
+        NativeBeanSearchServiceSource source(&storage, path);
         QSignalSpy results(&source, &BeanSearchStateSimpleSource::resultsReady);
         const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.search(requestId, {}, QStringLiteral("bulk"), QStringLiteral("tea"));

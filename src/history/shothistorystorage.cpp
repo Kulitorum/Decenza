@@ -3991,7 +3991,7 @@ void ShotHistoryStorage::requestUpdateShotMetadataForRequest(const QString& requ
     });
 }
 
-// Note: getDistinctValues / requestDistinct* / requestAutoFavorites* /
+// Note: getDistinct* / requestDistinct* / requestAutoFavorites* /
 // queryGrinderContext all live in shothistorystorage_queries.cpp.
 
 void ShotHistoryStorage::updateTotalShots()
@@ -4017,61 +4017,6 @@ void ShotHistoryStorage::updateTotalShots()
             }
         }, Qt::QueuedConnection);
     });
-}
-
-void ShotHistoryStorage::checkpoint()
-{
-    if (!m_db.isOpen()) {
-        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "checkpoint: Database not open";
-        return;
-    }
-
-    DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "Starting checkpoint, dbPath:" << m_dbPath;
-    DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "Total shots:" << m_totalShots;
-
-    QSqlQuery query(m_db);
-
-    // First, try FULL checkpoint which waits for writers to finish
-    if (query.exec("PRAGMA wal_checkpoint(FULL)")) {
-        if (query.next()) {
-            int busy = query.value(0).toInt();
-            int log = query.value(1).toInt();
-            int checkpointed = query.value(2).toInt();
-            DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "FULL checkpoint - busy:" << busy
-                     << "log:" << log << "checkpointed:" << checkpointed;
-        }
-    } else {
-        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "FULL checkpoint failed:" << query.lastError().text();
-    }
-
-    // Then TRUNCATE to clean up WAL file
-    if (query.exec("PRAGMA wal_checkpoint(TRUNCATE)")) {
-        if (query.next()) {
-            int busy = query.value(0).toInt();
-            int log = query.value(1).toInt();
-            int checkpointed = query.value(2).toInt();
-            DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "TRUNCATE checkpoint - busy:" << busy
-                     << "log:" << log << "checkpointed:" << checkpointed;
-        }
-    } else {
-        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "TRUNCATE checkpoint failed:" << query.lastError().text();
-    }
-
-    // Verify file size after checkpoint
-    QFile dbFile(m_dbPath);
-    if (dbFile.exists()) {
-        DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "Database file size after checkpoint:" << dbFile.size() << "bytes";
-    } else {
-        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Database file does not exist at:" << m_dbPath;
-    }
-
-    // Check WAL file
-    QFile walFile(m_dbPath + "-wal");
-    if (walFile.exists()) {
-        DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "WAL file size:" << walFile.size() << "bytes";
-    } else {
-        DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "No WAL file (expected after successful checkpoint)";
-    }
 }
 
 void ShotHistoryStorage::requestImportDatabase(const QString& filePath, bool merge)

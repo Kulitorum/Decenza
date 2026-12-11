@@ -1,7 +1,6 @@
 #include "beansearchservicesource.h"
 
 #include "core/dbutils.h"
-#include "core/settings.h"
 #include "history/coffeebagstorage.h"
 #include "history/unifiedbeansearchmodel.h"
 #include "network/beanbaseclient.h"
@@ -33,11 +32,11 @@ class BeanSearchQuery final : public QObject
 {
 public:
     BeanSearchQuery(QString requestToken, QString searchText, QString bagKind,
-                    Settings* settings, QString dbPath, QObject* parent)
+                    QString dbPath, QObject* parent)
         : QObject(parent), requestId(std::move(requestToken)), query(std::move(searchText)),
           kind(std::move(bagKind)), databasePath(std::move(dbPath)),
           network(new QNetworkAccessManager(this)),
-          beanBase(new BeanBaseClient(network, settings, this))
+          beanBase(new BeanBaseClient(network, this))
     {
     }
 
@@ -59,10 +58,9 @@ public:
 };
 
 NativeBeanSearchServiceSource::NativeBeanSearchServiceSource(CoffeeBagStorage* bagStorage,
-                                                             Settings* settings,
                                                              QString databasePath,
                                                              QObject* parent)
-    : BeanSearchStateSimpleSource(parent), m_bagStorage(bagStorage), m_settings(settings),
+    : BeanSearchStateSimpleSource(parent), m_bagStorage(bagStorage),
       m_databasePath(std::move(databasePath))
 {
 }
@@ -108,7 +106,7 @@ void NativeBeanSearchServiceSource::search(QString requestId, QString cancelRequ
     }
 
     query = query.trimmed();
-    auto* job = new BeanSearchQuery(requestId, query, bagKind, m_settings, m_databasePath, this);
+    auto* job = new BeanSearchQuery(requestId, query, bagKind, m_databasePath, this);
     m_queries.insert(requestId, job);
     connect(job->beanBase, &BeanBaseClient::searchResults, job,
         [this, job](const QString& returnedQuery, const QVariantList& rows) {

@@ -389,7 +389,7 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
     }
     if (op=="search") {
         if (value("query").trimmed().isEmpty()) { finish(id,{{"entries",QVariantList{}}}); return; }
-        auto* client=new BeanBaseClient(&m_network,m_settings,this);
+        auto* client=new BeanBaseClient(&m_network, this);
         m_searches.insert(id,client);
         connect(client,&BeanBaseClient::searchResults,this,[this,id](const QString&,const QVariantList& rows){finish(id,{{"entries",rows}});});
         connect(client,&BeanBaseClient::searchFailed,this,[this,id](const QString&,const QString& error){finish(id,{},error);});

@@ -522,7 +522,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     m_visualizer = new VisualizerUploader(m_networkManager, m_settings, this);
     m_visualizer->setDevice(m_device);
     m_visualizerImporter = new VisualizerImporter(m_networkManager, this, m_settings, this);
-    m_beanbase = new BeanBaseClient(m_networkManager, m_settings, this);
+    m_beanbase = new BeanBaseClient(m_networkManager, this);
     m_communitySettings = new CommunitySettingsClient(m_networkManager, m_settings, this);
     m_decentAccount = new DecentAccount(m_networkManager, m_settings->decent(), this);
 
@@ -4635,7 +4635,6 @@ void MainController::onEspressoCycleStarted() {
     // happen BEFORE clearing the model or resetting m_extractionStarted, otherwise
     // the previous shot's data is lost.
     if (m_timingController) {
-        m_timingController->setTargetWeight(m_profileManager->targetWeight());
         m_timingController->setCurrentProfile(m_profileManager->currentProfilePtr());
         m_timingController->startShot();
         m_timingController->tare();
@@ -4651,7 +4650,6 @@ void MainController::onEspressoCycleStarted() {
     m_extractionStarted = false;
     m_lastFrameNumber = -1;
     m_lastSampleTime = 0;  // prior shot's last sample.timer would otherwise stale-out the inter-sample delta gate
-    m_frameWeightSkipSent = -1;
     m_frameStartTime = 0;
     m_lastPressure = 0;
     m_prevPressure = 0;
@@ -4669,7 +4667,7 @@ void MainController::onEspressoCycleStarted() {
 
     // Reset FlowScale and set dose for puck absorption compensation
     if (m_flowScale) {
-        m_flowScale->reset();
+        m_flowScale->tare();
         double dose = m_settings ? m_settings->dye()->dyeBeanWeight() : 0.0;
         m_flowScale->setDose(dose);
     }
@@ -5226,9 +5224,7 @@ void MainController::generateFakeShotData() {
                     m_lastSavedShotOperationId = 0;
                     m_shotReviewBaselines.saved(shotId, std::nullopt);
                     emit lastSavedShotIdChanged();
-                    if (requestId.isEmpty())
-                        emit simulatedShotSaved(shotId);
-                    else
+                    if (!requestId.isEmpty())
                         emit simulatedShotRequestCompleted(requestId, true, shotId);
 
                     // Deliberately NOT setDyeDrinkWeight() here, unlike the real

@@ -5,9 +5,6 @@
 
 #include <QByteArray>
 #include <QList>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QJsonValue>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -25,51 +22,6 @@
 // machine tests focused on BLE behavior rather than real bundled bytes.
 
 namespace DE1::Firmware {
-
-// Legacy sidecar persistence record retained only for older helper tests and
-// for reading any stale files left in AppData by prior Decenza versions. The
-// production firmware path no longer writes or depends on sidecar metadata.
-struct MetaJson {
-    QString  etag;                 // server ETag of the last-observed remote file
-    uint32_t version = 0;          // Version field parsed from the cached header
-    qint64   downloadedAtEpoch = 0; // wall-clock seconds since epoch
-};
-
-// Returns std::nullopt on malformed input or wrong field types (e.g. a
-// string where a number is required).
-inline std::optional<MetaJson> parseMeta(const QByteArray& json) {
-    QJsonParseError err;
-    QJsonDocument doc = QJsonDocument::fromJson(json, &err);
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
-        return std::nullopt;
-    }
-    QJsonObject obj = doc.object();
-
-    // etag is optional (empty on first write before we've seen the server)
-    // but must be a string when present.
-    QJsonValue etagV = obj.value(QStringLiteral("etag"));
-    if (!etagV.isUndefined() && !etagV.isNull() && !etagV.isString()) {
-        return std::nullopt;
-    }
-
-    // version must be a number.
-    QJsonValue versionV = obj.value(QStringLiteral("version"));
-    if (!versionV.isDouble()) {
-        return std::nullopt;
-    }
-
-    // downloadedAtEpoch must be a number.
-    QJsonValue atV = obj.value(QStringLiteral("downloadedAtEpoch"));
-    if (!atV.isDouble()) {
-        return std::nullopt;
-    }
-
-    MetaJson meta;
-    meta.etag              = etagV.isString() ? etagV.toString() : QString();
-    meta.version           = static_cast<uint32_t>(versionV.toVariant().toLongLong());
-    meta.downloadedAtEpoch = atV.toVariant().toLongLong();
-    return meta;
-}
 
 struct FirmwareCatalogEntry {
     QString id;
@@ -167,9 +119,7 @@ public:
     // production firmware path no longer performs network requests.
     void setNetworkManager(QNetworkAccessManager* manager);
 
-    // Override the cache root (defaults to
-    // QStandardPaths::AppDataLocation/firmware). Tests point this at a
-    // QTemporaryDir to isolate from the user's real cache.
+    // Tests point this at a QTemporaryDir; without it the bundled resources are used.
     void setCacheRoot(const QString& absolutePath);
 
     // Product firmware channel. Default is Channel::Stable.
@@ -177,16 +127,12 @@ public:
     void setChannel(Channel channel);
 
     QString cachePath() const;                // <root>/bootfwupdate.dat
-    QString metaPath() const;                 // <root>/bootfwupdate.dat.meta.json
     std::optional<Header> cachedHeader() const;
 
     std::optional<FirmwareCatalogEntry> selectedEntry(QString* error = nullptr) const;
     QString selectedChannelLabel() const;
     QString selectedReleaseNotes() const;
     bool usesBundledSource() const { return !hasCacheOverride(); }
-
-    // Wipe legacy cache override files. Bundled resources are never removed.
-    void clearCache();
 
 public slots:
     // Cheap availability check. Always emits checkFinished exactly once.
@@ -206,16 +152,12 @@ signals:
 
 private:
     bool hasCacheOverride() const;
-    void ensureCacheDir() const;
-    void loadMetaFromDisk();
     void failDownload(const QString& reason);
 
     QNetworkAccessManager* m_manager      = nullptr;
     bool                   m_ownsManager  = false;
 
-    QString  m_cacheRoot;                     // set lazily to AppDataLocation
-    MetaJson m_meta;
-    bool     m_metaLoaded = false;
+    QString  m_cacheRoot;                     // empty unless a test sets it
 
     uint32_t       m_installedVersion = 0;
     Channel        m_channel = Channel::Stable;

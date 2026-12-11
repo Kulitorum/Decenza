@@ -116,7 +116,7 @@ void VariaAkuScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& ser
 
     // Delay notification enable by 200ms (matching de1app pattern)
     // The Varia Aku scale needs time to stabilize after service discovery
-    VARIA_LOG("Scheduling notification enable in 200ms...");
+    VARIA_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(200));
     QTimer::singleShot(200, this, [this]() {
         // Check if still connected (scale may have disconnected during delay)
         if (!m_transport || !m_characteristicsReady) {

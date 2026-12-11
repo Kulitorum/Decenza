@@ -386,11 +386,6 @@ void RecipeStorage::requestInventory()
     requestInventoryImpl(false, nullptr, {}, true);
 }
 
-void RecipeStorage::requestArchived()
-{
-    requestInventoryImpl(true, nullptr, {}, true);
-}
-
 void RecipeStorage::requestInventoryWithCompletion(QObject* context,
                                                       InventoryCompletion completion,
                                                       bool archived)
@@ -428,17 +423,13 @@ void RecipeStorage::requestInventoryImpl(bool archived, QObject* completionConte
         // The scoped completion distinguishes an SQL read failure from a
         // genuine empty inventory. Legacy ready signals keep their established
         // behavior for a successfully opened database.
-        [this, recipes, archived, querySucceeded, contextGuard, completion,
+        [this, recipes, querySucceeded, contextGuard, completion,
          emitLegacyCompletionSignals](bool dbOpened) {
             const bool readSucceeded = dbOpened && *querySucceeded;
             const QString failure = !dbOpened ? QStringLiteral("Could not open recipe database")
                 : !*querySucceeded ? QStringLiteral("readFailed") : QString();
-            if (emitLegacyCompletionSignals && dbOpened) {
-                if (archived)
-                    emit archivedReady(*recipes);
-                else
-                    emit inventoryReady(*recipes);
-            }
+            if (emitLegacyCompletionSignals && dbOpened)
+                emit inventoryReady(*recipes);
             if (completion && contextGuard)
                 completion(readSucceeded, readSucceeded ? *recipes : QVariantList{}, failure);
         });

@@ -17,7 +17,6 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 class QNetworkAccessManager;
 class QNetworkReply;
-class Settings;
 
 // Client for bean lookup via Visualizer's official canonical search API (keyless
 // — see search()). The returned `id` is Visualizer's canonical UUID, the
@@ -44,8 +43,7 @@ class BeanBaseClient : public QObject {
     QML_UNCREATABLE("BeanBaseClient is created in C++ and reached via MainController")
 
 public:
-    explicit BeanBaseClient(QNetworkAccessManager* networkManager,
-                            Settings* settings, QObject* parent = nullptr);
+    explicit BeanBaseClient(QNetworkAccessManager* networkManager, QObject* parent = nullptr);
 
     // UI search path (the Beans-page bar): Visualizer's canonical search API.
     // Keyless, substring + multi-word matching, and the returned `id` is
@@ -312,8 +310,6 @@ signals:
     // recoverBagLink() ended; `link` is the recovered product URL, empty on a
     // miss. BagLinkController backfills the stored blob from it.
     void bagLinkRecoveryFinished(const QString& canonicalId, const QString& link);
-    // Emitted beside it on a hit. Nothing in the app listens.
-    void bagLinkRecovered(const QString& canonicalId, const QString& link);
 
     // Outcome of validateBagLink(). resolved carries the final URL the stored
     // link resolved to (following redirects) — equal to the input when nothing

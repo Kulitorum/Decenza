@@ -55,7 +55,6 @@ NativeAISettingsSource::NativeAISettingsSource(Settings* settings, AIManager* ma
         connect(mcp, &SettingsMcp::mcpEnabledChanged, this, &NativeAISettingsSource::refresh);
         connect(mcp, &SettingsMcp::mcpAccessLevelChanged, this, &NativeAISettingsSource::refresh);
         connect(mcp, &SettingsMcp::mcpConfirmationLevelChanged, this, &NativeAISettingsSource::refresh);
-        connect(mcp, &SettingsMcp::mcpApiKeyChanged, this, &NativeAISettingsSource::refresh);
         connect(mcp, &SettingsMcp::remoteMcpEnabledChanged, this, &NativeAISettingsSource::refresh);
         connect(mcp, &SettingsMcp::remoteMcpModeChanged, this, &NativeAISettingsSource::refresh);
         connect(mcp, &SettingsMcp::remoteMcpPortChanged, this, &NativeAISettingsSource::refresh);

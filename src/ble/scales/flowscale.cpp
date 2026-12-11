@@ -68,12 +68,6 @@ void FlowScale::updateEstimatedWeight() {
     setWeight(estimatedCupWeight);
 }
 
-void FlowScale::reset() {
-    m_rawFlowIntegral = 0.0;
-    setWeight(0.0);
-    setFlowRate(0.0);
-}
-
 void FlowScale::setSimulatedWeight(double weight) {
     // Directly set weight from simulator (bypasses flow integration)
     setWeight(weight);

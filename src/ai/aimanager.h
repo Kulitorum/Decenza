@@ -220,14 +220,9 @@ public:
     // time). Wired from MainController::setAiManager. Optional — falls
     // back to omitting the SAW block when null.
     void setProfileManager(ProfileManager* profileManager) { m_profileManager = profileManager; }
-    // `contextShotId` is the shot to BUILD the context for — the worker loads it
-    // whole. It was called `excludeShotId` while it meant only "leave this one
-    // out of the history", which stopped being true when the worker started
-    // reading the shot from it; qint64 because that is what a shot id is
-    // everywhere else.
-    Q_INVOKABLE void requestRecentShotContext(const QVariant& shotData, qint64 contextShotId);
-    void requestRecentShotContextFor(AIConversation* conversation, const QVariant& shotData,
-                                     qint64 contextShotId);
+    // `contextShotId` is the shot to BUILD the context for — the worker loads it whole.
+    void requestRecentShotContext(AIConversation* conversation, const QVariant& shotData,
+                                  qint64 contextShotId);
     QString buildConversationUserPromptFor(AIConversation* conversation,
                                             const QVariant& shotData,
                                             const QString& question,
@@ -444,9 +439,6 @@ signals:
     void testResultChanged();
     void ollamaModelsChanged();
     void conversationIndexChanged();
-    // Bare notification: the context blocks for the pending shot have resolved
-    // and are cached. Carries no payload — see emitRecentShotContext.
-    void recentShotContextReady();
     void conversationContextReady(AIConversation* conversation);
 
 private slots:
@@ -516,7 +508,7 @@ private:
     void touchConversationEntry(const QString& key);
     void evictOldestConversation();
 
-    // Cache the resolved context blocks and emit `recentShotContextReady`
+    // Cache the resolved context blocks and emit `conversationContextReady`
     // (empty when stale). `requestRecentShotContext`'s main-thread lambda calls
     // this after the background DB work resolves; the cached blocks are what
     // `buildConversationUserPromptFor` folds into the turn's payload.

@@ -246,7 +246,6 @@ signals:
     // 0 when the upload had no associated local row (should not happen
     // on the normal paths).
     void uploadSucceededForShot(qint64 dbShotId, const QString& visualizerId, const QString& url);
-    void uploadFailed(const QString& error);
     // A send ShotUploads made is over, after its last attempt: an empty error and
     // skip reason mean it was uploaded, updated, or had nothing to send.
     void savedShotFinished(qint64 shotId, const QString& error, const QString& skipReason);
@@ -516,7 +515,6 @@ private:
     bool m_uploading = false;
     bool m_connecting = false;
     QString m_lastUploadStatus;
-    QString m_lastShotUrl;
     // The local shots.id the in-flight upload is for; emitted with
     // uploadSucceededForShot. ShotUploads sends one shot at a time.
     qint64 m_uploadingDbShotId = 0;

@@ -1056,7 +1056,7 @@ private slots:
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("bagupd_linked.db")));
         ScriptedNam nam;
-        BeanBaseClient beanbase(&nam, &f.settings);
+        BeanBaseClient beanbase(&nam);
         QTemporaryDir imageDir;
         beanbase.setImageCacheDir(imageDir.path());
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,

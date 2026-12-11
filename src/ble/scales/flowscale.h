@@ -48,9 +48,6 @@ public slots:
     // Override from ScaleDevice - receives flow samples from DE1
     void addFlowSample(double flowRate, double deltaTime) override;
 
-    // Reset for new shot
-    void reset();
-
     // For simulator integration - set weight directly
     void setSimulatedWeight(double weight);
 

@@ -927,7 +927,6 @@ private slots:
         RecipeStorage storage;
         storage.initialize(path);
         QSignalSpy activeLegacy(&storage, &RecipeStorage::inventoryReady);
-        QSignalSpy archivedLegacy(&storage, &RecipeStorage::archivedReady);
         QSignalSpy detailLegacy(&storage, &RecipeStorage::recipeReady);
         QSignalSpy createLegacy(&storage, &RecipeStorage::recipeCreated);
         QSignalSpy deleteLegacy(&storage, &RecipeStorage::recipeDeleted);
@@ -972,7 +971,6 @@ private slots:
         QTRY_VERIFY(detailRead);
         QTRY_VERIFY(missingRead);
         QCOMPARE(activeLegacy.count(), 0);
-        QCOMPARE(archivedLegacy.count(), 0);
         QCOMPARE(detailLegacy.count(), 0);
 
         bool createDone = false;

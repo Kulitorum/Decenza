@@ -142,7 +142,6 @@ private:
     QList<HourlyForecast> m_forecasts;
     WeatherProvider m_provider = WeatherProvider::None;
     QString m_locationName;
-    QDateTime m_lastUpdate;
     bool m_valid = false;
     bool m_loading = false;
 

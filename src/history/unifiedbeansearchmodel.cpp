@@ -306,7 +306,7 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
         const QVariantMap m = v.toMap();
         const auto tier = static_cast<Tier>(m.value("tier").toInt());
         const qint64 bagId = m.value("bagId", -1).toLongLong();
-        Q_ASSERT(bagIdInvariantHolds(tier, bagId));
+        Q_ASSERT(!bagIdIsSet(bagId) || tier == Tier::Inventory);
     }
 #endif
     return merged;
@@ -337,7 +337,7 @@ QString UnifiedBeanSearchModel::rowLink(const QVariantMap& row)
 // Ordering rank for a link state. "unknown" ranks with "live" on purpose: a
 // row whose probe has not answered must not sink before anything is known
 // about it, and a row that later proves worse only ever moves down.
-int UnifiedBeanSearchModel::linkStateRank(const QString& state)
+static int linkStateRank(const QString& state)
 {
     if (state == QLatin1String("archived"))
         return 1;

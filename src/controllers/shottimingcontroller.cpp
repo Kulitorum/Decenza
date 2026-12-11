@@ -117,11 +117,6 @@ void ShotTimingController::setMachineState(MachineState* machineState)
     m_machineState = machineState;
 }
 
-void ShotTimingController::setTargetWeight(double weight)
-{
-    m_targetWeight = weight;
-}
-
 void ShotTimingController::setCurrentProfile(const Profile* profile)
 {
     m_currentProfile = profile;
@@ -155,7 +150,6 @@ void ShotTimingController::startShot()
     m_smoothedFlowRate = 0.0;
     m_flowRateInitialized = false;
     m_stopAtWeightTriggered = false;
-    m_frameWeightSkipSent = -1;
     m_weightExitFrames.clear();
     m_currentFrameNumber = -1;
     m_extractionStarted = false;

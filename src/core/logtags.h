@@ -317,7 +317,7 @@
 #define DECENZA_BLE_MSG_CONNECTED(trigger) \
     QStringLiteral("Reporting connected (%1)").arg(trigger)
 #define DECENZA_BLE_MSG_NOTIFY_SCHEDULED(ms) \
-    QStringLiteral("Scheduling notification enable in %1 ms (de1app timing)").arg(ms)
+    QStringLiteral("Scheduling notification enable in %1 ms").arg(ms)
 // Suffix for a disconnect/error callback that fires on BOTH a link that worked
 // and then dropped AND a connect attempt that never got as far as usable. The
 // canonical wording above cannot tell them apart and they are different

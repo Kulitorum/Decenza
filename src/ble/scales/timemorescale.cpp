@@ -4,7 +4,6 @@
 #include <QTimer>
 
 #define TIMEMORE_LOG(msg)  SCALE_LOG("TimemoreScale", msg)
-#define TIMEMORE_INFO(msg) SCALE_INFO("TimemoreScale", msg)
 #define TIMEMORE_WARN(msg) SCALE_WARN("TimemoreScale", msg)
 
 // Timemore Dot/Duo BLE protocol
@@ -125,7 +124,7 @@ void TimemoreScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& ser
     m_characteristicsReady = true;
     setConnected(true);
 
-    TIMEMORE_LOG("Scheduling notification enable in 200ms");
+    TIMEMORE_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(200));
     QTimer::singleShot(200, this, [this]() {
         if (!m_transport || !m_characteristicsReady) return;
         TIMEMORE_LOG("Enabling notifications (200ms)");

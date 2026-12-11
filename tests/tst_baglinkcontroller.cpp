@@ -93,7 +93,7 @@ private slots:
     {
         CoffeeBagStorage storage;
         QNetworkAccessManager network;
-        BeanBaseClient beanBase(&network, nullptr);
+        BeanBaseClient beanBase(&network);
         BagLinkController controller(&storage, &beanBase, nullptr, nullptr);
         QSignalSpy finished(&controller, &BagLinkController::inspectionFinished);
 
@@ -120,7 +120,7 @@ private slots:
         CoffeeBagStorage storage;
         storage.initialize(path);
         QNetworkAccessManager network;
-        BeanBaseClient beanBase(&network, nullptr);
+        BeanBaseClient beanBase(&network);
         SettingsDye dye;
         BagLinkController controller(&storage, &beanBase, &dye, nullptr);
         QSignalSpy inspected(&controller, &BagLinkController::inspectionFinished);
@@ -168,7 +168,7 @@ private slots:
         CoffeeBagStorage storage;
         storage.initialize(path);
         QNetworkAccessManager network;
-        BeanBaseClient beanBase(&network, nullptr);
+        BeanBaseClient beanBase(&network);
         SettingsDye dye;
         BagLinkController controller(&storage, &beanBase, &dye, nullptr);
         QSignalSpy inspected(&controller, &BagLinkController::inspectionFinished);

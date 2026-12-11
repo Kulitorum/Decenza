@@ -11,7 +11,6 @@ class DE1Device;
 class SettingsApp;
 class UpdateChecker;
 class NativeImportServiceSource;
-class QThread;
 
 class NativeUpdateServiceSource final : public UpdateStateSimpleSource
 {

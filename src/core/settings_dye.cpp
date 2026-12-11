@@ -199,16 +199,17 @@ void SettingsDye::applyEquipmentIdentity(const QVariantMap& pkg)
         emit dyeEquipmentNameChanged();
     }
 
-    // Basket identity + registry summary (resolved from the package; empty when
-    // the package has no basket or it's a custom off-registry basket).
+    applyBasketAndPuckPrep(pkg);
+}
+
+// Basket brand/model are empty when the package has no basket.
+void SettingsDye::applyBasketAndPuckPrep(const QVariantMap& pkg)
+{
     const QString basketBrand = pkg.value("basketBrand").toString();
     const QString basketModel = pkg.value("basketModel").toString();
-    const QString basketSummary = pkg.value("basketSummary").toString();
-    if (m_dyeBasketBrand != basketBrand || m_dyeBasketModel != basketModel
-        || m_dyeBasketSummary != basketSummary) {
+    if (m_dyeBasketBrand != basketBrand || m_dyeBasketModel != basketModel) {
         m_dyeBasketBrand = basketBrand;
         m_dyeBasketModel = basketModel;
-        m_dyeBasketSummary = basketSummary;
         emit dyeBasketChanged();
     }
 
@@ -390,22 +391,8 @@ void SettingsDye::switchToEquipment(const QVariantMap& pkg) {
     setDyeGrinderRpm(pkg.value("lastRpm").toInt());
     // Refresh the basket display cache immediately (the async packageReady ->
     // applyEquipmentIdentity will re-confirm it). The picker's pkg map carries the
-    // resolved basket identity + summary from EquipmentPackageView::toVariantMap.
-    const QString basketBrand = pkg.value("basketBrand").toString();
-    const QString basketModel = pkg.value("basketModel").toString();
-    const QString basketSummary = pkg.value("basketSummary").toString();
-    if (m_dyeBasketBrand != basketBrand || m_dyeBasketModel != basketModel
-        || m_dyeBasketSummary != basketSummary) {
-        m_dyeBasketBrand = basketBrand;
-        m_dyeBasketModel = basketModel;
-        m_dyeBasketSummary = basketSummary;
-        emit dyeBasketChanged();
-    }
-    const QString puckCanon = pkg.value("puckPrepCanonical").toString();
-    if (m_dyePuckPrepCanonical != puckCanon) {
-        m_dyePuckPrepCanonical = puckCanon;
-        emit dyePuckPrepChanged();
-    }
+    // resolved basket identity from EquipmentPackageView::toVariantMap.
+    applyBasketAndPuckPrep(pkg);
     if (m_equipmentStorage)
         m_equipmentStorage->requestTouchLastUsed(id);
 }

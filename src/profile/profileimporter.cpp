@@ -11,15 +11,10 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QStandardPaths>
 #include <QTextStream>
 #include <QTimer>
 #include <QRegularExpression>
 #include <QDebug>
-
-#ifdef Q_OS_IOS
-#import <Foundation/Foundation.h>
-#endif
 
 namespace {
 

@@ -4,7 +4,6 @@
 #include <QTimer>
 
 #define SKALE_LOG(msg)  SCALE_LOG("SkaleScale", msg)
-#define SKALE_INFO(msg) SCALE_INFO("SkaleScale", msg)
 #define SKALE_WARN(msg) SCALE_WARN("SkaleScale", msg)
 
 SkaleScale::SkaleScale(ScaleBleTransport* transport, QObject* parent)

@@ -901,22 +901,9 @@ void AIManager::setShotHistoryStorage(ShotHistoryStorage* storage)
     }
 }
 
-
-// File-scope helper: render one `recentAdvice` entry (see
-// DialingBlocks::buildRecentAdviceBlock) as a markdown block. Every other
-// section of the in-app historicalContext is hand-rendered prose, not a
-// JSON blob, so this keeps the format consistent — the underlying data is
-// identical to what the MCP `recentAdvice` JSON array carries for the same
-// inputs (turnsAgo/recommendation/structuredNext/userResponse).
-
-void AIManager::requestRecentShotContext(const QVariant& shotData, qint64 contextShotId)
-{
-    requestRecentShotContextFor(m_conversation, shotData, contextShotId);
-}
-
-void AIManager::requestRecentShotContextFor(AIConversation* conversation,
-                                            const QVariant& shotData,
-                                            qint64 contextShotId)
+void AIManager::requestRecentShotContext(AIConversation* conversation,
+                                         const QVariant& shotData,
+                                         qint64 contextShotId)
 {
     if (!conversation)
         return;
@@ -932,8 +919,6 @@ void AIManager::requestRecentShotContextFor(AIConversation* conversation,
         context.shotId = 0;
         context.serial = ++m_contextSerial;
         emit conversationContextReady(conversation);
-        if (conversation == m_conversation)
-            emit recentShotContextReady();
         return;
     }
 
@@ -1002,8 +987,6 @@ void AIManager::emitRecentShotContext(AIConversation* conversation,
         return;
     if (serial != it->serial) {
         emit conversationContextReady(conversation);
-        if (conversation == m_conversation)
-            emit recentShotContextReady();
         return;
     }
     it->blocks = blocks;
@@ -1017,8 +1000,6 @@ void AIManager::emitRecentShotContext(AIConversation* conversation,
     // enrichUserPromptObject included it. The payload QML sends is assembled
     // once, by buildConversationUserPromptFor, from this conversation's cache.
     emit conversationContextReady(conversation);
-    if (conversation == m_conversation)
-        emit recentShotContextReady();
 }
 
 QString AIManager::buildConversationUserPromptFor(AIConversation* conversation,

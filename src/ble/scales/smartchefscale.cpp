@@ -4,7 +4,6 @@
 #include <QTimer>
 
 #define SMARTCHEF_LOG(msg)  SCALE_LOG("SmartChefScale", msg)
-#define SMARTCHEF_INFO(msg) SCALE_INFO("SmartChefScale", msg)
 #define SMARTCHEF_WARN(msg) SCALE_WARN("SmartChefScale", msg)
 
 SmartChefScale::SmartChefScale(ScaleBleTransport* transport, QObject* parent)
@@ -101,7 +100,7 @@ void SmartChefScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& se
     setConnected(true);
 
     // de1app uses 100ms delay for SmartChef
-    SMARTCHEF_LOG("Scheduling notification enable in 100ms (de1app timing)");
+    SMARTCHEF_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(100));
     QTimer::singleShot(100, this, [this]() {
         if (!m_transport || !m_characteristicsReady) return;
         SMARTCHEF_LOG("Enabling notifications (100ms)");
