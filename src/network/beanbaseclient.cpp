@@ -117,9 +117,10 @@ struct CappedBody {
 
 // Every reply this client creates goes through here, before the caller
 // connects its own finished handler: slots run in connection order
-// (qobject.cpp:3080-3082), and the last bytes are taken here. A cap of 0 is for a request whose answer is its
-// status alone. The reply deletes itself, because a caller's handler is bound
-// to its client and never runs if that client is deleted first.
+// (qobject.cpp:3080-3082 in 6.12.1), and the last bytes are taken here. A
+// cap of 0 is for a request whose answer is its status alone. The reply
+// deletes itself, because a caller's handler is bound to its client and never
+// runs if that client is deleted first.
 std::shared_ptr<CappedBody> readCapped(QNetworkReply* reply, qint64 maxBytes) {
     auto body = std::make_shared<CappedBody>();
     const auto take = [reply, body, maxBytes]() {
@@ -130,7 +131,7 @@ std::shared_ptr<CappedBody> readCapped(QNetworkReply* reply, qint64 maxBytes) {
             return;
         body->bytes.truncate(qsizetype(maxBytes));
         body->truncated = true;
-        reply->abort();  // finished() is emitted before this returns (qnetworkreplyhttpimpl.cpp:278-298)
+        reply->abort();  // finished() is emitted before this returns (qnetworkreplyhttpimpl.cpp:278-298 in 6.12.1)
     };
     QObject::connect(reply, &QIODevice::readyRead, reply, take);
     QObject::connect(reply, &QNetworkReply::finished, reply, take);
@@ -713,7 +714,7 @@ bool BeanBaseClient::writeBagImageFile(const QByteArray& bytes, const QString& d
     }
     // QSaveFile commits atomically over an existing target (renameOverwrite,
     // qsavefile.cpp:413), which a refresh usually has; QFile::rename refuses
-    // one (qfile.cpp:643).
+    // one (qfile.cpp:643). Both read in 6.12.1.
     QSaveFile f(path);
     const bool ok = f.open(QIODevice::WriteOnly)
         && f.write(bytes) == bytes.size()
@@ -1115,8 +1116,7 @@ QString BeanBaseClient::parseArchiveSnapshot(const QByteArray& json, bool* ok) {
     if (!isArchiveUrl(url)) {
         // The archive has just SAID a good capture exists. Failing our own
         // parse of its URL means this code is out of date, not that the page is
-        // unarchived — and reporting a miss here would stamp dead a bag whose
-        // capture demonstrably exists.
+        // unarchived.
         BEANBASE_WARN_STDERR("Archive", QStringLiteral("Availability API reported a capture at an unparseable URL %1").arg(AIOperationLog::safeUrl(url)));
         return fault();
     }

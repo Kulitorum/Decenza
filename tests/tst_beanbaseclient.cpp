@@ -270,10 +270,10 @@ private slots:
     void init() { QTest::failOnWarning(); }
     // Every reply deletes itself once it finishes, whoever asked and whether
     // or not that client is still alive: by now it is not. One still in flight
-    // is finished here: a request is sent at once (qnetworkreplyhttpimpl.cpp:245),
-    // so it can reach a test server that is then destroyed, and wait out its
-    // 15 s timeout. Leftovers are deleted so a leak fails the test that made
-    // it and not every later one.
+    // is finished here: a request is sent at once
+    // (qnetworkreplyhttpimpl.cpp:245 in 6.12.1), so it can reach a test server
+    // that is then destroyed, and wait out its 15 s timeout. Leftovers are
+    // deleted so a leak fails the test that made it and not every later one.
     void cleanup() {
         for (QNetworkReply* reply : m_nam.findChildren<QNetworkReply*>())
             reply->abort();
@@ -542,7 +542,7 @@ private slots:
         QVERIFY(ok);
 
         // Well-formed misses. `ok` stays true: the archive ANSWERED, and the
-        // answer was "nothing" — which is what lets the caller clear the link.
+        // answer was "nothing".
         QVERIFY(BeanBaseClient::parseArchiveSnapshot("{\"archived_snapshots\":{}}", &ok).isEmpty());
         QVERIFY(ok);
         QVERIFY(BeanBaseClient::parseArchiveSnapshot(
@@ -556,8 +556,7 @@ private slots:
         QVERIFY(ok);
         // Available and 200, but the URL does not parse as a snapshot: the
         // archive has just SAID a capture exists, so this is OUR parser being
-        // out of date, not a miss. Reporting it as answered would stamp dead a
-        // bag whose capture demonstrably exists.
+        // out of date, not a miss.
         QTest::ignoreMessage(QtWarningMsg,
             QRegularExpression("Availability API reported a capture at an unparseable URL"));
         QVERIFY(BeanBaseClient::parseArchiveSnapshot(
@@ -565,8 +564,8 @@ private slots:
             "\"url\":\"https://r.example/p\"}}}", &ok).isEmpty());
         QVERIFY(!ok);
 
-        // Unparseable: `ok` false, so the caller treats it as an archive FAULT
-        // and leaves the bag alone rather than stamping it permanently dead.
+        // Unparseable: `ok` false, an archive FAULT, which is asked again
+        // rather than taken as a miss.
         QVERIFY(BeanBaseClient::parseArchiveSnapshot("not json", &ok).isEmpty());
         QVERIFY(!ok);
         QVERIFY(BeanBaseClient::parseArchiveSnapshot("[]", &ok).isEmpty());

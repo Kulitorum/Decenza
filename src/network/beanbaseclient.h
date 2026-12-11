@@ -125,8 +125,7 @@ public:
     //   • confirmed 404/410        → the Internet Archive is asked for a
     //     capture. A hit is bagLinkArchived(id, snapshotUrl), which becomes the
     //     bag's link; anything else is bagLinkDead(id), on which the consumer
-    //     clears the dead link (and marks it so recovery never re-adds the
-    //     same dead URL from the canonical API).
+    //     marks the link dead and keeps the URL.
     //   • transient error (timeout/DNS/5xx) → neither, so it can retry later.
     // One GET per (canonical id, url) per session; BagLinkController additionally gates on a
     // persisted linkChecked marker so it is genuinely once-per-bag, not a
@@ -319,7 +318,7 @@ signals:
     // Outcome of validateBagLink(). resolved carries the final URL the stored
     // link resolved to (following redirects) — equal to the input when nothing
     // changed, so the consumer can stamp "checked" without a rewrite; dead
-    // fires only on a confirmed 404/410 so the consumer clears the link.
+    // fires only after a confirmed 404/410.
     void bagLinkResolved(const QString& canonicalId, const QString& link);
     void bagLinkDead(const QString& canonicalId);
     // Completion includes transient faults that intentionally have no verdict.
