@@ -191,7 +191,7 @@ Removed:
 - The recipe service's `"deactivate"` operation arm and its guard.
 - `BeanBaseClient`: the unused `Settings*` constructor parameter (61 call sites), and with it the same parameter on `NativeBeanSearchServiceSource` and its `BeanSearchQuery`, whose only use was passing it on (main.cpp and seven test sites); the drain-loop guard, and the search handler's two `wasActive` conditionals, now one early return.
 - `linkStateRank` is file-local and `bagIdInvariantHolds` is inlined into its one assertion.
-- Eleven file-local `*_INFO` macros nothing used, fourteen unread QML properties and seven `Theme.qml` properties. The two `Theme[name]` lookups take their names from `ThemeManagementService.activeColors` (`main.qml`) and `SettingsThemesTab.colorCategories`; neither holds any of the seven.
+- Eleven file-local `*_INFO` macros nothing used, fourteen unread QML properties and seven `Theme.qml` properties. The two `Theme[name]` lookups take their names from `ThemeManagementService.activeColors` (`main.qml`) and `SettingsThemesTab.colorDefinitions`; neither holds any of the seven.
 - `DECENZA_BLE_MSG_NOTIFY_SCHEDULED` was unused because eight scale drivers typed the message by hand, in four wordings. It stays, without its "(de1app timing)" claim, and all eight use it.
 - `FirmwareAssetCache`: `clearCache` and `ensureCacheDir`, whose `AppDataLocation` default no path reached; the cache root is only ever a test override.
 - The unused includes and forward declaration listed above, including the iOS-only `Foundation` import in `profileimporter.cpp`, which nothing in the file used.
@@ -201,12 +201,13 @@ Kept, with the reason:
 | Code | Why |
 |---|---|
 | The 19 unused `*_TAGGED` and `*_STDERR` macros in six logging headers | `check_log_markers.py` finds helpers by naming pattern, so it does not need them, but each header's comment explains both suffixes. They go with task 2.1, which rewrites those comments. |
-| `emitLegacyCompletionSignals` | Seven of the nine legacy wrappers have shipped callers (`MainController`, the MCP recipe tools, `RecipeWiringController`, `SettingsDye`). Of the other two, `RecipeStorage::requestArchived` had no caller and is removed above; `EquipmentStorage::requestDeletePackage` is called only by tests: task 3.5. |
+| `emitLegacyCompletionSignals` | Seven of the nine legacy wrappers have shipped callers (`MainController`, also on behalf of `RecipeWiringController`, the MCP recipe tools, and `SettingsDye`). Of the other two, `RecipeStorage::requestArchived` had no caller and is removed above; `EquipmentStorage::requestDeletePackage` is called only by tests: task 3.5. |
 | `MachineModel::DE1Plus`, `DE1Cafe` | Values the machine reports. |
 | `MicronScale::Provenance::CommunityEstimate` | Part of community relative grind, which task 3.4 rules on. |
 | `SettingsFirmwareTab.stateIdle` | One of a set mirroring an enum. |
 | The `layout.sample.*` keys | Not orphaned: `LayoutEditorZone.qml` still reads five of them for the editor's sample text. |
 | The four test-only `BeanBaseClient` setters | Task 3.5. |
+| The hand-typed "Enabling notifications" line inside eight scale drivers' notify timers, each writing its delay three times | A duplication, not dead code: task 4.9, with the notify-enable watchdogs. |
 | `ScreensaverVideoManager::onDownloadFinished`, the `UnifiedBeanSearchModel` rename, the four-copy URL check | A missing log line, a rename and a duplication: none is dead code. They stay in the table above. |
 
 ### Needs approval before removal

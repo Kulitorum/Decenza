@@ -220,11 +220,7 @@ public:
     // time). Wired from MainController::setAiManager. Optional — falls
     // back to omitting the SAW block when null.
     void setProfileManager(ProfileManager* profileManager) { m_profileManager = profileManager; }
-    // `contextShotId` is the shot to BUILD the context for — the worker loads it
-    // whole. It was called `excludeShotId` while it meant only "leave this one
-    // out of the history", which stopped being true when the worker started
-    // reading the shot from it; qint64 because that is what a shot id is
-    // everywhere else.
+    // `contextShotId` is the shot to BUILD the context for — the worker loads it whole.
     void requestRecentShotContext(AIConversation* conversation, const QVariant& shotData,
                                   qint64 contextShotId);
     QString buildConversationUserPromptFor(AIConversation* conversation,

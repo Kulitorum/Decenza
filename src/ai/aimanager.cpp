@@ -901,14 +901,6 @@ void AIManager::setShotHistoryStorage(ShotHistoryStorage* storage)
     }
 }
 
-
-// File-scope helper: render one `recentAdvice` entry (see
-// DialingBlocks::buildRecentAdviceBlock) as a markdown block. Every other
-// section of the in-app historicalContext is hand-rendered prose, not a
-// JSON blob, so this keeps the format consistent — the underlying data is
-// identical to what the MCP `recentAdvice` JSON array carries for the same
-// inputs (turnsAgo/recommendation/structuredNext/userResponse).
-
 void AIManager::requestRecentShotContext(AIConversation* conversation,
                                          const QVariant& shotData,
                                          qint64 contextShotId)
