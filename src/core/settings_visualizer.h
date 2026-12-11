@@ -46,7 +46,6 @@ public:
     bool visualizerConnected() const;  // both credentials set
     bool visualizerActive() const;     // connected and switched on
 
-
     bool visualizerShowAfterShot() const;
     void setVisualizerShowAfterShot(bool enabled);
 

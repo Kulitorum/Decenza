@@ -284,7 +284,6 @@ public:
     QString dyeBarista() const;
     void setDyeBarista(const QString& value);
 
-
     QString dyeBeanBaseId() const;
     void setDyeBeanBaseId(const QString& value);
 
