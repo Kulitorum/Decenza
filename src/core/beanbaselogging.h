@@ -12,7 +12,7 @@
 // a tag naming its own stage:
 //
 //     [BeanBase][Link] Stored URL is gone (404): https://roaster.example/p
-//     [BeanBase][Extract] Page unreadable - no archived copy
+//     [BeanBase][Image] Refusing unsafe cache key ../x
 //
 // One subsystem, not three, because they are one question asked at different
 // stages: "there is no picture on this bag" and "Get info did nothing" are

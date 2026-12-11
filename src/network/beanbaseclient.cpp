@@ -217,10 +217,6 @@ void BeanBaseClient::doSendCanonicalSearch(const QString& query) {
         return;
     }
     if (m_activeCanonicalReply) {
-        // Already being asked: its answer reaches every listener. Superseding
-        // it would fail both callers and send the same request again.
-        if (m_activeCanonicalQuery.compare(query, Qt::CaseInsensitive) == 0)
-            return;
         // Supersede the in-flight request. abort() emits finished() SYNCHRONOUSLY
         // (same-thread direct connection), so detach the pointer FIRST: the
         // handler then sees wasActive == false and stays silent, leaving this the
@@ -573,8 +569,8 @@ void BeanBaseClient::validateBagLink(const QString& canonicalId, const QString& 
             queryArchiveSnapshot(canonicalId, productUrl,
                                  [this, canonicalId, productUrl](const QString& snapshot, bool /*answered*/) {
                                      BEANBASE_INFO_STDERR("Link", (snapshot.isEmpty()
-                                         ? QStringLiteral("No archived copy, link marked dead: %1")
-                                         : QStringLiteral("Archived copy found, link replaced with the capture: %1"))
+                                         ? QStringLiteral("No archived copy, reporting the link dead: %1")
+                                         : QStringLiteral("Archived copy found, reporting the capture: %1"))
                                          .arg(AIOperationLog::safeUrl(productUrl)));
                                      if (!snapshot.isEmpty())
                                          emit bagLinkArchived(canonicalId, snapshot);
@@ -691,7 +687,7 @@ void BeanBaseClient::downloadBagImage(const QString& canonicalId, const QString&
 // atomic (QSaveFile: temp file, verified write, commit-or-discard) so a
 // disk-full or crash mid-write can never leave a truncated file that satisfies
 // bagImagePath() and suppresses re-resolution forever. The completion emits
-// when a file is present at the path — after a refresh whose download failed
+// when a file is present at the path — after a refresh whose write failed
 // that is the PREVIOUS photo, which is the intended outcome.
 void BeanBaseClient::writeBagImage(const QString& key, const QByteArray& bytes) {
     const QString dir = imageCacheDir();

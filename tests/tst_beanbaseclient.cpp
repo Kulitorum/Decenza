@@ -269,9 +269,14 @@ private slots:
 
     void init() { QTest::failOnWarning(); }
     // Every reply deletes itself once it finishes, whoever asked and whether
-    // or not that client is still alive: by now it is not. Leftovers are
-    // deleted so a leak fails the test that made it and not every later one.
+    // or not that client is still alive: by now it is not. One still in flight
+    // is finished here: a request is sent at once (qnetworkreplyhttpimpl.cpp:245),
+    // so it can reach a test server that is then destroyed, and wait out its
+    // 15 s timeout. Leftovers are deleted so a leak fails the test that made
+    // it and not every later one.
     void cleanup() {
+        for (QNetworkReply* reply : m_nam.findChildren<QNetworkReply*>())
+            reply->abort();
         const bool drained = QTest::qWaitFor(
             [this]() { return m_nam.findChildren<QNetworkReply*>().isEmpty(); }, 5000);
         qDeleteAll(m_nam.findChildren<QNetworkReply*>());
@@ -648,7 +653,7 @@ private slots:
     }
 
     // A queued probe that is dropped answers too: the queue is shared with the
-    // suggestion probe, and the drop used to be silent.
+    // suggestion probe.
     void cancelledQueuedProbesStillAnswer() {
         FakeBeanBaseServer server;
         server.hangWithoutResponding();
@@ -1483,26 +1488,6 @@ private slots:
         }
     }
 
-    // The MCP tool can ask the same thing twice at once. The second ask rides
-    // on the first's request, which is neither failed nor sent again.
-    void repeatedSearchSharesTheRequestInFlight() {
-        FakeBeanBaseServer server;
-        server.hangWithoutResponding();
-        BeanBaseClient client(&m_nam, &m_settings);
-        client.setVisualizerBaseUrl(server.baseUrl());
-        QSignalSpy fail(&client, &BeanBaseClient::searchFailed);
-
-        client.search("ethiopia");
-        QTRY_COMPARE_WITH_TIMEOUT(server.requestCount(), qsizetype(1), 5000);
-        const QPointer<QNetworkReply> first = client.m_activeCanonicalReply;
-        QVERIFY(first);
-        client.search("Ethiopia");
-        // The repeat is decided when its debounce fires.
-        QTRY_VERIFY_WITH_TIMEOUT(!client.m_canonicalDebounceTimer.isActive(), 5000);
-        QCOMPARE(fail.count(), 0);
-        QCOMPARE(client.m_activeCanonicalReply.data(), first.data());
-    }
-
     void inFlightSupersedeEmitsSingleTerminalSignal() {
         // A query that reached the wire is superseded by a distinct query while
         // its reply is still in flight. The displaced query must get EXACTLY ONE
@@ -1572,6 +1557,7 @@ private slots:
         entry["degree"] = "Light";
         entry["origin"] = "Brazil";
         entry["process"] = "Natural";
+        entry["link"] = "https://roaster.example/p";
 
         QSignalSpy spy(&client, &BeanBaseClient::canonicalDetails);
         client.fetchCanonicalDetails(entry);
@@ -1582,12 +1568,14 @@ private slots:
         QCOMPARE(attrs["origin"].toString(), QString("Brazil"));    // country remapped
         QCOMPARE(attrs["process"].toString(), QString("Natural"));  // processing remapped
         QCOMPARE(attrs["canonicalRoasterId"].toString(), QString("roaster-uuid-1"));
+        QVERIFY(!attrs.contains("link"));
         QCOMPARE(server.requestCount(), 0);  // no enrichment round-trip
 
         // An entry with no descriptive values emits nothing (gather grace covers).
         QVariantMap bare;
         bare["id"] = "bare-1";
         bare["canonicalRoasterId"] = "roaster-uuid-1";
+        bare["link"] = "https://roaster.example/p";
         client.fetchCanonicalDetails(bare);
         QCoreApplication::sendPostedEvents(&client, QEvent::MetaCall);
         QCOMPARE(spy.count(), 1);  // still just the first emit
@@ -2272,6 +2260,14 @@ private slots:
         QVERIFY(ready.wait(5000));
         QCOMPARE(ready.last().at(0).toString(), pageUrl);
         QVERIFY(ready.last().at(1).toString().contains(QString(200, 'a')));
+
+        // Roaster pages run to 690 KB with the description as late as 483 KB.
+        server.respondForPath("/long", "<html><head><script>" + QByteArray(600 * 1024, 'x')
+                                       + "</script></head><body><p>" + QByteArray(200, 'b')
+                                       + "</p></body></html>");
+        client.fetchPageText(server.baseUrl() + "/long");
+        QVERIFY(ready.wait(5000));
+        QVERIFY(ready.last().at(1).toString().contains(QString(200, 'b')));
 
         // Under 100 readable chars = the Visualizer "blocked or empty" gate:
         // a bot wall must be a visible failure, not AI input. Each failure

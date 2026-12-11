@@ -152,7 +152,7 @@ public:
     // gone but the Internet Archive has a capture), "none" (gone with no
     // capture, or no URL at all). "unknown" means not yet resolved, and orders
     // as live so results appear at once and only ever sink as answers arrive.
-    // Session-cached per URL, so repeating a search costs nothing.
+    // Cached per URL for this client's life.
     Q_INVOKABLE QString linkState(const QString& url) const;
     // Resolve a URL's state, answering through linkStateResolved. A state
     // already known is answered without a request, and so is a URL this client
@@ -344,7 +344,6 @@ signals:
 private:
 #ifdef DECENZA_TESTING
     friend class tst_BeanSearchService;
-    friend class tst_BeanBaseClient;
 #endif
     void doSendCanonicalSearch(const QString& query);
     // Shared body of ensureBagImage/refreshBagImage. force=true skips the
