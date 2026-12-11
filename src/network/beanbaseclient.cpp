@@ -95,13 +95,19 @@ constexpr qint64 kBagImageCacheCapBytes = 30 * 1024 * 1024;
 
 // A reply's body, read as it arrives and cut off at a cap. The transfer
 // timeout bounds silence, not bytes, and Qt buffers a body whether or not it
-// is read, so without this a large or endless response grows in memory.
+// is read (qnetworkreplyhttpimpl.cpp:1218-1219 in 6.12.1), so without this a
+// large or endless response grows in memory.
 struct CappedBody {
     QByteArray bytes;        // at most the cap
     bool truncated = false;  // the transfer was aborted at the cap
 
-    // abort() leaves OperationCanceledError on a reply whose answer was fine,
-    // so a cut-short transfer is judged by its HTTP status.
+    // The whole body arrived.
+    bool complete(const QNetworkReply* reply) const {
+        return !truncated && reply->error() == QNetworkReply::NoError;
+    }
+    // The server answered with a success status. abort() leaves
+    // OperationCanceledError on a reply whose answer was fine, so a cut-short
+    // transfer is judged by its HTTP status.
     bool succeeded(const QNetworkReply* reply) const {
         if (!truncated)
             return reply->error() == QNetworkReply::NoError;
@@ -110,9 +116,11 @@ struct CappedBody {
     }
 };
 
-// Call before connecting the caller's own finished handler: slots run in
-// connection order, and the last bytes are taken here. A cap of 0 is for a
-// request whose answer is its status alone.
+// Every reply this client creates goes through here, before the caller
+// connects its own finished handler: slots run in connection order, and the
+// last bytes are taken here. A cap of 0 is for a request whose answer is its
+// status alone. The reply deletes itself, because a caller's handler is bound
+// to its client and never runs if that client is deleted first.
 std::shared_ptr<CappedBody> readCapped(QNetworkReply* reply, qint64 maxBytes) {
     auto body = std::make_shared<CappedBody>();
     const auto take = [reply, body, maxBytes]() {
@@ -123,11 +131,22 @@ std::shared_ptr<CappedBody> readCapped(QNetworkReply* reply, qint64 maxBytes) {
             return;
         body->bytes.truncate(qsizetype(maxBytes));
         body->truncated = true;
-        reply->abort();  // emits finished() before returning
+        reply->abort();  // finished() is emitted before this returns (qnetworkreplyhttpimpl.cpp:278-298)
     };
     QObject::connect(reply, &QIODevice::readyRead, reply, take);
     QObject::connect(reply, &QNetworkReply::finished, reply, take);
+    QObject::connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
     return body;
+}
+
+// A remote header reduced to a short token: no remote prose reaches the log
+// (LOGGING.md, AI operation outcomes).
+QString headerToken(const QByteArray& value) {
+    QString out;
+    for (const QChar c : QString::fromLatin1(value.left(40)))
+        if (c.isLetterOrNumber() || QStringLiteral("._-/").contains(c))
+            out += c;
+    return out.isEmpty() ? QStringLiteral("none") : out;
 }
 
 QNetworkRequest canonicalSearchRequest(const QString& visualizerBaseUrl, const QString& query) {
@@ -172,14 +191,6 @@ BeanBaseClient::BeanBaseClient(QNetworkAccessManager* networkManager,
     });
 }
 
-// Each handler is bound to this client and stops running if the client is
-// deleted first (a cancelled per-search client on a shared manager), which
-// left the reply on the manager for good.
-QNetworkReply* BeanBaseClient::deleteWhenFinished(QNetworkReply* reply) {
-    connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
-    return reply;
-}
-
 void BeanBaseClient::search(const QString& query) {
     const QString trimmed = query.trimmed();
     if (trimmed.isEmpty())
@@ -222,7 +233,7 @@ void BeanBaseClient::doSendCanonicalSearch(const QString& query) {
         superseded->abort();
     }
 
-    QNetworkReply* reply = deleteWhenFinished(m_networkManager->get(canonicalSearchRequest(m_visualizerBaseUrl, query)));
+    QNetworkReply* reply = m_networkManager->get(canonicalSearchRequest(m_visualizerBaseUrl, query));
     m_activeCanonicalReply = reply;
     m_activeCanonicalQuery = query;
     const auto body = readCapped(reply, kMaxCanonicalSearchResponseBytes);
@@ -451,12 +462,10 @@ void BeanBaseClient::cacheBagImageFromUrl(const QString& imageKey, const QString
 void BeanBaseClient::refreshBagImage(const QString& canonicalId,
                                      const QString& roastName,
                                      const QString& productUrl) {
-    // The product URL was user-edited (add-bag-detail-editing): the cached
-    // pixels and the once-per-session attempt guard both describe the OLD
-    // page. Clear the guard and force a re-resolve; downloadBagImage's atomic
-    // rename replaces the file only once the new bytes are on disk, so the bag
-    // is never photo-less in between and a failed refresh leaves what was
-    // already there instead of a permanent placeholder.
+    // The cached pixels and the once-per-session attempt guard both describe
+    // the old page. Clear the guard and force a re-resolve; the file is
+    // replaced only once the new bytes are on disk (writeBagImageFile), so a
+    // failed refresh leaves the photo that was already there.
     m_imageAttempted.remove(canonicalId);
     startBagImageResolve(canonicalId, roastName, productUrl, /*force=*/true);
 }
@@ -481,11 +490,11 @@ void BeanBaseClient::recoverBagLink(const QString& canonicalId, const QString& r
     }
     m_linkRecoveryInFlight.insert(canonicalId);
 
-    QNetworkReply* reply = deleteWhenFinished(m_networkManager->get(canonicalSearchRequest(m_visualizerBaseUrl, query)));
+    QNetworkReply* reply = m_networkManager->get(canonicalSearchRequest(m_visualizerBaseUrl, query));
     const auto body = readCapped(reply, kMaxCanonicalSearchResponseBytes);
     connect(reply, &QNetworkReply::finished, this, [this, reply, canonicalId, body]() {
         m_linkRecoveryInFlight.remove(canonicalId);
-        if (body->truncated || reply->error() != QNetworkReply::NoError) {
+        if (!body->complete(reply)) {
             emit bagLinkRecoveryFinished(canonicalId, {});
             return;
         }
@@ -545,32 +554,29 @@ void BeanBaseClient::validateBagLink(const QString& canonicalId, const QString& 
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
 
-    QNetworkReply* reply = deleteWhenFinished(m_networkManager->get(request));
+    QNetworkReply* reply = m_networkManager->get(request);
     const auto body = readCapped(reply, 0);
     connect(reply, &QNetworkReply::finished, this,
             [this, reply, canonicalId, productUrl, guard, body]() {
         m_linkValidationInFlight.remove(guard);
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        // Confirmed gone → ask the archive before giving up. Only a confirmed
-        // no-capture clears the link; an archive fault emits nothing, exactly
-        // like a transient roaster failure (timeout, DNS, 5xx — status 0 or
-        // ≥500), so a later session retries rather than losing a link to a blip.
+        // Confirmed gone: ask the archive before giving up. A transient roaster
+        // failure (timeout, DNS, 5xx: status 0 or >= 500) emits no verdict
+        // below, so a later session retries rather than losing a link to a blip.
         if (status == 404 || status == 410) {
-            BEANBASE_INFO_STDERR("Link", QStringLiteral("Stored URL is gone (%1), asking the archive: %2")
+            BEANBASE_INFO_STDERR("Link", QStringLiteral("Stored URL is gone (%1): %2")
                 .arg(status).arg(AIOperationLog::safeUrl(productUrl)));
             // The 404 is the proof, so the bag is dead unless the archive can
-            // UPGRADE it to a capture. `answered` is deliberately ignored: a
-            // silent archive, an empty envelope and a 429 all mean the same
-            // thing here — no replacement — and archive.org answers a genuine
-            // absence and a bad day with the same empty envelope, so no code
-            // could tell them apart. Emitting dead BEFORE asking would be the
-            // same rule, but it would flash the bag dead and write the blob
-            // twice on the recoverable path.
+            // upgrade it to a capture. `answered` is ignored: archive.org gives
+            // a genuine absence and a bad day the same empty envelope. Dead is
+            // emitted after asking, not before, so a recoverable bag does not
+            // flash dead and write its blob twice.
             queryArchiveSnapshot(canonicalId, productUrl,
-                                 [this, canonicalId](const QString& snapshot, bool /*answered*/) {
-                                     BEANBASE_INFO_STDERR("Link", snapshot.isEmpty()
-                                         ? QStringLiteral("No archived copy - link marked dead")
-                                         : QStringLiteral("Archived copy found - link replaced with the capture"));
+                                 [this, canonicalId, productUrl](const QString& snapshot, bool /*answered*/) {
+                                     BEANBASE_INFO_STDERR("Link", (snapshot.isEmpty()
+                                         ? QStringLiteral("No archived copy, link marked dead: %1")
+                                         : QStringLiteral("Archived copy found, link replaced with the capture: %1"))
+                                         .arg(AIOperationLog::safeUrl(productUrl)));
                                      if (!snapshot.isEmpty())
                                          emit bagLinkArchived(canonicalId, snapshot);
                                      else
@@ -605,7 +611,7 @@ void BeanBaseClient::fetchProductPage(const QString& canonicalId, const QString&
     QNetworkRequest request{url};
     request.setTransferTimeout(kTransferTimeoutMs);
 
-    QNetworkReply* reply = deleteWhenFinished(m_networkManager->get(request));
+    QNetworkReply* reply = m_networkManager->get(request);
     const auto body = readCapped(reply, kMaxProductPageBytes);
     connect(reply, &QNetworkReply::finished, this, [this, reply, canonicalId, productUrl, body]() {
         if (!body->succeeded(reply)) {
@@ -643,25 +649,19 @@ void BeanBaseClient::downloadBagImage(const QString& canonicalId, const QString&
     QNetworkRequest request{url};
     request.setTransferTimeout(kTransferTimeoutMs);
 
-    QNetworkReply* reply = deleteWhenFinished(m_networkManager->get(request));
+    QNetworkReply* reply = m_networkManager->get(request);
     const auto body = readCapped(reply, kBagImageMaxBytes);
     connect(reply, &QNetworkReply::finished, this,
             [this, reply, canonicalId, fallbackImageUrl, body]() {
         // A photo over the cap is aborted mid-transfer and counts as no photo.
-        const QByteArray bytes = reply->error() == QNetworkReply::NoError ? body->bytes
-                                                                         : QByteArray();
-        // A parked domain or a CDN soft-404 answers 200 with an HTML body. Left
-        // unchecked those bytes become the bag's photo, and because the file
-        // then EXISTS the resolution never runs again — on disk, across
-        // restarts. fetchPageText already checks its content type; this is the
-        // path that did not.
-        //
-        // Either evidence suffices: the header, or the bytes themselves. A CDN
-        // that mislabels a real photo (application/octet-stream is common) must
-        // not lose the bag its picture. The converse is NOT covered — a server
-        // that labels an error page image/jpeg still gets cached — because
-        // requiring both would drop legitimate photos from the mislabelling
-        // CDNs, which are far commoner than a lying one.
+        const QByteArray bytes = body->complete(reply) ? body->bytes : QByteArray();
+        // A parked domain or a CDN soft-404 answers 200 with an HTML body, and
+        // a cached file is never resolved again, so those bytes would stay the
+        // bag's photo across restarts. Either evidence suffices, the header or
+        // the bytes: a CDN that mislabels a real photo (application/octet-stream
+        // is common) must not lose the bag its picture. A server that labels an
+        // error page image/jpeg still gets cached; requiring both would drop
+        // photos from the mislabelling CDNs, which are far commoner.
         const QString contentType =
             reply->header(QNetworkRequest::ContentTypeHeader).toString();
         const bool usable = !bytes.isEmpty()
@@ -680,7 +680,7 @@ void BeanBaseClient::downloadBagImage(const QString& canonicalId, const QString&
             // saying, because the bag will show a placeholder forever.
             if (!bytes.isEmpty())
                 BEANBASE_WARN_STDERR("Image", QStringLiteral("Refusing unusable image: %1, %2 bytes")
-                                                  .arg(contentType).arg(bytes.size()));
+                                                  .arg(headerToken(contentType.toLatin1())).arg(bytes.size()));
             return;
         }
 
@@ -716,11 +716,8 @@ bool BeanBaseClient::writeBagImageFile(const QByteArray& bytes, const QString& d
         BEANBASE_WARN_STDERR("Image", QStringLiteral("Cannot create cache dir %1").arg(dir));
         return false;
     }
-    // QSaveFile, not QFile+rename: it commits atomically OVER an
-    // existing target. QFile::rename refuses a destination that already
-    // exists, which a refresh always has now that the old photo is kept
-    // until the new bytes land — so every refresh would "fail" its
-    // write and silently keep serving the stale image.
+    // QSaveFile commits atomically over an existing target, which a refresh
+    // always has; QFile::rename refuses one.
     QSaveFile f(path);
     const bool ok = f.open(QIODevice::WriteOnly)
         && f.write(bytes) == bytes.size()
@@ -865,16 +862,8 @@ QString BeanBaseClient::fetchPageText(const QString& url, qint64 bagId) {
 // static
 QString BeanBaseClient::blockedReplyDetails(QNetworkReply* reply, const QByteArray& body) {
     // Tells a Cloudflare bot check (it scores the device's address or connection)
-    // from a shop's rate limit; both answer 429. No remote prose reaches the log
-    // (LOGGING.md, AI operation outcomes): headers are reduced to tokens, the body
-    // to a yes/no.
-    const auto token = [](const QByteArray& value) {
-        QString out;
-        for (const QChar c : QString::fromLatin1(value.left(40)))
-            if (c.isLetterOrNumber() || QStringLiteral("._-/").contains(c))
-                out += c;
-        return out.isEmpty() ? QStringLiteral("none") : out;
-    };
+    // from a shop's rate limit; both answer 429. Headers are reduced to tokens,
+    // the body to a yes/no.
     const QByteArray retryAfter = reply->rawHeader("Retry-After").trimmed();
     bool numeric = false;
     const int retrySec = retryAfter.toInt(&numeric);
@@ -891,9 +880,9 @@ QString BeanBaseClient::blockedReplyDetails(QNetworkReply* reply, const QByteArr
                           "challengePage=%7 http2=%8 transport=%9")
         .arg(reply->url().host(),
              QString::number(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()),
-             token(reply->rawHeader("Server")),
+             headerToken(reply->rawHeader("Server")),
              reply->hasRawHeader("cf-ray") ? QStringLiteral("yes") : QStringLiteral("no"),
-             token(reply->rawHeader("cf-mitigated")),
+             headerToken(reply->rawHeader("cf-mitigated")),
              retryAfter.isEmpty() ? QStringLiteral("none")
                                   : numeric ? QString::number(retrySec) : QStringLiteral("date"),
              challengePage ? QStringLiteral("yes") : QStringLiteral("no"),
@@ -927,7 +916,7 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setTransferTimeout(kTransferTimeoutMs);
-    QNetworkReply* reply = deleteWhenFinished(m_networkManager->get(request));
+    QNetworkReply* reply = m_networkManager->get(request);
     const auto body = readCapped(reply, kMaxPageTextBytes);
     connect(reply, &QNetworkReply::finished, this,
             [this, reply, reportUrl, archiveFallback, originBlocked, operation, body]() {
@@ -938,8 +927,10 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
                            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(),
                            fetched ? int(QNetworkReply::NoError) : int(reply->error()));
         if (!fetched) {
-            const QString pageError = reply->errorString();
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            // An error page cut off at the cap carries abort()'s error, not its own.
+            const QString pageError = body->truncated ? QStringLiteral("HTTP %1").arg(status)
+                                                      : reply->errorString();
             // A capture of a blocked page that cannot be read still ends as
             // `blocked`, so the provider's own fetch of the page stays on offer.
             const bool blocked = originBlocked || PageFetchFailure::isBlockedStatus(status);
@@ -1034,12 +1025,10 @@ QString BeanBaseClient::extractPageText(const QByteArray& html) {
     text.replace(QLatin1String("&#39;"), QLatin1String("'"));
     text.replace(QLatin1String("&nbsp;"), QLatin1String(" "));
     text = text.replace(kSpaceRe, QStringLiteral(" ")).trimmed();
-    // Cap what we hand to the model. 48k (~12k tokens) — the old 20k cap
-    // truncated from the WRONG end on menu-heavy Shopify pages: Yunnan
-    // Sourcing's product page squishes to 21.7k chars with ~14.8k of nav
-    // cruft first, leaving the actual product description at 14.8k–17.5k
-    // (verified add-recipe-wizard-tea). The tail past the description is
-    // reviews/footer noise, safe to lose.
+    // Cap what we hand to the model: 48k chars (~12k tokens). Menu-heavy
+    // Shopify pages put the navigation first: Yunnan Sourcing's product page
+    // is 21.7k chars with the description at 14.8k-17.5k, so a 20k cap loses
+    // it. The tail past the description is reviews and footer, safe to lose.
     constexpr qsizetype kMaxChars = 48000;
     if (text.size() > kMaxChars)
         text.truncate(kMaxChars);
@@ -1163,7 +1152,7 @@ void BeanBaseClient::fetchArchiveAvailabilityAttempt(const QString& productUrl,
     QNetworkRequest request{url};
     request.setTransferTimeout(kArchiveLookupTransferTimeoutMs);
 
-    QNetworkReply* reply = deleteWhenFinished(m_networkManager->get(request));
+    QNetworkReply* reply = m_networkManager->get(request);
     const auto body = readCapped(reply, kMaxArchiveAnswerBytes);
     connect(reply, &QNetworkReply::finished, this,
             [this, reply, productUrl, operation, retriesLeft, body, ownedDone = std::move(done)]() mutable {
@@ -1173,7 +1162,7 @@ void BeanBaseClient::fetchArchiveAvailabilityAttempt(const QString& productUrl,
                                int(reply->error()));
         bool answered = false;
         QString snapshot;
-        if (reply->error() == QNetworkReply::NoError)
+        if (body->complete(reply))
             snapshot = parseArchiveSnapshot(body->bytes, &answered);
         // A fault is never a "no capture" verdict: ask again, at once — but not
         // into a rate limit, which an immediate retry only extends.
@@ -1244,18 +1233,18 @@ void BeanBaseClient::cancelQueuedLinkProbes() {
 
 void BeanBaseClient::probeLinkState(const QString& url) {
     const QString key = url.trimmed();
-    const QUrl parsed(key);
-    if (!isHttpUrl(parsed))
+    if (key.isEmpty())
         return;
     // A probe already running or queued answers for this call too.
     if (m_linkStateInFlight.contains(key) || m_linkStateQueued.contains(key))
         return;
-    // Nothing to send: an archive URL is its own answer, a known state is
-    // kept, and an unresolvable URL is asked once. Each still ANSWERS — the
-    // suggestion probe waits on the signal, and a caller whose own copy of the
-    // states is empty (a web client that just connected) cannot tell that we
-    // already know.
-    if (isArchiveUrl(key) || m_linkStateByUrl.contains(key)
+    // Nothing to send: a URL this client will not request stays unknown, an
+    // archive URL is its own answer, a known state is kept, and an
+    // unresolvable URL is asked once. Each still ANSWERS: a search counts every
+    // link it asked about as pending until this signal, the suggestion probe
+    // waits on it, and a caller whose own copy of the states is empty (a web
+    // client that just connected) cannot tell that we already know.
+    if (!isHttpUrl(QUrl(key)) || isArchiveUrl(key) || m_linkStateByUrl.contains(key)
         || m_linkStateUnresolvable.contains(key)) {
         answerLinkStateLater(key);
         return;
@@ -1286,8 +1275,8 @@ void BeanBaseClient::startLinkStateProbe(const QString& url, bool useGet) {
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
 
-    QNetworkReply* reply = deleteWhenFinished(useGet ? m_networkManager->get(request)
-                                                     : m_networkManager->head(request));
+    QNetworkReply* reply = useGet ? m_networkManager->get(request)
+                                                     : m_networkManager->head(request);
     const auto body = readCapped(reply, 0);
     connect(reply, &QNetworkReply::finished, this, [this, reply, url, useGet, body]() {
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
