@@ -137,6 +137,11 @@ From the open-source `miharekar/visualizer` repo: `canonical_coffee_bags.id` is 
 
 `tests/tst_beanbaseclient.cpp` runs against a canned-response local HTTP server (`FakeBeanBaseServer`): canonical debounce coalescing, cache hits, `/api/canonical_coffee_bags` JSON parsing (`parseCanonicalCoffeeBags`), single-call enrichment (re-emit from the entry, zero requests), and the `bean_search` gather bridge (grace window + superseded). Gotcha: **no raw string literals in moc'd test files** — moc miscounts braces inside `R"(...)"` and silently drops subsequent classes (vtable link error).
 
+**Live roaster check.** `liveRoasterPageYieldsPhotoAndText` in `tests/tst_beanbaseclient.cpp` fetches one real
+product page per roaster and fails for any where the app finds no photo or no readable text. It is skipped unless
+`DECENZA_LIVE_ROASTERS` is set, so it never runs in the normal suite. Run it now and then, and after changing
+`extractProductImage`, `extractPageText` or a download limit.
+
 ## Coffee bag model (bean-bag-inventory)
 
 Bags replaced bean presets entirely — one concept, no live-state divergence. Key invariants:

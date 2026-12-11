@@ -624,6 +624,51 @@ private slots:
         QVERIFY(!QFile::exists(cacheDir.path() + "/canon-notimage"));
     }
 
+    // LIVE CHECK, skipped unless DECENZA_LIVE_ROASTERS is set: does the app
+    // still find a photo and readable text on real roaster product pages?
+    // Rows are year-round products, so a failure is not a coffee selling
+    // out; replace a row whose page is gone.
+    void liveRoasterPageYieldsPhotoAndText_data() {
+        if (!qEnvironmentVariableIsSet("DECENZA_LIVE_ROASTERS"))
+            QSKIP("Live network check: set DECENZA_LIVE_ROASTERS=1 to run it.");
+        QTest::addColumn<QString>("url");
+        QTest::newRow("Onyx") << QStringLiteral("https://onyxcoffeelab.com/products/monarch");
+        QTest::newRow("Counter Culture") << QStringLiteral("https://counterculturecoffee.com/products/big-trouble");
+        QTest::newRow("Square Mile") << QStringLiteral("https://shop.squaremilecoffee.com/products/red-brick");
+        QTest::newRow("Heart") << QStringLiteral("https://www.heartroasters.com/products/stereo-seasonal-blend");
+        QTest::newRow("George Howell") << QStringLiteral("https://www.georgehowellcoffee.com/products/alchemy-espresso-alc-001");
+        QTest::newRow("Stumptown") << QStringLiteral("https://www.stumptowncoffee.com/products/hair-bender");
+        QTest::newRow("Intelligentsia") << QStringLiteral("https://www.intelligentsia.com/products/black-cat-classic-espresso");
+        QTest::newRow("Verve") << QStringLiteral("https://www.vervecoffee.com/products/sermon");
+        QTest::newRow("Black & White") << QStringLiteral("https://www.blackwhiteroasters.com/products/the-classic");
+        QTest::newRow("Passenger") << QStringLiteral("https://drinkpassenger.com/products/stowaway");
+        QTest::newRow("Yunnan Sourcing") << QStringLiteral("https://yunnansourcing.com/products/three-cranes-classic-0211-special-grade-liu-bao-tea");
+    }
+
+    void liveRoasterPageYieldsPhotoAndText() {
+        QFETCH(QString, url);
+        QTemporaryDir cacheDir;
+        BeanBaseClient client(&m_nam, &m_settings);
+        client.setImageCacheDir(cacheDir.path());
+        QSignalSpy photo(&client, &BeanBaseClient::bagImageReady);
+        QSignalSpy text(&client, &BeanBaseClient::pageTextReady);
+        QSignalSpy noText(&client, &BeanBaseClient::pageTextFailed);
+
+        client.ensureBagImage("live", QString(), url);
+        client.fetchPageText(url);
+
+        // Both are waited for before either is judged, so one run names
+        // everything a roaster's page is missing.
+        QStringList missing;
+        if (!QTest::qWaitFor([&]() { return !text.isEmpty() || !noText.isEmpty(); }, 60000))
+            missing << QStringLiteral("page text (no answer)");
+        else if (text.isEmpty())
+            missing << QStringLiteral("page text (%1)").arg(noText.first().at(1).toString());
+        if (!QTest::qWaitFor([&]() { return !photo.isEmpty(); }, 30000))
+            missing << QStringLiteral("bag photo");
+        QVERIFY2(missing.isEmpty(), qPrintable(missing.join(QStringLiteral(", "))));
+    }
+
     // Every probe ANSWERS, including the one that reaches no verdict — the bag
     // editor's suggestion waits on this signal before it can offer a page the
     // user already paid to find, so a silent drop strands it forever.
