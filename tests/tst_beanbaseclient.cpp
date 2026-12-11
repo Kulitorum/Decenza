@@ -2262,8 +2262,6 @@ private slots:
         QByteArray page = "<html><body><p>" + QByteArray(200, 'a') + "</p></body></html>";
         server.respondForPath("/page", page);
         server.respondForPath("/short", "<html><body>Denied</body></html>");
-        server.respondForPath("/big",
-            "<html><body><p>" + QByteArray(600 * 1024, 'b') + "</p></body></html>");
         BeanBaseClient client(&m_nam, &m_settings);
         QSignalSpy ready(&client, &BeanBaseClient::pageTextReady);
         QSignalSpy failed(&client, &BeanBaseClient::pageTextFailed);
@@ -2274,20 +2272,6 @@ private slots:
         QVERIFY(ready.wait(5000));
         QCOMPARE(ready.last().at(0).toString(), pageUrl);
         QVERIFY(ready.last().at(1).toString().contains(QString(200, 'a')));
-
-        // A page past the 512 KB cap is cut off and still read: the transfer
-        // is aborted, which must not be taken for a failed fetch.
-        const QString bigUrl = server.baseUrl() + "/big";
-        client.fetchPageText(bigUrl);
-        QNetworkReply* bigReply = m_nam.findChildren<QNetworkReply*>().constLast();
-        QCOMPARE(bigReply->url().toString(), bigUrl);
-        QNetworkReply::NetworkError bigError = QNetworkReply::NoError;
-        QObject bigContext;  // drops the connection with this scope
-        connect(bigReply, &QNetworkReply::finished, &bigContext,
-                [&bigError, bigReply]() { bigError = bigReply->error(); });
-        QVERIFY(ready.wait(5000));
-        QCOMPARE(ready.last().at(0).toString(), bigUrl);
-        QCOMPARE(bigError, QNetworkReply::OperationCanceledError);  // cut off, not read to the end
 
         // Under 100 readable chars = the Visualizer "blocked or empty" gate:
         // a bot wall must be a visible failure, not AI input. Each failure

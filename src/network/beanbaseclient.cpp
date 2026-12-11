@@ -55,9 +55,8 @@ constexpr int kArchiveLookupTransferTimeoutMs = (kArchiveLookupTimeoutSec + 5) *
 constexpr int kArchiveLookupRetries = 2;
 constexpr qsizetype kMaxCanonicalSearchResponseBytes = 2 * 1024 * 1024;
 constexpr qsizetype kMaxArchiveAnswerBytes = 256 * 1024;
-// Text extraction runs regex passes on the main thread, so the page is cut
-// short; the photo search also reads schema.org data, which sits anywhere.
-constexpr qsizetype kMaxPageTextBytes = 512 * 1024;
+// Eight roasters' product pages measured 120-690 KB on 2026-12-10, with the
+// description starting as late as 483 KB.
 constexpr qsizetype kMaxProductPageBytes = 4 * 1024 * 1024;
 
 // Visualizer API column -> our blob key (the vocabulary downstream consumers —
@@ -918,7 +917,7 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
                          QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setTransferTimeout(kTransferTimeoutMs);
     QNetworkReply* reply = m_networkManager->get(request);
-    const auto body = readCapped(reply, kMaxPageTextBytes);
+    const auto body = readCapped(reply, kMaxProductPageBytes);
     connect(reply, &QNetworkReply::finished, this,
             [this, reply, reportUrl, archiveFallback, originBlocked, operation, body]() {
         const bool fetched = body->succeeded(reply);
