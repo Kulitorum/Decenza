@@ -19,7 +19,6 @@ private:
     QSettings m_settings{Settings::testQSettingsPath(), QSettings::IniFormat};
     QByteArray m_origHistory;
     QVariant m_origLastWarned;
-    QVariant m_origLastFlow;
     QVariant m_origLastTemp;
     QVariant m_origPendingAutoReset;
     QVariant m_origEstablishingAfterReset;
@@ -29,14 +28,12 @@ private slots:
     void init() { QTest::failOnWarning();
         m_origHistory = m_settings.value("steam/sessionHistory").toByteArray();
         m_origLastWarned = m_settings.value("steam/lastWarnedSession");
-        m_origLastFlow = m_settings.value("steam/lastTrackedFlow");
         m_origLastTemp = m_settings.value("steam/lastTrackedTemp");
         m_origPendingAutoReset = m_settings.value("steam/pendingAutoReset");
         m_origEstablishingAfterReset = m_settings.value("steam/establishingAfterReset");
         // Start each test with clean history
         m_settings.remove("steam/sessionHistory");
         m_settings.remove("steam/lastWarnedSession");
-        m_settings.remove("steam/lastTrackedFlow");
         m_settings.remove("steam/lastTrackedTemp");
         m_settings.remove("steam/pendingAutoReset");
         m_settings.remove("steam/establishingAfterReset");
@@ -52,11 +49,6 @@ private slots:
             m_settings.remove("steam/lastWarnedSession");
         else
             m_settings.setValue("steam/lastWarnedSession", m_origLastWarned);
-
-        if (!m_origLastFlow.isValid())
-            m_settings.remove("steam/lastTrackedFlow");
-        else
-            m_settings.setValue("steam/lastTrackedFlow", m_origLastFlow);
 
         if (!m_origLastTemp.isValid())
             m_settings.remove("steam/lastTrackedTemp");

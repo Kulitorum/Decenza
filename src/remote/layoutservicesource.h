@@ -3,7 +3,6 @@
 #include "rep_layoutservice_source.h"
 #include "serviceoperation.h"
 
-#include <QMetaObject>
 #include <QPointer>
 
 class SettingsNetwork;

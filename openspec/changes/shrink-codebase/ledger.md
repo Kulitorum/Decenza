@@ -178,6 +178,35 @@ Behaviour change: a bag change no longer starts a hidden inventory read, list re
 
 Checked: Qt Creator build clean, 204 of 204 tests. The live search's ordering code is untouched and covered by the four `orderByLinkState` tests in `tst_coffeebags` and by `tst_beansearchservice`. Not opened in the running app.
 
+### Removal (task 3.6)
+
+Done on branch `shrink-left-in-place`, 2026-12-11, from the two "Left in place" tables above. Each row was searched again over `src`, `qml`, `tests`, `tools`, `android`, `ios`, `resources` and `scripts` and read before it went.
+
+Removed:
+
+- The listener-less signals `recentShotContextReady`, `simulatedShotSaved`, `currentVideoChanged`, `bagLinkRecovered`, `uploadFailed` (seven emits) and `mcpApiKeyChanged` (no emitter; the property is now `CONSTANT`). `bagLinkRecovered`'s two tests now read `bagLinkRecoveryFinished`, and the repeat-recovery test asserts the cached answer it gives.
+- Write-only state: `m_lastSteamFlow` with its stored `steam/lastTrackedFlow` key, `m_lastUpdatedUtc`, `WeatherManager::m_lastUpdate`, `m_lastShotUrl`, `m_dyeBasketSummary`, both `m_frameWeightSkipSent`, `ShotTimingController::m_targetWeight` with `setTargetWeight`, `TareState::Pending`.
+- `FirmwareAssetCache`'s sidecar meta: `MetaJson`, `parseMeta`, `m_meta`, `m_metaLoaded`, `loadMetaFromDisk`, `metaPath`.
+- Uncalled functions: `ShotHistoryStorage::checkpoint`, `getDistinctBeanTypes`, `getDistinctGrinders`, `ProfileAnalyzer::canConvertToParams`, `FlowScale::reset` (its one caller now calls the identical `tare`), the `requestCreatePackageImpl` forwarder, `PipeElbowGeometry` and `PipeCapGeometry`.
+- The recipe service's `"deactivate"` operation arm and its guard.
+- `BeanBaseClient`: the unused `Settings*` constructor parameter (61 call sites), and with it the same parameter on `NativeBeanSearchServiceSource` and its `BeanSearchQuery`, whose only use was passing it on (main.cpp and seven test sites); the drain-loop guard, and the search handler's two `wasActive` conditionals, now one early return.
+- `linkStateRank` is file-local and `bagIdInvariantHolds` is inlined into its one assertion.
+- Eleven file-local `*_INFO` macros nothing used, `DECENZA_BLE_MSG_NOTIFY_SCHEDULED`, ten unread QML properties and seven `Theme.qml` properties. The `Theme[name]` lookups take their names from `ThemeManagementService.activeColors`, which holds none of the seven.
+- The unused includes and forward declaration listed above, including the iOS-only `Foundation` import in `profileimporter.cpp`, which nothing in the file used.
+
+Kept, with the reason:
+
+| Code | Why |
+|---|---|
+| The 19 unused `*_TAGGED` and `*_STDERR` macros in seven logging headers | `check_log_markers.py` finds helpers by naming pattern, so it does not need them, but each header's comment explains both suffixes. They go with task 2.1, which rewrites those comments. |
+| `emitLegacyCompletionSignals` | Seven of the nine legacy wrappers have shipped callers (`MainController`, the MCP recipe tools, `SettingsDye`). `RecipeStorage::requestArchived` and `EquipmentStorage::requestDeletePackage` are called only by tests: task 3.5. |
+| `MachineModel::DE1Plus`, `DE1Cafe` | Values the machine reports. |
+| `MicronScale::Provenance::CommunityEstimate` | Part of community relative grind, which task 3.4 rules on. |
+| `SettingsFirmwareTab.stateIdle` | One of a set mirroring an enum. |
+| The `layout.sample.*` keys | No translation file in the repo holds them, so nothing is left to remove. |
+| The four test-only `BeanBaseClient` setters | Task 3.5. |
+| `ScreensaverVideoManager::onDownloadFinished`, the `UnifiedBeanSearchModel` rename, the four-copy URL check | A missing log line, a rename and a duplication: none is dead code. They stay in the table above. |
+
 ### Needs approval before removal
 
 These are stored on users' devices, exposed over MCP, or part of a file format. Removing one changes something outside the source, so each is approved by name or left.

@@ -528,9 +528,6 @@ public:
     // so their isDbWorkIdle() is already write-only.
     bool isDbWriteWorkIdle() const;
 
-    // Checkpoint WAL to main database file
-    void checkpoint();
-
     // Thread-safe backup: a VACUUM INTO snapshot (WAL included) through a temporary connection.
     // Safe to call from any thread (does not use m_db).
     static QString createBackupStatic(const QString& dbPath, const QString& destPath);
@@ -827,9 +824,6 @@ private:
     // Column-name form; the column is checked against an allow-list because it is
     // interpolated into the SQL text and cannot be bound.
     QStringList getDistinctValues(const QString& column);
-    // Internal wrappers used as fallbacks by parametric methods when parameter is empty.
-    QStringList getDistinctBeanTypes();
-    QStringList getDistinctGrinders();
     QStringList getDistinctGrinderSettings();
     // Helper to apply smart sorting for grinder settings
     void sortGrinderSettings(QStringList& settings);

@@ -31,7 +31,6 @@
 #include <QThread>
 #include <functional>
 #include <memory>
-#include <limits>
 #include <utility>
 
 TranslationManager::TranslationManager(QNetworkAccessManager* networkManager, Settings* settings, QObject* parent)

@@ -142,7 +142,6 @@ private:
     double m_baselineTemperature = 0.0;
     double m_currentPressure = 0.0;
     double m_currentTemperature = 0.0;
-    int m_lastSteamFlow = 0;       // settings used for cached stats
     int m_lastSteamTemp = 0;
 
     // Live warning flags (reset per session)

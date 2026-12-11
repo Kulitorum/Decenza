@@ -168,17 +168,12 @@ bool isHttpUrl(const QUrl& url) {
 }
 }  // namespace
 
-BeanBaseClient::BeanBaseClient(QNetworkAccessManager* networkManager,
-                               Settings* settings, QObject* parent)
+BeanBaseClient::BeanBaseClient(QNetworkAccessManager* networkManager, QObject* parent)
     : QObject(parent)
     , m_networkManager(networkManager)
     , m_visualizerBaseUrl(QString::fromLatin1(kVisualizerBaseUrl))
     , m_archiveBaseUrl(QString::fromLatin1(kArchiveBaseUrl))
 {
-    // settings retained in the signature for call-site stability; the canonical
-    // (Visualizer) path is keyless, so no Settings access is needed here.
-    Q_UNUSED(settings);
-
     m_canonicalDebounceTimer.setSingleShot(true);
     m_canonicalDebounceTimer.setInterval(kCanonicalDebounceMs);
     connect(&m_canonicalDebounceTimer, &QTimer::timeout, this, [this]() {
@@ -220,7 +215,7 @@ void BeanBaseClient::doSendCanonicalSearch(const QString& query) {
     if (m_activeCanonicalReply) {
         // Supersede the in-flight request. abort() emits finished() SYNCHRONOUSLY
         // (same-thread direct connection), so detach the pointer FIRST: the
-        // handler then sees wasActive == false and stays silent, leaving this the
+        // handler then finds it is no longer active and stays silent, leaving this the
         // single terminal signal ("superseded") for the displaced query. Aborting
         // before clearing would let the handler also emit a spurious "network".
         QNetworkReply* superseded = m_activeCanonicalReply;
@@ -234,20 +229,12 @@ void BeanBaseClient::doSendCanonicalSearch(const QString& query) {
     m_activeCanonicalQuery = query;
     const auto body = readCapped(reply, kMaxCanonicalSearchResponseBytes);
     connect(reply, &QNetworkReply::finished, this, [this, reply, query, body]() {
-            const bool wasActive = m_activeCanonicalReply == reply;
-            if (wasActive)
-                m_activeCanonicalReply.clear();
-            if (body->truncated) {
-                if (wasActive)
-                    emit searchFailed(query, QStringLiteral("responseTooLarge"));
+            // A superseded reply was answered when it was superseded.
+            if (m_activeCanonicalReply != reply)
                 return;
-            }
-            if (reply->error() == QNetworkReply::OperationCanceledError) {
-                // Our own supersede-abort already emitted. An abort that was
-                // not ours has not. (A transfer timeout is TimeoutError and is
-                // reported below.)
-                if (wasActive)
-                    emit searchFailed(query, QStringLiteral("network"));
+            m_activeCanonicalReply.clear();
+            if (body->truncated) {
+                emit searchFailed(query, QStringLiteral("responseTooLarge"));
                 return;
             }
 
@@ -504,7 +491,6 @@ void BeanBaseClient::recoverBagLink(const QString& canonicalId, const QString& r
                 if (m_recoveredLinkById.contains(canonicalId)
                     || m_recoveredLinkById.size() < 512)
                     m_recoveredLinkById.insert(canonicalId, link);
-                emit bagLinkRecovered(canonicalId, link);
                 // Continue a pending image resolution that was waiting on it.
                 if (m_imageAwaitingLink.remove(canonicalId))
                     fetchProductPage(canonicalId, link);
@@ -1320,9 +1306,7 @@ void BeanBaseClient::finishLinkStateProbe(const QString& url, const QString& sta
     if (!guard)
         return;
     while (!m_linkStateQueued.isEmpty() && m_linkStateInFlight.size() < kMaxLinkProbesInFlight) {
-        const QString next = m_linkStateQueued.takeFirst();
-        if (!m_linkStateByUrl.contains(next) && !m_linkStateInFlight.contains(next))
-            startLinkStateProbe(next, /*useGet=*/false);
+        startLinkStateProbe(m_linkStateQueued.takeFirst(), /*useGet=*/false);
     }
 }
 

@@ -28,7 +28,6 @@ Item {
 
     // Colors - classic flip clock style
     readonly property color cardColor: "#2a2a2a"
-    readonly property color cardDarkColor: "#1a1a1a"
     readonly property color digitColor: "#f0f0f0"
     readonly property color outlineColor: "#404040"
     readonly property real outlineWidth: 2

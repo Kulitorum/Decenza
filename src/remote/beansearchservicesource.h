@@ -9,15 +9,14 @@
 #include <memory>
 
 class CoffeeBagStorage;
-class Settings;
 class BeanSearchQuery;
 
 class NativeBeanSearchServiceSource final : public BeanSearchStateSimpleSource
 {
     Q_OBJECT
 public:
-    NativeBeanSearchServiceSource(CoffeeBagStorage* bagStorage, Settings* settings,
-                                  QString databasePath, QObject* parent = nullptr);
+    NativeBeanSearchServiceSource(CoffeeBagStorage* bagStorage, QString databasePath,
+                                  QObject* parent = nullptr);
     ~NativeBeanSearchServiceSource() override;
 
     void search(QString requestId, QString cancelRequestId,
@@ -34,7 +33,6 @@ private:
     bool finish(BeanSearchQuery* query);
 
     QPointer<CoffeeBagStorage> m_bagStorage;
-    QPointer<Settings> m_settings;
     QString m_databasePath;
     ServiceRequestIds m_requests;
     QHash<QString, BeanSearchQuery*> m_queries;

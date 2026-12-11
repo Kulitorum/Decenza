@@ -4,7 +4,6 @@
 #include <QTimer>
 
 #define SMARTCHEF_LOG(msg)  SCALE_LOG("SmartChefScale", msg)
-#define SMARTCHEF_INFO(msg) SCALE_INFO("SmartChefScale", msg)
 #define SMARTCHEF_WARN(msg) SCALE_WARN("SmartChefScale", msg)
 
 SmartChefScale::SmartChefScale(ScaleBleTransport* transport, QObject* parent)

@@ -1,7 +1,6 @@
 #include "core/diagnosticlogging.h"
 
 #define PROVIDER_DEBUG(tag) DECENZA_SUBSYS_VALUE_STREAM(diagnosticOwner(), tag, qDebug) << diagnosticFields()
-#define PROVIDER_INFO(tag) DECENZA_SUBSYS_VALUE_STREAM(diagnosticOwner(), tag, qInfo) << diagnosticFields()
 #define PROVIDER_WARN(tag) DECENZA_SUBSYS_VALUE_STREAM(diagnosticOwner(), tag, qWarning) << diagnosticFields()
 #include "aiprovider.h"
 #include "airequestshape.h"

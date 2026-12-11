@@ -4,7 +4,6 @@
 #include <QTimer>
 
 #define FELICITA_LOG(msg)  SCALE_LOG("FelicitaScale", msg)
-#define FELICITA_INFO(msg) SCALE_INFO("FelicitaScale", msg)
 #define FELICITA_WARN(msg) SCALE_WARN("FelicitaScale", msg)
 
 FelicitaScale::FelicitaScale(ScaleBleTransport* transport, QObject* parent)

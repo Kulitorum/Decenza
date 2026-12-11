@@ -497,7 +497,6 @@ private:
     QString m_dyeEquipmentName;  // active package display name (resolved, not persisted)
     QString m_dyeBasketBrand;    // active package basket identity (resolved, not persisted)
     QString m_dyeBasketModel;
-    QString m_dyeBasketSummary;  // registry summary of the active basket (resolved)
     QString m_dyePuckPrepCanonical;  // active package puck-prep canonical string (resolved)
     mutable QString m_dyeGrinderSettingCache;
     mutable int m_dyeGrinderRpmCache = 0;

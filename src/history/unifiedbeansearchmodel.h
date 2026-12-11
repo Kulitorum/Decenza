@@ -38,14 +38,6 @@ public:
         CanonicalOnly   = 4,  // Bean Base autocomplete only
     };
 
-    // A real (set) bag id is exclusive to Inventory-tier rows (every other
-    // tier carries bagId == -1). Expressed in enum terms so mergeLanes can
-    // assert it directly. Shares the bag-id threshold with bagIdIsSet() so the
-    // two can't drift.
-    static constexpr bool bagIdInvariantHolds(Tier tier, qint64 bagId) {
-        return !bagIdIsSet(bagId) || tier == Tier::Inventory;
-    }
-
     // Distinct coffees from the shot history, newest first, capped at
     // `limit`. Grouped on the Bean Base id, else BagJoin's identity key, with a C++
     // post-merge of linked+unlinked duplicates.
@@ -74,5 +66,4 @@ public:
     // The product URL carried in a row's beanBaseData blob; empty when it has
     // none.
     static QString rowLink(const QVariantMap& row);
-    static int linkStateRank(const QString& state);
 };

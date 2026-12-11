@@ -1066,7 +1066,6 @@ QtObject {
     readonly property int buttonRadius: scaled(12)
     readonly property int cardRadius: scaled(16)
     readonly property int standardMargin: scaled(16)
-    readonly property int smallMargin: scaled(8)
     readonly property int graphLineWidth: Math.max(1, scaled(1))
 
     // Layout constants
@@ -1091,16 +1090,12 @@ QtObject {
     readonly property int dialogPadding: scaled(24)
 
     // Settings columns
-    readonly property int settingsColumnMin: scaled(280)
-    readonly property int settingsColumnMax: scaled(400)
 
     // Gauges
-    readonly property int gaugeSize: scaled(120)
 
     // Charts
     readonly property int chartMarginSmall: scaled(10)
     readonly property int chartMarginLarge: scaled(40)
-    readonly property int chartFontSize: scaled(14)
 
     // Shadows
     readonly property color shadowColor: "#40000000"
@@ -1108,8 +1103,6 @@ QtObject {
     readonly property color imageCaptionBackgroundColor: "#99000000"
 
     // Button states
-    readonly property color buttonDefault: primaryColor
-    readonly property color buttonHover: Qt.lighter(primaryColor, 1.1)
     readonly property color buttonPressed: Qt.darker(primaryColor, 1.1)
     property color buttonDisabled: _c("buttonDisabled", Settings.theme.customThemeColors.buttonDisabled || "#555555")
 

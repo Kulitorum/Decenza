@@ -41,7 +41,7 @@ class ShotTimingController : public QObject {
     Q_PROPERTY(bool sawSettling READ isSawSettling NOTIFY sawSettlingChanged)
 
 public:
-    enum class TareState { Idle, Pending, Complete };
+    enum class TareState { Idle, Complete };
     Q_ENUM(TareState)
 
     explicit ShotTimingController(DE1Device* device, QObject* parent = nullptr);
@@ -59,7 +59,6 @@ public:
     void setScale(ScaleDevice* scale);
     void setSettings(Settings* settings);
     void setMachineState(MachineState* machineState);
-    void setTargetWeight(double weight);
     void setCurrentProfile(const Profile* profile);
 
     // Shot lifecycle
@@ -160,9 +159,7 @@ private:
     double m_flowRate = 0;
     double m_smoothedFlowRate = 0.0;  // EMA-smoothed flow rate for display/recording
     bool m_flowRateInitialized = false; // First sample bootstraps EMA
-    double m_targetWeight = 0;
     bool m_stopAtWeightTriggered = false;
-    int m_frameWeightSkipSent = -1;  // Frame for which we've sent weight-based skip
     QSet<int> m_weightExitFrames;    // Frames that exited due to weight (for transition reason tracking)
     int m_currentFrameNumber = -1;   // Current frame number from shot samples
     bool m_extractionStarted = false; // True after frame 0 seen (preheating complete)

@@ -17,13 +17,6 @@
 class ProfileAnalyzer {
 public:
     /**
-     * Analyze a profile and determine if it can be represented by a parameter editor.
-     * @param profile The profile to analyze
-     * @return true if the profile matches a pattern a parameter editor can represent
-     */
-    static bool canConvertToParams(const Profile& profile);
-
-    /**
      * Extract ProfileParams from a frame-based profile.
      *
      * For a D-Flow or A-Flow profile this dispatches to the matching transcription

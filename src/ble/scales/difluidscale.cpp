@@ -4,7 +4,6 @@
 #include <QTimer>
 
 #define DIFLUID_LOG(msg)  SCALE_LOG("DifluidScale", msg)
-#define DIFLUID_INFO(msg) SCALE_INFO("DifluidScale", msg)
 #define DIFLUID_WARN(msg) SCALE_WARN("DifluidScale", msg)
 
 DifluidScale::DifluidScale(ScaleBleTransport* transport, QObject* parent)

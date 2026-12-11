@@ -4,7 +4,6 @@
 #include <QTimer>
 
 #define TIMEMORE_LOG(msg)  SCALE_LOG("TimemoreScale", msg)
-#define TIMEMORE_INFO(msg) SCALE_INFO("TimemoreScale", msg)
 #define TIMEMORE_WARN(msg) SCALE_WARN("TimemoreScale", msg)
 
 // Timemore Dot/Duo BLE protocol

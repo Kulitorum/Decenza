@@ -932,8 +932,6 @@ void AIManager::requestRecentShotContextFor(AIConversation* conversation,
         context.shotId = 0;
         context.serial = ++m_contextSerial;
         emit conversationContextReady(conversation);
-        if (conversation == m_conversation)
-            emit recentShotContextReady();
         return;
     }
 
@@ -1002,8 +1000,6 @@ void AIManager::emitRecentShotContext(AIConversation* conversation,
         return;
     if (serial != it->serial) {
         emit conversationContextReady(conversation);
-        if (conversation == m_conversation)
-            emit recentShotContextReady();
         return;
     }
     it->blocks = blocks;
@@ -1017,8 +1013,6 @@ void AIManager::emitRecentShotContext(AIConversation* conversation,
     // enrichUserPromptObject included it. The payload QML sends is assembled
     // once, by buildConversationUserPromptFor, from this conversation's cache.
     emit conversationContextReady(conversation);
-    if (conversation == m_conversation)
-        emit recentShotContextReady();
 }
 
 QString AIManager::buildConversationUserPromptFor(AIConversation* conversation,

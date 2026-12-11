@@ -3,38 +3,6 @@
 #include <QDebug>
 #include <cmath>
 
-bool ProfileAnalyzer::canConvertToParams(const Profile& profile) {
-    const auto& steps = profile.steps();
-
-    // Need at least 2 frames (Fill + Pour) and at most 9 frames
-    // D-Flow: Fill → [Infuse] → Pour
-    // A-Flow: Fill → [Infuse] → [2ndFill] → [Pause] → [RampUp] → [RampDown] → PourStart → Pour
-    if (steps.size() < 2 || steps.size() > 9) {
-        return false;
-    }
-
-    // Check for basic D-Flow pattern
-    // Pattern 1: Fill → Pour (2 frames)
-    // Pattern 2: Fill → Infuse → Pour (3 frames)
-    // First frame should be a fill frame
-    if (!isFillFrame(steps[0])) {
-        return false;
-    }
-
-    // Last frame should be a pour frame
-    int pourIndex = static_cast<int>(steps.size()) - 1;
-
-    if (pourIndex < 1) {
-        return false;
-    }
-
-    if (!isPourFrame(steps[pourIndex])) {
-        return false;
-    }
-
-    return true;
-}
-
 namespace {
 
 // The plugins' two rounding helpers (de1app vars.tcl), used verbatim wherever

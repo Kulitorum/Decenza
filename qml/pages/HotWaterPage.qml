@@ -237,7 +237,6 @@ T.Page {
     Tr { id: pageTitleText; key: "hotwater.title"; fallback: "Hot Water"; visible: false }
 
     property bool isDispensing: MachineState.phase === MachineState.Phase.HotWater || AppShell.debugLiveView
-    property int editingVesselIndex: -1
 
     property bool isVolumeMode: String(presetDraft.values.mode || RecipeContext.preferences.waterVolumeMode) === "volume"
     // The -/+ target buttons are offered only with a physical scale, never the flow-scale estimate.

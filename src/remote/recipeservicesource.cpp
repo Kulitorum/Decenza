@@ -501,17 +501,6 @@ void NativeRecipeServiceSource::execute(QString requestId, QString operation,
         return;
     }
 
-    if (operation == QLatin1String("deactivate")) {
-        if (!fields.isEmpty() || !expectedEditable.isEmpty() || !m_deactivateRecipe) {
-            finishOperation(requestId, operation, false, recipeId,
-                            m_deactivateRecipe ? QStringLiteral("invalidRequest") : QStringLiteral("disconnected"));
-            return;
-        }
-        m_deactivateRecipe();
-        finishOperation(requestId, operation, true, -1, QString());
-        return;
-    }
-
     finishOperation(requestId, operation, false, recipeId, QStringLiteral("unknownOperation"));
 }
 

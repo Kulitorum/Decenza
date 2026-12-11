@@ -4,7 +4,6 @@
 #include <QTimer>
 
 #define HIROIA_LOG(msg)  SCALE_LOG("HiroiaScale", msg)
-#define HIROIA_INFO(msg) SCALE_INFO("HiroiaScale", msg)
 #define HIROIA_WARN(msg) SCALE_WARN("HiroiaScale", msg)
 
 HiroiaScale::HiroiaScale(ScaleBleTransport* transport, QObject* parent)

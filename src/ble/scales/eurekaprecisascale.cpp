@@ -4,7 +4,6 @@
 #include <QTimer>
 
 #define EUREKA_LOG(msg)  SCALE_LOG("EurekaPrecisaScale", msg)
-#define EUREKA_INFO(msg) SCALE_INFO("EurekaPrecisaScale", msg)
 #define EUREKA_WARN(msg) SCALE_WARN("EurekaPrecisaScale", msg)
 
 EurekaPrecisaScale::EurekaPrecisaScale(ScaleBleTransport* transport, QObject* parent)

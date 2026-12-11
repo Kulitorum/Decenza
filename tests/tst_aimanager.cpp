@@ -974,7 +974,7 @@ private slots:
         auto* provider = fake.get();
         connect(provider, &AIProvider::analysisComplete, &mgr, &AIManager::onAnalysisComplete);
         mgr.m_openaiProvider = std::move(fake);
-        BeanBaseClient beans(&nam, &settings);
+        BeanBaseClient beans(&nam);
         NativeBeanUiServiceSource source(&beans, &mgr, &settings, nullptr, nullptr);
         QSignalSpy results(&source, &BeanUiStateSource::result);
         const QString url = QStringLiteral("https://roaster.example/bag");
@@ -1029,7 +1029,7 @@ private slots:
         Settings settings;
         AiSettingsGuard guard(&settings);
         AIManager mgr(&nam, &settings);
-        BeanBaseClient beans(&nam, &settings);
+        BeanBaseClient beans(&nam);
         NativeBeanUiServiceSource source(&beans, &mgr, &settings, nullptr, nullptr);
         QSignalSpy results(&source, &BeanUiStateSource::result);
 

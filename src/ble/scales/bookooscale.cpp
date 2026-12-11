@@ -5,7 +5,6 @@
 #include <QTimer>
 
 #define BOOKOO_LOG(msg)  SCALE_LOG("BookooScale", msg)
-#define BOOKOO_INFO(msg) SCALE_INFO("BookooScale", msg)
 #define BOOKOO_WARN(msg) SCALE_WARN("BookooScale", msg)
 
 BookooScale::BookooScale(ScaleBleTransport* transport, QObject* parent)

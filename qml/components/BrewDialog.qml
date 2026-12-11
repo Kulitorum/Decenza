@@ -76,8 +76,6 @@ DecenzaDialog {
     property string _applyRequestId: ""
     property string _profileTemperatureRequestId: ""
     property double _profileTemperatureTarget: 0
-    property string _yieldRecipeRequestId: ""
-    property string _yieldBagRequestId: ""
     property string _lastDialogLoadedProfileFilename: ""
     property string _originalProfileFilename: ""
     property var _profileLoadRequests: ({})
@@ -96,7 +94,6 @@ DecenzaDialog {
     property var _openedBagId: -1
     property var _openedBagYield: ({})
     property double _observedBeanWeight: 0
-    property string _profileErrorText: ""
     property bool _applyPending: false
     property bool staleBrewSettings: false
     readonly property bool hostWritePending: _applyPending || _profileTemperatureRequestId.length > 0
@@ -112,7 +109,6 @@ DecenzaDialog {
     readonly property var currentProfile: currentProfileSummary
     readonly property string equipmentBrand: preferences.dyeGrinderBrand || ""
     readonly property string equipmentModel: preferences.dyeGrinderModel || ""
-    readonly property bool equipmentRpmCapable: preferences.grinderRpmCapable === true
     // Show the package's display name (defaults to "{brand} {model}"), not the
     // raw grinder identity (add-equipment-packages).
     readonly property string equipmentLabel: preferences.dyeEquipmentName || ""

@@ -92,14 +92,6 @@ Rectangle {
         return d.items || []
     }
     readonly property string itemContent: entryItemData.content || ""
-    readonly property string itemEmoji: entryItemData.emoji || ""
-    readonly property string itemBgColor: entryItemData.backgroundColor || ""
-    readonly property bool itemHasEmoji: itemEmoji !== ""
-    readonly property bool itemEmojiIsSvg: itemHasEmoji && itemEmoji.indexOf("qrc:") === 0
-    readonly property string itemAction: entryItemData.action || ""
-    readonly property bool itemHasAction: itemAction !== "" ||
-        (entryItemData.longPressAction || "") !== "" ||
-        (entryItemData.doubleclickAction || "") !== ""
 
     // Zone name for zone entries
     readonly property string entryZoneName: {

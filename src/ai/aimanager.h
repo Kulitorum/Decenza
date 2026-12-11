@@ -444,9 +444,6 @@ signals:
     void testResultChanged();
     void ollamaModelsChanged();
     void conversationIndexChanged();
-    // Bare notification: the context blocks for the pending shot have resolved
-    // and are cached. Carries no payload — see emitRecentShotContext.
-    void recentShotContextReady();
     void conversationContextReady(AIConversation* conversation);
 
 private slots:
@@ -516,7 +513,7 @@ private:
     void touchConversationEntry(const QString& key);
     void evictOldestConversation();
 
-    // Cache the resolved context blocks and emit `recentShotContextReady`
+    // Cache the resolved context blocks and emit `conversationContextReady`
     // (empty when stale). `requestRecentShotContext`'s main-thread lambda calls
     // this after the background DB work resolves; the cached blocks are what
     // `buildConversationUserPromptFor` folds into the turn's payload.

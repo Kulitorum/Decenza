@@ -2337,7 +2337,7 @@ int main(int argc, char *argv[])
         if (domain == QLatin1String("waterVessel")) mainController.applySelectedWaterVessel();
         else if (domain == QLatin1String("flush")) mainController.applyFlushSettings();
     });
-    NativeBeanSearchServiceSource beanSearchServiceSource(mainController.bagStorage(), &settings,
+    NativeBeanSearchServiceSource beanSearchServiceSource(mainController.bagStorage(),
         mainController.shotHistory()->databasePath());
     NativeBeanUiServiceSource beanUiServiceSource(mainController.beanbase(), &aiManager, &settings,
         mainController.visualizerSync(), mainController.bagStorage());

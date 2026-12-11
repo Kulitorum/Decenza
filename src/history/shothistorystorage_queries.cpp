@@ -1991,23 +1991,6 @@ QStringList ShotHistoryStorage::getDistinctValues(const QString& column)
                        "WHERE %1 IS NOT NULL AND %1 != '' ORDER BY %1").arg(expr, joins));
 }
 
-QStringList ShotHistoryStorage::getDistinctBeanTypes()
-{
-    return getDistinctValues("bean_type");
-}
-
-QStringList ShotHistoryStorage::getDistinctGrinders()
-{
-    // Grinder models come from the equipment inventory, not the dropped
-    // shots.grinder_model column (add-equipment-packages task 4.2). All grinder
-    // items across every package (inventory or superseded) so history retains
-    // sold/retired grinders.
-    return queryDistinctList(
-        QStringLiteral("SELECT DISTINCT model FROM equipment_items "
-                       "WHERE kind = 'grinder' AND model IS NOT NULL AND model != '' "
-                       "ORDER BY model"));
-}
-
 QStringList ShotHistoryStorage::getDistinctGrinderSettings()
 {
     QStringList settings = getDistinctValues("grinder_setting");

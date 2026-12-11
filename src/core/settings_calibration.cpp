@@ -11,7 +11,6 @@
 // an individual shot's stop.
 #define SAWC_LOG(msg)  SAW_LOG_STDERR("Learning", msg)
 #define SAWC_WARN(msg) SAW_WARN_STDERR("Learning", msg)
-#define SAWC_INFO(msg) SAW_INFO_STDERR("Learning", msg)
 
 #include <QDateTime>
 #include <QJsonDocument>

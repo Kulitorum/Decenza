@@ -358,7 +358,6 @@ signals:
     void downloadProgressChanged();
     void isDownloadingChanged();
 
-    void currentVideoChanged();
     void videoReady(const QString& localPath);
     void imageDisplayDurationChanged();
     void personalMediaChanged();
@@ -463,7 +462,6 @@ private:
     QString m_catalogUrl;
     QString m_lastETag;
     bool m_isRefreshing = false;
-    QDateTime m_lastUpdatedUtc;
     QList<VideoItem> m_catalog;
     QNetworkReply* m_catalogReply = nullptr;
 

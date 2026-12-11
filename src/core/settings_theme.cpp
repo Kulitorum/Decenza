@@ -8,8 +8,6 @@
 #include "screensaver/backgroundimagecatalog.h"
 #include "settings.h"
 
-#include <QStandardPaths>
-#include <QDir>
 #include <QFile>
 #include <QUrl>
 #include <QtMath>
