@@ -1259,13 +1259,15 @@ private slots:
         QVERIFY(linkSpy.wait(3000));
         QCOMPARE(linkSpy.first().at(0).toString(), QString("canon-img-3"));
         QCOMPARE(linkSpy.first().at(1).toString(), QString(base + "/product"));
+        // A product-page fetch chained from the search would still be out here.
+        QTRY_VERIFY_WITH_TIMEOUT(!requestOut(server.baseUrl()), 5000);
         QCOMPARE(server.requestCount(), 1);  // the search only
 
         // A second attempt answers from the first, with no request.
         client.recoverBagLink("canon-img-3", "Milk Blend");
         QCOMPARE(linkSpy.count(), 2);
         QCOMPARE(linkSpy.last().at(1).toString(), QString(base + "/product"));
-        QCOMPARE(server.requestCount(), 1);
+        QVERIFY(!requestOut(server.baseUrl()));
     }
 
     // A snapshot page is fetched in its `id_` form, whose og:image still names

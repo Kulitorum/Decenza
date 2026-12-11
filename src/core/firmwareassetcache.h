@@ -5,9 +5,6 @@
 
 #include <QByteArray>
 #include <QList>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QJsonValue>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -122,9 +119,7 @@ public:
     // production firmware path no longer performs network requests.
     void setNetworkManager(QNetworkAccessManager* manager);
 
-    // Override the cache root (defaults to
-    // QStandardPaths::AppDataLocation/firmware). Tests point this at a
-    // QTemporaryDir to isolate from the user's real cache.
+    // Tests point this at a QTemporaryDir; without it the bundled resources are used.
     void setCacheRoot(const QString& absolutePath);
 
     // Product firmware channel. Default is Channel::Stable.
@@ -138,9 +133,6 @@ public:
     QString selectedChannelLabel() const;
     QString selectedReleaseNotes() const;
     bool usesBundledSource() const { return !hasCacheOverride(); }
-
-    // Wipe legacy cache override files. Bundled resources are never removed.
-    void clearCache();
 
 public slots:
     // Cheap availability check. Always emits checkFinished exactly once.
@@ -160,13 +152,12 @@ signals:
 
 private:
     bool hasCacheOverride() const;
-    void ensureCacheDir() const;
     void failDownload(const QString& reason);
 
     QNetworkAccessManager* m_manager      = nullptr;
     bool                   m_ownsManager  = false;
 
-    QString  m_cacheRoot;                     // set lazily to AppDataLocation
+    QString  m_cacheRoot;                     // empty unless a test sets it
 
     uint32_t       m_installedVersion = 0;
     Channel        m_channel = Channel::Stable;

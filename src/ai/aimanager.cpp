@@ -909,14 +909,9 @@ void AIManager::setShotHistoryStorage(ShotHistoryStorage* storage)
 // identical to what the MCP `recentAdvice` JSON array carries for the same
 // inputs (turnsAgo/recommendation/structuredNext/userResponse).
 
-void AIManager::requestRecentShotContext(const QVariant& shotData, qint64 contextShotId)
-{
-    requestRecentShotContextFor(m_conversation, shotData, contextShotId);
-}
-
-void AIManager::requestRecentShotContextFor(AIConversation* conversation,
-                                            const QVariant& shotData,
-                                            qint64 contextShotId)
+void AIManager::requestRecentShotContext(AIConversation* conversation,
+                                         const QVariant& shotData,
+                                         qint64 contextShotId)
 {
     if (!conversation)
         return;

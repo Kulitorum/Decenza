@@ -40,8 +40,7 @@ constexpr auto kVisualizerBaseUrl = "https://visualizer.coffee";
 constexpr int kCanonicalDebounceMs = 350;
 
 // Stalled-connection guard on every request (matches shotserver/aiprovider).
-// Surfaces as TimeoutError (Qt 6.12 qnetworkreplyhttpimpl.cpp:2143), where our
-// own abort() is OperationCanceledError.
+// Surfaces as TimeoutError (Qt 6.12 qnetworkreplyhttpimpl.cpp:2143).
 constexpr int kTransferTimeoutMs = 15000;
 
 // The availability API gives up after 5 s by default and answers an empty

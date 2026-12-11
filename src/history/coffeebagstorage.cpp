@@ -1,8 +1,6 @@
 #include "core/diagnosticlogging.h"
 #include "coffeebagstorage.h"
 #include "bagjoin.h"
-#include "core/appsettings.h"
-#include "core/settings.h"   // Settings::testQSettingsPath() under DECENZA_TESTING
 #include "core/dbutils.h"
 #include "core/yieldspec.h"
 #include "network/beanbase_blob.h"
@@ -18,7 +16,6 @@
 #include <QDate>
 #include <algorithm>
 #include <QDateTime>
-#include <QSettings>
 #include <QSet>
 #include <QThread>
 #include <QDebug>

@@ -9,8 +9,8 @@
 //   - filtered queries: requestShotsFiltered + buildFilterQuery + parseFilterMap +
 //     formatFtsQuery (FTS5 query construction) + s_sortColumnMap (sort-column whitelist).
 //   - recents-by-kbId: loadRecentShotsByKbIdStatic.
-//   - distinct-value getters: queryDistinctList + getDistinctValues +
-//     getDistinct* getters + s_allowedColumns whitelist + sortGrinderSettings.
+//   - distinct-value getters: queryDistinctList + getDistinct* getters +
+//     sortGrinderSettings.
 //   - auto-favorites: requestAutoFavorites + requestAutoFavoriteGroupDetails.
 //   - grinder context: queryGrinderContext.
 
@@ -1965,35 +1965,11 @@ QString ShotHistoryStorage::grinderModelMatchSql(const QString& placeholder)
         .arg(placeholder);
 }
 
-static const QStringList s_allowedColumns = {
-    "profile_name", "bean_brand", "bean_type",
-    "grinder_setting", "barista", "roast_level"
-};
-
-QStringList ShotHistoryStorage::getDistinctValues(const QString& column)
-{
-    // The column name is interpolated, not bound — SQLite cannot bind an
-    // identifier — so it must come from the allow-list or not at all.
-    if (!s_allowedColumns.contains(column)) {
-        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "getDistinctValues: rejected column" << column;
-        return {};
-    }
-    QString expr = column;
-    QString joins;
-    for (const BagJoin::Column& c : BagJoin::columns()) {
-        if (column == QLatin1String(c.column)) {
-            expr = BagJoin::col(c.field, QStringLiteral("shots"));
-            joins = BagJoin::joins(QStringLiteral("shots"));
-        }
-    }
-    return queryDistinctList(
-        QStringLiteral("SELECT DISTINCT %1 FROM shots %2 "
-                       "WHERE %1 IS NOT NULL AND %1 != '' ORDER BY %1").arg(expr, joins));
-}
-
 QStringList ShotHistoryStorage::getDistinctGrinderSettings()
 {
-    QStringList settings = getDistinctValues("grinder_setting");
+    QStringList settings = queryDistinctList(QStringLiteral(
+        "SELECT DISTINCT grinder_setting FROM shots "
+        "WHERE grinder_setting IS NOT NULL AND grinder_setting != '' ORDER BY grinder_setting"));
     sortGrinderSettings(settings);
     return settings;
 }

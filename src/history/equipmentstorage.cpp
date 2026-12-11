@@ -1014,7 +1014,7 @@ qint64 EquipmentStorage::createPackageWithGrinderStatic(QSqlDatabase& db, Equipm
     // deliberately carries no uniqueness guard: same-grinder packages that differ
     // only by basket or puck prep are distinct gear and both derive
     // "{brand} {model}". Active-name uniqueness (block-duplicate-active-names) is
-    // enforced one level up, in requestCreatePackageWithCompletion / requestUpdatePackage, and
+    // enforced in createPackageStatic and requestUpdatePackage, and
     // applies to a name the USER entered or changed. Direct callers here —
     // migration and device import — reproduce gear the user already owns rather
     // than accept new input, so they are correctly exempt.

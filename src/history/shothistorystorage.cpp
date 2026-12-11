@@ -3991,7 +3991,7 @@ void ShotHistoryStorage::requestUpdateShotMetadataForRequest(const QString& requ
     });
 }
 
-// Note: getDistinctValues / requestDistinct* / requestAutoFavorites* /
+// Note: getDistinct* / requestDistinct* / requestAutoFavorites* /
 // queryGrinderContext all live in shothistorystorage_queries.cpp.
 
 void ShotHistoryStorage::updateTotalShots()

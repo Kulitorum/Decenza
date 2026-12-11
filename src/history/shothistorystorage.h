@@ -821,9 +821,6 @@ private:
     // Run a SELECT DISTINCT against m_db and return the non-empty values.
     // THE single place these getters touch the database.
     QStringList queryDistinctList(const QString& sql, const QVariantList& binds = {});
-    // Column-name form; the column is checked against an allow-list because it is
-    // interpolated into the SQL text and cannot be bound.
-    QStringList getDistinctValues(const QString& column);
     QStringList getDistinctGrinderSettings();
     // Helper to apply smart sorting for grinder settings
     void sortGrinderSettings(QStringList& settings);

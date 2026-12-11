@@ -446,6 +446,7 @@ private:
     void writeThroughToActivePackage(const QString& field, const QVariant& value);
     // Refresh the grinder-identity display cache from a resolved package map.
     void applyEquipmentIdentity(const QVariantMap& pkg);
+    void applyBasketAndPuckPrep(const QVariantMap& pkg);
 
     mutable AppSettings m_settings;
     CoffeeBagStorage* m_bagStorage = nullptr;    // Non-owning; attached post-init.

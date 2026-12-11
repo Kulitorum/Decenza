@@ -354,7 +354,6 @@ public:
         ProfileReferenceCountCompletion completion);
 
     Q_INVOKABLE void requestInventory();                   // archived = false, MRU order
-    Q_INVOKABLE void requestArchived();                    // archived = true, MRU order
     void requestInventoryWithCompletion(QObject* context, InventoryCompletion completion,
                                          bool archived = false);
 
@@ -543,7 +542,6 @@ public:
 
 signals:
     void inventoryReady(const QVariantList& recipes);
-    void archivedReady(const QVariantList& recipes);
     void lastEquipmentForDrinkTypeReady(const QString& drinkType, qint64 equipmentId);
     void recipeReady(qint64 recipeId, const QVariantMap& recipe); // map empty if not found
     // Terminal failure signal for requestRecipe(), emitted instead of

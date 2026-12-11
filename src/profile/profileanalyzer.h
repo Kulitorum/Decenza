@@ -9,10 +9,6 @@
  *
  * This enables the D-Flow/A-Flow editor to work with imported D-Flow-style profiles
  * that were created with the D-Flow plugin but only have the generated frames.
- *
- * Detection patterns:
- * - Simple D-Flow: Fill → Infuse → Pour (3 frames)
- * - Complex profiles: More than 9 frames or non-matching patterns → not convertible
  */
 class ProfileAnalyzer {
 public:

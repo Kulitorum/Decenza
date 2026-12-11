@@ -28,7 +28,7 @@ struct ShotSample;
  *
  * Responsibilities:
  * 1. Shot timing using DE1's BLE timer
- * 2. Tare state machine (Idle -> Pending -> Complete)
+ * 2. Tare state (Idle -> Complete)
  * 3. Weight-to-timestamp synchronization
  * 4. Stop-at-weight detection
  * 5. Per-frame weight exit detection

@@ -100,7 +100,7 @@ void EurekaPrecisaScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid
     setConnected(true);
 
     // de1app uses 200ms delay for Eureka Precisa
-    EUREKA_LOG("Scheduling notification enable in 200ms (de1app timing)");
+    EUREKA_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(200));
     QTimer::singleShot(200, this, [this]() {
         if (!m_transport || !m_characteristicsReady) return;
         EUREKA_LOG("Enabling notifications (200ms)");

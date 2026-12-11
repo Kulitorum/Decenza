@@ -100,7 +100,7 @@ void FelicitaScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& ser
     setConnected(true);
 
     // de1app waits 2000ms before enabling Felicita notifications
-    FELICITA_LOG("Scheduling notification enable in 2000ms (de1app timing)");
+    FELICITA_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(2000));
     QTimer::singleShot(2000, this, [this]() {
         if (!m_transport || !m_characteristicsReady) return;
         FELICITA_LOG("Enabling notifications (2000ms)");

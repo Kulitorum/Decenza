@@ -150,7 +150,7 @@ void DifluidScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& serv
     setConnected(true);
 
     // de1app uses 100ms delay for Difluid
-    DIFLUID_LOG("Scheduling notification enable in 100ms (de1app timing)");
+    DIFLUID_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(100));
     QTimer::singleShot(100, this, [this]() {
         // resetLinkState() clears m_characteristicsReady and m_serviceUuid together, so
         // this one check covers a link that dropped inside the 100ms window.

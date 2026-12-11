@@ -4,13 +4,14 @@
 #include <limits>
 
 #include <QCryptographicHash>
-#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QLoggingCategory>
 #include <QNetworkAccessManager>
-#include <QStandardPaths>
 
 Q_LOGGING_CATEGORY(firmwareLog, "decenza.firmware")
 
@@ -254,9 +255,8 @@ bool FirmwareAssetCache::hasCacheOverride() const {
 void FirmwareAssetCache::setChannel(Channel channel) {
     if (m_channel == channel) return;
     m_channel = channel;
-    if (hasCacheOverride()) {
-        clearCache();
-    }
+    if (hasCacheOverride())
+        QFile::remove(cachePath());
 }
 
 QString FirmwareAssetCache::cachePath() const {
@@ -265,7 +265,7 @@ QString FirmwareAssetCache::cachePath() const {
         const auto entry = selectedEntry(&error);
         return entry ? entry->resourcePath() : QString();
     }
-    ensureCacheDir();
+    QDir().mkpath(m_cacheRoot);
     return QDir(m_cacheRoot).filePath(QStringLiteral("bootfwupdate.dat"));
 }
 
@@ -276,20 +276,6 @@ std::optional<Header> FirmwareAssetCache::cachedHeader() const {
     }
     QByteArray bytes = f.read(HEADER_SIZE);
     return parseHeader(bytes);
-}
-
-void FirmwareAssetCache::clearCache() {
-    if (hasCacheOverride())
-        QFile::remove(cachePath());
-}
-
-void FirmwareAssetCache::ensureCacheDir() const {
-    if (m_cacheRoot.isEmpty()) {
-        const_cast<FirmwareAssetCache*>(this)->m_cacheRoot =
-            QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
-                .filePath(QStringLiteral("firmware"));
-    }
-    QDir().mkpath(m_cacheRoot);
 }
 
 void FirmwareAssetCache::failDownload(const QString& reason) {

@@ -387,7 +387,7 @@ void ConversationSessionSource::prepareShotConversation(const QString& clientId,
     m_manager->switchConversationFor(session.conversation, shot);
     publishState(clientId);
     if (shotId > 0) {
-        m_manager->requestRecentShotContextFor(session.conversation, shot, shotId);
+        m_manager->requestRecentShotContext(session.conversation, shot, shotId);
     } else {
         session.contextLoading = false;
         finish(clientId, requestId, QStringLiteral("openShot"), true);
@@ -485,7 +485,7 @@ void ConversationSessionSource::clear(QString clientId, QString requestId)
         session->contextRequestId = requestId;
         session->contextRequestOperation = QStringLiteral("clear");
         publishState(clientId);
-        m_manager->requestRecentShotContextFor(session->conversation, session->shot, session->shotId);
+        m_manager->requestRecentShotContext(session->conversation, session->shot, session->shotId);
     } else {
         session->contextConversation = nullptr;
         finish(clientId, requestId, QStringLiteral("clear"), true);

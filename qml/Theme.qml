@@ -1089,10 +1089,6 @@ QtObject {
     readonly property int dialogWidth: Math.max(scaled(280), windowWidth * 0.4)
     readonly property int dialogPadding: scaled(24)
 
-    // Settings columns
-
-    // Gauges
-
     // Charts
     readonly property int chartMarginSmall: scaled(10)
     readonly property int chartMarginLarge: scaled(40)

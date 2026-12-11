@@ -225,9 +225,8 @@ public:
     // out of the history", which stopped being true when the worker started
     // reading the shot from it; qint64 because that is what a shot id is
     // everywhere else.
-    Q_INVOKABLE void requestRecentShotContext(const QVariant& shotData, qint64 contextShotId);
-    void requestRecentShotContextFor(AIConversation* conversation, const QVariant& shotData,
-                                     qint64 contextShotId);
+    void requestRecentShotContext(AIConversation* conversation, const QVariant& shotData,
+                                  qint64 contextShotId);
     QString buildConversationUserPromptFor(AIConversation* conversation,
                                             const QVariant& shotData,
                                             const QString& question,

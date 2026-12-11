@@ -9,8 +9,6 @@
 #include "network/steamhealthsnapshot.h"
 
 // Tests for SteamDataModel session summaries and SteamHealthTracker trend detection.
-// SteamHealthTracker uses QSettings("DecentEspresso", "DE1Qt") — tests save/restore
-// the steam history key to avoid corrupting real data.
 
 class tst_SteamHealth : public QObject {
     Q_OBJECT
