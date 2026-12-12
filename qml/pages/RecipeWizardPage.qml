@@ -3946,6 +3946,9 @@ T.Page {
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
+                            // As the cards (whose implicit width is 0): the switch and hint
+                            // report their unwrapped text width, which would claim the column.
+                            Layout.preferredWidth: 0
                             visible: steamRow.visible && !wizardPage.fHeaterOff
                                 && wizardPage.fPitcherName !== "" && wizardPage.fProfileTitle !== ""
                             StyledSwitch {
