@@ -58,7 +58,10 @@ void NumericAccessibilityRegression::hostEchoesAndCommittedSteps()
     QString header = source.mid(headerStart, headerEnd - headerStart);
     header.replace(QStringLiteral("property real value: 0"), QStringLiteral("property real value: hostValue"));
     QString semantics = source.mid(semanticsStart, semanticsEnd - semanticsStart);
-    QString popup = source.mid(popupStart, popupEnd - popupStart) + QStringLiteral("\n}");
+    QString popup = source.mid(popupStart, popupEnd - popupStart);
+    QString editor = qmlBlock(source, QStringLiteral("function commitText("));
+    editor.replace(QStringLiteral("Keyboard.commit()"), QStringLiteral("root.flushInput()"));
+    popup += QStringLiteral("TextInput { objectName: 'numericEditor'\n") + editor + QStringLiteral("\n}\n}");
     QString functions;
     for (const QString& name : {QStringLiteral("gearToStep"), QStringLiteral("adjustValue"),
                                 QStringLiteral("adjustValueWithStep")})
@@ -105,6 +108,7 @@ void NumericAccessibilityRegression::hostEchoesAndCommittedSteps()
         import QtQuick.Layouts
         Item {
             id: root
+            function flushInput() {}
             property real hostValue: 200
             property bool echo: false
             property int modifications: 0
@@ -207,6 +211,22 @@ void NumericAccessibilityRegression::hostEchoesAndCommittedSteps()
     QVERIFY(object->setProperty("hostValue", 1000.0));
     iface->actionInterface()->doAction(QAccessibleActionInterface::increaseAction());
     QCOMPARE(object->property("commits").toInt(), 4); // A pinned step is a no-op.
+
+    auto* editorItem = object->findChild<QQuickItem*>("numericEditor");
+    QVERIFY(editorItem);
+    QVERIFY(object->setProperty("stepSize", 0.1));
+    const auto enter = [&](const QString& input) {
+        return editorItem->setProperty("text", input)
+            && QMetaObject::invokeMethod(editorItem, "commitText");
+    };
+    QVERIFY(enter("18,5"));
+    QCOMPARE(object->property("hostValue").toDouble(), 18.5);
+    QVERIFY(enter(" 19.5 "));
+    QCOMPARE(object->property("hostValue").toDouble(), 19.5);
+    QVERIFY(enter("18,5g"));
+    QVERIFY(enter("18,5.2"));
+    QVERIFY(enter(""));
+    QCOMPARE(object->property("commits").toInt(), 6);
 }
 
 void NumericAccessibilityRegression::stringBrowserRefreshRetainsRowsAndAcceptsDeferredChanges()
@@ -316,14 +336,6 @@ void NumericAccessibilityRegression::stringBrowserEditingRowSurvivesScrollingOff
         .match(source);
     QVERIFY(!editingPolicy.isEmpty());
     QVERIFY(delegateType.hasMatch());
-    // The offscreen platform's default "Sans Serif" is not an installed macOS
-    // family; give TextEdit an installed application font before construction.
-    const QStringList families = QFontDatabase::families();
-    QVERIFY(!families.isEmpty());
-    const QFont previousFont = QGuiApplication::font();
-    const QFont fixtureFont(families.first());
-    QGuiApplication::setFont(fixtureFont);
-    const auto restoreFont = qScopeGuard([previousFont] { QGuiApplication::setFont(previousFont); });
     QQmlEngine engine;
     QQmlComponent component(&engine);
     // Exercise the shipping delegate's focus scope and selection policy in a
@@ -372,7 +384,7 @@ void NumericAccessibilityRegression::stringBrowserEditingRowSurvivesScrollingOff
         }
     )QML").arg(delegateType.captured(1), editingPolicy).toUtf8(), QUrl());
     std::unique_ptr<QObject> object(component.createWithInitialProperties({
-        {QStringLiteral("fixtureFont"), fixtureFont}}));
+        {QStringLiteral("fixtureFont"), QGuiApplication::font()}}));
     QVERIFY2(object, qPrintable(component.errorString()));
     auto* item = qobject_cast<QQuickItem*>(object.get());
     QVERIFY(item);
@@ -407,6 +419,12 @@ public:
 public slots:
     void applicationAvailable()
     {
+        // Offscreen macOS defaults to a missing "Sans Serif" family.
+        // Both the numeric and string editors need an installed font.
+        const QFont previousFont = QGuiApplication::font();
+        const QStringList families = QFontDatabase::families();
+        if (!families.isEmpty()) QGuiApplication::setFont(QFont(families.first()));
+        const auto restoreFont = qScopeGuard([previousFont] { QGuiApplication::setFont(previousFont); });
         NumericAccessibilityRegression regression;
         numericResult = QTest::qExec(&regression, QStringList{QStringLiteral("tst_sharedformcontrols_numeric")});
     }

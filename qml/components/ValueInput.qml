@@ -779,8 +779,12 @@ Item {
                                     // Rename from commitValue to commitText to avoid clashing
                                     // with root.commitValue() used by release handlers above.
                                     function commitText() {
-                                        var parsed = parseFloat(text)
-                                        if (!isNaN(parsed)) {
+                                        Keyboard.commit()
+                                        // The editor displays ungrouped numbers. Accept either
+                                        // decimal key, but never commit just a numeric prefix.
+                                        const input = text.trim().replace(",", ".")
+                                        let parsed = Number(input)
+                                        if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(input) && Number.isFinite(parsed)) {
                                             if (parsed === 0 && root.snapZeroTo > 0) parsed = root.snapZeroTo
                                             parsed = Math.max(root.from, Math.min(root.to, parsed))
                                             let roundTo = root.hasFineGear ? root.fineStepSize : root.stepSize
