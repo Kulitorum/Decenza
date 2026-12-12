@@ -11,6 +11,7 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QThreadPool>
+#include <algorithm>
 #include <memory>
 #include <QUuid>
 #include <utility>
@@ -339,7 +340,7 @@ private slots:
         // Empty coffee search is the shipping Manual entry path: inventory
         // URLs are probed, but no canonical search is needed.
         source.search(requestId, {}, {}, {});
-        auto* client = source.findChild<BeanBaseClient*>();
+        BeanBaseClient* client = source.m_links;
         QVERIFY(client);
         // Hold both probes while the actual inventory/history lanes arrive.
         // This prevents network requests and isolates delivery of the queued
@@ -386,6 +387,16 @@ private slots:
         QCOMPARE(results.size(), 3);
         QCOMPARE(linkReplies.size(), 2);
         QVERIFY(source.findChildren<QNetworkReply*>().isEmpty());
+
+        // Link state outlives the search. Each link answer publishes, so the
+        // next search publishes its rows plus the unresolvable link only.
+        const QString secondId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        source.search(secondId, {}, {}, {});
+        QTRY_VERIFY_WITH_TIMEOUT(results.last().at(0).toString() == secondId
+                                     && results.last().at(3).toBool(), 5000);
+        const auto secondResults = std::count_if(results.cbegin(), results.cend(),
+            [&](const QList<QVariant>& r) { return r.at(0).toString() == secondId; });
+        QCOMPARE(secondResults, qsizetype(2));
     }
 
     void partialResultObserverCanCancelBeforeLinkProbes_data()
@@ -428,13 +439,10 @@ private slots:
                 source.reset();
             } else {
                 source->cancelSearch(id);
-                // Keep the canceled job alive until dispatch is inspected:
-                // deleting it first could hide an incorrectly queued probe.
-                QCoreApplication::removePostedEvents(client->parent(), QEvent::DeferredDelete);
             }
         });
         source->search(requestId, {}, {}, {});
-        client = source->findChild<BeanBaseClient*>();
+        client = source->m_links;
         QVERIFY(client);
         client->m_linkStateUnresolvable.insert(url);
         int linkReplies = 0;
@@ -505,7 +513,7 @@ private slots:
             }
         });
         source->search(requestId, {}, {}, {});
-        QPointer<BeanBaseClient> client = source->findChild<BeanBaseClient*>();
+        QPointer<BeanBaseClient> client = source->m_links;
         QVERIFY(client);
         client->m_linkStateInFlight.insert(firstUrl);
         if (terminalReply)
