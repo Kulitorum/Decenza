@@ -259,7 +259,9 @@ Removing them left four more with no caller, removed too: `ShotHistoryStorage::g
 
 Two of the removed tests were also the only check on live code. Each is rewritten against the shipped path: the numeric grind-setting sort through `requestGrindContextForRequest`, and the `nameInUse` reason through `requestUpdatePackageWithCompletion`.
 
-Not done here: `openspec/specs/dialing-context-payload` still names `ShotSummarizer::buildHistoryContext` and `AIManager::buildRecentShotContext`, neither of which exists now. This change sets `skip_specs`, so the wording needs its own change. The mixed and seam rows are the next pull requests of this task.
+The spec wording that still named `ShotSummarizer::buildHistoryContext` and `AIManager::buildRecentShotContext` was removed by its own change, `drop-history-prose-requirement` (#2399).
+
+That left `ShotSummarizer::RenderMode::HistoryBlock` with no shipped caller: only `buildHistoryContext` had passed it. The enum goes in its own pull request with its two tests, and `renderShotAnalysisProse` folds into `buildShotAnalysisProse`, the one mode it still served. The mixed and seam rows are the next pull requests of this task.
 
 Not in this group: the 154 lines that `tools/profile_sync.cpp` calls. A built developer tool is a real caller.
 

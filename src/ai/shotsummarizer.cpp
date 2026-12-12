@@ -522,7 +522,7 @@ static QJsonArray buildPhasesBlock(const ShotSummary& summary)
 // withholding the verdict preserves the LLM's value-add of synthesizing
 // across signals (bean / prior shots / tasting feedback) instead of
 // parroting the verdict line. See the long rationale in
-// renderShotAnalysisProse.
+// buildShotAnalysisProse.
 //
 // `kind` is omitted only for legacy lines that predate #1037 — every
 // production line emitted by ShotAnalysis::analyzeShot today carries
@@ -679,20 +679,9 @@ static QJsonObject buildShotBlock(const ShotSummary& summary)
     return shot;
 }
 
-QJsonObject ShotSummarizer::buildUserPromptObject(const ShotSummary& summary, RenderMode mode) const
+QJsonObject ShotSummarizer::buildUserPromptObject(const ShotSummary& summary) const
 {
-    // HistoryBlock mode has no JSON envelope — its callers concatenate
-    // prose-per-shot under `### Shot (date)` wrappers and never see this
-    // object. The assert catches misuse in dev; the early-return preserves
-    // safe (if useless) behavior in release.
-    Q_ASSERT_X(mode != RenderMode::HistoryBlock,
-               "ShotSummarizer::buildUserPromptObject",
-               "HistoryBlock mode has no JSON envelope; use buildUserPrompt() instead");
-    if (mode == RenderMode::HistoryBlock) {
-        return QJsonObject();
-    }
-
-    // Standalone mode: JSON envelope so the system prompt's references to
+    // JSON envelope so the system prompt's references to
     // `currentBean.*`, `profile.*`, `tastingFeedback.*`, etc., land on
     // actual fields. The existing prose body lives verbatim under
     // `shotAnalysis` — preserves the deterministic detector lines,
@@ -711,25 +700,13 @@ QJsonObject ShotSummarizer::buildUserPromptObject(const ShotSummary& summary, Re
     // when the shot has no quantitative data populated yet.
     const QJsonObject shot = buildShotBlock(summary);
     if (!shot.isEmpty()) payload["shot"] = shot;
-    payload["shotAnalysis"] = renderShotAnalysisProse(summary, mode);
+    payload["shotAnalysis"] = buildShotAnalysisProse(summary);
     return payload;
 }
 
-QString ShotSummarizer::buildShotAnalysisProse(const ShotSummary& summary) const
+QString ShotSummarizer::buildUserPrompt(const ShotSummary& summary) const
 {
-    return renderShotAnalysisProse(summary, RenderMode::Standalone);
-}
-
-QString ShotSummarizer::buildUserPrompt(const ShotSummary& summary, RenderMode mode) const
-{
-    // HistoryBlock mode: per-shot prose embedded under a `### Shot (date)`
-    // header by the caller. Stays prose so the multi-shot history block
-    // reads naturally; JSON-per-shot would be unreadable when concatenated.
-    if (mode == RenderMode::HistoryBlock) {
-        return renderShotAnalysisProse(summary, mode);
-    }
-
-    return serializePayload(buildUserPromptObject(summary, mode));
+    return serializePayload(buildUserPromptObject(summary));
 }
 
 QString ShotSummarizer::serializePayload(const QJsonObject& payload)
@@ -737,11 +714,10 @@ QString ShotSummarizer::serializePayload(const QJsonObject& payload)
     return QString::fromUtf8(QJsonDocument(payload).toJson(QJsonDocument::Compact));
 }
 
-QString ShotSummarizer::renderShotAnalysisProse(const ShotSummary& summary, RenderMode mode) const
+QString ShotSummarizer::buildShotAnalysisProse(const ShotSummary& summary) const
 {
     QString prompt;
     QTextStream out(&prompt);
-    const bool isHistoryBlock = (mode == RenderMode::HistoryBlock);
 
     // Shot summary — shot-VARIABLE fields only. Per openspec
     // optimize-dialing-context-payload (tasks 8 + 9): profile identity
@@ -750,15 +726,8 @@ QString ShotSummarizer::renderShotAnalysisProse(const ShotSummary& summary, Rend
     // `currentBean.grinder*` and `dialInSessions[].context`. The prose
     // body carries only what changes per-shot (dose, yield, ratio,
     // duration, grinder setting, extraction, peaks, phase data, detector
-    // observations). Removing these constants saves ~5,400 chars across a
-    // 4-shot history block (the Northbound 80's Espresso baseline).
-    //
-    // `HistoryBlock` mode skips this top-level header line — the caller
-    // (`AIManager::requestRecentShotContext`) wraps each block in its
-    // own `### Shot (date)` header, so the per-shot `## Shot Summary`
-    // header would be redundant under that wrapper.
-    if (!isHistoryBlock)
-        out << "## Shot Summary\n\n";
+    // observations).
+    out << "## Shot Summary\n\n";
     out << "- **Dose**: " << QString::number(summary.doseWeight, 'f', 1) << "g → ";
     out << "**Yield**: " << QString::number(summary.finalWeight, 'f', 1) << "g";
     if (summary.targetWeight > 0) {
@@ -941,16 +910,8 @@ QString ShotSummarizer::renderShotAnalysisProse(const ShotSummary& summary, Rend
         // legend explaining `[warning] / [caution] / [good] / [observation]`
         // tags lives in the system prompt, not in every per-call prose
         // body. Per-line tags survive here; the AI reads the legend once
-        // per conversation from `shotAnalysisSystemPrompt`. Saves
-        // ~430 chars per per-shot block on the in-app history path that
-        // calls buildUserPrompt N times.
-        //
-        // Per task 10: `HistoryBlock` mode skips this top-level header
-        // line so it doesn't render redundantly under each `### Shot
-        // (date)` wrapper. The per-line tagged observations themselves
-        // still emit (they are shot-variable detector signals).
-        if (!isHistoryBlock)
-            out << "## Detector Observations\n\n";
+        // per conversation from `shotAnalysisSystemPrompt`.
+        out << "## Detector Observations\n\n";
         for (const QVariant& v : nonVerdictLines) {
             const QVariantMap line = v.toMap();
             out << "- [" << line.value(QStringLiteral("type")).toString() << "] "

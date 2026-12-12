@@ -165,9 +165,8 @@ public:
     // overlay's QML to seed change-detection prose for the AI Advice
     // button (qml/components/ConversationOverlay.qml). The prose is
     // identical to the `shotAnalysis` field inside
-    // `buildUserPromptObjectForShot(shot)` when that envelope is built
-    // in `Standalone` mode — both paths call
-    // `ShotSummarizer::renderShotAnalysisProse` with `RenderMode::Standalone`.
+    // `buildUserPromptObjectForShot(shot)`: both call
+    // `ShotSummarizer::buildShotAnalysisProse`.
     // QVariant param (not const ShotProjection&) — same reason as
     // isMistakeShot above: QML may pass the plain-JS edit clone. C++ callers
     // (e.g. mcptools_dialing) wrap with QVariant::fromValue(shot).
