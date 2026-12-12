@@ -644,9 +644,9 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             m_profileManager->clearBrewOverrides();
     });
 
-    // A bean switch, or an Update Bag write (persistYieldSpecToBag), carries
-    // the bag's yield spec; a same-bag reload and a keep-fields load
-    // (historical/favorite shot, recipe activation) do not (#1960). A switch's
+    // A bean switch carries the bag's yield spec; a same-bag reload, an
+    // Update Bag write and a keep-fields load (historical/favorite shot,
+    // recipe activation) do not (#1960). A switch's
     // clear-to-profile reset has already run, so a bag with a saved anchor
     // re-establishes it (idle brew-settings widget turns yellow); a bag whose
     // mode is "none" leaves the brew at the profile default the clear set.
@@ -1226,15 +1226,6 @@ void MainController::requestRecipeTempOffsetConversion() {
     m_recipeStorage->requestLegacyTempOffsetConversion(tempsByTitle);
 }
 
-void MainController::loadShotWithMetadata(qint64 shotId, double doseOverride) {
-    loadShotWithMetadataImpl(shotId, doseOverride, {});
-}
-
-void MainController::loadShotWithMetadataForRequest(const QString& requestId, qint64 shotId)
-{
-    loadShotWithMetadataImpl(shotId, 0.0, requestId);
-}
-
 void MainController::finishShotMetadataLoad(qint64 shotId, bool success,
                                              const QString& requestId)
 {
@@ -1242,8 +1233,7 @@ void MainController::finishShotMetadataLoad(qint64 shotId, bool success,
         emit shotMetadataLoadRequestCompleted(requestId, shotId, success);
 }
 
-void MainController::loadShotWithMetadataImpl(qint64 shotId, double doseOverride,
-                                               const QString& requestId)
+void MainController::loadShotWithMetadataForRequest(const QString& requestId, qint64 shotId)
 {
     if (!m_shotHistory) {
         DIAG_WARN(STORAGE, "MainController") << "loadShotWithMetadata: No shot history storage";
@@ -1259,7 +1249,7 @@ void MainController::loadShotWithMetadataImpl(qint64 shotId, double doseOverride
     // event loop. The background thread captures `self` by value but MUST NOT dereference
     // it. All dereferences occur inside the QueuedConnection callback, which runs on the
     // main thread where QPointer's tracking is valid.
-    QThread* thread = QThread::create([self, dbPath, shotId, doseOverride, requestId]() {
+    QThread* thread = QThread::create([self, dbPath, shotId, requestId]() {
         ShotRecord record;
         qint64 matchedBagId = -1;
         qint64 equipmentId = 0;
@@ -1287,10 +1277,9 @@ void MainController::loadShotWithMetadataImpl(qint64 shotId, double doseOverride
         }
 
         // Apply metadata on main thread (interacts with QML state and BLE)
-        QMetaObject::invokeMethod(qApp, [self, shotId, doseOverride, matchedBagId, equipmentId,
-                                         requestId,
+        QMetaObject::invokeMethod(qApp, [self, shotId, matchedBagId, equipmentId, requestId,
                                          sameGrinder, ownedRecord = std::move(record)]() {
-            if (self) self->applyLoadedShotMetadata(shotId, ownedRecord, doseOverride, matchedBagId,
+            if (self) self->applyLoadedShotMetadata(shotId, ownedRecord, matchedBagId,
                                                     equipmentId, sameGrinder, requestId);
         }, Qt::QueuedConnection);
     });
@@ -1299,7 +1288,7 @@ void MainController::loadShotWithMetadataImpl(qint64 shotId, double doseOverride
     thread->start();
 }
 
-void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& shotRecord, double doseOverride,
+void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& shotRecord,
                                              qint64 matchedBagId, qint64 equipmentId, bool sameGrinder,
                                              const QString& requestId) {
     if (shotRecord.summary.id <= 0) {
@@ -1364,9 +1353,7 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
         }
         m_settings->dye()->setDyeBarista(shotRecord.barista);
 
-        // Restore dose (input parameter, not a result). When loading an auto-favorite,
-        // `doseOverride` holds the bucketed dose shown on the card — apply that instead
-        // of the shot's raw saved dose so what-you-see is what-gets-loaded.
+        // Restore dose (input parameter, not a result).
         //
         // A shot replay is NOT one of the three standing dose sources, so it
         // does not CONSULT the ladder (dose-source-precedence) — it restores
@@ -1384,8 +1371,7 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
         // write now re-checks the ladder when it lands rather than when it was
         // armed, so this is belt-and-braces for the replay's own value rather
         // than the only thing standing between them.
-        double doseToLoad = doseOverride > 0 ? doseOverride : shotRecord.summary.doseWeight;
-        queueDoseWrite(doseToLoad);
+        queueDoseWrite(shotRecord.summary.doseWeight);
         // Note: Don't copy finalWeight/TDS/EY - those are shot results, not inputs
         // (bag selection happened above, before the field writes)
 

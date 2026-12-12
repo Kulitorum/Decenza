@@ -2515,9 +2515,6 @@ int main(int argc, char *argv[])
     LanguageService::setPublishedNode(&sharedServiceHost);
     SystemLogService::setPublishedNode(&sharedServiceHost);
     SettingsConnectionsService::setPublishedNode(&sharedServiceHost);
-    SettingsConnectionsService::setNativeLogShareHandler([&bleManager] {
-        bleManager.shareSystemLog();
-    });
     ComparisonService::setPublishedNode(&sharedServiceHost);
     ConversationSession::setPublishedNode(&sharedServiceHost);
     ShotReviewActions::setPublishedNode(&sharedServiceHost);

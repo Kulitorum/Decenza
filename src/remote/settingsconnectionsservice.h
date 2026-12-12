@@ -8,7 +8,6 @@
 #include <QPointer>
 #include <QVariantMap>
 
-#include <functional>
 
 class QRemoteObjectNode;
 class QQmlEngine;
@@ -37,13 +36,9 @@ public:
 
     void setNode(QRemoteObjectNode* node) override;
     static void setPublishedNode(QRemoteObjectNode* node);
-    // Native platform share entry point. The browser uses the fixed host download route;
-    // native builds keep the application's existing file-share behavior.
-    static void setNativeLogShareHandler(std::function<void()> handler);
 
     Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE void refresh();
-    Q_INVOKABLE QString resolveLogDownloadUrl(const QString& path) const;
     Q_INVOKABLE QString execute(const QString& operation,
                                 const QVariantMap& arguments = {});
 

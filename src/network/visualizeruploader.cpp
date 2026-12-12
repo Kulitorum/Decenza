@@ -1628,7 +1628,7 @@ void VisualizerUploader::syncCoffeeBagAfterUpload(qint64 dbShotId, const QString
             if (bag.isValid())
                 bagMap = bag.toVariantMap();
         });
-        // QPointer dereference only on the main thread (see loadShotWithMetadata note).
+        // QPointer dereference only on the main thread (see MainController::loadShotWithMetadataForRequest).
         QMetaObject::invokeMethod(qApp, [self, dbShotId, visualizerShotId, bagMap, uploaded]() {
             if (self && !bagMap.isEmpty())
                 self->reconcileShotBag(dbShotId, visualizerShotId, bagMap, uploaded);

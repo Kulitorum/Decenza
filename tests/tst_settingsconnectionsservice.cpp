@@ -61,7 +61,6 @@ private:
 
         ~Fixture()
         {
-            SettingsConnectionsService::setNativeLogShareHandler({});
             SettingsConnectionsService::setPublishedNode(nullptr);
         }
     };
@@ -141,33 +140,6 @@ private slots:
         for (const auto& request : std::as_const(f.source.requests))
             emit f.source.operationCompleted(request.id, request.operation, true, {}, {});
         QTRY_VERIFY(!f.service->busy());
-    }
-
-    void downloadRouteIsSameOriginAndRejectsArbitraryPaths()
-    {
-        Fixture f;
-        f.service->setResourceOrigin(QUrl(QStringLiteral("https://device.example:8123")));
-        QCOMPARE(f.service->resolveLogDownloadUrl(QStringLiteral("/api/debug/file/zip")),
-                 QStringLiteral("https://device.example:8123/api/debug/file/zip"));
-        QVERIFY(f.service->resolveLogDownloadUrl(QStringLiteral("https://evil.example/file")).isEmpty());
-        QVERIFY(f.service->resolveLogDownloadUrl(QStringLiteral("/api/debug/file/other")).isEmpty());
-    }
-
-    void nativeLogShareUsesPlatformCallback()
-    {
-        Fixture f;
-        int shareCalls = 0;
-        SettingsConnectionsService::setNativeLogShareHandler([&shareCalls] { ++shareCalls; });
-        QSignalSpy completed(f.service, &SettingsConnectionsService::operationCompleted);
-
-        const QString id = f.service->execute(QStringLiteral("requestSystemLogDownload"), {});
-        QVERIFY(!id.isEmpty());
-        QTRY_COMPARE(completed.size(), 1);
-        QCOMPARE(shareCalls, 1);
-        QCOMPARE(completed.first().at(0).toString(), id);
-        QVERIFY(completed.first().at(2).toBool());
-        QCOMPARE(completed.first().at(3).toMap().value(QStringLiteral("nativeShare")).toBool(), true);
-        QCOMPARE(f.source.requests.size(), 0); // Native does not require the HTTP server route.
     }
 
     void manualWifiProbeOwnershipTransfersOnlyForTheOwningClient()

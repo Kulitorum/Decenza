@@ -1792,17 +1792,6 @@ bool EquipmentStorage::isEnrichmentOf(const PackageIdentity& before, const Packa
         && (before.puckPrep.isEmpty() || before.puckPrep == after.puckPrep);  // both canonical
 }
 
-qint64 EquipmentStorage::supersedeOrEditGrinderStatic(QSqlDatabase& db, qint64 packageId,
-                                                      const QString& brand, const QString& model,
-                                                      const QString& burrs)
-{
-    // Grinder-only edit: preserve the package's current basket + puck prep.
-    const EquipmentItem curBasket = loadBasketItemStatic(db, packageId);
-    const EquipmentItem curPuck = loadPuckPrepItemStatic(db, packageId);
-    return supersedeOrEditStatic(db, packageId, brand, model, burrs,
-                                 curBasket.brand, curBasket.model, curPuck.model);
-}
-
 qint64 EquipmentStorage::supersedeOrEditStatic(QSqlDatabase& db, qint64 packageId,
                                                const QString& brand, const QString& model,
                                                const QString& burrs,

@@ -8,7 +8,6 @@
 
 namespace {
 QPointer<QRemoteObjectNode> s_publishedNode;
-std::function<void()> s_nativeLogShareHandler;
 }
 
 SettingsConnectionsService* SettingsConnectionsService::create(QQmlEngine* engine, QJSEngine*)
@@ -33,11 +32,6 @@ SettingsConnectionsService::~SettingsConnectionsService()
 void SettingsConnectionsService::setPublishedNode(QRemoteObjectNode* node)
 {
     s_publishedNode = node;
-}
-
-void SettingsConnectionsService::setNativeLogShareHandler(std::function<void()> handler)
-{
-    s_nativeLogShareHandler = std::move(handler);
 }
 
 QRemoteObjectNode* SettingsConnectionsService::publishedNode()
@@ -156,62 +150,12 @@ void SettingsConnectionsService::refresh()
         m_state->refresh();
 }
 
-QString SettingsConnectionsService::resolveLogDownloadUrl(const QString& path) const
-{
-    if (path != QLatin1String("/api/debug/file/zip"))
-        return {};
-    const QUrl origin = resourceOrigin();
-    if (origin.isEmpty())
-        return path;
-    return origin.resolved(QUrl(path)).toString(QUrl::FullyEncoded);
-}
-
 QString SettingsConnectionsService::execute(const QString& operation,
                                             const QVariantMap& arguments)
 {
     const QString id = newRequestId();
     if (id.isEmpty())
         return {};
-    if (operation == QLatin1String("requestSystemLogDownload")
-        && arguments.isEmpty() && m_node && m_node == publishedNode()
-        && s_nativeLogShareHandler) {
-        if (m_pending.size() >= 64) {
-            QMetaObject::invokeMethod(this, [this, id, operation] {
-                emit operationCompleted(id, operation, false, {}, QStringLiteral("tooManyRequests"));
-            }, Qt::QueuedConnection);
-            return id;
-        }
-        const bool wasBusy = busy();
-        const QPointer<SettingsConnectionsService> admissionGuard(this);
-        m_pending.insert(id, operation);
-        if (!wasBusy)
-            emit busyChanged();
-        if (!admissionGuard) return id;
-        QMetaObject::invokeMethod(this, [this, id, operation] {
-            if (!m_pending.contains(id) || m_pending.value(id) != operation)
-                return;
-            const QPointer<SettingsConnectionsService> guard(this);
-            const auto share = s_nativeLogShareHandler;
-            try {
-                share();
-                if (!guard || m_pending.value(id) != operation) return;
-                m_pending.remove(id);
-                const QPointer<SettingsConnectionsService> completionGuard(this);
-                emit busyChanged();
-                if (!completionGuard) return;
-                emit operationCompleted(id, operation, true,
-                                        {{QStringLiteral("nativeShare"), true}}, {});
-            } catch (...) {
-                if (!guard || m_pending.value(id) != operation) return;
-                m_pending.remove(id);
-                const QPointer<SettingsConnectionsService> completionGuard(this);
-                emit busyChanged();
-                if (!completionGuard) return;
-                emit operationCompleted(id, operation, false, {}, QStringLiteral("shareFailed"));
-            }
-        }, Qt::QueuedConnection);
-        return id;
-    }
     if (!connected() || !ready()) {
         QMetaObject::invokeMethod(this, [this, id, operation] {
             emit operationCompleted(id, operation, false, {}, QStringLiteral("disconnected"));

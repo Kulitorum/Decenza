@@ -26,43 +26,12 @@ namespace GrinderAliases {
 // number at all (it uses KB UGS ordering vs the current profile).
 enum class SettingNotation { NumericWithSuffix, Compound };
 
-// DARK (visualizer/communityRelativeGrind, default off): a per-grinder map from
-// the linear dial scalar (what parseGrinderSetting returns) to burr gap in
-// microns, so a grind recorded on one grinder can be expressed on another.
-// Two anchors define an affine line micron = m·linear + c; interpolation and
-// extrapolation are the same formula. A scale is only USABLE when both anchors
-// are real (populated()) AND prov is not None — an all-zero default is inert, so
-// an unpopulated entry simply disables cross-grinder grind for that grinder
-// rather than asserting a false conversion. We ship every scale UNPOPULATED: we
-// have no vendor micron data on file and must not fabricate it. The field exists
-// so the mechanism and its tests are real and the data can be filled later from a
-// vouched source (vendor spec, measured, or a community estimate — recorded in
-// prov so the UI can caveat a soft number differently from a hard one).
-struct MicronScale {
-    double linearA = 0.0;
-    double micronA = 0.0;
-    double linearB = 0.0;
-    double micronB = 0.0;
-    enum class Provenance { None, Vendor, Measured, CommunityEstimate };
-    Provenance prov = Provenance::None;
-
-    // Two distinct anchors with real micron readings. Distinct linear values are
-    // required so the slope is finite; micron readings must be positive (a burr
-    // gap of zero or less is not physical).
-    bool populated() const {
-        return prov != Provenance::None
-            && linearA != linearB
-            && micronA > 0.0 && micronB > 0.0;
-    }
-};
-
 struct GrinderEntry {
     QString brand;
     QString model;
     QStringList aliases;
     QStringList stockBurrs;  // Multiple options (e.g. Duo ships with espresso + filter burrs)
     bool burrSwappable;
-    int burrSizeMm;
     QString mountPattern;    // Compatible mount group (e.g. "mazzer64", "mazzer83", "ek98")
     SettingNotation notation = SettingNotation::NumericWithSuffix;
     int positionsPerRev = 0; // Compound only; ignored for NumericWithSuffix
@@ -78,9 +47,6 @@ struct GrinderEntry {
     // model quotes the recommended setting only relative to the
     // anchor's RPM. Manual hand grinders are false (no motor).
     bool variableRpm = false;
-    // DARK: linear<->micron anchors for cross-grinder grind. Default is an inert
-    // unpopulated scale; no existing row needs editing. See MicronScale above.
-    MicronScale micronScale{};
 };
 
 struct LookupResult {
@@ -98,126 +64,126 @@ inline const QVector<GrinderEntry>& allGrinders()
 {
     static const QVector<GrinderEntry> entries = {
         // --- Niche ---
-        {"Niche", "Zero", {"niche", "niche zero", "nichezero", "nz"}, {"63mm Mazzer Kony conical"}, false, 0, ""},
-        {"Niche", "Duo", {"niche duo", "duo"}, {"83mm DLC espresso flat", "83mm filter flat"}, false, 0, ""},
+        {"Niche", "Zero", {"niche", "niche zero", "nichezero", "nz"}, {"63mm Mazzer Kony conical"}, false, ""},
+        {"Niche", "Duo", {"niche duo", "duo"}, {"83mm DLC espresso flat", "83mm filter flat"}, false, ""},
         // --- Turin (64mm/83mm use Mazzer patterns) ---
-        {"Turin", "DF64 Gen 2", {"df64", "df64 gen 2", "df64 gen2", "df64 ii", "df-64", "g-iota", "solo df64"}, {"64mm flat steel", "64mm DLC flat"}, true, 64, "mazzer64"},
-        {"Turin", "DF64V Gen 2", {"df64v", "df64v gen 2", "df64v gen2", "df64 v"}, {"64mm DLC flat"}, true, 64, "mazzer64", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Turin", "CF64V", {"cf64v", "cf64"}, {"64mm DLC flat"}, true, 64, "mazzer64", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Turin", "DF83V", {"df83v", "df83 v"}, {"83mm flat steel"}, true, 83, "mazzer83", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Turin", "DF83", {"df83", "df83 gen 1"}, {"83mm flat steel"}, true, 83, "mazzer83"},
-        {"Turin", "DF54", {"df54"}, {"54mm flat steel"}, true, 54, ""},
+        {"Turin", "DF64 Gen 2", {"df64", "df64 gen 2", "df64 gen2", "df64 ii", "df-64", "g-iota", "solo df64"}, {"64mm flat steel", "64mm DLC flat"}, true, "mazzer64"},
+        {"Turin", "DF64V Gen 2", {"df64v", "df64v gen 2", "df64v gen2", "df64 v"}, {"64mm DLC flat"}, true, "mazzer64", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Turin", "CF64V", {"cf64v", "cf64"}, {"64mm DLC flat"}, true, "mazzer64", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Turin", "DF83V", {"df83v", "df83 v"}, {"83mm flat steel"}, true, "mazzer83", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Turin", "DF83", {"df83", "df83 gen 1"}, {"83mm flat steel"}, true, "mazzer83"},
+        {"Turin", "DF54", {"df54"}, {"54mm flat steel"}, true, ""},
         // --- Weber Workshops (proprietary magnetic mount) ---
-        {"Weber Workshops", "EG-1", {"eg-1", "eg1", "weber eg-1", "weber eg1", "weber workshops eg-1"}, {"80mm CORE (DB-1) flat", "80mm ULTRA (DB-2) flat", "80mm BASE (DB-3) flat"}, true, 80, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Weber Workshops", "HG-2", {"hg-2", "hg2", "weber hg-2", "weber hg2"}, {"83mm Mazzer conical"}, false, 0, ""},
-        {"Weber Workshops", "KEY", {"weber key", "key grinder"}, {"83mm conical"}, false, 0, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Weber Workshops", "EG-1", {"eg-1", "eg1", "weber eg-1", "weber eg1", "weber workshops eg-1"}, {"80mm CORE (DB-1) flat", "80mm ULTRA (DB-2) flat", "80mm BASE (DB-3) flat"}, true, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Weber Workshops", "HG-2", {"hg-2", "hg2", "weber hg-2", "weber hg2"}, {"83mm Mazzer conical"}, false, ""},
+        {"Weber Workshops", "KEY", {"weber key", "key grinder"}, {"83mm conical"}, false, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
         // --- Eureka ---
-        {"Eureka", "Mignon Specialita", {"specialita", "eureka specialita", "mignon specialita", "eureka mignon specialita"}, {"55mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Mignon Notte", {"notte", "eureka notte", "mignon notte", "eureka mignon notte"}, {"50mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Mignon Manuale", {"manuale", "eureka manuale", "mignon manuale"}, {"50mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Mignon XL", {"mignon xl", "eureka xl", "eureka mignon xl"}, {"65mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Mignon Turbo", {"turbo", "eureka turbo", "mignon turbo", "eureka mignon turbo"}, {"65mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Mignon Single Dose", {"mignon single dose", "eureka single dose", "eureka sd", "mignon sd", "oro single dose"}, {"65mm Diamond Inside flat"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Mignon Silenzio", {"silenzio", "eureka silenzio", "mignon silenzio"}, {"50mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Mignon Facile", {"facile", "eureka facile", "mignon facile"}, {"50mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Mignon Zero", {"mignon zero", "eureka zero", "eureka mignon zero", "zero 65"}, {"65mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Mignon Libra", {"libra", "eureka libra", "mignon libra"}, {"55mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Mignon Perfetto", {"perfetto", "eureka perfetto", "mignon perfetto"}, {"50mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Mignon Crono", {"crono", "eureka crono", "mignon crono"}, {"50mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Atom 65", {"atom 65", "eureka atom 65", "atom65", "atom w 65"}, {"65mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Atom 75", {"atom 75", "eureka atom 75", "atom75", "atom w 75", "lucca atom"}, {"75mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Zenith 65 Neo", {"zenith", "zenith 65", "eureka zenith", "zenith 65 neo"}, {"65mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"Eureka", "Helios 80", {"helios 80", "eureka helios 80", "helios80"}, {"80mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Mignon Specialita", {"specialita", "eureka specialita", "mignon specialita", "eureka mignon specialita"}, {"55mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Mignon Notte", {"notte", "eureka notte", "mignon notte", "eureka mignon notte"}, {"50mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Mignon Manuale", {"manuale", "eureka manuale", "mignon manuale"}, {"50mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Mignon XL", {"mignon xl", "eureka xl", "eureka mignon xl"}, {"65mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Mignon Turbo", {"turbo", "eureka turbo", "mignon turbo", "eureka mignon turbo"}, {"65mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Mignon Single Dose", {"mignon single dose", "eureka single dose", "eureka sd", "mignon sd", "oro single dose"}, {"65mm Diamond Inside flat"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Mignon Silenzio", {"silenzio", "eureka silenzio", "mignon silenzio"}, {"50mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Mignon Facile", {"facile", "eureka facile", "mignon facile"}, {"50mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Mignon Zero", {"mignon zero", "eureka zero", "eureka mignon zero", "zero 65"}, {"65mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Mignon Libra", {"libra", "eureka libra", "mignon libra"}, {"55mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Mignon Perfetto", {"perfetto", "eureka perfetto", "mignon perfetto"}, {"50mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Mignon Crono", {"crono", "eureka crono", "mignon crono"}, {"50mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Atom 65", {"atom 65", "eureka atom 65", "atom65", "atom w 65"}, {"65mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Atom 75", {"atom 75", "eureka atom 75", "atom75", "atom w 75", "lucca atom"}, {"75mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Zenith 65 Neo", {"zenith", "zenith 65", "eureka zenith", "zenith 65 neo"}, {"65mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"Eureka", "Helios 80", {"helios 80", "eureka helios 80", "helios80"}, {"80mm flat steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
         // --- Option-O (P64 accepts Mazzer 64mm pattern; P100/01 accept EK43 98mm) ---
-        {"Option-O", "Lagom P64", {"p64", "lagom p64", "option-o p64"}, {"64mm Mizen 64OM flat", "64mm Mizen 64ES flat", "64mm SSP High Uniformity flat", "64mm SSP Unimodal Espresso flat"}, true, 64, "mazzer64", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Option-O", "Lagom P80", {"p80", "lagom p80", "option-o p80"}, {"80mm Mizen 80OM flat"}, true, 80, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Option-O", "Lagom P100", {"p100", "lagom p100", "option-o p100"}, {"98mm Mizen 98OM flat", "98mm SSP High Uniformity flat"}, true, 98, "ek98", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Option-O", "Lagom 01", {"lagom 01", "option-o 01", "lagom01"}, {"102mm Mizen 102OM blind flat", "98mm Mizen 98OM flat", "102mm SSP 102HU blind flat"}, true, 98, "ek98", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Option-O", "Lagom Mini 2", {"lagom mini", "lagom mini 2", "option-o mini", "mini 2"}, {"48mm Mizen 48MS flat"}, false, 0, ""},
-        {"Option-O", "Lagom Casa", {"lagom casa", "option-o casa", "casa"}, {"65mm Mizen 65CL conical"}, false, 0, ""},
+        {"Option-O", "Lagom P64", {"p64", "lagom p64", "option-o p64"}, {"64mm Mizen 64OM flat", "64mm Mizen 64ES flat", "64mm SSP High Uniformity flat", "64mm SSP Unimodal Espresso flat"}, true, "mazzer64", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Option-O", "Lagom P80", {"p80", "lagom p80", "option-o p80"}, {"80mm Mizen 80OM flat"}, true, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Option-O", "Lagom P100", {"p100", "lagom p100", "option-o p100"}, {"98mm Mizen 98OM flat", "98mm SSP High Uniformity flat"}, true, "ek98", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Option-O", "Lagom 01", {"lagom 01", "option-o 01", "lagom01"}, {"102mm Mizen 102OM blind flat", "98mm Mizen 98OM flat", "102mm SSP 102HU blind flat"}, true, "ek98", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Option-O", "Lagom Mini 2", {"lagom mini", "lagom mini 2", "option-o mini", "mini 2"}, {"48mm Mizen 48MS flat"}, false, ""},
+        {"Option-O", "Lagom Casa", {"lagom casa", "option-o casa", "casa"}, {"65mm Mizen 65CL conical"}, false, ""},
         // --- Zerno (magnetic blind mount; accepts Mazzer screw-mount too, but stock burrs are blind-only) ---
-        {"Zerno", "Z1", {"zerno", "zerno z1", "z1"}, {"64mm SSP High Uniformity", "64mm SSP Multipurpose V2", "64mm SSP Unimodal Brew", "64mm SSP Cast V2 Lab Sweet", "64mm SSP Cast V3", "64mm Mazzer 233M"}, true, 64, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Zerno", "Z2", {"zerno z2", "z2"}, {"80mm Modern Espresso", "80mm Ultra Low Fines", "80mm Red Speed"}, true, 80, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Zerno", "Z1", {"zerno", "zerno z1", "z1"}, {"64mm SSP High Uniformity", "64mm SSP Multipurpose V2", "64mm SSP Unimodal Brew", "64mm SSP Cast V2 Lab Sweet", "64mm SSP Cast V3", "64mm Mazzer 233M"}, true, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Zerno", "Z2", {"zerno z2", "z2"}, {"80mm Modern Espresso", "80mm Ultra Low Fines", "80mm Red Speed"}, true, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
         // --- Kafatek (proprietary Shuriken burrs) ---
-        {"Kafatek", "Monolith Flat", {"monolith flat", "kafatek flat", "monolith flat sdrm", "mc flat"}, {"75mm Shuriken LM flat", "75mm Shuriken SW flat", "75mm Shuriken MD flat", "75mm Shuriken CR flat"}, false, 0, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Kafatek", "Monolith Flat MAX", {"monolith flat max", "flat max", "kafatek flat max", "monolith max"}, {"98mm Shuriken LM flat", "98mm Shuriken SW flat", "98mm Shuriken MD flat", "98mm Shuriken CR flat"}, false, 0, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Kafatek", "Monolith Conical", {"monolith conical", "kafatek conical", "mc5", "mc6", "monolith mc"}, {"71mm Shurikone conical"}, false, 0, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Kafatek", "Monolith Flat", {"monolith flat", "kafatek flat", "monolith flat sdrm", "mc flat"}, {"75mm Shuriken LM flat", "75mm Shuriken SW flat", "75mm Shuriken MD flat", "75mm Shuriken CR flat"}, false, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Kafatek", "Monolith Flat MAX", {"monolith flat max", "flat max", "kafatek flat max", "monolith max"}, {"98mm Shuriken LM flat", "98mm Shuriken SW flat", "98mm Shuriken MD flat", "98mm Shuriken CR flat"}, false, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Kafatek", "Monolith Conical", {"monolith conical", "kafatek conical", "mc5", "mc6", "monolith mc"}, {"71mm Shurikone conical"}, false, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
         // --- Levercraft (accepts EK43 98mm burrs) ---
-        {"Levercraft", "Ultra", {"levercraft", "levercraft ultra", "ultra grinder"}, {"98mm SSP High Uniformity flat", "98mm SSP Low Uniformity flat"}, true, 98, "ek98", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Versalab", "M4", {"versalab", "versalab m4", "versalab m3"}, {"68mm SSP hybrid"}, false, 0, ""},
-        {"Bentwood", "Vertical 63", {"bentwood", "bentwood vertical", "bentwood v63", "vertical 63"}, {"63mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Levercraft", "Ultra", {"levercraft", "levercraft ultra", "ultra grinder"}, {"98mm SSP High Uniformity flat", "98mm SSP Low Uniformity flat"}, true, "ek98", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Versalab", "M4", {"versalab", "versalab m4", "versalab m3"}, {"68mm SSP hybrid"}, false, ""},
+        {"Bentwood", "Vertical 63", {"bentwood", "bentwood vertical", "bentwood v63", "vertical 63"}, {"63mm flat steel"}, false, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
         // --- Acaia / Mazzer (Mazzer 64mm pattern) ---
-        {"Acaia", "Orbit", {"orbit", "acaia orbit"}, {"64mm Mazzer 33M flat", "64mm SSP Multipurpose flat", "64mm SSP Lab Sweet flat"}, true, 64, "mazzer64", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Mazzer", "Philos", {"philos", "mazzer philos"}, {"64mm I200D flat", "64mm I189D flat"}, true, 64, "mazzer64"},
-        {"Mazzer", "Mini", {"mazzer mini", "mini electronic", "mazzer mini e"}, {"64mm flat steel"}, false, 0, "mazzer64"},
-        {"Mazzer", "Super Jolly", {"super jolly", "mazzer super jolly", "sj", "super jolly v pro"}, {"64mm flat steel (233M)"}, true, 64, "mazzer64"},
-        {"Mazzer", "Major", {"mazzer major", "major v"}, {"83mm flat steel"}, true, 83, "mazzer83"},
-        {"Mazzer", "Kony", {"mazzer kony", "kony"}, {"63mm conical steel"}, false, 0, ""},
-        {"Mazzer", "Robur S", {"mazzer robur", "robur", "robur s"}, {"71mm conical steel"}, false, 0, ""},
-        {"Mazzer", "Kold S", {"mazzer kold", "kold", "kold s"}, {"71mm conical steel"}, false, 0, ""},
-        {"La Marzocco", "Lux D", {"lux d", "la marzocco lux", "lux grinder"}, {"61mm flat steel"}, false, 0, ""},
+        {"Acaia", "Orbit", {"orbit", "acaia orbit"}, {"64mm Mazzer 33M flat", "64mm SSP Multipurpose flat", "64mm SSP Lab Sweet flat"}, true, "mazzer64", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Mazzer", "Philos", {"philos", "mazzer philos"}, {"64mm I200D flat", "64mm I189D flat"}, true, "mazzer64"},
+        {"Mazzer", "Mini", {"mazzer mini", "mini electronic", "mazzer mini e"}, {"64mm flat steel"}, false, "mazzer64"},
+        {"Mazzer", "Super Jolly", {"super jolly", "mazzer super jolly", "sj", "super jolly v pro"}, {"64mm flat steel (233M)"}, true, "mazzer64"},
+        {"Mazzer", "Major", {"mazzer major", "major v"}, {"83mm flat steel"}, true, "mazzer83"},
+        {"Mazzer", "Kony", {"mazzer kony", "kony"}, {"63mm conical steel"}, false, ""},
+        {"Mazzer", "Robur S", {"mazzer robur", "robur", "robur s"}, {"71mm conical steel"}, false, ""},
+        {"Mazzer", "Kold S", {"mazzer kold", "kold", "kold s"}, {"71mm conical steel"}, false, ""},
+        {"La Marzocco", "Lux D", {"lux d", "la marzocco lux", "lux grinder"}, {"61mm flat steel"}, false, ""},
         // --- Mahlkonig (EK43 = ek98 pattern; X64/E64 = mazzer64) ---
-        {"Mahlkonig", "EK43", {"ek43", "ek-43", "mahlkonig ek43"}, {"98mm flat steel"}, true, 98, "ek98"},
-        {"Mahlkonig", "E65S GbW", {"e65w", "e65s", "e65s gbw", "mahlkonig e65", "e65"}, {"65mm flat steel"}, false, 0, ""},
-        {"Mahlkonig", "E80S GbW", {"e80w", "e80s", "e80s gbw", "mahlkonig e80"}, {"80mm flat steel"}, false, 0, ""},
-        {"Mahlkonig", "X54", {"x54", "mahlkonig x54"}, {"54mm flat steel"}, false, 0, ""},
-        {"Mahlkonig", "X64 SD", {"x64", "mahlkonig x64", "x64 sd"}, {"64mm flat steel"}, false, 0, "mazzer64"},
-        {"Mahlkonig", "E64 WS", {"e64", "mahlkonig e64", "e64 ws"}, {"64mm flat steel"}, false, 0, "mazzer64"},
+        {"Mahlkonig", "EK43", {"ek43", "ek-43", "mahlkonig ek43"}, {"98mm flat steel"}, true, "ek98"},
+        {"Mahlkonig", "E65S GbW", {"e65w", "e65s", "e65s gbw", "mahlkonig e65", "e65"}, {"65mm flat steel"}, false, ""},
+        {"Mahlkonig", "E80S GbW", {"e80w", "e80s", "e80s gbw", "mahlkonig e80"}, {"80mm flat steel"}, false, ""},
+        {"Mahlkonig", "X54", {"x54", "mahlkonig x54"}, {"54mm flat steel"}, false, ""},
+        {"Mahlkonig", "X64 SD", {"x64", "mahlkonig x64", "x64 sd"}, {"64mm flat steel"}, false, "mazzer64"},
+        {"Mahlkonig", "E64 WS", {"e64", "mahlkonig e64", "e64 ws"}, {"64mm flat steel"}, false, "mazzer64"},
         // --- Fiorenzato (Mazzer 64mm pattern) ---
-        {"Fiorenzato", "AllGround", {"allground", "fiorenzato allground", "fiorenzato"}, {"64mm Dark-T titanium coated flat"}, false, 0, "mazzer64"},
-        {"Varia", "VS3", {"vs3", "varia vs3"}, {"48mm conical stainless"}, false, 0, ""},
-        {"Varia", "VS4", {"vs4", "varia vs4"}, {"53mm Supernova conical"}, true, 53, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Varia", "VS6", {"vs6", "varia vs6"}, {"58mm Supernova flat", "63mm conical"}, true, 58, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"WPM", "ZP-1", {"zp-1", "zp1", "wpm zp-1"}, {"64mm flat steel"}, false, 0, "mazzer64"},
-        {"Baratza", "Sette 270", {"sette 270", "sette", "baratza sette", "sette 270wi"}, {"40mm conical steel"}, false, 0, ""},
-        {"Baratza", "Encore ESP", {"encore", "encore esp", "baratza encore"}, {"40mm conical steel"}, false, 0, ""},
-        {"Baratza", "Vario+", {"vario", "vario+", "baratza vario", "forte"}, {"54mm flat ceramic", "54mm flat steel"}, false, 0, ""},
-        {"Breville", "Smart Grinder Pro", {"smart grinder", "smart grinder pro", "breville smart grinder", "sage smart grinder", "bcg820"}, {"40mm conical steel"}, false, 0, ""},
-        {"Fellow", "Opus", {"opus", "fellow opus"}, {"40mm conical steel"}, false, 0, ""},
+        {"Fiorenzato", "AllGround", {"allground", "fiorenzato allground", "fiorenzato"}, {"64mm Dark-T titanium coated flat"}, false, "mazzer64"},
+        {"Varia", "VS3", {"vs3", "varia vs3"}, {"48mm conical stainless"}, false, ""},
+        {"Varia", "VS4", {"vs4", "varia vs4"}, {"53mm Supernova conical"}, true, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Varia", "VS6", {"vs6", "varia vs6"}, {"58mm Supernova flat", "63mm conical"}, true, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"WPM", "ZP-1", {"zp-1", "zp1", "wpm zp-1"}, {"64mm flat steel"}, false, "mazzer64"},
+        {"Baratza", "Sette 270", {"sette 270", "sette", "baratza sette", "sette 270wi"}, {"40mm conical steel"}, false, ""},
+        {"Baratza", "Encore ESP", {"encore", "encore esp", "baratza encore"}, {"40mm conical steel"}, false, ""},
+        {"Baratza", "Vario+", {"vario", "vario+", "baratza vario", "forte"}, {"54mm flat ceramic", "54mm flat steel"}, false, ""},
+        {"Breville", "Smart Grinder Pro", {"smart grinder", "smart grinder pro", "breville smart grinder", "sage smart grinder", "bcg820"}, {"40mm conical steel"}, false, ""},
+        {"Fellow", "Opus", {"opus", "fellow opus"}, {"40mm conical steel"}, false, ""},
         // --- Fellow Ode (proprietary 64mm mount, NOT Mazzer compatible) ---
-        {"Fellow", "Ode Gen 2", {"ode", "fellow ode", "ode gen 2"}, {"64mm Gen 2 Brew flat", "64mm SSP MP Red Speed flat"}, true, 64, ""},
-        {"Rancilio", "Rocky", {"rocky", "rancilio rocky"}, {"50mm flat steel"}, false, 0, ""},
-        {"Wilfa", "Uniform", {"uniform", "wilfa uniform", "wilfa svart"}, {"58mm flat steel"}, false, 0, ""},
-        {"Compak", "E5", {"compak e5"}, {"58mm flat steel"}, false, 0, ""},
-        {"Compak", "E8", {"compak e8"}, {"83mm flat steel"}, true, 83, "mazzer83"},
-        {"Compak", "PK100", {"pk100", "pk-100", "compak pk100"}, {"98mm blind flat"}, false, 0, ""},
-        {"Compak", "E10", {"compak e10"}, {"68mm conical steel"}, false, 0, ""},
+        {"Fellow", "Ode Gen 2", {"ode", "fellow ode", "ode gen 2"}, {"64mm Gen 2 Brew flat", "64mm SSP MP Red Speed flat"}, true, ""},
+        {"Rancilio", "Rocky", {"rocky", "rancilio rocky"}, {"50mm flat steel"}, false, ""},
+        {"Wilfa", "Uniform", {"uniform", "wilfa uniform", "wilfa svart"}, {"58mm flat steel"}, false, ""},
+        {"Compak", "E5", {"compak e5"}, {"58mm flat steel"}, false, ""},
+        {"Compak", "E8", {"compak e8"}, {"83mm flat steel"}, true, "mazzer83"},
+        {"Compak", "PK100", {"pk100", "pk-100", "compak pk100"}, {"98mm blind flat"}, false, ""},
+        {"Compak", "E10", {"compak e10"}, {"68mm conical steel"}, false, ""},
         // --- Ceado (E37S/SD = mazzer83, E37J = mazzer64) ---
-        {"Lelit", "William PL72", {"william", "lelit william", "pl72", "pl71"}, {"64mm flat steel"}, false, 0, "mazzer64"},
-        {"Ceado", "E37S", {"e37s", "ceado e37s", "ceado e37"}, {"83mm titanium flat"}, false, 0, "mazzer83"},
-        {"Ceado", "E37SD", {"e37sd", "ceado e37sd", "ceado sd"}, {"83mm OpalGlide flat"}, false, 0, "mazzer83"},
-        {"Ceado", "E37Z Hero", {"e37z", "e37z hero", "z hero", "z-hero", "ceado hero"}, {"83mm DLC flat"}, false, 0, "mazzer83", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Ceado", "E5SD", {"e5sd", "ceado e5sd", "ceado e5"}, {"64mm flat steel"}, false, 0, "mazzer64"},
-        {"Ceado", "E37J", {"e37j", "ceado e37j"}, {"64mm flat steel"}, false, 0, "mazzer64"},
-        {"Anfim", "Luna", {"anfim luna", "luna"}, {"75mm flat steel"}, false, 0, ""},
-        {"Anfim", "SP II", {"anfim sp", "anfim spii", "sp ii", "sp2"}, {"75mm titanium coated flat"}, false, 0, ""},
+        {"Lelit", "William PL72", {"william", "lelit william", "pl72", "pl71"}, {"64mm flat steel"}, false, "mazzer64"},
+        {"Ceado", "E37S", {"e37s", "ceado e37s", "ceado e37"}, {"83mm titanium flat"}, false, "mazzer83"},
+        {"Ceado", "E37SD", {"e37sd", "ceado e37sd", "ceado sd"}, {"83mm OpalGlide flat"}, false, "mazzer83"},
+        {"Ceado", "E37Z Hero", {"e37z", "e37z hero", "z hero", "z-hero", "ceado hero"}, {"83mm DLC flat"}, false, "mazzer83", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Ceado", "E5SD", {"e5sd", "ceado e5sd", "ceado e5"}, {"64mm flat steel"}, false, "mazzer64"},
+        {"Ceado", "E37J", {"e37j", "ceado e37j"}, {"64mm flat steel"}, false, "mazzer64"},
+        {"Anfim", "Luna", {"anfim luna", "luna"}, {"75mm flat steel"}, false, ""},
+        {"Anfim", "SP II", {"anfim sp", "anfim spii", "sp ii", "sp2"}, {"75mm titanium coated flat"}, false, ""},
         // --- Timemore (Sculptor 064 = mazzer64) ---
-        {"Timemore", "Sculptor 064S", {"sculptor 064", "timemore sculptor", "sculptor 064s"}, {"64mm flat steel"}, false, 0, "mazzer64", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Timemore", "Sculptor 078S", {"sculptor 078", "sculptor 078s"}, {"78mm flat steel"}, false, 0, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
-        {"Craig Lyn", "HG-1 Prime", {"hg-1", "hg1", "craig lyn", "hg-1 prime"}, {"83mm Mazzer conical"}, false, 0, ""},
-        {"Comandante", "C40 MK4", {"comandante", "c40", "comandante c40", "c40 mk4", "c40 mk3"}, {"39mm Nitro Blade conical"}, false, 0, ""},
-        {"1Zpresso", "JX-Pro", {"jx-pro", "jx pro", "1zpresso jx", "jx"}, {"48mm conical steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 40, false},
-        {"1Zpresso", "J-Max", {"j-max", "jmax", "1zpresso j-max", "1zpresso jmax"}, {"48mm conical steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 30, false},
-        {"1Zpresso", "K-Max", {"k-max", "kmax", "1zpresso k-max", "1zpresso kmax"}, {"48mm conical steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 90, false},
-        {"1Zpresso", "K-Plus", {"k-plus", "kplus", "1zpresso k-plus", "k plus"}, {"48mm conical steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 90, false},
-        {"1Zpresso", "K-Ultra", {"k-ultra", "kultra", "1zpresso k-ultra", "k ultra"}, {"48mm conical steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"1Zpresso", "J-Ultra", {"j-ultra", "jultra", "1zpresso j-ultra", "j ultra"}, {"48mm conical steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 100, false},
-        {"1Zpresso", "Q2", {"q2", "1zpresso q2"}, {"38mm conical steel"}, false, 0, "", GrinderAliases::SettingNotation::Compound, 30, false},
-        {"Kinu", "M47", {"kinu", "kinu m47", "m47", "m47 classic", "m47 phoenix", "m47 simplicity"}, {"47mm conical steel"}, false, 0, ""},
-        {"KINGrinder", "K6", {"k6", "kingrinder k6", "king grinder k6"}, {"48mm heptagonal conical stainless"}, false, 0, ""},
-        {"KINGrinder", "K4", {"k4", "kingrinder k4", "king grinder k4"}, {"48mm titanium coated conical"}, false, 0, ""},
-        {"Timemore", "C3 ESP PRO", {"c3 esp", "c3 esp pro", "timemore c3", "chestnut c3"}, {"38mm S2C conical stainless"}, false, 0, ""},
-        {"Timemore", "Chestnut X", {"chestnut x", "timemore x", "timemore chestnut x"}, {"42mm S2C conical stainless"}, false, 0, ""},
-        {"Normcore", "V2", {"normcore", "normcore v2"}, {"38mm conical stainless"}, false, 0, ""},
-        {"Etzinger", "etz-I", {"etzinger", "etz-i", "etzi"}, {"32mm conical stainless"}, false, 0, ""},
-        {"ROK", "GrinderGC", {"rok", "rok grinder", "grindergc"}, {"48mm conical steel"}, false, 0, ""},
-        {"Hario", "Skerton Pro", {"skerton", "hario skerton", "skerton pro"}, {"38mm ceramic conical"}, false, 0, ""},
-        {"Porlex", "Mini II", {"porlex", "porlex mini"}, {"30mm ceramic conical"}, false, 0, ""},
-        {"De'Longhi", "Dedica KG521", {"delonghi", "dedica", "kg521", "delonghi dedica"}, {"35mm conical steel"}, false, 0, ""},
-        {"Macap", "M2", {"macap m2"}, {"50mm flat steel"}, false, 0, ""},
-        {"Macap", "M4", {"macap m4"}, {"58mm flat steel"}, false, 0, ""},
+        {"Timemore", "Sculptor 064S", {"sculptor 064", "timemore sculptor", "sculptor 064s"}, {"64mm flat steel"}, false, "mazzer64", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Timemore", "Sculptor 078S", {"sculptor 078", "sculptor 078s"}, {"78mm flat steel"}, false, "", GrinderAliases::SettingNotation::NumericWithSuffix, 0, true},
+        {"Craig Lyn", "HG-1 Prime", {"hg-1", "hg1", "craig lyn", "hg-1 prime"}, {"83mm Mazzer conical"}, false, ""},
+        {"Comandante", "C40 MK4", {"comandante", "c40", "comandante c40", "c40 mk4", "c40 mk3"}, {"39mm Nitro Blade conical"}, false, ""},
+        {"1Zpresso", "JX-Pro", {"jx-pro", "jx pro", "1zpresso jx", "jx"}, {"48mm conical steel"}, false, "", GrinderAliases::SettingNotation::Compound, 40, false},
+        {"1Zpresso", "J-Max", {"j-max", "jmax", "1zpresso j-max", "1zpresso jmax"}, {"48mm conical steel"}, false, "", GrinderAliases::SettingNotation::Compound, 30, false},
+        {"1Zpresso", "K-Max", {"k-max", "kmax", "1zpresso k-max", "1zpresso kmax"}, {"48mm conical steel"}, false, "", GrinderAliases::SettingNotation::Compound, 90, false},
+        {"1Zpresso", "K-Plus", {"k-plus", "kplus", "1zpresso k-plus", "k plus"}, {"48mm conical steel"}, false, "", GrinderAliases::SettingNotation::Compound, 90, false},
+        {"1Zpresso", "K-Ultra", {"k-ultra", "kultra", "1zpresso k-ultra", "k ultra"}, {"48mm conical steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"1Zpresso", "J-Ultra", {"j-ultra", "jultra", "1zpresso j-ultra", "j ultra"}, {"48mm conical steel"}, false, "", GrinderAliases::SettingNotation::Compound, 100, false},
+        {"1Zpresso", "Q2", {"q2", "1zpresso q2"}, {"38mm conical steel"}, false, "", GrinderAliases::SettingNotation::Compound, 30, false},
+        {"Kinu", "M47", {"kinu", "kinu m47", "m47", "m47 classic", "m47 phoenix", "m47 simplicity"}, {"47mm conical steel"}, false, ""},
+        {"KINGrinder", "K6", {"k6", "kingrinder k6", "king grinder k6"}, {"48mm heptagonal conical stainless"}, false, ""},
+        {"KINGrinder", "K4", {"k4", "kingrinder k4", "king grinder k4"}, {"48mm titanium coated conical"}, false, ""},
+        {"Timemore", "C3 ESP PRO", {"c3 esp", "c3 esp pro", "timemore c3", "chestnut c3"}, {"38mm S2C conical stainless"}, false, ""},
+        {"Timemore", "Chestnut X", {"chestnut x", "timemore x", "timemore chestnut x"}, {"42mm S2C conical stainless"}, false, ""},
+        {"Normcore", "V2", {"normcore", "normcore v2"}, {"38mm conical stainless"}, false, ""},
+        {"Etzinger", "etz-I", {"etzinger", "etz-i", "etzi"}, {"32mm conical stainless"}, false, ""},
+        {"ROK", "GrinderGC", {"rok", "rok grinder", "grindergc"}, {"48mm conical steel"}, false, ""},
+        {"Hario", "Skerton Pro", {"skerton", "hario skerton", "skerton pro"}, {"38mm ceramic conical"}, false, ""},
+        {"Porlex", "Mini II", {"porlex", "porlex mini"}, {"30mm ceramic conical"}, false, ""},
+        {"De'Longhi", "Dedica KG521", {"delonghi", "dedica", "kg521", "delonghi dedica"}, {"35mm conical steel"}, false, ""},
+        {"Macap", "M2", {"macap m2"}, {"50mm flat steel"}, false, ""},
+        {"Macap", "M4", {"macap m4"}, {"58mm flat steel"}, false, ""},
         // --- Titus (accepts EK43 98mm burrs) ---
-        {"Titus Grinding", "Nautilus", {"titus", "titus nautilus", "nautilus"}, {"98mm SSP High Uniformity flat", "98mm SSP Low Uniformity flat"}, true, 98, "ek98"},
+        {"Titus Grinding", "Nautilus", {"titus", "titus nautilus", "nautilus"}, {"98mm SSP High Uniformity flat", "98mm SSP Low Uniformity flat"}, true, "ek98"},
     };
     return entries;
 }
@@ -318,58 +284,6 @@ inline bool isBurrSwappable(const QString& brand, const QString& model)
         }
     }
     return false;
-}
-
-// Return a compact burr geometry string for AI enrichment (e.g. "83mm flat", "63mm conical").
-// Type (flat/conical) inferred from user's burrs string first, then stock burrs.
-// Size from database burrSizeMm first, then parsed from burrs strings.
-inline QString burrGeometry(const QString& brand, const QString& model, const QString& userBurrs = QString())
-{
-    // Infer burr type (flat/conical) from a descriptive string
-    auto inferType = [](const QString& s) -> QString {
-        QString lower = s.toLower();
-        if (lower.contains("conical")) return "conical";
-        if (lower.contains("flat")) return "flat";
-        return QString();
-    };
-
-    // Infer burr size from a descriptive string (e.g. "83mm flat steel" -> 83)
-    auto inferSize = [](const QString& s) -> int {
-        static const QRegularExpression rx("(\\d{2,3})\\s*mm");
-        auto match = rx.match(s);
-        return match.hasMatch() ? match.captured(1).toInt() : 0;
-    };
-
-    // Look up the grinder entry for burrSizeMm and stock burrs
-    const GrinderEntry* entry = nullptr;
-    const auto& grinders = allGrinders();
-    for (const auto& g : grinders) {
-        if (g.brand.compare(brand, Qt::CaseInsensitive) == 0 &&
-            g.model.compare(model, Qt::CaseInsensitive) == 0) {
-            entry = &g;
-            break;
-        }
-    }
-
-    // Determine burr type: prefer user burrs, fall back to stock burrs
-    QString type;
-    if (!userBurrs.isEmpty()) type = inferType(userBurrs);
-    if (type.isEmpty() && entry && !entry->stockBurrs.isEmpty())
-        type = inferType(entry->stockBurrs.first());
-
-    // Determine size: prefer entry's burrSizeMm, fall back to parsing strings
-    int size = (entry && entry->burrSizeMm > 0) ? entry->burrSizeMm : 0;
-    if (size == 0 && !userBurrs.isEmpty()) size = inferSize(userBurrs);
-    if (size == 0 && entry && !entry->stockBurrs.isEmpty())
-        size = inferSize(entry->stockBurrs.first());
-
-    if (size > 0 && !type.isEmpty())
-        return QString("%1mm %2").arg(size).arg(type);
-    if (size > 0)
-        return QString("%1mm").arg(size);
-    if (!type.isEmpty())
-        return type;
-    return QString();
 }
 
 // Get all known brands (unique, sorted)
@@ -614,28 +528,6 @@ inline QString formatGrinderSetting(const GrinderEntry& g, double linear)
     QString s = QString::number(linear, 'f', 1);
     if (s.endsWith(QStringLiteral(".0"))) s.chop(2);
     return s;
-}
-
-// DARK cross-grinder grind. Both return nullopt when the scale is not usable,
-// so a caller that forgets to check populated() still cannot emit a fabricated
-// micron number. The affine line through the two anchors is the same for
-// interpolation and extrapolation; linearFromMicrons is its exact inverse.
-inline std::optional<double> micronsFromLinear(const MicronScale& scale, double linear)
-{
-    if (!scale.populated()) return std::nullopt;
-    const double slope = (scale.micronB - scale.micronA) / (scale.linearB - scale.linearA);
-    return scale.micronA + slope * (linear - scale.linearA);
-}
-
-inline std::optional<double> linearFromMicrons(const MicronScale& scale, double microns)
-{
-    if (!scale.populated()) return std::nullopt;
-    // Inverse slope: distinct micron anchors are not guaranteed by populated()
-    // (two linear positions could, pathologically, read the same micron), so
-    // guard the division here rather than assuming it.
-    if (scale.micronA == scale.micronB) return std::nullopt;
-    const double inv = (scale.linearB - scale.linearA) / (scale.micronB - scale.micronA);
-    return scale.linearA + inv * (microns - scale.micronA);
 }
 
 } // namespace GrinderAliases

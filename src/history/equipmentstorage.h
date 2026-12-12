@@ -315,12 +315,6 @@ public:
                                         const QString& basketBrand, const QString& basketModel,
                                         const QString& puckPrep,
                                         bool transactionAlreadyOpen = false);
-    // Grinder-only convenience: edit the grinder identity while PRESERVING the
-    // package's current basket + puck prep. Thin wrapper over supersedeOrEditStatic
-    // used by callers that don't touch them (MCP grinder edit, tests).
-    static qint64 supersedeOrEditGrinderStatic(QSqlDatabase& db, qint64 packageId,
-                                               const QString& brand, const QString& model,
-                                               const QString& burrs);
 
     // Fold `sourceId` into `targetId` and delete the source: every shot and
     // recipe pointing at the source is repointed at the target, lineage pointers

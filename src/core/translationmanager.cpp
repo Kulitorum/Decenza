@@ -2935,11 +2935,8 @@ void TranslationManager::onAutoTranslateBatchReply(QNetworkReply* reply, const Q
                 DIAG_WARN(APP, "TranslationManager").noquote() << "AI translation stopped and could NOT persist"
                                      << m_autoTranslateProgress << "applied strings:" << m_lastError;
             } else if (finishMessage.isEmpty()) {
-                // A clean user stop is an outcome, not an error — the notice channel keeps the
-                // toast from dressing "your work is saved" in error styling.
                 finishMessage = tr("Translation stopped. %1 strings were translated and saved.")
                                     .arg(m_autoTranslateProgress);
-                emit translationNotice(finishMessage);
             }
             emit autoTranslateFinished(false, finishMessage);
         }
@@ -3038,10 +3035,8 @@ void TranslationManager::onAutoTranslateBatchReply(QNetworkReply* reply, const Q
         } else if (m_autoTranslateCancelled) {
             QString finishMessage = m_lastError;
             if (finishMessage.isEmpty()) {
-                // A stop the user asked for, with the work saved — an outcome, not an error.
                 finishMessage = tr("Translation stopped early; %1 strings were translated. "
                                    "Nothing was uploaded.").arg(m_autoTranslateProgress);
-                emit translationNotice(finishMessage);
             }
             DIAG_WARN(APP, "TranslationManager").noquote() << "AI translation:" << finishMessage;
             emit autoTranslateFinished(false, finishMessage);

@@ -1242,10 +1242,9 @@ Item {
                           : TranslationManager.translate("language.aiOffer.accessible.dismiss", "Continue without translating")
                     onClicked: {
                         if (LanguageService.autoTranslating) {
-                            // cancelAutoTranslate() reports completion as a FAILURE
-                            // ("Translation cancelled"), so without this flag the user's
-                            // own Stop press would paint a red error and leave the dialog
-                            // open, needing a second press to dismiss.
+                            // A stopped run completes as a failure, so without this flag
+                            // the user's own Stop would show an error and leave the
+                            // dialog open, needing a second press to dismiss.
                             aiTranslateOfferPopup.userCancelled = true
                             LanguageService.execute("cancelAutoTranslate")
                         } else {

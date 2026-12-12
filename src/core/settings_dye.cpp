@@ -570,7 +570,7 @@ void SettingsDye::setDyeDrinkWeight(double value) {
         m_settings.setValue("dye/drinkWeight", value);
         // dyeDrinkWeight is the recorded drink weight (DYE metadata), not the
         // bag's yield spec — the session anchor lives in Settings.brew and
-        // reaches the bag only via persistYieldSpecToBag(). No write-through.
+        // reaches the bag only through Update Bag. No write-through.
         emit dyeDrinkWeightChanged();
     }
 }
@@ -966,39 +966,6 @@ void SettingsDye::refreshBagCaches(const QVariantMap& bag)
     const double dose = bag.value("doseWeightG", 0.0).toDouble();
     m_activeBagDoseG = dose > 0 ? dose : 0;
     m_activeBagDoseResolved = true;
-}
-
-void SettingsDye::persistYieldSpecToBag(double value, const QString& mode)
-{
-    // The "Update Bag" write — SettingsDye's only path from yield to bag. Goes
-    // through writeThroughToBag (skips when no bag/storage is attached, and
-    // dodges the bagUpdated echo via m_pendingSelfWrites).
-    // Writing a spec whose mode is "none" clears the bag's anchor.
-    m_activeBagYieldMode = YieldSpec::normalizedMode(mode);
-    // Normalize to the range the session resolves within (YieldSpec::clampValue
-    // — 0.5–100 for a ratio, 1–500 g for an absolute). This holds the invariant
-    // at the point of STORAGE: a bag must never hold a value the session cannot
-    // resolve to, or its stored design and the brewed shot disagree permanently
-    // and silently — the bag reads 900 g everywhere while the shot pulls 500.
-    // Clamp ONLY a value that is actually set: 0 is the "no anchor" sentinel,
-    // and clamping it would bound it UP to the 1 g floor and defeat the
-    // mode-collapse below.
-    const bool haveValue = YieldSpec::isSet(m_activeBagYieldMode) && value > 0;
-    m_activeBagYieldValue = haveValue ? YieldSpec::clampValue(m_activeBagYieldMode, value) : 0.0;
-    if (m_activeBagYieldValue <= 0)
-        m_activeBagYieldMode = YieldSpec::modeNone();
-    // Notify unconditionally: the cache above has already changed, so the
-    // Q_PROPERTY bindings that read it (the Update Bag button's enabled
-    // state, the brew baseline) are stale from here on whether or not a bag
-    // is attached to persist to.
-    emit activeBagYieldSpecChanged();
-    if (!m_applyingBag && m_bagStorage && bagIdIsSet(activeBagId())) {
-        writeThroughToBag(QStringLiteral("yieldValue"), m_activeBagYieldValue);
-        writeThroughToBag(QStringLiteral("yieldMode"), m_activeBagYieldMode);
-        // The bag's spec is a baseline rung — let listeners (the brew
-        // baseline, idle widgets) re-evaluate against the new stored value.
-        emit activeBagYieldSpecApplied(m_activeBagYieldValue, m_activeBagYieldMode);
-    }
 }
 
 // The one place the bean changes without a bag edit, so the bean never says

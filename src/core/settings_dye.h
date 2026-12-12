@@ -355,11 +355,6 @@ public:
     // applyActiveBag + the MainController guard).
     double activeBagYieldValue() const { return m_activeBagYieldValue; }
     QString activeBagYieldMode() const { return m_activeBagYieldMode; }
-    // Persist a yield spec to the active bag — the "Update Bag" button's
-    // write, and the ONLY path a yield reaches the bag (the old Brew
-    // Settings OK write-through and the per-shot stamp are gone: the yield
-    // anchor is intent, button-protected; dial-in stays automatic).
-    Q_INVOKABLE void persistYieldSpecToBag(double value, const QString& mode);
 
     // Invalidate cached DYE values so the next getter re-reads from QSettings.
     // Called by Settings::factoryReset() after wiping the store. Also zeros
@@ -411,6 +406,11 @@ signals:
     void activeBagYieldSpecChanged();
 
 private:
+#ifdef DECENZA_TESTING
+    // Both stage a bag yield spec through refreshBagCaches with no bag storage.
+    friend class tst_ProfileManager;
+    friend class tst_McpToolsWrite;
+#endif
     // Shared core of stepGrinderSetting and stepGrinderSettingRange — the
     // per-delta rules, once the grinder and current value are resolved.
     static QString stepFromParsed(const GrinderAliases::GrinderEntry& entry,

@@ -80,7 +80,6 @@ struct SettingsRestore final
         , communitySearchEnabled(targetSettings->visualizer()->communitySearchEnabled())
         , communityMinEnjoyment(targetSettings->visualizer()->communityMinEnjoyment())
         , communityApiBaseUrl(targetSettings->visualizer()->communityApiBaseUrl())
-        , communityRelativeGrind(targetSettings->visualizer()->communityRelativeGrind())
         , visualizerEnabled(targetSettings->visualizer()->visualizerEnabled())
         , decentEnabled(targetSettings->decent()->enabled())
         , autoUpload(targetSettings->upload()->autoUpload())
@@ -119,7 +118,6 @@ struct SettingsRestore final
         settings->visualizer()->setCommunitySearchEnabled(communitySearchEnabled);
         settings->visualizer()->setCommunityMinEnjoyment(communityMinEnjoyment);
         settings->visualizer()->setCommunityApiBaseUrl(communityApiBaseUrl);
-        settings->visualizer()->setCommunityRelativeGrind(communityRelativeGrind);
         settings->visualizer()->setVisualizerEnabled(visualizerEnabled);
         settings->decent()->setEnabled(decentEnabled);
         settings->upload()->setAutoUpload(autoUpload);
@@ -193,7 +191,6 @@ struct SettingsRestore final
     bool communitySearchEnabled;
     int communityMinEnjoyment;
     QString communityApiBaseUrl;
-    bool communityRelativeGrind;
     bool visualizerEnabled;
     bool decentEnabled;
     bool autoUpload;
@@ -1130,7 +1127,6 @@ private slots:
         QCOMPARE(initial.value(QStringLiteral("visualizer.communitySearchEnabled")).toBool(), true);
         QCOMPARE(initial.value(QStringLiteral("visualizer.communityMinEnjoyment")).toInt(), 70);
         QVERIFY(!initial.contains(QStringLiteral("visualizer.communityApiBaseUrl")));
-        QVERIFY(!initial.contains(QStringLiteral("visualizer.communityRelativeGrind")));
 
         QSignalSpy completed(f.service, &SettingsPreferencesService::preferenceCompleted);
         QVERIFY(completed.isValid());
@@ -1182,19 +1178,12 @@ private slots:
         }
 
         const QString originalBaseUrl = f.settings.visualizer()->communityApiBaseUrl();
-        const bool originalRelativeGrind = f.settings.visualizer()->communityRelativeGrind();
         revision = f.service->revisions().value(QStringLiteral("visualizer")).toULongLong();
         write(QStringLiteral("communityApiBaseUrl"), QStringLiteral("https://example.invalid"), revision);
         QTRY_COMPARE(completed.count(), 12);
         QVERIFY(!completed.last().at(3).toBool());
         QCOMPARE(completed.last().at(5).toString(), QStringLiteral("invalidPreference"));
         QCOMPARE(f.settings.visualizer()->communityApiBaseUrl(), originalBaseUrl);
-
-        write(QStringLiteral("communityRelativeGrind"), true, revision);
-        QTRY_COMPARE(completed.count(), 13);
-        QVERIFY(!completed.last().at(3).toBool());
-        QCOMPARE(completed.last().at(5).toString(), QStringLiteral("invalidPreference"));
-        QCOMPARE(f.settings.visualizer()->communityRelativeGrind(), originalRelativeGrind);
     }
 
     void accessibilityPreferencesUseCanonicalManagerAndStrictValidation()

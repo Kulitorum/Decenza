@@ -6,10 +6,8 @@
 #include "bluetoothlogging.h"
 #include "../network/localnetworkaccess.h"
 #include "core/deviceinfo.h"
-#include "core/fileshare.h"
 #include "core/logfields.h"
 #include "core/permissionrequests.h"
-#include "network/webdebuglogger.h"
 #include "refractometers/refractometerlogging.h"
 #include "de1logging.h"
 #include "scales/scalelogging.h"
@@ -3626,47 +3624,14 @@ void BLEManager::de1Warn(const QString& message, const QString& source) {
     DE1_WARN_STDERR_DYN(source, message);
 }
 
-// The refractometer tiers. Same shape as the scale ones, different marker.
-//
-// Both record into the scale log because that is the view the refractometer is
-// shown in — it is listed on the connections page beside the scales, and its
-// "Share Log" is the same export. The marker is what keeps the two subsystems
-// separable in the system log despite sharing that one sink.
+// The refractometer tiers. Same shape as the scale ones, different marker, so
+// the two subsystems stay separable in the system log.
 void BLEManager::refractometerDebug(const QString& message, const QString& source) {
     REFRACTOMETER_LOG_STDERR_DYN(source, message);
 }
 
 void BLEManager::refractometerInfo(const QString& message, const QString& source) {
     REFRACTOMETER_INFO_STDERR_DYN(source, message);
-}
-
-// The private scale-log channel that used to live here is GONE:
-// appendScaleLog(), m_scaleLogMessages, clearScaleLog(), getScaleLogPath(),
-// writeScaleLogToFile(), shareScaleLog() and scale_debug_log.txt.
-//
-// It existed because the connections-page view and the "Share Log" button had no
-// other source. Both now read the system log — the view through
-// WebDebugLogger::sessionLinesMatching(), Share through shareSystemLog() below —
-// so the buffer was a second copy of lines already on disk, capped at 1000, and
-// the file was a scale-only subset that omitted the DE1 and everything else that
-// ran alongside a failure. Users have been asked for the system log for a while;
-// this removes the thing that made the other file look like an alternative.
-//
-void BLEManager::shareSystemLog() {
-    // The system log is what users are asked for now, and it is already on disk —
-    // nothing to assemble first, unlike the scale log above.
-    WebDebugLogger* logger = WebDebugLogger::instance();
-    if (!logger) {
-        scaleWarn(QStringLiteral("Cannot share the debug log: the logger is not installed"));
-        return;
-    }
-    const FileShare::Result r =
-        FileShare::shareFile(logger->logFilePath(), QStringLiteral("Share Debug Log"));
-    if (!r.ok) {
-        scaleWarn(QStringLiteral("Share failed: %1").arg(r.message));
-    } else if (!r.message.isEmpty()) {
-        scaleInfo(r.message);
-    }
 }
 
 QString BLEManager::translateUiString(const QString& key, const QString& fallback) const {
