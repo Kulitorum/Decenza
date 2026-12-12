@@ -385,19 +385,19 @@ Deleting a profile that one or more recipes name SHALL warn the user with how ma
 - **THEN** the profile is deleted, the recipes are unchanged, and they show as missing their profile
 
 ### Requirement: Steam settings write on recipe switch, heater follows the user's settings
-Activating a recipe SHALL write its steam block into the live brew settings at activation time, not at shot start, and SHALL apply the selected pitcher's stored duration, flow and temperature. The recipe's pitcher SHALL be an override of the standing pitcher, not a write to it, and deactivating SHALL restore the standing pitcher unmodified. Activation SHALL NOT grant the steam heater permission to be warm.
+Activating a recipe SHALL write its steam block into the live brew settings at activation time, not at shot start, and SHALL apply the selected pitcher's stored duration, flow and temperature. The selected pitcher SHALL persist after deactivation. With Let the recipe decide enabled, a missing or unresolvable pitcher or a profile-less recipe SHALL select Heater off.
 
 #### Scenario: Milk recipe selected
 - **WHEN** a recipe with a milk pitcher is activated
-- **THEN** its steam temperature, flow and timeout apply immediately from that pitcher, and the heater state follows the user's settings — it is not warmed by the act of selecting
+- **THEN** its steam temperature, flow and timeout apply immediately from that pitcher, and heating begins immediately if Let the recipe decide is on and the recipe has no delay
 
 #### Scenario: Milk recipe's shot warms the heater
 - **WHEN** Keep warm when idle is off, Let the recipe decide is on, a milk recipe is active, and its shot starts
-- **THEN** the steam heater begins warming to that recipe's pitcher temperature
+- **THEN** the heater continues warming to the selected temperature
 
 #### Scenario: Warmth from a shot is released at Idle
-- **WHEN** the shot and any steaming finish and the machine returns to Idle, with Keep warm when idle off
-- **THEN** the steam heater is turned off
+- **WHEN** an explicit steam session after a shot ends with Heater off selected
+- **THEN** the heater turns off again
 
 #### Scenario: A recipe without a pitcher turns the heater off
 - **WHEN** Let the recipe decide is on and a recipe carrying no pitcher is activated
@@ -405,7 +405,7 @@ Activating a recipe SHALL write its steam block into the live brew settings at a
 
 #### Scenario: Deactivating restores the standing pitcher
 - **WHEN** a recipe whose pitcher differs from the standing pitcher is deactivated
-- **THEN** the standing pitcher is in effect again, unmodified by the activation
+- **THEN** the last selected pitcher remains in effect
 
 #### Scenario: The recipe is ignored when the user says so
 - **WHEN** Let the recipe decide is off and the active recipe names no pitcher
@@ -426,11 +426,16 @@ Activating a recipe SHALL write its steam block into the live brew settings at a
 - **THEN** the heater state is unchanged by that upload
 
 ### Requirement: Heater warms on a recipe shot only by permission
-A recipe that uses steam SHALL warm the steam heater when its shot starts, and only when **Let the recipe decide** is on. That permission SHALL be revoked when the machine returns to Idle. A recipe carrying the "Heater off" marker, or carrying no pitcher, SHALL veto the heater immediately on activation when **Let the recipe decide** is on. `hasMilk` SHALL NOT cause the heater to be warmed and SHALL NOT override the user's settings.
+With **Let the recipe decide** on, a real pitcher SHALL heat on selection and stay warm between drinks unless the recipe delays heating until the first shot. The summary SHALL expose this option and the steam snapshot SHALL preserve it. Heater off or a missing pitcher SHALL keep the heater cold regardless of `hasMilk`.
 
 #### Scenario: A recipe without a pitcher turns the heater off
 - **WHEN** Let the recipe decide is on and a recipe carrying no pitcher is activated
 - **THEN** the steam heater is turned off immediately
+
+#### Scenario: Delay the first drink
+- **WHEN** recipe control is on and the user selects a recipe with a real pitcher and the delay enabled
+- **THEN** the heater stays off until espresso starts, unless steam is explicitly requested
+- **AND** subsequent shots and steam sessions keep the pitcher warm until sleep, disconnect, manual shutdown or a change of selection
 
 ### Requirement: Ratio water follows the effective espresso target
 While a ratio-water recipe is active, its added-water target SHALL update when its effective espresso target changes, including per-brew yield overrides and dose changes that move a ratio-based yield. Activation, restoration or editing the ratio SHALL initialize or refresh the result. The saved ratio and shared preset's fixed amount SHALL NOT be rewritten by this calculation.

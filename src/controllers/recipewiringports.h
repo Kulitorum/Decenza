@@ -52,7 +52,7 @@ struct SideEffectPort {
 
     virtual quint64 beginRecipeRefresh() = 0;
     virtual void finishRecipeRefresh(quint64 generation) = 0;
-    virtual void emitActiveRecipeChanged() = 0;
+    virtual void publishRefreshedRecipe(bool steamChanged) = 0;
 
     // Unlogged: the row vanished or was archived.
     virtual void deactivate() = 0;
@@ -64,7 +64,6 @@ struct SideEffectPort {
     // pitcherGone picks the word in the log ("pitcher" vs "water vessel").
     virtual void deactivateForIngredientDivergence(qint64 recipeId, bool pitcherGone) = 0;
 
-    virtual void applySteamSettings() = 0;
     // Re-seed the brew overrides from the recipe; upload the profile if one
     // was armed.
     virtual void applyRecipeBrewOverridesAndUpload(const QVariantMap& recipe) = 0;

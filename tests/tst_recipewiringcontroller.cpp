@@ -93,7 +93,10 @@ struct FakeEffects : SideEffectPort {
 
     quint64 beginRecipeRefresh() override { return onBeginRefresh ? onBeginRefresh() : 0; }
     void finishRecipeRefresh(quint64 generation) override { if (onFinishRefresh) onFinishRefresh(generation); }
-    void emitActiveRecipeChanged() override { ++activeRecipeChangedEmits; }
+    void publishRefreshedRecipe(bool steamChanged) override {
+        ++activeRecipeChangedEmits;
+        if (steamChanged) ++steamApplies;
+    }
     void deactivate() override { ++plainDeactivates; }
     void deactivateForProfileDivergence(qint64, const QString&, const QString&) override {
         ++profileDivergenceDeactivates;
@@ -102,7 +105,6 @@ struct FakeEffects : SideEffectPort {
         ++ingredientDivergenceDeactivates;
         lastIngredientPitcherGone = pitcherGone;
     }
-    void applySteamSettings() override { ++steamApplies; }
     void applyRecipeBrewOverridesAndUpload(const QVariantMap&) override {
         if (onApplyOverrides) onApplyOverrides();
         if (overrideArmed) {
@@ -229,6 +231,22 @@ private slots:
     }
 
     // --- Non-edit reads (startup/relink/prefill): no dial push --------------
+    void onlyRestoreAndSteamEditsReapplyThePitcher() {
+        auto* c = make();
+        dial.recipeId = 7;
+        auto row = coffeeRow(7, "3.2");
+        row["steamJson"] = R"({"pitcherName":"Large","waitForShot":true})";
+        c->onRecipeReady(7, row);
+        QCOMPARE(effects.steamApplies, 1);
+        row["steamJson"] = QString();
+        deliverEdit(c, 7, row);
+        QCOMPARE(effects.steamApplies, 2);
+        row["name"] = "Weekend";
+        deliverEdit(c, 7, row);
+        QCOMPARE(effects.steamApplies, 2);
+        QCOMPARE(effects.activeRecipeChangedEmits, 3);
+    }
+
     void nonEditReadDoesNotRefreshDial() {
         auto* c = make();
         dial.recipeId = 7;

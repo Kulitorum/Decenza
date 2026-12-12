@@ -170,19 +170,16 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     // drifted copy of this rule inside uploadCurrentProfile() is what made a
     // recipe activation's heater state get silently overwritten.
     m_steamHeaterPolicy = new SteamHeaterPolicy(m_settings, this);
-    // The rule itself lives on SteamHeaterPolicy so it can be asserted without a
-    // MainController; this lambda only supplies the row it reads.
-    m_steamHeaterPolicy->setRecipeIntentProvider([this]() {
-        return SteamHeaterPolicy::intentForRecipe(m_recipeWiring.activeRecipe());
+    connect(this, &MainController::activeRecipeChanged, this, [this] {
+        m_steamHeaterPolicy->setActiveRecipe(m_recipeWiring.activeRecipe());
     });
-    // The active recipe is a resolve() input, so the readouts have to hear about
-    // it. Without this, activating a pitcher-less recipe commanded the DE1 to 0
-    // correctly while every steam readout kept showing a temperature until some
-    // unrelated setting happened to change — and deactivation had the mirror bug.
-    connect(this, &MainController::activeRecipeChanged,
-            this, &MainController::steamHeaterStateChanged);
     connect(m_steamHeaterPolicy, &SteamHeaterPolicy::resolvedChanged,
             this, &MainController::steamHeaterStateChanged);
+
+    // Reconcile before the settings sender below can resend the previous
+    // drink's pitcher when recipe control is enabled.
+    connect(m_settings->brew(), &SettingsBrew::letRecipeDecideChanged,
+            this, &MainController::reconcileRecipeHeaterOff);
 
     // Re-announce the resolved heater state whenever any of its inputs move, so
     // the steam readouts can bind to it, AND push the new target to the machine.
@@ -452,8 +449,10 @@ MainController::MainController(QNetworkAccessManager* networkManager,
                 }
                 // Event permission is for the steam session in front of you; it
                 // does not survive a sleep or a disconnect.
-                if (m_steamHeaterPolicy)
+                if (m_steamHeaterPolicy) {
                     m_steamHeaterPolicy->setEventPermission(false);
+                    m_steamHeaterPolicy->resetShotDelay();
+                }
             }
 
             // Coming BACK from dormant — waking, or connecting for the first
@@ -1565,23 +1564,6 @@ void MainController::applyCommunitySuggestion(const QVariantMap& s)
 
 namespace {
 
-// The recipe steam block's JSON shape, shared by activation, the shot-save
-// snapshot, the composer prefill, MCP, and the web UI:
-//   { "hasMilk": bool, "milkWeightG": n, "heaterOff": bool, "pitcherName": s,
-//     "durationSec": n, "flow": n, "temperatureC": n, "pitcherWeightG": n,
-//     "secondsPerGram": n }
-//
-// "heaterOff" is the built-in "Heater off" entry chosen deliberately, and is
-// mutually exclusive with the pitcher fields — it carries no values of its own.
-// It exists because ABSENT and OFF are different states: a recipe that names no
-// pitcher never had the question put to it, while one carrying this marker was
-// answered "keep the boiler cold".
-QJsonObject parseSteamBlock(const QString& json) {
-    if (json.isEmpty())
-        return QJsonObject();
-    return QJsonDocument::fromJson(json.toUtf8()).object();
-}
-
 // Fixed blocks carry volume/mode; ratio blocks carry waterToEspressoRatio.
 // Both retain the vessel snapshot and before/after order by value.
 QJsonObject parseHotWaterBlock(const QString& json) {
@@ -2244,17 +2226,16 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
 
         // Steam block: pitcher (the pitcher preset IS the steam spec —
         // duration/flow/temperature live on it), milk weight, heater intent.
-        const QJsonObject steam = parseSteamBlock(recipe.value("steamJson").toString());
+        const QJsonObject steam = SteamHeaterPolicy::recipeSteam(recipe);
         {
             auto* brew = m_settings->brew();
-            // A recipe naming no pitcher leaves the current selection alone.
+            // In recipe mode a missing or unresolvable pitcher must not
+            // inherit the previous drink's heat.
             int overrideIndex = SettingsBrew::NoStandingPitcher;
-            const QString pitcherName = steam.value("pitcherName").toString();
-            if (steam.value("heaterOff").toBool()) {
-                // An explicit "Heater off" choice, distinct from naming no
-                // pitcher at all: the first is a decision, the second is silence.
+            const QString pitcherName = steam.value("pitcherName").toString().trimmed();
+            if (m_steamHeaterPolicy->recipeRequiresHeaterOff(recipe)) {
                 overrideIndex = SettingsBrew::HeaterOffPitcherIndex;
-            } else if (!pitcherName.isEmpty()) {
+            } else if (!profileLess && !pitcherName.isEmpty()) {
                 const QVariantList presets = brew->steamPitcherPresets();
                 // -1: the synthetic built-in is appended last, and it is not a
                 // name match candidate. Counting with steamPitcherCount() here
@@ -2263,10 +2244,9 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
                 int index = -1;
                 // Trimmed, as the add's duplicate check is: an untrimmed miss
                 // here went on to an add that was then refused as a duplicate.
-                const QString wanted = pitcherName.trimmed();
                 for (int i = 0; i < realCount; ++i) {
                     if (presets.at(i).toMap().value("name").toString().trimmed()
-                            .compare(wanted, Qt::CaseInsensitive) == 0) {
+                            .compare(pitcherName, Qt::CaseInsensitive) == 0) {
                         index = i;
                         break;
                     }
@@ -2300,13 +2280,15 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
                     } else {
                         DIAG_WARN(RECIPES, "MainController")
                             << "applyActivatedRecipe: could not recreate pitcher" << pitcherName
-                            << "- leaving the current steam pitcher selected";
+                            << "- using the no-pitcher setting";
                     }
                 }
                 // A refused recreate names no pitcher: selecting "the last one"
                 // steamed the drink with an unrelated pitcher, or with the heater off.
                 if (index >= 0)
                     overrideIndex = index;
+                else if (brew->letRecipeDecide())
+                    overrideIndex = SettingsBrew::HeaterOffPitcherIndex;
             }
             // Selects AND applies the pitcher's own duration/flow/temperature.
             // This used to be a bare setSelectedSteamCup(), which stored the
@@ -2320,19 +2302,7 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
                 brew->setLastSteamMilkG(milkG);
         }
 
-        // Cache before the re-resolve below: the policy's intent provider reads
-        // the active recipe through SteamHeaterPolicy::intentForRecipe(). Safe —
-        // the watchers are still behind the m_applyingRecipe guard.
         m_recipeWiring.setActiveRecipeCache(recipe, linkedBagId);
-
-        // Activation does NOT grant permission — it only changes the inputs the
-        // policy resolves from (the recipe, and the pitcher selected above).
-        // Users park a recipe as the machine's resting state between drinks, so
-        // "a milk recipe is selected" is a stale signal for "milk is coming";
-        // Let the recipe decide cashes in at SHOT START instead. This used to
-        // call startSteamHeating(), which lit the boiler for a latte selected
-        // hours before anyone wanted one.
-        applySteamSettings();
 
         // Hot-water block (Americano): opt-in, vessel-carried. Re-select the
         // snapshotted vessel by name so its values become the live hot-water
@@ -2340,7 +2310,7 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
         // (snapshot-not-reference, mirroring the pitcher path above). Unlike
         // steam there is NO heater hold — hot water needs no multi-minute
         // pre-warm — so a milk-less hot-water recipe never lit the steam heater
-        // (the branch above already ran applySteamSettings for it).
+        // when recipe control is enabled.
         // Water publishes after the queued dose/yield generation completes.
 
         // Selection state last, so the watchers above never see a half-
@@ -2356,6 +2326,8 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
     }
 
     emit activeRecipeChanged();
+    // The active recipe signal installs its delay before the first heater write.
+    applySteamSettings();
     m_recipeStorage->requestTouchLastUsed(recipeId);
     m_applyingRecipe = false;
 
@@ -2592,10 +2564,6 @@ void MainController::deactivateRecipe() {
     }
     // Leave the current pitcher selected when the recipe ends.
     setRecipeSteamPitcherOverride(SettingsBrew::NoStandingPitcher);
-    // The recipe is one of the policy's inputs in BOTH directions — leaving a
-    // milk recipe drops a permission, leaving an espresso drops a VETO — so
-    // re-resolve unconditionally. The BLE layer dedups an unchanged payload, so
-    // the redundant case costs nothing on the wire.
     applySteamSettings();
 }
 
@@ -2676,7 +2644,22 @@ void MainController::finishRecipeRefresh(quint64 generation) {
     });
 }
 
-void MainController::emitActiveRecipeChanged() { emit activeRecipeChanged(); }
+void MainController::reconcileRecipeHeaterOff() {
+    if (!m_steamHeaterPolicy->recipeRequiresHeaterOff(m_recipeWiring.activeRecipe())
+        || m_settings->brew()->selectedSteamPitcher() == SettingsBrew::HeaterOffPitcherIndex)
+        return;
+    // Restore and external edits have their own final send, just like activation.
+    const QScopedValueRollback<bool> guard(m_applyingRecipe, true);
+    setRecipeSteamPitcherOverride(SettingsBrew::HeaterOffPitcherIndex);
+}
+
+void MainController::publishRefreshedRecipe(bool steamChanged) {
+    if (steamChanged)
+        reconcileRecipeHeaterOff();
+    emit activeRecipeChanged();
+    if (steamChanged)
+        applySteamSettings();
+}
 
 void MainController::deactivate() { deactivateRecipe(); }
 
@@ -2707,10 +2690,12 @@ QString MainController::currentSteamSpecJson() const {
         return QString();
     auto* brew = m_settings->brew();
     QJsonObject o;
+    bool waitForShot = false;
     // hasMilk is declared intent (a recipe field), not derivable from live
     // settings — carry it over from the active recipe when one is set.
     if (!m_recipeWiring.activeRecipe().isEmpty()) {
-        const QJsonObject active = parseSteamBlock(m_recipeWiring.activeRecipe().value("steamJson").toString());
+        const QJsonObject active = SteamHeaterPolicy::recipeSteam(m_recipeWiring.activeRecipe());
+        waitForShot = active.value("waitForShot").toBool();
         if (active.contains("hasMilk"))
             o.insert("hasMilk", active.value("hasMilk"));
     }
@@ -2723,6 +2708,8 @@ QString MainController::currentSteamSpecJson() const {
         // reopened as one that had simply never been asked.
         o.insert("heaterOff", true);
     } else if (!pitcher.isEmpty()) {
+        if (waitForShot)
+            o.insert("waitForShot", true);
         o.insert("pitcherName", pitcher.value("name").toString());
         o.insert("durationSec", pitcher.value("duration").toInt());
         o.insert("flow", pitcher.value("flow").toInt());
@@ -3066,12 +3053,6 @@ void MainController::selectSteamPitcher(int index) {
     // Only captured milk scales the time, never a load resting on the scale.
     const double milk = m_preparation ? m_preparation->sessionMeasuredMilkG() : 0.0;
 
-    // Selecting a pitcher never GRANTS permission — the row says what the user
-    // would steam with, not whether the boiler runs. Selecting "Heater off" IS
-    // the veto (the policy reads the effective pitcher), so it needs no
-    // transient flag; setting one here would outlive the selection and keep the
-    // heater cold after the user picked a real pitcher again. It does end any
-    // steam event in progress, which is the one thing a tap on it must do.
     // Switch, not if/else, and deliberately without a `default`: this dispatch
     // shipped as an if/else that handled two of the enum's three states, so a
     // stale index fell into the "real pitcher" branch. -Wswitch now makes a
@@ -3089,17 +3070,18 @@ void MainController::selectSteamPitcher(int index) {
         m_steamHeaterPolicy->setEventPermission(false);
         break;
     case SettingsBrew::PitcherApply::HeaterOff:
-        m_steamHeaterPolicy->setEventPermission(false);
+        // A recipe change only controls idle heat during a live pour.
+        if (!m_machineState || m_machineState->phase() != MachineState::Phase::Steaming)
+            m_steamHeaterPolicy->setEventPermission(false);
         break;
     case SettingsBrew::PitcherApply::Applied:
-        // Picking a real pitcher REMOVES the transient veto — otherwise a
-        // turnOffSteamHeater() from a previous session would keep the boiler
-        // cold through every later selection, with nothing on screen to explain
-        // it. It grants nothing: what happens next is still the policy's call.
-        brew->setSteamDisabled(false);
+        // Wake may auto-load a recipe during the descaling cooldown.
+        if (!m_descaleHeaterHold)
+            brew->setSteamDisabled(false);
         break;
     }
-    applySteamSettings();
+    if (!m_applyingRecipe)
+        applySteamSettings();
 }
 
 bool MainController::selectWaterVessel(int index) {
@@ -3303,7 +3285,7 @@ bool MainController::leaveSteamPage()
 
 void MainController::setRecipeSteamPitcherOverride(int index) {
     if (!m_settings) return;
-    // A recipe without a pitcher leaves the existing selection untouched.
+    // NoStandingPitcher leaves the existing selection untouched.
     const int select = m_settings->brew()->resolveRecipePitcherOverride(index);
     if (select != SettingsBrew::NoStandingPitcher)
         selectSteamPitcher(select);
@@ -4244,7 +4226,7 @@ void MainController::setSteamTemperatureImmediate(double temp) {
     m_settings->brew()->setSteamTemperature(temp);
 
     // Clear steamDisabled flag when user actively changes temperature
-    if (m_settings->brew()->steamDisabled()) {
+    if (!m_descaleHeaterHold && m_settings->brew()->steamDisabled()) {
         m_settings->brew()->setSteamDisabled(false);
     }
 
@@ -4560,16 +4542,6 @@ void MainController::onEspressoCycleStarted() {
     // and independent of QML/C++ signal ordering.)
     m_pendingStopReason.clear();
 
-    // Shot start is where Let the recipe decide cashes in. The user is making
-    // the drink NOW, so a recipe that steams gets its heater warming while the
-    // espresso pours. Deliberately NOT at recipe activation: users park a
-    // recipe as the machine's resting state, so a selected latte says nothing
-    // about when milk is wanted — see applyActivatedRecipe().
-    if (m_settings && m_settings->brew()->letRecipeDecide()
-        && m_steamHeaterPolicy && m_steamHeaterPolicy->activeRecipeWantsSteam()) {
-        startSteamHeating(QStringLiteral("shot-start-recipe-steams"));
-    }
-
     // Safety check: abort shot if user has a saved scale but it's not connected,
     // AND the current profile actually uses weight (stop-at-weight or frame exit weights).
     // This prevents running a shot without weight tracking when the user expects it.
@@ -4658,9 +4630,12 @@ void MainController::onEspressoCycleStarted() {
         m_flowScale->setDose(dose);
     }
 
-    // Clear any pending BLE commands to prevent stale profile uploads
+    // Dispatch is queued. Drop stale profile commands before sending
+    // first-shot heat or replacing a pitcher write lost in the clear.
     if (m_device) {
         m_device->clearCommandQueue();
+        if (m_steamHeaterPolicy->espressoStarted() || m_device->shotSettingsNeedRetry())
+            pushShotSettings(m_steamHeaterPolicy->commandedTemperatureC(), QStringLiteral("espresso-start"));
     }
 
     // Start debug logging for this shot

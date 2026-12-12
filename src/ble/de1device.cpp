@@ -340,6 +340,7 @@ void DE1Device::onTransportDisconnected() {
     m_commandedGroupTargetC = -1.0;
     m_lastShotSettingsWriteMs = 0;
     m_lastShotSettingsPayload.clear();
+    m_shotSettingsNeedRetry = false;
     m_pendingShotSettings.clear();
     m_expectedShotSettings = {};
     // Clear the MMR dedup cache so a reconnect re-writes real values rather
@@ -1821,15 +1822,7 @@ bool DE1Device::goToSleep() {
     }
 
     if (!m_transport) return false;
-    // Clear pending commands - sleep takes priority. Only drop the MMR
-    // cache if something was actually queued — an empty queue means the
-    // cache still matches what we've sent. Avoids a spurious re-send of
-    // steam/flush MMR on every steam end (where flow-begin defensively
-    // calls us through clearCommandQueue but nothing is pending).
-    const qsizetype dropped = m_transport->clearQueue();
-    if (dropped > 0) {
-        m_lastMMRValues.clear();
-    }
+    clearTransportQueue();
 
     // Send sleep command directly (don't queue it)
     writeRequestedState(DE1::State::Sleep, StateWrite::Urgent);
@@ -1870,26 +1863,22 @@ void DE1Device::clearCommandQueue() {
     m_sawStopWritePending = false;
     m_lastSawTriggerMs = 0;
     m_lastSawWriteMs = 0;
-    // Dropping the transport queue discards pending MMR writes whose values
-    // are already recorded in m_lastMMRValues, so the cache would silently
-    // elide the next retry. Only invalidate the cache if something was
-    // actually dropped — the call sites here (flow-begin,
-    // onEspressoCycleStarted, stopOperationUrgent) fire defensively whether
-    // or not writes are pending, and clearing on every call would cost 3
-    // spurious MMR writes per steam/hot-water session.
-    if (m_transport) {
-        const qsizetype dropped = m_transport->clearQueue();
-        if (dropped > 0) {
-            // An acknowledged purge has left the queue; clearing unrelated
-            // work must not erase its intent while its state reply is pending.
-            if (m_steamPurgeRequest == SteamPurgeRequest::Pending)
-                m_steamPurgeRequest = SteamPurgeRequest::None;
-            m_lastMMRValues.clear();
-            // Same reason, one characteristic over: a discarded read-back is an
-            // answer that will never come, and a write left unconfirmed here can
-            // only make a later report look like an echo of it.
-            m_pendingShotSettings.clear();
-        }
+    clearTransportQueue();
+}
+
+void DE1Device::clearTransportQueue() {
+    if (!m_transport || m_transport->clearQueue() == 0)
+        return;
+
+    // Acknowledged purges have already left the queue.
+    if (m_steamPurgeRequest == SteamPurgeRequest::Pending)
+        m_steamPurgeRequest = SteamPurgeRequest::None;
+    m_lastMMRValues.clear();
+    if (!m_pendingShotSettings.isEmpty()) {
+        // A discarded write and its read-back never reach the machine.
+        // An identical request (including GHC Steam) must be able to retry.
+        m_shotSettingsNeedRetry = true;
+        m_pendingShotSettings.clear();
     }
 }
 
@@ -2870,7 +2859,7 @@ void DE1Device::setShotSettings(double steamTemp, int steamDuration,
     // and bypass this function, so they're unaffected. The `[reason]` suffix
     // attributes the elided call to its origin so we can see which convergent
     // signal fired.
-    if (data == m_lastShotSettingsPayload) {
+    if (!m_shotSettingsNeedRetry && data == m_lastShotSettingsPayload) {
         // Once per distinct (payload, caller) per session — see m_shotSettingsSkipLog.
         const QString text = QStringLiteral(
             "write skipped: payload unchanged "
@@ -2948,6 +2937,7 @@ qsizetype DE1Device::indexOfPendingShotSettings(const ShotSettingsValues& v) con
 // abandoned. An unanswered entry would otherwise sit here for the connection,
 // and enough of them would let a stale value keep passing as an echo.
 void DE1Device::pushPendingShotSettings(const ShotSettingsValues& v) {
+    m_shotSettingsNeedRetry = false;
     m_pendingShotSettings.append(v);
     if (m_pendingShotSettings.size() > kMaxPendingShotSettings) {
         m_pendingShotSettings.removeFirst();

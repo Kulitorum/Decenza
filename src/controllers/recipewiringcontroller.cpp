@@ -111,6 +111,9 @@ void RecipeWiringController::refreshFromRow(qint64 recipeId, const QVariantMap& 
     const auto generation = m_effects.beginRecipeRefresh();
     const qint64 resolvedBagId = m_activeRecipe.value(
         QStringLiteral("resolvedBagId"), m_dial.activeBagId()).toLongLong();
+    // A rename or bag relink must leave a manually chosen pitcher alone.
+    const bool steamChanged = m_activeRecipe.isEmpty()
+        || m_activeRecipe.value("steamJson") != recipe.value("steamJson");
     m_activeRecipe = recipe;
     m_activeRecipe.insert(QStringLiteral("resolvedBagId"), resolvedBagId);
     if (m_state.yieldRestorePending())
@@ -128,12 +131,7 @@ void RecipeWiringController::refreshFromRow(qint64 recipeId, const QVariantMap& 
         m_activeRecipe.value(QStringLiteral("profileTitle")).toString().trimmed().isEmpty()
             ? 0.0
             : m_activeRecipe.value(QStringLiteral("doseG")).toDouble());
-    m_effects.emitActiveRecipeChanged();
-    // The active recipe is one of the policy's inputs, so any refresh of the
-    // cache — startup restore, composer/MCP/web edit — can change the
-    // resolved target. Re-resolve unconditionally; the BLE layer dedups an
-    // unchanged payload.
-    m_effects.applySteamSettings();
+    m_effects.publishRefreshedRecipe(steamChanged);
     // Re-seed the brew overrides from the edited recipe, exactly as
     // re-activating it would (add-yield-ratio-anchor). An edit changes the
     // recipe's DESIGN, and the live setup must follow it — the grind push

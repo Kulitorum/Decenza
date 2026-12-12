@@ -130,13 +130,15 @@ QJsonObject steamBlockSchema()
 {
     return QJsonObject{
         {"type", "object"},
-        {"description", "Steam block. hasMilk drives heater intent; the pitcher is snapshotted by value, not by index"},
+        {"description", "Steam block. The selected pitcher controls heat in recipe mode."},
         {"properties", QJsonObject{
             {"hasMilk", QJsonObject{{"type", "boolean"}}},
             {"milkWeightG", QJsonObject{{"type", "number"}}},
             {"heaterOff", QJsonObject{{"type", "boolean"},
                 {"description", "The built-in Heater off entry was chosen; mutually "
                                 "exclusive with the pitcher fields"}}},
+            {"waitForShot", QJsonObject{{"type", "boolean"},
+                {"description", "Delay pitcher heating until the first espresso shot in recipe mode (default false)"}}},
             {"pitcherName", QJsonObject{{"type", "string"}}},
             {"durationSec", QJsonObject{{"type", "integer"}}},
             {"flow", QJsonObject{{"type", "integer"},
@@ -545,7 +547,7 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                 {"shotId", QJsonObject{{"type", "integer"}, {"description", "Shot ID (from shots_list)"}}},
                 {"name", QJsonObject{{"type", "string"}, {"description", "The new recipe's name"}}},
                 {"hasMilk", QJsonObject{{"type", "boolean"},
-                    {"description", "Is this a milk drink? Drives steam-heater intent on activation."}}}
+                    {"description", "Keep the saved steam block for a milk drink. False removes it."}}}
             }},
             {"required", QJsonArray{"shotId", "name"}}
         },

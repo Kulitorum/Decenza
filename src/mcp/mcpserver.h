@@ -160,7 +160,8 @@ struct PendingConfirmation {
 // frozenDate without defrostDate freezes the bag now, keeping an opened bag's portion in use.
 // 1.30.0: settings_get and settings_set drop visualizerExtendedMetadata, which changed nothing.
 // Not visible to the fingerprint.
-inline constexpr const char* McpSurfaceVersion = "1.30.0";
+// 1.31.0: recipe_create and recipe_update accept steam.waitForShot.
+inline constexpr const char* McpSurfaceVersion = "1.31.0";
 // Fingerprint of the tool surface this version was recorded against. Update it in
 // the same edit as the version; the check prints the value to paste.
 inline constexpr const char* McpSurfaceFingerprint = "d8c6cbeeb921";

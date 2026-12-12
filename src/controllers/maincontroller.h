@@ -490,7 +490,7 @@ public slots:
     Q_INVOKABLE bool stopSteamPage(bool expectedSoftStopped);
     Q_INVOKABLE bool leaveSteamPage();
 
-    void applySteamSettings() override;  // also satisfies SideEffectPort
+    void applySteamSettings();
     void applyHotWaterSettings();
     void applySelectedWaterVessel();
     QString recipeWaterStartError();
@@ -987,7 +987,7 @@ private:
     // SideEffectPort:
     quint64 beginRecipeRefresh() override;
     void finishRecipeRefresh(quint64 generation) override;
-    void emitActiveRecipeChanged() override;
+    void publishRefreshedRecipe(bool steamChanged) override;
     void deactivate() override;
     void deactivateForProfileDivergence(qint64 recipeId, const QString& recipeProfileTitle,
                                         const QString& loadedProfileTitle) override;
@@ -1004,6 +1004,7 @@ private:
     // re-assert covers reconnect — but the log must not claim otherwise.
     bool pushShotSettings(double steamTempC, const QString& reason);
 
+    void reconcileRecipeHeaterOff();
     // Select the recipe's pitcher, if it names one.
     void setRecipeSteamPitcherOverride(int index);
     // Wire the deactivation watchers + write-through stamps (called once

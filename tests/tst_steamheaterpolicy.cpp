@@ -1,8 +1,5 @@
 #include <QtTest>
 #include <QDirIterator>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSettings>
 
@@ -49,13 +46,7 @@ private:
         static constexpr int offPitcher() { return SettingsBrew::HeaterOffPitcherIndex; }
 
         void selectPitcher(int index) { brew()->setSelectedSteamCup(index); }
-
-        void setRecipe(SteamHeaterPolicy::RecipeSteamIntent intent) {
-            policy.setRecipeIntentProvider([intent] { return intent; });
-        }
     };
-
-    using Intent = SteamHeaterPolicy::RecipeSteamIntent;
 
 private slots:
     void init()
@@ -81,6 +72,7 @@ private slots:
         Fixture f;
         f.selectPitcher(0);
         f.brew()->setKeepWarmWhenIdle(true);
+        f.brew()->setLetRecipeDecide(false);
         f.brew()->setSteamTemperature(160.0);
 
         QVERIFY(f.policy.resolve().on);
@@ -92,43 +84,90 @@ private slots:
         Fixture f;
         f.selectPitcher(0);
         f.brew()->setKeepWarmWhenIdle(false);
+        f.brew()->setLetRecipeDecide(false);
 
         QVERIFY(!f.policy.resolve().on);
         // 0 is what goes on the wire — the DE1 reads it as "heater off".
         QCOMPARE(f.policy.commandedTemperatureC(), 0.0);
     }
 
-    // A parked milk recipe does NOT warm the boiler on its own. Users leave a
-    // recipe selected as the machine's resting state between drinks, so
-    // "a latte is active" is a stale signal for "milk is coming" — Let the
-    // recipe decide grants its permission as an EVENT at shot start. An earlier
-    // build granted it from the parked state and lit the boiler for a latte
-    // selected hours before anyone wanted one.
-    void aParkedMilkRecipeDoesNotWarmTheHeaterByItself()
+    void recipeModeTracksThePitcherBeforeAndAfterSteam()
     {
         Fixture f;
-        f.selectPitcher(0);
         f.brew()->setKeepWarmWhenIdle(false);
         f.brew()->setLetRecipeDecide(true);
-        f.setRecipe(Intent::WantsSteam);
+        f.selectPitcher(Fixture::offPitcher());
+        QCOMPARE(f.policy.commandedTemperatureC(), 0.0);
 
-        QVERIFY(!f.policy.resolve().on);
+        f.brew()->addSteamPitcherPreset(QStringLiteral("Hot"), 40, 150, 149.0);
+        f.selectPitcher(f.brew()->steamPitcherCount() - 1);
+        QCOMPARE(f.policy.commandedTemperatureC(), 149.0);
+        f.policy.setEventPermission(true);
+        f.policy.setEventPermission(false);
+        QCOMPARE(f.policy.commandedTemperatureC(), 149.0);
+
+        f.brew()->setLetRecipeDecide(false);
+        QCOMPARE(f.policy.commandedTemperatureC(), 0.0);
+        f.brew()->setLetRecipeDecide(true);
+        QCOMPARE(f.policy.commandedTemperatureC(), 149.0);
+        f.selectPitcher(Fixture::offPitcher());
+        QCOMPARE(f.policy.commandedTemperatureC(), 0.0);
     }
 
-    // ...and shot start is what turns it on. MainController grants this from
-    // onEspressoCycleStarted().
-    void shotStartPermissionWarmsAMilkRecipe()
+    void missingPitcherOnRestoreEditAndEnable()
     {
         Fixture f;
         f.selectPitcher(0);
-        f.brew()->setKeepWarmWhenIdle(false);
+        f.brew()->setLetRecipeDecide(false);
+        QVariantMap recipe{{"id", 1}, {"profileTitle", "P"}};
+        QVERIFY(!f.policy.recipeRequiresHeaterOff(recipe));
         f.brew()->setLetRecipeDecide(true);
-        f.brew()->setSteamTemperature(155.0);
-        f.setRecipe(Intent::WantsSteam);
+        QVERIFY(!f.policy.recipeRequiresHeaterOff({}));
+        QVERIFY(f.policy.recipeRequiresHeaterOff(recipe));
+        recipe["steamJson"] = R"({"pitcherName":"Small","waitForShot":true})";
+        QVERIFY(!f.policy.recipeRequiresHeaterOff(recipe));
+        recipe["steamJson"] = R"({"hasMilk":true})";
+        QVERIFY(f.policy.recipeRequiresHeaterOff(recipe));
+        recipe["steamJson"] = R"({"heaterOff":true,"pitcherName":"Large"})";
+        f.brew()->setLetRecipeDecide(false);
+        QVERIFY(f.policy.recipeRequiresHeaterOff(recipe));
+    }
 
+    void delayAppliesOncePerRecipeAndWake()
+    {
+        Fixture f;
+        f.selectPitcher(0);
+        f.brew()->setKeepWarmWhenIdle(true);
+        f.brew()->setLetRecipeDecide(true);
+        QVariantMap recipe{{"id", 1}, {"profileTitle", "P"},
+                           {"steamJson", R"({"pitcherName":"Small","waitForShot":true})"}};
+        f.policy.setActiveRecipe(recipe);
+        QVERIFY(!f.policy.resolve().on);
         f.policy.setEventPermission(true);
         QVERIFY(f.policy.resolve().on);
-        QCOMPARE(f.policy.commandedTemperatureC(), 155.0);
+        f.policy.setEventPermission(false);
+        QVERIFY(!f.policy.resolve().on);
+        QVERIFY(f.policy.espressoStarted());
+        QVERIFY(f.policy.resolve().on);
+        f.policy.setActiveRecipe(recipe);
+        f.policy.setEventPermission(true);
+        f.policy.setEventPermission(false);
+        QVERIFY(f.policy.resolve().on);
+        QVERIFY(!f.policy.espressoStarted());
+
+        f.policy.resetShotDelay();
+        QVERIFY(!f.policy.resolve().on);
+        QVERIFY(f.policy.espressoStarted());
+        recipe["id"] = 2;
+        f.policy.setActiveRecipe(recipe);
+        QVERIFY(!f.policy.resolve().on);
+        f.brew()->setLetRecipeDecide(false);
+        QVERIFY(f.policy.resolve().on);
+        f.brew()->setLetRecipeDecide(true);
+        recipe["steamJson"] = R"({"pitcherName":"Small"})";
+        f.policy.setActiveRecipe(recipe);
+        QVERIFY(f.policy.resolve().on);
+        QVERIFY(!f.policy.espressoStarted());
     }
 
     // Event permission is the transient half of the model: revoking it (the
@@ -138,6 +177,7 @@ private slots:
         Fixture f;
         f.selectPitcher(0);
         f.brew()->setKeepWarmWhenIdle(false);
+        f.brew()->setLetRecipeDecide(false);
         f.policy.setEventPermission(true);
         QVERIFY(f.policy.resolve().on);
 
@@ -150,53 +190,21 @@ private slots:
         Fixture f;
         f.selectPitcher(0);
         f.brew()->setKeepWarmWhenIdle(true);
+        f.brew()->setLetRecipeDecide(false);
         f.policy.setEventPermission(true);
         f.policy.setEventPermission(false);
 
         QVERIFY(f.policy.resolve().on);
     }
 
-    // The provider is PULLED, so a recipe change is picked up with no explicit
-    // notification — the property that makes the six m_activeRecipe mutation
-    // sites in MainController safe.
-    void theRecipeStateIsReadLiveNotCached()
-    {
-        Fixture f;
-        f.selectPitcher(0);
-        f.brew()->setKeepWarmWhenIdle(true);
-        f.brew()->setLetRecipeDecide(true);
-        Intent intent = Intent::NoRecipe;
-        f.policy.setRecipeIntentProvider([&intent] { return intent; });
-
-        QVERIFY(f.policy.resolve().on);
-        intent = Intent::NoSteam;
-        QVERIFY(!f.policy.resolve().on);
-        intent = Intent::WantsSteam;
-        QVERIFY(f.policy.resolve().on);
-    }
-
-    void noProviderMeansNoActiveRecipe()
-    {
-        Fixture f;
-        f.selectPitcher(0);
-        f.brew()->setKeepWarmWhenIdle(true);
-        f.brew()->setLetRecipeDecide(true);
-
-        QCOMPARE(f.policy.recipeIntent(), Intent::NoRecipe);
-        // Not vetoed: no recipe is not the same as a recipe that steams nothing.
-        QVERIFY(f.policy.resolve().on);
-    }
-
-    // The selected pitcher's OWN temperature wins over the global. Every other
-    // test here selects index 0 (the "Small" default, which carries no
-    // temperature field) or the built-in, so this branch of the ternary had
-    // never once been taken — flipping it would have passed the whole suite.
+    // A selected pitcher can override the global temperature in keep-warm mode too.
     void aPitcherWithItsOwnTemperatureOverridesTheGlobal()
     {
         Fixture f;
         f.brew()->addSteamPitcherPreset(QStringLiteral("Hot"), 40, 150, 149.0);
         f.selectPitcher(f.brew()->steamPitcherCount() - 1);
         f.brew()->setKeepWarmWhenIdle(true);
+        f.brew()->setLetRecipeDecide(false);
         f.brew()->setSteamTemperature(158.0);          // deliberately different
 
         QCOMPARE(f.policy.commandedTemperatureC(), 149.0);
@@ -215,55 +223,6 @@ private slots:
         QCOMPARE(f.policy.commandedTemperatureC(), 157.0);
     }
 
-    // --- the recipe → intent rule ------------------------------------------
-    //
-    // Extracted onto this class precisely so it can be asserted: it used to live
-    // inside a MainController lambda that no test can construct.
-
-    void aRecipeCarryingTheHeaterOffMarkerOverridesItsOwnMilkFlag()
-    {
-        // The migration writes the marker onto recipes that named a removed Off
-        // preset and leaves hasMilk alone, so BOTH is the normal shape, not a
-        // contrived one. Reading hasMilk first granted shot-start permission to
-        // exactly the recipes meant to keep the boiler cold.
-        const QVariantMap recipe{
-            {QStringLiteral("profileTitle"), QStringLiteral("Some profile")},
-            {QStringLiteral("steamJson"), QStringLiteral(R"({"hasMilk":true,"heaterOff":true})")}};
-        QCOMPARE(SteamHeaterPolicy::intentForRecipe(recipe),
-                 SteamHeaterPolicy::RecipeSteamIntent::NoSteam);
-    }
-
-    void aMilkRecipeWantsSteamAndAnEspressoDoesNot()
-    {
-        const QVariantMap milk{
-            {QStringLiteral("profileTitle"), QStringLiteral("P")},
-            {QStringLiteral("steamJson"), QStringLiteral(R"({"hasMilk":true})")}};
-        QCOMPARE(SteamHeaterPolicy::intentForRecipe(milk),
-                 SteamHeaterPolicy::RecipeSteamIntent::WantsSteam);
-
-        const QVariantMap espresso{
-            {QStringLiteral("profileTitle"), QStringLiteral("P")},
-            {QStringLiteral("steamJson"), QString()}};
-        QCOMPARE(SteamHeaterPolicy::intentForRecipe(espresso),
-                 SteamHeaterPolicy::RecipeSteamIntent::NoSteam);
-
-        // No recipe is NOT "a recipe that steams nothing" — the distinction the
-        // three-state enum exists for.
-        QCOMPARE(SteamHeaterPolicy::intentForRecipe({}),
-                 SteamHeaterPolicy::RecipeSteamIntent::NoRecipe);
-    }
-
-    // A profile-less (hot-water tea) recipe never holds the heater, even when an
-    // MCP or web author has attached a milk block to it.
-    void aProfileLessRecipeNeverWantsSteam()
-    {
-        const QVariantMap tea{
-            {QStringLiteral("profileTitle"), QStringLiteral("   ")},
-            {QStringLiteral("steamJson"), QStringLiteral(R"({"hasMilk":true})")}};
-        QCOMPARE(SteamHeaterPolicy::intentForRecipe(tea),
-                 SteamHeaterPolicy::RecipeSteamIntent::NoSteam);
-    }
-
     // --- veto -------------------------------------------------------------
 
     void anOffPitcherVetoesAPermittedHeater()
@@ -273,44 +232,6 @@ private slots:
         f.brew()->setKeepWarmWhenIdle(true);
 
         QVERIFY(!f.policy.resolve().on);
-    }
-
-    void anOffPitcherBeatsAnActiveMilkRecipe()
-    {
-        Fixture f;
-        f.selectPitcher(Fixture::offPitcher());
-        f.brew()->setKeepWarmWhenIdle(true);
-        f.brew()->setLetRecipeDecide(true);
-        f.setRecipe(Intent::WantsSteam);
-
-        QVERIFY(!f.policy.resolve().on);
-    }
-
-    // The point of Let the recipe decide, and the thing today's single boolean
-    // cannot express: an active espresso turns the boiler off for a user who
-    // otherwise keeps it warm.
-    void anActiveRecipeThatDoesNotSteamVetoesAKeepWarmHeater()
-    {
-        Fixture f;
-        f.selectPitcher(0);
-        f.brew()->setKeepWarmWhenIdle(true);
-        f.brew()->setLetRecipeDecide(true);
-        f.setRecipe(Intent::NoSteam);
-
-        QVERIFY(!f.policy.resolve().on);
-    }
-
-    // ...and only when the user asked for it. With the setting off the recipe
-    // has no say in either direction.
-    void anActiveRecipeThatDoesNotSteamIsIgnoredWhenTheSettingIsOff()
-    {
-        Fixture f;
-        f.selectPitcher(0);
-        f.brew()->setKeepWarmWhenIdle(true);
-        f.brew()->setLetRecipeDecide(false);
-        f.setRecipe(Intent::NoSteam);
-
-        QVERIFY(f.policy.resolve().on);
     }
 
     // A GHC steam press puts the DE1 into Steam in firmware and the app cannot
@@ -325,7 +246,6 @@ private slots:
         f.brew()->setLetRecipeDecide(true);
         f.brew()->setSteamDisabled(true);
         f.brew()->setSteamTemperature(151.0);
-        f.setRecipe(Intent::NoSteam);
 
         f.policy.setEventPermission(true);
         QVERIFY(f.policy.resolve().on);
@@ -388,6 +308,27 @@ private slots:
         QVERIFY2(reassertAt > clearAt,
                  "the transient veto is cleared with no re-send after it: the machine "
                  "keeps the target it was last given, and every readout disagrees with it");
+    }
+
+    // The transport posts dispatch. A write before the last clear in this
+    // callback never reaches BLE, even if the policy and payload are correct.
+    void firstShotHeaterWriteSurvivesQueueClear()
+    {
+        QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/src/controllers/maincontroller.cpp"));
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        const auto text = file.readAll();
+        const auto start = text.indexOf("void MainController::onEspressoCycleStarted()");
+        QVERIFY(start >= 0);
+        const auto end = text.indexOf("\n}", start);
+        QVERIFY(end > start);
+        const auto body = text.mid(start, end - start);
+        const auto clear = body.lastIndexOf("m_device->clearCommandQueue()");
+        QVERIFY(clear >= 0);
+        const auto release = body.indexOf("m_steamHeaterPolicy->espressoStarted()");
+        QVERIFY(release > clear);
+        const auto retry = body.indexOf("m_device->shotSettingsNeedRetry()", release);
+        QVERIFY(retry > release);
+        QVERIFY(body.indexOf("pushShotSettings(", retry) > retry);
     }
 
     // --- the readouts -----------------------------------------------------

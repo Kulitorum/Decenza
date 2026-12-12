@@ -347,10 +347,7 @@ private slots:
     // ===== goToSleep: same conditional-invalidation contract =====
 
     void goToSleepDropsInvalidateCache() {
-        // goToSleep bypasses DE1Device::clearCommandQueue() and calls
-        // m_transport->clearQueue() directly. Same invariant applies: if
-        // a queued write was dropped, the cache might be ahead of the DE1
-        // and must be invalidated.
+        // Sleep can discard queued writes before the DE1 receives them.
         TestFixture f;
         f.device.writeMMR(DE1::MMR::STEAM_FLOW, 150);
 

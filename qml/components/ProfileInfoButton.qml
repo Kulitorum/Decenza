@@ -65,7 +65,7 @@ Item {
     Rectangle {
         anchors.fill: button
         anchors.margins: -Theme.focusMargin
-        visible: button.activeFocus
+        visible: root.activeFocus || button.activeFocus
         color: "transparent"
         border.width: Theme.focusBorderWidth
         border.color: Theme.focusColor

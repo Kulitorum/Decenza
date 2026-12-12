@@ -5,7 +5,6 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QVariantMap>
 
 SteamHeaterPolicy::SteamHeaterPolicy(Settings* settings, QObject* parent)
     : QObject(parent)
@@ -13,39 +12,55 @@ SteamHeaterPolicy::SteamHeaterPolicy(Settings* settings, QObject* parent)
 {
 }
 
-SteamHeaterPolicy::RecipeSteamIntent SteamHeaterPolicy::intentForRecipe(const QVariantMap& recipe)
+QJsonObject SteamHeaterPolicy::recipeSteam(const QVariantMap& recipe)
+{
+    return QJsonDocument::fromJson(recipe.value("steamJson").toString().toUtf8()).object();
+}
+
+static bool hasPitcher(const QVariantMap& recipe, const QJsonObject& steam)
+{
+    return !steam.value("heaterOff").toBool()
+        && !steam.value("pitcherName").toString().trimmed().isEmpty()
+        && !recipe.value("profileTitle").toString().trimmed().isEmpty();
+}
+
+bool SteamHeaterPolicy::recipeRequiresHeaterOff(const QVariantMap& recipe) const
 {
     if (recipe.isEmpty())
-        return RecipeSteamIntent::NoRecipe;
-
-    const QJsonObject steam = QJsonDocument::fromJson(
-        recipe.value(QStringLiteral("steamJson")).toString().toUtf8()).object();
-
-    // An explicit "Heater off" DOMINATES hasMilk. A recipe can carry both — the
-    // migration writes the marker onto recipes that named a removed Off preset
-    // and leaves hasMilk untouched — and reading hasMilk first granted shot-start
-    // permission to the very recipes whose purpose is a cold boiler.
-    if (steam.value(QStringLiteral("heaterOff")).toBool())
-        return RecipeSteamIntent::NoSteam;
-
-    // Profile-less (hot-water tea) recipes never hold the heater, even if an
-    // MCP or web author attached a milk block to one.
-    if (recipe.value(QStringLiteral("profileTitle")).toString().trimmed().isEmpty())
-        return RecipeSteamIntent::NoSteam;
-
-    return steam.value(QStringLiteral("hasMilk")).toBool()
-        ? RecipeSteamIntent::WantsSteam
-        : RecipeSteamIntent::NoSteam;
+        return false;
+    const auto steam = recipeSteam(recipe);
+    return steam.value("heaterOff").toBool()
+        || (m_settings->brew()->letRecipeDecide() && !hasPitcher(recipe, steam));
 }
 
-void SteamHeaterPolicy::setRecipeIntentProvider(std::function<RecipeSteamIntent()> provider)
+void SteamHeaterPolicy::setActiveRecipe(const QVariantMap& recipe)
 {
-    m_recipeIntent = std::move(provider);
+    const auto steam = recipeSteam(recipe);
+    const bool delay = steam.value("waitForShot").toBool() && hasPitcher(recipe, steam);
+    const qint64 id = delay ? recipe.value("id").toLongLong() : 0;
+    // An unrelated edit or dose stamp must not cool a pitcher between drinks.
+    if (id == m_delayedRecipeId)
+        return;
+    m_delayedRecipeId = id;
+    resetShotDelay();
 }
 
-SteamHeaterPolicy::RecipeSteamIntent SteamHeaterPolicy::recipeIntent() const
+void SteamHeaterPolicy::resetShotDelay()
 {
-    return m_recipeIntent ? m_recipeIntent() : RecipeSteamIntent::NoRecipe;
+    const bool waiting = m_delayedRecipeId > 0;
+    if (waiting == m_waitingForShot)
+        return;
+    m_waitingForShot = waiting;
+    emit resolvedChanged();
+}
+
+bool SteamHeaterPolicy::espressoStarted()
+{
+    if (!m_waitingForShot)
+        return false;
+    m_waitingForShot = false;
+    emit resolvedChanged();
+    return true;
 }
 
 void SteamHeaterPolicy::setEventPermission(bool granted)
@@ -70,29 +85,11 @@ SteamTarget SteamHeaterPolicy::resolve() const
 
     // Event permission short-circuits every veto — see setEventPermission().
     if (!eventPermission()) {
-        // VETO — the effective pitcher is "Heater off", or the transient session
-        // flag is set. Either forces the heater cold whatever the settings say.
-        if (heaterOffPitcher)
+        // Recipe activation selects the pitcher. Its heat persists across
+        // shots and steam sessions, even after the recipe is deselected.
+        if (pitcher.isEmpty() || heaterOffPitcher || brew->steamDisabled())
             return SteamTarget::off();
-        if (brew->steamDisabled())
-            return SteamTarget::off();
-        // VETO — Let the recipe decide, with an active recipe that steams
-        // nothing. This is the setting's whole point: park an espresso and the
-        // boiler goes cold even for a Keep-warm user. It applies only when a
-        // recipe is actually active; with none, the recipe layer has no opinion
-        // and Keep warm when idle is unopposed.
-        if (brew->letRecipeDecide() && recipeIntent() == RecipeSteamIntent::NoSteam)
-            return SteamTarget::off();
-
-        // STATE permission — one source. Not "the user selected a pitcher": the
-        // pitcher row says what the user would steam WITH, it is not a heater
-        // switch, and selecting a real pitcher only removes the veto above.
-        //
-        // Note what is NOT here: a milk recipe being active. Users park a recipe
-        // as the machine's resting state between drinks, so "a latte is
-        // selected" is a stale signal for "milk is coming". Let the recipe
-        // decide grants its permission as an EVENT at shot start instead.
-        if (!brew->keepWarmWhenIdle())
+        if (brew->letRecipeDecide() ? m_waitingForShot : !brew->keepWarmWhenIdle())
             return SteamTarget::off();
     }
 

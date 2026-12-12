@@ -431,8 +431,8 @@ KeyboardAwareContainer {
                             Layout.fillWidth: true
                             Layout.rightMargin: Theme.scaled(60)
                             text: TranslationManager.translate(
-                                "settings.preferences.keepWarmWhenIdleDesc",
-                                "Holds the steam boiler at temperature the whole time the machine is awake. Off, it heats only when you steam.")
+                                "settings.preferences.keepWarmWhenIdlePitcherDesc",
+                                "Keep the steam boiler warm while awake unless Heater off is selected.")
                             color: Theme.textSecondaryColor
                             font.family: Theme.bodyFont.family
                             font.pixelSize: Theme.scaled(12)
@@ -478,8 +478,8 @@ KeyboardAwareContainer {
                             Layout.fillWidth: true
                             Layout.rightMargin: Theme.scaled(60)
                             text: TranslationManager.translate(
-                                "settings.preferences.letRecipeDecideDesc",
-                                "The active recipe overrules the setting above: one with a pitcher warms the boiler when its shot starts, one without keeps it cold.")
+                                "settings.preferences.letRecipeDecidePitcherDesc",
+                                "Recipes with a pitcher heat on selection or at the first shot, as set in the recipe. Recipes without a pitcher select Heater off.")
                             color: Theme.textSecondaryColor
                             font.family: Theme.bodyFont.family
                             font.pixelSize: Theme.scaled(12)
@@ -501,16 +501,13 @@ KeyboardAwareContainer {
                                         "keepWarmWhenIdle", machineTab.scalarPreference("brew.keepWarmWhenIdle", true))
                             if (!letRecipeDecide) {
                                 return keepWarmWhenIdle
-                                    ? TranslationManager.translate("settings.preferences.steamSummaryAlways",
-                                        "Now: the heater stays warm, and recipes are ignored.")
+                                    ? TranslationManager.translate("settings.preferences.steamSummaryIdlePitcher",
+                                        "The heater stays warm unless Heater off is selected.")
                                     : TranslationManager.translate("settings.preferences.steamSummaryManual",
                                         "Now: the heater runs only while you steam.")
                             }
-                            return keepWarmWhenIdle
-                                ? TranslationManager.translate("settings.preferences.steamSummaryWarmUnlessRecipe",
-                                    "Now: the heater stays warm unless the active recipe has no pitcher.")
-                                : TranslationManager.translate("settings.preferences.steamSummaryRecipeOnly",
-                                    "Now: the heater warms when a recipe with a pitcher starts its shot.")
+                            return TranslationManager.translate("settings.preferences.steamSummaryPitcher",
+                                "The heater stays warm between drinks. Choose Heater off to stop heating.")
                         }
                         color: Theme.textSecondaryColor
                         font.family: Theme.bodyFont.family
