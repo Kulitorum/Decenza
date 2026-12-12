@@ -321,7 +321,7 @@ private slots:
     }
 
     // A rename into a collision is refused BEFORE anything is written: no fork,
-    // no supersede, no field applied, and the reason precedes the terminal status.
+    // no supersede, no field applied, and the caller is told why.
     void rejectedRenameIsCleanNoOp() {
         const QString path = freshDbPath();
         qint64 idA = 0, idB = 0;
@@ -338,12 +338,20 @@ private slots:
         storage.initialize(path);
 
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("rejecting rename of package"));
-        QSignalSpy spy(&storage, &EquipmentStorage::packageUpdated);
+        int calls = 0;
+        qint64 resultingId = 0;
+        bool succeeded = true;
+        QString reason;
         // Rename onto A's name AND edit the identity in the same patch.
-        storage.requestUpdatePackage(idB, {{"name", "Espresso setup"}, {"grinderModel", "DF64"}});
-        QTRY_COMPARE(spy.count(), 1);
-        QCOMPARE(spy.at(0).at(0).toLongLong(), idB);   // no fork id
-        QCOMPARE(spy.at(0).at(1).toBool(), false);
+        storage.requestUpdatePackageWithCompletion(
+            idB, {{"name", "Espresso setup"}, {"grinderModel", "DF64"}}, this,
+            [&](qint64, qint64 resulting, bool ok, const QString& why) {
+                ++calls; resultingId = resulting; succeeded = ok; reason = why;
+            });
+        QTRY_COMPARE(calls, 1);
+        QCOMPARE(resultingId, idB);   // no fork id
+        QVERIFY(!succeeded);
+        QCOMPARE(reason, QStringLiteral("nameInUse"));   // SharedEquipmentDialog's message
 
         withRawDb(path, "eq_rename2", [&](QSqlDatabase& db) {
             const EquipmentPackage b = EquipmentStorage::loadPackageStatic(db, idB);

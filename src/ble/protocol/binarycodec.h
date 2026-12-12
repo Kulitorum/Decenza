@@ -55,11 +55,6 @@ public:
     static uint16_t encodeU10P0(double value);
     static double decodeU10P0(uint16_t value);
 
-    // U24P0: 24-bit big-endian integer
-    // Used for: MMR addresses
-    static uint32_t decodeU24P0(const QByteArray& data);
-    static uint32_t decodeU24P0(uint8_t high, uint8_t mid, uint8_t low);
-
     // U32P0: 32-bit big-endian integer
     static QByteArray encodeU32P0(uint32_t value);
     static uint32_t decodeU32P0(const QByteArray& data);

@@ -345,21 +345,6 @@ private slots:
         QCOMPARE(decoded, expectedDecoded);
     }
 
-    // ===== U24P0: 24-bit big-endian integer =====
-
-    void u24p0ThreeCharOverload() {
-        uint32_t decoded = BinaryCodec::decodeU24P0(0x12, 0x34, 0x56);
-        QCOMPARE(decoded, uint32_t(0x123456));
-    }
-
-    void u24p0EmptyBuffer() {
-        QCOMPARE(BinaryCodec::decodeU24P0(QByteArray()), uint32_t(0));
-    }
-
-    void u24p0ShortBuffer() {
-        QCOMPARE(BinaryCodec::decodeU24P0(QByteArray(2, 0)), uint32_t(0));
-    }
-
     // ===== U32P0: 32-bit big-endian integer =====
 
     void u32p0Endianness() {
@@ -422,8 +407,6 @@ private slots:
     void shortBEShortBuffer() {
         QCOMPARE(BinaryCodec::decodeShortBE(QByteArray(1, 0), 0), uint16_t(0));
     }
-
-    // ===== SignedShortBE =====
 
     // ===== Sensor calibration record (A012) =====
     //

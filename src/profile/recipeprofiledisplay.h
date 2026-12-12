@@ -1,17 +1,12 @@
 #pragma once
 
 #include "profile.h"
-#include "temperaturedisplay.h"
 
-#include <QJsonArray>
-#include <QJsonObject>
 #include <QVector>
 
 #include <cmath>
 
-// The small profile-number snapshot used by RecipeDrinkCard. Installed
-// profiles are normalized through Profile::fromJson; a recipe's frozen copy
-// follows the card's JSON Number() behavior instead.
+// The small profile-number snapshot used by RecipeDrinkCard.
 struct RecipeProfileDisplayNumbers {
     bool valid = true;
     double baseTempC = 0.0;
@@ -51,16 +46,6 @@ inline RecipeProfileDisplayNumbers fromProfile(const Profile& profile)
     }
     addTemperatureFallback(numbers);
     return numbers;
-}
-
-inline QString temperatureText(const RecipeProfileDisplayNumbers& numbers,
-                               double recipeOffsetC, bool fahrenheit)
-{
-    if (!numbers.valid || !std::isfinite(recipeOffsetC) || numbers.baseTempC <= 0.0)
-        return {};
-    const QString text = TemperatureDisplay::format(numbers.stepTempsC, numbers.baseTempC,
-                                                     false, 0.0, fahrenheit, recipeOffsetC);
-    return text.size() <= 256 ? text : QString();
 }
 
 } // namespace RecipeProfileDisplay

@@ -744,7 +744,7 @@ Grinder Manufacturer → Grinder Model → Burrs
 Each field cascades suggestions from history:
 - **Manufacturer**: `getDistinctGrinderBrands()` — all brands the user has entered
 - **Model**: `SettingsDye::knownGrinderModels(brand)` — the grinder registry's models for the selected brand
-- **Burrs**: `getDistinctGrinderBurrsForModel(brand, model)` — burr sets used with that grinder
+- **Burrs**: `SettingsDye::suggestedBurrs(brand, model)` — the registry's burr sets for that grinder
 
 **UI Layout** (BeanInfoPage):
 

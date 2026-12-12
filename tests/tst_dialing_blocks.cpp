@@ -4902,7 +4902,7 @@ private slots:
         });
     }
     // ==========================================
-    // Grind step derivation and the distinct-value getters
+    // Grind step derivation
     // ==========================================
     //
     // Not migration tests — nothing here touches the schema. They live in this
@@ -4929,15 +4929,6 @@ private slots:
             }
         });
     }
-
-    // ==========================================
-    // Grind step derivation and the distinct-value getters.
-    //
-    // NOT migration tests — nothing below touches the schema. They live here
-    // because this file already owns the DB fixtures and links decenza_shotlib,
-    // and a separate target for nine tests would cost a build target to buy
-    // nothing but a better filename.
-    // ==========================================
 
     // THE regression test for this change. The step derived correctly as 0.25 and
     // was then lost: it lived behind a distinct-cache key, an invalidation cleared
@@ -5106,6 +5097,39 @@ private slots:
         QCOMPARE(s.grindRpmStepForGrinder(""), 0.0);
         // A grinder with no recorded RPMs at all.
         QCOMPARE(s.grindRpmStepForGrinder("Zero"), 0.0);
+        s.close();
+        QTRY_VERIFY(s.isDbWorkIdle());
+    }
+
+    // The SQL orders lexicographically, so "10" sorts before "9". sortGrinderSettings()
+    // re-sorts numerically, and GrindRowSource pushes observedSettings onto the
+    // wheel in list order, so the order is user-visible.
+    void grindContextSortsObservedSettingsNumerically() {
+        QString path = freshDbPath();
+        initAndClose(path);
+        withRawDb(path, "sort_seed", [](QSqlDatabase& db) {
+            const qint64 now = QDateTime::currentSecsSinceEpoch();
+            const char* settings[] = { "9", "10", "11", "2" };
+            for (int i = 0; i < 4; ++i) {
+                ShotRow r;
+                r.uuid = QStringLiteral("uuid-sort-%1").arg(i);
+                r.timestamp = now - i * 60;
+                r.profileName = QStringLiteral("p");
+                r.grinderBrand = QStringLiteral("Niche");
+                r.grinderModel = QStringLiteral("Zero");
+                r.grinderSetting = QString::fromLatin1(settings[i]);
+                QVERIFY(insertShot(db, r) > 0);
+            }
+        });
+
+        ShotHistoryStorage s;
+        QVERIFY(s.initialize(path));
+        QSignalSpy ready(&s, &ShotHistoryStorage::grindContextRequestReady);
+        s.requestGrindContextForRequest(QStringLiteral("sort"), QStringLiteral("Zero"));
+        QTRY_COMPARE(ready.count(), 1);
+        QCOMPARE(ready.at(0).at(2).toString(), QString());
+        QCOMPARE(ready.at(0).at(1).toMap().value(QStringLiteral("observedSettings")).toStringList(),
+                 QStringList({ "2", "9", "10", "11" }));
         s.close();
         QTRY_VERIFY(s.isDbWorkIdle());
     }

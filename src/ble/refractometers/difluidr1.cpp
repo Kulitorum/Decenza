@@ -8,7 +8,6 @@
 
 #include <QtEndian>
 #include <array>
-#include <cmath>
 #include <utility>
 
 // Aliases over the shared macros (refractometerlogging.h) rather than a

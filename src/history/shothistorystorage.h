@@ -402,18 +402,15 @@ public:
     // explicit reason when the database cannot answer.
     void requestMostRecentShotIdForRequest(const QString& requestId);
 
-    // Get filter options. Each runs its query against the live database and
+    // Grinder brands from history. Runs its query against the live database and
     // returns the answer. There is deliberately no cache; the measurements and
     // the reasoning are on queryDistinctList() in shothistorystorage_queries.cpp
     // — one copy, next to the code they justify.
     //
-    // These are cheap but NOT free, and several are read from QML suggestion
-    // bindings. Do not call one from inside a binding that depends on the text
-    // the user is typing: hoist it to a property refreshed on load and on
+    // Cheap but NOT free. Do not call it from inside a binding that depends on
+    // the text the user is typing: hoist it to a property refreshed on load and on
     // historyDataChanged(). PostShotReviewPage and ChangeBeansDialog both had to
     // be fixed for exactly that.
-
-    // Get filter options with parent-based filtering (live reads)
     Q_INVOKABLE QStringList getDistinctGrinderBrands();
 
     // Typical dial increment observed for a grinder, for the Grind quick-select

@@ -1,10 +1,7 @@
 #include <QtTest>
 #include <limits>
 #include <QVector>
-#include <QJsonArray>
-#include <QJsonObject>
 
-#include "profile/recipeprofiledisplay.h"
 #include "profile/temperaturedisplay.h"
 
 using namespace TemperatureDisplay;

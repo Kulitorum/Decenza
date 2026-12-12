@@ -5,22 +5,12 @@
 
 // Drink-type helpers for the recipe wizard (add-recipe-wizard-tea).
 //
-// Tea profile recommendation has two data-driven signals. `teaProfileMatchesType`
-// (type match) is the shared authority used by both the wizard's ranking and
-// the unit tests. Temperature proximity is ordered inline in QML
-// (RecipeWizardPage.qml).
-//
-//  1. Type match: the stock Decent tea profiles encode the tea type in their
-//     TITLE ("Tea portafilter/black tea", ".../Sencha", ".../Oolong 1st
-//     extraction", ".../tisane"). A bag whose extracted teaType matches ranks
-//     that profile at the top of the similar tier with a reason chip. This is
-//     a ranking signal, not a gate — a miss degrades to temp proximity, and
-//     profile search is always available.
-//
-//  2. Temperature proximity: for profiles with no recognizable type in the
-//     title (user-imported), order by |profile temp − the bag's stated
-//     brewTempC|. The profile temps themselves encode the style (Sencha 60°,
-//     Japanese green 74°, white 80°, oolong 88–94°, black 105°).
+// Tea profile matching: the stock Decent tea profiles encode the tea type in
+// their TITLE ("Tea portafilter/black tea", ".../Sencha", ".../Oolong 1st
+// extraction", ".../tisane"). ProfilePicker lifts a profile whose title matches
+// the bag's teaType to the top with a reason chip, and the recipe wizard uses a
+// match to decide whether the bag's stated temperature applies. It is a ranking
+// signal, not a gate: profile search is always available.
 //
 // Tea default temperatures (design D8): used by the wizard when the vendor
 // stated nothing — sensible per-type steeping classes, never guessed per-bag.

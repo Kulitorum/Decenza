@@ -44,8 +44,6 @@ activation lasts for that document and must be repeated after a reload.
 
 There is **no user-visible delivery-mode setting**. Routing is automatic; the existing `ttsEnabled` toggle keeps its place in Settings → Language → Accessibility but only matters on the no-screen-reader fallback path.
 
-`announcePolite(text)` / `announceAssertive(text)` are convenience wrappers that map to `announce(text, false)` / `announce(text, true)`. New call sites can use them when the politeness intent is worth being explicit; existing call sites don't need to change.
-
 ### Key QML Components
 
 | Component | Purpose |

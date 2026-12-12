@@ -1,6 +1,5 @@
 #include "shotsummarizer.h"
 #include "shotanalysis.h"
-#include "../history/bagjoin.h"
 #include "../history/shothistory_types.h"  // HistoryPhaseMarker — passed to ShotAnalysis::analyzeShot
 #include "../profile/profile.h"
 #include "profileshapeindex.h"   // resolveProfileKb — title steps, then shape

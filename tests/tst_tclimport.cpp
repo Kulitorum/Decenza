@@ -437,7 +437,7 @@ private slots:
     }
 
     // ==========================================
-    // The type-dependent field-selection rule (De1AppTcl)
+    // De1AppTcl key coverage
     // ==========================================
 
     void uncoveredKeysAreReported() {

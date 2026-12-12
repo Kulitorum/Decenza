@@ -140,7 +140,7 @@ QString likeAllTermsLiteral(const QString& expr, const QString& in)
 
 } // namespace
 
-// THE single place the getDistinct* family touches the database. Runs the query
+// Where getDistinctGrinderBrands() touches the database. Runs the query
 // synchronously on m_db and returns the non-empty values in the order the SQL
 // asked for.
 //
@@ -157,7 +157,7 @@ QString likeAllTermsLiteral(const QString& expr, const QString& in)
 //
 // Measured live on a real 18.5 MB / 1,124-shot database, fresh connection per
 // run: 0.36-1.9 ms per column, 4.66 ms for all six. On a 16x copy (157 MB):
-// 1.6-17 ms per column. Each getter is called when a dialog or picker opens.
+// 1.6-17 ms per column. Read when the equipment editor builds its options.
 QStringList ShotHistoryStorage::queryDistinctList(const QString& sql, const QVariantList& binds)
 {
     if (!m_ready)
