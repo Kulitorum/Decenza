@@ -230,14 +230,7 @@ struct Recipe {
                                      const QString& livePitcherName,
                                      bool liveIsHeaterOff);
 
-    // True when the hot-water block is active AND names a vessel. hasWater with
-    // no vessel is an incomplete block (toggled on, never picked), which owns
-    // no choice — the same gate applyActivatedRecipe uses before applying it.
-    static bool ownsWaterVesselChoice(const QString& hotWaterJson);
-
-    // True when the live water vessel is not the one the recipe names. Gated
-    // on ownsWaterVesselChoice, so a dormant or vessel-less block never
-    // diverges.
+    // RecipeEditFields::waterVesselDiverged over the stored block.
     static bool waterVesselDiverged(const QString& hotWaterJson,
                                     const QString& liveVesselName);
 

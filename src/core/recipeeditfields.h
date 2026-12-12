@@ -24,6 +24,15 @@ inline bool hotWaterActive(const QString& hotWaterJson)
     return doc.isObject() && doc.object().value(QStringLiteral("hasWater")).toBool();
 }
 
+// True when an active block names a vessel other than the live one. A block
+// that is off, or on with no vessel picked yet, owns no choice and never diverges.
+inline bool waterVesselDiverged(const QJsonObject& hotWater, const QString& liveVesselName)
+{
+    const QString vessel = hotWater.value(QStringLiteral("vesselName")).toString();
+    return hotWater.value(QStringLiteral("hasWater")).toBool() && !vessel.trimmed().isEmpty()
+        && vessel.compare(liveVesselName, Qt::CaseInsensitive) != 0;
+}
+
 inline bool milkActive(const QString& steamJson)
 {
     if (steamJson.isEmpty())

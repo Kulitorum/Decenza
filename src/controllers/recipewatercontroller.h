@@ -3,6 +3,7 @@
 #include "recipewaterstate.h"
 #include "drinksequencecontroller.h"
 #include "core/machinecontrolpresets.h"
+#include "core/recipeeditfields.h"
 #include "core/settings.h"
 #include "machine/machinestate.h"
 #include "ble/de1device.h"
@@ -62,19 +63,19 @@ public:
     bool selectVessel(int index) {
         const auto preset = m_settings->brew()->getWaterVesselPreset(index);
         if (preset.isEmpty()) return false;
+        const QString name = preset.value(QStringLiteral("name")).toString();
         const auto& setup = m_state.setupPlan();
-        if (m_state.setupRecipeId() > 0 && setup.enabled()
-            && preset.value(QStringLiteral("name")).toString().compare(
-                setup.spec.snapshot.value(QStringLiteral("vesselName")).toString(), Qt::CaseInsensitive) == 0) {
+        const bool recipeWater = m_state.setupRecipeId() > 0 && setup.enabled();
+        if (recipeWater && !RecipeEditFields::waterVesselDiverged(setup.spec.snapshot, name)) {
             apply();
             return true;
         }
-        if (m_state.setupRecipeId() > 0 && setup.enabled() && m_differentVesselSelected)
+        if (recipeWater && m_differentVesselSelected)
             m_differentVesselSelected();
         m_settings->brew()->setSelectedWaterCup(index);
         auto water = QJsonObject::fromVariantMap(preset);
         water.insert(QStringLiteral("hasWater"), true);
-        water.insert(QStringLiteral("vesselName"), preset.value(QStringLiteral("name")).toString());
+        water.insert(QStringLiteral("vesselName"), name);
         water.insert(QStringLiteral("temperatureC"), preset.value(QStringLiteral("temperature")).toDouble());
         m_state.setup(0, water, 0);
         apply();
