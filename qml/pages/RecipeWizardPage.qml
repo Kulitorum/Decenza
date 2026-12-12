@@ -1330,7 +1330,7 @@ T.Page {
         // a drink the machine is perfectly capable of: one that steams nothing.
         for (let i = 0; i < presets.length; ++i) {
             arr.push(presets[i])
-            if ((presets[i].name || "") === fPitcherName)
+            if (RecipeContext.presetNamed(presets[i], fPitcherName))
                 found = true
         }
         if (!found && fPitcherName !== "") {
@@ -1363,22 +1363,16 @@ T.Page {
         if (fWaterAmountMode === "ratio") vessel.waterToEspressoRatio = fWaterRatio
         else vessel.volume = fVesselVolume
         const presets = RecipeContext.preferences.waterVesselPresets || []
-        let preset = {}
-        for (let i = 0; i < presets.length; ++i)
-            if (String(presets[i].name).toLowerCase() === fVesselName.toLowerCase()) preset = presets[i]
-        const result = RecipeContext.waterVesselSnapshot(vessel, preset)
+        const index = RecipeContext.presetIndex(presets, fVesselName)
+        const result = RecipeContext.waterVesselSnapshot(vessel, index >= 0 ? presets[index] : {})
         if (result.amountMode === undefined && result.volume > 0) result.amountMode = "fixed"
         result.temperature = result.temperatureC
         return result
     }
 
     function editRecipeVessel(addNew) {
-        const presets = RecipeContext.preferences.waterVesselPresets || []
-        let index = -1
-        if (!addNew) {
-            for (let i = 0; i < presets.length; ++i)
-                if (String(presets[i].name).toLowerCase() === fVesselName.toLowerCase()) index = i
-        }
+        const index = addNew ? -1
+            : RecipeContext.presetIndex(RecipeContext.preferences.waterVesselPresets || [], fVesselName)
         const vessel = addNew ? {} : recipeVesselSnapshot()
         if (!addNew && vessel.amountMode === undefined) vessel.amountMode = "fixed"
         recipeVesselEditor.openFor(vessel, index)
@@ -1422,9 +1416,9 @@ T.Page {
         var arr = []
         var found = false
         for (let i = 0; i < presets.length; ++i) {
-            arr.push((presets[i].name || "") === fVesselName ? recipeVesselSnapshot() : presets[i])
-            if ((presets[i].name || "") === fVesselName)
-                found = true
+            const chosen = RecipeContext.presetNamed(presets[i], fVesselName)
+            arr.push(chosen ? recipeVesselSnapshot() : presets[i])
+            found = found || chosen
         }
         if (!found && fVesselName !== "") {
             arr.push(recipeVesselSnapshot())
@@ -3567,8 +3561,8 @@ T.Page {
                                         iconSource: "qrc:/icons/pitcher.svg"
                                         selected: pitcherTile.modelData.disabled === true
                                             ? wizardPage.fHeaterOff
-                                            : (!wizardPage.fHeaterOff && wizardPage.fPitcherName !== ""
-                                               && (pitcherTile.modelData.name || "") === wizardPage.fPitcherName)
+                                            : (!wizardPage.fHeaterOff
+                                               && RecipeContext.presetNamed(pitcherTile.modelData, wizardPage.fPitcherName))
                                         onChosen: {
                                             wizardPage.selectPitcher(pitcherTile.modelData)
                                             wizardPage.detailsContinue()
@@ -3661,12 +3655,7 @@ T.Page {
                                         title: vesselTile.modelData.name || ""
                                         meta: wizardPage.vesselTileMeta(vesselTile.modelData)
                                         iconSource: wizardPage.vesselTileIcon(vesselTile.modelData)
-                                        // The empty-name test matters: a preset
-                                        // saved with a blank name would otherwise
-                                        // match the wizard's own empty default and
-                                        // show as chosen before anything is tapped.
-                                        selected: wizardPage.fVesselName !== ""
-                                            && (vesselTile.modelData.name || "") === wizardPage.fVesselName
+                                        selected: RecipeContext.presetNamed(vesselTile.modelData, wizardPage.fVesselName)
                                         onChosen: {
                                             wizardPage.selectVessel(vesselTile.modelData)
                                             wizardPage.detailsContinue()

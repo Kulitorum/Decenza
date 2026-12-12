@@ -72,17 +72,7 @@ QtObject {
     }
 
     function nameTaken(name, ignoreIndex) {
-        if (!root.waterVessel)
-            return false
-        const normalized = String(name || "").trim().toLowerCase()
-        if (!normalized)
-            return false
-        for (let i = 0; i < root.presets.length; ++i) {
-            if (i !== ignoreIndex
-                    && String(root.presets[i].name || "").trim().toLowerCase() === normalized)
-                return true
-        }
-        return false
+        return root.waterVessel && RecipeContext.presetNameTaken(root.presets, name, ignoreIndex)
     }
 
     function begin(index) {

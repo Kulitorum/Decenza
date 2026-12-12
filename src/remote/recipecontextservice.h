@@ -31,6 +31,10 @@ public:
     void setNode(QRemoteObjectNode* node) override;
 
     Q_INVOKABLE QString newRequestId() const;
+    // Preset names match by SteamCalculations' rule, the one the host's duplicate check uses.
+    Q_INVOKABLE int presetIndex(const QVariantList& presets, const QString& name) const;
+    Q_INVOKABLE bool presetNamed(const QVariantMap& preset, const QString& name) const;
+    Q_INVOKABLE bool presetNameTaken(const QVariantList& presets, const QString& name, int ignoreIndex) const;
     Q_INVOKABLE QVariantMap waterVesselSnapshot(const QVariantMap& water, const QVariantMap& preset) const;
     Q_INVOKABLE QVariantMap waterAmountPreview(const QVariantMap& water, double espressoTargetG) const;
     Q_INVOKABLE double recipeYieldPreview(const QVariantMap& recipe, const QVariantMap& bag,
