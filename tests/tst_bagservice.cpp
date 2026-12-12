@@ -443,6 +443,7 @@ private slots:
                              {QStringLiteral("yieldMode"), QStringLiteral("absolute")}};
         for (const Clamp& c : {Clamp{150.0, "ratio", 100.0, "ratio"},
                                Clamp{0.1, "ratio", 0.5, "ratio"},
+                               Clamp{900.0, "absolute", 500.0, "absolute"},
                                Clamp{-5.0, "absolute", 0.0, "none"}}) {
             const qsizetype before = completed.size();
             service->requestUpdateBag(bagId,

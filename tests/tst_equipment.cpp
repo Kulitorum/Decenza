@@ -949,13 +949,6 @@ private slots:
             QVERIFY(fork > 0 && fork != A);
             QCOMPARE(EquipmentStorage::loadBasketItemStatic(db, fork).brand, QString("IMS"));
             QCOMPARE(EquipmentStorage::loadPackageStatic(db, A).supersededBy, fork);
-
-            // The grinder-only wrapper PRESERVES the basket.
-            EquipmentPackage cpk;
-            const qint64 C = EquipmentStorage::createPackageWithGrinderStatic(db, cpk, "Mazzer", "Major", "83mm", "VST", "20g");
-            const qint64 c2 = editGrinder(db, C, "Mazzer", "Major V2", "83mm");
-            QCOMPARE(c2, C);  // unused → edit in place
-            QCOMPARE(EquipmentStorage::loadBasketItemStatic(db, C).model, QString("20g"));  // basket preserved
         });
     }
 
@@ -1072,13 +1065,6 @@ private slots:
             QVERIFY(fork > 0 && fork != A);
             QCOMPARE(EquipmentStorage::loadPuckPrepItemStatic(db, fork).model, QString("rdt,wdt"));
             QCOMPARE(EquipmentStorage::loadPackageStatic(db, A).supersededBy, fork);
-
-            // The grinder-only wrapper PRESERVES puck prep.
-            EquipmentPackage cpk;
-            const qint64 C = EquipmentStorage::createPackageWithGrinderStatic(db, cpk, "Mazzer", "Major", "83mm", QString(), QString(), "wdt");
-            const qint64 c2 = editGrinder(db, C, "Mazzer", "Major V2", "83mm");
-            QCOMPARE(c2, C);  // unused → edit in place
-            QCOMPARE(EquipmentStorage::loadPuckPrepItemStatic(db, C).model, QString("wdt"));  // preserved
 
             // Partial edit through the same storage path requestUpdatePackage / the
             // MCP equipment_update use (canonicalMerged): a single-flag override on an

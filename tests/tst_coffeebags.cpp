@@ -3139,10 +3139,6 @@ private slots:
             {"doseWeightG", 18.0}, {"roastDate", "2026-06-01"}}));
     }
 
-    // SettingsDye is the bag-as-bean-state orchestrator. This drives the real
-    // async apply chain (setActiveBagId -> bagReady -> applyActiveBag ->
-    // activeBagYieldSpecApplied) using only the public API
-    // (add-yield-ratio-anchor).
     void reviewBagPublicationPreservesLiveDialAndIgnoresOldReads() {
         clearDyeSettings();
         const QString path = freshDb();
@@ -3207,6 +3203,10 @@ private slots:
         clearDyeSettings();
     }
 
+    // SettingsDye is the bag-as-bean-state orchestrator. This drives the real
+    // async apply chain (setActiveBagId -> bagReady -> applyActiveBag ->
+    // activeBagYieldSpecApplied) using only the public API
+    // (add-yield-ratio-anchor).
     void settingsDyeYieldSpecPath() {
         // Isolate from any developer/CI dye state in the test app's QSettings.
         clearDyeSettings();

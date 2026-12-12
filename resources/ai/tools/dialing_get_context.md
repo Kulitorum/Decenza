@@ -10,7 +10,7 @@ shot and suggest a change.
 | `dialInSessions` | Dial-in history grouped into sessions — runs of shots on the same profile within ~60 minutes of each other, each shot carrying a `changeFromPrev` diff against the one before it |
 | `profileKnowledge` | The curated knowledge-base entry for the current shot's profile (~1 KB) |
 | bean / grinder metadata | What the shot was pulled with |
-| `grinderContext` | The settings range observed in the user's OWN shot history, the typical dial `stepSize` (noise-filtered, so one mistyped setting cannot skew it), and whether the burrs are swappable |
+| `grinderContext` | The settings range observed in the user's OWN shot history, the typical dial `stepSize` (noise-filtered, so one mistyped setting cannot skew it) |
 | `tastingFeedback` | Whether the shot has enjoyment, notes or refractometer data. When any is missing the block carries a recommendation to ASK THE USER before suggesting changes |
 | `bestRecentShot` | The highest-rated past shot on the same profile within the last 90 days, with a `changeFromBest` diff, so advice can reference what success looked like rather than only what changed since the last pull. Omitted when no rated shot exists in that window |
 | `sawPrediction` | Predicted post-cut drip in grams from the stop-at-weight learner. Espresso only; `sourceTier` says which model is active so confidence can be weighted. Omitted with no scale configured or no usable flow data |

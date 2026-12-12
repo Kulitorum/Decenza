@@ -8,7 +8,6 @@
 #include <QPointer>
 #include <QVariantMap>
 
-#include <functional>
 
 class QRemoteObjectNode;
 class QQmlEngine;

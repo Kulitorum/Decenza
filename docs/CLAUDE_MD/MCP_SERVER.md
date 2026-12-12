@@ -533,7 +533,7 @@ The later `dialing_get_grinder_calibration` split (#1164) does **not** reverse t
 | All available profiles | Profile list | `profiles_list` |
 | Water level | `DE1Device::waterLevelMl()` / `waterLevelMm()` | `machine_get_state` |
 
-The MCP AI still has advantages over the in-app AI: it's not limited by token budgets or cloud API costs, and it can maintain a long conversation across multiple shots without context trimming. However, as of PR #635/#647, both paths share the same system prompt (including reference tables, and profile catalog with cross-profile recommendation guidance), grinder context logic, and profile knowledge — changes to shared components benefit both equally.
+The MCP AI still has advantages over the in-app AI: it's not limited by token budgets or cloud API costs, and it can maintain a long conversation across multiple shots without context trimming. However, as of PR #635/#647, both paths share the same system prompt (including reference tables and profile catalog with cross-profile recommendation guidance), grinder context logic, and profile knowledge — changes to shared components benefit both equally.
 
 
 ### `dose` on `profiles_edit_params`

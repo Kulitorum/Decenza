@@ -225,7 +225,7 @@ Task 3.3, decided 2026-12-11. The history of each was read first, to rule out a 
 | `dyeShotDateTime` | The post-shot page moved to the saved shot's own time in `4f5785448`; the setting stayed, written after each save and never read. | Removed, with that write in `MainController`. |
 | `webAuth/credentialId`, `webAuth/credentialPublicKey` | Keys of the passkey sign-in that `e5f8d5762` replaced with authenticator codes. | The clearing of both is removed. |
 | `skinPath`, `dyeBasketSummary` | Not stored. | Removed earlier, in #2338 and #2346. |
-| `communityRelativeGrind` | The switch of community relative grind, a feature built dark. It is not in settings export; the earlier note here said it was. | Left for task 3.4, which rules on the feature. |
+| `communityRelativeGrind` | The switch of community relative grind, a feature built dark. It is not in settings export; the earlier note here said it was. | Removed in task 3.4 with the feature. |
 
 Migration note: no migration. These stored keys stay on devices that hold them, and nothing reads them: `visualizer/extendedMetadata`, `theme/colorGroups`, `ui/skin`, `shotServer/hostname`, `dye/shotDateTime`, `webAuth/credentialId`, `webAuth/credentialPublicKey`. An older settings export or theme file that carries them imports without them. None had a translation key.
 
@@ -281,13 +281,15 @@ Each row traced to what the app does today. Nine are dead code, removed in one p
 | `persistYieldSpecToBag` | Dead | Update Bag writes through `BagService.requestUpdateBag` since #2075 (2026-10-23), which clamps at `bagservicesource.cpp:473`. The clamp cases moved to `tst_bagservice`; two tests that used it to stage a bag spec now use a `DECENZA_TESTING` friend. |
 | `resolveLogDownloadUrl` | Dead, with the whole `requestSystemLogDownload` operation | Share Log saves a file since #2079 (2026-10-24). The native share branch, `BLEManager::shareSystemLog` and `FileShare` (201 lines, no other caller) went too. The Android `FileProvider` is now unused; it goes under 3.7, which has the Android build. |
 | `neighbourShotIdStatic` | Dead | Its caller left with the legacy web page in #2194 (2026-11-09). |
-| `supersedeOrEditGrinderStatic` | Dead wrapper | The 16 test calls moved to `supersedeOrEditStatic` through a test helper, keeping their coverage of the live engine. |
-| `burrGeometry` | Dead | Removed from the prompt on purpose in #1030 (2026-05-01). The advisor gets the burrs as written. |
+| `supersedeOrEditGrinderStatic` | Dead wrapper | Its test calls moved to `supersedeOrEditStatic` through a test helper, keeping their coverage of the live engine. Two that only checked the wrapper went. |
+| `burrGeometry` | Dead | Removed from the prompt on purpose in #1030 (2026-05-01). The advisor gets the burrs as written. `GrinderEntry::burrSizeMm`, read only by it, went too. |
 | `translationNotice` | Dead | The row's premise was wrong: a clean stop is not shown as an error, because `languageservice.cpp:286` skips the `cancelled` reason. |
 | Community relative grind | Dead | Built off in #2066 (2026-10-23) with no micron data and never read. The `visualizer/communityRelativeGrind` key stays orphaned; it was never exported. |
 | `loadShotWithMetadata(shotId, doseOverride)` | Dead | The live load is `loadShotWithMetadataForRequest`; the dose override was always 0. |
 | `cancelQueuedLinkProbes` | Kept | Dead today, but the link-cache fix puts probes back on the shared client, whose queue it cancels. |
 | Session link cache | Bug | A regression against `change-beans-dialog` ("cached per URL for the session") since #2075: each search re-checks every linked row. Fixed in pull request 2351. |
+
+Found by the merge audit of pull request 2350 and not ruled on: `/api/debug/file/zip` (`shotserver.cpp:1574`, allowed in `remotewebroute.h:48`) has no caller left in the repo; its last was the removed `requestSystemLogDownload` branch. Anyone can still open it by URL, so removing it needs approval.
 
 ## Edge cases (task 1.5)
 

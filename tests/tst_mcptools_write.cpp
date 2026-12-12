@@ -421,7 +421,6 @@ private slots:
 
         // Stored settings outlive the fixture; don't leave a ratio for later tests.
         f.settings.brew()->clearAllBrewOverrides();
-        f.settings.dye()->refreshBagCaches({});
     }
 
     // The ladder Brew Settings, MainController and settings_set share. The

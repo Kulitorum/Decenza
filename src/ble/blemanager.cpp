@@ -3624,12 +3624,8 @@ void BLEManager::de1Warn(const QString& message, const QString& source) {
     DE1_WARN_STDERR_DYN(source, message);
 }
 
-// The refractometer tiers. Same shape as the scale ones, different marker.
-//
-// Both record into the scale log because that is the view the refractometer is
-// shown in — it is listed on the connections page beside the scales, and its
-// "Share Log" is the same export. The marker is what keeps the two subsystems
-// separable in the system log despite sharing that one sink.
+// The refractometer tiers. Same shape as the scale ones, different marker, so
+// the two subsystems stay separable in the system log.
 void BLEManager::refractometerDebug(const QString& message, const QString& source) {
     REFRACTOMETER_LOG_STDERR_DYN(source, message);
 }
