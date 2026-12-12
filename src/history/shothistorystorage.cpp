@@ -4404,14 +4404,34 @@ bool ShotHistoryStorage::importDatabaseStatic(const QString& destDbPath, const Q
                 goto cleanup;
             }
 
-            QSqlQuery srcSamples(srcDb);
-            srcSamples.prepare("SELECT sample_count, data_blob FROM shot_samples WHERE shot_id = ?");
-            QSqlQuery insertSample(destDb);
-            insertSample.prepare("INSERT INTO shot_samples (shot_id, sample_count, data_blob) VALUES (?, ?, ?)");
-            QSqlQuery srcPhases(srcDb);
-            srcPhases.prepare("SELECT time_offset, label, frame_number, is_flow_mode, transition_reason FROM shot_phases WHERE shot_id = ?");
-            QSqlQuery insertPhase(destDb);
-            insertPhase.prepare("INSERT INTO shot_phases (shot_id, time_offset, label, frame_number, is_flow_mode, transition_reason) VALUES (?, ?, ?, ?, ?, ?)");
+            QSqlQuery srcSamples(srcDb), insertSample(destDb), srcPhases(srcDb), insertPhase(destDb);
+            if (!srcSamples.prepare("SELECT sample_count, data_blob FROM shot_samples WHERE shot_id = ?")
+                || !insertSample.prepare("INSERT INTO shot_samples (shot_id, sample_count, data_blob) VALUES (?, ?, ?)")
+                || !srcPhases.prepare("SELECT time_offset, label, frame_number, is_flow_mode, transition_reason "
+                                      "FROM shot_phases WHERE shot_id = ?")
+                || !insertPhase.prepare("INSERT INTO shot_phases (shot_id, time_offset, label, frame_number, "
+                                        "is_flow_mode, transition_reason) VALUES (?, ?, ?, ?, ?, ?)")) {
+                DIAG_WARN(STORAGE, "ShotHistoryStorage") << "importDatabaseStatic: Failed to prepare shot data copy:"
+                    << srcSamples.lastError().text() << insertSample.lastError().text()
+                    << srcPhases.lastError().text() << insertPhase.lastError().text();
+                destDb.rollback();
+                goto cleanup;
+            }
+
+            // Zero rows is valid. A failed read (including next()) or write must
+            // abort even in Merge, where a retry would skip the new parent UUID.
+            const auto copyRows = [](QSqlQuery& read, QSqlQuery& write, qint64 oldId, qint64 newId) {
+                read.bindValue(0, oldId);
+                if (!read.exec()) return false;
+                const int fieldCount = read.record().count();
+                while (read.next()) {
+                    write.bindValue(0, newId);
+                    for (int i = 0; i < fieldCount; ++i)
+                        write.bindValue(i + 1, read.value(i));
+                    if (!write.exec()) return false;
+                }
+                return !read.lastError().isValid();
+            };
 
             while (srcShots.next()) {
                 QString uuid = srcShots.value("uuid").toString();
@@ -4527,38 +4547,13 @@ bool ShotHistoryStorage::importDatabaseStatic(const QString& destDbPath, const Q
                     }
                 }
 
-                // Import samples
-                srcSamples.bindValue(0, oldId);
-                if (!srcSamples.exec()) {
-                    // Distinct from "this shot has no samples": collapsing the
-                    // two imports a graphless shot and counts it a success,
-                    // with nothing in the log to explain the missing graph.
-                    DIAG_WARN(STORAGE, "ShotHistoryStorage") << "importDatabaseStatic: Failed to read samples for shot"
-                               << uuid << ":" << srcSamples.lastError().text();
-                } else if (srcSamples.next()) {
-                    insertSample.bindValue(0, newId);
-                    insertSample.bindValue(1, srcSamples.value(0));
-                    insertSample.bindValue(2, srcSamples.value(1));
-                    if (!insertSample.exec()) {
-                        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "importDatabaseStatic: Failed to import sample for shot"
-                                   << uuid << ":" << insertSample.lastError().text();
-                    }
-                }
-
-                srcPhases.bindValue(0, oldId);
-                if (!srcPhases.exec()) {
-                    DIAG_WARN(STORAGE, "ShotHistoryStorage") << "importDatabaseStatic: Failed to query phases for shot"
-                               << uuid << ":" << srcPhases.lastError().text();
-                }
-                while (srcPhases.next()) {
-                    insertPhase.bindValue(0, newId);
-                    for (int i = 0; i < 4; ++i)
-                        insertPhase.bindValue(i + 1, srcPhases.value(i));
-                    insertPhase.bindValue(5, srcPhases.value(4).toString());
-                    if (!insertPhase.exec()) {
-                        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "importDatabaseStatic: Failed to import phase for shot"
-                                   << uuid << ":" << insertPhase.lastError().text();
-                    }
+                if (!copyRows(srcSamples, insertSample, oldId, newId)
+                    || !copyRows(srcPhases, insertPhase, oldId, newId)) {
+                    DIAG_WARN(STORAGE, "ShotHistoryStorage") << "importDatabaseStatic: Failed to copy shot data for"
+                        << uuid << srcSamples.lastError().text() << insertSample.lastError().text()
+                        << srcPhases.lastError().text() << insertPhase.lastError().text();
+                    destDb.rollback();
+                    goto cleanup;
                 }
 
                 imported++;

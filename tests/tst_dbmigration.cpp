@@ -280,6 +280,57 @@ private slots:
         QTRY_VERIFY(storage.isDbWorkIdle());
     }
 
+    void shotDataFailureRollsBack_data() {
+        QTest::addColumn<bool>("merge");
+        QTest::addColumn<QString>("failure");
+        for (bool merge : {false, true}) {
+            for (const QString& failure : {QStringLiteral("shot_samples"), QStringLiteral("shot_phases"),
+                                           QStringLiteral("read")})
+                QTest::newRow(qPrintable(failure + (merge ? "-merge" : "-replace"))) << merge << failure;
+        }
+    }
+
+    void shotDataFailureRollsBack() {
+        QFETCH(bool, merge);
+        QFETCH(QString, failure);
+        const QString source = freshDbPath(), dest = freshDbPath();
+        { ShotHistoryStorage storage; initAndClose(source, storage); }
+        { ShotHistoryStorage storage; initAndClose(dest, storage); }
+        withRawDb(source, "data_source", [&](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec("INSERT INTO shots (id,uuid,timestamp,profile_name,duration_seconds) "
+                           "VALUES (1,'new',1000,'P',30)"));
+            QVERIFY(q.exec("INSERT INTO shot_samples VALUES (1,1,X'01')"));
+            QVERIFY(q.exec("INSERT INTO shot_phases (shot_id,time_offset,label) VALUES (1,0,'start')"));
+            if (failure == "read") {
+                QVERIFY(q.exec("ALTER TABLE shot_samples RENAME TO samples"));
+                QVERIFY(q.exec("CREATE VIEW shot_samples AS SELECT shot_id, sample_count, "
+                               "abs(-9223372036854775808) AS data_blob FROM samples"));
+            }
+        });
+        withRawDb(dest, "data_dest", [&](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec("INSERT INTO shots (uuid,timestamp,profile_name,duration_seconds) "
+                           "VALUES ('original',2000,'P',30)"));
+            if (failure != "read")
+                QVERIFY(q.exec(QString("CREATE TRIGGER reject BEFORE INSERT ON %1 "
+                                       "BEGIN SELECT RAISE(ABORT, 'test failure'); END").arg(failure)));
+        });
+        ShotHistoryStorage::ImportResult result;
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Failed to copy shot data for"));
+        QVERIFY(!ShotHistoryStorage::importDatabaseStatic(dest, source, merge, &result));
+        QVERIFY(result.shotIdMap.isEmpty());
+        QCOMPARE(result.imported, 0);
+        withRawDb(dest, "data_check", [](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec("SELECT uuid FROM shots") && q.next());
+            QCOMPARE(q.value(0).toString(), QString("original"));
+            QVERIFY(!q.next());
+            QVERIFY(q.exec("SELECT COUNT(*) FROM shot_samples") && q.next());
+            QCOMPARE(q.value(0).toInt(), 0);
+        });
+    }
+
     void waterResultPersistenceAndImport_data() {
         QTest::addColumn<bool>("legacy");
         QTest::addColumn<bool>("merge");
