@@ -74,7 +74,7 @@ delivery to DE1Device. Both are blocked by GC pauses.
 - **Native heap**: `android.os.Debug.getNativeHeapAllocatedSize()` — C++ malloc'd memory
 - **QObject count**: full tree walk of QApplication + QQmlEngine + root objects
 - **Per-class deltas**: top-5 classes with changed counts since last sample
-- **Full breakdown**: available via web UI at `/api/memory`
+- **Full breakdown**: Settings → Debug → Memory usage, or the `decenza://debug/memory` MCP resource
 
 ### Critical gap: Java heap is NOT tracked
 
@@ -279,9 +279,8 @@ Added `MemoryMonitor::toSummaryString()` which produces a plain-text snapshot in
 uptime, RSS (current/peak/startup), QObject count, top-20 QObject classes with delta vs
 startup, and the last 20 60-second samples.
 
-This is now appended to the content returned by `/api/debug/file` (the "Download Log"
-button on the debug page). Every debug log download automatically includes the current
-memory snapshot, giving developers full context without a separate `/api/memory` request.
+It is appended to every log saved from Settings → Debug (Save log file / Save log ZIP) and
+to the `decenza://debug/log` MCP resource, so a submitted log carries the memory snapshot.
 
 ---
 

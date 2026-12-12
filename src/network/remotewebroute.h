@@ -44,8 +44,6 @@ inline bool isAllowedPath(const QString& rawPath)
         QLatin1String("/api/auth/login"),
         QLatin1String("/api/session/objects"),
         QLatin1String("/api/library/thumbnail"),
-        // Diagnostic ZIP downloads.
-        QLatin1String("/api/debug/file/zip"),
     };
     for (const QLatin1String& candidate : exact) {
         if (path == candidate)
