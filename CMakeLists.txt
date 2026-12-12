@@ -732,7 +732,6 @@ set(SOURCES
     src/core/difluidcloudclient.cpp
     src/core/difluidfirmwareupdatecontroller.cpp
     src/core/firmwareassetcache.cpp
-    src/core/fileshare.cpp
     src/core/permissionrequests.cpp
     src/ble/protocol/binarycodec.cpp
     src/ble/blecapability.cpp

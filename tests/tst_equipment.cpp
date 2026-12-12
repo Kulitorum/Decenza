@@ -37,6 +37,15 @@ static qint64 insertShot(QSqlDatabase& db, const QString& brand, const QString& 
     return q.lastInsertId().toLongLong();
 }
 
+// A grinder edit that keeps the package's current basket and puck prep.
+static qint64 editGrinder(QSqlDatabase& db, qint64 packageId, const QString& brand,
+                          const QString& model, const QString& burrs) {
+    const EquipmentItem basket = EquipmentStorage::loadBasketItemStatic(db, packageId);
+    return EquipmentStorage::supersedeOrEditStatic(
+        db, packageId, brand, model, burrs, basket.brand, basket.model,
+        EquipmentStorage::loadPuckPrepItemStatic(db, packageId).model);
+}
+
 class tst_Equipment : public QObject {
     Q_OBJECT
 
@@ -592,7 +601,7 @@ private slots:
             const qint64 shot = addShot(P);
 
             // Edit burrs on a USED package -> fork (copy-on-write).
-            const qint64 fork = EquipmentStorage::supersedeOrEditGrinderStatic(db, P, "Turin", "DF83V", "83mm DLC flat");
+            const qint64 fork = editGrinder(db, P, "Turin", "DF83V", "83mm DLC flat");
             QVERIFY(fork > 0 && fork != P);
             // Old P retired + lineage; new fork current.
             const EquipmentPackage oldP = EquipmentStorage::loadPackageStatic(db, P);
@@ -606,12 +615,12 @@ private slots:
             QCOMPARE(shotEq(shot), P);
 
             // Unchanged identity -> no-op (no new fork).
-            QCOMPARE(EquipmentStorage::supersedeOrEditGrinderStatic(db, fork, "Turin", "DF83V", "83mm DLC flat"), fork);
+            QCOMPARE(editGrinder(db, fork, "Turin", "DF83V", "83mm DLC flat"), fork);
 
             // Unused package edits in place (same id).
             EquipmentPackage q2;
             const qint64 Q = EquipmentStorage::createPackageWithGrinderStatic(db, q2, "Niche", "Zero", "63mm conical");
-            QCOMPARE(EquipmentStorage::supersedeOrEditGrinderStatic(db, Q, "Niche", "Zero", "swapped"), Q);
+            QCOMPARE(editGrinder(db, Q, "Niche", "Zero", "swapped"), Q);
             QCOMPARE(EquipmentStorage::loadGrinderItemStatic(db, Q).burrs, QString("swapped"));
 
             // ENRICHMENT (#1713): filling in a component that was EMPTY on a USED
@@ -621,14 +630,14 @@ private slots:
             EquipmentPackage e;
             const qint64 E = EquipmentStorage::createPackageWithGrinderStatic(db, e, "Eureka", "Mignon Single Dose", "");
             const qint64 eShot = addShot(E);
-            QCOMPARE(EquipmentStorage::supersedeOrEditGrinderStatic(db, E, "Eureka", "Mignon Single Dose", "Lebrew Sweet"), E);
+            QCOMPARE(editGrinder(db, E, "Eureka", "Mignon Single Dose", "Lebrew Sweet"), E);
             QCOMPARE(EquipmentStorage::loadGrinderItemStatic(db, E).burrs, QString("Lebrew Sweet"));
             QVERIFY(EquipmentStorage::loadPackageStatic(db, E).inInventory);   // not retired
             QCOMPARE(shotEq(eShot), E);                                        // history still attached
 
             // ...but CHANGING a component that had a value is a real swap and still
             // forks, so the earlier shots keep the burrs they were actually pulled on.
-            const qint64 eFork = EquipmentStorage::supersedeOrEditGrinderStatic(db, E, "Eureka", "Mignon Single Dose", "Lebrew Sharp");
+            const qint64 eFork = editGrinder(db, E, "Eureka", "Mignon Single Dose", "Lebrew Sharp");
             QVERIFY(eFork > 0 && eFork != E);
             QCOMPARE(shotEq(eShot), E);
 
@@ -665,14 +674,14 @@ private slots:
             EquipmentPackage g;
             const qint64 G = EquipmentStorage::createPackageWithGrinderStatic(db, g, "Mazzer", "Philos", "83mm");
             addShot(G);
-            const qint64 gFork = EquipmentStorage::supersedeOrEditGrinderStatic(db, G, "Mazzer", "Philos", "");
+            const qint64 gFork = editGrinder(db, G, "Mazzer", "Philos", "");
             QVERIFY(gFork > 0 && gFork != G);
 
             // Merge: a USED package edited to the fork's identity merges into it.
             EquipmentPackage s;
             const qint64 S = EquipmentStorage::createPackageWithGrinderStatic(db, s, "Mazzer", "Major", "83mm");
             addShot(S);
-            const qint64 merged = EquipmentStorage::supersedeOrEditGrinderStatic(db, S, "Turin", "DF83V", "83mm DLC flat");
+            const qint64 merged = editGrinder(db, S, "Turin", "DF83V", "83mm DLC flat");
             QCOMPARE(merged, fork);  // repointed to the existing matching package
             QCOMPARE(EquipmentStorage::loadPackageStatic(db, S).supersededBy, fork);
 
@@ -716,7 +725,7 @@ private slots:
             const qint64 oldShot = addShot(old_);
             // A real burr CHANGE still forks (enrichment only covers empty -> value),
             // which is how the two-package state under repair gets built here.
-            const qint64 fresh = EquipmentStorage::supersedeOrEditGrinderStatic(db, old_, "Eureka", "Mignon Single Dose", "Lebrew Sweet");
+            const qint64 fresh = editGrinder(db, old_, "Eureka", "Mignon Single Dose", "Lebrew Sweet");
             QVERIFY(fresh > 0 && fresh != old_);
             const qint64 newShot = addShot(fresh);
 
@@ -742,7 +751,7 @@ private slots:
             EquipmentPackage a;
             const qint64 keep = EquipmentStorage::createPackageWithGrinderStatic(db, a, "Mazzer", "Kold", "83mm");
             addShot(keep);
-            const qint64 keepFork = EquipmentStorage::supersedeOrEditGrinderStatic(db, keep, "Mazzer", "Kold", "83mm titanium");
+            const qint64 keepFork = editGrinder(db, keep, "Mazzer", "Kold", "83mm titanium");
             QVERIFY(keepFork > 0 && keepFork != keep);
             QVERIFY(EquipmentStorage::mergePackagesStatic(db, keepFork, old_).ok);
             QCOMPARE(EquipmentStorage::loadPackageStatic(db, keep).supersededBy, old_);
@@ -775,7 +784,7 @@ private slots:
             QCOMPARE(a.coarseShotId, s2);
             Q_UNUSED(s1);
 
-            const qint64 fork = EquipmentStorage::supersedeOrEditGrinderStatic(db, P, "Niche", "Zero", "63mm SSP");
+            const qint64 fork = editGrinder(db, P, "Niche", "Zero", "63mm SSP");
             QVERIFY(fork > 0 && fork != P);
             a = EquipmentStorage::loadCalibrationAnchorsStatic(db, fork);
             QCOMPARE(a.fineShotId, qint64(0));
@@ -815,7 +824,7 @@ private slots:
             // Unused source merged into an existing target → source hard-deleted.
             EquipmentPackage s;
             const qint64 src = EquipmentStorage::createPackageWithGrinderStatic(db, s, "Mazzer", "Major", "83mm");
-            QCOMPARE(EquipmentStorage::supersedeOrEditGrinderStatic(db, src, "Niche", "Zero", "63mm conical"), target);
+            QCOMPARE(editGrinder(db, src, "Niche", "Zero", "63mm conical"), target);
             QVERIFY(!pkgExists(src));  // unused source physically removed, not just retired
 
             // Editing a used package onto an ARCHIVED package's identity merges into
@@ -826,7 +835,7 @@ private slots:
             addShot(used);
             { QSqlQuery q(db); q.prepare("UPDATE equipment_packages SET in_inventory=0 WHERE id=?");
               q.addBindValue(target); q.exec(); }
-            QCOMPARE(EquipmentStorage::supersedeOrEditGrinderStatic(db, used, "Niche", "Zero", "63mm conical"), target);
+            QCOMPARE(editGrinder(db, used, "Niche", "Zero", "63mm conical"), target);
             QVERIFY(EquipmentStorage::loadPackageStatic(db, target).inInventory);
             QCOMPARE(EquipmentStorage::loadPackageStatic(db, used).supersededBy, target);  // kept, retired into it
 
@@ -944,7 +953,7 @@ private slots:
             // The grinder-only wrapper PRESERVES the basket.
             EquipmentPackage cpk;
             const qint64 C = EquipmentStorage::createPackageWithGrinderStatic(db, cpk, "Mazzer", "Major", "83mm", "VST", "20g");
-            const qint64 c2 = EquipmentStorage::supersedeOrEditGrinderStatic(db, C, "Mazzer", "Major V2", "83mm");
+            const qint64 c2 = editGrinder(db, C, "Mazzer", "Major V2", "83mm");
             QCOMPARE(c2, C);  // unused → edit in place
             QCOMPARE(EquipmentStorage::loadBasketItemStatic(db, C).model, QString("20g"));  // basket preserved
         });
@@ -1067,7 +1076,7 @@ private slots:
             // The grinder-only wrapper PRESERVES puck prep.
             EquipmentPackage cpk;
             const qint64 C = EquipmentStorage::createPackageWithGrinderStatic(db, cpk, "Mazzer", "Major", "83mm", QString(), QString(), "wdt");
-            const qint64 c2 = EquipmentStorage::supersedeOrEditGrinderStatic(db, C, "Mazzer", "Major V2", "83mm");
+            const qint64 c2 = editGrinder(db, C, "Mazzer", "Major V2", "83mm");
             QCOMPARE(c2, C);  // unused → edit in place
             QCOMPARE(EquipmentStorage::loadPuckPrepItemStatic(db, C).model, QString("wdt"));  // preserved
 
@@ -1245,13 +1254,13 @@ private slots:
             // An identity edit that lands on archived gear merges into it and restores it.
             archive(A);
             const qint64 B = create("SSP 63", "Spare");
-            QCOMPARE(EquipmentStorage::supersedeOrEditGrinderStatic(db, B, "Niche", "Zero", "63mm conical"), A);
+            QCOMPARE(editGrinder(db, B, "Niche", "Zero", "63mm conical"), A);
             QVERIFY(EquipmentStorage::loadPackageStatic(db, A).inInventory);
 
             // A forked package is history, not archive: not listed, not revived, not restorable.
             const qint64 F = create("Kony", "Old");
             addShot(F);
-            const qint64 G = EquipmentStorage::supersedeOrEditGrinderStatic(db, F, "Niche", "Zero", "Kony v2");
+            const qint64 G = editGrinder(db, F, "Niche", "Zero", "Kony v2");
             QVERIFY(G > 0 && G != F);
             QVERIFY(!ids(EquipmentStorage::loadArchivedStatic(db)).contains(F));
             QVERIFY(create("Kony", "") != F);

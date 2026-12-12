@@ -334,11 +334,6 @@ signals:
     void downloadingChanged();
     void uploadingChanged();
     void lastErrorChanged();
-    // An outcome the user should see that is NOT a failure — "stopped, N strings saved". These
-    // used to travel through lastError, which made the toast dress a successful stop in error
-    // styling. Informational is opt-in via this signal; anything set on lastError still gets
-    // error styling by default, which is the correct default for a message nobody classified.
-    void translationNotice(const QString& message);
     void retryStatusChanged();
     void translationSubmitted(bool success, const QString& message);
     void scanningChanged();

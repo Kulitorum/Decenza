@@ -322,9 +322,6 @@ public:
     // The shot pulled just before `shotId` on the same profile, drink and equipment
     // package; 0 when there is none. Caller provides the connection.
     static qint64 previousShotIdStatic(QSqlDatabase& db, qint64 shotId);
-    // The shot after (newer) or before (older) this one in history, by (timestamp, id)
-    // so two imported shots sharing a second are both reachable; 0 at either end.
-    static qint64 neighbourShotIdStatic(QSqlDatabase& db, qint64 shotId, bool newer);
     // The payload requestShotOutcome delivers, for a caller with its own connection.
     static QVariantMap shotOutcomeStatic(QSqlDatabase& db, qint64 shotId);
 

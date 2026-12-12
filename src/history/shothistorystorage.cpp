@@ -2322,21 +2322,6 @@ qint64 ShotHistoryStorage::previousShotIdStatic(QSqlDatabase& db, qint64 shotId)
     return p.next() ? p.value(0).toLongLong() : 0;
 }
 
-qint64 ShotHistoryStorage::neighbourShotIdStatic(QSqlDatabase& db, qint64 shotId, bool newer)
-{
-    QSqlQuery q(db);
-    q.prepare(newer ? QStringLiteral("SELECT n.id FROM shots s JOIN shots n ON n.timestamp > s.timestamp OR (n.timestamp = s.timestamp AND n.id > s.id) "
-                                     "WHERE s.id = ? ORDER BY n.timestamp ASC, n.id ASC LIMIT 1")
-                    : QStringLiteral("SELECT n.id FROM shots s JOIN shots n ON n.timestamp < s.timestamp OR (n.timestamp = s.timestamp AND n.id < s.id) "
-                                     "WHERE s.id = ? ORDER BY n.timestamp DESC, n.id DESC LIMIT 1"));
-    q.addBindValue(shotId);
-    if (!q.exec()) {
-        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Neighbour of shot" << shotId << "unreadable:" << q.lastError().text();
-        return 0;
-    }
-    return q.next() ? q.value(0).toLongLong() : 0;
-}
-
 QVariantMap ShotHistoryStorage::shotOutcomeStatic(QSqlDatabase& db, qint64 shotId)
 {
     const ShotRecord shot = loadShotRecordStatic(db, shotId, nullptr, Q_FUNC_INFO);

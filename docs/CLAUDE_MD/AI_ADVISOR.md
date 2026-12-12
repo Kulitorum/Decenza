@@ -853,7 +853,7 @@ Total context today: ~8-10K tokens. With all layers: ~14-18K tokens, with ~50-70
 ### Phase 1: Quick wins (no external dependencies)
 1. ~~**System prompt bean guidance**~~ (idea #4 fallback B) — **Done.** `sharedBeanKnowledge()` in `shotsummarizer.cpp` includes proactive guidance about origin/processing characteristics, variety flavor profiles (Geisha, SL28, Caturra, Bourbon), roaster style recognition, and taste-to-bean mapping. Shared between espresso and filter prompts.
 2. ~~**Profile catalog**~~ (idea #1) — **Done** (April 2026). `buildProfileCatalog()` generates a compact one-liner per KB profile (name, category, roast suitability) from `profile_knowledge.md` during KB loading. Included in `shotAnalysisSystemPrompt()` as "Available Profiles with Curated Knowledge" section (~500 cacheable tokens). Covers the 19 profiles with KB entries. Enables cross-profile recommendations (e.g., "your light roast may work better on Blooming Espresso").
-3. ~~**Grinder knowledge base**~~ — **Done** (April 2026). Per-shot burr geometry (e.g. "83mm flat") was already in `buildUserPrompt()` via `GrinderAliases::burrGeometry()`. Added burr-swappable flag to the Grinder Context section so the AI knows when aftermarket burrs are an option. Full 150-grinder database is NOT loaded into the system prompt — only the user's own grinder specs from `GrinderAliases` are included, keeping tokens minimal.
+3. ~~**Grinder knowledge base**~~ — **Done** (April 2026). The advisor gets the user's own burrs as written, not the 150-grinder database, keeping tokens minimal.
 4. ~~**Structured grinder + burr fields**~~ (idea #8) — **Done** in PR Kulitorum/Decenza#368.
 5. ~~**Espresso dial-in reference tables**~~ (idea #10) — **Done** (April 2026, PR #635). Moved to Phase 0 item 3.
 

@@ -200,10 +200,8 @@ private:
 
     // Wait for CoffeeBagStorage's background worker to finish everything queued
     // through it. ~SerialDbWorker discards queued-but-unstarted tasks and now
-    // warns when it does — several tests here call persistYieldSpecToBag()
-    // several times in a row and let `storage` go out of scope immediately
-    // after, with no wait for the async writes those calls queue. Call this
-    // right before such a test ends.
+    // warns when it does. Call this right before a test that queued writes
+    // lets `storage` go out of scope.
     static void drainDbWork(CoffeeBagStorage& storage) {
         // SettingsDye sends its write-throughs on the next event-loop turn.
         QCoreApplication::processEvents();
@@ -3143,8 +3141,8 @@ private slots:
 
     // SettingsDye is the bag-as-bean-state orchestrator. This drives the real
     // async apply chain (setActiveBagId -> bagReady -> applyActiveBag ->
-    // activeBagYieldSpecApplied), the Update Bag persist, and the clamp —
-    // using only the public API (add-yield-ratio-anchor).
+    // activeBagYieldSpecApplied) using only the public API
+    // (add-yield-ratio-anchor).
     void reviewBagPublicationPreservesLiveDialAndIgnoresOldReads() {
         clearDyeSettings();
         const QString path = freshDb();
@@ -3246,39 +3244,6 @@ private slots:
         QTRY_VERIFY(specSpy.count() >= 1);
         QCOMPARE(specSpy.last().at(1).toString(), QString("none"));
         QCOMPARE(dye.activeBagYieldMode(), QString("none"));
-
-        // persistYieldSpecToBag (the Update Bag write) stores the spec and
-        // clamps degenerate input to "none". The cache is set synchronously;
-        // asserting it (rather than racing a DB read against the storage's
-        // background writers) keeps this deterministic.
-        dye.persistYieldSpecToBag(2.5, QStringLiteral("ratio"));
-        QCOMPARE(dye.activeBagYieldValue(), 2.5);
-        QCOMPARE(dye.activeBagYieldMode(), QString("ratio"));
-        dye.persistYieldSpecToBag(44.0, QStringLiteral("absolute"));
-        QCOMPARE(dye.activeBagYieldValue(), 44.0);
-        QCOMPARE(dye.activeBagYieldMode(), QString("absolute"));
-        dye.persistYieldSpecToBag(-5.0, QStringLiteral("absolute"));
-        QCOMPARE(dye.activeBagYieldValue(), 0.0);
-        QCOMPARE(dye.activeBagYieldMode(), QString("none"));
-        dye.persistYieldSpecToBag(2.0, QStringLiteral("none"));
-        QCOMPARE(dye.activeBagYieldMode(), QString("none"));
-
-        dye.persistYieldSpecToBag(16.0, QStringLiteral("ratio"));  // a filter ratio fits
-        QCOMPARE(dye.activeBagYieldValue(), 16.0);
-        // An OUT-OF-RANGE ratio normalizes to the bounds the session resolves
-        // within — the degenerate cases above only exercise the value>0 gate,
-        // which predates the clamp and passes without it. A bag holding 1:150
-        // while every session consumer clamps to 1:100 would mean its stored
-        // design and the brewed shot disagree permanently.
-        dye.persistYieldSpecToBag(150.0, QStringLiteral("ratio"));
-        QCOMPARE(dye.activeBagYieldValue(), 100.0);
-        QCOMPARE(dye.activeBagYieldMode(), QString("ratio"));
-        dye.persistYieldSpecToBag(0.1, QStringLiteral("ratio"));
-        QCOMPARE(dye.activeBagYieldValue(), 0.5);
-        QCOMPARE(dye.activeBagYieldMode(), QString("ratio"));
-        // An absolute is NOT a ratio and must not be clamped into 0.5–100.
-        dye.persistYieldSpecToBag(44.0, QStringLiteral("absolute"));
-        QCOMPARE(dye.activeBagYieldValue(), 44.0);
 
         drainDbWork(storage);
         clearDyeSettings();

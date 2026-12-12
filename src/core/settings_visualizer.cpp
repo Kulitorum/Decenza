@@ -83,17 +83,6 @@ void SettingsVisualizer::setCommunitySearchEnabled(bool enabled) {
     }
 }
 
-bool SettingsVisualizer::communityRelativeGrind() const {
-    return m_settings.value("visualizer/communityRelativeGrind", false).toBool();
-}
-
-void SettingsVisualizer::setCommunityRelativeGrind(bool enabled) {
-    if (communityRelativeGrind() != enabled) {
-        m_settings.setValue("visualizer/communityRelativeGrind", enabled);
-        emit communityRelativeGrindChanged();
-    }
-}
-
 int SettingsVisualizer::communityMinEnjoyment() const {
     return m_settings.value("visualizer/communityMinEnjoyment", 70).toInt();
 }

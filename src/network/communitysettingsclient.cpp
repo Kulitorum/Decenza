@@ -278,7 +278,7 @@ void CommunitySettingsClient::tryComplete()
     // dyeEffectiveGrinder (not dyeGrinderModel): equipment-package users often
     // carry only a package display name, not a structured grinder model, so the
     // bare model string is empty for them and grinder-matching/grind/Apply were
-    // all silently dead. See ADR-0020.
+    // all silently dead.
     params.myGrinder = m_settings->dye()->dyeEffectiveGrinder();
     params.nowEpochSec = QDateTime::currentSecsSinceEpoch();   // injected here to keep the aggregator pure
     params.minEnjoyment = m_settings->visualizer()->communityMinEnjoyment();

@@ -242,7 +242,7 @@ QJsonObject buildBestRecentShotBlock(QSqlDatabase& db,
                                      qint64 resolvedShotId,
                                      const ShotProjection& currentShot);
 
-// Observed grinder settings range, step size, burr-swappable flag, with
+// Observed grinder settings range and step size, with
 // bean-scoped → cross-bean fallback. Returns an empty `QJsonObject`
 // when `grinderModel` is empty OR when both queries return no rows.
 QJsonObject buildGrinderContextBlock(QSqlDatabase& db,

@@ -567,12 +567,6 @@ public:
     // browse — each can emit scaleDiscovered or leave a request open.
     void cancelScaleReconnectAttempt();
 
-    // Share the system log (debug.log) — the only log share there is now.
-    // clearScaleLog(), shareScaleLog(), getScaleLogPath() and appendScaleLog() are
-    // gone with the private scale-log channel; see the note where they used to be
-    // defined in blemanager.cpp. Clearing is now view-local (SubsystemLogView).
-    Q_INVOKABLE void shareSystemLog();
-
     // Public, unlike their scale siblings below, because BLEManager is not the
     // only narrator of this subsystem: main.cpp owns the Refractometer instance
     // and drives its creation, teardown and reconnect tick. Those lines are part

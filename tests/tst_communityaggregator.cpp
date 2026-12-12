@@ -12,13 +12,9 @@
 #include <QVariantMap>
 
 #include "core/communityaggregator.h"
-#include "core/grinderaliases.h"
 
 using CommunityAggregator::Params;
 using CommunityAggregator::summarize;
-using GrinderAliases::MicronScale;
-using GrinderAliases::micronsFromLinear;
-using GrinderAliases::linearFromMicrons;
 
 namespace {
 
@@ -82,12 +78,6 @@ private slots:
     void minEnjoymentFloor_filtersRankingNotFallback();
     void zeroRatedFamilyExcludedEvenIfMostShots();
     void topShotId_bestRatedAboveFloorWithTiebreaks();
-
-    // DARK cross-grinder grind primitive (ADR-0020). The consumer wiring is
-    // deferred until there is real micron data; these cover the pure math and
-    // every nullopt guard so the mechanism is honest the day data arrives.
-    void micronScale_affineAndRoundTrip();
-    void micronScale_unusableReturnsNullopt();
 };
 
 // 1. Empty input → every key present, zero counts, no suggestion, no crash.
@@ -470,67 +460,6 @@ void TstCommunityAggregator::topShotId_bestRatedAboveFloorWithTiebreaks()
                  {"start_time", QVariant(static_cast<qlonglong>(500 * DAY))}});
     const QVariantMap tp = summarize(tie, p).value("profiles").toList().first().toMap();
     QCOMPARE(tp.value("topShotId").toString(), QStringLiteral("aaa"));
-}
-
-void TstCommunityAggregator::micronScale_affineAndRoundTrip()
-{
-    // A populated scale: linear 1 -> 200 µm, linear 5 -> 600 µm (slope 100 µm/step).
-    MicronScale s;
-    s.linearA = 1.0; s.micronA = 200.0;
-    s.linearB = 5.0; s.micronB = 600.0;
-    s.prov = MicronScale::Provenance::Vendor;
-    QVERIFY(s.populated());
-
-    // Anchors, interpolation, and extrapolation are the one affine line.
-    QCOMPARE(micronsFromLinear(s, 1.0).value(), 200.0);  // anchor A
-    QCOMPARE(micronsFromLinear(s, 5.0).value(), 600.0);  // anchor B
-    QCOMPARE(micronsFromLinear(s, 3.0).value(), 400.0);  // interpolated
-    QCOMPARE(micronsFromLinear(s, 0.0).value(), 100.0);  // extrapolated below A
-    QCOMPARE(micronsFromLinear(s, 7.0).value(), 800.0);  // extrapolated above B
-
-    // linearFromMicrons is the exact inverse at and between the anchors.
-    QCOMPARE(linearFromMicrons(s, 200.0).value(), 1.0);
-    QCOMPARE(linearFromMicrons(s, 600.0).value(), 5.0);
-    QCOMPARE(linearFromMicrons(s, 400.0).value(), 3.0);
-    // Round-trip identity across the usable range.
-    for (double lin : {0.5, 2.25, 4.0, 6.75}) {
-        const double microns = micronsFromLinear(s, lin).value();
-        QVERIFY(qFuzzyCompare(linearFromMicrons(s, microns).value(), lin));
-    }
-}
-
-void TstCommunityAggregator::micronScale_unusableReturnsNullopt()
-{
-    // Default (prov None) is inert — the ship-state of every grinder today.
-    MicronScale none;
-    QVERIFY(!none.populated());
-    QVERIFY(!micronsFromLinear(none, 3.0).has_value());
-    QVERIFY(!linearFromMicrons(none, 400.0).has_value());
-
-    // prov set but anchors not real: equal linear anchors -> infinite slope.
-    MicronScale flatLinear;
-    flatLinear.linearA = 2.0; flatLinear.micronA = 300.0;
-    flatLinear.linearB = 2.0; flatLinear.micronB = 500.0;
-    flatLinear.prov = MicronScale::Provenance::Measured;
-    QVERIFY(!flatLinear.populated());
-    QVERIFY(!micronsFromLinear(flatLinear, 2.0).has_value());
-
-    // Non-positive micron reading is not a physical burr gap.
-    MicronScale badMicron;
-    badMicron.linearA = 1.0; badMicron.micronA = 0.0;
-    badMicron.linearB = 5.0; badMicron.micronB = 600.0;
-    badMicron.prov = MicronScale::Provenance::Vendor;
-    QVERIFY(!badMicron.populated());
-
-    // Populated for the forward direction, but equal micron anchors make the
-    // inverse undefined — linearFromMicrons guards that division on its own.
-    MicronScale flatMicron;
-    flatMicron.linearA = 1.0; flatMicron.micronA = 400.0;
-    flatMicron.linearB = 5.0; flatMicron.micronB = 400.0;
-    flatMicron.prov = MicronScale::Provenance::Vendor;
-    QVERIFY(flatMicron.populated());                           // forward is fine
-    QCOMPARE(micronsFromLinear(flatMicron, 3.0).value(), 400.0);
-    QVERIFY(!linearFromMicrons(flatMicron, 400.0).has_value()); // inverse refused
 }
 
 QTEST_APPLESS_MAIN(TstCommunityAggregator)

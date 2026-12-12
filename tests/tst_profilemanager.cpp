@@ -2865,7 +2865,8 @@ private slots:
         QVERIFY(f.profileManager.brewSettingsSnapshot().revision != recipeRevision);
         const QString activeRecipeDoseRevision = f.profileManager.brewSettingsSnapshot().revision;
 
-        f.settings.dye()->persistYieldSpecToBag(42.0, YieldSpec::modeAbsolute());
+        f.settings.dye()->refreshBagCaches({{QStringLiteral("yieldValue"), 42.0},
+                                            {QStringLiteral("yieldMode"), YieldSpec::modeAbsolute()}});
         QVERIFY(f.profileManager.brewSettingsSnapshot().revision != activeRecipeDoseRevision);
     }
 

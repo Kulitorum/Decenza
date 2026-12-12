@@ -216,12 +216,6 @@ bool RecipeWiringController::shouldDeactivateOnPitcherChange(bool applyingRecipe
     return m_state.steamPitcherDiverged(m_activeRecipe.value(QStringLiteral("steamJson")).toString());
 }
 
-bool RecipeWiringController::shouldDeactivateOnVesselChange(bool applyingRecipe) const {
-    if (applyingRecipe || m_activeRecipe.isEmpty())
-        return false;
-    return m_state.waterVesselDiverged(m_activeRecipe.value(QStringLiteral("hotWaterJson")).toString());
-}
-
 void RecipeWiringController::stampActiveRecipe(bool applyingRecipe, const QString& field,
                                                const QVariant& value) {
     if (applyingRecipe || m_activeRecipe.isEmpty())

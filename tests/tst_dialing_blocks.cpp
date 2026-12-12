@@ -666,25 +666,6 @@ private slots:
         });
     }
 
-    // Newer and Older on the web page step by (timestamp, id): two imported shots
-    // that share a second are both reachable, and the ends answer 0.
-    void neighbourShots_orderByTimestampThenId()
-    {
-        const QString path = freshDbPath();
-        initAndClose(path);
-        withRawDb(path, QStringLiteral("neighbours"), [&](QSqlDatabase& db) {
-            const qint64 a = insertShot(db, { .timestamp = 1000, .profileName = QStringLiteral("A") });
-            const qint64 b = insertShot(db, { .timestamp = 1000, .profileName = QStringLiteral("B") });
-            const qint64 c = insertShot(db, { .timestamp = 1200, .profileName = QStringLiteral("C") });
-            QCOMPARE(ShotHistoryStorage::neighbourShotIdStatic(db, c, false), b);
-            QCOMPARE(ShotHistoryStorage::neighbourShotIdStatic(db, b, false), a);
-            QCOMPARE(ShotHistoryStorage::neighbourShotIdStatic(db, a, true), b);
-            QCOMPARE(ShotHistoryStorage::neighbourShotIdStatic(db, b, true), c);
-            QCOMPARE(ShotHistoryStorage::neighbourShotIdStatic(db, a, false), qint64(0));
-            QCOMPARE(ShotHistoryStorage::neighbourShotIdStatic(db, c, true), qint64(0));
-        });
-    }
-
     // -------------------------------------------------------------------
     // bestRecentShotBlock — rated shot inside the 90-day window emits
     // the full block, with daysSinceShot reflecting fixture-relative age

@@ -23,12 +23,6 @@ class SettingsVisualizer : public QObject {
     Q_PROPERTY(bool communitySearchEnabled READ communitySearchEnabled WRITE setCommunitySearchEnabled NOTIFY communitySearchEnabledChanged FINAL)
     Q_PROPERTY(int communityMinEnjoyment READ communityMinEnjoyment WRITE setCommunityMinEnjoyment NOTIFY communityMinEnjoymentChanged FINAL)
     Q_PROPERTY(QString communityApiBaseUrl READ communityApiBaseUrl WRITE setCommunityApiBaseUrl NOTIFY communityApiBaseUrlChanged FINAL)
-    // DARK (default false): when on, the community card may express a grind
-    // recorded on a DIFFERENT grinder, translated through per-grinder micron
-    // scales (GrinderAliases::MicronScale). Off, grind shows only when the
-    // community grinder matches the user's. Shipped off with no micron data
-    // populated; see ADR-0020.
-    Q_PROPERTY(bool communityRelativeGrind READ communityRelativeGrind WRITE setCommunityRelativeGrind NOTIFY communityRelativeGrindChanged FINAL)
 
 public:
     explicit SettingsVisualizer(QObject* parent = nullptr);
@@ -61,9 +55,6 @@ public:
     QString communityApiBaseUrl() const;
     void setCommunityApiBaseUrl(const QString& url);
 
-    bool communityRelativeGrind() const;
-    void setCommunityRelativeGrind(bool enabled);
-
 signals:
     void visualizerUsernameChanged();
     void visualizerPasswordChanged();
@@ -74,7 +65,6 @@ signals:
     void communitySearchEnabledChanged();
     void communityMinEnjoymentChanged();
     void communityApiBaseUrlChanged();
-    void communityRelativeGrindChanged();
 
 private:
     mutable AppSettings m_settings;
