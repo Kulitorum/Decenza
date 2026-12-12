@@ -1380,7 +1380,11 @@ void TestCustomWidgetHtml::recipeWaterEditorPreservesLegacyValuesAndConvertsTea(
                 return v.amountMode === undefined && !v.volume ? Object.assign({}, v,
                     {volume: preset.volume, mode: preset.mode, temperatureC: preset.temperature, flowRate: preset.flowRate}) : v;
             },
-            waterAmountPreview: function() {return {valid: true, amountG: 100};}};
+            waterAmountPreview: function() {return {valid: true, amountG: 100};},
+            presetNamed: function(preset, name) {return name !== "" && preset.name === name;},
+            presetIndex: function(presets, name) {
+                return presets.findIndex(function(p) {return name !== "" && p.name === name;});
+            }};
         %1
         applyHotWaterJson('{"hasWater":true,"vesselName":"Cup"}');
         var water = JSON.parse(buildHotWaterJson());

@@ -2,6 +2,23 @@
 #include "qmlvariant.h"
 #include "core/wateramount.h"
 #include "core/brewbaseline.h"
+#include "core/steamcalculations.h"
+
+int RecipeContextService::presetIndex(const QVariantList& presets, const QString& name) const
+{
+    return SteamCalculations::indexOfName(presets, name);
+}
+
+bool RecipeContextService::presetNamed(const QVariantMap& preset, const QString& name) const
+{
+    return SteamCalculations::presetNamed(preset, name);
+}
+
+bool RecipeContextService::presetNameTaken(const QVariantList& presets, const QString& name,
+                                           int ignoreIndex) const
+{
+    return SteamCalculations::nameTakenIn(presets, name, ignoreIndex);
+}
 
 QVariantMap RecipeContextService::waterVesselSnapshot(const QVariantMap& water, const QVariantMap& preset) const
 {

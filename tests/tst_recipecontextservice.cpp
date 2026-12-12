@@ -211,6 +211,16 @@ private slots:
         const QVariantMap ratio{{"amountMode", "ratio"}, {"waterToEspressoRatio", 2.7}};
         QCOMPARE(f.service->waterVesselSnapshot(ratio, preset), ratio);
     }
+    void presetLookupMatchesTheHostDuplicateRule() {
+        Fixture f;
+        const QVariantList presets{QVariantMap{{"name", "Mug"}}, QVariantMap{{"name", " Cup "}}};
+        QCOMPARE(f.service->presetIndex(presets, QStringLiteral("cup")), 1);
+        QCOMPARE(f.service->presetIndex(presets, QStringLiteral("Glass")), -1);
+        QVERIFY(f.service->presetNamed(presets.at(0).toMap(), QStringLiteral(" mug")));
+        QVERIFY(!f.service->presetNamed(QVariantMap{{"name", ""}}, QString()));
+        QVERIFY(f.service->presetNameTaken(presets, QStringLiteral("CUP"), -1));
+        QVERIFY(!f.service->presetNameTaken(presets, QStringLiteral("CUP"), 1));
+    }
     void waterPreviewUsesRecipeYieldRatherThanSession() {
         Fixture f;
         const QVariantMap recipe{{"yieldMode", "ratio"}, {"yieldValue", 2.0}, {"doseG", 18.0}};
