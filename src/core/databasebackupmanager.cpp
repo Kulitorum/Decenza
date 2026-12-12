@@ -15,7 +15,8 @@
 #include <QCoreApplication>
 #include <QStandardPaths>
 #include <QDir>
-#include <QDirIterator>
+#include <QSaveFile>
+#include <quazip/quazipfile.h>
 #include <QFile>
 #include <QFileInfo>
 #include <QTextStream>
@@ -305,7 +306,7 @@ bool DatabaseBackupManager::createBackup(bool force)
         return false;
     }
 
-    if (!m_storage) {
+    if (!m_storage || !m_storage->isReady()) {
         QString error = tr_("backup.error.storageUnavailable", "Storage not available");
         DIAG_WARN(STORAGE, "DatabaseBackupManager") << error;
         emit backupFailed(error);
@@ -339,38 +340,6 @@ bool DatabaseBackupManager::createBackup(bool force)
     QString dateStr = QDate::currentDate().toString("yyyyMMdd");
     QString zipPath = backupDir + "/shots_backup_" + dateStr + ".zip";
 
-    // Check if backup already exists for today
-    QFileInfo existingZip(zipPath);
-    if (!force && existingZip.exists() && existingZip.size() > 0) {
-        // Automatic backup - skip if valid backup exists
-        DIAG_DEBUG(STORAGE, "DatabaseBackupManager") << "Using existing valid backup for today:" << zipPath;
-        m_lastBackupDate = QDate::currentDate();
-
-#ifdef Q_OS_ANDROID
-        // Notify media scanner in case it wasn't scanned before
-        QJniObject::callStaticMethod<void>(
-            "io/github/kulitorum/decenza_de1/StorageHelper",
-            "scanFile",
-            "(Ljava/lang/String;)V",
-            QJniObject::fromString(zipPath).object<jstring>());
-#endif
-
-        m_backupInProgress = false;
-        emit backupCreated(zipPath);
-        refreshBackupList();
-        return true;
-    } else if (existingZip.exists()) {
-        // File exists - delete it to create fresh backup
-        if (!QFile::remove(zipPath)) {
-            QString error = tr_("backup.error.removeExistingFailed", "Failed to remove existing backup: %1").arg(zipPath);
-            DIAG_WARN(STORAGE, "DatabaseBackupManager") << error;
-            m_backupInProgress = false;
-            emit backupFailed(error);
-            return false;
-        }
-        DIAG_DEBUG(STORAGE, "DatabaseBackupManager") << "Removed existing backup to create fresh one:" << zipPath;
-    }
-
     // Snapshot settings and AI conversations on main thread (reads QSettings which
     // may use platform APIs that aren't thread-safe)
     QJsonObject settingsJson;
@@ -391,135 +360,41 @@ bool DatabaseBackupManager::createBackup(bool force)
                                                       : TranslationManager::FileSnapshot{};
 
     // Collect paths on main thread (some accessors may use JNI/platform APIs)
-    QString userProfilesPath = m_profileStorage ? m_profileStorage->userProfilesPath() : QString();
-    QString downloadedProfilesPath = m_profileStorage ? m_profileStorage->downloadedProfilesPath() : QString();
+    const QStringList profileRoots = m_profileStorage ? m_profileStorage->backupRoots() : QStringList();
     QString personalMediaDir = m_screensaverManager ? m_screensaverManager->personalMediaDirectory() : QString();
     QString dbPath = m_storage->databasePath();
-    QString tempLocation = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
 
-    // Run heavy I/O on background thread
+    // Validate and write on the worker. An existing ZIP stays in place until
+    // its replacement has been completely written and committed.
     QThread* thread = QThread::create(
-        [this, dateStr, zipPath, backupDir, settingsJson, dbPath, hasLanguageSnapshot, languageSnapshot,
-         userProfilesPath, downloadedProfilesPath, personalMediaDir, tempLocation,
-         destroyed = m_destroyed]() {
-
-        // Create staging directory
-        QString stagingDir = tempLocation + "/decenza_backup_staging";
-        QDir(stagingDir).removeRecursively();
-        QDir().mkpath(stagingDir);
-
-        // Create the backup .db file (uses separate connection, safe on background thread)
-        QString dbDestPath = stagingDir + "/shots_backup_" + dateStr + ".db";
-        QString dbResult = ShotHistoryStorage::createBackupStatic(dbPath, dbDestPath);
-
-        if (dbResult.isEmpty()) {
-            QDir(stagingDir).removeRecursively();
-            QMetaObject::invokeMethod(this, [this, destroyed]() {
-                if (*destroyed) return;
-                m_backupInProgress = false;
-                emit backupFailed(tr_("backup.error.createFailed", "Failed to create backup"));
-            }, Qt::QueuedConnection);
-            return;
-        }
-
-        QFileInfo dbInfo(dbResult);
-        if (!dbInfo.exists()) {
-            QDir(stagingDir).removeRecursively();
-            QMetaObject::invokeMethod(this, [this, destroyed]() {
-                if (*destroyed) return;
-                m_backupInProgress = false;
-                DIAG_WARN(STORAGE, "DatabaseBackupManager") << "Backup database file missing after creation";
-                emit backupFailed(tr_("backup.error.createFileFailed", "Failed to create backup file"));
-            }, Qt::QueuedConnection);
-            return;
-        }
-        DIAG_DEBUG(STORAGE, "DatabaseBackupManager") << "DB file created:" << dbResult
-                 << "size:" << dbInfo.size() << "bytes";
-
-        // Write settings.json (from pre-captured snapshot)
-        if (!settingsJson.isEmpty()) {
+        [this, force, dateStr, zipPath, backupDir, settingsJson, dbPath, hasLanguageSnapshot, languageSnapshot,
+         profileRoots, personalMediaDir, destroyed = m_destroyed]() {
+        const QString dbName = "shots_backup_" + dateStr + ".db";
+        const bool reuse = !force && reusableBackup(zipPath, dbName);
+        if (!reuse) {
             QJsonObject backupSettings = settingsJson;
-            if (hasLanguageSnapshot) TranslationManager::addLanguageToBackup(backupSettings, languageSnapshot);
-            if (backupSettings.value(QStringLiteral("languageTranslationError")).toBool()) {
-                QDir(stagingDir).removeRecursively();
-                QMetaObject::invokeMethod(this, [this, destroyed]() {
+            if (hasLanguageSnapshot)
+                TranslationManager::addLanguageToBackup(backupSettings, languageSnapshot);
+            const bool languageError = backupSettings.value(QStringLiteral("languageTranslationError")).toBool();
+            QTemporaryDir staging;
+            if (languageError || settingsJson.isEmpty() || !staging.isValid()
+                || !QFileInfo(dbPath).isFile()
+                || ShotHistoryStorage::createBackupStatic(dbPath, staging.filePath(dbName)).isEmpty()
+                || !writeArchive(zipPath, staging.filePath(dbName), QJsonDocument(backupSettings).toJson(),
+                                 profileRoots, personalMediaDir)) {
+                QMetaObject::invokeMethod(this, [this, destroyed, languageError]() {
                     if (*destroyed) return;
                     m_backupInProgress = false;
-                    emit backupFailed(tr_("backup.error.languageExport", "Could not back up language customizations"));
+                    emit backupFailed(languageError
+                        ? tr_("backup.error.languageExport", "Could not back up language customizations")
+                        : tr_("backup.error.createArchiveFailed", "Failed to create backup archive"));
                 }, Qt::QueuedConnection);
                 return;
             }
-            QString settingsPath = stagingDir + "/settings.json";
-            QFile file(settingsPath);
-            if (file.open(QIODevice::WriteOnly)) {
-                file.write(QJsonDocument(backupSettings).toJson(QJsonDocument::Indented));
-                file.close();
-                DIAG_DEBUG(STORAGE, "DatabaseBackupManager") << "Settings exported to" << settingsPath;
-            } else {
-                DIAG_WARN(STORAGE, "DatabaseBackupManager") << "Failed to write settings.json:" << file.errorString();
-            }
-        }
-
-        // Copy profiles
-        if (!userProfilesPath.isEmpty() && QDir(userProfilesPath).exists()) {
-            if (copyDirectory(userProfilesPath, stagingDir + "/profiles/user")) {
-                DIAG_DEBUG(STORAGE, "DatabaseBackupManager") << "User profiles backed up";
-            }
-        }
-        if (!downloadedProfilesPath.isEmpty() && QDir(downloadedProfilesPath).exists()) {
-            if (copyDirectory(downloadedProfilesPath, stagingDir + "/profiles/downloaded")) {
-                DIAG_DEBUG(STORAGE, "DatabaseBackupManager") << "Downloaded profiles backed up";
-            }
-        }
-
-        // Copy personal media
-        if (!personalMediaDir.isEmpty() && QDir(personalMediaDir).exists()) {
-            QDir mediaDir(personalMediaDir);
-            QFileInfoList files = mediaDir.entryInfoList(QDir::Files);
-            bool hasMedia = false;
-            for (const QFileInfo& fi : files) {
-                if (fi.fileName() != "catalog.json") { hasMedia = true; break; }
-            }
-            if (hasMedia) {
-                if (copyDirectory(personalMediaDir, stagingDir + "/media")) {
-                    DIAG_DEBUG(STORAGE, "DatabaseBackupManager") << "Personal media backed up";
-                }
-            }
-        }
-
-        // Stream the staged snapshot into the archive; never buffer a whole file.
-        QuaZip writer(zipPath);
-        bool zipSuccess = writer.open(QuaZip::mdCreate);
-        if (zipSuccess) {
-            QDirIterator files(stagingDir, QDir::Files, QDirIterator::Subdirectories);
-            while (zipSuccess && files.hasNext()) {
-                const QString path = files.next();
-                QFile input(path);
-                zipSuccess = input.open(QIODevice::ReadOnly)
-                    && ZipArchive::addFile(writer, QDir(stagingDir).relativeFilePath(path), input);
-            }
-            writer.close();
-            zipSuccess = zipSuccess && writer.getZipError() == UNZ_OK;
-        }
-
-        QDir(stagingDir).removeRecursively();
-
-        if (!zipSuccess) {
-            QFile::remove(zipPath);
-            DIAG_WARN(STORAGE, "DatabaseBackupManager") << "Failed to create ZIP";
-            QMetaObject::invokeMethod(this, [this, destroyed]() {
-                if (*destroyed) return;
-                m_backupInProgress = false;
-                emit backupFailed(tr_("backup.error.createArchiveFailed", "Failed to create backup archive"));
-            }, Qt::QueuedConnection);
-            return;
-        } else {
-            QFileInfo zi(zipPath);
-            DIAG_DEBUG(STORAGE, "DatabaseBackupManager") << "ZIP size:" << zi.size() << "bytes";
         }
 
         // Deliver result back to main thread
-        QMetaObject::invokeMethod(this, [this, zipPath, backupDir, destroyed]() {
+        QMetaObject::invokeMethod(this, [this, zipPath, backupDir, reuse, destroyed]() {
             if (*destroyed) return;
             m_lastBackupDate = QDate::currentDate();
 
@@ -536,20 +411,15 @@ bool DatabaseBackupManager::createBackup(bool force)
             DIAG_INFO(STORAGE, "DatabaseBackupManager") << "Backup created:" << zipPath;
             emit backupCreated(zipPath);
             refreshBackupList();
-            cleanOldBackups(backupDir);
+            if (!reuse) cleanOldBackups(backupDir);
         }, Qt::QueuedConnection);
     });
 
     m_activeThreads.append(thread);
     connect(thread, &QThread::finished, this, [this, thread]() {
         m_activeThreads.removeOne(thread);
-        // Safety net: if the thread ended without resetting the flag
-        // (e.g., crash or unhandled exception), reset it here
-        if (m_backupInProgress) {
-            DIAG_WARN(STORAGE, "DatabaseBackupManager") << "Backup thread ended without result signal - resetting state";
-            m_backupInProgress = false;
-            emit backupFailed(tr_("backup.error.unexpected", "Backup failed unexpectedly"));
-        }
+        // The result callback owns the flag. A signal handler may already
+        // have started the next backup before this worker finishes.
         thread->deleteLater();
     });
     thread->start();
@@ -708,8 +578,10 @@ bool DatabaseBackupManager::restoreBackupFile(const QString& path, bool merge,
     const QString zipPath = path;
 
     // Collect restore target paths on main thread (some accessors may use JNI/platform APIs)
-    QString userProfilesPath = m_profileStorage ? m_profileStorage->userProfilesPath() : QString();
-    QString downloadedProfilesPath = m_profileStorage ? m_profileStorage->downloadedProfilesPath() : QString();
+    const QStringList roots = m_profileStorage ? m_profileStorage->backupRoots() : QStringList();
+    const QString profileRoot = roots.value(0);
+    const QString userProfilesPath = roots.isEmpty() ? QString() : roots.last() + "/user";
+    const QString downloadedProfilesPath = roots.isEmpty() ? QString() : roots.last() + "/downloaded";
     QString personalMediaDir = m_screensaverManager ? m_screensaverManager->personalMediaDirectory() : QString();
     QString dbPath = m_storage->databasePath();
     QString tempLocation = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
@@ -726,7 +598,7 @@ bool DatabaseBackupManager::restoreBackupFile(const QString& path, bool merge,
     // when the requester drops its transfer owner during the restore.
     QThread* thread = QThread::create(
         [this, filename, zipPath, merge, restoreShots, restoreSettings, restoreProfiles, restoreMedia,
-         userProfilesPath, downloadedProfilesPath, personalMediaDir, dbPath, tempLocation,
+         profileRoot, userProfilesPath, downloadedProfilesPath, personalMediaDir, dbPath, tempLocation,
          hasScreensaverManager, screensaverGuard, managerGuard, callbackContext,
          translations, hasTranslationManager, languageSnapshot,
          inputLease, destroyed = m_destroyed]() {
@@ -799,10 +671,11 @@ bool DatabaseBackupManager::restoreBackupFile(const QString& path, bool merge,
                                     QStringLiteral("The language customizations could not be restored"));
         }
         if (restoreProfiles) {
-            for (const QString& folder : {QStringLiteral("user"), QStringLiteral("downloaded")}) {
+            for (const QString& folder : {QString(), QStringLiteral("user"), QStringLiteral("downloaded")}) {
                 const QDir source(restoreDir + QStringLiteral("/profiles/") + folder);
                 for (const QFileInfo& file : source.entryInfoList(QDir::Files)) {
-                    if (file.suffix().compare(QLatin1String("json"), Qt::CaseInsensitive) == 0
+                    if ((!folder.isEmpty() || !file.fileName().startsWith('_'))
+                        && file.suffix().compare(QLatin1String("json"), Qt::CaseInsensitive) == 0
                         && !Profile::loadFromFile(file.absoluteFilePath()).isValid())
                         errors << qMakePair(QStringLiteral("backup.error.invalidProfile"),
                                             QStringLiteral("Backup contains an invalid profile"));
@@ -917,23 +790,16 @@ bool DatabaseBackupManager::restoreBackupFile(const QString& path, bool merge,
 
         bool profilesRestored = false;
         if (restoreProfiles) {
-            if (!merge) {
-                auto clearProfileDir = [](const QString& dirPath) {
-                    QDir dir(dirPath);
-                    if (!dir.exists()) return;
-                    const QFileInfoList files = dir.entryInfoList(QDir::Files);
-                    for (const QFileInfo& file : files) QFile::remove(file.absoluteFilePath());
-                };
-                if (!userProfilesPath.isEmpty()) clearProfileDir(userProfilesPath);
-                if (!downloadedProfilesPath.isEmpty()) clearProfileDir(downloadedProfilesPath);
-            }
-            auto restoreProfileDir = [merge](const QString& srcPath, const QString& destPath) -> int {
-                if (!QDir(srcPath).exists() || destPath.isEmpty()) return 0;
-                QDir().mkpath(destPath);
-                const QFileInfoList files = QDir(srcPath).entryInfoList(QDir::Files);
-                int restored = 0;
+            auto restoreProfileDir = [merge, &profilesRestored](const QString& srcPath,
+                                                                   const QString& destPath, bool root) {
+                if (destPath.isEmpty()) return true;
+                const QDir incomingDir(srcPath);
+                QDir destination(destPath);
+                if (!destination.exists() && !destination.mkpath(".")) return false;
+                const auto files = incomingDir.entryInfoList({"*.json"}, QDir::Files);
+                QSet<QString> retained;
                 for (const QFileInfo& source : files) {
-                    if (!source.fileName().endsWith(QLatin1String(".json"), Qt::CaseInsensitive)) continue;
+                    if (root && source.fileName().startsWith('_')) continue;
                     QString dest = destPath + "/" + source.fileName();
                     const QString builtinPath = QStringLiteral(":/profiles/") + source.fileName();
                     if (QFile::exists(builtinPath)) {
@@ -942,30 +808,45 @@ bool DatabaseBackupManager::restoreBackupFile(const QString& path, bool merge,
                         if (incoming.isValid() && builtIn.isValid()
                             && ProfileSaveHelper::compareProfiles(incoming, builtIn)) continue;
                     }
-                    if (QFile::exists(dest)) {
-                        if (merge) {
-                            const Profile incoming = Profile::loadFromFile(source.absoluteFilePath());
-                            const Profile existing = Profile::loadFromFile(dest);
-                            if (incoming.isValid() && existing.isValid()
-                                && ProfileSaveHelper::compareProfiles(incoming, existing)) continue;
-                            const QString baseName = source.completeBaseName();
-                            int counter = 1;
-                            do {
-                                dest = destPath + "/" + baseName + "_imported"
-                                    + (counter > 1 ? QString::number(counter) : "") + ".json";
-                                ++counter;
-                            } while (QFile::exists(dest));
-                        } else {
-                            QFile::remove(dest);
-                        }
+                    if (merge && QFile::exists(dest)) {
+                        const Profile incoming = Profile::loadFromFile(source.absoluteFilePath());
+                        const Profile existing = Profile::loadFromFile(dest);
+                        if (incoming.isValid() && existing.isValid()
+                            && ProfileSaveHelper::compareProfiles(incoming, existing)) continue;
+                        const QString baseName = source.completeBaseName();
+                        int counter = 1;
+                        do {
+                            dest = destPath + "/" + baseName + "_imported"
+                                + (counter > 1 ? QString::number(counter) : "") + ".json";
+                            ++counter;
+                        } while (QFile::exists(dest));
                     }
-                    if (QFile::copy(source.absoluteFilePath(), dest)) ++restored;
+                    QFile input(source.filePath());
+                    QSaveFile output(dest);
+                    if (QFileInfo(dest).isSymLink() || !input.open(QIODevice::ReadOnly)) return false;
+                    const QByteArray bytes = input.readAll();
+                    if (input.error() != QFile::NoError || bytes.size() != source.size()
+                        || !output.open(QIODevice::WriteOnly) || output.write(bytes) != bytes.size()
+                        || !output.commit()) return false;
+                    retained.insert(QFileInfo(dest).canonicalFilePath());
+                    profilesRestored = true;
                 }
-                return restored;
+                // Older ZIPs never included the storage root. They cannot
+                // authorize removing profiles from that shared directory.
+                if (!merge && !root) {
+                    for (const QString& file : destination.entryList({"*.json"}, QDir::Files)) {
+                        if (retained.contains(QFileInfo(destination.filePath(file)).canonicalFilePath())) continue;
+                        if (!destination.remove(file)) return false;
+                        profilesRestored = true;
+                    }
+                }
+                return true;
             };
-            const int userRestored = restoreProfileDir(restoreDir + "/profiles/user", userProfilesPath);
-            const int downloadedRestored = restoreProfileDir(restoreDir + "/profiles/downloaded", downloadedProfilesPath);
-            profilesRestored = userRestored + downloadedRestored > 0 || !merge;
+            if (!restoreProfileDir(restoreDir + "/profiles", profileRoot, true)
+                || !restoreProfileDir(restoreDir + "/profiles/user", userProfilesPath, false)
+                || !restoreProfileDir(restoreDir + "/profiles/downloaded", downloadedProfilesPath, false))
+                errors << qMakePair(QStringLiteral("backup.error.restoreProfilesFailed"),
+                                    QStringLiteral("Failed to restore profiles"));
         }
 
         bool mediaWasRestored = false;
@@ -1146,31 +1027,99 @@ bool DatabaseBackupManager::restoreBackupFile(const QString& path, bool merge,
 // Utility
 // ============================================================================
 
-bool DatabaseBackupManager::copyDirectory(const QString& srcDir, const QString& destDir, bool overwrite)
+namespace {
+bool addBackupFile(QuaZip& writer, const QString& name, const QString& path)
 {
-    QDir src(srcDir);
-    if (!src.exists()) return false;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    const qint64 expected = file.size();
+    return ZipArchive::addFile(writer, name, file) && file.pos() == expected;
+}
 
-    QDir().mkpath(destDir);
-
-    bool success = true;
-    QFileInfoList entries = src.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
-    for (const QFileInfo& fi : entries) {
-        QString destPath = destDir + "/" + fi.fileName();
-        if (fi.isDir()) {
-            if (!copyDirectory(fi.absoluteFilePath(), destPath, overwrite)) {
-                success = false;
-            }
-        } else {
-            if (QFile::exists(destPath)) {
-                if (!overwrite) continue;
-                QFile::remove(destPath);
-            }
-            if (!QFile::copy(fi.absoluteFilePath(), destPath)) {
-                DIAG_WARN(STORAGE, "DatabaseBackupManager") << "Failed to copy" << fi.absoluteFilePath() << "to" << destPath;
-                success = false;
-            }
+bool addBackupDirectory(QuaZip& writer, const QString& path, const QString& prefix)
+{
+    const QDir dir(path);
+    if (!dir.exists() || !dir.isReadable()) return false;
+    const auto entries = dir.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QFileInfo& entry : entries) {
+        const QString name = prefix + entry.fileName();
+        if (entry.isSymLink()) return false;
+        if (entry.isDir()) {
+            if (!addBackupDirectory(writer, entry.filePath(), name + '/'))
+                return false;
+        } else if (!addBackupFile(writer, name, entry.filePath())) {
+            return false;
         }
     }
-    return success;
+    return true;
+}
+}
+
+bool DatabaseBackupManager::writeArchive(const QString& path, const QString& database, const QByteArray& settings,
+                                         const QStringList& profileRoots, const QString& media)
+{
+    if (QFileInfo(path).isSymLink()) return false;
+    QSaveFile output(path);
+    if (!output.open(QIODevice::WriteOnly)) return false;
+    QuaZip writer(&output);
+    writer.setAutoClose(false); // Only commit after checking every entry and the central directory.
+    if (!writer.open(QuaZip::mdCreate)) return false;
+    const QFileInfo db(database);
+    bool ok = db.size() > 0 && addBackupFile(writer, db.fileName(), database)
+        && !settings.isEmpty() && ZipArchive::addFile(writer, QStringLiteral("settings.json"), settings)
+        && BackupFilePolicy::forEachProfile(profileRoots, [&writer](const QString& key, const QFileInfo& file) {
+            QFile input(file.filePath());
+            if (!input.open(QIODevice::ReadOnly)) return false;
+            const QByteArray bytes = input.readAll();
+            // Restore validates every profile before applying any changes.
+            return input.error() == QFile::NoError && bytes.size() == file.size()
+                && Profile::fromJson(QJsonDocument::fromJson(bytes)).isValid()
+                && ZipArchive::addFile(writer, QStringLiteral("profiles/") + key, bytes);
+        });
+    if (ok && !media.isEmpty() && QFileInfo::exists(media)) {
+        const QDir dir(media);
+        QStringList files = dir.entryList(QDir::Files);
+        files.removeAll(QStringLiteral("catalog.json"));
+        ok = dir.exists() && dir.isReadable()
+            && (files.isEmpty() || addBackupDirectory(writer, media, QStringLiteral("media/")));
+    }
+    writer.close();
+    return ok && writer.getZipError() == UNZ_OK && output.commit();
+}
+
+bool DatabaseBackupManager::reusableBackup(const QString& path, const QString& dbName)
+{
+    const QFileInfo zip(path);
+    if (zip.isSymLink() || !zip.isFile()) return false;
+    QuaZip archive(path);
+    if (!archive.open(QuaZip::mdUnzip)) return false;
+    bool database = false, settings = false;
+    const int count = archive.getEntriesCount();
+    if (count < 2 || !archive.goToFirstFile()) return false;
+    QByteArray buffer(ZipArchive::ChunkBytes, Qt::Uninitialized);
+    for (int i = 0; i < count; ++i) {
+        if (i && !archive.goToNextFile()) return false;
+        QuaZipFileInfo64 info;
+        if (!archive.getCurrentFileInfo(&info)) return false;
+        // Old archives have no marker. Check the whole directory and verify
+        // both required payloads without streaming every personal video.
+        if (info.name == dbName || info.name == QLatin1String("settings.json")) {
+            bool& found = info.name == dbName ? database : settings;
+            if (found || !info.uncompressedSize) return false;
+            found = true;
+        } else if (!info.name.startsWith(QLatin1String("profiles/"))) {
+            continue;
+        }
+        QuaZipFile file(&archive);
+        if (!file.open(QIODevice::ReadOnly)) return false;
+        quint64 total = 0;
+        while (total < info.uncompressedSize) {
+            const qint64 n = file.read(buffer.data(), buffer.size());
+            if (n <= 0) return false;
+            total += n;
+        }
+        file.close();
+        if (total != info.uncompressedSize || file.getZipError() != UNZ_OK) return false;
+    }
+    return database && settings;
 }

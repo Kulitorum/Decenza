@@ -108,6 +108,157 @@ private slots:
                  merge ? QStringLiteral("Local edit") : QStringLiteral("Local"));
     }
 
+    void failedZipReplacementPreservesPreviousBackup()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath("shots_backup_20261212.zip");
+        const QString database = directory.filePath("shots_backup_20261212.db");
+        QFile db(database);
+        QVERIFY(db.open(QIODevice::WriteOnly));
+        QCOMPARE(db.write("snapshot"), 8);
+        db.close();
+
+        const auto write = [&](const QStringList& roots, const QString& media) {
+            return DatabaseBackupManager::writeArchive(path, database, "{}", roots, media);
+        };
+        QVERIFY(write({}, {}));
+        QVERIFY(DatabaseBackupManager::reusableBackup(path, QFileInfo(database).fileName()));
+        QVERIFY(!DatabaseBackupManager::reusableBackup(path, "wrong.db"));
+        QFile archive(path);
+        QVERIFY(archive.open(QIODevice::ReadOnly));
+        const auto original = archive.readAll();
+        archive.close();
+
+        // A regular file in place of each input directory fails after the
+        // database and settings entries have already been written.
+        QVERIFY(!write({database}, {}));
+        QVERIFY(!write({}, database));
+        QVERIFY(!DatabaseBackupManager::writeArchive(path, database, {}, {}, {}));
+#ifndef Q_OS_WIN
+        const QString link = directory.filePath("linked.zip");
+        QVERIFY(QFile::link(path, link));
+        QVERIFY(!DatabaseBackupManager::reusableBackup(link, QFileInfo(database).fileName()));
+        QVERIFY(!DatabaseBackupManager::writeArchive(link, database, "{}", {}, {}));
+#endif
+        QVERIFY(archive.open(QIODevice::ReadOnly));
+        QCOMPARE(archive.readAll(), original);
+        archive.close();
+
+        // Damage the first compressed payload while keeping its directory.
+        QByteArray damaged = original;
+        QVERIFY(damaged.size() >= 30);
+        const int offset = 30 + qFromLittleEndian<quint16>(damaged.constData() + 26)
+                              + qFromLittleEndian<quint16>(damaged.constData() + 28);
+        QVERIFY(offset + 1 < damaged.size());
+        damaged[offset + 1] ^= 1;
+        QVERIFY(archive.open(QIODevice::WriteOnly));
+        QCOMPARE(archive.write(damaged), damaged.size());
+        archive.close();
+        QVERIFY(!DatabaseBackupManager::reusableBackup(path, QFileInfo(database).fileName()));
+    }
+
+    void backupNeedsReadyHistory()
+    {
+        ShotHistoryStorage storage;
+        DatabaseBackupManager manager(nullptr, &storage);
+        QSignalSpy failed(&manager, &DatabaseBackupManager::backupFailed);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Storage not available"));
+        QVERIFY(!manager.createBackup(true));
+        QCOMPARE(failed.size(), 1);
+        QVERIFY(!manager.isBackupInProgress());
+    }
+
+    void backupUsesBothProfileRoots()
+    {
+        QTemporaryDir directory;
+        const QString external = directory.filePath("external");
+        const QString fallback = directory.filePath("internal");
+        QVERIFY(QDir().mkpath(external + "/user"));
+        QVERIFY(QDir().mkpath(fallback + "/downloaded"));
+        const auto put = [](const QString& name, const QByteArray& data) {
+            QFile file(name);
+            return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+        };
+        const QString db = directory.filePath("snapshot.db");
+        QVERIFY(put(db, "snapshot"));
+        const auto profileData = [](const QByteArray& title) {
+            return QByteArray("{\"title\":\"") + title
+                + "\",\"steps\":[{\"pump\":\"pressure\",\"pressure\":9,\"seconds\":20}]}";
+        };
+        QVERIFY(put(external + "/p.json", profileData("preferred")));
+        QVERIFY(put(fallback + "/p.json", profileData("shadowed")));
+        QVERIFY(put(fallback + "/q.json", profileData("fallback")));
+        QVERIFY(put(external + "/user/p.json", profileData("local")));
+        QVERIFY(put(fallback + "/downloaded/d.json", profileData("import")));
+        QVERIFY(put(external + "/_current.json", "temporary"));
+        QVERIFY(put(fallback + "/downloaded/_shot.json", profileData("legacy")));
+        const QString zip = directory.filePath("profiles.zip");
+        QVERIFY(DatabaseBackupManager::writeArchive(zip, db, "{}", {external, fallback}, {}));
+        QVERIFY(put(fallback + "/invalid.json", "{}"));
+        QVERIFY(!DatabaseBackupManager::writeArchive(zip, db, "{}", {external, fallback}, {}));
+        const QString dest = directory.filePath("inspect");
+        QVERIFY(ZipArchive::extract(zip, dest));
+        const auto content = [&](const QString& name) {
+            QFile file(dest + "/profiles/" + name);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QCOMPARE(content("p.json"), profileData("preferred"));
+        QCOMPARE(content("q.json"), profileData("fallback"));
+        QCOMPARE(content("user/p.json"), profileData("local"));
+        QCOMPARE(content("downloaded/d.json"), profileData("import"));
+        QCOMPARE(content("downloaded/_shot.json"), profileData("legacy"));
+        QVERIFY(!QFile::exists(dest + "/profiles/_current.json"));
+    }
+
+    void automaticBackupReplacesTruncatedZip()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir directory;
+        Settings settings;
+        ShotHistoryStorage storage;
+        QVERIFY(storage.initialize(directory.filePath("shots.db")));
+        DatabaseBackupManager manager(&settings, &storage);
+        manager.m_backupDirectoryForTests = directory.filePath("backups");
+        QVERIFY(QDir().mkpath(manager.m_backupDirectoryForTests));
+        QSignalSpy created(&manager, &DatabaseBackupManager::backupCreated);
+        QSignalSpy failed(&manager, &DatabaseBackupManager::backupFailed);
+        QVERIFY(manager.createBackup(true));
+        QTRY_COMPARE_WITH_TIMEOUT(created.size(), 1, 10000);
+        QTRY_VERIFY(manager.m_activeThreads.isEmpty());
+        const QString path = created.first().first().toString();
+        // An automatic check should reuse a complete archive even when
+        // settings have changed since the first backup of the day.
+        QFile snapshot(path);
+        QVERIFY(snapshot.open(QIODevice::ReadOnly));
+        const QByteArray original = snapshot.readAll();
+        snapshot.close();
+        const QString originalAddress = settings.scaleAddress();
+        const auto restoreAddress = qScopeGuard([&] { settings.setScaleAddress(originalAddress); });
+        settings.setScaleAddress(originalAddress + "-changed");
+        QVERIFY(manager.createBackup(false));
+        QTRY_COMPARE_WITH_TIMEOUT(created.size(), 2, 10000);
+        QTRY_VERIFY(manager.m_activeThreads.isEmpty());
+        QCOMPARE(created.last().first().toString(), path);
+        QVERIFY(snapshot.open(QIODevice::ReadOnly));
+        QCOMPARE(snapshot.readAll(), original);
+        snapshot.close();
+
+        QVERIFY(QFile::resize(path, 12));
+        QVERIFY(manager.createBackup(false));
+        QTRY_COMPARE_WITH_TIMEOUT(created.size(), 3, 10000);
+        QVERIFY(failed.isEmpty());
+        const QString extracted = directory.filePath("check");
+        QVERIFY(ZipArchive::extract(path, extracted));
+        QFile repaired(extracted + "/settings.json");
+        QVERIFY(repaired.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(repaired.readAll()).object().value("scale").toObject()
+                     .value("address").toString(), settings.scaleAddress());
+        QVERIFY(QFileInfo(extracted + "/" + QFileInfo(path).completeBaseName() + ".db").size() > 0);
+        storage.close();
+        QTRY_VERIFY(storage.isDbWorkIdle());
+    }
+
     void zipRestoreTransfersLanguage()
     {
         QStandardPaths::setTestModeEnabled(true);
@@ -896,12 +1047,17 @@ private slots:
         QVERIFY(!manager.isRestoreInProgress());
         failed.clear();
 
+        QFile rootProfile(QDir(profiles.fallbackPath()).filePath("root.json"));
+        QVERIFY(rootProfile.open(QIODevice::WriteOnly));
+        QCOMPARE(rootProfile.write(profileBytes), profileBytes.size());
+        rootProfile.close();
         manager.m_backupDirectoryForTests = uploaded->filePath(QStringLiteral("snapshots"));
         QVERIFY(QDir().mkpath(manager.m_backupDirectoryForTests));
         QSignalSpy created(&manager, &DatabaseBackupManager::backupCreated);
         QVERIFY(manager.createBackup(true));
         QTRY_COMPARE_WITH_TIMEOUT(created.size(), 1, 10000);
         profile.close();
+        QVERIFY(rootProfile.remove());
         settings.setScaleAddress(QStringLiteral("changed-after-backup"));
         AppSettings conversationSettings;
         conversationSettings.setValue(QStringLiteral("ai/conversations/index"),
@@ -918,6 +1074,8 @@ private slots:
         QVERIFY(!conversationSettings.contains(QStringLiteral("ai/conversations/index")));
         QVERIFY(!conversationSettings.contains(QStringLiteral("ai/conversations/zip-existing/messages")));
         QVERIFY(QFile::exists(profile.fileName()));
+        QVERIFY(rootProfile.open(QIODevice::ReadOnly));
+        QCOMPARE(rootProfile.readAll(), profileBytes);
         QCOMPARE(media.getPersonalMediaList().size(), 2);
         for (const QVariant& item : media.getPersonalMediaList())
             QVERIFY(restoredNames.contains(item.toMap().value(QStringLiteral("filename")).toString()));

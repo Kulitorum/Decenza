@@ -56,6 +56,9 @@ public:
     // Get the external profiles path (Documents/Decenza on Android)
     QString externalProfilesPath() const;
 
+    // Capture platform paths on the owner thread before starting a backup.
+    QStringList backupRoots() const;
+
     // Get the user profiles path (for user-created profiles)
     QString userProfilesPath() const;
 

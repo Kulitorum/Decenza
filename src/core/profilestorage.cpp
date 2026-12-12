@@ -99,6 +99,14 @@ QString ProfileStorage::externalProfilesPath() const {
     return QString();
 }
 
+QStringList ProfileStorage::backupRoots() const {
+    QStringList roots;
+    const QString external = isConfigured() ? externalProfilesPath() : QString();
+    if (!external.isEmpty()) roots << external;
+    roots << fallbackPath();
+    return roots;
+}
+
 QString ProfileStorage::userProfilesPath() const {
     QString basePath = isConfigured() ? externalProfilesPath() : fallbackPath();
     if (basePath.isEmpty()) {
