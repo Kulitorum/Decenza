@@ -287,7 +287,7 @@ Each row traced to what the app does today. Nine are dead code, removed in one p
 | Community relative grind | Dead | Built off in #2066 (2026-10-23) with no micron data and never read. The `visualizer/communityRelativeGrind` key stays orphaned; it was never exported. |
 | `loadShotWithMetadata(shotId, doseOverride)` | Dead | The live load is `loadShotWithMetadataForRequest`; the dose override was always 0. |
 | `cancelQueuedLinkProbes` | Kept | Dead today, but the link-cache fix puts probes back on the shared client, whose queue it cancels. |
-| Session link cache | Bug | A regression against `change-beans-dialog` ("cached per URL for the session") since #2075: each search re-checks every linked row. Fixed in its own pull request. |
+| Session link cache | Bug | A regression against `change-beans-dialog` ("cached per URL for the session") since #2075: each search re-checks every linked row. Fixed in pull request 2351. |
 
 ## Edge cases (task 1.5)
 
