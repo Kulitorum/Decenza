@@ -172,6 +172,7 @@ public:
     double expectedHotWaterTempC() const { return m_expectedShotSettings.hotWaterTempC; }
     int expectedHotWaterVolMl() const { return m_expectedShotSettings.hotWaterVolMl; }
     double expectedGroupTargetC() const { return m_expectedShotSettings.groupTargetC; }
+    bool shotSettingsNeedRetry() const { return m_shotSettingsNeedRetry; }
     qsizetype pendingShotSettingsWrites() const { return m_pendingShotSettings.size(); }
 
     // Temperatures round-trip through u8p0 / u16p8, so 0.5C absorbs the encoding
@@ -542,6 +543,7 @@ private:
     bool dropDeviceWriteIfFirmwareFlash(const char* label) const;
 
     // Transport signal handlers
+    void clearTransportQueue();
     void onTransportConnected();
     void onTransportDisconnected();
     void onTransportDataReceived(const QBluetoothUuid& uuid, const QByteArray& data);
@@ -705,6 +707,9 @@ private:
     // TargetEspressoVol) which are hardcoded in setShotSettings() and have
     // no corresponding commanded-value members.
     QByteArray m_lastShotSettingsPayload;
+    // Retain the payload for drift recovery even if queue cancellation made
+    // it unsafe to suppress a matching write.
+    bool m_shotSettingsNeedRetry = false;
     // Per-register cache of the last value written to each MMR address.
     // writeMMR() skips the BLE write when the cached value matches, eliding
     // redundant traffic from convergent callers (flush/steam/hot-water slider

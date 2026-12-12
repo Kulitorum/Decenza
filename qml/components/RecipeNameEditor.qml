@@ -17,6 +17,7 @@ ColumnLayout {
     property bool nameConflict: false
     property string fieldAccessibleName: ""
     property bool accessibilityMode: false
+    property Item nextFocusItem: null
     property font captionFont: controlStyle.font
     property color conflictColor: controlStyle.textSecondaryColor
 
@@ -48,6 +49,7 @@ ColumnLayout {
 
     SharedTextField {
         id: recipeInput
+        KeyNavigation.tab: root.nextFocusItem
         Layout.fillWidth: true
         controlStyle: root.controlStyle
         placeholder: root.placeholderText

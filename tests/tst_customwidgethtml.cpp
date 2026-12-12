@@ -1466,7 +1466,7 @@ void TestCustomWidgetHtml::recipeDraftKeepsOptionalBlocksAndClonesSavedSettings(
     QVERIFY2(!bindingResult.isError(), qPrintable(bindingResult.toString()));
     QVERIFY(bindingResult.toBool());
     QString methods;
-    for (const auto* name : {"applySteamJson", "buildSteamJson", "applyHotWaterJson",
+    for (const auto* name : {"applySteamJson", "buildSteamJson", "selectPitcher", "applyHotWaterJson",
                              "buildHotWaterJson", "setMilkIncluded", "setWaterIncluded"}) {
         const auto method = liftFunction(source, QStringLiteral("function %1(").arg(QLatin1String(name)));
         QVERIFY2(!method.isEmpty(), name);
@@ -1477,7 +1477,7 @@ void TestCustomWidgetHtml::recipeDraftKeepsOptionalBlocksAndClonesSavedSettings(
         var _fromSavedRecipe = true, legacySteamSettings = false, legacyWaterSettings = false;
         var _loadedSteamJson = '', _steamChoiceEdited = false, _loadedSteamHasDetails = false, _steamRemoved = false;
         var _loadedWaterJson = '', _waterChoiceEdited = false, _loadedWaterHasDetails = false, _waterRemoved = false;
-        var fHasMilk = false, fMilkWeightG = 0, fHeaterOff = false, fPitcherName = '';
+        var fHasMilk = false, fMilkWeightG = 0, fHeaterOff = false, fPitcherName = '', fWaitForShot = false;
         var fPitcherDurationSec = 0, fPitcherFlow = 0, fPitcherTemperatureC = 0, fPitcherWeightG = 0;
         var fHasWater = false, fVesselName = '', fVesselVolume = 0, fVesselMode = 'weight';
         var fVesselFlowRate = 40, fVesselTemperatureC = 0, fWaterOrder = 'after';
@@ -1501,7 +1501,19 @@ void TestCustomWidgetHtml::recipeDraftKeepsOptionalBlocksAndClonesSavedSettings(
         _fromSavedRecipe = false;
         applySteamJson(oldSteam); applyHotWaterJson(oldWater);
         var fresh = buildSteamJson() === '' && buildHotWaterJson() === '';
-        cloneKeeps && excluded && restored && fresh;
+        applySteamJson('{"hasMilk":true,"pitcherName":"Large"}');
+        var immediate = !fWaitForShot && !JSON.parse(buildSteamJson()).waitForShot;
+        fWaitForShot = true;
+        var saved = buildSteamJson();
+        applySteamJson('');
+        var cleared = !fWaitForShot;
+        applySteamJson(saved);
+        var delayed = fWaitForShot && JSON.parse(saved).waitForShot === true;
+        selectPitcher({disabled:true});
+        var off = JSON.parse(buildSteamJson());
+        cloneKeeps && excluded && restored && fresh && immediate && cleared && delayed
+            && !fWaitForShot && off.heaterOff && !off.waitForShot;
+
     )JS").arg(methods));
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
     QVERIFY(result.toBool());

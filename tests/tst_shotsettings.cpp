@@ -518,6 +518,29 @@ private slots:
         QCOMPARE(f.device.pendingShotSettingsWrites(), qsizetype(0));
     }
 
+    void droppedHeaterWriteCanBeRetried_data() {
+        QTest::addColumn<bool>("sleep");
+        QTest::newRow("shot start") << false;
+        QTest::newRow("sleep") << true;
+    }
+
+    void droppedHeaterWriteCanBeRetried() {
+        QFETCH(bool, sleep);
+        TestFixture f;
+        const auto payload = f.callAndCapture(160, 43, 76, 0, 88.0);
+        QVERIFY(!payload.isEmpty());
+        f.transport.pendingQueueSize = 2;
+        if (sleep)
+            f.device.goToSleep();
+        else
+            f.device.clearCommandQueue();
+
+        QVERIFY(f.device.shotSettingsNeedRetry());
+        QCOMPARE(f.callAndCapture(160, 43, 76, 0, 88.0), payload);
+        QVERIFY(!f.device.shotSettingsNeedRetry());
+        QCOMPARE(f.device.pendingShotSettingsWrites(), qsizetype(1));
+    }
+
     void disconnectClearsUnconfirmedWrites() {
         // Reads for the old connection will never arrive.
         TestFixture f;

@@ -289,6 +289,7 @@ T.Page {
     // naming no pitcher: that is silence, this is a decision, and the app
     // resolves them differently.
     property bool fHeaterOff: false
+    property bool fWaitForShot: false
     property int fPitcherDurationSec: 0
     property int fPitcherFlow: 0
     property real fPitcherTemperatureC: 0
@@ -698,7 +699,7 @@ T.Page {
     function applySteamJson(json) {
         _loadedSteamJson = json || ""
         _steamChoiceEdited = false; _loadedSteamHasDetails = false; _steamRemoved = false
-        fHasMilk = false; fMilkWeightG = 0; fHeaterOff = false
+        fHasMilk = false; fMilkWeightG = 0; fHeaterOff = false; fWaitForShot = false
         fPitcherName = ""; fPitcherDurationSec = 0; fPitcherFlow = 0; fPitcherTemperatureC = 0
         fPitcherWeightG = 0
         if (!json || json === "")
@@ -710,6 +711,7 @@ T.Page {
             fMilkWeightG = s.milkWeightG || 0
             fHeaterOff = !!s.heaterOff
             fPitcherName = s.pitcherName || ""
+            fWaitForShot = !fHeaterOff && fPitcherName !== "" && s.waitForShot === true
             fPitcherDurationSec = s.durationSec || 0
             fPitcherFlow = s.flow || 0
             fPitcherTemperatureC = s.temperatureC || 0
@@ -740,6 +742,7 @@ T.Page {
             s.heaterOff = true
         } else if (fPitcherName !== "") {
             s.pitcherName = fPitcherName
+            if (fWaitForShot) s.waitForShot = true
             s.durationSec = fPitcherDurationSec
             s.flow = fPitcherFlow
             s.temperatureC = fPitcherTemperatureC
@@ -1291,6 +1294,7 @@ T.Page {
         _steamChoiceEdited = true
         if (preset.disabled === true) {
             fHeaterOff = true
+            fWaitForShot = false
             fPitcherName = ""; fPitcherDurationSec = 0
             fPitcherFlow = 0; fPitcherTemperatureC = 0; fPitcherWeightG = 0
             fPitcherSecondsPerGram = 0
@@ -2341,8 +2345,8 @@ T.Page {
             + 2 * Theme.spacingMedium
         radius: Theme.cardRadius
         color: selected ? Qt.alpha(Theme.primaryColor, 0.12) : Theme.cardBackgroundColor
-        border.color: selected ? Theme.primaryColor : Theme.borderColor
-        border.width: selected ? 2 : 1
+        border.color: tileTap.activeFocus ? Theme.focusColor : selected ? Theme.primaryColor : Theme.borderColor
+        border.width: selected || tileTap.activeFocus ? 2 : 1
         RowLayout {
             id: choiceTileRow
             anchors.left: parent.left
@@ -2394,7 +2398,12 @@ T.Page {
             }
         }
         AccessibleMouseArea {
+            id: tileTap
             anchors.fill: parent
+            activeFocusOnTab: true
+            Keys.onReturnPressed: choiceTile.chosen()
+            Keys.onEnterPressed: choiceTile.chosen()
+            Keys.onSpacePressed: choiceTile.chosen()
             accessibleName: choiceTile.title
                 + (choiceTile.meta !== "" ? ", " + choiceTile.meta : "")
                 + (choiceTile.selected
@@ -2402,6 +2411,16 @@ T.Page {
             accessibleItem: choiceTile
             onAccessibleClicked: choiceTile.chosen()
         }
+    }
+
+    // KeyNavigation.tab sets the reverse link and skips hidden/disabled
+    // targets (Qt 6.12 qquickitem.cpp, setTab and setFocusNavigation).
+    function showSummaryControl(item: Item): void {
+        const y = item.mapToItem(summaryColumn, 0, 0).y
+        if (y < summaryScroll.contentY)
+            summaryScroll.contentY = y
+        else if (y + item.height > summaryScroll.contentY + summaryScroll.height)
+            summaryScroll.contentY = y + item.height - summaryScroll.height
     }
 
     // A tappable summary CARD: the same look as a collapsed SectionCard on
@@ -2427,7 +2446,9 @@ T.Page {
         // Profile card's (i)/KB buttons). They keep their own tap areas, which
         // win over the card-wide select target below (z:-1 — the profile-tile
         // pattern).
-        property Component headerActions: null
+        property alias headerActions: actions.data
+        readonly property alias tap: rowTap
+        required property Item nextControl
         // Optional body content that REPLACES the value Label (the Equipment
         // card's EquipmentSummary). When null, `value` renders as text.
         property Component contentComponent: null
@@ -2438,7 +2459,7 @@ T.Page {
         implicitHeight: summaryRowBody.implicitHeight + 2 * Theme.spacingMedium
         radius: Theme.cardRadius
         color: Theme.cardBackgroundColor
-        border.color: Theme.borderColor
+        border.color: rowTap.activeFocus ? Theme.focusColor : Theme.borderColor
         border.width: 1
         RowLayout {
             id: summaryRowBody
@@ -2473,11 +2494,10 @@ T.Page {
                         Accessible.ignored: true
                     }
                     Item { Layout.fillWidth: true }
-                    Loader {
-                        active: summaryRow.headerActions !== null
-                        visible: active
+                    RowLayout {
+                        id: actions
+                        visible: children.length > 0
                         Layout.alignment: Qt.AlignVCenter
-                        sourceComponent: summaryRow.headerActions
                     }
                     // Decorative edit glyph. Must be mouse-transparent: the
                     // card's tap target sits at z:-1 (so header-action buttons
@@ -2513,6 +2533,13 @@ T.Page {
         // Card-wide select target: sits under the header-action buttons so
         // their taps win, while a tap anywhere else opens the step.
         CardTapArea {
+            id: rowTap
+            activeFocusOnTab: true
+            KeyNavigation.tab: summaryRow.nextControl
+            Keys.onReturnPressed: rowTap.accessibleClicked()
+            Keys.onEnterPressed: rowTap.accessibleClicked()
+            Keys.onSpacePressed: rowTap.accessibleClicked()
+            onActiveFocusChanged: if (activeFocus) wizardPage.showSummaryControl(summaryRow)
             accessibleName: summaryRow.label + ", " + summaryRow.accessibleValue
             accessibleItem: parent
             onAccessibleClicked: {
@@ -3507,18 +3534,18 @@ T.Page {
                         // No milk-weight capture here: milk is weighed each
                         // time you steam — the recipe only needs the pitcher
                         // (whose preset carries steam time/flow/temperature)
-                        // and the milk INTENT, which drives the heater hold.
+                        // and the optional delay on the summary.
                         SectionCard {
                             // The steam window (milk drinks).
                             visible: (wizardPage.fHasMilk || wizardPage.legacySteamSettings) && wizardPage._detailsPage === "steam"
                             title: TranslationManager.translate("recipes.composer.sectionSteam", "Steam")
                             Label {
                                 Layout.fillWidth: true
-                                text: TranslationManager.translate("recipes.composer.steamHint",
+                                text: TranslationManager.translate("recipes.composer.pitcherHeatHint",
                                       "Pick the pitcher you steam this drink with — its preset sets the "
                                       + "steam time and flow. You'll weigh the milk when you steam. With "
-                                      + "Let the recipe decide on, this drink warms the steam heater when "
-                                      + "its shot starts; pick Heater off to keep the boiler cold.")
+                                      + "Let the recipe decide on, heating starts at selection unless you choose to wait for the shot on the summary. "
+                                      + "Pick Heater off to keep the boiler cold.")
                                 font: Theme.captionFont
                                 color: Theme.textSecondaryColor
                                 wrapMode: Text.WordWrap
@@ -3669,6 +3696,7 @@ T.Page {
                 // scrolling body, matching the details step; the component
                 // cards flow in the same responsive grid.
                 ColumnLayout {
+                    onVisibleChanged: if (visible) summaryCancel.forceActiveFocus()
                     spacing: Theme.spacingSmall
 
                     RowLayout {
@@ -3680,6 +3708,7 @@ T.Page {
                             spacing: Theme.scaled(4)
                             RecipeNameEditor {
                                 id: recipeNameEditor
+                                nextFocusItem: summaryCancel
                                 Layout.fillWidth: true
                                 controlStyle: recipeNameControlStyle
                                 labelText: TranslationManager.translate(
@@ -3699,12 +3728,18 @@ T.Page {
                             }
                         }
                         AccessibleButton {
+                            id: summaryCancel
+                            activeFocusOnTab: true
+                            KeyNavigation.tab: summarySave
                             Layout.alignment: Qt.AlignBottom
                             text: TranslationManager.translate("common.cancel", "Cancel")
                             accessibleName: TranslationManager.translate("recipes.composer.accessible.cancel", "Cancel recipe editing")
                             onClicked: wizardPage.requestExit()
                         }
                         AccessibleButton {
+                            id: summarySave
+                            activeFocusOnTab: true
+                            KeyNavigation.tab: drinkRow.tap
                             Layout.alignment: Qt.AlignBottom
                             primary: true
                             enabled: wizardPage.canSave
@@ -3728,6 +3763,7 @@ T.Page {
                     }
 
                     Flickable {
+                        id: summaryScroll
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         contentHeight: summaryColumn.implicitHeight + Theme.scaled(24)
@@ -3758,12 +3794,16 @@ T.Page {
                             rowSpacing: Theme.spacingMedium
 
                         SummaryRow {
+                            id: drinkRow
+                            nextControl: beanRow.tap
                             label: TranslationManager.translate("recipes.wizard.rowDrink", "Drink")
                             value: wizardPage.fDrinkType !== ""
                                 ? wizardPage.drinkTypeLabel(wizardPage.fDrinkType) : "—"
                             step: "drink"
                         }
                         SummaryRow {
+                            id: beanRow
+                            nextControl: profileSummaryRow.tap
                             label: wizardPage.isTeaDrink
                                 ? TranslationManager.translate("recipes.wizard.rowTea", "Tea")
                                 : TranslationManager.translate("recipes.wizard.rowBean", "Bean")
@@ -3780,6 +3820,7 @@ T.Page {
                         }
                         SummaryRow {
                             id: profileSummaryRow
+                            nextControl: knowledgeAction
                             visible: !wizardPage.isHotWaterTea
                             label: TranslationManager.translate("recipes.wizard.rowProfile", "Profile")
                             value: wizardPage.summaryProfileValue()
@@ -3803,9 +3844,15 @@ T.Page {
                                     source: "qrc:/icons/sparkle.svg"
                                     iconWidth: Theme.scaled(18)
                                     iconHeight: Theme.scaled(18)
-                                    iconColor: Theme.textSecondaryColor
+                                    iconColor: knowledgeAction.activeFocus ? Theme.focusColor : Theme.textSecondaryColor
                                     Accessible.ignored: true
                                     AccessibleMouseArea {
+                                        id: knowledgeAction
+                                        activeFocusOnTab: true
+                                        KeyNavigation.tab: profileInfoAction
+                                        Keys.onReturnPressed: knowledgeAction.accessibleClicked()
+                                        Keys.onSpacePressed: knowledgeAction.accessibleClicked()
+                                        onActiveFocusChanged: if (activeFocus) wizardPage.showSummaryControl(profileSummaryRow)
                                         anchors.fill: parent
                                         anchors.margins: Theme.scaled(-6)
                                         accessibleName: TranslationManager.translate(
@@ -3817,6 +3864,12 @@ T.Page {
                                     }
                                 }
                                 ProfileInfoButton {
+                                    id: profileInfoAction
+                                    activeFocusOnTab: true
+                                    KeyNavigation.tab: equipmentSummaryRow.tap
+                                    Keys.onReturnPressed: profileInfoAction.clicked()
+                                    Keys.onSpacePressed: profileInfoAction.clicked()
+                                    onActiveFocusChanged: if (activeFocus) wizardPage.showSummaryControl(profileSummaryRow)
                                     visible: parent.profileFilename !== ""
                                     Layout.preferredWidth: Theme.scaled(26)
                                     Layout.preferredHeight: Theme.scaled(26)
@@ -3832,6 +3885,7 @@ T.Page {
                         // the grinder's capability), matching the walk order.
                         SummaryRow {
                             id: equipmentSummaryRow
+                            nextControl: numbersRow.tap
                             label: TranslationManager.translate("recipes.composer.sectionEquipment", "Equipment")
                             // No package, or one not yet resolved from inventory:
                             // fall back to the plain name / "None".
@@ -3849,6 +3903,8 @@ T.Page {
                                 ? equipmentSummaryComponent : null
                         }
                         SummaryRow {
+                            id: numbersRow
+                            nextControl: steamRow.tap
                             // Coffee drinks pin a grind; tea does not — keep the
                             // title honest for each.
                             label: wizardPage.showSavedGrind
@@ -3861,6 +3917,8 @@ T.Page {
                         // Every stored block gets a visible row: a latte's
                         // milk shows ON the summary, not only behind an edit.
                         SummaryRow {
+                            id: steamRow
+                            nextControl: waitForShotSwitch
                             visible: wizardPage.fHasMilk || wizardPage.legacySteamSettings
                             label: wizardPage.legacySteamSettings
                                 ? TranslationManager.translate("recipes.wizard.savedSteam", "Saved steam settings (milk off)")
@@ -3886,7 +3944,41 @@ T.Page {
                             step: "details"
                             detailsPage: "steam"
                         }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: steamRow.visible && !wizardPage.fHeaterOff
+                                && wizardPage.fPitcherName !== "" && wizardPage.fProfileTitle !== ""
+                            StyledSwitch {
+                                id: waitForShotSwitch
+                                Layout.fillWidth: true
+                                activeFocusOnTab: true
+                                KeyNavigation.tab: waterRow.tap
+                                onActiveFocusChanged: if (activeFocus) wizardPage.showSummaryControl(parent)
+                                text: TranslationManager.translate("recipes.wizard.waitForShot", "Wait until the first shot to heat steam")
+                                accessibleName: text
+                                Accessible.description: delayHint.visible ? delayHint.text : ""
+                                checked: wizardPage.fWaitForShot
+                                onToggled: {
+                                    wizardPage._steamChoiceEdited = true
+                                    wizardPage.fWaitForShot = checked
+                                }
+                                FocusIndicator {}
+                            }
+                            Label {
+                                id: delayHint
+                                Layout.fillWidth: true
+                                visible: SettingsPreferencesService.preferences["brew.letRecipeDecide"] === false
+                                text: TranslationManager.translate("recipes.wizard.enableRecipeHeating",
+                                    "To use this delay, turn on Let the recipe decide in Machine settings.")
+                                font: Theme.captionFont
+                                color: Theme.textSecondaryColor
+                                wrapMode: Text.WordWrap
+                                Accessible.ignored: true
+                            }
+                        }
                         SummaryRow {
+                            id: waterRow
+                            nextControl: milkButton
                             visible: wizardPage.fHasWater || wizardPage.legacyWaterSettings
                             label: wizardPage.legacyWaterSettings
                                 ? TranslationManager.translate("recipes.wizard.savedWater", "Saved water settings (water off)")
@@ -3922,6 +4014,10 @@ T.Page {
                             Layout.topMargin: Theme.spacingSmall
                             spacing: Theme.spacingMedium
                             AccessibleButton {
+                                id: milkButton
+                                activeFocusOnTab: true
+                                KeyNavigation.tab: removeSteamButton
+                                onActiveFocusChanged: if (activeFocus) wizardPage.showSummaryControl(milkButton)
                                 text: wizardPage.fHasMilk
                                     ? TranslationManager.translate("recipes.wizard.removeMilk", "Remove milk")
                                     : TranslationManager.translate("recipes.wizard.addMilk", "Add milk")
@@ -3935,6 +4031,10 @@ T.Page {
                                 }
                             }
                             AccessibleButton {
+                                id: removeSteamButton
+                                activeFocusOnTab: true
+                                KeyNavigation.tab: waterButton
+                                onActiveFocusChanged: if (activeFocus) wizardPage.showSummaryControl(removeSteamButton)
                                 visible: wizardPage.legacySteamSettings
                                 text: TranslationManager.translate("recipes.wizard.removeSavedSteam", "Remove saved steam settings")
                                 accessibleName: text
@@ -3944,6 +4044,10 @@ T.Page {
                                 }
                             }
                             AccessibleButton {
+                                id: waterButton
+                                activeFocusOnTab: true
+                                KeyNavigation.tab: removeWaterButton
+                                onActiveFocusChanged: if (activeFocus) wizardPage.showSummaryControl(waterButton)
                                 text: wizardPage.fHasWater
                                     ? TranslationManager.translate("recipes.wizard.removeWater", "Remove hot water")
                                     : TranslationManager.translate("recipes.wizard.addWater", "Add hot water")
@@ -3957,6 +4061,10 @@ T.Page {
                                 }
                             }
                             AccessibleButton {
+                                id: removeWaterButton
+                                activeFocusOnTab: true
+                                KeyNavigation.tab: recipeNameEditor.inputField
+                                onActiveFocusChanged: if (activeFocus) wizardPage.showSummaryControl(removeWaterButton)
                                 visible: wizardPage.legacyWaterSettings
                                 text: TranslationManager.translate("recipes.wizard.removeSavedWater", "Remove saved water settings")
                                 accessibleName: text
