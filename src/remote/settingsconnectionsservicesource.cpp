@@ -814,17 +814,6 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
         requested({{QStringLiteral("dispatched"), true}});
         return;
     }
-    if (operation == QLatin1String("requestSystemLogDownload")) {
-        if (!arguments.isEmpty()) { reject(QStringLiteral("invalidArguments")); return; }
-        // ShotServer already exposes a fixed, bounded log ZIP endpoint with an
-        // attachment response. Return only that route; never serialize a host
-        // filesystem path or let the client choose a URL.
-        requested({{QStringLiteral("downloadUrl"), QStringLiteral("/api/debug/file/zip")},
-                   {QStringLiteral("contentType"), QStringLiteral("application/zip")},
-                   {QStringLiteral("fileName"), QStringLiteral("debug.zip")}});
-        return;
-    }
-
     reject(QStringLiteral("unknownOperation"));
 }
 

@@ -6,10 +6,8 @@
 #include "bluetoothlogging.h"
 #include "../network/localnetworkaccess.h"
 #include "core/deviceinfo.h"
-#include "core/fileshare.h"
 #include "core/logfields.h"
 #include "core/permissionrequests.h"
-#include "network/webdebuglogger.h"
 #include "refractometers/refractometerlogging.h"
 #include "de1logging.h"
 #include "scales/scalelogging.h"
@@ -3638,35 +3636,6 @@ void BLEManager::refractometerDebug(const QString& message, const QString& sourc
 
 void BLEManager::refractometerInfo(const QString& message, const QString& source) {
     REFRACTOMETER_INFO_STDERR_DYN(source, message);
-}
-
-// The private scale-log channel that used to live here is GONE:
-// appendScaleLog(), m_scaleLogMessages, clearScaleLog(), getScaleLogPath(),
-// writeScaleLogToFile(), shareScaleLog() and scale_debug_log.txt.
-//
-// It existed because the connections-page view and the "Share Log" button had no
-// other source. Both now read the system log — the view through
-// WebDebugLogger::sessionLinesMatching(), Share through shareSystemLog() below —
-// so the buffer was a second copy of lines already on disk, capped at 1000, and
-// the file was a scale-only subset that omitted the DE1 and everything else that
-// ran alongside a failure. Users have been asked for the system log for a while;
-// this removes the thing that made the other file look like an alternative.
-//
-void BLEManager::shareSystemLog() {
-    // The system log is what users are asked for now, and it is already on disk —
-    // nothing to assemble first, unlike the scale log above.
-    WebDebugLogger* logger = WebDebugLogger::instance();
-    if (!logger) {
-        scaleWarn(QStringLiteral("Cannot share the debug log: the logger is not installed"));
-        return;
-    }
-    const FileShare::Result r =
-        FileShare::shareFile(logger->logFilePath(), QStringLiteral("Share Debug Log"));
-    if (!r.ok) {
-        scaleWarn(QStringLiteral("Share failed: %1").arg(r.message));
-    } else if (!r.message.isEmpty()) {
-        scaleInfo(r.message);
-    }
 }
 
 QString BLEManager::translateUiString(const QString& key, const QString& fallback) const {

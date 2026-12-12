@@ -405,7 +405,8 @@ private slots:
         registerTools(f);
         loadDFlowProfile(f);
         f.settings.dye()->setDyeBeanWeight(18.0);
-        f.settings.dye()->persistYieldSpecToBag(2.0, QStringLiteral("ratio"));
+        f.settings.dye()->refreshBagCaches({{QStringLiteral("yieldValue"), 2.0},
+                                            {QStringLiteral("yieldMode"), QStringLiteral("ratio")}});
         f.settings.brew()->setBrewYieldOverride(40.0);
         f.settings.brew()->setTemperatureOverride(90.0);
 
@@ -420,7 +421,7 @@ private slots:
 
         // Stored settings outlive the fixture; don't leave a ratio for later tests.
         f.settings.brew()->clearAllBrewOverrides();
-        f.settings.dye()->persistYieldSpecToBag(0, QStringLiteral("none"));
+        f.settings.dye()->refreshBagCaches({});
     }
 
     // The ladder Brew Settings, MainController and settings_set share. The

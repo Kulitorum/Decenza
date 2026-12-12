@@ -69,7 +69,6 @@ public:
     bool shouldDeactivateOnProfileChange(const QString& loadedProfileTitle) const;
     bool shouldDeactivateOnProfileDeleted(bool applyingRecipe, const QString& deletedTitle) const;
     bool shouldDeactivateOnPitcherChange(bool applyingRecipe) const;
-    bool shouldDeactivateOnVesselChange(bool applyingRecipe) const;
 
     // --- Activation / deactivation (the bodies stay in MainController).
     // Top of applyActivatedRecipe: drop a count or flag leaked by the previous

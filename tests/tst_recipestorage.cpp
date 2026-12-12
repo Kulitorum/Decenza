@@ -464,7 +464,8 @@ private slots:
             const qint64 linked = RecipeStorage::insertRecipeStatic(db, r);
             QVERIFY(linked > 0);
 
-            const qint64 fork = EquipmentStorage::supersedeOrEditGrinderStatic(db, P, "Turin", "DF83V", "83mm DLC flat");
+            const qint64 fork = EquipmentStorage::supersedeOrEditStatic(db, P, "Turin", "DF83V", "83mm DLC flat",
+                                                                     QString(), QString(), QString());
             QVERIFY(fork > 0 && fork != P);
             QSqlQuery stored(db);
             QVERIFY(stored.exec(QString("SELECT equipment_id FROM recipes WHERE id = %1").arg(linked)));

@@ -371,16 +371,12 @@ public:
                                 const QVariantMap& committedRecipe);
     QString shotStopReasonForPresentation() const;
 
-    // Uses shot history. `doseOverride`, when > 0, overrides the shot record's dose
-    // so the loaded recipe matches the auto-favorite card (which buckets dose to
-    // the nearest 0.5 g). Pass 0 to use the shot's saved dose unchanged.
-    Q_INVOKABLE void loadShotWithMetadata(qint64 shotId, double doseOverride = 0);
     // Bean Search: save a community suggestion as a new recipe and activate it.
     Q_INVOKABLE void applyCommunitySuggestion(const QVariantMap& s);
     // The recipe name Apply gives a community suggestion (numbered on a clash).
     Q_INVOKABLE static QString communityRecipeName(const QString& coffee, const QString& profileTitle);
-    // Same native operation with an invocation-specific completion for remote
-    // service callers.
+    // Load a history shot's profile and setup; the remote caller's completion
+    // is keyed by requestId.
     void loadShotWithMetadataForRequest(const QString& requestId, qint64 shotId);
 
     // --- Recipes (add-recipes) ---
@@ -725,11 +721,8 @@ private:
     // the engine, which is why create() pins CppOwnership.
 
     void applyAllSettings();
-    void applyLoadedShotMetadata(qint64 shotId, const ShotRecord& shotRecord, double doseOverride = 0,
-                                 qint64 matchedBagId = -1, qint64 equipmentId = 0,
-                                 bool sameGrinder = false, const QString& requestId = {});
-    void loadShotWithMetadataImpl(qint64 shotId, double doseOverride,
-                                  const QString& requestId);
+    void applyLoadedShotMetadata(qint64 shotId, const ShotRecord& shotRecord, qint64 matchedBagId,
+                                 qint64 equipmentId, bool sameGrinder, const QString& requestId);
     void finishShotMetadataLoad(qint64 shotId, bool success, const QString& requestId);
     // Used by applyLoadedShotMetadata's tail.
     void queueDoseWrite(double grams);

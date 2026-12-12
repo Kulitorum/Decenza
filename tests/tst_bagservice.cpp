@@ -433,7 +433,29 @@ private slots:
             });
         QTRY_VERIFY_WITH_TIMEOUT(finalRowRead, 5000);
 
-
+        // Update Bag clamps to the range the session resolves within, so the bag
+        // never stores a design the brewed shot cannot match (1:150 against a
+        // 1:100 session bound); a value of 0 or less clears the anchor.
+        dye.setActiveBagId(static_cast<int>(bagId));
+        QTRY_COMPARE_WITH_TIMEOUT(dye.activeBagYieldValue(), 52.0, 5000);
+        struct Clamp { double value; QString mode; double storedValue; QString storedMode; };
+        QVariantMap expected{{QStringLiteral("yieldValue"), 52.0},
+                             {QStringLiteral("yieldMode"), QStringLiteral("absolute")}};
+        for (const Clamp& c : {Clamp{150.0, "ratio", 100.0, "ratio"},
+                               Clamp{0.1, "ratio", 0.5, "ratio"},
+                               Clamp{-5.0, "absolute", 0.0, "none"}}) {
+            const qsizetype before = completed.size();
+            service->requestUpdateBag(bagId,
+                {{QStringLiteral("yieldValue"), c.value}, {QStringLiteral("yieldMode"), c.mode}},
+                expected, bagId);
+            QTRY_COMPARE_WITH_TIMEOUT(completed.size(), before + 1, 5000);
+            QVERIFY(completed.last().at(3).toBool());
+            QCOMPARE(dye.activeBagYieldValue(), c.storedValue);
+            QCOMPARE(dye.activeBagYieldMode(), c.storedMode);
+            expected = {{QStringLiteral("yieldValue"), c.storedValue},
+                        {QStringLiteral("yieldMode"), c.storedMode}};
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(storage.isDbWorkIdle(), 5000);
     }
 
     void nativeSourceReadsAndAppliesBagLifecycleTransitions()

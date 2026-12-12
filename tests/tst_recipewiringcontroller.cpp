@@ -439,24 +439,19 @@ private slots:
         QVERIFY(!c->shouldDeactivateOnProfileChange("D-Flow / Q"));
     }
 
-    // The live pitcher/vessel checks are tested in tst_recipestorage; this pins
-    // that each selection watcher consults its own check, and not while
-    // activation is applying the recipe's values.
-    void pitcherAndVesselSwapsFollowTheirOwnCheck() {
+    // The live pitcher check is tested in tst_recipestorage; this pins that the
+    // pitcher watcher consults it, and not while activation is applying the
+    // recipe's values.
+    void pitcherSwapFollowsItsCheck() {
         auto* c = make();
         dial.recipeId = 7;
         c->onRecipeReady(7, coffeeRow(7, "3.0"));
         QVERIFY(!c->shouldDeactivateOnPitcherChange(false));
-        QVERIFY(!c->shouldDeactivateOnVesselChange(false));
+        state.vesselDiverges = true;
+        QVERIFY(!c->shouldDeactivateOnPitcherChange(false));
         state.steamDiverges = true;
         QVERIFY(c->shouldDeactivateOnPitcherChange(false));
-        QVERIFY(!c->shouldDeactivateOnVesselChange(false));
         QVERIFY(!c->shouldDeactivateOnPitcherChange(/*applying=*/true));
-        state.steamDiverges = false;
-        state.vesselDiverges = true;
-        QVERIFY(c->shouldDeactivateOnVesselChange(false));
-        QVERIFY(!c->shouldDeactivateOnPitcherChange(false));
-        QVERIFY(!c->shouldDeactivateOnVesselChange(/*applying=*/true));
     }
 
     // Only deleting the profile the recipe names deactivates it. A profile-less
