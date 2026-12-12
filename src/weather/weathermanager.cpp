@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QLocale>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QNetworkReply>
@@ -101,9 +102,12 @@ QString WeatherManager::providerName() const
 
 bool WeatherManager::useImperialUnits() const
 {
-    if (!m_locationProvider)
-        return false;
-    QString country = m_locationProvider->countryCode().toLower();
+    const QString country = m_locationProvider ? m_locationProvider->countryCode().toLower() : QString();
+    if (country.isEmpty()) {
+        // Weather pairs Fahrenheit with mph. UK regional settings use Celsius.
+        return QLocale::system().measurementSystem() == QLocale::ImperialUSSystem;
+    }
+
     // Countries that use Fahrenheit: US + territories, plus other Fahrenheit nations
     static const QStringList fahrenheitCountries = {
         "us", "pr", "vi", "gu", "as", "mp",  // US + territories

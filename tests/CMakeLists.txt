@@ -2567,6 +2567,7 @@ add_decenza_test(tst_settingspreferencesservice
     ${CMAKE_SOURCE_DIR}/src/remote/settingspreferencesservicesource.cpp
     ${CMAKE_SOURCE_DIR}/src/network/shotreporter.cpp
     ${CMAKE_SOURCE_DIR}/src/network/locationprovider.cpp
+    ${CMAKE_SOURCE_DIR}/src/weather/weathermanager.cpp
     ${CMAKE_SOURCE_DIR}/src/core/permissionrequests.cpp
     ${CMAKE_SOURCE_DIR}/src/remote/remoteservice.h
 )

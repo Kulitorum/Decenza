@@ -34,7 +34,10 @@ LocationProvider::LocationProvider(QNetworkAccessManager* networkManager, QObjec
     m_manualLon = settings.value("shotMap/manualLon", 0.0).toDouble();
     m_manualCountryCode = settings.value("shotMap/manualCountryCode", "").toString();
     m_manualGeocoded = settings.value("shotMap/manualGeocoded", false).toBool();
+}
 
+void LocationProvider::startPositioning()
+{
     // Try to create a position source
     m_source = QGeoPositionInfoSource::createDefaultSource(this);
 
@@ -86,16 +89,19 @@ LocationProvider::LocationProvider(QNetworkAccessManager* networkManager, QObjec
     // permission in System Settings on macOS/iOS)
     connect(qApp, &QGuiApplication::applicationStateChanged,
             this, &LocationProvider::onAppStateChanged);
+}
 
-    if (!m_manualCity.isEmpty()) {
-        DIAG_DEBUG(APP, "LocationProvider") << "Manual city configured:" << m_manualCity
-                 << "at" << m_manualLat << m_manualLon << m_manualCountryCode;
+void LocationProvider::setGeocodingEnabled(bool enabled)
+{
+    if (m_geocodingEnabled == enabled)
+        return;
 
-        // Re-geocode if country code is missing (migration from older versions)
-        if (m_manualGeocoded && m_manualCountryCode.isEmpty()) {
-            DIAG_DEBUG(APP, "LocationProvider") << "Re-geocoding manual city to obtain country code";
-            QTimer::singleShot(0, this, &LocationProvider::geocodeManualCity);
-        }
+    m_geocodingEnabled = enabled;
+    if (!enabled) {
+        emit geocodingDisabled();
+    } else if (useManualCity() && (!m_manualGeocoded || m_manualCountryCode.isEmpty())) {
+        // Resolve a pending city or fill in the country for older saved locations.
+        geocodeManualCity();
     }
 }
 
@@ -267,13 +273,27 @@ void LocationProvider::onPositionError(QGeoPositionInfoSource::Error error)
     emit locationError(errorStr);  // ShotReporter logs it with the prompt/GPS state
 }
 
+void LocationProvider::publishCoordinatesOnly()
+{
+    // Weather can use the fix without a city lookup.
+    m_currentLocation.city.clear();
+    m_currentLocation.countryCode.clear();
+    m_currentLocation.valid = true;
+    emit locationChanged();
+}
+
 void LocationProvider::reverseGeocode(double lat, double lon)
 {
-    // Use Nominatim for reverse geocoding (free, no API key needed)
-    // Note: Must respect usage policy - max 1 request/second, include User-Agent
-    QString url = QString("https://nominatim.openstreetmap.org/reverse?format=json&lat=%1&lon=%2&zoom=10")
-                      .arg(lat, 0, 'f', 6)
-                      .arg(lon, 0, 'f', 6);
+    if (!m_geocodingEnabled) {
+        publishCoordinatesOnly();
+        return;
+    }
+
+    // Limit city lookups to a roughly 1 km grid before coordinates leave the device.
+    constexpr int coordinateDecimals = 2;
+    const QString url = QString("https://nominatim.openstreetmap.org/reverse?format=json&lat=%1&lon=%2&zoom=10")
+                            .arg(lat, 0, 'f', coordinateDecimals)
+                            .arg(lon, 0, 'f', coordinateDecimals);
 
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader, "Decenza/1.0 (espresso app)");
@@ -281,6 +301,7 @@ void LocationProvider::reverseGeocode(double lat, double lon)
     DIAG_DEBUG(APP, "LocationProvider") << "Reverse geocoding...";
 
     QNetworkReply* reply = m_networkManager->get(request);
+    connect(this, &LocationProvider::geocodingDisabled, reply, &QNetworkReply::abort);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         onReverseGeocodeFinished(reply);
     });
@@ -294,11 +315,9 @@ void LocationProvider::onReverseGeocodeFinished(QNetworkReply* reply)
 {
     reply->deleteLater();
 
-    if (reply->error() != QNetworkReply::NoError) {
+    if (!m_geocodingEnabled || reply->error() != QNetworkReply::NoError) {
         DIAG_DEBUG(APP, "LocationProvider") << "Reverse geocode failed -" << reply->errorString();
-        // Still mark as valid - we have coordinates, just no city name
-        m_currentLocation.valid = true;
-        emit locationChanged();
+        publishCoordinatesOnly();
         return;
     }
 
@@ -387,6 +406,9 @@ void LocationProvider::geocodeManualCity()
 
 void LocationProvider::forwardGeocode(const QString& city)
 {
+    if (!m_geocodingEnabled)
+        return;
+
     // Use Nominatim for forward geocoding
     QString encodedCity = QUrl::toPercentEncoding(city);
     QString url = QString("https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&q=%1&limit=1")
@@ -398,6 +420,7 @@ void LocationProvider::forwardGeocode(const QString& city)
     DIAG_DEBUG(APP, "LocationProvider") << "Forward geocoding:" << city;
 
     QNetworkReply* reply = m_networkManager->get(request);
+    connect(this, &LocationProvider::geocodingDisabled, reply, &QNetworkReply::abort);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         onForwardGeocodeFinished(reply);
     });
@@ -406,6 +429,9 @@ void LocationProvider::forwardGeocode(const QString& city)
 void LocationProvider::onForwardGeocodeFinished(QNetworkReply* reply)
 {
     reply->deleteLater();
+
+    if (!m_geocodingEnabled || reply->error() == QNetworkReply::OperationCanceledError)
+        return;
 
     if (reply->error() != QNetworkReply::NoError) {
         DIAG_DEBUG(APP, "LocationProvider") << "Forward geocode failed -" << reply->errorString();
