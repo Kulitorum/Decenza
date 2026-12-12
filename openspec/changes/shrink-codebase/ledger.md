@@ -289,7 +289,7 @@ Each row traced to what the app does today. Nine are dead code, removed in one p
 | `cancelQueuedLinkProbes` | Kept | Dead today, but the link-cache fix puts probes back on the shared client, whose queue it cancels. |
 | Session link cache | Bug | A regression against `change-beans-dialog` ("cached per URL for the session") since #2075: each search re-checks every linked row. Fixed in pull request 2351. |
 
-Found by the merge audit of pull request 2350 and not ruled on: `/api/debug/file/zip` (`shotserver.cpp:1574`, allowed in `remotewebroute.h:48`) has no caller left in the repo; its last was the removed `requestSystemLogDownload` branch. Anyone can still open it by URL, so removing it needs approval.
+Found by the merge audit of pull request 2350: `/api/debug/file/zip` had no caller left in this repo, DecenzaPocket or decaid; its last was the removed `requestSystemLogDownload` branch, and Save log ZIP goes through the system log service. Removal approved 2026-12-12 and done in its own pull request, with ShotServer's memory-monitor hookup, which only that route read.
 
 ## Edge cases (task 1.5)
 

@@ -45,7 +45,6 @@ class MqttClient;
 class WidgetLibrary;
 class BatteryManager;
 class McpServer;
-class MemoryMonitor;
 class RemoteSessionServer;
 class NativeHostSessionServiceSource;
 class QRemoteObjectHost;
@@ -149,7 +148,6 @@ public:
 
     // System status for web telemetry
     void setBatteryManager(BatteryManager* manager) { m_batteryManager = manager; }
-    void setMemoryMonitor(MemoryMonitor* monitor) { m_memoryMonitor = monitor; }
 
 signals:
     void runningChanged();
@@ -315,7 +313,6 @@ private:
     class RemoteAccess* m_remoteMcpAccess = nullptr;
     BatteryManager* m_batteryManager = nullptr;
     McpServer* m_mcpServer = nullptr;
-    MemoryMonitor* m_memoryMonitor = nullptr;
     class RelayClient* m_relayClient = nullptr;
     // The ONE way a socket leaves this class. Every container that can hold a
     // socket pointer is cleared here, then the socket is closed and deleted.

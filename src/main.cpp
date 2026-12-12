@@ -1919,7 +1919,6 @@ int main(int argc, char *argv[])
     mainController.shotServer()->setBatteryManager(&batteryManager);
 
     MemoryMonitor memoryMonitor;
-    mainController.shotServer()->setMemoryMonitor(&memoryMonitor);
 
     WidgetLibrary widgetLibrary(&settings);
     mainController.shotServer()->setWidgetLibrary(&widgetLibrary);

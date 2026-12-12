@@ -11,7 +11,6 @@
 #include "visualizeruploader.h"
 #include "relayclient.h"
 #include "localnetworkaccess.h"
-#include "webdebuglogger.h"
 #include "../history/bagjoin.h"
 #include "../history/shothistorystorage.h"
 #include "../history/equipmentstorage.h"
@@ -29,7 +28,6 @@
 #include "../core/dbutils.h"
 #include "../ai/aimanager.h"
 #include "../core/batterymanager.h"
-#include "../core/memorymonitor.h"
 #include "../mcp/mcpserver.h"
 #include "../mcp/mcptoolregistry.h"
 #include "../controllers/maincontroller.h"
@@ -43,8 +41,6 @@
 #include <QUdpSocket>
 #include <QSet>
 #include <QFile>
-#include <QBuffer>
-#include "core/ziparchive.h"
 #include <algorithm>
 #include <utility>
 #include <QJsonDocument>
@@ -1570,31 +1566,6 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
         });
         connect(thread, &QThread::finished, thread, &QObject::deleteLater);
         thread->start();
-    }
-    else if (path == "/api/debug/file/zip") {
-        // Return persisted log as a ZIP file for smaller downloads
-        QString log = WebDebugLogger::instance() ? WebDebugLogger::instance()->getPersistedLog() : QString();
-        if (m_memoryMonitor)
-            log += m_memoryMonitor->toSummaryString();
-
-        QBuffer zipBuffer;
-        zipBuffer.open(QIODevice::WriteOnly);
-        bool zipOk = false;
-        {
-            QuaZip writer(&zipBuffer);
-            zipOk = writer.open(QuaZip::mdCreate)
-                && ZipArchive::addFile(writer, QStringLiteral("debug.log"), log.toUtf8());
-            writer.close();
-            zipOk = zipOk && writer.getZipError() == UNZ_OK;
-        }
-
-        if (zipOk) {
-            sendResponse(socket, 200, "application/zip", zipBuffer.data(),
-                         "Content-Disposition: attachment; filename=\"debug.zip\"\r\n");
-        } else {
-            DIAG_WARN(NETWORK, "ShotServer") << "Failed to create debug ZIP";
-            sendResponse(socket, 500, "text/plain", "Failed to create ZIP file");
-        }
     }
     else if (path == "/api/power" || path == "/api/power/status") {
         // Return current power state
