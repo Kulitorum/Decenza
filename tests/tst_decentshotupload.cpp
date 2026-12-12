@@ -1054,6 +1054,11 @@ private slots:
         vz->setVisualizerEnabled(true);
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(m_dir.filePath(QString::fromLatin1(QTest::currentDataTag()) + ".db")));
+        // Upload completion can precede the last queued database write.
+        const auto cleanup = qScopeGuard([&storage]() {
+            closeStorage(storage);
+            QVERIFY(storage.isDbWorkIdle());
+        });
         auto record = makeShot();
         QVERIFY(storage.importShotRecord(record, false) > 0);
         const bool mixed = QByteArray(QTest::currentDataTag()) == "mixed";
