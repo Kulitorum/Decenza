@@ -155,8 +155,7 @@ void VisualizerShotSync::fetchListPage(int page)
         // added (a shot changed meanwhile) only repeats one; a row deleted there
         // shifts one past unseen, behind a cursor that would then skip it — so a
         // shrinking list ends the pass without advancing the cursor.
-        const qint64 count = QJsonDocument::fromJson(body).object()
-                                 .value(QStringLiteral("paging")).toObject().value(QStringLiteral("count")).toInteger(-1);
+        const qint64 count = result.count;
         if (page == 1)
             m_listCount = count;
         else if (count >= 0 && count < m_listCount) {

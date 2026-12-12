@@ -71,6 +71,7 @@ Nothing retries a failed upload on its own after its 3 attempts. Each destinatio
 - **What:** `ShotUploads::findMissing`, one selection over each destination's `heldCondition`/`unsentEditCondition`.
   Edits it never received come first (`decent_replace_pending`, `visualizer_dirty` on a held shot), sent as updates
   so only their edited fields go; then shots it does not hold, newest first. Rejected shots and those `uploadIneligibility` excludes are never offered.
+- **Duplicate checks** run again on restart. Both destinations skip first uploads when several local rows share the same start second. The dispatcher marks the rest `CreateOnly` so a link recorded while waiting prevents a replacement. Decent sends the saved UUID and accepts a duplicate response. Visualizer also [checks remote history](VISUALIZER.md#shot-upload-visualizeruploader) before the first batch.
 - **How:** 5 at a time through the destination's queue, batches at least 30 s apart, no send while
   `MachineState::isOperating()` (sends the user asks for still go). Each send takes a turn from the destination's background pacer
   (`paceBackground`; Visualizer's is the 4 s pacer its pull and bean repair share, which keeps them all inside its

@@ -553,6 +553,35 @@ private slots:
         QCOMPARE(rig.send(), DecentShotUploader::Result::Uploaded);
     }
 
+    void bulkFirstUploadDoesNotReplaceALateLink() {
+        Rig rig(m_dir.filePath("late-link.db"));
+        QVERIFY(rig.shotId > 0);
+        rig.uploads.setMachineOperating(true);
+        const QString name = rig.uploader.name();
+        QVERIFY(rig.uploads.uploadMissing(name));
+        const auto entry = [&]() { return rig.uploads.missing().value(name).toMap(); };
+        QTRY_COMPARE(entry().value("total").toInt(), 1);
+        rig.storage.requestRecordDecentUpload(rig.shotId, QStringLiteral("existing"), rig.serial, false);
+        rig.uploads.setMachineOperating(false);
+        QTRY_VERIFY(!entry().value("running").toBool());
+        QVERIFY(rig.nam.requests.isEmpty());
+        QVERIFY(rig.state().uploaded());
+    }
+
+    void bulkUploadSkipsAmbiguousLocalCopies() {
+        Rig rig(m_dir.filePath("same-second.db"));
+        auto other = makeShot();
+        other.summary.uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        other.summary.profileName = QStringLiteral("Renamed");
+        QVERIFY(rig.storage.importShotRecord(other, false) > 0);
+        const QString name = rig.uploader.name();
+        QVERIFY(rig.uploads.uploadMissing(name));
+        const auto entry = [&]() { return rig.uploads.missing().value(name).toMap(); };
+        QTRY_VERIFY(!entry().value("running").toBool());
+        QCOMPARE(entry().value("skipped").toInt(), 2);
+        QVERIFY(rig.nam.requests.isEmpty());
+    }
+
     void firstUploadAnsweredDuplicateIsStored() {
         // After a reinstall or a restore that lost the upload state, the server
         // already holds the shot: that is an upload, not a failure.
@@ -994,6 +1023,69 @@ private slots:
         }
 
         closeStorage(storage);
+    }
+
+    void bulkUploadChecksVisualizerBeforeSending_data() {
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QByteArray>("body");
+        const QByteArray history = R"({"user_id":"owner","paging":{"count":1,"page":1,"pages":1},
+            "data":[{"id":"remote","clock":1790000000,"updated_at":1790000001}]})";
+        QTest::newRow("already there") << 200 << history;
+        QTest::newRow("mixed") << 200 << history;
+        QTest::newRow("bad list") << 200 << QByteArray("{}");
+        QTest::newRow("rate limit") << 429 << QByteArray();
+    }
+
+    void bulkUploadChecksVisualizerBeforeSending() {
+        QFETCH(int, status);
+        QFETCH(QByteArray, body);
+        Settings settings;
+        auto* vz = settings.visualizer();
+        const auto user = vz->visualizerUsername(), password = vz->visualizerPassword();
+        const bool enabled = vz->visualizerEnabled();
+        const auto restore = qScopeGuard([&]() {
+            settings.upload()->setRateLimitedUntilMs(QStringLiteral("visualizer"), 0);
+            vz->setVisualizerEnabled(enabled);
+            vz->setVisualizerUsername(user);
+            vz->setVisualizerPassword(password);
+        });
+        vz->setVisualizerUsername(QStringLiteral("owner"));
+        vz->setVisualizerPassword(QStringLiteral("secret"));
+        vz->setVisualizerEnabled(true);
+        ShotHistoryStorage storage;
+        QVERIFY(storage.initialize(m_dir.filePath(QString::fromLatin1(QTest::currentDataTag()) + ".db")));
+        auto record = makeShot();
+        QVERIFY(storage.importShotRecord(record, false) > 0);
+        const bool mixed = QByteArray(QTest::currentDataTag()) == "mixed";
+        if (mixed) {
+            record.summary.uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            record.summary.timestamp = QDateTime::currentSecsSinceEpoch() - 100;
+            QVERIFY(storage.importShotRecord(record, false) > 0);
+        }
+        CannedNam nam;
+        nam.replies = {{status, body}, {200, R"({"id":"created"})"}};
+        VisualizerUploader visualizer(&nam, &settings);
+        visualizer.setStorage(&storage);
+        ShotUploads uploads(settings.upload(), &storage, {&visualizer});
+        const QString name = visualizer.name();
+        QVERIFY(uploads.uploadMissing(name));
+        const auto entry = [&]() { return uploads.missing().value(name).toMap(); };
+        QTRY_VERIFY_WITH_TIMEOUT(!entry().value("running").toBool(), 10000);
+        QCOMPARE(settings.upload()->missingRunStartedAt(name), 0);
+        if (mixed) {
+            QCOMPARE(entry().value("skipped").toInt(), 1);
+            QCOMPARE(std::count_if(nam.requests.cbegin(), nam.requests.cend(), [](const QNetworkRequest& r) {
+                return r.url().path() == QLatin1String("/api/shots/upload");
+            }), 1);
+            QVERIFY(nam.requests.size() >= 2);
+            QCOMPARE(nam.requests.at(1).url().path(), QStringLiteral("/api/shots/upload"));
+            return;
+        }
+        QCOMPARE(nam.requests.size(), 1);
+        QCOMPARE(nam.requests.first().url().path(), QStringLiteral("/api/shots"));
+        if (status == 429) QVERIFY(visualizer.rateLimitWait() > 0);
+        else if (body == "{}") QCOMPARE(entry().value("status").toString(), QStringLiteral("checkFailed"));
+        else QCOMPARE(entry().value("skipped").toInt(), 1);
     }
 
     // A shot deleted on visualizer.coffee: the PATCH's 404 drops the dead link and
@@ -1540,7 +1632,7 @@ private slots:
         QTRY_COMPARE(uploads.missing().value(QStringLiteral("decent")).toMap().value("total").toInt(), 3);
         for (int i = 0; i < 3; ++i) step();
         QCOMPARE(decent.sent, (QList<Sent>{Sent(newer, Send::UploadOrUpdate), Sent(edited, Send::UpdateOnly),
-                                           Sent(older, Send::UploadOrUpdate)}));
+                                           Sent(older, Send::CreateOnly)}));
         QVERIFY(!running());
 
         // A refusal on a send outside the run drops the run's queued batch, so it ends.
