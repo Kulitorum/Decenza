@@ -399,29 +399,6 @@ When the resolved shot's `beanBrand` is empty, the response SHALL emit
 - **WHEN** the resolved shot has no `beanBrand`
 - **THEN** `settingsObserved` holds the cross-bean settings and `allBeansSettings` is absent
 
-### Requirement: Profile metadata SHALL appear in exactly one structured block [PR 2 scope]
-
-The response SHALL carry a top-level `result.profile` block with `filename`,
-`title`, `intent`, `steps`, `targetWeightG`, `targetTemperatureC`, and
-`recommendedDoseG` (omitted when the profile has no recommended dose). It is the
-single canonical source for profile metadata.
-
-#### Scenario: Profile metadata lives only in result.profile
-
-- **GIVEN** any successful `dialing_get_context` response
-- **WHEN** the response is inspected
-- **THEN** `result.profile` SHALL contain `filename`, `title`, `intent`, `steps`, `targetWeightG`, `targetTemperatureC` (all populated when the source profile has them)
-- **AND** `result.currentProfile` SHALL NOT be present
-- **AND** `result.shotAnalysis` SHALL NOT contain the substring `"Profile:"` (as a section/field label) or `"Profile intent:"` or `"## Profile Steps"`
-
-#### Scenario: History rendering hoists profile constants to one section header
-
-- **GIVEN** the in-app advisor renders 4 historical shots on the same profile via `AIManager::buildRecentShotContext`
-- **WHEN** the rendered prose is inspected
-- **THEN** `Profile intent:` SHALL appear at most once in the prose
-- **AND** `## Profile Steps` SHALL appear at most once in the prose
-- **AND** the per-shot blocks under `### Shot (date)` SHALL NOT carry those fields individually
-
 ### Requirement: The legacy currentProfile block is not emitted
 
 The legacy `result.currentProfile` block SHALL NOT be emitted; its fields are
@@ -442,19 +419,6 @@ the AI to read profile metadata from `result.profile.*`.
 
 - **WHEN** the `shotAnalysis` prose is rendered
 - **THEN** it contains no `Profile:` label and no `## Profile Steps` heading
-
-### Requirement: History renders one profile header
-
-When `AIManager::buildRecentShotContext` and
-`ShotSummarizer::buildHistoryContext` render several historical shots, they
-SHALL emit one profile-level header for the history section, covering `Profile`,
-`Profile intent` and `Profile Steps`, and SHALL NOT repeat those fields in per-
-shot blocks.
-
-#### Scenario: Per-shot blocks carry no profile fields
-
-- **WHEN** the history section of several shots on one profile is rendered
-- **THEN** the per-shot blocks under `### Shot (date)` carry no profile fields
 
 ### Requirement: shotAnalysis prose SHALL carry only shot-variable fields in its summary block [PR 2 scope]
 
@@ -1476,3 +1440,18 @@ It SHALL NOT widen to other packages to recover a numeric setting.
 
 - **WHEN** the package has too few qualifying same-batch shots and other packages have many
 - **THEN** the block reports directional guidance only
+
+### Requirement: Profile metadata SHALL appear in exactly one structured block
+
+The response SHALL carry a top-level `result.profile` block with `filename`,
+`title`, `intent`, `steps`, `targetWeightG`, `targetTemperatureC`, and
+`recommendedDoseG` (omitted when the profile has no recommended dose). It is the
+single canonical source for profile metadata.
+
+#### Scenario: Profile metadata lives only in result.profile
+
+- **GIVEN** any successful `dialing_get_context` response
+- **WHEN** the response is inspected
+- **THEN** `result.profile` SHALL contain `filename`, `title`, `intent`, `steps`, `targetWeightG`, `targetTemperatureC` (all populated when the source profile has them)
+- **AND** `result.currentProfile` SHALL NOT be present
+- **AND** `result.shotAnalysis` SHALL NOT contain the substring `"Profile:"` (as a section/field label) or `"Profile intent:"` or `"## Profile Steps"`
