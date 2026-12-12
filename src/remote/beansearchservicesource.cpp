@@ -61,7 +61,8 @@ NativeBeanSearchServiceSource::NativeBeanSearchServiceSource(CoffeeBagStorage* b
                                                              QString databasePath,
                                                              QObject* parent)
     : BeanSearchStateSimpleSource(parent), m_bagStorage(bagStorage),
-      m_databasePath(std::move(databasePath))
+      m_databasePath(std::move(databasePath)),
+      m_links(new BeanBaseClient(new QNetworkAccessManager(this), this))
 {
 }
 
@@ -128,7 +129,7 @@ void NativeBeanSearchServiceSource::search(QString requestId, QString cancelRequ
                     : QStringLiteral("canonicalSearchFailed");
             publish(job, job->laneError);
         });
-    connect(job->beanBase, &BeanBaseClient::linkStateResolved, job,
+    connect(m_links, &BeanBaseClient::linkStateResolved, job,
         [this, job](const QString& url, const QString&) {
             if (!job->pendingLinks.remove(url))
                 return;
@@ -224,7 +225,7 @@ void NativeBeanSearchServiceSource::publish(BeanSearchQuery* job, const QString&
         const QString link = UnifiedBeanSearchModel::rowLink(value.toMap());
         if (link.isEmpty())
             continue;
-        const QString state = job->beanBase->linkState(link);
+        const QString state = m_links->linkState(link);
         linkStates.insert(link, state);
         const QUrl parsed(link);
         if (state == QLatin1String("unknown") && parsed.isValid()
@@ -253,7 +254,7 @@ void NativeBeanSearchServiceSource::publish(BeanSearchQuery* job, const QString&
         // A result observer may cancel this query or destroy its source.
         if (!owner || !guardedJob || owner->m_queries.value(requestId) != guardedJob)
             return;
-        guardedJob->beanBase->probeLinkState(url);
+        owner->m_links->probeLinkState(url);
     }
 }
 
@@ -271,6 +272,8 @@ void NativeBeanSearchServiceSource::cancel(const QString& requestId)
     m_queries.erase(it);
     m_requests.finish(requestId);
     job->deleteLater();
+    // Its queued checks would hold up the next search's rows.
+    m_links->cancelQueuedLinkProbes();
 }
 
 bool NativeBeanSearchServiceSource::finish(BeanSearchQuery* job)

@@ -8,6 +8,7 @@
 #include <atomic>
 #include <memory>
 
+class BeanBaseClient;
 class CoffeeBagStorage;
 class BeanSearchQuery;
 
@@ -34,6 +35,10 @@ private:
 
     QPointer<CoffeeBagStorage> m_bagStorage;
     QString m_databasePath;
+    // Link checks outlive a search, so link state is cached per URL for the
+    // session (change-beans-dialog). Each search keeps its own client for the
+    // canonical lane, where one client's searches supersede each other.
+    BeanBaseClient* m_links;
     ServiceRequestIds m_requests;
     QHash<QString, BeanSearchQuery*> m_queries;
     // Cancelled searches no longer occupy m_queries, but their SQLite read
