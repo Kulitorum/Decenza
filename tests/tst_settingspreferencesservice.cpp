@@ -1233,6 +1233,28 @@ private slots:
         QCOMPARE(f.accessibility.tickEnabled(), true);
     }
 
+    void shotMapRoundsNominatimCoordinates()
+    {
+        Settings settings;
+        SettingsRestore restore{&settings};
+        settings.setValue("shotmap/enabled", true);
+        ScriptedNam network;
+        LocationProvider location(&network);
+        ShotReporter reporter(&network, &settings, &location);
+        network.responses.append(ScriptedNam::Response{QByteArrayLiteral("{}")});
+
+        const QGeoPositionInfo fix(QGeoCoordinate(39.746123, -104.984567), QDateTime::currentDateTimeUtc());
+        QVERIFY(QMetaObject::invokeMethod(&location, "onPositionUpdated", Qt::DirectConnection,
+                                          Q_ARG(QGeoPositionInfo, fix)));
+        QCOMPARE(network.requests.size(), 1);
+        const QUrl lookup = network.requests.first().url();
+        QCOMPARE(lookup.host(), QStringLiteral("nominatim.openstreetmap.org"));
+        QCOMPARE(lookup.path(), QStringLiteral("/reverse"));
+        const QUrlQuery query(lookup);
+        QCOMPARE(query.queryItemValue("lat"), QStringLiteral("39.75"));
+        QCOMPARE(query.queryItemValue("lon"), QStringLiteral("-104.98"));
+    }
+
     void shotMapOffKeepsWeatherWithoutGeocoding()
     {
         Settings settings;

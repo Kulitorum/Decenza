@@ -289,11 +289,11 @@ void LocationProvider::reverseGeocode(double lat, double lon)
         return;
     }
 
-    // Use Nominatim for reverse geocoding (free, no API key needed)
-    // Note: Must respect usage policy - max 1 request/second, include User-Agent
-    QString url = QString("https://nominatim.openstreetmap.org/reverse?format=json&lat=%1&lon=%2&zoom=10")
-                      .arg(lat, 0, 'f', 6)
-                      .arg(lon, 0, 'f', 6);
+    // Limit city lookups to a roughly 1 km grid before coordinates leave the device.
+    constexpr int coordinateDecimals = 2;
+    const QString url = QString("https://nominatim.openstreetmap.org/reverse?format=json&lat=%1&lon=%2&zoom=10")
+                            .arg(lat, 0, 'f', coordinateDecimals)
+                            .arg(lon, 0, 'f', coordinateDecimals);
 
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader, "Decenza/1.0 (espresso app)");
