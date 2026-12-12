@@ -19,7 +19,7 @@ import Decenza
 // The picker requests one host snapshot for the supplied identity. With no
 // injected model, the host resolves the active grinder for its history data.
 //
-// Per-candidate stepping is catalog-first via SettingsDye.stepGrinderSetting
+// Per-candidate stepping is catalog-first via SettingsDye.stepGrinderSettingRange
 // (numeric AND Compound "a+b" notation), then plain-numeric / number-in-text /
 // letter fallbacks. When that lattice collapses, grindRowsFor's last-resort
 // order is: for an EMPTY value, a median-anchored wide window (_medianObserved-
@@ -186,7 +186,7 @@ QtObject {
         //    zero is a user-set calibration reference (Niche Zero), and
         //    dialling finer than zero is a real operation — the regex already
         //    accepts a leading "-". Click-indexed (Compound) grinders are the
-        //    exception in BOTH paths: stepGrinderSetting returns "" for their
+        //    exception in BOTH paths: stepGrinderSettingRange returns "" for their
         //    below-floor candidates, but that "" falls through to THIS branch
         //    (a Mignon user logging plain "2.5" lands here), so the skip must
         //    be re-checked or the catalog's refusal is silently resurrected.

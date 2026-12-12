@@ -2404,53 +2404,61 @@ private slots:
 
     // ==========================================
     // Grind-quick-select catalog stepping (grind-quick-select widget):
-    // stepGrinderSetting routes numeric AND Compound "a+b" grinders through the
-    // catalog pipeline.
+    // stepGrinderSettingRange routes numeric AND Compound "a+b" grinders
+    // through the catalog pipeline.
     // ==========================================
+
+    // One row of the picker's wheel: `delta` linear units from `current`.
+    static QString stepOne(SettingsDye* dye, const QString& brand, const QString& model,
+                           const QString& current, double delta, int decimals = 1) {
+        const QStringList row = dye->stepGrinderSettingRange(brand, model, current, delta,
+                                                             1, 1, decimals);
+        return row.size() == 1 ? row.first() : QStringLiteral("<%1 rows>").arg(row.size());
+    }
 
     void stepGrinderSetting_numeric() {
         SettingsDye* dye = m_settings.dye();
         // Turin DF83V — NumericWithSuffix. Default decimals = 1.
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "20", 2.0), QString("22"));
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "20", -3.0), QString("17"));
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "20", 0.5), QString("20.5"));
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "20", 2.0), QString("22"));
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "20", -3.0), QString("17"));
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "20", 0.5), QString("20.5"));
         // Below zero is a VALID candidate on a plain-numeric grinder: a stepless
         // collar's zero is a user-set calibration reference (Niche Zero) and
         // finer-than-zero is a real dial position, so nothing is skipped
         // (replace-grind-inputs-with-picker; previously returned "").
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "1", -5.0), QString("-4"));
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "1", -5.0), QString("-4"));
         // Zero itself, and formatting on the way down, are unchanged.
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "2", -2.0), QString("0"));
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "2", -2.0), QString("0"));
         // Sub-0.5 step precision is honored, not truncated to a single decimal
         // (the grind widget's history-derived step goes to 2 decimals). Trailing
         // zeros stripped: 20.50 → "20.5".
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "20", 0.25, 2), QString("20.25"));
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "20", 0.05, 2), QString("20.05"));
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "20", 0.5, 2),  QString("20.5"));
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "20", 0.25, 2), QString("20.25"));
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "20", 0.05, 2), QString("20.05"));
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "20", 0.5, 2),  QString("20.5"));
         // decimals = 0 rounds to an integer label (20.25 → "20"); the decimals
         // arg is qBound(0, .., 3), so out-of-range values clamp rather than
         // producing garbage-length labels: -1 → 0 decimals, 9 → 3 decimals.
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "20", 0.25, 0),  QString("20"));
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "20", 0.25, -1), QString("20"));
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "20", 0.125, 9), QString("20.125"));
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "20", 0.25, 0),  QString("20"));
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "20", 0.25, -1), QString("20"));
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "20", 0.125, 9), QString("20.125"));
     }
 
     void stepGrinderSetting_compound() {
         SettingsDye* dye = m_settings.dye();
         // Eureka Mignon Specialita — Compound, 100 positions/rev. This is the
         // cohort the hand-rolled regex missed entirely (fell through to history).
-        QCOMPARE(dye->stepGrinderSetting("Eureka", "Mignon Specialita", "1+4", 1.0), QString("1+5"));
-        QCOMPARE(dye->stepGrinderSetting("Eureka", "Mignon Specialita", "1+4", -2.0), QString("1+2"));
+        QCOMPARE(stepOne(dye, "Eureka", "Mignon Specialita", "1+4", 1.0), QString("1+5"));
+        QCOMPARE(stepOne(dye, "Eureka", "Mignon Specialita", "1+4", -2.0), QString("1+2"));
         // Rev carry UP: 1+98 (=198) + 5 = 203 → 2+3.
-        QCOMPARE(dye->stepGrinderSetting("Eureka", "Mignon Specialita", "1+98", 5.0), QString("2+3"));
+        QCOMPARE(stepOne(dye, "Eureka", "Mignon Specialita", "1+98", 5.0), QString("2+3"));
         // Rev borrow DOWN across a revolution: 2+3 (=203) - 5 = 198 → 1+98. The
         // mirror of the carry case above — exercises floor() on the way down.
-        QCOMPARE(dye->stepGrinderSetting("Eureka", "Mignon Specialita", "2+3", -5.0), QString("1+98"));
+        QCOMPARE(stepOne(dye, "Eureka", "Mignon Specialita", "2+3", -5.0), QString("1+98"));
         // Below floor → "".
-        QCOMPARE(dye->stepGrinderSetting("Eureka", "Mignon Specialita", "0+2", -5.0), QString());
+        QCOMPARE(stepOne(dye, "Eureka", "Mignon Specialita", "0+2", -5.0), QString());
         // A compound grinder whose setting is recorded as a plain number keeps
         // the numeric form (NOT re-notated to "0+3.5") — output follows the input.
-        QCOMPARE(dye->stepGrinderSetting("Eureka", "Mignon Specialita", "2.5", 1.0, 2), QString("3.5"));
+        QCOMPARE(stepOne(dye, "Eureka", "Mignon Specialita", "2.5", 1.0, 2), QString("3.5"));
     }
 
     void stepGrinderSetting_negativeCandidates() {
@@ -2459,27 +2467,27 @@ private slots:
         // user-set calibration reference: finer than zero is a real dial
         // position, so the full ±window generates (replace-grind-inputs-with-
         // picker). At 0.25 with a 0.25 step, 5 steps down reaches -1.
-        QCOMPARE(dye->stepGrinderSetting("Niche", "Zero", "0.25", -1.25, 2), QString("-1"));
-        QCOMPARE(dye->stepGrinderSetting("Niche", "Zero", "0.25", -0.25, 2), QString("0"));
+        QCOMPARE(stepOne(dye, "Niche", "Zero", "0.25", -1.25, 2), QString("-1"));
+        QCOMPARE(stepOne(dye, "Niche", "Zero", "0.25", -0.25, 2), QString("0"));
         // A ±5-step probe around a positive anchor stays positive (6.75..9.25
         // at step 0.25) — the range the WEB datalist offers. The app wheel's
         // window is ±400 steps and deliberately reaches negatives from any
         // anchor; that is the guard-removal behaviour the assertions above
         // cover.
-        QCOMPARE(dye->stepGrinderSetting("Niche", "Zero", "8", -1.25, 2), QString("6.75"));
-        QCOMPARE(dye->stepGrinderSetting("Niche", "Zero", "8", 1.25, 2), QString("9.25"));
+        QCOMPARE(stepOne(dye, "Niche", "Zero", "8", -1.25, 2), QString("6.75"));
+        QCOMPARE(stepOne(dye, "Niche", "Zero", "8", 1.25, 2), QString("9.25"));
         // Click-indexed (Compound) grinders keep the skip, keyed on the
         // grinder's REGISTRY notation, not the current value's written form:
         // a Mignon logging plain "2.5" still refuses a negative candidate —
         // a negative linear position is meaningless on click-indexed hardware
         // however it is written.
-        QCOMPARE(dye->stepGrinderSetting("Eureka", "Mignon Specialita", "2.5", -3.0, 2), QString());
+        QCOMPARE(stepOne(dye, "Eureka", "Mignon Specialita", "2.5", -3.0, 2), QString());
     }
 
     void grinderIsClickIndexed_followsRegistryNotation() {
         SettingsDye* dye = m_settings.dye();
         // The QML numeric fallback re-checks the click-indexed skip through this
-        // (stepGrinderSetting's "" falls through to the JS branch, which would
+        // (stepGrinderSettingRange's "" falls through to the JS branch, which would
         // otherwise resurrect the refused negative for numeric-logging Mignons).
         QVERIFY(dye->grinderIsClickIndexed("Eureka", "Mignon Specialita"));
         QVERIFY(!dye->grinderIsClickIndexed("Niche", "Zero"));
@@ -2489,7 +2497,7 @@ private slots:
     void stepGrinderSetting_customGrinderFallsBack() {
         // A grinder not in the registry returns "" so the widget keeps its own
         // plain-numeric / letter / history fallback (unchanged behaviour).
-        QCOMPARE(m_settings.dye()->stepGrinderSetting("Acme", "NotReal", "20", 2.0), QString());
+        QCOMPARE(stepOne(m_settings.dye(), "Acme", "NotReal", "20", 2.0), QString());
     }
 
     void stepGrinderSetting_unparseableRegistryValueFallsBack() {
@@ -2498,9 +2506,9 @@ private slots:
         // number (a word, or empty/whitespace) returns "" — the caller then uses
         // its JS letter / history fallback rather than the catalog. Exercises the
         // parseGrinderSetting == nullopt branch that the happy-path tests skip.
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "fine", 2.0), QString());
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "", 2.0), QString());
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "   ", 2.0), QString());
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "fine", 2.0), QString());
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "", 2.0), QString());
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "   ", 2.0), QString());
     }
 
     // --- Font sizes: single source of truth + override reporting (#1469) -----
@@ -2743,7 +2751,7 @@ private slots:
     // one's entry. Nothing else in the suite alternates grinders within one call
     // sequence, so nothing else can catch it.
     //
-    // Asserted through stepGrinderSetting() because the notation reached through
+    // Asserted through stepGrinderSettingRange() because the notation reached through
     // the memo is what the picker consumes, and the grinders below disagree
     // about it.
     void findEntryMemoDoesNotServeAStaleGrinder() {
@@ -2753,8 +2761,8 @@ private slots:
         // grinder if the key is ignored. Repeated to outlive a one-deep memo
         // that happens to be refreshed by the previous line.
         for (int i = 0; i < 3; ++i) {
-            QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "20", 2.0), QString("22"));
-            QCOMPARE(dye->stepGrinderSetting("Eureka", "Mignon Specialita", "1+4", 1.0),
+            QCOMPARE(stepOne(dye, "Turin", "DF83V", "20", 2.0), QString("22"));
+            QCOMPARE(stepOne(dye, "Eureka", "Mignon Specialita", "1+4", 1.0),
                      QString("1+5"));
         }
 
@@ -2767,8 +2775,8 @@ private slots:
         // positions/rev, so 0+29 stepped by 1 reaches 30 = a full revolution on
         // one and 30 into the first on the other.
         for (int i = 0; i < 3; ++i) {
-            QCOMPARE(dye->stepGrinderSetting("1Zpresso", "J-Max", "0+29", 1.0), QString("1+0"));
-            QCOMPARE(dye->stepGrinderSetting("1Zpresso", "K-Max", "0+29", 1.0), QString("0+30"));
+            QCOMPARE(stepOne(dye, "1Zpresso", "J-Max", "0+29", 1.0), QString("1+0"));
+            QCOMPARE(stepOne(dye, "1Zpresso", "K-Max", "0+29", 1.0), QString("0+30"));
         }
 
         // A negative result is cached too — the custom-grinder case, which is
@@ -2776,82 +2784,25 @@ private slots:
         // memoizing. It must stay "" on repeat, and must not poison the next
         // real lookup.
         for (int i = 0; i < 3; ++i)
-            QCOMPARE(dye->stepGrinderSetting("Homebuilt", "No Such Grinder", "20", 2.0), QString());
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "20", 2.0), QString("22"));
+            QCOMPARE(stepOne(dye, "Homebuilt", "No Such Grinder", "20", 2.0), QString());
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "20", 2.0), QString("22"));
 
         // Case-insensitivity is the lookup's contract; the memo compares keys
         // exactly, so a differently-cased repeat must MISS and re-resolve rather
         // than fall through to nullptr.
-        QCOMPARE(dye->stepGrinderSetting("turin", "df83v", "20", 2.0), QString("22"));
-        QCOMPARE(dye->stepGrinderSetting("Turin", "DF83V", "20", 2.0), QString("22"));
+        QCOMPARE(stepOne(dye, "turin", "df83v", "20", 2.0), QString("22"));
+        QCOMPARE(stepOne(dye, "Turin", "DF83V", "20", 2.0), QString("22"));
     }
 
-    // stepGrinderSettingRange must be indistinguishable from calling
-    // stepGrinderSetting once per row. The picker builds its wheel from the
-    // batch form and falls back per row on an empty entry, so a divergence in
-    // EITHER direction is a wrong wheel: a spurious value hides the JS fallback
-    // that should have run, and a spurious empty invents a fallback row.
-    //
-    // Both forms now share stepFromParsed(), so this is the test that keeps the
-    // extraction honest — it is the only thing that would catch the batch loop
-    // drifting from the single-row rules.
-    void stepGrinderSettingRangeMatchesTheSingleRowForm_data() {
-        QTest::addColumn<QString>("brand");
-        QTest::addColumn<QString>("model");
-        QTest::addColumn<QString>("current");
-        QTest::addColumn<double>("step");
-        QTest::addColumn<int>("decimals");
-
-        // Registry plain-numeric, including a step that reaches below zero (a
-        // stepless collar keeps negatives; the batch must not clamp them away).
-        QTest::newRow("niche-zero-0.25")   << "Niche" << "Zero" << "8"    << 0.25 << 2;
-        QTest::newRow("niche-zero-below0") << "Niche" << "Zero" << "0.5"  << 0.25 << 2;
-        // Compound, in its own notation — exercises rev carry AND the
-        // click-indexed below-floor skip, which is where empties come from.
-        QTest::newRow("mignon-compound")   << "Eureka" << "Mignon Specialita" << "1+4" << 1.0 << 1;
-        QTest::newRow("mignon-floor")      << "Eureka" << "Mignon Specialita" << "0+2" << 1.0 << 1;
-        // Compound grinder recorded as a plain number: must stay numeric, not
-        // be re-notated — a rule that lives in stepFromParsed and could be lost.
-        QTest::newRow("mignon-plain")      << "Eureka" << "Mignon Specialita" << "2.5" << 0.5 << 2;
-        // Different revolution length, so a shared-entry bug shows up.
-        QTest::newRow("jmax-compound")     << "1Zpresso" << "J-Max" << "0+29" << 1.0 << 1;
-        // Not in the registry: every row must decline, and the list must still
-        // be full length or the caller's window silently shifts.
-        QTest::newRow("custom-grinder")    << "Homebuilt" << "No Such" << "20" << 0.5 << 1;
-        // In the registry but unparseable (pure letters) — same, via the other
-        // early return.
-        QTest::newRow("unparseable")       << "Niche" << "Zero" << "AB" << 1.0 << 1;
-        QTest::newRow("empty-current")     << "Niche" << "Zero" << ""   << 1.0 << 1;
-    }
-
-    void stepGrinderSettingRangeMatchesTheSingleRowForm() {
-        QFETCH(QString, brand);
-        QFETCH(QString, model);
-        QFETCH(QString, current);
-        QFETCH(double, step);
-        QFETCH(int, decimals);
-
+    // The caller indexes the wheel by offset, so an off-by-one, a reversed
+    // window or a short list for a declining grinder shifts every row.
+    void stepGrinderSettingRangeFillsTheWindow() {
         SettingsDye* dye = m_settings.dye();
-        // Narrower than the picker's ±400 so the table stays quick; the loop is
-        // uniform in n, so the window width is not what could break.
-        const int span = 12;
-        const QStringList batch =
-            dye->stepGrinderSettingRange(brand, model, current, step, -span, span, decimals);
-
-        QCOMPARE(batch.size(), 2 * span + 1);
-        for (int n = -span; n <= span; ++n) {
-            const QString one = dye->stepGrinderSetting(brand, model, current, n * step, decimals);
-            QCOMPARE(batch.at(n + span), one);
-        }
-    }
-
-    // Degenerate window: toN < fromN yields an empty list rather than a
-    // one-element one. The caller indexes by offset, so an off-by-one here
-    // shifts every row of the wheel.
-    void stepGrinderSettingRangeHandlesAnEmptyWindow() {
-        SettingsDye* dye = m_settings.dye();
+        QCOMPARE(dye->stepGrinderSettingRange("Niche", "Zero", "8", 0.25, -2, 2, 2),
+                 QStringList({ "7.5", "7.75", "8", "8.25", "8.5" }));
+        QCOMPARE(dye->stepGrinderSettingRange("Homebuilt", "No Such", "20", 0.5, -2, 2, 1),
+                 QStringList(5, QString()));
         QVERIFY(dye->stepGrinderSettingRange("Niche", "Zero", "8", 0.25, 1, 0, 2).isEmpty());
-        QCOMPARE(dye->stepGrinderSettingRange("Niche", "Zero", "8", 0.25, 0, 0, 2).size(), 1);
     }
 
 };

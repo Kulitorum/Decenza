@@ -417,7 +417,7 @@ private slots:
         QCOMPARE(reopenedSettings.savedSearches(), savedSearches);
     }
 
-    void autoFavoritesCorrelateQueriesAndPreserveLegacyResults()
+    void autoFavoritesCorrelateQueries()
     {
         ShotHistoryStorage storage;
         const QString dbPath = m_tempDir.filePath(QStringLiteral("history-favorites.db"));
@@ -437,16 +437,13 @@ private slots:
 
         NativeHistoryServiceSource source(&storage, nullptr, {});
         QSignalSpy done(&source, &HistoryStateSimpleSource::operationCompleted);
-        QSignalSpy legacy(&storage, &ShotHistoryStorage::autoFavoritesReady);
         const QString listId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString detailId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.requestAutoFavorites(listId, QStringLiteral("profile"), 10);
         source.requestAutoFavoriteGroupDetails(detailId,
             {{QStringLiteral("groupBy"), QStringLiteral("profile")},
              {QStringLiteral("profileName"), shot.profileName}});
-        storage.requestAutoFavorites(QStringLiteral("bean"), 5);
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 15000);
-        QTRY_COMPARE_WITH_TIMEOUT(legacy.size(), 1, 15000);
         QSet<QString> seen;
         for (const auto& reply : done) {
             const QString id = reply.at(0).toString();
@@ -506,16 +503,17 @@ private slots:
         shot.espressoNotes = QStringLiteral("Unlabeled note");
         QVERIFY(ShotHistoryStorage::saveShotStatic(dbPath, shot) > 0);
 
-        QSignalSpy favorites(&storage, &ShotHistoryStorage::autoFavoritesReady);
-        QSignalSpy details(&storage, &ShotHistoryStorage::autoFavoriteGroupDetailsReady);
+        QSignalSpy favorites(&storage, &ShotHistoryStorage::autoFavoritesRequestReady);
+        QSignalSpy details(&storage, &ShotHistoryStorage::autoFavoriteGroupDetailsRequestReady);
         for (const auto& group : {QStringLiteral("bean"), QStringLiteral("profile")}) {
-            storage.requestAutoFavorites(group, 10);
+            storage.requestAutoFavorites(group, 10, QStringLiteral("favorites"));
             const QString empty = QStringLiteral("");
-            storage.requestAutoFavoriteGroupDetails(group, empty, empty, empty, 0, empty);
+            storage.requestAutoFavoriteGroupDetails(group, empty, empty, empty, 0, empty, 0.0, 0.0,
+                                                    QStringLiteral("details"));
             QTRY_COMPARE_WITH_TIMEOUT(favorites.size(), 1, 15000);
             QTRY_COMPARE_WITH_TIMEOUT(details.size(), 1, 15000);
-            const auto rows = favorites.takeFirst().at(0).toList();
-            const QVariantMap result = details.takeFirst().at(0).toMap();
+            const auto rows = favorites.takeFirst().at(1).toList();
+            const QVariantMap result = details.takeFirst().at(1).toMap();
             QVariantMap matchingCard;
             for (const auto& row : rows) {
                 const auto card = row.toMap();
@@ -539,10 +537,10 @@ private slots:
         shot.beanBrand = QStringLiteral("named ROASTER ");
         shot.espressoNotes.clear();
         QVERIFY(ShotHistoryStorage::saveShotStatic(dbPath, shot) > 0);
-        storage.requestAutoFavorites(QStringLiteral("bean"), 10);
+        storage.requestAutoFavorites(QStringLiteral("bean"), 10, QStringLiteral("favorites"));
         QTRY_COMPARE_WITH_TIMEOUT(favorites.size(), 1, 15000);
         QVariantMap variantCard;
-        for (const auto& row : favorites.takeFirst().at(0).toList()) {
+        for (const auto& row : favorites.takeFirst().at(1).toList()) {
             if (!row.toMap().value(QStringLiteral("beanBrand")).toString().isEmpty())
                 variantCard = row.toMap();
         }
@@ -550,9 +548,10 @@ private slots:
         QCOMPARE(variantCard.value(QStringLiteral("shotCount")).toInt(), 2);
         storage.requestAutoFavoriteGroupDetails(QStringLiteral("bean"),
             variantCard.value(QStringLiteral("beanBrand")).toString(),
-            variantCard.value(QStringLiteral("beanType")).toString(), QString(), 0, QString());
+            variantCard.value(QStringLiteral("beanType")).toString(), QString(), 0, QString(),
+            0.0, 0.0, QStringLiteral("details"));
         QTRY_COMPARE_WITH_TIMEOUT(details.size(), 1, 15000);
-        QCOMPARE(details.takeFirst().at(0).toMap().value(QStringLiteral("shotCount")).toInt(), 2);
+        QCOMPARE(details.takeFirst().at(1).toMap().value(QStringLiteral("shotCount")).toInt(), 2);
     }
 
     void autoFavoritesPreferencesValidateAndRejectStaleWrites()

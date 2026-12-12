@@ -221,31 +221,19 @@ public:
     Q_INVOKABLE QStringList knownGrinderBrands() const;
     Q_INVOKABLE QStringList knownGrinderModels(const QString& brand) const;
 
-    // Step a registry grinder's dial `deltaUnits` linear units from `current`,
-    // via the catalog's notation-aware PARSE (findEntry → parseGrinderSetting →
-    // arithmetic). Handles BOTH plain-numeric AND Compound "a+b" rotation
-    // grinders (Eureka Mignon/Atom/Helios, 1Zpresso) — the same parse math the
-    // AI dialing block uses (dialing_blocks.cpp). Output notation follows the
-    // CURRENT value's form: a compound "a+b" input renders via formatGrinderSetting
-    // (carry-borrow), while a plain-numeric input keeps `decimals` places so a
-    // sub-0.5 quick-select step (e.g. 0.25) isn't truncated to the AI-dialing
-    // convention's single decimal. Returns "" for a grinder not in the registry,
-    // a value the catalog can't parse, or — click-indexed (Compound) grinders
-    // only — a candidate below the dial floor (< 0), so the caller keeps its own
-    // letter / plain-numeric / history fallback. Plain-numeric grinders step
-    // below zero freely: a stepless collar's zero is a user-set calibration
-    // reference (Niche Zero) and finer-than-zero is a real dial position.
-    Q_INVOKABLE QString stepGrinderSetting(const QString& brand, const QString& model,
-                                           const QString& current, double deltaUnits,
-                                           int decimals = 1) const;
-
-    // Batch form: one call for a whole wheel of candidates, n running fromN..toN
-    // with a delta of n * stepUnits. Entry i is what stepGrinderSetting would
-    // return for n = fromN + i, empty strings included — the caller falls back
-    // per row on an empty, so they carry meaning and are not collapsed.
+    // Step a registry grinder's dial from `current`, for a whole wheel: entry i
+    // is the value n * stepUnits linear units away, n running fromN..toN. Uses
+    // the catalog's notation-aware parse (findEntry → parseGrinderSetting), the
+    // same math as the AI dialing block, for plain-numeric AND Compound "a+b"
+    // grinders (Eureka Mignon/Atom/Helios, 1Zpresso). A compound "a+b" input
+    // renders in its own notation (carry-borrow); a plain-numeric one keeps
+    // `decimals` places so a 0.25 step isn't truncated.
     //
-    // Exists because the grind picker made 801 of these calls per open and the
-    // crossings, not the work behind them, were the cost. See the definition.
+    // An entry is "" for a grinder not in the registry, a value the catalog
+    // can't parse, or — click-indexed (Compound) grinders only — a candidate
+    // below the dial floor (< 0). The caller falls back per row on an empty, so
+    // they are kept. Plain-numeric grinders step below zero freely: a stepless
+    // collar's zero is a user-set calibration reference (Niche Zero).
     Q_INVOKABLE QStringList stepGrinderSettingRange(const QString& brand, const QString& model,
                                                     const QString& current, double stepUnits,
                                                     int fromN, int toN,
@@ -253,7 +241,7 @@ public:
 
     // True when the grinder's registry notation is click-indexed (Compound,
     // e.g. Eureka Mignon "a+b", 1Zpresso). Callers whose own numeric stepping
-    // runs after stepGrinderSetting's "" fall-through use this to keep skipping
+    // runs after stepGrinderSettingRange's "" fall-through use this to keep skipping
     // negative candidates for such grinders — a negative linear position is
     // meaningless on click-indexed hardware however the value is written —
     // without also blocking stepless collars (replace-grind-inputs-with-picker).
@@ -407,8 +395,8 @@ private:
     friend class tst_ProfileManager;
     friend class tst_McpToolsWrite;
 #endif
-    // Shared core of stepGrinderSetting and stepGrinderSettingRange — the
-    // per-delta rules, once the grinder and current value are resolved.
+    // stepGrinderSettingRange's per-row rules, once the grinder and current
+    // value are resolved.
     static QString stepFromParsed(const GrinderAliases::GrinderEntry& entry,
                                   double linear, const QString& current,
                                   double deltaUnits, int decimals);

@@ -4930,21 +4930,23 @@ private slots:
         });
     }
 
-    // THE regression test for this change. The step derived correctly as 0.25 and
-    // was then lost: it lived behind a distinct-cache key, an invalidation cleared
-    // that key, and the re-fetch racing the next refresh was discarded in silence.
-    // The widget sat on its 1.0 fallback for the rest of the session while the AI
-    // payload still reported 0.25 for the same grinder.
-    //
-    // The trigger was a data change — every shot save wiped the cache. So that is
-    // what this drives: derive, write a shot that MOVES the answer, derive again.
-    //
-    // The write must change the derived step, not just add a row. An earlier
-    // version of this test inserted a setting already on the seeded lattice, so
-    // SELECT DISTINCT returned byte-identical rows and the second assertion could
-    // not fail unless the first did — it was a copy of its own first half. Here
-    // the history starts on a 0.5 lattice and the new shot introduces the first
-    // repeated 0.25 gap, so a reader that did not see the write answers 0.5.
+    // What the grind picker reads (GrindRowSource's grindContext request).
+    static QVariantMap grindContext(ShotHistoryStorage& s, const QString& model) {
+        QSignalSpy ready(&s, &ShotHistoryStorage::grindContextRequestReady);
+        s.requestGrindContextForRequest(QStringLiteral("ctx"), model);
+        if (!ready.wait(15000) && ready.isEmpty()) return {};
+        return ready.at(0).at(1).toMap();
+    }
+    static double grindStep(ShotHistoryStorage& s, const QString& model) {
+        return grindContext(s, model).value(QStringLiteral("grindStep")).toDouble();
+    }
+    static double rpmStep(ShotHistoryStorage& s, const QString& model) {
+        return grindContext(s, model).value(QStringLiteral("rpmStep")).toDouble();
+    }
+
+    // The step derived correctly as 0.25 and was then lost behind a cache key
+    // that a shot save cleared. The write here MOVES the answer (a 0.5 lattice
+    // gains its first repeated 0.25 gap), so a reader that missed it answers 0.5.
     void grindStepSurvivesDataChange() {
         QString path = freshDbPath();
         initAndClose(path);
@@ -4966,9 +4968,8 @@ private slots:
 
         ShotHistoryStorage s;
         QVERIFY(s.initialize(path));
-        QCOMPARE(s.grindStepForGrinder("Zero"), 0.5);
+        QCOMPARE(grindStep(s, "Zero"), 0.5);
 
-        // 6.25 and 6.75 introduce two 0.25 gaps — the smallest repeated gap moves.
         withRawDb(path, "step_after_write", [](QSqlDatabase& db) {
             const qint64 now = QDateTime::currentSecsSinceEpoch();
             const char* settings[] = { "6.25", "6.75" };
@@ -4983,62 +4984,18 @@ private slots:
                 QVERIFY(insertShot(db, r) > 0);
             }
         });
-        QCOMPARE(s.grindStepForGrinder("Zero"), 0.25);
+        QCOMPARE(grindStep(s, "Zero"), 0.25);
         s.close();
         QTRY_VERIFY(s.isDbWorkIdle());
     }
 
-    // One distinct setting defines no step. 0 means "cannot derive" and the caller
-    // substitutes its own fallback — it is NOT a step of zero.
-    // Seeds a SECOND grinder that does derive, deliberately. 0.0 is this
-    // function's universal failure value — not-ready, query-failed and thin
-    // history all return it — so asserting only `Solo == 0` would pass just as
-    // well against a completely broken query path. Asserting Zero == 0.25 in the
-    // same database proves the query works, which is what makes Solo's 0 mean
-    // "one sample defines no step".
-    void grindStepThinHistoryReturnsZero() {
+    // Zero steps by 0.25; equipment-less shots step by 0.1, so the pooled
+    // history's step is 0.1 and any answer that fell back to the pool shows it.
+    void grindStepFallsBackToPooledHistory() {
         QString path = freshDbPath();
         initAndClose(path);
+        seedQuarterStepHistory(path, QStringLiteral("Zero"), 28);
         seedQuarterStepHistory(path, QStringLiteral("Solo"), 1);
-        seedQuarterStepHistory(path, QStringLiteral("Zero"), 6);
-
-        ShotHistoryStorage s;
-        QVERIFY(s.initialize(path));
-        QCOMPARE(s.grindStepForGrinder("Zero"), 0.25);   // the query works
-        QCOMPARE(s.grindStepForGrinder("Solo"), 0.0);    // ...and one sample still yields 0
-        s.close();
-        QTRY_VERIFY(s.isDbWorkIdle());
-    }
-
-    // Same grinder, differently typed. NOT a regression test — main folded here
-    // too (both its cached getter and its derivation used LOWER(TRIM())). This is
-    // a forward guard on the now-shared grinderModelMatchSql(): an exact compare
-    // would read a differently-cased model back as a grinder with no history,
-    // which is invisible because empty is indistinguishable from new.
-    void grindStepFoldsModelCaseAndWhitespace() {
-        QString path = freshDbPath();
-        initAndClose(path);
-        seedQuarterStepHistory(path, QStringLiteral("Zero"), 28);
-
-        ShotHistoryStorage s;
-        QVERIFY(s.initialize(path));
-        QCOMPARE(s.grindStepForGrinder("  zero  "), 0.25);
-        QCOMPARE(s.grindStepForGrinder("ZERO"), 0.25);
-        s.close();
-        QTRY_VERIFY(s.isDbWorkIdle());
-    }
-
-    // An empty model means "no grinder selected" and must derive from the full
-    // cross-grinder history — the ShotServer /beans form depends on it, since a new
-    // bag has no equipment chosen yet.
-    void grindStepEmptyModelUsesFullHistory() {
-        QString path = freshDbPath();
-        initAndClose(path);
-        seedQuarterStepHistory(path, QStringLiteral("Zero"), 28);
-
-        // Shots with NO equipment row at all, stepping by 0.1. Only a query that
-        // drops the equipment join can see these, so without them the test cannot
-        // tell an all-grinders pass from a per-grinder one.
         withRawDb(path, "no_equipment", [](QSqlDatabase& db) {
             const qint64 now = QDateTime::currentSecsSinceEpoch();
             for (int i = 0; i < 6; ++i) {
@@ -5054,19 +5011,18 @@ private slots:
 
         ShotHistoryStorage s;
         QVERIFY(s.initialize(path));
-        // 0.1 is the smallest repeated gap across the full history, reachable only
-        // if equipment-less shots are included.
-        QCOMPARE(s.grindStepForGrinder(""), 0.1);
-        // The per-grinder answer is unchanged.
-        QCOMPARE(s.grindStepForGrinder("Zero"), 0.25);
+        QCOMPARE(grindStep(s, "Zero"), 0.25);
+        // Folded through grinderModelMatchSql(); an exact compare would pool.
+        QCOMPARE(grindStep(s, "  zero  "), 0.25);
+        QCOMPARE(grindStep(s, "ZERO"), 0.25);
+        // One sample defines no step, and no grinder means every grinder.
+        QCOMPARE(grindStep(s, "Solo"), 0.1);
+        QCOMPARE(grindStep(s, ""), 0.1);
         s.close();
         QTRY_VERIFY(s.isDbWorkIdle());
     }
 
-    // grindRpmStepForGrinder had NO coverage at all while this change rewrote both
-    // it and its helper. It returns the same 0.0 sentinel for "no grinder", "not
-    // ready" and "query failed", and the caller silently substitutes a 50 RPM
-    // default — the same shape as the bug this PR fixes, on the RPM wheel.
+    // Without a derivable RPM history the picker steps by 50 RPM.
     void grindRpmStepDerivesFromHistory() {
         QString path = freshDbPath();
         initAndClose(path);
@@ -5089,14 +5045,10 @@ private slots:
 
         ShotHistoryStorage s;
         QVERIFY(s.initialize(path));
-        QCOMPARE(s.grindRpmStepForGrinder("E80"), 100.0);
-        // Folded like its settings twin — both go through grinderModelMatchSql().
-        QCOMPARE(s.grindRpmStepForGrinder("  e80  "), 100.0);
-        // An empty model has no meaningful RPM history to pool: the documented
-        // precondition of grinderWideRpmStep, guarded at the call site.
-        QCOMPARE(s.grindRpmStepForGrinder(""), 0.0);
-        // A grinder with no recorded RPMs at all.
-        QCOMPARE(s.grindRpmStepForGrinder("Zero"), 0.0);
+        QCOMPARE(rpmStep(s, "E80"), 100.0);
+        QCOMPARE(rpmStep(s, "  e80  "), 100.0);
+        QCOMPARE(rpmStep(s, ""), 50.0);
+        QCOMPARE(rpmStep(s, "Zero"), 50.0);
         s.close();
         QTRY_VERIFY(s.isDbWorkIdle());
     }
@@ -5124,11 +5076,7 @@ private slots:
 
         ShotHistoryStorage s;
         QVERIFY(s.initialize(path));
-        QSignalSpy ready(&s, &ShotHistoryStorage::grindContextRequestReady);
-        s.requestGrindContextForRequest(QStringLiteral("sort"), QStringLiteral("Zero"));
-        QTRY_COMPARE(ready.count(), 1);
-        QCOMPARE(ready.at(0).at(2).toString(), QString());
-        QCOMPARE(ready.at(0).at(1).toMap().value(QStringLiteral("observedSettings")).toStringList(),
+        QCOMPARE(grindContext(s, QStringLiteral("Zero")).value(QStringLiteral("observedSettings")).toStringList(),
                  QStringList({ "2", "9", "10", "11" }));
         s.close();
         QTRY_VERIFY(s.isDbWorkIdle());
@@ -5157,7 +5105,7 @@ private slots:
     //
     // adviceScope_stepSizeStaysGrinderWide() pins the OTHER side of the
     // boundary, and is not optional: grind step size must stay grinder-wide to
-    // agree with the Grind quick-select widget's grindStepForGrinder(). Without
+    // agree with the grind picker's step (grindStepStatic). Without
     // it, "scope everything by package" reads as the fix and silently breaks
     // that agreement.
 
@@ -5451,7 +5399,7 @@ private slots:
             // 0.25 exists ONLY across the Decent rows (9.5 -> 9.75 -> 10). The
             // Graph rows alone yield 0.5. So 0.25 here proves the step is still
             // derived grinder-wide, which is what keeps the advisor's step equal
-            // to the Grind quick-select widget's grindStepForGrinder(). If a
+            // to the grind picker's step (grindStepStatic). If a
             // future change scopes step derivation to the package, this fails --
             // and it should, because the widget would then disagree with the
             // advice on the same screen.

@@ -44,8 +44,7 @@ static double deriveGrindStep(const QList<double>& sortedDistinct);
 static QList<double> grinderWideNumericSettings(QSqlDatabase& db,
                                                 const QString& grinderModel,
                                                 bool* queryOk);
-static QList<double> grinderWideRpms(QSqlDatabase& db, const QString& grinderModel,
-                                     bool* queryOk);
+static QList<double> grinderWideRpms(QSqlDatabase& db, const QString& grinderModel);
 
 namespace {
 
@@ -1425,14 +1424,11 @@ void ShotHistoryStorage::requestGrindContextForRequest(const QString& requestId,
     runDetachedDbThread([this, dbPath, grinderModel, requestId, destroyed]() {
         QVariantMap context;
         const bool opened = withTempDb(dbPath, "shs_grind_context", [&](QSqlDatabase& db) {
-            bool queryOk = false;
             context.insert(QStringLiteral("grindStep"), grindStepStatic(db, grinderModel));
 
             double rpmStep = 0.0;
-            if (!grinderModel.isEmpty()) {
-                const QList<double> rpms = grinderWideRpms(db, grinderModel, &queryOk);
-                rpmStep = deriveGrindStep(rpms);
-            }
+            if (!grinderModel.isEmpty())
+                rpmStep = deriveGrindStep(grinderWideRpms(db, grinderModel));
             context.insert(QStringLiteral("rpmStep"), rpmStep > 0.0 ? rpmStep : 50.0);
 
             QStringList observed;
@@ -1740,7 +1736,8 @@ static double deriveGrindStep(const QList<double>& sortedDistinct)
 //
 // `queryOk` reports whether the QUERY ran, not whether it found anything. A failed
 // query and a grinder with no numeric history both yield an empty list, and the
-// caller must not describe them the same way — see reportGrindStep.
+// caller must not treat them the same way: grindStepStatic pools only after a
+// query that ran.
 static QList<double> grinderWideNumericSettings(QSqlDatabase& db, const QString& grinderModel,
                                                 bool* queryOk = nullptr)
 {
@@ -1781,11 +1778,6 @@ static QList<double> grinderWideNumericSettings(QSqlDatabase& db, const QString&
 // column (rpm > 0 = a real dial-in), so the widget and the AI grinderContext
 // never disagree.
 //
-// Returns the VALUES, not the step, for the same reason as its settings sibling:
-// the caller needs the sample count for its log line. Returning only the step
-// forced grindRpmStepForGrinder to report a hard-coded 0, so a successful
-// derivation logged "= 100, derived from 0 distinct numeric setting(s)".
-//
 // REQUIRES a non-empty model — unlike its settings sibling there is no
 // all-grinders branch, because pooling RPMs across different grinders describes
 // no real dial. Both callers guard for that.
@@ -1793,12 +1785,9 @@ static QList<double> grinderWideNumericSettings(QSqlDatabase& db, const QString&
 // Same shape and same cost as grinderWideNumericSettings above — see its comment
 // for the measurements and for why the covering index matters more on slow
 // storage. Served by idx_shots_equip_rpm (migration 40), over the integer rpm
-// column instead of the text one. `queryOk` reports whether the query RAN, so the
-// caller can tell a failure from a grinder that simply has no recorded RPMs.
-static QList<double> grinderWideRpms(QSqlDatabase& db, const QString& grinderModel,
-                                     bool* queryOk = nullptr)
+// column instead of the text one.
+static QList<double> grinderWideRpms(QSqlDatabase& db, const QString& grinderModel)
 {
-    if (queryOk) *queryOk = false;
     QSqlQuery q(db);
     const QString sql = QStringLiteral("SELECT DISTINCT rpm FROM shots WHERE %1 AND rpm > 0")
                             .arg(ShotHistoryStorage::grinderModelMatchSql(":model"));
@@ -1813,7 +1802,6 @@ static QList<double> grinderWideRpms(QSqlDatabase& db, const QString& grinderMod
                    << q.lastError().text() << "grinderModel=" << grinderModel;
         return {};
     }
-    if (queryOk) *queryOk = true;
     QList<double> rpms;
     while (q.next()) {
         const int r = q.value(0).toInt();
@@ -1938,7 +1926,7 @@ GrinderContext ShotHistoryStorage::queryGrinderContext(QSqlDatabase& db,
         }
     }
     // rpmStepSize is a GRINDER property like stepSize — grinder-model-wide, not
-    // bean/beverage-scoped — so it matches the widget's grindRpmStepForGrinder.
+    // bean/beverage-scoped — so it matches the grind picker's rpmStep.
     ctx.rpmStepSize = deriveGrindStep(grinderWideRpms(db, grinderModel));
 
     return ctx;
@@ -1999,8 +1987,7 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
                                              const QString& requestId)
 {
     if (!m_ready) {
-        if (requestId.isEmpty()) emit autoFavoritesReady({});
-        else emit autoFavoritesRequestReady(requestId, {}, QStringLiteral("unavailable"));
+        emit autoFavoritesRequestReady(requestId, {}, QStringLiteral("unavailable"));
         return;
     }
 
@@ -2216,8 +2203,7 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
                 DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "autoFavorites callback dropped (object destroyed)";
                 return;
             }
-            if (requestId.isEmpty()) emit autoFavoritesReady(results);
-            else emit autoFavoritesRequestReady(requestId, results, reason);
+            emit autoFavoritesRequestReady(requestId, results, reason);
         }, Qt::QueuedConnection);
     });
 
@@ -2234,8 +2220,7 @@ void ShotHistoryStorage::requestAutoFavoriteGroupDetails(const QString& groupBy,
                                                           const QString& requestId)
 {
     if (!m_ready) {
-        if (requestId.isEmpty()) emit autoFavoriteGroupDetailsReady({});
-        else emit autoFavoriteGroupDetailsRequestReady(requestId, {}, QStringLiteral("unavailable"));
+        emit autoFavoriteGroupDetailsRequestReady(requestId, {}, QStringLiteral("unavailable"));
         return;
     }
 
@@ -2366,8 +2351,7 @@ void ShotHistoryStorage::requestAutoFavoriteGroupDetails(const QString& groupBy,
                 DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "autoFavoriteGroupDetails callback dropped (object destroyed)";
                 return;
             }
-            if (requestId.isEmpty()) emit autoFavoriteGroupDetailsReady(result);
-            else emit autoFavoriteGroupDetailsRequestReady(requestId, result, reason);
+            emit autoFavoriteGroupDetailsRequestReady(requestId, result, reason);
         }, Qt::QueuedConnection);
     });
 
@@ -2385,74 +2369,6 @@ QStringList ShotHistoryStorage::getDistinctGrinderBrands()
                        "ORDER BY brand"));
 }
 
-// Say what was derived and from how much, ONCE per (grinder, sample size, answer).
-//
-// This line exists because #1713 could not be diagnosed from the 25,720-line log
-// attached to it: "grind" appeared three times, none of them reporting the step,
-// and the reported symptom (whole numbers only, no 1.2) is entirely a consequence
-// of what grindStepForGrinder() returns. That value is derived from the user's OWN
-// history, so it differs per install and cannot be inferred from the version number
-// — exactly the kind of fact a log has to carry, because nobody can reconstruct it
-// afterwards.
-//
-// One function rather than one call site per return, because grindStepForGrinder()
-// has THREE ways to answer 0 — not-ready, query-failed and too-thin — and they
-// must not describe it in three wordings, or worse, in one.
-//
-// Naming the outcome is the point. All three return 0.0 with sampleCount 0, so a
-// line that says only "derived from 0 distinct numeric setting(s) — too thin"
-// tells a reader the user has no numeric history when the truth may be that the
-// SELECT errored. That reader closes the investigation, which is exactly how
-// #1713 survived a 25,720-line log.
-//
-// Deduped PER MODEL, and the key includes the outcome. The caller is a QML
-// binding (and the ShotServer /grind-candidates handler), and more than one
-// GrindRowSource is live at once — startup builds two, one usually with an empty
-// model — so a single scalar alternated between them and deduped nothing. The
-// outcome belongs in the key because otherwise a model that has already reported
-// "0 / too thin" stays silent when its query later starts FAILING, the one
-// transition most worth seeing.
-void ShotHistoryStorage::reportGrindStep(const QString& grinderModel, qsizetype sampleCount,
-                                         double step, GrindStepOutcome outcome)
-{
-    const QString observed = QStringLiteral("%1:%2:%3")
-                                 .arg(sampleCount).arg(step).arg(int(outcome));
-    if (m_lastGrindStepReport.value(grinderModel) == observed)
-        return;
-    m_lastGrindStepReport.insert(grinderModel, observed);
-
-    QString why;
-    switch (outcome) {
-    case GrindStepOutcome::Derived:
-        break;
-    case GrindStepOutcome::NotReady:
-        why = QStringLiteral(" — the database is not ready yet; the caller's "
-                             "fallback step is used instead");
-        break;
-    case GrindStepOutcome::QueryFailed:
-        why = QStringLiteral(" — the history QUERY FAILED (see the preceding warning); "
-                             "this is NOT a grinder without history, and the caller's "
-                             "fallback step is used instead");
-        break;
-    case GrindStepOutcome::TooThin:
-        why = QStringLiteral(" — too thin to derive; the caller's fallback step is "
-                             "used instead");
-        break;
-    case GrindStepOutcome::NoGrinder:
-        why = QStringLiteral(" — no grinder was supplied, so there is no history to "
-                             "pool; the caller's fallback step is used instead");
-        break;
-    }
-
-    DIAG_DEBUG(STORAGE, "ShotHistoryStorage").noquote()
-        << QStringLiteral("grind step for %1 = %2, derived from %3 "
-                          "distinct numeric setting(s)%4")
-               .arg(grinderModel.isEmpty() ? QStringLiteral("(no grinder)") : grinderModel)
-               .arg(step)
-               .arg(sampleCount)
-               .arg(why);
-}
-
 double ShotHistoryStorage::grindStepStatic(QSqlDatabase& db, const QString& grinderModel)
 {
     bool queryOk = false;
@@ -2463,61 +2379,10 @@ double ShotHistoryStorage::grindStepStatic(QSqlDatabase& db, const QString& grin
     return step > 0.0 ? step : 1.0;
 }
 
-double ShotHistoryStorage::grindStepForGrinder(const QString& grinderModel)
-{
-    // Every return is narrated, including the ones that answer 0 — they are the
-    // returns a reader most needs to tell apart. See reportGrindStep.
-    if (!m_ready) {
-        reportGrindStep(grinderModel, 0, 0.0, GrindStepOutcome::NotReady);
-        return 0.0;
-    }
-
-    bool queryOk = false;
-    const QList<double> numeric = grinderWideNumericSettings(m_db, grinderModel, &queryOk);
-    const double step = deriveGrindStep(numeric);
-    reportGrindStep(grinderModel, numeric.size(), step,
-                    !queryOk     ? GrindStepOutcome::QueryFailed
-                  : step > 0.0   ? GrindStepOutcome::Derived
-                                 : GrindStepOutcome::TooThin);
-    return step;
-}
-
-double ShotHistoryStorage::grindRpmStepForGrinder(const QString& grinderModel)
-{
-    // RPM mode always has an identified grinder; an empty model has no meaningful
-    // RPM history to pool, which is also grinderWideRpms' stated precondition.
-    //
-    // Narrated for the same reason as its settings twin: this also returns 0.0 for
-    // "no grinder", "not ready" and "query failed" alike, and the caller silently
-    // substitutes a 50 RPM default. The bug behind this whole change was
-    // undiagnosable precisely because the value behind the symptom was never
-    // written down.
-    //
-    // NoGrinder is its own outcome, not TooThin. "Too thin to derive" would tell a
-    // reader the user has no recorded RPMs, when in fact no grinder was supplied.
-    if (grinderModel.isEmpty() || !m_ready) {
-        reportGrindStep(QStringLiteral("%1 (rpm)").arg(
-                            grinderModel.isEmpty() ? QStringLiteral("(no grinder)") : grinderModel),
-                        0, 0.0,
-                        grinderModel.isEmpty() ? GrindStepOutcome::NoGrinder
-                                               : GrindStepOutcome::NotReady);
-        return 0.0;
-    }
-
-    bool queryOk = false;
-    const QList<double> rpms = grinderWideRpms(m_db, grinderModel, &queryOk);
-    const double step = deriveGrindStep(rpms);
-    reportGrindStep(QStringLiteral("%1 (rpm)").arg(grinderModel), rpms.size(), step,
-                    !queryOk     ? GrindStepOutcome::QueryFailed
-                  : step > 0.0   ? GrindStepOutcome::Derived
-                                 : GrindStepOutcome::TooThin);
-    return step;
-}
-
 // See the declaration for why this exists. Three small queries rather than one
 // clever one: SQLite cannot tell a numeric setting from a text one, and that
-// distinction is the whole point — "1102 shots, 0 numeric" and "0 shots" look
-// identical in the grind-step line and mean opposite things.
+// distinction is the whole point — "1102 shots, 0 numeric" and "0 shots" both
+// derive no step and mean opposite things.
 void ShotHistoryStorage::logGrinderCensus()
 {
     const QString dbPath = m_dbPath;

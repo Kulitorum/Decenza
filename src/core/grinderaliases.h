@@ -325,8 +325,7 @@ inline QStringList modelsForBrand(const QString& brand)
 //
 // It is NOT justified by the 801-row loop, and an earlier version of this comment
 // said it was. stepGrinderSettingRange() resolves the grinder once for the whole
-// wheel, so the per-row path through stepGrinderSetting no longer exists — see
-// that function, which records that memoizing this lookup did nothing for the
+// wheel — see that function, which records that memoizing this lookup did nothing for the
 // loop, because the cost there was the crossings rather than the work behind them.
 // The two statements only look contradictory if this one still claims the loop.
 //

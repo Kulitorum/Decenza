@@ -422,12 +422,6 @@ QStringList SettingsDye::knownGrinderModels(const QString& brand) const {
     return GrinderAliases::modelsForBrand(brand);
 }
 
-// The per-delta half of stepGrinderSetting, once the grinder and the current
-// value are already resolved. Extracted rather than duplicated because
-// stepGrinderSettingRange() below resolves both ONCE and then calls this 801
-// times; a second copy of these rules is exactly the drift CLAUDE.md forbids,
-// and the two callers must agree row-for-row or the wheel and the web
-// datalist disagree about the same dial.
 QString SettingsDye::stepFromParsed(const GrinderAliases::GrinderEntry& entry,
                                     double linear, const QString& current,
                                     double deltaUnits, int decimals) {
@@ -464,20 +458,6 @@ QString SettingsDye::stepFromParsed(const GrinderAliases::GrinderEntry& entry,
     return s;
 }
 
-QString SettingsDye::stepGrinderSetting(const QString& brand, const QString& model,
-                                        const QString& current, double deltaUnits,
-                                        int decimals) const {
-    // Registry-only: a custom grinder (no match) returns "" so the caller keeps
-    // its plain-numeric / letter / history fallback, exactly as before.
-    const GrinderAliases::GrinderEntry* entry = GrinderAliases::findEntry(brand, model);
-    if (!entry)
-        return QString();
-    const auto linear = GrinderAliases::parseGrinderSetting(*entry, current);
-    if (!linear)
-        return QString();  // unparseable (e.g. pure letters) → caller's fallback
-    return stepFromParsed(*entry, *linear, current, deltaUnits, decimals);
-}
-
 // One call for a whole wheel, instead of one per row.
 //
 // GrindRowSource.grindRowsFor() builds 801 candidates (grindWindowSteps: 400)
@@ -489,10 +469,8 @@ QString SettingsDye::stepGrinderSetting(const QString& brand, const QString& mod
 // memoizing the decimal count inside the loop: no change. The only thing that
 // helps is not making the calls.
 //
-// Returns exactly what stepGrinderSetting would return for each n in
-// [fromN, toN], INCLUDING the empty strings — the caller distinguishes "the
-// catalog declined this row" from "the catalog produced a value" and falls back
-// per row, so collapsing the empties here would silently drop its JS branches.
+// The empty strings are kept: the caller distinguishes "the catalog declined
+// this row" from "the catalog produced a value" and falls back per row.
 QStringList SettingsDye::stepGrinderSettingRange(const QString& brand, const QString& model,
                                                  const QString& current, double stepUnits,
                                                  int fromN, int toN, int decimals) const {
@@ -504,9 +482,9 @@ QStringList SettingsDye::stepGrinderSettingRange(const QString& brand, const QSt
     const GrinderAliases::GrinderEntry* entry = GrinderAliases::findEntry(brand, model);
     const std::optional<double> linear =
         entry ? GrinderAliases::parseGrinderSetting(*entry, current) : std::optional<double>{};
-    // A custom grinder or an unparseable value declines every row, exactly as
-    // stepGrinderSetting does one at a time. Fill rather than return short: the
-    // caller indexes by n and a shorter list would silently shift the window.
+    // A custom grinder or an unparseable value declines every row. Fill rather
+    // than return short: the caller indexes by n and a shorter list would
+    // silently shift the window.
     if (!entry || !linear) {
         for (int n = fromN; n <= toN; ++n)
             out.append(QString());

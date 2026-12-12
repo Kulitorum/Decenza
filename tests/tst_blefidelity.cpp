@@ -158,14 +158,14 @@ private slots:
                                 .arg(i).arg(uint8_t(frame[1])).arg(step.computeFlags()).arg(fileName)));
 
             // Byte 2: SetVal (U8P4) decodes back within 1/16 of original
-            double decodedSetVal = BinaryCodec::decodeU8P4(uint8_t(frame[2]));
+            double decodedSetVal = uint8_t(frame[2]) / 16.0;
             double originalSetVal = step.getSetVal();
             QVERIFY2(qAbs(decodedSetVal - originalSetVal) <= 0.0625,
                      qPrintable(QString("Frame %1 SetVal: decoded=%2 original=%3 in %4")
                                 .arg(i).arg(decodedSetVal).arg(originalSetVal).arg(fileName)));
 
             // Byte 3: Temp (U8P1) decodes back within 0.5°C of original
-            double decodedTemp = BinaryCodec::decodeU8P1(uint8_t(frame[3]));
+            double decodedTemp = uint8_t(frame[3]) / 2.0;
             QVERIFY2(qAbs(decodedTemp - step.temperature) <= 0.5,
                      qPrintable(QString("Frame %1 Temp: decoded=%2 original=%3 in %4")
                                 .arg(i).arg(decodedTemp).arg(step.temperature).arg(fileName)));
@@ -179,7 +179,7 @@ private slots:
                                 .arg(i).arg(decodedLen).arg(step.seconds).arg(fileName)));
 
             // Byte 5: TriggerVal (U8P4) decodes back within 1/16
-            double decodedTrigger = BinaryCodec::decodeU8P4(uint8_t(frame[5]));
+            double decodedTrigger = uint8_t(frame[5]) / 16.0;
             double originalTrigger = step.getTriggerVal();
             QVERIFY2(qAbs(decodedTrigger - originalTrigger) <= 0.0625,
                      qPrintable(QString("Frame %1 TriggerVal: decoded=%2 original=%3 in %4")
@@ -187,7 +187,7 @@ private slots:
 
             // Bytes 6-7: MaxVol (U10P0) decodes back to original
             uint16_t maxVolEncoded = (uint8_t(frame[6]) << 8) | uint8_t(frame[7]);
-            double decodedVol = BinaryCodec::decodeU10P0(maxVolEncoded);
+            double decodedVol = double(maxVolEncoded & 0x03FF);
             QVERIFY2(qAbs(decodedVol - step.volume) <= 1.0,
                      qPrintable(QString("Frame %1 MaxVol: decoded=%2 original=%3 in %4")
                                 .arg(i).arg(decodedVol).arg(step.volume).arg(fileName)));
@@ -279,13 +279,13 @@ private slots:
 
                 const QByteArray& ext = extensions[int(i)];
                 // Byte 1: MaxFlowOrPressure (U8P4) round-trips
-                double decodedLimiter = BinaryCodec::decodeU8P4(uint8_t(ext[1]));
+                double decodedLimiter = uint8_t(ext[1]) / 16.0;
                 QVERIFY2(qAbs(decodedLimiter - step.maxFlowOrPressure) <= 0.0625,
                          qPrintable(QString("Frame %1 ext limiter: decoded=%2 original=%3 in %4")
                                     .arg(i).arg(decodedLimiter).arg(step.maxFlowOrPressure).arg(fileName)));
 
                 // Byte 2: Range (U8P4) round-trips
-                double decodedRange = BinaryCodec::decodeU8P4(uint8_t(ext[2]));
+                double decodedRange = uint8_t(ext[2]) / 16.0;
                 QVERIFY2(qAbs(decodedRange - step.maxFlowOrPressureRange) <= 0.0625,
                          qPrintable(QString("Frame %1 ext range: decoded=%2 original=%3 in %4")
                                     .arg(i).arg(decodedRange).arg(step.maxFlowOrPressureRange).arg(fileName)));
