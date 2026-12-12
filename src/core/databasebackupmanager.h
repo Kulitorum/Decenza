@@ -170,8 +170,9 @@ private:
     void cleanOldBackups(const QString& backupDir);
     bool extractZip(const QString& zipPath, const QString& destDir) const;
 
-    // Utility to copy a directory recursively
-    static bool copyDirectory(const QString& srcDir, const QString& destDir, bool overwrite = false);
+    static bool writeArchive(const QString& path, const QString& database, const QByteArray& settings,
+                             const QStringList& profileRoots, const QString& media);
+    static bool reusableBackup(const QString& path, const QString& dbName);
 
     Settings* m_settings;
     TranslationManager* m_translationManager = nullptr;

@@ -1,3 +1,4 @@
+#include "../core/backupfilepolicy.h"
 #include "core/diagnosticlogging.h"
 #include "shotserver.h"
 #include "core/appsettings.h"
@@ -493,15 +494,7 @@ void ShotServer::handleBackupFull(QTcpSocket* socket)
 
     // Capture file paths for background-thread I/O
     QString dbPath = m_storage ? m_storage->databasePath() : QString();
-    QStringList profileDirs;
-    if (m_profileStorage) {
-        QString extPath = m_profileStorage->externalProfilesPath();
-        if (!extPath.isEmpty()) {
-            profileDirs << extPath << extPath + "/user" << extPath + "/downloaded";
-        }
-        QString fbPath = m_profileStorage->fallbackPath();
-        profileDirs << fbPath << fbPath + "/user" << fbPath + "/downloaded";
-    }
+    const QStringList profileRoots = m_profileStorage ? m_profileStorage->backupRoots() : QStringList();
     QString mediaDir = m_screensaverManager ? m_screensaverManager->personalMediaDirectory() : QString();
     QString backupDate = QDateTime::currentDateTime().toString("yyyy-MM-dd");
     const bool hasLanguageSnapshot = m_translationManager;
@@ -515,7 +508,7 @@ void ShotServer::handleBackupFull(QTcpSocket* socket)
     auto destroyed = m_destroyed;
 
     QThread* thread = QThread::create([this, ownedMainThreadEntries = std::move(mainThreadEntries),
-                                       dbPath, profileDirs, mediaDir, backupDate, hasLanguageSnapshot, languageSnapshot,
+                                       dbPath, profileRoots, mediaDir, backupDate, hasLanguageSnapshot, languageSnapshot,
                                        socketGuard, serverGuard, application, destroyed]() {
         QList<Entry> entries = ownedMainThreadEntries;
 
@@ -551,30 +544,23 @@ void ShotServer::handleBackupFull(QTcpSocket* socket)
             }
         }
 
-        // 3. Profiles
-        {
-            QSet<QString> seenFiles;
-            for (const QString& dirPath : profileDirs) {
-                QDir dir(dirPath);
-                if (!dir.exists()) continue;
-                // Determine subdir relative to base (e.g., "user", "downloaded", or "")
-                QString subdir;
-                if (dirPath.endsWith("/user")) subdir = "user";
-                else if (dirPath.endsWith("/downloaded")) subdir = "downloaded";
-
-                QFileInfoList files = dir.entryInfoList(QStringList() << "*.json", QDir::Files);
-                for (const QFileInfo& fi : files) {
-                    if (fi.fileName().startsWith("_")) continue;
-                    QString key = (subdir.isEmpty() ? "" : subdir + "/") + fi.fileName();
-                    if (seenFiles.contains(key)) continue;
-                    seenFiles.insert(key);
-                    QFile f(fi.absoluteFilePath());
-                    if (f.open(QIODevice::ReadOnly)) {
-                        QByteArray name = ("profiles/" + key).toUtf8();
-                        entries.append({name, f.readAll()});
-                    }
-                }
-            }
+        const bool profilesOk = BackupFilePolicy::forEachProfile(profileRoots,
+            [&entries](const QString& key, const QFileInfo& fi) {
+                QFile file(fi.filePath());
+                if (!file.open(QIODevice::ReadOnly)) return false;
+                const QByteArray data = file.readAll();
+                if (file.error() != QFile::NoError || data.size() != fi.size()) return false;
+                entries.append({("profiles/" + key).toUtf8(), data});
+                return true;
+            });
+        if (!profilesOk) {
+            if (application) QMetaObject::invokeMethod(application, [serverGuard, socketGuard] {
+                if (!serverGuard) return;
+                serverGuard->m_backupFullInProgress = false;
+                if (socketGuard) serverGuard->sendResponse(socketGuard, 500, "text/plain",
+                    "Could not back up profiles");
+            }, Qt::QueuedConnection);
+            return;
         }
 
         // 4. Media files
