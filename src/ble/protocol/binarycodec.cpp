@@ -84,30 +84,6 @@ double BinaryCodec::decodeU10P0(uint16_t value) {
     return static_cast<double>(value & 0x03FF);  // Mask to 10 bits
 }
 
-// U24P0: 24-bit big-endian integer
-QByteArray BinaryCodec::encodeU24P0(uint32_t value) {
-    QByteArray result(3, 0);
-    result[0] = static_cast<char>((value >> 16) & 0xFF);
-    result[1] = static_cast<char>((value >> 8) & 0xFF);
-    result[2] = static_cast<char>(value & 0xFF);
-    return result;
-}
-
-uint32_t BinaryCodec::decodeU24P0(const QByteArray& data) {
-    if (data.size() < 3) return 0;
-    return decodeU24P0(
-        static_cast<uint8_t>(data[0]),
-        static_cast<uint8_t>(data[1]),
-        static_cast<uint8_t>(data[2])
-    );
-}
-
-uint32_t BinaryCodec::decodeU24P0(uint8_t high, uint8_t mid, uint8_t low) {
-    return (static_cast<uint32_t>(high) << 16) |
-           (static_cast<uint32_t>(mid) << 8) |
-           static_cast<uint32_t>(low);
-}
-
 // U32P0: 32-bit big-endian integer
 QByteArray BinaryCodec::encodeU32P0(uint32_t value) {
     QByteArray result(4, 0);
@@ -145,8 +121,4 @@ uint16_t BinaryCodec::decodeShortBE(const QByteArray& data, int offset) {
     if (data.size() < offset + 2) return 0;
     return (static_cast<uint16_t>(static_cast<uint8_t>(data[offset])) << 8) |
            static_cast<uint16_t>(static_cast<uint8_t>(data[offset + 1]));
-}
-
-int16_t BinaryCodec::decodeSignedShortBE(const QByteArray& data, int offset) {
-    return static_cast<int16_t>(decodeShortBE(data, offset));
 }

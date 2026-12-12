@@ -140,7 +140,7 @@ QString likeAllTermsLiteral(const QString& expr, const QString& in)
 
 } // namespace
 
-// THE single place the getDistinct* family touches the database. Runs the query
+// Where getDistinctGrinderBrands() touches the database. Runs the query
 // synchronously on m_db and returns the non-empty values in the order the SQL
 // asked for.
 //
@@ -157,7 +157,7 @@ QString likeAllTermsLiteral(const QString& expr, const QString& in)
 //
 // Measured live on a real 18.5 MB / 1,124-shot database, fresh connection per
 // run: 0.36-1.9 ms per column, 4.66 ms for all six. On a 16x copy (157 MB):
-// 1.6-17 ms per column. Each getter is called when a dialog or picker opens.
+// 1.6-17 ms per column. Read when the equipment editor builds its options.
 QStringList ShotHistoryStorage::queryDistinctList(const QString& sql, const QVariantList& binds)
 {
     if (!m_ready)
@@ -1965,15 +1965,6 @@ QString ShotHistoryStorage::grinderModelMatchSql(const QString& placeholder)
         .arg(placeholder);
 }
 
-QStringList ShotHistoryStorage::getDistinctGrinderSettings()
-{
-    QStringList settings = queryDistinctList(QStringLiteral(
-        "SELECT DISTINCT grinder_setting FROM shots "
-        "WHERE grinder_setting IS NOT NULL AND grinder_setting != '' ORDER BY grinder_setting"));
-    sortGrinderSettings(settings);
-    return settings;
-}
-
 void ShotHistoryStorage::requestDistinctBaristasForRequest(const QString& requestId)
 {
     if (!m_ready) {
@@ -2392,34 +2383,6 @@ QStringList ShotHistoryStorage::getDistinctGrinderBrands()
         QStringLiteral("SELECT DISTINCT brand FROM equipment_items "
                        "WHERE kind = 'grinder' AND brand IS NOT NULL AND brand != '' "
                        "ORDER BY brand"));
-}
-
-QStringList ShotHistoryStorage::getDistinctGrinderBurrsForModel(const QString& grinderBrand, const QString& grinderModel)
-{
-    // burrs lives in the grinder item's attrs JSON blob.
-    return queryDistinctList(
-        QStringLiteral("SELECT DISTINCT json_extract(attrs, '$.burrs') AS burrs FROM equipment_items "
-                       "WHERE kind = 'grinder' AND brand = ? AND model = ? "
-                       "AND burrs IS NOT NULL AND burrs != '' "
-                       "ORDER BY burrs"),
-        {grinderBrand, grinderModel});
-}
-
-QStringList ShotHistoryStorage::getDistinctGrinderSettingsForGrinder(const QString& grinderModel)
-{
-    if (grinderModel.isEmpty())
-        return getDistinctGrinderSettings();
-
-    // Settings are per-shot dial-in (grinder_setting stays on shots); the grinder
-    // model resolves through the equipment_id pointer (task 4.2), folded by
-    // grinderModelMatchSql().
-    QStringList settings = queryDistinctList(
-        QStringLiteral("SELECT DISTINCT grinder_setting FROM shots WHERE %1 "
-                       "AND grinder_setting IS NOT NULL AND grinder_setting != '' "
-                       "ORDER BY grinder_setting").arg(grinderModelMatchSql("?")),
-        {grinderModel});
-    sortGrinderSettings(settings);
-    return settings;
 }
 
 // Say what was derived and from how much, ONCE per (grinder, sample size, answer).

@@ -500,37 +500,7 @@ private slots:
     }
 
     // ==========================================
-    // withSetpoint immutability
-    // ==========================================
-
-    void withSetpointFlowPump() {
-        ProfileFrame original = makeFrame("flow");
-        original.flow = 2.0;
-        original.temperature = 93.0;
-
-        ProfileFrame copy = original.withSetpoint(3.5, 88.0);
-        QCOMPARE(copy.flow, 3.5);
-        QCOMPARE(copy.temperature, 88.0);
-        // Original unchanged
-        QCOMPARE(original.flow, 2.0);
-        QCOMPARE(original.temperature, 93.0);
-    }
-
-    void withSetpointPressurePump() {
-        ProfileFrame original = makeFrame("pressure");
-        original.pressure = 9.0;
-        original.temperature = 93.0;
-
-        ProfileFrame copy = original.withSetpoint(6.0, 88.0);
-        QCOMPARE(copy.pressure, 6.0);
-        QCOMPARE(copy.temperature, 88.0);
-        // Original unchanged
-        QCOMPARE(original.pressure, 9.0);
-        QCOMPARE(original.temperature, 93.0);
-    }
-
-    // ==========================================
-    // isFlowControl / needsExtensionFrame
+    // isFlowControl
     // ==========================================
 
     void isFlowControl() {
@@ -539,17 +509,6 @@ private slots:
 
         ProfileFrame pressure = makeFrame("pressure");
         QVERIFY(!pressure.isFlowControl());
-    }
-
-    void needsExtensionFrame() {
-        // de1app binary.tcl line 971: extension frame when max_flow_or_pressure != 0
-        ProfileFrame withLimiter = makeFrame();
-        withLimiter.maxFlowOrPressure = 6.0;
-        QVERIFY(withLimiter.needsExtensionFrame());
-
-        ProfileFrame noLimiter = makeFrame();
-        noLimiter.maxFlowOrPressure = 0.0;
-        QVERIFY(!noLimiter.needsExtensionFrame());
     }
 
     // ==========================================

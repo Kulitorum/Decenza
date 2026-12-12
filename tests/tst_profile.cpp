@@ -1757,22 +1757,6 @@ private slots:
         QCOMPARE(pf.getTriggerVal(), 0.0);  // exitIf=false → 0
     }
 
-    void withSetpointImmutability() {
-        ProfileFrame original;
-        original.pump = "flow";
-        original.flow = 2.0;
-        original.pressure = 9.0;
-        original.temperature = 93.0;
-
-        ProfileFrame copy = original.withSetpoint(3.5, 88.0);
-        QCOMPARE(copy.flow, 3.5);
-        QCOMPARE(copy.temperature, 88.0);
-
-        // Original unchanged
-        QCOMPARE(original.flow, 2.0);
-        QCOMPARE(original.temperature, 93.0);
-    }
-
     // ==========================================
     // D-Flow frame generation (de1app dflow_generate_frames)
     // ==========================================

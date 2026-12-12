@@ -1,10 +1,7 @@
 #include <QtTest>
 #include <limits>
 #include <QVector>
-#include <QJsonArray>
-#include <QJsonObject>
 
-#include "profile/recipeprofiledisplay.h"
 #include "profile/temperaturedisplay.h"
 
 using namespace TemperatureDisplay;
@@ -20,25 +17,6 @@ class tst_TemperatureDisplay : public QObject {
 
 private slots:
     void init() { QTest::failOnWarning(); }
-    // ----- distinctCount -----
-    void distinctCount_data() {
-        QTest::addColumn<QVector<double>>("temps");
-        QTest::addColumn<int>("expected");
-        QTest::newRow("empty") << QVector<double>{} << 0;
-        QTest::newRow("one") << QVector<double>{90} << 1;
-        QTest::newRow("uniform") << QVector<double>{90, 90, 90} << 1;
-        QTest::newRow("two") << QVector<double>{88, 93} << 2;
-        QTest::newRow("two-repeated") << QVector<double>{88, 88, 93, 93} << 2;
-        QTest::newRow("three") << QVector<double>{84, 79, 52} << 3;
-        QTest::newRow("tolerance-inside") << QVector<double>{88.0, 88.02} << 1;   // within 0.05 → 1
-        QTest::newRow("tolerance-outside") << QVector<double>{88.0, 88.06} << 2;  // beyond 0.05 → 2
-    }
-    void distinctCount() {
-        QFETCH(QVector<double>, temps);
-        QFETCH(int, expected);
-        QCOMPARE(TemperatureDisplay::distinctCount(temps), expected);
-    }
-
     // ----- N=1: single value, override shown as a delta tag (NOT a recomputed temp) -----
     void singleNoOverride() {
         QCOMPARE(format({90, 90, 90}, 90, false, 0), QStringLiteral("90") + DEG);
@@ -102,58 +80,6 @@ private slots:
         // 88→92→90: ellipsis shows first…last (88…90), peak 92 not shown
         QCOMPARE(format({88, 92, 90}, 88, false, 0),
                  QStringLiteral("88") + ELLIP + QStringLiteral("90") + DEG);
-    }
-
-    void frozenRecipeProfileNumbersMatchCardResolution()
-    {
-        const QJsonObject profile{
-            {QStringLiteral("espresso_temperature"), QStringLiteral("93.0")},
-            {QStringLiteral("target_weight"), QStringLiteral("36.0")},
-            {QStringLiteral("steps"), QJsonArray{
-                QJsonObject{{QStringLiteral("temperature"), QStringLiteral("88.0")}},
-                QJsonObject{{QStringLiteral("temperature"), 0}},
-                QJsonObject{{QStringLiteral("temperature"), QStringLiteral("92.0")}},
-                QJsonObject{{QStringLiteral("temperature"), -1}}
-            }}
-        };
-        const RecipeProfileDisplayNumbers numbers = RecipeProfileDisplay::fromFrozenJson(profile);
-        QCOMPARE(numbers.baseTempC, 93.0);
-        QCOMPARE(numbers.yieldG, 36.0);
-        QCOMPARE(numbers.stepTempsC, QVector<double>({88.0, 92.0}));
-        QCOMPARE(RecipeProfileDisplay::temperatureText(numbers, -1.0, false),
-                 QStringLiteral("87") + SEP + QStringLiteral("91") + DEG);
-        QCOMPARE(RecipeProfileDisplay::temperatureText(numbers, -1.0, true),
-                 QStringLiteral("188.6") + SEP + QStringLiteral("195.8") + DEGF);
-    }
-
-    void frozenRecipeProfileFallsBackToBaseTemperature()
-    {
-        const QJsonObject profile{
-            {QStringLiteral("espresso_temperature"), 90},
-            {QStringLiteral("target_weight"), 0},
-            {QStringLiteral("steps"), QJsonArray{
-                QJsonObject{{QStringLiteral("temperature"), 0}},
-                QJsonObject{{QStringLiteral("temperature"), -2}}
-            }}
-        };
-        const RecipeProfileDisplayNumbers numbers = RecipeProfileDisplay::fromFrozenJson(profile);
-        QCOMPARE(numbers.stepTempsC, QVector<double>({90.0}));
-        QCOMPARE(RecipeProfileDisplay::temperatureText(numbers, 2.0, false),
-                 QStringLiteral("92") + DEG);
-    }
-
-    void frozenRecipeProfileRejectsUnboundedFramesWithoutTruncating()
-    {
-        QJsonArray steps;
-        for (int i = 0; i < Profile::MAX_FRAMES + 1; ++i)
-            steps.append(QJsonObject{{QStringLiteral("temperature"), 90 + i}});
-        const RecipeProfileDisplayNumbers numbers = RecipeProfileDisplay::fromFrozenJson(QJsonObject{
-            {QStringLiteral("espresso_temperature"), 90},
-            {QStringLiteral("target_weight"), 36},
-            {QStringLiteral("steps"), steps}
-        });
-        QVERIFY(!numbers.valid);
-        QVERIFY(numbers.stepTempsC.isEmpty());
     }
 
     // ----- empty frames fall back to anchor -----

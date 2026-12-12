@@ -35,9 +35,6 @@ double cDeltaToDisplay(double deltaCelsius, bool fahrenheit);
 double displayToCDelta(double deltaDisplay, bool fahrenheit);
 QString unitSuffix(bool fahrenheit);
 
-// Number of distinct temperatures among the frames (within 0.05°C tolerance).
-int distinctCount(const QVector<double>& stepTemps);
-
 // Render the temperature segment.
 //   stepTemps   – per-frame temperatures in frame order (may be empty)
 //   anchorTemp  – the profile's espressoTemperature; the override delta is

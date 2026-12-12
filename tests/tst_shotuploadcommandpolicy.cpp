@@ -60,20 +60,6 @@ private slots:
         QVERIFY(!ShotUploadCommandPolicy::decode(QStringLiteral("recoverVisualizer"),
                                                  invalid, &command, &reason));
     }
-
-    void completionMustMatchNonemptyOwnerAndOperation()
-    {
-        QVERIFY(ShotUploadCommandPolicy::validCompletionOwner(
-            QStringLiteral("request-1"), QStringLiteral("linkDecent"),
-            QStringLiteral("request-1"), QStringLiteral("linkDecent")));
-        QVERIFY(!ShotUploadCommandPolicy::validCompletionOwner({}, {}, {}, {}));
-        QVERIFY(!ShotUploadCommandPolicy::validCompletionOwner(
-            QStringLiteral("request-2"), QStringLiteral("linkDecent"),
-            QStringLiteral("request-1"), QStringLiteral("linkDecent")));
-        QVERIFY(!ShotUploadCommandPolicy::validCompletionOwner(
-            QStringLiteral("request-1"), QStringLiteral("unlinkDecent"),
-            QStringLiteral("request-1"), QStringLiteral("linkDecent")));
-    }
 };
 
 QTEST_GUILESS_MAIN(ShotUploadCommandPolicyTest)

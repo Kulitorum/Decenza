@@ -151,10 +151,4 @@ struct ProfileFrame {
 
     // Check if this frame uses flow control (vs pressure control)
     bool isFlowControl() const { return pump == "flow"; }
-
-    // Check if this frame needs an extension frame (for limiters)
-    bool needsExtensionFrame() const { return maxFlowOrPressure > 0; }
-
-    // Create a copy with new setpoint values (for direct control)
-    ProfileFrame withSetpoint(double pressureOrFlow, double temp) const;
 };

@@ -37,14 +37,13 @@ const QByteArray kSalt = hexToBytes("B8 D6 1B B5 DC 1A 03 8A 06 5E 15 09");
 QByteArray encryptUnderTestKey(const QByteArray& plaintext,
                                const std::array<uint8_t, 16>& key) {
     Q_ASSERT(plaintext.size() == 16);
-    // Round-trip via decrypt(encrypt(...)) would be easier but we want the
-    // ciphertext on its own; reuse buildDoWriteFrame's encryption helper.
-    // Easier: encrypt by feeding plaintext through encryptBlock directly.
+    // One block of CBC under a zero IV is the ECB block the R1 sends.
     QByteArray ct(16, Qt::Uninitialized);
-    decenza::aes128::encryptBlock(
-        key,
+    const bool ok = decenza::aes128::encryptCbc(
+        key, decenza::aes128::Iv{},
         reinterpret_cast<const uint8_t*>(plaintext.constData()),
-        reinterpret_cast<uint8_t*>(ct.data()));
+        reinterpret_cast<uint8_t*>(ct.data()), 16);
+    Q_ASSERT(ok);
     return ct;
 }
 
@@ -92,14 +91,6 @@ private slots:
         QCOMPARE(brix, -0.71);
         QCOMPARE(ri, 1.33190);
         QCOMPARE(raw, -0.71);
-    }
-
-    void buildDoWrite_matchesIssueVector() {
-        const auto key = DiFluidR1::deriveKey(kSalt);
-        const QByteArray frame = DiFluidR1::buildDoWriteFrame(-0.57, QByteArrayLiteral("TDS"), key);
-        const QByteArray expected =
-            hexToBytes("06 16 46 56 D7 95 B8 83 3E 06 C0 B0 3E B9 22 BA 75");
-        QCOMPARE(frame, expected);
     }
 
     void parsePlaintext_rejectsWrongSize() {

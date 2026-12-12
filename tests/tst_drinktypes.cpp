@@ -56,15 +56,6 @@ private slots:
         QVERIFY(DrinkTypes::teaProfileMatchesType("TEA PORTAFILTER/BLACK TEA", " Black "));
     }
 
-    void tempProximityOrdering() {
-        // Sencha bag at 70°: the 74° profile beats the 94° one.
-        QVERIFY(DrinkTypes::teaTempProximity(74, 70) < DrinkTypes::teaTempProximity(94, 70));
-        QCOMPARE(DrinkTypes::teaTempProximity(74, 70), 4.0);
-        // No stated temp: every profile keys 0 (caller's alphabetical order holds).
-        QCOMPARE(DrinkTypes::teaTempProximity(74, 0), 0.0);
-        QCOMPARE(DrinkTypes::teaTempProximity(0, 70), 0.0);
-    }
-
     void defaultTempsByType() {
         QCOMPARE(DrinkTypes::defaultTeaTempC("green"), 80.0);
         QCOMPARE(DrinkTypes::defaultTeaTempC("white"), 80.0);

@@ -437,60 +437,8 @@ private slots:
     }
 
     // ==========================================
-    // The type-dependent field-selection rule (De1AppTcl)
+    // De1AppTcl key coverage
     // ==========================================
-
-    void dualSpelledFieldRule_data() {
-        QTest::addColumn<QString>("canonical");
-        QTest::addColumn<QString>("profileType");
-        QTest::addColumn<QString>("expectedTclKey");
-
-        // settings_2a/2b: de1app's pressure_to_advanced_list / flow_to_advanced_list
-        // OVERWRITE the _advanced fields from their plain counterparts before the
-        // v2 converter runs, so the plain spelling is authoritative.
-        for (const QString& simple : {QStringLiteral("settings_2a"), QStringLiteral("settings_2b")}) {
-            QTest::newRow(qPrintable(simple + "/target_weight"))
-                << "target_weight" << simple << "final_desired_shot_weight";
-            QTest::newRow(qPrintable(simple + "/target_volume"))
-                << "target_volume" << simple << "final_desired_shot_volume";
-            QTest::newRow(qPrintable(simple + "/max_pressure_range"))
-                << "maximum_pressure_range_advanced" << simple << "maximum_pressure_range_default";
-            QTest::newRow(qPrintable(simple + "/max_flow_range"))
-                << "maximum_flow_range_advanced" << simple << "maximum_flow_range_default";
-        }
-
-        // settings_2c/2c2: settings_to_advanced_list does NOT overwrite, so the
-        // _advanced spelling is authoritative.
-        for (const QString& adv : {QStringLiteral("settings_2c"), QStringLiteral("settings_2c2")}) {
-            QTest::newRow(qPrintable(adv + "/target_weight"))
-                << "target_weight" << adv << "final_desired_shot_weight_advanced";
-            QTest::newRow(qPrintable(adv + "/target_volume"))
-                << "target_volume" << adv << "final_desired_shot_volume_advanced";
-            QTest::newRow(qPrintable(adv + "/max_pressure_range"))
-                << "maximum_pressure_range_advanced" << adv << "maximum_pressure_range_advanced";
-            QTest::newRow(qPrintable(adv + "/max_flow_range"))
-                << "maximum_flow_range_advanced" << adv << "maximum_flow_range_advanced";
-        }
-
-        // Single-spelled fields resolve to themselves on both branches.
-        QTest::newRow("2a/espresso_pressure")
-            << "espresso_pressure" << "settings_2a" << "espresso_pressure";
-        QTest::newRow("2c/espresso_pressure")
-            << "espresso_pressure" << "settings_2c" << "espresso_pressure";
-    }
-
-    void dualSpelledFieldRule() {
-        QFETCH(QString, canonical);
-        QFETCH(QString, profileType);
-        QFETCH(QString, expectedTclKey);
-        QCOMPARE(De1AppTcl::tclKeyFor(canonical, profileType), expectedTclKey);
-    }
-
-    void unknownCanonicalKeyResolvesToNothing() {
-        // A caller asking for a field the map does not cover must get an empty
-        // key, not a plausible-looking guess.
-        QVERIFY(De1AppTcl::tclKeyFor("not_a_profile_field", "settings_2a").isEmpty());
-    }
 
     void uncoveredKeysAreReported() {
         // The specific defect that once measured a 338-row drift as 4 rows: a

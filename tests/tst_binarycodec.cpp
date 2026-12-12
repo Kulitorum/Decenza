@@ -345,36 +345,6 @@ private slots:
         QCOMPARE(decoded, expectedDecoded);
     }
 
-    // ===== U24P0: 24-bit big-endian integer =====
-
-    void u24p0Endianness() {
-        QByteArray encoded = BinaryCodec::encodeU24P0(0x123456);
-        QCOMPARE(encoded.size(), 3);
-        QCOMPARE(uint8_t(encoded[0]), uint8_t(0x12));
-        QCOMPARE(uint8_t(encoded[1]), uint8_t(0x34));
-        QCOMPARE(uint8_t(encoded[2]), uint8_t(0x56));
-    }
-
-    void u24p0RoundTrip() {
-        uint32_t value = 0xABCDEF;
-        QByteArray encoded = BinaryCodec::encodeU24P0(value);
-        uint32_t decoded = BinaryCodec::decodeU24P0(encoded);
-        QCOMPARE(decoded, value);
-    }
-
-    void u24p0ThreeCharOverload() {
-        uint32_t decoded = BinaryCodec::decodeU24P0(0x12, 0x34, 0x56);
-        QCOMPARE(decoded, uint32_t(0x123456));
-    }
-
-    void u24p0EmptyBuffer() {
-        QCOMPARE(BinaryCodec::decodeU24P0(QByteArray()), uint32_t(0));
-    }
-
-    void u24p0ShortBuffer() {
-        QCOMPARE(BinaryCodec::decodeU24P0(QByteArray(2, 0)), uint32_t(0));
-    }
-
     // ===== U32P0: 32-bit big-endian integer =====
 
     void u32p0Endianness() {
@@ -436,33 +406,6 @@ private slots:
 
     void shortBEShortBuffer() {
         QCOMPARE(BinaryCodec::decodeShortBE(QByteArray(1, 0), 0), uint16_t(0));
-    }
-
-    // ===== SignedShortBE =====
-
-    void signedShortBENegative() {
-        // -100 in 16-bit two's complement = 0xFF9C
-        QByteArray encoded(2, 0);
-        encoded[0] = char(0xFF);
-        encoded[1] = char(0x9C);
-        int16_t decoded = BinaryCodec::decodeSignedShortBE(encoded, 0);
-        QCOMPARE(decoded, int16_t(-100));
-    }
-
-    void signedShortBEPositive() {
-        QByteArray encoded = BinaryCodec::encodeShortBE(500);
-        int16_t decoded = BinaryCodec::decodeSignedShortBE(encoded, 0);
-        QCOMPARE(decoded, int16_t(500));
-    }
-
-    void signedShortBEZero() {
-        QByteArray encoded = BinaryCodec::encodeShortBE(0);
-        int16_t decoded = BinaryCodec::decodeSignedShortBE(encoded, 0);
-        QCOMPARE(decoded, int16_t(0));
-    }
-
-    void signedShortBEShortBuffer() {
-        QCOMPARE(BinaryCodec::decodeSignedShortBE(QByteArray(1, 0), 0), int16_t(0));
     }
 
     // ===== Sensor calibration record (A012) =====

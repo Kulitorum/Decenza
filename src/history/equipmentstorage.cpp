@@ -389,10 +389,8 @@ void EquipmentStorage::requestRestorePackageInternal(
 {
     const QPointer<QObject> safeContext(context);
     if (m_dbPath.isEmpty()) {
-        if (emitLegacySignals) {
-            emit packageUpdateFailed(packageId, QStringLiteral("dbUnavailable"));
+        if (emitLegacySignals)
             emit packageUpdated(packageId, false);
-        }
         if (completion && safeContext)
             completion(packageId, packageId, false, QStringLiteral("dbUnavailable"));
         return;
@@ -406,11 +404,8 @@ void EquipmentStorage::requestRestorePackageInternal(
         [this, packageId, ok, failReason, safeContext,
          callback = std::move(completion), emitLegacySignals](bool dbOpened) {
             if (!dbOpened) *failReason = QStringLiteral("dbUnavailable");
-            if (emitLegacySignals) {
-                if (!*ok && !failReason->isEmpty())
-                    emit packageUpdateFailed(packageId, *failReason);
+            if (emitLegacySignals)
                 emit packageUpdated(packageId, *ok);
-            }
             if (*ok)
                 emit packagesChanged();
             if (callback && safeContext)
@@ -580,7 +575,7 @@ void EquipmentStorage::requestUpdatePackageImpl(
         return;
     }
     auto success = std::make_shared<bool>(false);
-    // Set when the failure has a caller-actionable cause (see packageUpdateFailed).
+    // Set when the failure has a caller-actionable cause.
     auto failReason = std::make_shared<QString>();
     // Grinder identity edits honor copy-on-write/merge and may return a DIFFERENT
     // package id (a fork or a merge target); the result is emitted so the caller
@@ -776,9 +771,6 @@ void EquipmentStorage::requestUpdatePackageImpl(
         // terminal status callers wait on.
         [this, packageId, resultId, success, failReason, contextGuard, completion,
          emitLegacyCompletionSignals](bool) {
-            // Reason first, so a listener can record it before the terminal status.
-            if (emitLegacyCompletionSignals && !*success && !failReason->isEmpty())
-                emit packageUpdateFailed(*resultId, *failReason);
             // Before packageUpdated: a surface that re-activates the result id on
             // packageUpdated must find caches already following the fork.
             if (*success && *resultId != packageId)

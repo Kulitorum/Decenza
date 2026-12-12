@@ -21,12 +21,6 @@ public:
         return simulationMode && simulatorAttached;
     }
 
-    static bool canExecute(const QString& operation, bool simulationMode,
-                           bool simulatorAttached)
-    {
-        return supported(operation) && simulatorAvailable(simulationMode, simulatorAttached);
-    }
-
     static QVariantMap snapshot(bool simulationMode, bool simulatorAttached,
                                 const QVariantList& ledColors, bool stopPressed,
                                 int activeFunction)

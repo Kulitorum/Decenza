@@ -4902,7 +4902,7 @@ private slots:
         });
     }
     // ==========================================
-    // Grind step derivation and the distinct-value getters
+    // Grind step derivation
     // ==========================================
     //
     // Not migration tests — nothing here touches the schema. They live in this
@@ -4929,15 +4929,6 @@ private slots:
             }
         });
     }
-
-    // ==========================================
-    // Grind step derivation and the distinct-value getters.
-    //
-    // NOT migration tests — nothing below touches the schema. They live here
-    // because this file already owns the DB fixtures and links decenza_shotlib,
-    // and a separate target for nine tests would cost a build target to buy
-    // nothing but a better filename.
-    // ==========================================
 
     // THE regression test for this change. The step derived correctly as 0.25 and
     // was then lost: it lived behind a distinct-cache key, an invalidation cleared
@@ -4993,38 +4984,6 @@ private slots:
             }
         });
         QCOMPARE(s.grindStepForGrinder("Zero"), 0.25);
-        s.close();
-        QTRY_VERIFY(s.isDbWorkIdle());
-    }
-
-    // The getters read the database, so a write is visible to the very next call
-    // with no signal in between. Before this change they returned a cached list
-    // and the new value appeared only once an async refresh had landed — and for
-    // composite keys like this one, often never.
-    void distinctSettingsSeeWritesImmediately() {
-        QString path = freshDbPath();
-        initAndClose(path);
-        seedQuarterStepHistory(path, QStringLiteral("Zero"), 6);
-
-        ShotHistoryStorage s;
-        QVERIFY(s.initialize(path));
-        const qsizetype before = s.getDistinctGrinderSettingsForGrinder("Zero").size();
-        QVERIFY(before > 0);
-
-        withRawDb(path, "distinct_after_write", [](QSqlDatabase& db) {
-            ShotRow r;
-            r.uuid = QStringLiteral("uuid-distinct-new");
-            r.timestamp = QDateTime::currentSecsSinceEpoch() + 1;
-            r.profileName = QStringLiteral("p");
-            r.grinderBrand = QStringLiteral("Niche");
-            r.grinderModel = QStringLiteral("Zero");
-            r.grinderSetting = QStringLiteral("42.5");   // not on the seeded lattice
-            QVERIFY(insertShot(db, r) > 0);
-        });
-
-        const QStringList after = s.getDistinctGrinderSettingsForGrinder("Zero");
-        QCOMPARE(after.size(), before + 1);
-        QVERIFY2(after.contains("42.5"), "a live getter must see a write immediately");
         s.close();
         QTRY_VERIFY(s.isDbWorkIdle());
     }
@@ -5143,10 +5102,9 @@ private slots:
     }
 
     // The SQL orders lexicographically, so "10" sorts before "9". sortGrinderSettings()
-    // re-sorts numerically, and GrindRowSource pushes this list onto the wheel IN
-    // LIST ORDER — so the ordering is directly user-visible. Nothing asserted it:
-    // deleting the sortGrinderSettings() call left the whole suite green.
-    void distinctSettingsAreSortedNumerically() {
+    // re-sorts numerically, and GrindRowSource pushes observedSettings onto the
+    // wheel in list order, so the order is user-visible.
+    void grindContextSortsObservedSettingsNumerically() {
         QString path = freshDbPath();
         initAndClose(path);
         withRawDb(path, "sort_seed", [](QSqlDatabase& db) {
@@ -5166,40 +5124,12 @@ private slots:
 
         ShotHistoryStorage s;
         QVERIFY(s.initialize(path));
-        const QStringList got = s.getDistinctGrinderSettingsForGrinder("Zero");
-        QCOMPARE(got, QStringList({ "2", "9", "10", "11" }));
-        s.close();
-        QTRY_VERIFY(s.isDbWorkIdle());
-    }
-
-    // getDistinctGrinderBurrsForModel binds brand and model POSITIONALLY. A
-    // transposition returns an empty list, which is indistinguishable from "no
-    // burrs recorded" — silent, and the only getter with two positional binds.
-    void distinctBurrsBindBrandAndModelInOrder() {
-        QString path = freshDbPath();
-        initAndClose(path);
-        withRawDb(path, "burrs_seed", [](QSqlDatabase& db) {
-            const qint64 now = QDateTime::currentSecsSinceEpoch();
-            // Two models under ONE brand, so a swapped bind cannot accidentally match.
-            const char* models[] = { "Zero", "Duo" };
-            const char* burrs[]  = { "Steel", "Ceramic" };
-            for (int i = 0; i < 2; ++i) {
-                ShotRow r;
-                r.uuid = QStringLiteral("uuid-burrs-%1").arg(i);
-                r.timestamp = now - i * 60;
-                r.profileName = QStringLiteral("p");
-                r.grinderBrand = QStringLiteral("Niche");
-                r.grinderModel = QString::fromLatin1(models[i]);
-                r.grinderBurrs = QString::fromLatin1(burrs[i]);
-                r.grinderSetting = QStringLiteral("5");
-                QVERIFY(insertShot(db, r) > 0);
-            }
-        });
-
-        ShotHistoryStorage s;
-        QVERIFY(s.initialize(path));
-        QCOMPARE(s.getDistinctGrinderBurrsForModel("Niche", "Zero"), QStringList({ "Steel" }));
-        QCOMPARE(s.getDistinctGrinderBurrsForModel("Niche", "Duo"),  QStringList({ "Ceramic" }));
+        QSignalSpy ready(&s, &ShotHistoryStorage::grindContextRequestReady);
+        s.requestGrindContextForRequest(QStringLiteral("sort"), QStringLiteral("Zero"));
+        QTRY_COMPARE(ready.count(), 1);
+        QCOMPARE(ready.at(0).at(2).toString(), QString());
+        QCOMPARE(ready.at(0).at(1).toMap().value(QStringLiteral("observedSettings")).toStringList(),
+                 QStringList({ "2", "9", "10", "11" }));
         s.close();
         QTRY_VERIFY(s.isDbWorkIdle());
     }

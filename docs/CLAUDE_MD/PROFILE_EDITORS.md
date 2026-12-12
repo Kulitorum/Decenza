@@ -917,8 +917,8 @@ The same dispatch appears on de1app's save path (`profile.tcl:692-695`), so the 
 an import-only quirk — it is how de1app defines these fields.
 
 **The rule lives in `src/profile/de1apptclfields.h` (`De1AppTcl`), not in the reader.**
-`Profile::loadFromTclString()` and `profile_sync` both resolve keys through
-`De1AppTcl::valueFor()` / `tclKeyFor()`, so the importer and the drift gate cannot disagree
+`Profile::loadFromTclString()` (`De1AppTcl::readScalar()`) and `profile_sync`
+(`De1AppTcl::compareScalars()`) both resolve keys through its field table, so the importer and the drift gate cannot disagree
 about which spelling wins. Restating the rule in either one is how the 338-row drift below
 went unnoticed. The same table also carries de1app's **absent-key values**: a profile that
 omits `maximum_flow` / `maximum_pressure` runs with *no* limiter in de1app

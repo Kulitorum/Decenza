@@ -1079,45 +1079,6 @@ private slots:
                  "HistoryBlock must still emit Tasting Feedback section");
     }
 
-    // Openspec optimize-dialing-context-payload, task 10.4: buildHistoryContext
-    // hoists Profile + steps to a single header at the top of its
-    // output rather than emitting them per shot.
-    void buildHistoryContext_hoistsProfileAndStepsToSingleHeader()
-    {
-        QVariantList shots;
-        for (int i = 0; i < 3; ++i) {
-            QVariantMap m;
-            m["id"] = i + 1;
-            m["timestampIso"] = QStringLiteral("2026-04-30T10:0%1:00").arg(i);
-            m["profileName"] = QStringLiteral("80's Espresso");
-            m["doseWeightG"] = 18.0;
-            m["finalWeightG"] = 36.0 + i;  // small variation
-            m["durationSec"] = 30.0;
-            // Minimal valid profile JSON so describeFramesFromJson returns something.
-            m["profileJson"] = QStringLiteral(
-                R"({"version":2,"title":"80's Espresso","steps":[)"
-                R"({"name":"preinfusion","seconds":8,"flow":4.0,"temperature":92,"transition":"fast"},)"
-                R"({"name":"pour","seconds":22,"pressure":9.0,"temperature":92,"transition":"smooth"}]})");
-            shots.append(m);
-        }
-
-        const QString out = ShotSummarizer::buildHistoryContext(shots);
-
-        // Single Profile header at top.
-        QVERIFY2(out.contains(QStringLiteral("### Profile: 80's Espresso")),
-                 "history context must emit the Profile header once at the top");
-        QCOMPARE(out.count(QStringLiteral("### Profile:")), 1);
-        // The steps (## Profile Steps ...) are hoisted to the same top
-        // section, so it appears at most once in the whole output.
-        QVERIFY2(out.count(QStringLiteral("## Profile Steps")) <= 1,
-                 "Profile Steps must appear at most once in history context");
-        // Per-shot blocks must NOT carry the per-shot Profile/Steps lines.
-        QVERIFY2(!out.contains(QStringLiteral("- Profile: ")),
-                 "per-shot blocks must not carry `- Profile:` lines");
-        QVERIFY2(!out.contains(QStringLiteral("- Steps: ")),
-                 "per-shot blocks must not carry `- Steps:` lines");
-    }
-
     // openspec migrate-advisor-user-prompt-to-json: byte-stability is the
     // load-bearing precondition for prompt caching. Anthropic's cache_control
     // hits when the cached prefix is byte-equivalent to the new request, so

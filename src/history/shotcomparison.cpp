@@ -78,12 +78,6 @@ bool InputDiff::changed(const QString& key) const
     return f && f->state == FieldState::Changed;
 }
 
-bool InputDiff::anyDifference() const
-{
-    return std::any_of(fields.cbegin(), fields.cend(),
-                       [](const InputField& f) { return f.state != FieldState::Same; });
-}
-
 namespace {
 
 InputField numericField(const QString& key, const QString& unit,

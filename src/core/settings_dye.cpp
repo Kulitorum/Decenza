@@ -657,11 +657,6 @@ void SettingsDye::setDyeBeanBaseData(const QString& value) {
     }
 }
 
-void SettingsDye::clearBeanBaseLink() {
-    setDyeBeanBaseId(QString());
-    setDyeBeanBaseData(QString());
-}
-
 // Active bag
 
 int SettingsDye::activeRecipeId() const {

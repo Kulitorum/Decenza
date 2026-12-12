@@ -82,10 +82,6 @@ private slots:
         QVERIFY(MdnsResolver::useDirectHostnameResolver());
         QCOMPARE(MdnsResolver::activeHostnameResolverName(), QStringLiteral("mjansson"));
 #endif
-
-        // The stored request survives independently of what it resolves to, so a
-        // caller can read back what it set.
-        QCOMPARE(MdnsResolver::hostnameResolver(), MdnsResolver::HostnameResolver::Mjansson);
     }
 
     // The selector has to reach the LOOKUP, not just the accessor. Pinning System

@@ -15,7 +15,5 @@ struct Command {
 
 bool decode(const QString& operation, const QVariantMap& arguments,
             Command* command, QString* reason = nullptr);
-bool validCompletionOwner(const QString& requestId, const QString& operation,
-                          const QString& expectedId, const QString& expectedOperation);
 
 } // namespace ShotUploadCommandPolicy

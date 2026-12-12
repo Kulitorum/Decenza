@@ -536,17 +536,6 @@ QString ProfileFrame::toTclList() const {
     return QStringLiteral("{%1}").arg(parts.join(' '));
 }
 
-ProfileFrame ProfileFrame::withSetpoint(double pressureOrFlow, double temp) const {
-    ProfileFrame copy = *this;
-    if (copy.pump == "flow") {
-        copy.flow = pressureOrFlow;
-    } else {
-        copy.pressure = pressureOrFlow;
-    }
-    copy.temperature = temp;
-    return copy;
-}
-
 uint8_t ProfileFrame::computeFlags() const {
     // IgnoreLimit controls the HEADER-level MinimumPressure/MaximumFlow limits,
     // NOT the per-frame extension frame limiters. De1app always sets this flag.

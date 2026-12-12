@@ -79,10 +79,6 @@ bool runCbc(const Key& key, const Iv& iv, const uint8_t* in, uint8_t* out, size_
 
 } // namespace
 
-void encryptBlock(const Key& key, const uint8_t in[16], uint8_t out[16]) {
-    runOrZero(key, nullptr, in, out, 16, /*encrypt=*/true);
-}
-
 void decryptBlock(const Key& key, const uint8_t in[16], uint8_t out[16]) {
     runOrZero(key, nullptr, in, out, 16, /*encrypt=*/false);
 }

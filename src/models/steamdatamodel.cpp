@@ -125,14 +125,10 @@ bool SteamDataModel::replaceSnapshot(qint64 revision, double rawTime,
                                      const QVector<QPointF>& flowGoals)
 {
     if (revision < 0 || revision > SteamGraphValidation::MaximumExactJsonInteger
-        || !SteamGraphValidation::curve(pressure, SteamGraphValidation::MaximumSamples,
-                                        QStringLiteral("pressure"))
-        || !SteamGraphValidation::curve(flow, SteamGraphValidation::MaximumSamples,
-                                        QStringLiteral("flow"))
-        || !SteamGraphValidation::curve(temperature, SteamGraphValidation::MaximumSamples,
-                                        QStringLiteral("temperature"))
-        || !SteamGraphValidation::curve(flowGoals, SteamGraphValidation::MaximumGoalPoints,
-                                        QStringLiteral("flow goals"))
+        || !SteamGraphValidation::curve(pressure, SteamGraphValidation::MaximumSamples)
+        || !SteamGraphValidation::curve(flow, SteamGraphValidation::MaximumSamples)
+        || !SteamGraphValidation::curve(temperature, SteamGraphValidation::MaximumSamples)
+        || !SteamGraphValidation::curve(flowGoals, SteamGraphValidation::MaximumGoalPoints)
         || !SteamGraphValidation::samples(rawTime, pressure, flow, temperature))
         return false;
 
@@ -180,14 +176,14 @@ bool SteamDataModel::appendSnapshot(qint64 baseRevision, qint64 revision, double
         || revision > SteamGraphValidation::MaximumExactJsonInteger
         || rawTime < m_rawTime
         || m_pressurePoints.size() + pressure.size() > SteamGraphValidation::MaximumSamples
-        || !SteamGraphValidation::curve(pressure, SteamGraphValidation::MaximumSamples, {})
-        || !SteamGraphValidation::curve(flow, SteamGraphValidation::MaximumSamples, {})
-        || !SteamGraphValidation::curve(temperature, SteamGraphValidation::MaximumSamples, {})
+        || !SteamGraphValidation::curve(pressure, SteamGraphValidation::MaximumSamples)
+        || !SteamGraphValidation::curve(flow, SteamGraphValidation::MaximumSamples)
+        || !SteamGraphValidation::curve(temperature, SteamGraphValidation::MaximumSamples)
         || !SteamGraphValidation::samples(rawTime, pressure, flow, temperature)
         || (!pressure.isEmpty() && !m_pressurePoints.isEmpty()
             && pressure.first().x() < m_pressurePoints.last().x())
         || (flowGoals && !SteamGraphValidation::curve(*flowGoals,
-            SteamGraphValidation::MaximumGoalPoints, {}))) return false;
+            SteamGraphValidation::MaximumGoalPoints))) return false;
     const bool goalsChanged = flowGoals && m_flowGoalPoints != *flowGoals;
     const bool timeChanged = rawTime != m_rawTime || !pressure.isEmpty();
     const double nextMax = std::max(5.0, rawTime);

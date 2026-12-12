@@ -1,6 +1,5 @@
 #include "shotsummarizer.h"
 #include "shotanalysis.h"
-#include "../history/bagjoin.h"
 #include "../history/shothistory_types.h"  // HistoryPhaseMarker — passed to ShotAnalysis::analyzeShot
 #include "../profile/profile.h"
 #include "profileshapeindex.h"   // resolveProfileKb — title steps, then shape
@@ -961,110 +960,6 @@ QString ShotSummarizer::renderShotAnalysisProse(const ShotSummary& summary, Rend
     }
 
     return prompt;
-}
-
-QString ShotSummarizer::buildHistoryContext(const QVariantList& recentShots)
-{
-    if (recentShots.isEmpty()) return QString();
-
-    QString result;
-    QTextStream out(&result);
-
-    out << "## Recent Shot History (same profile family, newest first)\n\n";
-    out << "Use this to identify dial-in trends — what changed between shots and how it affected the result.\n\n";
-
-    // Convert each map entry to ShotProjection so the rest of this block reads
-    // fields with compile-time-checked names. The input is a QVariantList from
-    // ShotHistoryStorage::loadRecentShotsByKbIdStatic — that producer emits a
-    // map with the same keys as ShotProjection's Q_PROPERTYs, so the round-trip
-    // through fromVariantMap() is lossless for the fields read here.
-
-    // Per openspec optimize-dialing-context-payload (task 10.4): the
-    // input list is already filtered by profile_kb_id (loadRecentShotsByKbIdStatic),
-    // so every shot shares the same profile name and steps. Emit them
-    // once at the top instead of N× per shot. The first shot with a
-    // populated profileJson seeds the steps (all shots on the same KB
-    // family render to the same frame description).
-    QString profileName, profileSteps;
-    for (const QVariant& v : recentShots) {
-        const ShotProjection s = ShotProjection::fromVariantMap(v.toMap());
-        if (profileName.isEmpty() && !s.profileName.isEmpty())
-            profileName = s.profileName;
-        if (profileSteps.isEmpty() && !s.profileJson.isEmpty())
-            profileSteps = Profile::describeFramesFromJson(s.profileJson);
-        if (!profileName.isEmpty() && !profileSteps.isEmpty()) break;
-    }
-    if (!profileName.isEmpty()) {
-        out << "### Profile: " << profileName << "\n";
-        if (!profileSteps.isEmpty())
-            out << profileSteps << "\n";
-        else
-            out << "\n";
-    }
-
-    for (qsizetype i = 0; i < recentShots.size(); ++i) {
-        const ShotProjection shot = ShotProjection::fromVariantMap(recentShots[i].toMap());
-
-        // Skip entries with no meaningful data (corrupt or incomplete records)
-        if (shot.doseWeightG <= 0 && shot.finalWeightG <= 0 && shot.durationSec <= 0) continue;
-
-        const double ratio = shot.doseWeightG > 0 ? shot.finalWeightG / shot.doseWeightG : 0;
-
-        out << "### Shot " << (i + 1) << " (" << shot.timestampIso << ")\n";
-        // `Profile:` and the steps are hoisted to the single header above
-        // (task 10.4) — per-shot repetition was redundant, the input is
-        // already KB-filtered.
-        out << "- Dose: " << QString::number(shot.doseWeightG, 'f', 1) << "g → Yield: "
-            << QString::number(shot.finalWeightG, 'f', 1) << "g (1:" << QString::number(ratio, 'f', 1) << ")\n";
-        out << "- Duration: " << QString::number(shot.durationSec, 'f', 0) << "s\n";
-
-        // Grinder info
-        if (!shot.grinderBrand.isEmpty() || !shot.grinderModel.isEmpty() || !shot.grinderSetting.isEmpty()) {
-            out << "- Grinder: ";
-            if (!shot.grinderBrand.isEmpty()) out << shot.grinderBrand;
-            if (!shot.grinderModel.isEmpty()) {
-                if (!shot.grinderBrand.isEmpty()) out << " ";
-                out << shot.grinderModel;
-            }
-            if (!shot.grinderBurrs.isEmpty()) out << " with " << shot.grinderBurrs;
-            if (!shot.grinderSetting.isEmpty()) out << " @ " << shot.grinderSetting;
-            if (shot.rpm > 0) out << " " << shot.rpm << " RPM";  // pair RPM half
-            out << "\n";
-        }
-
-        // Temperature override
-        if (shot.temperatureOverrideC > 0) {
-            out << "- Temperature override: " << QString::number(shot.temperatureOverrideC, 'f', 1) << "°C\n";
-        }
-
-        // Bean info
-        if (!shot.beanBrand.isEmpty() || !shot.beanType.isEmpty()) {
-            out << "- Beans: " << BagJoin::beanLabel(shot.beanBrand, shot.beanType);
-            if (!shot.roastLevel.isEmpty()) out << " (" << shot.roastLevel << ")";
-            out << "\n";
-        }
-
-        // Extraction measurements
-        if (shot.drinkTdsPct > 0 || shot.drinkEyPct > 0) {
-            out << "- Extraction: ";
-            if (shot.drinkTdsPct > 0) out << "TDS " << QString::number(shot.drinkTdsPct, 'f', 2) << "%";
-            if (shot.drinkTdsPct > 0 && shot.drinkEyPct > 0) out << ", ";
-            if (shot.drinkEyPct > 0) out << "EY " << QString::number(shot.drinkEyPct, 'f', 1) << "%";
-            out << "\n";
-        }
-
-        // Score and tasting notes
-        if (shot.enjoyment0to100 > 0) {
-            out << "- Score: " << shot.enjoyment0to100 << "/100\n";
-        }
-        if (!shot.espressoNotes.isEmpty()) {
-            out << "- Notes: \"" << shot.espressoNotes << "\"\n";
-        }
-
-        out << "\n";
-    }
-
-    return result;
 }
 
 QString ShotSummarizer::systemPrompt(const QString& beverageType)

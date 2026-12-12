@@ -182,9 +182,7 @@ public:
     // detector observation lines with their `[warning] / [good]` tags).
     // Profile / intent / steps / Coffee / brand+model+burrs Grinder are
     // already absent from both `RenderMode` values of `buildUserPrompt`
-    // via tasks 8 and 9 — those strips do NOT extend to the separate
-    // `buildHistoryContext` static helper, which still emits per-shot
-    // grinder + bean lines (its callers don't hoist a setup header).
+    // via tasks 8 and 9.
     enum class RenderMode { Standalone, HistoryBlock };
 
     // Generate user prompt from summary.
@@ -240,9 +238,6 @@ public:
     // and `## Detector Observations` headers) — that path doesn't share
     // an envelope at all.
     QString buildShotAnalysisProse(const ShotSummary& summary) const;
-
-    // Format recent shot history as AI context (lightweight, no curve data)
-    static QString buildHistoryContext(const QVariantList& recentShots);
 
     // Get the system prompt based on beverage type
     static QString systemPrompt(const QString& beverageType = "espresso");

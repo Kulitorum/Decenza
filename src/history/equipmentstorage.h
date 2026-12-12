@@ -204,7 +204,7 @@ public:
                                             PackageCreateCompletion completion);
     Q_INVOKABLE void requestUpdatePackage(qint64 packageId, const QVariantMap& fields); // packageUpdated()
     // C++ request-scoped completion for HTTP callers. Existing QML callers keep
-    // using requestUpdatePackage() and the packageUpdated/packageUpdateFailed signals;
+    // using requestUpdatePackage() and the packageUpdated signal;
     // this path calls only its completion for terminal status, while still emitting
     // packageSuperseded/packagesChanged so native caches follow successful edits.
     void requestUpdatePackageWithCompletion(qint64 packageId, const QVariantMap& fields,
@@ -214,7 +214,7 @@ public:
                                             std::optional<QVariantMap> expectedEditable = std::nullopt);
     Q_INVOKABLE void requestMarkRemoved(qint64 packageId);                 // archive (packageUpdated)
     // Back into inventory. Refused for a forked package ("notArchived"):
-    // packageUpdateFailed, then packageUpdated(id, false).
+    // packageUpdated(id, false).
     Q_INVOKABLE void requestRestorePackage(qint64 packageId);
     void requestRestorePackageWithCompletion(qint64 packageId, QObject* context,
                                              PackageUpdateCompletion completion);
@@ -414,15 +414,6 @@ signals:
     void packageReady(qint64 packageId, const QVariantMap& package); // empty if not found
     void packageFailed(qint64 packageId, const QString& reason);
     void packageUpdated(qint64 packageId, bool success);
-    // Emitted immediately BEFORE packageUpdated(id, false) when the update failed
-    // for a reason the caller can act on — currently only "nameInUse"
-    // (block-duplicate-active-names). Additive: packageUpdated stays the terminal
-    // status every caller waits on; this only lets a surface report WHY, so the
-    // app, MCP and ShotServer can each name the SAME cause for a rename collision.
-    // The cause code and the emission ordering are what is shared — the wording of
-    // each surface's message is its own (a REST body and an inline form label do
-    // not read alike).
-    void packageUpdateFailed(qint64 packageId, const QString& reason);
     void packageDeleted(qint64 packageId, bool success);
     // An update forked or merged `fromId` into `toId` (recipes moved with it).
     // Emitted immediately BEFORE packageUpdated(toId, true).
