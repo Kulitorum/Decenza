@@ -338,7 +338,6 @@ void DE1Device::onTransportDisconnected() {
     m_commandedHotWaterTempC = -1.0;
     m_commandedHotWaterVolMl = -1;
     m_commandedGroupTargetC = -1.0;
-    m_lastShotSettingsWriteMs = 0;
     m_lastShotSettingsPayload.clear();
     m_shotSettingsNeedRetry = false;
     m_pendingShotSettings.clear();
@@ -2886,7 +2885,6 @@ void DE1Device::setShotSettings(double steamTemp, int steamDuration,
     m_commandedHotWaterTempC = hotWaterTemp;
     m_commandedHotWaterVolMl = hotWaterVolume;
     m_commandedGroupTargetC = groupTemp;
-    m_lastShotSettingsWriteMs = QDateTime::currentMSecsSinceEpoch();
     m_lastShotSettingsPayload = data;
     pushPendingShotSettings({steamTemp, steamDuration, hotWaterTemp,
                              hotWaterVolume, groupTemp});
@@ -3035,7 +3033,6 @@ void DE1Device::resendLastShotSettings() {
         .arg(m_commandedHotWaterTempC, 0, 'f', 1)
         .arg(m_commandedHotWaterVolMl)
         .arg(m_commandedGroupTargetC, 0, 'f', 2));
-    m_lastShotSettingsWriteMs = QDateTime::currentMSecsSinceEpoch();
     pushPendingShotSettings({m_commandedSteamTargetC, m_commandedSteamDurationSec,
                              m_commandedHotWaterTempC, m_commandedHotWaterVolMl,
                              m_commandedGroupTargetC});

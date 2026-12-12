@@ -415,8 +415,6 @@ public:
 
     // Get filter options with parent-based filtering (live reads)
     Q_INVOKABLE QStringList getDistinctGrinderBrands();
-    Q_INVOKABLE QStringList getDistinctGrinderBurrsForModel(const QString& grinderBrand, const QString& grinderModel);
-    Q_INVOKABLE QStringList getDistinctGrinderSettingsForGrinder(const QString& grinderModel);
 
     // Typical dial increment observed for a grinder, for the Grind quick-select
     // widget. Non-empty model → that grinder's settings; empty model → the full
@@ -818,7 +816,6 @@ private:
     // Run a SELECT DISTINCT against m_db and return the non-empty values.
     // THE single place these getters touch the database.
     QStringList queryDistinctList(const QString& sql, const QVariantList& binds = {});
-    QStringList getDistinctGrinderSettings();
     // Helper to apply smart sorting for grinder settings
     void sortGrinderSettings(QStringList& settings);
     // Connection-parameterised core of importShotRecord, so the import logic can

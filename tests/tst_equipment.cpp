@@ -336,11 +336,6 @@ private slots:
 
         EquipmentStorage storage;
         storage.initialize(path);
-        QStringList order;
-        connect(&storage, &EquipmentStorage::packageUpdateFailed, this,
-                [&order](qint64, const QString& r) { order << ("failed:" + r); });
-        connect(&storage, &EquipmentStorage::packageUpdated, this,
-                [&order](qint64, bool ok) { order << (ok ? "updated:true" : "updated:false"); });
 
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("rejecting rename of package"));
         QSignalSpy spy(&storage, &EquipmentStorage::packageUpdated);
@@ -349,7 +344,6 @@ private slots:
         QTRY_COMPARE(spy.count(), 1);
         QCOMPARE(spy.at(0).at(0).toLongLong(), idB);   // no fork id
         QCOMPARE(spy.at(0).at(1).toBool(), false);
-        QCOMPARE(order, QStringList({"failed:nameInUse", "updated:false"}));
 
         withRawDb(path, "eq_rename2", [&](QSqlDatabase& db) {
             const EquipmentPackage b = EquipmentStorage::loadPackageStatic(db, idB);

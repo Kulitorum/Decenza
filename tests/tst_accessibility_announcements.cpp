@@ -286,18 +286,6 @@ private slots:
         QCOMPARE(mgr.ttsCalls.size(), 0);
     }
 
-    void politeAndAssertiveHelpersRouteCorrectly() {
-        FakeAccessibilityManager mgr;
-        setup(mgr, /*enabled=*/true, /*tts=*/true, /*sr=*/true);
-
-        mgr.announcePolite("Polite text");
-        mgr.announceAssertive("Assertive text");
-
-        QCOMPARE(mgr.platformCalls.size(), 2);
-        QCOMPARE(mgr.platformCalls[0].assertive, false);
-        QCOMPARE(mgr.platformCalls[1].assertive, true);
-    }
-
     // setEnabled used to call m_tts->say() directly, bypassing the routing —
     // that meant the "Accessibility enabled" confirmation double-spoke when a
     // screen reader was on. Now it routes through routeAnnouncement(), so the

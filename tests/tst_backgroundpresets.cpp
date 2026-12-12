@@ -1042,16 +1042,6 @@ private slots:
         QCOMPARE(theme.backgroundPreset(), QStringLiteral("espresso"));
         QCOMPARE(theme.backgroundPattern(), QStringLiteral("dots"));
 
-        QTemporaryDir directory;
-        QVERIFY(directory.isValid());
-        const QString file = directory.filePath(QStringLiteral("theme.json"));
-        QVERIFY(theme.saveThemeToFile(file));
-        theme.setGlassChrome(false);
-        theme.clearBackground();
-        QVERIFY(theme.loadThemeFromFile(file));
-        QVERIFY(theme.glassChrome());
-        QCOMPARE(theme.backgroundPreset(), QStringLiteral("espresso"));
-
         theme.selectShotChartBackground(true);
         const auto appearance = theme.savedAppearance();
         theme.clearBackground();

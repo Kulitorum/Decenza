@@ -1965,15 +1965,6 @@ QString ShotHistoryStorage::grinderModelMatchSql(const QString& placeholder)
         .arg(placeholder);
 }
 
-QStringList ShotHistoryStorage::getDistinctGrinderSettings()
-{
-    QStringList settings = queryDistinctList(QStringLiteral(
-        "SELECT DISTINCT grinder_setting FROM shots "
-        "WHERE grinder_setting IS NOT NULL AND grinder_setting != '' ORDER BY grinder_setting"));
-    sortGrinderSettings(settings);
-    return settings;
-}
-
 void ShotHistoryStorage::requestDistinctBaristasForRequest(const QString& requestId)
 {
     if (!m_ready) {
@@ -2392,34 +2383,6 @@ QStringList ShotHistoryStorage::getDistinctGrinderBrands()
         QStringLiteral("SELECT DISTINCT brand FROM equipment_items "
                        "WHERE kind = 'grinder' AND brand IS NOT NULL AND brand != '' "
                        "ORDER BY brand"));
-}
-
-QStringList ShotHistoryStorage::getDistinctGrinderBurrsForModel(const QString& grinderBrand, const QString& grinderModel)
-{
-    // burrs lives in the grinder item's attrs JSON blob.
-    return queryDistinctList(
-        QStringLiteral("SELECT DISTINCT json_extract(attrs, '$.burrs') AS burrs FROM equipment_items "
-                       "WHERE kind = 'grinder' AND brand = ? AND model = ? "
-                       "AND burrs IS NOT NULL AND burrs != '' "
-                       "ORDER BY burrs"),
-        {grinderBrand, grinderModel});
-}
-
-QStringList ShotHistoryStorage::getDistinctGrinderSettingsForGrinder(const QString& grinderModel)
-{
-    if (grinderModel.isEmpty())
-        return getDistinctGrinderSettings();
-
-    // Settings are per-shot dial-in (grinder_setting stays on shots); the grinder
-    // model resolves through the equipment_id pointer (task 4.2), folded by
-    // grinderModelMatchSql().
-    QStringList settings = queryDistinctList(
-        QStringLiteral("SELECT DISTINCT grinder_setting FROM shots WHERE %1 "
-                       "AND grinder_setting IS NOT NULL AND grinder_setting != '' "
-                       "ORDER BY grinder_setting").arg(grinderModelMatchSql("?")),
-        {grinderModel});
-    sortGrinderSettings(settings);
-    return settings;
 }
 
 // Say what was derived and from how much, ONCE per (grinder, sample size, answer).

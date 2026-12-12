@@ -533,12 +533,6 @@ void ShotDataModel::addPhaseMarker(double time, const QString& label, int frameN
     emit phaseMarkersChanged();
 }
 
-QVariantList ShotDataModel::portalEcBounds(const QVariantList& samples) const {
-    PortalSamples::EcBounds bounds;
-    for (const auto& sample : PortalSamples::fromVariant(samples)) bounds.add(sample.ecRaw);
-    return {bounds.minimum, bounds.maximum};
-}
-
 void ShotDataModel::addPortalSample(double time, double ecRaw, double temperatureC,
                                    std::optional<double> auxiliaryTemperatureRaw) {
     if (!PortalSamples::valid(time, ecRaw, temperatureC,

@@ -180,7 +180,6 @@ private slots:
         QCOMPARE(f.device.commandedHotWaterTempC(), -1.0);
         QCOMPARE(f.device.commandedHotWaterVolMl(), -1);
         QCOMPARE(f.device.commandedGroupTargetC(), -1.0);
-        QCOMPARE(f.device.lastShotSettingsWriteMs(), qint64(0));
     }
 
     void commandedValuesTrackedOnWrite() {
@@ -191,7 +190,6 @@ private slots:
         QCOMPARE(f.device.commandedHotWaterTempC(), 80.0);
         QCOMPARE(f.device.commandedHotWaterVolMl(), 200);
         QCOMPARE(f.device.commandedGroupTargetC(), 93.0);
-        QVERIFY(f.device.lastShotSettingsWriteMs() > 0);
 
         // Subsequent write overwrites — latest command wins.
         f.device.setShotSettings(0, 60, 90, 150, 88.0);
@@ -295,7 +293,6 @@ private slots:
         QCOMPARE(f.device.commandedHotWaterTempC(), -1.0);
         QCOMPARE(f.device.commandedHotWaterVolMl(), -1);
         QCOMPARE(f.device.commandedGroupTargetC(), -1.0);
-        QCOMPARE(f.device.lastShotSettingsWriteMs(), qint64(0));
         QCOMPARE(f.device.deviceSteamTargetC(), -1.0);
         QCOMPARE(f.device.deviceSteamDurationSec(), -1);
         QCOMPARE(f.device.deviceHotWaterTempC(), -1.0);

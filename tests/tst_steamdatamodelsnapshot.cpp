@@ -4,7 +4,6 @@
 #include <limits>
 
 #include "models/steamdatamodel.h"
-#include "network/remotesteamgraphsnapshot.h"
 
 class tst_SteamDataModelSnapshot final : public QObject
 {
@@ -86,26 +85,6 @@ private slots:
         QCOMPARE(model.flowGoalPoints().size(), 2);
         QCOMPARE(revisionSpy.count(), 1);
         QCOMPARE(flushedSpy.count(), 1);
-
-        RemoteSteamGraphSnapshot::Snapshot wireSnapshot;
-        wireSnapshot.packageId = QStringLiteral("package-test");
-        wireSnapshot.hostId = QStringLiteral("7a54d42f-93de-48a7-ae78-38925bd0c3e1");
-        wireSnapshot.revision = model.revision();
-        wireSnapshot.rawTime = model.rawTime();
-        wireSnapshot.pressure = model.pressureData();
-        wireSnapshot.flow = model.flowData();
-        wireSnapshot.temperature = model.temperatureData();
-        wireSnapshot.flowGoalPoints = goals;
-        const auto serialized = RemoteSteamGraphSnapshot::serialize(wireSnapshot);
-        QVERIFY(serialized.ok);
-        RemoteSteamGraphSnapshot::Snapshot parsed;
-        QString parseError;
-        QVERIFY(RemoteSteamGraphSnapshot::parse(serialized.body, wireSnapshot.packageId,
-                                                wireSnapshot.hostId, wireSnapshot.revision,
-                                                &parsed, &parseError));
-        QCOMPARE(parsed.pressure, model.pressureData());
-        QCOMPARE(parsed.flow, model.flowData());
-        QCOMPARE(parsed.temperature, model.temperatureData());
     }
 
     void unchangedFlowGoalsDoNotNotifyForEverySample()

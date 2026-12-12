@@ -59,8 +59,6 @@ private slots:
         QCOMPARE(points.count(), 6000);
         QCOMPARE(model.portalSampleCount(), 6000);
         QCOMPARE(model.portalEcMin(), -1.0);
-        QCOMPARE(model.portalEcBounds(model.portalSamplesVariant()),
-                 QVariantList({model.portalEcMin(), model.portalEcMax()}));
         QVERIFY(model.portalEcMax() > 4.9);
         QCOMPARE(points.last()[0].toDouble(), 599.9);
         QVERIFY(points.first()[3].toBool());

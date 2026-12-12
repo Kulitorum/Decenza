@@ -41,27 +41,6 @@ inline QVariantMap defaults()
     return values;
 }
 
-inline QVariantMap shotDefaults()
-{
-    QVariantMap values;
-#define ADD_DEFAULT(Getter, Setter, Key, Default, Signal) values.insert(QStringLiteral(#Getter), Default);
-    DECENZA_GRAPH_TRACES(ADD_DEFAULT)
-#undef ADD_DEFAULT
-    values.insert(QStringLiteral("advancedMode"), false);
-    values.insert(QStringLiteral("flowMultiplier"), 2);
-    values.insert(QStringLiteral("rightAxisMode"), QStringLiteral("weight"));
-    return values;
-}
-
-inline QVariantMap steamDefaults()
-{
-    QVariantMap values;
-#define ADD_DEFAULT(Getter, Setter, Key, Default, Signal) values.insert(QStringLiteral(#Getter), Default);
-    DECENZA_STEAM_GRAPH_TRACES(ADD_DEFAULT)
-#undef ADD_DEFAULT
-    return values;
-}
-
 inline bool validate(const QVariantMap& values)
 {
     const auto expected = defaults();
@@ -84,17 +63,5 @@ inline bool validate(const QVariantMap& values)
     const auto mode = values.value(QStringLiteral("rightAxisMode"));
     return mode.metaType().id() == QMetaType::QString
         && QStringList{QStringLiteral("weight"), QStringLiteral("temperature"), QStringLiteral("flow")}.contains(mode.toString());
-}
-
-inline bool validateSteam(const QVariantMap& values)
-{
-    const auto expected = steamDefaults();
-    if (values.size() != expected.size()) return false;
-    for (auto it = expected.cbegin(); it != expected.cend(); ++it) {
-        const auto found = values.constFind(it.key());
-        if (found == values.cend() || found->metaType().id() != QMetaType::Bool)
-            return false;
-    }
-    return true;
 }
 }

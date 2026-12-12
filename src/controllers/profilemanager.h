@@ -178,7 +178,6 @@ class ProfileManager : public QObject {
     // `unresolved-type` diagnostic, and giving Profile a Q_GADGET to satisfy it would mean
     // annotating ~50 accessors to expose something no caller wants. The accessor below stays:
     // it is used from maincontroller.cpp, in C++ only.
-    Q_PROPERTY(bool isCurrentProfileParamsBased READ isCurrentProfileParamsBased NOTIFY currentProfileChanged)
     Q_PROPERTY(QString currentEditorType READ currentEditorType NOTIFY currentProfileChanged)
     Q_PROPERTY(double profileTargetTemperature READ profileTargetTemperature NOTIFY currentProfileChanged)
     Q_PROPERTY(double profileTargetWeight READ profileTargetWeight NOTIFY currentProfileChanged)
@@ -234,7 +233,6 @@ public:
     QString baseProfileName() const { return m_baseProfileName; }
     Q_INVOKABLE QString previousProfileName() const { return m_previousProfileName; }
     bool isProfileModified() const { return m_profileModified; }
-    bool isCurrentProfileParamsBased() const;
     QString currentEditorType() const;
     static bool isDFlowTitle(const QString& title);
     static bool isAFlowTitle(const QString& title);

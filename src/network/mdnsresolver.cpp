@@ -1429,11 +1429,6 @@ void setHostnameResolver(HostnameResolver resolver)
     g_hostnameResolver.store(resolver, std::memory_order_relaxed);
 }
 
-HostnameResolver hostnameResolver()
-{
-    return g_hostnameResolver.load(std::memory_order_relaxed);
-}
-
 QString activeHostnameResolverName()
 {
     return useDirectHostnameResolver() ? QStringLiteral("mjansson")

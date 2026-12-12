@@ -159,7 +159,6 @@ void TstShotComparison::oneSidedIsShownButIsNotAChange()
     QCOMPARE(d.field(QStringLiteral("rpm"))->state, FieldState::OneSided);
     QVERIFY(!d.changed(QStringLiteral("grinderSetting")));
     QVERIFY(!d.changed(QStringLiteral("rpm")));
-    QVERIFY(d.anyDifference());
     QVERIFY(!d.field(QStringLiteral("grinderSetting"))->delta.has_value());
 }
 

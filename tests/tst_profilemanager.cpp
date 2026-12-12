@@ -572,13 +572,6 @@ private slots:
         QVERIFY(!f.writesTo(DE1::Characteristic::FRAME_WRITE).isEmpty());
     }
 
-    void loadProfileIsParamsBased() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-        QVERIFY(f.profileManager.isCurrentProfileParamsBased());
-        QCOMPARE(f.profileManager.currentEditorType(), "dflow");
-    }
-
     void loadProfileFrameCount() {
         McpTestFixture f;
         loadDFlowProfile(f);
@@ -1112,7 +1105,7 @@ private slots:
             "targetWeight", "brewByRatioActive", "brewByRatioDose", "brewByRatio",
             "availableProfiles", "selectedProfiles", "allBuiltInProfiles",
             "cleaningProfiles", "downloadedProfiles", "userCreatedProfiles",
-            "allProfilesList", "isCurrentProfileParamsBased", "currentEditorType",
+            "allProfilesList", "currentEditorType",
             "profileTargetTemperature", "profileTargetWeight",
             "profileHasRecommendedDose", "profileRecommendedDose", "currentProfilePtr"
         };
@@ -1883,9 +1876,6 @@ private slots:
         QVERIFY2(!evaluate("ProfileManager.profileTargetTemperature").isNull(),
                  "ProfileManager.profileTargetTemperature must not be undefined in QML");
         QCOMPARE(evaluate("ProfileManager.profileTargetTemperature").toDouble(), 93.0);
-
-        QVERIFY2(!evaluate("ProfileManager.isCurrentProfileParamsBased").isNull(),
-                 "ProfileManager.isCurrentProfileParamsBased must not be undefined in QML");
 
         QVERIFY2(!evaluate("ProfileManager.currentEditorType").isNull(),
                  "ProfileManager.currentEditorType must not be undefined in QML");
@@ -2955,7 +2945,6 @@ private slots:
         f.profileManager.createNewDFlowProfile("D-Flow / Custom");
 
         QCOMPARE(f.profileManager.currentEditorType(), "dflow");
-        QVERIFY(f.profileManager.isCurrentProfileParamsBased());
         QVERIFY(f.profileManager.isProfileModified());
         QVERIFY(f.profileManager.frameCount() > 0);
     }
@@ -2966,7 +2955,6 @@ private slots:
         f.profileManager.createNewAFlowProfile("A-Flow / Custom");
 
         QCOMPARE(f.profileManager.currentEditorType(), "aflow");
-        QVERIFY(f.profileManager.isCurrentProfileParamsBased());
     }
 
     void createNewPressureProfileSetsEditorType() {
@@ -2974,7 +2962,6 @@ private slots:
         f.profileManager.createNewPressureProfile("My Pressure");
 
         QCOMPARE(f.profileManager.currentEditorType(), "pressure");
-        QVERIFY(f.profileManager.isCurrentProfileParamsBased());
     }
 
     void createNewFlowProfileSetsEditorType() {
@@ -2982,7 +2969,6 @@ private slots:
         f.profileManager.createNewFlowProfile("My Flow");
 
         QCOMPARE(f.profileManager.currentEditorType(), "flow");
-        QVERIFY(f.profileManager.isCurrentProfileParamsBased());
     }
 
     void createNewProfileCreatesBlankAdvanced() {
@@ -4933,32 +4919,6 @@ private slots:
         QCOMPARE(f.profileManager.profileTargetWeight(), 40.0);
         // Should still be pressure type (simple path doesn't change profileType)
         QCOMPARE(f.profileManager.currentEditorType(), "pressure");
-    }
-
-    // === isCurrentProfileParamsBased for all editor types ===
-
-    void isCurrentProfileParamsBasedForAllTypes() {
-        McpTestFixture f;
-
-        // D-Flow → params-based
-        loadDFlowProfile(f, "D-Flow / Test");
-        QVERIFY(f.profileManager.isCurrentProfileParamsBased());
-
-        // A-Flow → params-based
-        f.profileManager.createNewAFlowProfile("A-Flow / Test");
-        QVERIFY(f.profileManager.isCurrentProfileParamsBased());
-
-        // Pressure → params-based
-        f.profileManager.createNewPressureProfile("My Pressure");
-        QVERIFY(f.profileManager.isCurrentProfileParamsBased());
-
-        // Flow → params-based
-        f.profileManager.createNewFlowProfile("My Flow");
-        QVERIFY(f.profileManager.isCurrentProfileParamsBased());
-
-        // Advanced → NOT params-based
-        f.profileManager.createNewProfile("Advanced");
-        QVERIFY(!f.profileManager.isCurrentProfileParamsBased());
     }
 
     // =========================================================================

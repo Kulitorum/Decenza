@@ -268,22 +268,17 @@ private slots:
         QCOMPARE(changed.count(), 3);
     }
 
-    void graphPreferencesKeepSteamVisibilitySeparateFromShotTraces()
+    void graphPreferencesRequireSteamVisibility()
     {
         const QVariantMap defaults = GraphPreferences::defaults();
         QVERIFY(defaults.contains(QStringLiteral("showSteamPressure")));
         QVERIFY(defaults.contains(QStringLiteral("showSteamFlow")));
         QVERIFY(defaults.contains(QStringLiteral("showSteamTemperature")));
-        QVERIFY(!GraphPreferences::shotDefaults().contains(QStringLiteral("showSteamPressure")));
         QVERIFY(GraphPreferences::validate(defaults));
-        QVERIFY(GraphPreferences::validateSteam(GraphPreferences::steamDefaults()));
 
         QVariantMap invalid = defaults;
         invalid.remove(QStringLiteral("showSteamFlow"));
         QVERIFY(!GraphPreferences::validate(invalid));
-        invalid = GraphPreferences::steamDefaults();
-        invalid.insert(QStringLiteral("showSteamFlow"), QStringLiteral("false"));
-        QVERIFY(!GraphPreferences::validateSteam(invalid));
     }
 
     void accessibilitySettingsFollowFreshHostSnapshots()

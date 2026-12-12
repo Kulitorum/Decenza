@@ -395,10 +395,6 @@ bool ProfileManager::isAFlowTitle(const QString& title) {
     return t.startsWith(QStringLiteral("A-Flow"), Qt::CaseInsensitive);
 }
 
-bool ProfileManager::isCurrentProfileParamsBased() const {
-    return m_currentProfile.editorType() != QLatin1String("advanced");
-}
-
 QString ProfileManager::currentEditorType() const {
     // Title overrides stored editorType for D-Flow/A-Flow (safety net for imports)
     if (isDFlowTitle(m_currentProfile.title())) return QStringLiteral("dflow");

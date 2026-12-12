@@ -3,15 +3,12 @@
 #include <QString>
 #include <QStringList>
 
-#include <cmath>
-
 // Drink-type helpers for the recipe wizard (add-recipe-wizard-tea).
 //
 // Tea profile recommendation has two data-driven signals. `teaProfileMatchesType`
 // (type match) is the shared authority used by both the wizard's ranking and
-// the unit tests. `teaTempProximity` (temp proximity) is the reference/tested
-// implementation of the tier-③ ordering key; the wizard reimplements the
-// ordering inline in QML (RecipeWizardPage.qml) with the same distance metric.
+// the unit tests. Temperature proximity is ordered inline in QML
+// (RecipeWizardPage.qml).
 //
 //  1. Type match: the stock Decent tea profiles encode the tea type in their
 //     TITLE ("Tea portafilter/black tea", ".../Sencha", ".../Oolong 1st
@@ -58,17 +55,6 @@ inline bool teaProfileMatchesType(const QString& profileTitle, const QString& te
             return true;
     }
     return false;
-}
-
-// Tier-③ tea ordering: distance between the profile's temperature and the
-// bag's stated brew temperature. Callers sort ascending and fall back to
-// alphabetical when the bag states no temp (brewTempC <= 0 → every profile
-// keys 0, preserving the caller's alphabetical pre-sort).
-inline double teaTempProximity(double profileTempC, double brewTempC)
-{
-    if (brewTempC <= 0 || profileTempC <= 0)
-        return 0;
-    return std::abs(profileTempC - brewTempC);
 }
 
 // Does this recipe drink type carry a grind? Tea family ("tea",

@@ -229,8 +229,6 @@ public:
     Q_INVOKABLE bool applyPresetTheme(const QString& name);
     Q_INVOKABLE void saveCurrentTheme(const QString& name);
     Q_INVOKABLE void deleteUserTheme(const QString& name);
-    Q_INVOKABLE bool saveThemeToFile(const QString& filePath);
-    Q_INVOKABLE bool loadThemeFromFile(const QString& filePath);
     Q_INVOKABLE QVariantMap generatePalette(double hue, double saturation, double lightness) const;
 
     // A font size role: its default and the range a user may set it to. Bounds live here

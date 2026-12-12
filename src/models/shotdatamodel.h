@@ -50,7 +50,6 @@ public:
     qsizetype portalSampleCount() const { return m_portalSamples.size(); }
     double portalEcMin() const { return m_portalEcBounds.minimum; }
     double portalEcMax() const { return m_portalEcBounds.maximum; }
-    Q_INVOKABLE QVariantList portalEcBounds(const QVariantList& samples) const;
     QVariantList portalSamplesVariant() const { return PortalSamples::toVariant(m_portalSamples); }
     const QVector<PortalSample>& portalSamples() const { return m_portalSamples; }
     QVariantList phaseMarkersVariant() const;

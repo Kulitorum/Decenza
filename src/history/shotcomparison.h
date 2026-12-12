@@ -65,7 +65,6 @@ struct InputDiff {
     // Changed only. A value recorded on one shot is OneSided, not a change: the
     // advisor relies on that to keep an unrecorded RPM from reading as a decision.
     bool changed(const QString& key) const;
-    bool anyDifference() const;
 };
 
 InputDiff diffInputs(const ShotProjection& base, const ShotProjection& shot);

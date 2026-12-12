@@ -2515,17 +2515,8 @@ add_library(decenza_steammodeltestlib STATIC
 set_target_properties(decenza_steammodeltestlib PROPERTIES AUTOMOC ON AUTOMOC_PATH_PREFIX OFF)
 target_link_libraries(decenza_steammodeltestlib PUBLIC decenza_fastlinetestlib)
 
-add_library(decenza_steamgraphtestlib STATIC
-    ${CMAKE_SOURCE_DIR}/src/network/remotesteamgraphsnapshot.cpp
-)
-set_target_properties(decenza_steamgraphtestlib PROPERTIES AUTOMOC ON AUTOMOC_PATH_PREFIX OFF)
-target_include_directories(decenza_steamgraphtestlib PUBLIC ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR}/generated)
-target_link_libraries(decenza_steamgraphtestlib PUBLIC decenza_steammodeltestlib Qt6::Quick Qt6::Network)
-add_decenza_test(tst_remotesteamgraphsnapshot tst_remotesteamgraphsnapshot.cpp)
-target_link_libraries(tst_remotesteamgraphsnapshot PRIVATE decenza_steamgraphtestlib)
-set_tests_properties(tst_remotesteamgraphsnapshot PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_decenza_test(tst_steamdatamodelsnapshot tst_steamdatamodelsnapshot.cpp)
-target_link_libraries(tst_steamdatamodelsnapshot PRIVATE decenza_steamgraphtestlib)
+target_link_libraries(tst_steamdatamodelsnapshot PRIVATE decenza_steammodeltestlib)
 set_tests_properties(tst_steamdatamodelsnapshot PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 add_decenza_test(tst_screensavermediarange tst_screensavermediarange.cpp)
@@ -2686,7 +2677,7 @@ add_decenza_test(tst_steamservice
 qt6_add_repc_sources(tst_steamservice ${CMAKE_SOURCE_DIR}/src/remote/steamservice.rep)
 qt6_add_repc_replicas(tst_steamservice ${CMAKE_SOURCE_DIR}/src/remote/steamservice.rep)
 target_include_directories(tst_steamservice PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_SOURCE_DIR}/src/remote")
-target_link_libraries(tst_steamservice PRIVATE Qt6::RemoteObjects Qt6::Qml decenza_steamgraphtestlib)
+target_link_libraries(tst_steamservice PRIVATE Qt6::RemoteObjects Qt6::Qml decenza_steammodeltestlib)
 set_tests_properties(tst_steamservice PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 

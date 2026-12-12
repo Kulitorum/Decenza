@@ -58,10 +58,6 @@ struct ScalarField {
 // Every profile-level scalar the import preserves and the gate compares.
 const QVector<ScalarField>& scalarFields();
 
-// The authoritative .tcl key for `canonical` under `profileType`. Empty when the
-// field map does not cover `canonical`.
-QString tclKeyFor(const QString& canonical, const QString& profileType);
-
 // Every top-level `key value` assignment in a .tcl, in file order, at brace
 // depth 0 — so prose inside profile_notes or a frame inside advanced_shot is
 // never mistaken for a profile key. THE definition of "an assignment": both

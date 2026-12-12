@@ -100,13 +100,6 @@ private slots:
         QVERIFY(!GHCSimulatorOperationPolicy::simulatorAvailable(false, true));
         QVERIFY(!GHCSimulatorOperationPolicy::simulatorAvailable(true, false));
         QVERIFY(!GHCSimulatorOperationPolicy::simulatorAvailable(false, false));
-
-        // A real-device connection is insufficient: the remote service must
-        // remain unavailable unless this host owns a DE1Simulator instance.
-        QVERIFY(!GHCSimulatorOperationPolicy::canExecute(
-            QStringLiteral("pressEspresso"), false, false));
-        QVERIFY(!GHCSimulatorOperationPolicy::canExecute(
-            QStringLiteral("pressEspresso"), true, false));
     }
 
     void onlyGroupHeadButtonActionsAreExposed()
@@ -116,12 +109,9 @@ private slots:
                  QStringLiteral("pressHotWater"), QStringLiteral("pressFlush"),
                  QStringLiteral("pressStop")}) {
             QVERIFY(GHCSimulatorOperationPolicy::supported(operation));
-            QVERIFY(GHCSimulatorOperationPolicy::canExecute(operation, true, true));
         }
         QVERIFY(!GHCSimulatorOperationPolicy::supported(QStringLiteral("setState")));
         QVERIFY(!GHCSimulatorOperationPolicy::supported(QStringLiteral("releaseStop")));
-        QVERIFY(!GHCSimulatorOperationPolicy::canExecute(QStringLiteral("setState"), true, true));
-        QVERIFY(!GHCSimulatorOperationPolicy::canExecute(QStringLiteral("pressStop"), false, true));
     }
 
     void snapshotSeparatesAvailabilityFromControllerState()

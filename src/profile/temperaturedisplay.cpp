@@ -46,19 +46,6 @@ QString unitSuffix(bool fahrenheit) {
     return fahrenheit ? QStringLiteral("°F") : QStringLiteral("°C");
 }
 
-int distinctCount(const QVector<double>& stepTemps) {
-    QVector<double> seen;
-    for (double t : stepTemps) {
-        bool found = false;
-        for (double s : seen) {
-            if (std::fabs(s - t) < 0.05) { found = true; break; }
-        }
-        if (!found)
-            seen.append(t);
-    }
-    return static_cast<int>(seen.size());
-}
-
 QString format(const QVector<double>& stepTemps, double anchorTemp,
                bool hasOverride, double overrideTemp, bool fahrenheit,
                double baselineShiftC) {

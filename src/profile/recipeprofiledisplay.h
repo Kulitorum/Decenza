@@ -53,51 +53,6 @@ inline RecipeProfileDisplayNumbers fromProfile(const Profile& profile)
     return numbers;
 }
 
-// Mirrors RecipesPage._numbersFromProfileObj for a frozen recipe profile:
-// numeric strings are accepted, non-positive frame temperatures are omitted,
-// trajectory order is preserved, and the base temperature is the fallback.
-inline RecipeProfileDisplayNumbers fromFrozenJson(const QJsonObject& object)
-{
-    auto jsNumber = [](const QJsonValue& value) {
-        if (value.isDouble())
-            return std::isfinite(value.toDouble()) ? value.toDouble() : 0.0;
-        if (value.isBool())
-            return value.toBool() ? 1.0 : 0.0;
-        if (value.isString()) {
-            bool ok = false;
-            const double number = value.toString().trimmed().toDouble(&ok);
-            return ok && std::isfinite(number) ? number : 0.0;
-        }
-        return 0.0;
-    };
-
-    RecipeProfileDisplayNumbers numbers;
-    numbers.baseTempC = jsNumber(object.value(QStringLiteral("espresso_temperature")));
-    numbers.yieldG = jsNumber(object.value(QStringLiteral("target_weight")));
-    const QJsonValue stepsValue = object.value(QStringLiteral("steps"));
-    if (numbers.baseTempC < 0.0 || numbers.yieldG < 0.0
-        || (!stepsValue.isUndefined() && !stepsValue.isArray())) {
-        numbers.valid = false;
-        return numbers;
-    }
-    const QJsonArray steps = stepsValue.toArray();
-    if (steps.size() > Profile::MAX_FRAMES) {
-        numbers.valid = false;
-        return numbers;
-    }
-    numbers.stepTempsC.reserve(steps.size());
-    for (qsizetype i = 0; i < steps.size(); ++i) {
-        const QJsonValue step = steps.at(i);
-        if (!step.isObject())
-            continue;
-        const double temperature = jsNumber(step.toObject().value(QStringLiteral("temperature")));
-        if (temperature > 0.0)
-            numbers.stepTempsC.append(temperature);
-    }
-    addTemperatureFallback(numbers);
-    return numbers;
-}
-
 inline QString temperatureText(const RecipeProfileDisplayNumbers& numbers,
                                double recipeOffsetC, bool fahrenheit)
 {

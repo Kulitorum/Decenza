@@ -150,7 +150,6 @@ public:
     double commandedHotWaterTempC() const { return m_commandedHotWaterTempC; }
     int commandedHotWaterVolMl() const { return m_commandedHotWaterVolMl; }
     double commandedGroupTargetC() const { return m_commandedGroupTargetC; }
-    qint64 lastShotSettingsWriteMs() const { return m_lastShotSettingsWriteMs; }
 
     // The five ShotSettings values the drift check compares. All -1 means
     // "nothing to compare against"; entries in m_pendingShotSettings always
@@ -675,7 +674,6 @@ private:
     double m_commandedHotWaterTempC = -1.0;
     int m_commandedHotWaterVolMl = -1;
     double m_commandedGroupTargetC = -1.0;
-    qint64 m_lastShotSettingsWriteMs = 0;
     // Writes we have not yet seen the DE1 confirm, oldest first, and what the
     // most recent report should have carried.
     //

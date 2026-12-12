@@ -632,15 +632,14 @@ private slots:
         QCOMPARE(m_settings.brew()->ignoreVolumeWithScale(), !original);
     }
 
-    void dyeBeanBaseLinkRoundTripAndClear() {
+    void dyeBeanBaseLinkRoundTrip() {
         m_settings.dye()->setDyeBeanBaseId("5188");
         m_settings.dye()->setDyeBeanBaseData("{\"id\":\"5188\",\"origin\":\"Colombia\"}");
         QCOMPARE(m_settings.dye()->dyeBeanBaseId(), QString("5188"));
         QVERIFY(m_settings.dye()->dyeBeanBaseData().contains("Colombia"));
 
-        m_settings.dye()->clearBeanBaseLink();
-        QCOMPARE(m_settings.dye()->dyeBeanBaseId(), QString());
-        QCOMPARE(m_settings.dye()->dyeBeanBaseData(), QString());
+        m_settings.dye()->setDyeBeanBaseId(QString());
+        m_settings.dye()->setDyeBeanBaseData(QString());
     }
 
     void dyeBagAndEquipmentIdentityExcludedFromExport() {
@@ -684,7 +683,8 @@ private slots:
         QCOMPARE(m_settings.dye()->dyeGrinderModel(), grinderBefore);
         QCOMPARE(m_settings.dye()->dyeGrinderSetting(), grindBefore);
 
-        m_settings.dye()->clearBeanBaseLink();
+        m_settings.dye()->setDyeBeanBaseId(QString());
+        m_settings.dye()->setDyeBeanBaseData(QString());
     }
 
     // ==========================================

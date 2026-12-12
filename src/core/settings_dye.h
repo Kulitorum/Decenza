@@ -290,10 +290,6 @@ public:
     QString dyeBeanBaseData() const;
     void setDyeBeanBaseData(const QString& value);
 
-    // Convenience: clear all Bean Base link fields (Unlink action). Writes
-    // through to the active bag like any other bean-field edit.
-    Q_INVOKABLE void clearBeanBaseLink();
-
     // Active bag
     int activeBagId() const;
     void setActiveBagId(int bagId);

@@ -157,17 +157,6 @@ const QVector<ScalarField>& scalarFields()
     return kFields;
 }
 
-QString tclKeyFor(const QString& canonical, const QString& profileType)
-{
-    const bool advanced = isAdvancedType(profileType);
-    for (const ScalarField& f : scalarFields()) {
-        if (f.canonical != canonical || f.presetIndex >= 0)
-            continue;
-        return advanced ? f.tclAdvanced : f.tclSimple;
-    }
-    return QString();
-}
-
 namespace {
 
 // Keys whose value is PROSE, and whose bare (unbraced, unquoted) form is therefore

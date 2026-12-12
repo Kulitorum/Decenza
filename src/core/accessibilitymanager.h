@@ -81,8 +81,6 @@ public:
 
     // Called from QML
     Q_INVOKABLE void announce(const QString& text, bool interrupt = false);
-    Q_INVOKABLE void announcePolite(const QString& text) { announce(text, false); }
-    Q_INVOKABLE void announceAssertive(const QString& text) { announce(text, true); }
     // Coaching announcements (steam-coach voice): the user opted into these via
     // their own dedicated setting, so they bypass BOTH accessibility voice
     // gates — the master switch (m_enabled) and the Voice Announcements toggle

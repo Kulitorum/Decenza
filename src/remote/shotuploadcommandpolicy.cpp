@@ -155,12 +155,3 @@ bool ShotUploadCommandPolicy::decode(const QString& operation, const QVariantMap
         reason->clear();
     return true;
 }
-
-bool ShotUploadCommandPolicy::validCompletionOwner(const QString& requestId,
-                                                   const QString& operation,
-                                                   const QString& expectedId,
-                                                   const QString& expectedOperation)
-{
-    return !expectedId.isEmpty() && requestId == expectedId
-        && !expectedOperation.isEmpty() && operation == expectedOperation;
-}

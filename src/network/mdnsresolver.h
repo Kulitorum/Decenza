@@ -254,7 +254,6 @@ enum class HostnameResolver {
 };
 
 void setHostnameResolver(HostnameResolver resolver);
-HostnameResolver hostnameResolver();
 
 /**
  * Which local port our own mDNS queries go out from — the third selector, and

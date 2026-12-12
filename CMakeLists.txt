@@ -876,8 +876,6 @@ set(SOURCES
     src/network/steamuistate.h
     src/network/steameditrequest.cpp
     src/network/steameditrequest.h
-    src/network/remotesteamgraphsnapshot.cpp
-    src/network/remotesteamgraphsnapshot.h
     src/core/steamgraphvalidation.h
     src/network/steampitchersnapshot.cpp
     src/network/steampitchersnapshot.h

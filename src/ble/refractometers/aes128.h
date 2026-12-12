@@ -24,7 +24,6 @@ namespace decenza::aes128 {
 using Key = std::array<uint8_t, 16>;
 using Iv = std::array<uint8_t, 16>;
 
-void encryptBlock(const Key& key, const uint8_t in[16], uint8_t out[16]);
 void decryptBlock(const Key& key, const uint8_t in[16], uint8_t out[16]);
 
 // CBC over `len` bytes, a non-zero multiple of 16. Returns false on a bad length

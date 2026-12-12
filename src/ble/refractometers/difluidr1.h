@@ -60,10 +60,6 @@ public:
     static bool parsePlaintext(const QByteArray& plaintext,
                                double& outTempC, double& outBrix,
                                double& outRi, double& outRawSample);
-    // Builds the doWrite frame: 0x06 header + AES-ECB(int32 value × 100 ‖
-    // label length ‖ ASCII label ‖ zero pad).
-    static QByteArray buildDoWriteFrame(double value, const QByteArray& label,
-                                        const std::array<uint8_t, 16>& key);
 
 private slots:
     void onTransportConnected();

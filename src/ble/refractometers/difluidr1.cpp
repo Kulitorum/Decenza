@@ -162,34 +162,6 @@ bool DiFluidR1::parsePlaintext(const QByteArray& pt,
     return true;
 }
 
-QByteArray DiFluidR1::buildDoWriteFrame(double value, const QByteArray& label,
-                                        const std::array<uint8_t, 16>& key) {
-    // Plaintext layout (16 bytes, zero-padded):
-    //   bytes 0..3: int32 big-endian of round(value * 100)
-    //   byte  4   : ASCII length of label
-    //   bytes 5.. : ASCII label
-    //   rest      : zero padding
-    if (label.size() > 11) return {};
-    const qint32 scaled = static_cast<qint32>(std::llround(value * 100.0));
-    QByteArray pt(16, '\0');
-    auto* p = reinterpret_cast<uchar*>(pt.data());
-    qToBigEndian<qint32>(scaled, p);
-    p[4] = static_cast<uchar>(label.size());
-    for (int i = 0; i < label.size(); ++i) {
-        p[5 + i] = static_cast<uchar>(label[i]);
-    }
-    QByteArray ct(16, Qt::Uninitialized);
-    decenza::aes128::encryptBlock(
-        key,
-        reinterpret_cast<const uint8_t*>(pt.constData()),
-        reinterpret_cast<uint8_t*>(ct.data()));
-    QByteArray frame;
-    frame.reserve(17);
-    frame.append(static_cast<char>(0x06));
-    frame.append(ct);
-    return frame;
-}
-
 void DiFluidR1::connectToDevice(const QBluetoothDeviceInfo& device) {
     if (!m_transport) {
         R1_WARN("connectToDevice called with no transport");
