@@ -22,17 +22,29 @@ inline int steamPitcherCount(const QVariantList& displayPresets)
     return count <= std::numeric_limits<int>::max() ? static_cast<int>(count) : 0;
 }
 
-inline bool nameTakenIn(const QVariantList& presets, const QString& name, int ignoreIndex = -1)
+// Preset names match trimmed and ignoring case: the rule the duplicate check
+// enforces, so a lookup never misses a name the add would then refuse.
+inline bool presetNamed(const QVariant& preset, const QString& name)
 {
     const QString wanted = name.trimmed();
-    if (wanted.isEmpty())
-        return false;
+    return !wanted.isEmpty()
+        && preset.toMap().value(QStringLiteral("name")).toString().trimmed()
+               .compare(wanted, Qt::CaseInsensitive) == 0;
+}
 
+inline int indexOfName(const QVariantList& presets, const QString& name)
+{
     for (qsizetype index = 0; index < presets.size(); ++index) {
-        if (index == ignoreIndex)
-            continue;
-        if (presets.at(index).toMap().value(QStringLiteral("name")).toString()
-                .trimmed().compare(wanted, Qt::CaseInsensitive) == 0)
+        if (presetNamed(presets.at(index), name))
+            return static_cast<int>(index);
+    }
+    return -1;
+}
+
+inline bool nameTakenIn(const QVariantList& presets, const QString& name, int ignoreIndex = -1)
+{
+    for (qsizetype index = 0; index < presets.size(); ++index) {
+        if (index != ignoreIndex && presetNamed(presets.at(index), name))
             return true;
     }
     return false;
