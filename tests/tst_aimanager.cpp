@@ -3028,10 +3028,47 @@ private slots:
 
     // -------------------------------------------------------------
     // shot-metadata-capture: maybePersistBeanCorrectionFromReply gating.
-    // Mirrors the rating-capture short-circuit tests above. The "happy
-    // path writes to DB" case requires a real m_shotHistory and is left
-    // to integration testing — these pin the gates.
     // -------------------------------------------------------------
+
+    void tastingReplyPreservesRecordedRoast()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        ShotHistoryStorage storage;
+        QVERIFY(storage.initialize(dir.filePath("roast.db")));
+        ShotRecord record;
+        record.summary.uuid = QStringLiteral("tasting-reply");
+        record.summary.timestamp = 1765200000;
+        record.summary.profileName = QStringLiteral("P");
+        record.summary.beverageType = QStringLiteral("espresso");
+        record.summary.beanBrand = QStringLiteral("Test Roaster");
+        record.summary.beanType = QStringLiteral("House blend");
+        record.roastLevel = QStringLiteral("Medium");
+        record.pressure.append(QPointF(0.0, 6.0));
+        const qint64 id = storage.importShotRecord(record, false);
+        QVERIFY(id > 0);
+
+        QNetworkAccessManager nam;
+        Settings appSettings;
+        AIManager mgr(&nam, &appSettings);
+        mgr.setShotHistoryStorage(&storage);
+        QSignalSpy reads(&storage, &ShotHistoryStorage::shotReady);
+        // Reads and metadata updates share the same serial database worker.
+        const auto recordedRoast = [&]() -> QString {
+            storage.requestShot(id);
+            if (!reads.wait(5000)) return {};
+            return reads.takeFirst().at(1).value<ShotProjection>().roastLevel;
+        };
+        QCOMPARE(recordedRoast(), QStringLiteral("Medium"));
+        const QString prior = QStringLiteral("How did it taste?");
+        mgr.maybePersistBeanCorrectionFromReply("The coffee was light and sour", prior, id);
+        QCOMPARE(recordedRoast(), QStringLiteral("Medium"));
+        mgr.maybePersistBeanCorrectionFromReply("The coffee is dark chocolate and cherry",
+                                               "What roast level is this?", id);
+        QCOMPARE(recordedRoast(), QStringLiteral("Medium"));
+        mgr.maybePersistBeanCorrectionFromReply("The coffee was a light roast and sour", prior, id);
+        QCOMPARE(recordedRoast(), QStringLiteral("Light"));
+    }
 
     void maybePersistBeanCorrectionFromReply_noopWhenShotIdZero()
     {
