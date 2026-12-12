@@ -9,6 +9,7 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <functional>
+#include <memory>
 
 #include "../history/shotprojection.h"
 #include "../history/shothistory_types.h"
@@ -123,6 +124,7 @@ public:
     bool holdsShot(QSqlDatabase& db, qint64 shotId) const override;
     QString heldCondition() const override { return QStringLiteral("COALESCE(visualizer_id, '') != ''"); }
     QString unsentEditCondition() const override { return QStringLiteral("visualizer_dirty != 0"); }
+    void checkMissing(const QHash<qint64, qint64>& starts, Checked done) override;
     void attemptSavedShot(qint64 shotId, Send how) override;
     // Publishes the send's result: savedShotFinished, and a failure's status.
     void sendFinished(qint64 shotId, Attempt last) override;
@@ -290,6 +292,8 @@ private:
     void noteJobFailure(const QString& message, const QString& visualizerId = QString());
 
     QByteArray buildMultipartData(const QByteArray& jsonData, const QString& boundary);
+    struct HistoryCheck;
+    void checkHistoryPage(const std::shared_ptr<HistoryCheck>& check, int page);
     QString authHeader() const;
 
     // Translate a user-visible string via the injected TranslationManager,

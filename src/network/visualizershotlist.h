@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QSet>
 #include <QVector>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -75,6 +76,10 @@ struct PageResult {
     FailReason reason = FailReason::None;
     QString parseError;         // JSON error text when reason == ParseError
     int totalPages = 0;         // paging.pages (for the caller's ceiling message)
+    int count = -1;
+    int pageNumber = -1;
+    int rows = -1;
+    QString account;
     QVector<Entry> inWindow;    // this page's entries with clock ∈ [fromEpoch, toEpoch]
 };
 
@@ -108,9 +113,17 @@ inline PageResult processPage(const QByteArray& body, int page, int maxPages,
         result.reason = FailReason::MissingPaging;
         return result;
     }
-    result.totalPages = pagingVal.toObject().value("pages").toInt(page);
+    result.totalPages = pagingVal.toObject().value("pages").toInt(-1);
+    if (result.totalPages < 0) {
+        result.reason = FailReason::MissingPaging;
+        return result;
+    }
 
+    result.count = pagingVal.toObject().value("count").toInt(-1);
+    result.pageNumber = pagingVal.toObject().value("page").toInt(-1);
+    result.account = root.value("user_id").toString();
     const QJsonArray data = root.value("data").toArray();
+    if (root.value("data").isArray()) result.rows = int(data.size());
     qint64 minClockThisPage = std::numeric_limits<qint64>::max();
     for (const QJsonValue& v : data) {
         const QJsonObject s = v.toObject();
@@ -141,5 +154,51 @@ inline PageResult processPage(const QByteArray& body, int page, int maxPages,
     result.verdict = (pagedOut || wholePageOlder) ? Verdict::Done : Verdict::NextPage;
     return result;
 }
+
+// A partial list can prove presence, never absence. A bulk upload needs the
+// latter, so reject hidden clocks, missing pages and moving pagination.
+struct UploadHistory {
+    QSet<QString> ids;
+    QSet<qint64> clocks;
+    QString account;
+    int count = -1;
+    bool fullHistory = false;
+    static constexpr int pageSize = 100;
+
+    Verdict add(const QByteArray& body, int page, int maxPages, qint64 now) {
+        const auto list = processPage(body, page, maxPages, 0, std::numeric_limits<qint64>::max());
+        if (list.verdict == Verdict::Fail || list.pageNumber != page || list.account.isEmpty()
+            || list.count < 0 || list.rows != list.inWindow.size()
+            || list.totalPages != (qint64(list.count) + pageSize - 1) / pageSize
+            || list.rows != qMin(pageSize, list.count - int(ids.size())))
+            return Verdict::Fail;
+        if (page == 1) {
+            count = list.count;
+            account = list.account;
+        }
+        if (list.count != count || list.account != account) return Verdict::Fail;
+        for (const Entry& entry : list.inWindow) {
+            if (ids.contains(entry.visualizerId)) return Verdict::Fail;
+            ids.insert(entry.visualizerId);
+            clocks.insert(entry.clockEpoch);
+            // Non-premium lists only include rows created in the last month.
+            // A recent upload of an old shot has an old clock but a new updated_at.
+            if (entry.updatedAtEpoch > 0 && entry.updatedAtEpoch < now - 32 * 86400)
+                fullHistory = true;
+        }
+        if (list.verdict == Verdict::Done && ids.size() != count) return Verdict::Fail;
+        return list.verdict;
+    }
+
+    bool safeToUpload(qint64 start, qint64 now) const {
+        // Use less than the shortest calendar month when visibility is unknown.
+        if (start <= 0 || start > now || (!fullHistory && start < now - 27 * 86400)) return false;
+        // Same tolerance as shot import. A clock collision is a reason to skip,
+        // never authority to link a row or overwrite a user's remote edits.
+        for (int offset = -4; offset <= 4; ++offset)
+            if (clocks.contains(start + offset)) return false;
+        return true;
+    }
+};
 
 }  // namespace VisualizerShotList

@@ -38,10 +38,10 @@ class ShotUploads : public QObject {
     QML_UNCREATABLE("ShotUploads is created in C++ and reached via MainController")
 
     // Per active destination, by name: {count, failed, unsentEdits, running, done,
-    // sent, total, resumeAtMs, status}, for the Upload missing shots button.
+    // sent, total, skipped, resumeAtMs, status}, for the Upload missing shots button.
     // Counted on a worker thread. resumeAtMs (ms since the epoch) is set while a
     // 429 holds the queue. status picks the line under the button, for the app and
-    // the web page alike: slowedDown, waitingForMachine, waitingForSerial, uploading, failedBefore or "".
+    // the web page alike, including checkingHistory and checkFailed before a run.
     Q_PROPERTY(QVariantMap missing READ missing NOTIFY missingChanged FINAL)
 
 public:
@@ -70,6 +70,8 @@ public:
     // it does not hold, newest first; never a rejected or ineligible shot.
     struct Missing {
         QList<qint64> shotIds;   // unsent edits first, then missing shots
+        QHash<qint64, qint64> starts; // first uploads only, populated for a run
+        QSet<qint64> ambiguous;
         int unsentEdits = 0;
         int failed = 0;          // of the missing shots, those whose upload failed
         bool readable = false;   // false: the history could not be read, which is not "nothing missing"
@@ -140,6 +142,8 @@ private:
     void noteWaitingUntilReady(ShotUploadDestination* destination);
     ShotUploadDestination* destinationNamed(const QString& name) const;
     void startRun(ShotUploadDestination* destination, qint64 skipFailedSince);
+    void finishSelection(ShotUploadDestination* destination, int id, bool resumed,
+                         const Missing& missing, std::optional<QSet<qint64>> skip);
     void nextBatch(ShotUploadDestination* destination);
     void endRun(ShotUploadDestination* destination, const QString& why);
     struct Run;
@@ -150,7 +154,7 @@ private:
     void dropQueue(ShotUploadDestination* destination, const QString& why);
     // findMissing over a destination's name and conditions, which a worker can hold by value.
     static Missing findMissingFor(QSqlDatabase& db, const QString& name, const QString& held, const QString& unsent,
-                                  double minDurationSec, qint64 skipFailedSince);
+                                  double minDurationSec, qint64 skipFailedSince, bool collectStarts = false);
     bool waitingUntilReady(ShotUploadDestination* destination) const;
     void onAttempt(ShotUploadDestination* destination, Attempt attempt);
     void finishSend(ShotUploadDestination* destination, Attempt last);
@@ -183,6 +187,7 @@ private:
     int m_nextRunId = 0;
     QHash<ShotUploadDestination*, Run> m_runs;
     QHash<QString, Missing> m_counts;   // by destination name, active ones only
+    QHash<QString, int> m_skipped; // last check, -1 on failure
     bool m_counting = false;
     bool m_countAgain = false;
     bool m_machineOperating = false;

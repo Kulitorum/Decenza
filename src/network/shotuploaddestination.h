@@ -1,6 +1,9 @@
 #pragma once
 
+#include <QHash>
+#include <QSet>
 #include <QString>
+#include <optional>
 #include <functional>
 
 class QObject;
@@ -14,8 +17,13 @@ class ShotUploadDestination {
 public:
     enum class Send {
         UploadOrUpdate,  // first upload, or bring the uploaded copy up to date
+        CreateOnly,      // a bulk first upload must not replace a copy linked since selection
         UpdateOnly,      // only a shot already uploaded here; otherwise nothing
     };
+
+    static bool shouldSend(Send how, bool held) {
+        return how == Send::UploadOrUpdate || (held ? how == Send::UpdateOnly : how == Send::CreateOnly);
+    }
 
     // What one attempt came to, the same for every destination (D15).
     enum class Outcome {
@@ -61,6 +69,11 @@ public:
     // uploaded here, and it has an edit this destination has not received.
     virtual QString heldCondition() const = 0;
     virtual QString unsentEditCondition() const = 0;
+    // Before a bulk run, check local first uploads (id -> start second) against
+    // the destination. Return ids to skip, or nullopt if the check failed.
+    using Checked = std::function<void(std::optional<QSet<qint64>>)>;
+    virtual void checkMissing(const QHash<qint64, qint64>&, Checked done) { done(QSet<qint64>{}); }
+
     // One attempt: reads the saved row, after any write already queued, sends
     // it, and ends with finishAttempt(). A retry calls it again.
     virtual void attemptSavedShot(qint64 shotId, Send how) = 0;

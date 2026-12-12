@@ -21,9 +21,14 @@ barista, taste taps (as CVA scores), and the canonical bean link.
   stored in the sample blob) or the device at upload time (`machine_state`).
 - **When**: decided by `ShotUploads` (`src/network/shotuploads.h`), shared with the Decent account.
   `VisualizerUploader` is a `ShotUploadDestination`: `sendSavedShot()` PATCHes a shot that has a
-  `visualizer_id` and uploads it otherwise, so a shot is never uploaded twice; a PATCH answered 404
-  (deleted on visualizer.coffee) clears the link and uploads afresh. Requests are one at a time; do
-  not call the upload or PATCH paths around it.
+  `visualizer_id` on explicit upload. An explicit PATCH answered 404 clears the dead link and
+  uploads afresh. Bulk first uploads use the checks below. Send requests through the dispatcher.
+- **Bulk check** (#2388). A DE1 file may represent an existing upload with a different telemetry
+  hash. Before sending unlinked rows, `VisualizerShotList::UploadHistory` checks the authenticated
+  list through the shared pacer. Starts within four seconds are skipped without linking. If no
+  listed update predates the last 32 days, only shots from the last 27 days are eligible because
+  non-premium history covers one month of uploads. An incomplete check stops the batch.
+  The count on the button includes candidates that this check may skip.
 - **Which fields a PATCH sends** (`buildShotUpdateBody(shot, fields)`): an automatic update sends
   only the fields edited here since the last send (`shots.visualizer_dirty`, below); the Upload
   button sends all of them. A sent field the user cleared goes as JSON `null`.

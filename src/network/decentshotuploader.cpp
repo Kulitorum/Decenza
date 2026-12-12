@@ -117,8 +117,7 @@ void DecentShotUploader::attemptSavedShot(qint64 shotId, Send how) {
     const double minDuration = m_minDuration ? m_minDuration() : 0.0;
     const QString dbPath = m_storage->databasePath();
     auto destroyed = m_destroyed;
-    const bool updateOnly = how == Send::UpdateOnly;
-    m_storage->runAfterQueuedWrites([this, destroyed, dbPath, shotId, connected, minDuration, updateOnly]() {
+    m_storage->runAfterQueuedWrites([this, destroyed, dbPath, shotId, connected, minDuration, how]() {
         Prepared p;
         p.shotId = shotId;
         p.error = Result::NotFound;
@@ -131,7 +130,7 @@ void DecentShotUploader::attemptSavedShot(qint64 shotId, Send how) {
                 p.failure = QStringLiteral("its Decent upload state could not be read");
                 return;
             }
-            if (updateOnly && !state.uploaded()) {
+            if (!shouldSend(how, state.uploaded())) {
                 p.error = Result::None;
                 p.skip = true;
                 return;

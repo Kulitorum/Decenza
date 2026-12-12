@@ -45,6 +45,53 @@ private:
     static constexpr qint64 kNoUpper = std::numeric_limits<qint64>::max();
 
 private slots:
+    void bulkHistoryChecksCoverageAndCollisions()
+    {
+        const qint64 now = 1800000000;
+        UploadHistory empty;
+        QCOMPARE(empty.add(R"({"user_id":"owner","paging":{"count":0,"page":1,"pages":0},"data":[]})", 1, 50, now), Verdict::Done);
+        QVERIFY(empty.safeToUpload(now - 100, now));
+        QVERIFY(!empty.safeToUpload(now - 40 * 86400, now));
+        UploadHistory history;
+        const QByteArray body = R"({"user_id":"owner","paging":{"count":2,"pages":1,"page":1},
+            "data":[{"id":"a","clock":1799999900,"updated_at":1799999999},
+                    {"id":"b","clock":1700000000,"updated_at":1799999999}]})";
+        QCOMPARE(history.add(body, 1, 50, now), Verdict::Done);
+        QVERIFY(!history.safeToUpload(1799999900, now));
+        QVERIFY(!history.safeToUpload(1799999904, now));
+        QVERIFY(history.safeToUpload(1799999905, now));
+        QVERIFY(!history.safeToUpload(1700000050, now)); // old brew uploaded recently
+        UploadHistory full;
+        QCOMPARE(full.add(QByteArray(body).replace("1799999999","1710000000"), 1, 50, now), Verdict::Done);
+        QVERIFY(full.safeToUpload(1700000050, now));
+        QVERIFY(!full.safeToUpload(1700000000, now));
+        QVERIFY(!full.safeToUpload(0, now));
+        for (const auto& bad : {QByteArray(body).replace("clock","hidden"),
+                                QByteArray(body).replace("count\":2","count\":3"),
+                                QByteArray(body).replace("owner",""),
+                                QByteArray(body).replace("\"b\"","\"a\"")}) {
+            UploadHistory broken;
+            QCOMPARE(broken.add(bad, 1, 50, now), Verdict::Fail);
+        }
+    }
+
+    void bulkHistoryRequiresEveryPage()
+    {
+        UploadHistory history;
+        QJsonArray rows;
+        for (int i = 1; i <= 100; ++i)
+            rows.append(QJsonObject{{"id", QString::number(i)}, {"clock", 1700000000 + i}});
+        const auto first = QJsonDocument(QJsonObject{{"data", rows}, {"user_id", "owner"},
+            {"paging", QJsonObject{{"page", 1}, {"count", 101}, {"pages", 2}}}}).toJson();
+        const QByteArray last = R"({"user_id":"owner","paging":{"count":101,"pages":2,"page":2},
+            "data":[{"id":"last","clock":1699999900}]})";
+        QCOMPARE(history.add(first, 1, 50, 1700000100), Verdict::NextPage);
+        QCOMPARE(history.add(QByteArray(last).replace("owner","other"), 2, 50, 1700000100), Verdict::Fail);
+        QCOMPARE(history.add(last, 2, 50, 1700000100), Verdict::Done);
+        QVERIFY(!history.safeToUpload(1699999900, 1700000100));
+        QVERIFY(history.safeToUpload(1699999000, 1700000100));
+    }
+
     // Non-JSON / non-object bodies fail with ParseError, not a silent empty page.
     void parse_error_is_flagged()
     {

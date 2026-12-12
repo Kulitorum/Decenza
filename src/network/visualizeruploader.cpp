@@ -32,6 +32,7 @@
 #include "tastecvamap.h"
 #include "visualizernotes.h"
 #include "visualizersync.h"
+#include "visualizershotlist.h"
 #include "../core/translationmanager.h"
 #include "../history/bagjoin.h"
 #include "../history/coffeebagstorage.h"
@@ -139,6 +140,50 @@ bool VisualizerUploader::isActive() const
     return m_settings->visualizer()->visualizerActive();
 }
 
+struct VisualizerUploader::HistoryCheck {
+    VisualizerShotList::UploadHistory history;
+    QHash<qint64, qint64> starts;
+    QString username;
+    Checked done;
+};
+
+void VisualizerUploader::checkMissing(const QHash<qint64, qint64>& starts, Checked done)
+{
+    auto check = std::make_shared<HistoryCheck>();
+    check->starts = starts;
+    check->username = m_settings->visualizer()->visualizerUsername();
+    check->done = std::move(done);
+    checkHistoryPage(check, 1);
+}
+
+void VisualizerUploader::checkHistoryPage(const std::shared_ptr<HistoryCheck>& check, int page)
+{
+    const auto active = [this, check]() {
+        return isActive() && check->username == m_settings->visualizer()->visualizerUsername();
+    };
+    paceApiRequest(this, [this, check, page, active]() {
+        if (!active()) return check->done(std::nullopt);
+        if (rateLimitWait() > 0) return checkHistoryPage(check, page);
+        const QString path = QStringLiteral("/api/shots?items=%1&page=%2")
+                                 .arg(VisualizerShotList::UploadHistory::pageSize).arg(page);
+        auto* reply = m_networkManager->get(makeApiJsonRequest(path));
+        connect(reply, &QNetworkReply::finished, this, [this, check, page, reply, active]() {
+            reply->deleteLater();
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (!active() || reply->error() != QNetworkReply::NoError || status != 200)
+                return check->done(std::nullopt);
+            const qint64 now = QDateTime::currentSecsSinceEpoch();
+            const auto verdict = check->history.add(reply->readAll(), page, kMaxListPages, now);
+            if (verdict == VisualizerShotList::Verdict::Fail) return check->done(std::nullopt);
+            if (verdict == VisualizerShotList::Verdict::NextPage) return checkHistoryPage(check, page + 1);
+            QSet<qint64> skip;
+            for (auto it = check->starts.cbegin(); it != check->starts.cend(); ++it)
+                if (!check->history.safeToUpload(it.value(), now)) skip.insert(it.key());
+            check->done(skip);
+        });
+    });
+}
+
 void VisualizerUploader::attemptSavedShot(qint64 shotId, Send how)
 {
     if (shotId <= 0 || !m_storage) { finishAttempt({Outcome::NothingToSend, 0}); return; }
@@ -170,6 +215,8 @@ void VisualizerUploader::attemptSavedShot(qint64 shotId, Send how)
         });
         QMetaObject::invokeMethod(qApp, [self, shot, shotId, how, dirty, seq, dirtyRead, visualizerBagId, bagLinkRead]() {
             if (!self) return;
+            if (!shouldSend(how, !shot.visualizerId.isEmpty()))
+                return self->endAttempt(shotId, Outcome::NothingToSend);
             self->m_jobDirtySeq = dirtyRead ? seq : -1;
             bool sent = false;
             if (!shot.visualizerId.isEmpty()) {
@@ -191,7 +238,7 @@ void VisualizerUploader::attemptSavedShot(qint64 shotId, Send how)
                     self->m_jobShot = shot;
                     sent = self->updateShotOnVisualizer(shot.visualizerId, shot, fields, visualizerBagId);
                 }
-            } else if (how == Send::UploadOrUpdate) {
+            } else {
                 self->m_jobFields = VisualizerSync::kAllFields;
                 sent = self->uploadShotFromHistory(shot);
             }

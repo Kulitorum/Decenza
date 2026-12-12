@@ -157,14 +157,19 @@ void ShotUploads::enqueueTo(ShotUploadDestination* destination, qint64 shotId, S
     QList<Job>& queue = m_queues[destination];
     auto queued = std::find_if(queue.begin(), queue.end(), [shotId](const Job& job) { return job.shotId == shotId; });
     const auto pacing = m_pacing.constFind(destination);
+    // An explicit upload takes precedence. An edit alone must never turn a
+    // create-only job into an unconditional replacement.
+    const auto merged = [how](Send existing) {
+        return how == Send::UploadOrUpdate || existing == Send::UpdateOnly ? how : existing;
+    };
     if (!background && pacing != m_pacing.cend() && pacing->shotId == shotId) {
         // Asked for now while it waits for a background turn: it goes now, once.
-        queue.prepend({shotId, how == Send::UploadOrUpdate ? how : pacing->how, false});
+        queue.prepend({shotId, merged(pacing->how), false});
         m_pacing.erase(pacing);
     } else if (queued == queue.end()) {
         queue.append({shotId, how, background});
     } else {
-        if (how == Send::UploadOrUpdate) queued->how = how;
+        queued->how = merged(queued->how);
         queued->background = queued->background && background;
     }
     pump(destination);
@@ -198,7 +203,7 @@ void ShotUploads::sendNext(ShotUploadDestination* destination) {
     // A background send goes only when its pacer turn comes, one at a time, and not while the machine
     // is operating (setMachineOperating(false) pumps again); sends the user asked for go meanwhile.
     const bool backgroundMayGo = !m_machineOperating && !m_pacing.contains(destination);
-    const bool uploadReady = backgroundMayGo && destination->backgroundSendReady(Send::UploadOrUpdate);
+    const bool uploadReady = backgroundMayGo && destination->backgroundSendReady(Send::CreateOnly);
     const bool updateReady = backgroundMayGo && destination->backgroundSendReady(Send::UpdateOnly);
     const auto next = std::find_if(queue.begin(), queue.end(), [uploadReady, updateReady](const Job& job) {
         return !job.background || (job.how == Send::UpdateOnly ? updateReady : uploadReady);
@@ -379,6 +384,8 @@ QVariantMap ShotUploads::missing() const {
         }
         const bool running = run != m_runs.constEnd();
         entry[QStringLiteral("running")] = running;
+        const int skipped = m_skipped.value(destination->name());
+        entry[QStringLiteral("skipped")] = qMax(0, skipped);
         if (running) {
             entry[QStringLiteral("done")] = run->done;
             entry[QStringLiteral("sent")] = run->sent;
@@ -386,7 +393,10 @@ QVariantMap ShotUploads::missing() const {
         }
         if (held) entry[QStringLiteral("resumeAtMs")] = m_settings->rateLimitedUntilMs(destination->name());
         const int failed = count != m_counts.constEnd() ? count->failed : 0;
-        entry[QStringLiteral("status")] = held                                  ? QStringLiteral("slowedDown")
+        entry[QStringLiteral("status")] = !running && skipped < 0              ? QStringLiteral("checkFailed")
+                                        : held                                 ? QStringLiteral("slowedDown")
+                                        : running && run->selecting && destination->name() == QLatin1String("visualizer")
+                                                                                ? QStringLiteral("checkingHistory")
                                         : running && !run->waitingFor.isEmpty() ? run->waitingFor
                                         : running                              ? QStringLiteral("uploading")
                                         : failed > 0                           ? QStringLiteral("failedBefore")
@@ -441,6 +451,7 @@ void ShotUploads::refreshMissing() {
 void ShotUploads::startRun(ShotUploadDestination* destination, qint64 skipFailedSince) {
     Run started;
     started.id = ++m_nextRunId;
+    m_skipped.remove(destination->name());
     m_runs.insert(destination, started);
     emit missingChanged();
     const QString dbPath = m_storage->databasePath();
@@ -449,15 +460,15 @@ void ShotUploads::startRun(ShotUploadDestination* destination, qint64 skipFailed
                   unsent = destination->unsentEditCondition();
     QPointer<ShotUploads> self(this);
     // After every queued write, so outcomes just recorded are read.
-    m_storage->runAfterQueuedWrites([self, destination, dbPath, minDuration, skipFailedSince, name, held, unsent]() {
+    m_storage->runAfterQueuedWrites([self, destination, dbPath, minDuration, skipFailedSince, name, held, unsent, id = started.id]() {
         Missing missing;
         withTempDb(dbPath, "missing_shots", [&](QSqlDatabase& db) {
-            missing = findMissingFor(db, name, held, unsent, minDuration, skipFailedSince);
+            missing = findMissingFor(db, name, held, unsent, minDuration, skipFailedSince, true);
         });
-        QMetaObject::invokeMethod(qApp, [self, destination, missing, name, skipFailedSince]() {
+        QMetaObject::invokeMethod(qApp, [self, destination, missing, name, skipFailedSince, id]() {
             if (!self) return;
             const auto run = self->m_runs.find(destination);
-            if (run == self->m_runs.end()) return;
+            if (run == self->m_runs.end() || run->id != id) return;
             if (!missing.readable) {
                 // Kept for the next press or launch: one bad read must not lose the run.
                 self->m_runs.erase(run);
@@ -465,17 +476,41 @@ void ShotUploads::startRun(ShotUploadDestination* destination, qint64 skipFailed
                 logUploads(name, QStringLiteral("Upload missing shots not started: the history could not be read"), true);
                 return;
             }
-            run->selecting = false;
-            run->pending = missing.shotIds;
-            run->unsentLeft = missing.unsentEdits;
-            run->total = int(missing.shotIds.size());
-            emit self->missingChanged();
-            logUploads(name, QStringLiteral("Upload missing shots %1: %2 shot(s), %3 of them unsent edits")
-                                 .arg(skipFailedSince > 0 ? QStringLiteral("resumed after a restart") : QStringLiteral("started"))
-                                 .arg(run->total).arg(missing.unsentEdits));
-            self->nextBatch(destination);
+            const auto ready = [self, destination, missing, id, resumed = skipFailedSince > 0](std::optional<QSet<qint64>> skip) {
+                if (self) self->finishSelection(destination, id, resumed, missing, std::move(skip));
+            };
+            if (missing.starts.isEmpty()) ready(QSet<qint64>{});
+            else destination->checkMissing(missing.starts, ready);
         }, Qt::QueuedConnection);
     });
+}
+
+void ShotUploads::finishSelection(ShotUploadDestination* destination, int id, bool resumed,
+                                  const Missing& missing, std::optional<QSet<qint64>> skip) {
+    const QString name = destination->name();
+    auto current = m_runs.find(destination);
+    if (current == m_runs.end() || current->id != id) return;
+    if (!destination->isActive()) {
+        endRun(destination, QStringLiteral("switched off or signed out"));
+        return;
+    }
+    if (!skip) {
+        m_skipped[name] = -1;
+        endRun(destination, QStringLiteral("could not verify remote history"));
+        return;
+    }
+    skip->unite(missing.ambiguous);
+    m_skipped[name] = int(skip->size());
+    current->pending = missing.shotIds;
+    current->pending.removeIf([&](qint64 shot) { return skip->contains(shot); });
+    current->unsentLeft = missing.unsentEdits;
+    current->total = int(current->pending.size());
+    current->selecting = false;
+    logUploads(name, QStringLiteral("Upload missing shots %1: %2 shot(s), %3 of them unsent edits, %4 skipped")
+                     .arg(resumed ? QStringLiteral("resumed after a restart") : QStringLiteral("started"))
+                     .arg(current->total).arg(missing.unsentEdits).arg(skip->size()));
+    emit missingChanged();
+    nextBatch(destination);
 }
 
 void ShotUploads::nextBatch(ShotUploadDestination* destination) {
@@ -509,7 +544,7 @@ void ShotUploads::nextBatch(ShotUploadDestination* destination) {
         const qint64 shotId = run->pending.takeFirst();
         // Unsent edits come first, and go as updates: only their edited fields, so
         // edits made on the destination's side are not overwritten.
-        const Send how = run->unsentLeft > 0 ? Send::UpdateOnly : Send::UploadOrUpdate;
+        const Send how = run->unsentLeft > 0 ? Send::UpdateOnly : Send::CreateOnly;
         if (run->unsentLeft > 0) --run->unsentLeft;
         run->outstanding.insert(shotId);
         // Already being sent: its finish counts for the run, and a second send would repeat it.
@@ -579,7 +614,7 @@ ShotUploads::Missing ShotUploads::findMissing(QSqlDatabase& db, const ShotUpload
 }
 
 ShotUploads::Missing ShotUploads::findMissingFor(QSqlDatabase& db, const QString& name, const QString& held,
-                                                 const QString& unsent, double minDurationSec, qint64 skipFailedSince) {
+                                                 const QString& unsent, double minDurationSec, qint64 skipFailedSince, bool collectStarts) {
     Missing missing;
     // On the DB worker. Measured 2026-10-05 (MacBook Pro, warm cache, rows
     // rewritten so these late-added columns follow profile_json/debug_log):
@@ -591,10 +626,14 @@ ShotUploads::Missing ShotUploads::findMissingFor(QSqlDatabase& db, const QString
     const QString sql = QStringLiteral(
         "SELECT id, beverage_type, duration_seconds, "
         "CASE WHEN COALESCE(beverage_type, '') = '' THEN profile_json END, "
-        "((%3) AND (%2)) AS unsent, %1_failed_at IS NOT NULL "
+        "((%3) AND (%2)) AS unsent, %1_failed_at IS NOT NULL, timestamp, %4 "
         "FROM shots WHERE %1_rejected_at IS NULL AND (NOT (%3) OR (%2)) "
         "AND (%1_failed_at IS NULL OR %1_failed_at < :since) "
-        "ORDER BY unsent DESC, timestamp DESC, id DESC").arg(name, unsent, held);
+        "ORDER BY unsent DESC, timestamp DESC, id DESC").arg(name, unsent, held,
+            // Only a run needs this indexed lookup. Two local rows at the same
+            // second are ambiguous even if one already has a destination id.
+            collectStarts ? QStringLiteral("EXISTS (SELECT 1 FROM shots other WHERE other.timestamp = shots.timestamp AND other.id <> shots.id)")
+                          : QStringLiteral("0"));
     const bool prepared = q.prepare(sql);
     q.bindValue(":since", skipFailedSince > 0 ? skipFailedSince : std::numeric_limits<qint64>::max());
     if (!prepared || !q.exec()) {
@@ -610,8 +649,14 @@ ShotUploads::Missing ShotUploads::findMissingFor(QSqlDatabase& db, const QString
         missing.shotIds.append(q.value(0).toLongLong());
         if (q.value(4).toBool())
             ++missing.unsentEdits;
-        else if (q.value(5).toBool())
-            ++missing.failed;
+        else {
+            if (collectStarts) {
+                const qint64 id = q.value(0).toLongLong();
+                if (q.value(7).toBool()) missing.ambiguous.insert(id);
+                else missing.starts.insert(id, q.value(6).toLongLong());
+            }
+            if (q.value(5).toBool()) ++missing.failed;
+        }
     }
     missing.readable = true;
     return missing;

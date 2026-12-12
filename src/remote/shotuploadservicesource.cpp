@@ -42,13 +42,14 @@ QVariantMap safeMissing(const QVariantMap& all, const QString& destination)
     static const QStringList statuses{
         QStringLiteral("slowedDown"), QStringLiteral("waitingForMachine"),
         QStringLiteral("waitingForSerial"), QStringLiteral("uploading"),
-        QStringLiteral("failedBefore")};
+        QStringLiteral("checkingHistory"), QStringLiteral("checkFailed"), QStringLiteral("failedBefore")};
     const QString candidate = value.value(QStringLiteral("status")).toString();
     bool ok = false;
     const qlonglong resume = value.value(QStringLiteral("resumeAtMs")).toLongLong(&ok);
     QVariantMap result{
         {QStringLiteral("count"), qBound(0, value.value(QStringLiteral("count")).toInt(), 100000)},
         {QStringLiteral("failed"), qBound(0, value.value(QStringLiteral("failed")).toInt(), 100000)},
+        {QStringLiteral("skipped"), qBound(0, value.value(QStringLiteral("skipped")).toInt(), 100000)},
         {QStringLiteral("running"), value.value(QStringLiteral("running")).toBool()},
         {QStringLiteral("done"), qBound(0, value.value(QStringLiteral("done")).toInt(), 100000)},
         {QStringLiteral("total"), qBound(0, value.value(QStringLiteral("total")).toInt(), 100000)},

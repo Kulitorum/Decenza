@@ -29,8 +29,10 @@ ColumnLayout {
 
     AccessibleButton {
         visible: !root.running && root.count > 0
-        text: TranslationManager.translate("settings.upload.missing.button", "Upload missing shots (%1)").arg(root.count)
-        accessibleName: TranslationManager.translate("settings.upload.missing.accessible",
+        text: root.destination === "visualizer"
+              ? TranslationManager.translate("settings.upload.missing.check", "Check %1 shots and upload missing ones").arg(root.count)
+              : TranslationManager.translate("settings.upload.missing.button", "Upload missing shots (%1)").arg(root.count)
+        accessibleName: root.destination === "visualizer" ? text : TranslationManager.translate("settings.upload.missing.accessible",
                                                      "Upload %1 missing shots").arg(root.count)
         onClicked: { root.errorReason = ""; root.pendingRequestId = ShotUploadService.execute("uploadMissing", { destination: root.destination }) }
     }
@@ -45,7 +47,11 @@ ColumnLayout {
         Accessible.name: text
         // Which line is ShotUploads' decision (missing().status), shared with the web page.
         readonly property string status: root.entry !== undefined ? (root.entry.status ?? "") : ""
-        text: status === "slowedDown" && root.running
+        text: status === "checkingHistory"
+              ? TranslationManager.translate("settings.upload.missing.checking", "Checking Visualizer history…")
+              : status === "checkFailed"
+              ? TranslationManager.translate("settings.upload.missing.checkFailed", "Could not verify Visualizer history. No shots sent. Try again later.")
+              : status === "slowedDown" && root.running
               ? TranslationManager.translate("settings.upload.missing.rateLimited",
                                              "%1 of %2 done. The server asked to slow down; continuing at %3")
                     .arg(root.entry.done ?? 0).arg(root.entry.total ?? 0).arg(root.resumesAt)
@@ -69,6 +75,18 @@ ColumnLayout {
                 : ""
     }
 
+    Text {
+        Layout.fillWidth: true
+        readonly property int skipped: root.entry?.skipped ?? 0
+        visible: skipped > 0
+        text: TranslationManager.translate("settings.upload.missing.skipped", "Skipped %1 possible duplicates or shots outside the available history.").arg(skipped)
+        wrapMode: Text.WordWrap
+        font: Theme.captionFont
+        color: Theme.textSecondaryColor
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+    }
+
     Connections {
         target: ShotUploadService
         function onOperationCompleted(requestId, operation, success, result, reason) {
@@ -87,6 +105,8 @@ ColumnLayout {
         wrapMode: Text.WordWrap
         font: Theme.captionFont
         color: Theme.errorColor
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
     }
 
     Text {
