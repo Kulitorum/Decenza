@@ -1059,6 +1059,8 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     m_locationProvider = new LocationProvider(m_networkManager, this);
     m_shotReporter = new ShotReporter(m_networkManager, m_settings, m_locationProvider, this);
 
+    m_locationProvider->startPositioning();
+
     // Request location update if shot reporting is enabled
     if (m_settings && m_settings->value("shotmap/enabled", false).toBool()) {
         m_locationProvider->requestUpdate();

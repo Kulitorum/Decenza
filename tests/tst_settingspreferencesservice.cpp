@@ -21,6 +21,12 @@
 #include "core/accessibilitymanager.h"
 #include "core/batterymanager.h"
 #include "network/shotreporter.h"
+#include "network/locationprovider.h"
+#include "weather/weathermanager.h"
+#include "mocks/ScriptedNetworkAccessManager.h"
+#include <QGeoPositionInfo>
+#include <QLocale>
+#include <QUrlQuery>
 #include "remote/settingspreferencesservice.h"
 #include "remote/settingspreferencesservice_qml.h"
 #include "remote/settingspreferencesservicesource.h"
@@ -1225,6 +1231,54 @@ private slots:
         QVERIFY(!completed.last().at(3).toBool());
         QCOMPARE(completed.last().at(5).toString(), QStringLiteral("invalidValue"));
         QCOMPARE(f.accessibility.tickEnabled(), true);
+    }
+
+    void shotMapOffKeepsWeatherWithoutGeocoding()
+    {
+        Settings settings;
+        SettingsRestore restore{&settings};
+        settings.setValue("shotmap/enabled", false);
+        ScriptedNam network;
+        LocationProvider location(&network); // Inject fixes without starting device positioning.
+        ShotReporter reporter(&network, &settings, &location);
+        WeatherManager weather(&network);
+        weather.setLocationProvider(&location);
+        weather.setQmlReady();
+        network.responses.append(ScriptedNam::Response{{}, QNetworkReply::NoError, 60000});
+
+        const QGeoPositionInfo fix(QGeoCoordinate(39.742, -104.984), QDateTime::currentDateTimeUtc());
+        QVERIFY(QMetaObject::invokeMethod(&location, "onPositionUpdated", Qt::DirectConnection,
+                                          Q_ARG(QGeoPositionInfo, fix)));
+        QTRY_COMPARE(network.requests.size(), 1);
+        QVERIFY(location.countryCode().isEmpty());
+        QCOMPARE(weather.useImperialUnits(),
+                 QLocale::system().measurementSystem() == QLocale::ImperialUSSystem);
+        const QUrl forecast = network.requests.first().url();
+        QCOMPARE(forecast.host(), QStringLiteral("api.open-meteo.com"));
+        QCOMPARE(QUrlQuery(forecast).queryItemValue("latitude").toDouble(), 39.7);
+        QCOMPARE(QUrlQuery(forecast).queryItemValue("longitude").toDouble(), -105.0);
+
+        reporter.setManualCity(QStringLiteral("Denver"));
+        QCOMPARE(network.requests.size(), 1);
+        network.responses.append(ScriptedNam::Response{{}, QNetworkReply::NoError, 60000});
+        reporter.setEnabled(true);
+        QCOMPARE(network.requests.size(), 2);
+        QCOMPARE(network.requests.last().url().path(), QStringLiteral("/search"));
+        const auto replies = network.findChildren<QNetworkReply*>();
+        QCOMPARE(replies.size(), 2);
+        QSignalSpy errors(&location, &LocationProvider::locationError);
+        reporter.setEnabled(false);
+        QCOMPARE(errors.count(), 0);
+        for (auto *reply : replies) {
+            if (reply->url().host() == QStringLiteral("nominatim.openstreetmap.org"))
+                QCOMPARE(reply->error(), QNetworkReply::OperationCanceledError);
+            else
+                QVERIFY(!reply->isFinished());
+        }
+        reporter.setManualCity(QString());
+        QVERIFY(QMetaObject::invokeMethod(&location, "onPositionUpdated", Qt::DirectConnection,
+                                          Q_ARG(QGeoPositionInfo, fix)));
+        QCOMPARE(network.requests.size(), 2);
     }
 
     void shotMapPreferencesPublishOnlyHostOwnedDisplayState()

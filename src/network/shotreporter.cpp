@@ -34,6 +34,8 @@ ShotReporter::ShotReporter(QNetworkAccessManager* networkManager, Settings* sett
     if (m_settings) {
         m_enabled = m_settings->value("shotmap/enabled", true).toBool();
     }
+    if (m_locationProvider)
+        m_locationProvider->setGeocodingEnabled(m_enabled);
 }
 
 void ShotReporter::setEnabled(bool enabled)
@@ -41,6 +43,8 @@ void ShotReporter::setEnabled(bool enabled)
     if (m_enabled == enabled) return;
 
     m_enabled = enabled;
+    if (m_locationProvider)
+        m_locationProvider->setGeocodingEnabled(enabled);
     emit enabledChanged();
 
     if (m_settings) {
@@ -48,7 +52,7 @@ void ShotReporter::setEnabled(bool enabled)
     }
 
     // Request location when enabled
-    if (enabled && m_locationProvider) {
+    if (enabled && m_locationProvider && !m_locationProvider->useManualCity()) {
         m_locationProvider->requestUpdate();
     }
 
