@@ -576,43 +576,27 @@ AIManager::parseBeanCorrectionsFromReply(const QString& reply)
 
     BeanCorrection out;
 
-    // --- roastLevel ---------------------------------------------------------
-    // Require a context word that binds the adjective to roast level so
-    // tasting phrases ("dark chocolate notes", "light citrus", "this is a
-    // dark crema") don't fire the parser. Two regexes; the loosest branch
-    // ("(this|it|that) is a X") is split out and requires a mandatory
-    // "roast" suffix so "this is a dark crema" is rejected while "this is
-    // a dark roast" matches.
-    //
-    // Patterns covered:
-    //   - "the (coffee|bean|roast|roast level) is X (roast)?"
-    //   - "actually it's/this is/the X is X (roast)?"
-    //   - "roast level is X"
-    //   - "(this|it|that) is/was a X roast"  ← roast suffix MANDATORY
+    // A general coffee description can be about taste ("light and sour").
+    // Accept a level there only at a clause boundary or before "roast".
+    static const QString level = QStringLiteral(
+        "(light|medium[\\s\\-]?light|light[\\s\\-]?medium|medium[\\s\\-]?dark|dark[\\s\\-]?medium|medium|dark)");
+    static const QString modifiers = QStringLiteral("(?:a\\s+|really\\s+|very\\s+|pretty\\s+|quite\\s+)");
     static const QRegularExpression rxRoastStrong(
-        QStringLiteral(
-            // Group 1 = the level adjective (incl. medium-light / medium-dark)
-            "(?:"
-              "the\\s+(?:coffee|bean|beans|roast|roastlevel|roast\\s+level)\\s+(?:is|was|are|were)\\s+"
-              "(?:a\\s+|really\\s+|very\\s+|pretty\\s+|quite\\s+){0,2}"
-            "|"
-              "actually[,\\s]+(?:it'?s|this\\s+is|the\\s+coffee\\s+is|the\\s+bean\\s+is|the\\s+roast\\s+is)\\s+"
-              "(?:a\\s+|really\\s+|very\\s+|pretty\\s+|quite\\s+){0,2}"
-            "|"
-              "roast\\s+level\\s+is\\s+"
-            ")"
-            "(light|medium[\\s\\-]?light|light[\\s\\-]?medium|medium[\\s\\-]?dark|dark[\\s\\-]?medium|medium|dark)"
-            "(?:\\s+roast)?\\b"),
+        QStringLiteral("(?:the\\s+(?:beans?|roast(?:\\s*level)?)|roast\\s+level)\\s+(?:is|was|are|were)\\s+")
+            + modifiers + QStringLiteral("{0,2}") + level + QStringLiteral("\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression rxCoffee(
+        QStringLiteral("(?:the\\s+coffee\\s+(?:is|was)|actually[,\\s]+(?:it'?s|this\\s+is))\\s+")
+            + modifiers + QStringLiteral("{0,2}") + level
+            + QStringLiteral("(?:\\s+roast\\b|(?=\\s*(?:[.,;:!?]|$)))"),
         QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression rxRoastLooseRequiresRoastSuffix(
-        QStringLiteral(
-            "(?:this|it|it's|its|that)\\s+(?:is|was)\\s+"
-            "(?:a\\s+|really\\s+|very\\s+|pretty\\s+|quite\\s+){1,3}"
-            "(light|medium[\\s\\-]?light|light[\\s\\-]?medium|medium[\\s\\-]?dark|dark[\\s\\-]?medium|medium|dark)"
-            "\\s+roast\\b"),
+        QStringLiteral("(?:this|it|it's|its|that)\\s+(?:is|was)\\s+")
+            + modifiers + QStringLiteral("{1,3}") + level + QStringLiteral("\\s+roast\\b"),
         QRegularExpression::CaseInsensitiveOption);
     {
         QRegularExpressionMatch m = rxRoastStrong.match(reply);
+        if (!m.hasMatch()) m = rxCoffee.match(reply);
         if (!m.hasMatch()) m = rxRoastLooseRequiresRoastSuffix.match(reply);
         if (m.hasMatch()) {
             const QString canon = canonicalRoastLevel(m.captured(1));
