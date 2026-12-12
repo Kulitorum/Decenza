@@ -4622,7 +4622,7 @@ private slots:
     // rendered from the struct EXACTLY once. Mirrors the real assembly
     // split (shotAnalysisSystemPrompt's "## Current Profile Knowledge"
     // section emits the raw KB `prose`; buildUserPrompt/
-    // renderShotAnalysisProse's "## Detector Observations" section emits
+    // buildShotAnalysisProse's "## Detector Observations" section emits
     // ShotAnalysis::analyzeShot's struct-rendered band-deviation sentence,
     // which only fires when the shot's actual peak/flow falls outside the
     // band): concatenating both halves — the way the real advisor turn

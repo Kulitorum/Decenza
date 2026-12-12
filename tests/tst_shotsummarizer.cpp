@@ -1016,69 +1016,6 @@ private slots:
                  "an unresolvable custom title must not fabricate a KB name label");
     }
 
-    // Openspec optimize-dialing-context-payload, task 10.5: Standalone vs
-    // HistoryBlock render modes differ ONLY in the two top-level header
-    // lines (`## Shot Summary` and `## Detector Observations`). Body
-    // content (dose, yield, duration, grind setting, peaks, phase data,
-    // per-line detector tags, tasting feedback) is identical so the AI
-    // sees the same shot facts under either wrapper.
-    void buildUserPrompt_historyBlockMode_omitsOnlyTopLevelHeaders()
-    {
-        QVariantMap shot;
-        shot["beverageType"] = QStringLiteral("espresso");
-        shot["durationSec"] = 30.0;
-        shot["doseWeightG"] = 18.0;
-        shot["finalWeightG"] = 36.0;
-        shot["grinderSetting"] = QStringLiteral("4.0");
-
-        QVariantList pressure, flow, temperature, temperatureGoal, derivative, weight;
-        appendFlat(pressure, 0.0, 8.0, 2.0);
-        appendFlat(pressure, 8.0, 30.0, 9.0);
-        appendFlat(flow, 0.0, 30.0, 1.8);
-        appendFlat(temperature, 0.0, 30.0, 92.0);
-        appendFlat(temperatureGoal, 0.0, 30.0, 92.0);
-        appendFlat(derivative, 0.0, 30.0, 0.0);
-        appendFlat(weight, 0.0, 30.0, 36.0);
-        QVariantList phases;
-        appendPhase(phases, 0.0, QStringLiteral("Preinfusion"), 0);
-        appendPhase(phases, 8.0, QStringLiteral("Pour"), 1);
-
-        shot["pressure"] = pressure;
-        shot["flow"] = flow;
-        shot["temperature"] = temperature;
-        shot["temperatureGoal"] = temperatureGoal;
-        shot["conductanceDerivative"] = derivative;
-        shot["weight"] = weight;
-        shot["phases"] = phases;
-        shot["pressureGoal"] = QVariantList();
-        shot["flowGoal"] = QVariantList();
-
-        ShotSummarizer summarizer;
-        const ShotSummary summary = summarizer.summarizeFromHistory(ShotProjection::fromVariantMap(shot));
-        const QString standalone = summarizer.buildUserPrompt(summary, ShotSummarizer::RenderMode::Standalone);
-        const QString historyBlock = summarizer.buildUserPrompt(summary, ShotSummarizer::RenderMode::HistoryBlock);
-
-        // Standalone carries the two top-level header lines.
-        QVERIFY2(standalone.contains(QStringLiteral("## Shot Summary")),
-                 "Standalone mode must emit ## Shot Summary header");
-
-        // HistoryBlock omits ONLY those two header lines.
-        QVERIFY2(!historyBlock.contains(QStringLiteral("## Shot Summary")),
-                 "HistoryBlock must NOT emit ## Shot Summary (caller wraps in ### Shot (date))");
-        QVERIFY2(!historyBlock.contains(QStringLiteral("## Detector Observations")),
-                 "HistoryBlock must NOT emit ## Detector Observations header");
-
-        // Body content is identical between modes.
-        QVERIFY2(historyBlock.contains(QStringLiteral("**Dose**")),
-                 "HistoryBlock must still carry shot-variable Dose");
-        QVERIFY2(historyBlock.contains(QStringLiteral("**Grind setting**: 4.0")),
-                 "HistoryBlock must still carry the per-shot grinder setting");
-        QVERIFY2(historyBlock.contains(QStringLiteral("## Phase Data")),
-                 "HistoryBlock must still emit Phase Data section (shot-variable diagnostic)");
-        QVERIFY2(historyBlock.contains(QStringLiteral("## Tasting Feedback")),
-                 "HistoryBlock must still emit Tasting Feedback section");
-    }
-
     // openspec migrate-advisor-user-prompt-to-json: byte-stability is the
     // load-bearing precondition for prompt caching. Anthropic's cache_control
     // hits when the cached prefix is byte-equivalent to the new request, so
@@ -1214,26 +1151,6 @@ private slots:
                  "block must NOT include a recommendation field (matches dialing_get_context)");
     }
 
-    // openspec migrate-advisor-user-prompt-to-json: HistoryBlock mode
-    // stays prose. JSON-per-shot under a `### Shot (date)` header would
-    // be unreadable when concatenated, and the multi-shot history caller
-    // hoists profile/setup identity to a single header above the blocks.
-    void buildUserPrompt_historyBlockModeReturnsProseNotJson()
-    {
-        QVariantMap shot = makeHealthyShotMap();
-        ShotSummarizer summarizer;
-        const ShotSummary summary =
-            summarizer.summarizeFromHistory(ShotProjection::fromVariantMap(shot));
-
-        const QString prompt = summarizer.buildUserPrompt(summary, ShotSummarizer::RenderMode::HistoryBlock);
-        QVERIFY2(!prompt.trimmed().startsWith(QLatin1Char('{')),
-                 "HistoryBlock output must be prose, not a JSON object");
-        QJsonParseError err{};
-        QJsonDocument::fromJson(prompt.toUtf8(), &err);
-        QVERIFY2(err.error != QJsonParseError::NoError,
-                 "HistoryBlock prose must not coincidentally parse as JSON");
-    }
-
     // helper for the openspec tests — minimal shot with all fields populated
     // enough for summarizeFromHistory to return a non-empty summary.
     static QVariantMap makeHealthyShotMap()
@@ -1321,7 +1238,7 @@ private slots:
 
     // detectorObservations[] omits the `verdict` line so the LLM still
     // reasons independently from raw detector signals (see the long
-    // rationale in renderShotAnalysisProse). The deterministic verdict
+    // rationale in buildShotAnalysisProse). The deterministic verdict
     // would anchor the LLM on a pre-cooked answer.
     void buildUserPrompt_shotBlock_detectorObservationsOmitsVerdict()
     {

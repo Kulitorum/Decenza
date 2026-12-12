@@ -171,41 +171,15 @@ public:
     // there is no separate live/ShotMetadata path.
     ShotSummary summarizeFromHistory(const ShotProjection& shotData) const;
 
-    // Per openspec optimize-dialing-context-payload (task 10): the
-    // history-block path that AIManager::requestRecentShotContext walks
-    // (one buildUserPrompt call per historical shot) wraps each block in
-    // its own `### Shot (date)` header — duplicating the per-shot
-    // `## Shot Summary` and `## Detector Observations` markdown
-    // headers the standalone path emits. `HistoryBlock` mode skips ONLY
-    // those two top-level header *lines*; the content under them still
-    // emits (dose, yield, duration, grind setting, peaks, phase data,
-    // detector observation lines with their `[warning] / [good]` tags).
-    // Profile / intent / steps / Coffee / brand+model+burrs Grinder are
-    // already absent from both `RenderMode` values of `buildUserPrompt`
-    // via tasks 8 and 9.
-    enum class RenderMode { Standalone, HistoryBlock };
-
-    // Generate user prompt from summary.
-    //
-    // - `Standalone` mode (default): returns a JSON-encoded envelope
-    //   carrying currentBean / profile / tastingFeedback / shotAnalysis.
-    //   Key names mirror dialing_get_context's response shape so a single
-    //   system prompt reads correctly off either surface. The `shotAnalysis`
-    //   field embeds prose rendered by `renderShotAnalysisProse(..., Standalone)`
-    //   — that prose carries the `## Shot Summary` and `## Detector
-    //   Observations` headers, which `HistoryBlock` mode strips. (Nothing
-    //   parses that prose back out any more: the regex consumers in
-    //   AIConversation, and the `extractShotProse` they needed, went with the
-    //   prose payload. It is read by the model only.)
-    // - `HistoryBlock` mode: returns prose only, no JSON envelope, with
-    //   the two top-level headers stripped. The caller wraps each block
-    //   in a `### Shot (date)` header so JSON-per-shot would be unreadable
-    //   when concatenated.
+    // Generate user prompt from summary: a JSON-encoded envelope carrying
+    // currentBean / profile / tastingFeedback / shot / shotAnalysis. Key names
+    // mirror dialing_get_context's response shape so a single system prompt
+    // reads correctly off either surface. `shotAnalysis` is the prose from
+    // `buildShotAnalysisProse`, read by the model only.
     //
     // Output is byte-stable for identical input — no wall-clock or per-call
     // values appear in the payload, so prompt caching keeps hitting.
-    QString buildUserPrompt(const ShotSummary& summary,
-                            RenderMode mode = RenderMode::Standalone) const;
+    QString buildUserPrompt(const ShotSummary& summary) const;
 
     // The one serialization of an advisor payload, for every surface that sends
     // one. Compact: indentation is ~20% of the payload's tokens on Sonnet 5.5,
@@ -216,27 +190,14 @@ public:
     // callers with DB / Settings / ProfileManager scope (the in-app advisor's
     // bg-thread closure, ai_advisor_invoke) can append the four DB-scoped
     // blocks (`dialInSessions`, `bestRecentShot`, `sawPrediction`,
-    // `grinderContext`) before serializing. `HistoryBlock` mode returns an
-    // empty `QJsonObject` — the prose body lives in `shotAnalysis` only via
-    // `buildUserPrompt`'s string path; HistoryBlock has no envelope.
-    QJsonObject buildUserPromptObject(const ShotSummary& summary,
-                                      RenderMode mode = RenderMode::Standalone) const;
+    // `grinderContext`) before serializing.
+    QJsonObject buildUserPromptObject(const ShotSummary& summary) const;
 
-    // Return ONLY the prose body (`## Shot Summary` + `## Phase Data` +
-    // `## Detector Observations`) — no JSON envelope. Used by
-    // `dialing_get_context` to populate `result.shotAnalysis` without
-    // double-shipping `currentBean` / `profile` / `tastingFeedback`
-    // (which already live at the top level of the response).
-    //
-    // Implemented as `renderShotAnalysisProse(summary, RenderMode::Standalone)`.
-    // `buildUserPromptObject(summary, Standalone)` calls the same renderer
-    // with the same mode for its `shotAnalysis` key, so the two surfaces
-    // emit identical prose when both use `Standalone` (the only mode for
-    // which `buildUserPromptObject` returns a non-empty envelope today).
-    // Callers that pass `HistoryBlock` to `buildUserPromptObject` would
-    // get different prose (HistoryBlock suppresses the `## Shot Summary`
-    // and `## Detector Observations` headers) — that path doesn't share
-    // an envelope at all.
+    // Return ONLY the prose body (## Shot Summary, ## Phase Data, ## Tasting
+    // Feedback, ## Detector Observations), no JSON envelope. `dialing_get_context`
+    // uses it for `result.shotAnalysis` without double-shipping `currentBean` /
+    // `profile` / `tastingFeedback`; `buildUserPromptObject` puts the same prose
+    // under its `shotAnalysis` key.
     QString buildShotAnalysisProse(const ShotSummary& summary) const;
 
     // Get the system prompt based on beverage type
@@ -395,16 +356,6 @@ public:
     static std::optional<ShotAnalysis::ExpertBand>
     expertBandForKbIds(const QStringList& kbIds);
 
-private:
-    // Render the prose body (## Shot Summary, ## Phase Data, ## Tasting
-    // Feedback, ## Detector Observations) the legacy buildUserPrompt
-    // emitted. Standalone mode wraps this in a JSON envelope under the
-    // `shotAnalysis` key; HistoryBlock mode returns it directly so the
-    // multi-shot history caller can concatenate per-shot blocks under
-    // `### Shot (date)` wrappers.
-    QString renderShotAnalysisProse(const ShotSummary& summary, RenderMode mode) const;
-
-public:
     // Curve helpers — pure functions, static so file-scope helpers here
     // (makeWholeShotPhase) and ShotComparison's metrics share one implementation.
     static double findValueAtTime(const QVector<QPointF>& data, double time);
