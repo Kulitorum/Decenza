@@ -1799,13 +1799,6 @@ private slots:
         const QString incomplete = QStringLiteral(R"({"hasWater":true})");
         const QString dormant = QStringLiteral(R"({"hasWater":false,"vesselName":"Cup"})");
 
-        QVERIFY(Recipe::ownsWaterVesselChoice(named));
-        // hasWater with no vessel is a block the user toggled on and never
-        // finished; a dormant block owns nothing either.
-        QVERIFY(!Recipe::ownsWaterVesselChoice(incomplete));
-        QVERIFY(!Recipe::ownsWaterVesselChoice(dormant));
-        QVERIFY(!Recipe::ownsWaterVesselChoice(QString()));
-
         QVERIFY(!Recipe::waterVesselDiverged(named, QStringLiteral("Cup")));
         QVERIFY(!Recipe::waterVesselDiverged(named, QStringLiteral("CUP")));
         QVERIFY(Recipe::waterVesselDiverged(named, QStringLiteral("Mug")));
@@ -1818,8 +1811,9 @@ private slots:
         // so it cannot diverge either.
         QVERIFY(!Recipe::waterVesselDiverged(dormant, QStringLiteral("Mug")));
 
-        QVERIFY(!Recipe::ownsWaterVesselChoice(QStringLiteral(R"({"hasWater":true,"vesselName":" "})")));
-        QVERIFY(!Recipe::ownsWaterVesselChoice(QStringLiteral("{not json")));
+        QVERIFY(!Recipe::waterVesselDiverged(QStringLiteral(R"({"hasWater":true,"vesselName":" "})"),
+                                             QStringLiteral("Mug")));
+        QVERIFY(!Recipe::waterVesselDiverged(QStringLiteral("{not json"), QStringLiteral("Mug")));
         QVERIFY(!Recipe::waterVesselDiverged(QStringLiteral("[1,2]"), QStringLiteral("Mug")));
     }
 

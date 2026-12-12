@@ -296,20 +296,9 @@ bool Recipe::steamPitcherDiverged(const QString& steamJson, const QString& liveP
 }
 
 // static
-bool Recipe::ownsWaterVesselChoice(const QString& hotWaterJson)
-{
-    return hotWaterActive(hotWaterJson)
-        && !parseBlock(hotWaterJson).value(QStringLiteral("vesselName"))
-                .toString().trimmed().isEmpty();
-}
-
-// static
 bool Recipe::waterVesselDiverged(const QString& hotWaterJson, const QString& liveVesselName)
 {
-    if (!ownsWaterVesselChoice(hotWaterJson))
-        return false;
-    return parseBlock(hotWaterJson).value(QStringLiteral("vesselName")).toString()
-             .compare(liveVesselName, Qt::CaseInsensitive) != 0;
+    return RecipeEditFields::waterVesselDiverged(parseBlock(hotWaterJson), liveVesselName);
 }
 
 // static

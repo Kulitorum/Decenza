@@ -1,4 +1,5 @@
 #include <QScopeGuard>
+#include <algorithm>
 #include <QtTest>
 #include <QSignalSpy>
 #include <QRegularExpression>
@@ -76,6 +77,7 @@ private:
         MachineState state{&device};
         QVariantMap recipe;
         std::unique_ptr<RecipeWaterController> water;
+        int differentVessels = 0;
         DrinkSequenceController sequence{&device, &state, [this] { return recipe; }};
 
         explicit SequenceFixture(const QString& order) {
@@ -89,7 +91,8 @@ private:
                                                       "\"order\":\"%1\"}").arg(order)}};
             notify(DE1::State::Idle, DE1::SubState::Ready);
             transport.clearWrites();
-            water = std::make_unique<RecipeWaterController>(&settings, &device, &state, &sequence, [] {}, &state);
+            water = std::make_unique<RecipeWaterController>(&settings, &device, &state, &sequence, [] {}, &state,
+                                                            [this] { ++differentVessels; });
             device.setHotWaterStartGuard([this] { return water->startError(false); });
         }
         void setupWater(double target, double ratio = 2.5, bool editedTarget = false) {
@@ -134,6 +137,23 @@ private slots:
         QCOMPARE(brew->waterTemperature(), 91.0);
         QCOMPARE(f.settings.hardware()->hotWaterFlowRate(), 55);
         QCOMPARE(brew->getWaterVesselPreset(index).value("volume").toInt(), 200);
+    }
+
+    void recipeVesselSwapDeactivatesOnlyForAnotherVessel() {
+        SequenceFixture f("after");
+        f.setupWater(40);
+        auto* brew = f.settings.brew();
+        const QVariantList presets = brew->waterVesselPresets();
+        const auto same = std::find_if(presets.cbegin(), presets.cend(), [](const QVariant& v) {
+            return v.toMap().value("name").toString() == QLatin1String("Runtime cup");
+        });
+        QVERIFY(same != presets.cend());
+        QVERIFY(f.water->selectVessel(static_cast<int>(same - presets.cbegin())));
+        QCOMPARE(f.differentVessels, 0);
+        QCOMPARE(f.water->state().setupRecipeId(), qint64(1));
+        brew->addWaterVesselPreset("Other cup", 100, "weight", 40, 85);
+        QVERIFY(f.water->selectVessel(static_cast<int>(brew->waterVesselPresets().size()) - 1));
+        QCOMPARE(f.differentVessels, 1);
     }
 
     void selectedPresetEditsApplyWithAnEspressoOnlyRecipe() {
@@ -230,7 +250,7 @@ private slots:
         f.settings.brew()->updateWaterVesselPreset(index, "Renamed shared cup", 200, "volume", 30, 85);
         f.water->presetEdited();
         QCOMPARE(f.settings.brew()->waterVolume(), 100);
-        QCOMPARE(f.water->state().setupRecipeId(), 1);
+        QCOMPARE(f.water->state().setupRecipeId(), qint64(1));
     }
 
     void waterRuntimeKeepsFrozenSpecAndActualTarget() {
