@@ -2,6 +2,7 @@
 
 #include "settings_brew.h"
 #include "settings_hardware.h"
+#include "steamcalculations.h"
 #include "wateramount.h"
 
 #include <QVariantMap>
@@ -22,14 +23,8 @@ inline bool applyWaterPlan(SettingsBrew* brew, SettingsHardware* hardware,
     if (!brew || !hardware || !plan.enabled() || !plan.valid()) return false;
     const QString name = plan.spec.snapshot.value(QStringLiteral("vesselName")).toString();
     if (name.trimmed().isEmpty()) return false;
-    int index = -1;
     const auto presets = brew->waterVesselPresets();
-    for (qsizetype i = 0; i < presets.size(); ++i) {
-        if (presets.at(i).toMap().value(QStringLiteral("name")).toString().compare(name, Qt::CaseInsensitive) == 0) {
-            index = static_cast<int>(i);
-            break;
-        }
-    }
+    int index = SteamCalculations::indexOfName(presets, name);
     if (index < 0) {
         brew->addWaterVesselPreset(name, plan.result.amount, plan.mode, plan.flowRate, plan.temperatureC);
         if (brew->waterVesselPresets().size() != presets.size() + 1) return false;

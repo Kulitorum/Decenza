@@ -10,6 +10,7 @@
 #include "drinksequencecontroller.h"
 #include "recipewatercontroller.h"
 #include "core/recipeeditfields.h"
+#include "core/steamcalculations.h"
 #include "ble/scaledeviceproxy.h"
 #include <QUuid>
 #include "shottimingcontroller.h"
@@ -2237,20 +2238,9 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
                 overrideIndex = SettingsBrew::HeaterOffPitcherIndex;
             } else if (!profileLess && !pitcherName.isEmpty()) {
                 const QVariantList presets = brew->steamPitcherPresets();
-                // -1: the synthetic built-in is appended last, and it is not a
-                // name match candidate. Counting with steamPitcherCount() here
-                // re-parsed the whole preset blob on every iteration.
+                // The synthetic built-in is appended last and is not a name match.
                 const int realCount = static_cast<int>(presets.size()) - 1;
-                int index = -1;
-                // Trimmed, as the add's duplicate check is: an untrimmed miss
-                // here went on to an add that was then refused as a duplicate.
-                for (int i = 0; i < realCount; ++i) {
-                    if (presets.at(i).toMap().value("name").toString().trimmed()
-                            .compare(pitcherName, Qt::CaseInsensitive) == 0) {
-                        index = i;
-                        break;
-                    }
-                }
+                int index = SteamCalculations::indexOfName(presets.mid(0, realCount), pitcherName);
                 if (index < 0) {
                     // The snapshotted pitcher was deleted — resurrect it from
                     // the recipe's own values so the drink steams as saved
