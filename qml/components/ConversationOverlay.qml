@@ -37,7 +37,7 @@ DecenzaDialog {
     readonly property bool contextLoading: Boolean(sessionState.contextLoading)
     property string shotDebugLog: ""
     // Saved context for re-fetching shot history after conversation clear
-    // The shot this conversation is about. switchConversation derives the key
+    // The shot this conversation is about. switchConversationFor derives the key
     // from it, so a basket change opens a separate thread rather than continuing
     // this one.
     property var savedShot: ({})

@@ -19,6 +19,7 @@ class tst_RemoteSettings final : public QObject
 {
     Q_OBJECT
 private slots:
+    void initTestCase() { HostSessionTest::exportIdentity(); }
     void init() { QTest::failOnWarning(); }
     void fontSizesUseNativeDefaultsBeforeAndAfterAppearance()
     {

@@ -53,7 +53,6 @@ public:
     QString phase() const;
     QVariantMap appearance() const { return m_connected && !m_stale && m_service ? m_service->appearance() : QVariantMap(); }
     QVariantMap backgroundPattern() const;
-    void setBootstrapIdentity(const QString& packageId, const QString& hostId);
     void transportOpened();
     void transportFailed(const QString& error, bool reloadRequired = false);
     void setPageVisible(bool visible);

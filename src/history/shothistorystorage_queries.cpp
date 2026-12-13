@@ -6,7 +6,7 @@
 // separate translation unit, no behaviour or API change.
 //
 // Owning concerns (per openspec/changes/split-shothistorystorage-by-concern/):
-//   - filtered queries: requestShotsFiltered + buildFilterQuery + parseFilterMap +
+//   - filtered queries: requestShotsFilteredForRequest + buildFilterQuery + parseFilterMap +
 //     formatFtsQuery (FTS5 query construction) + s_sortColumnMap (sort-column whitelist).
 //   - recents-by-kbId: loadRecentShotsByKbIdStatic.
 //   - distinct-value getters: queryDistinctList + getDistinct* getters +
@@ -324,7 +324,7 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
     // tap-through: an id, so a rename cannot move it and two same-named recipes
     // stay distinct. recipeName is the `recipe:` keyword — a case-insensitive
     // substring on recipes.name ONLY, which is what makes it narrower than the
-    // free-text clause in requestShotsFiltered. Word-order independent, matching
+    // free-text clause in requestShotsFilteredForRequest. Word-order independent, matching
     // that clause and FTS: recipe:"tuesday dad" means the same recipe as
     // "dad tuesday".
     if (filter.recipeId > 0) {
@@ -355,7 +355,7 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
     // (neither column holds both terms). Roast dates are matched as stored —
     // usually ISO (YYYY-MM-DD), though a migrated shot keeps whatever form it
     // recorded — so "july" matches nothing. Same construction as
-    // grinderIdentityExpr in requestShotsFiltered.
+    // grinderIdentityExpr in requestShotsFilteredForRequest.
     //
     // It matches what each shot recorded — its own bean values row — so a
     // renamed bag's older shots keep answering to the old name. Every column
@@ -470,34 +470,16 @@ static const QHash<QString, QString> s_sortColumnMap = {
     {"final_weight",     "shots.final_weight"},
 };
 
-void ShotHistoryStorage::requestShotsFiltered(const QVariantMap& filterMap, int offset, int limit)
-{
-    requestShotsFilteredImpl({}, filterMap, offset, limit);
-}
-
 void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId,
                                                         const QVariantMap& filterMap,
                                                         int offset, int limit)
 {
-    requestShotsFilteredImpl(requestId, filterMap, offset, limit);
-}
-
-void ShotHistoryStorage::requestShotsFilteredImpl(const QString& requestId,
-                                                  const QVariantMap& filterMap,
-                                                  int offset, int limit)
-{
-    bool isAppend = (offset > 0);
-
     if (!m_ready) {
-        if (requestId.isEmpty())
-            emit shotsFilteredReady(QVariantList(), isAppend, 0);
-        else
-            emit shotsFilteredRequestReady(requestId, offset, {}, 0,
-                                           QStringLiteral("database not ready"));
+        emit shotsFilteredRequestReady(requestId, offset, {}, 0,
+                                       QStringLiteral("database not ready"));
         return;
     }
 
-    const int serial = requestId.isEmpty() ? ++m_filterSerial : -1;
     const QString dbPath = m_dbPath;
 
     // Build SQL on main thread (pure computation, fast)
@@ -645,7 +627,7 @@ void ShotHistoryStorage::requestShotsFilteredImpl(const QString& requestId,
     auto destroyed = m_destroyed;
     runDetachedDbThread(
         [this, dbPath, sql, countSql, bindValues, countBindValues, requestId, offset,
-         serial, isAppend, destroyed]() {
+         destroyed]() {
             QVariantList results;
             int totalCount = 0;
             QString queryError;
@@ -782,27 +764,14 @@ void ShotHistoryStorage::requestShotsFilteredImpl(const QString& requestId,
             if (*destroyed) return;
             QMetaObject::invokeMethod(
                 this,
-            [this, ownedResults = std::move(results), requestId, offset, serial, isAppend,
+            [this, ownedResults = std::move(results), requestId, offset,
              totalCount, destroyed, queryError]() mutable {
                     if (*destroyed) {
                         DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "shotsFiltered callback dropped (object destroyed)";
                         return;
                     }
-                    if (requestId.isEmpty()) {
-                        if (serial != m_filterSerial) return;
-                    }
-                    // Without this the caller cannot tell a failed query from an
-                    // empty history — QML renders the ordinary "no shots" state
-                    // either way, which is the exact criticism this change levels
-                    // at the code it replaced. errorOccurred is already wired to a
-                    // user-visible toast in main.qml.
-                    if (!queryError.isEmpty() && requestId.isEmpty())
-                        emit errorOccurred(tr("Could not load shot history: %1").arg(queryError));
-                    if (requestId.isEmpty())
-                        emit shotsFilteredReady(ownedResults, isAppend, totalCount);
-                    else
-                        emit shotsFilteredRequestReady(requestId, offset, ownedResults,
-                                                       totalCount, queryError);
+                    emit shotsFilteredRequestReady(requestId, offset, ownedResults,
+                                                   totalCount, queryError);
                 },
                 Qt::QueuedConnection);
         });

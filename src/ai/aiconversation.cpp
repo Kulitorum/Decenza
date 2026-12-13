@@ -225,17 +225,6 @@ std::optional<QJsonObject> AIConversation::structuredNextForTurn(qsizetype index
     return v.toObject();
 }
 
-std::optional<QJsonObject> AIConversation::structuredNextForLastAssistantTurn() const
-{
-    for (qsizetype i = m_messages.size() - 1; i >= 0; --i) {
-        const QJsonObject msg = m_messages.at(i).toObject();
-        if (msg.value("role").toString() == QStringLiteral("assistant")) {
-            return structuredNextForTurn(i);
-        }
-    }
-    return std::nullopt;
-}
-
 void AIConversation::setShotIdForCurrentTurn(qint64 shotId)
 {
     m_pendingShotId = shotId;
@@ -254,14 +243,6 @@ void AIConversation::setShotIdForCurrentTurn(qint64 shotId)
             return;
         }
     }
-}
-
-qint64 AIConversation::shotIdForTurn(qsizetype index) const
-{
-    if (index < 0 || index >= m_messages.size()) return 0;
-    const QJsonObject msg = m_messages.at(index).toObject();
-    if (!msg.contains(QStringLiteral("shotId"))) return 0;
-    return static_cast<qint64>(msg.value(QStringLiteral("shotId")).toDouble());
 }
 
 QList<AIConversation::HistoricalAssistantTurn>
@@ -1138,7 +1119,7 @@ void AIConversation::repairStaleTurnShotIds()
     // This is NOT undoable, and an earlier version of this comment claimed it
     // was. It mutates m_messages, and saveToStorage() persists the result — so
     // the next save of this conversation (a follow-up turn, or switching away
-    // from it, which AIManager::switchConversation saves on) makes the drop
+    // from it, which AIManager::switchConversationFor saves on) makes the drop
     // permanent. That is acceptable ONLY because the id is known not to
     // resolve; it is not acceptable on a guess, which is why the nullopt case
     // below leaves the data alone.

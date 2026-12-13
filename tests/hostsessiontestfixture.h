@@ -29,6 +29,13 @@ public:
 
 inline QString hostId() { return QStringLiteral("7a54d42f-93de-48a7-ae78-38925bd0c3e1"); }
 
+// RemoteSessionBackend reads the identity it expects from these at construction.
+inline void exportIdentity()
+{
+    qputenv("DECENZA_SESSION_PACKAGE", decenzaPackageId());
+    qputenv("DECENZA_SESSION_HOST", hostId().toLatin1());
+}
+
 inline QVariantMap appearance(const QString& preset, bool fahrenheit, int flashPhase)
 {
     QVariantMap customColors;
@@ -102,7 +109,6 @@ public:
         auto* service = HostSessionService::create(engine, engine);
         backend->setService(service);
         backend->setApiOrigin(QStringLiteral("http://127.0.0.1:8080"));
-        backend->setBootstrapIdentity(QString::fromLatin1(decenzaPackageId()), hostId());
         connect(backend, &RemoteSessionBackend::connectionRequested, backend, [this, backend, service] {
             if (!backend->connectionWanted()) { service->setNode(nullptr); return; }
             backend->transportOpened();

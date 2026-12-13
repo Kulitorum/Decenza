@@ -607,12 +607,6 @@ void ShotUploads::followRateLimit(ShotUploadDestination* destination) {
     pump(destination);
 }
 
-ShotUploads::Missing ShotUploads::findMissing(QSqlDatabase& db, const ShotUploadDestination& destination,
-                                              double minDurationSec, qint64 skipFailedSince) {
-    return findMissingFor(db, destination.name(), destination.heldCondition(), destination.unsentEditCondition(),
-                          minDurationSec, skipFailedSince);
-}
-
 ShotUploads::Missing ShotUploads::findMissingFor(QSqlDatabase& db, const QString& name, const QString& held,
                                                  const QString& unsent, double minDurationSec, qint64 skipFailedSince, bool collectStarts) {
     Missing missing;

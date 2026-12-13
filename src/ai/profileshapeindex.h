@@ -69,10 +69,11 @@ QVector<BundledMatch> bundledProfilesForShape(const Profile& p);
 // Order is deterministic and independent of directory enumeration order.
 QStringList candidatesForShape(const Profile& p);
 
-// Test seam: drop the cached index so a test can rebuild it. Not for
-// production use — the index is immutable data derived from shipped
-// resources, and nothing at runtime invalidates it.
+#ifdef DECENZA_TESTING
+// Drops the cached index so a test can rebuild it. Nothing at runtime
+// invalidates it: it is derived from shipped resources.
 void resetForTesting();
+#endif
 
 } // namespace ProfileShapeIndex
 

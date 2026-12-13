@@ -1595,10 +1595,10 @@ private slots:
             q.addBindValue(id1);
             QVERIFY(q.exec());
         });
-        QSignalSpy listed(&storage, &ShotHistoryStorage::shotsFilteredReady);
-        storage.requestShotsFiltered({{QStringLiteral("beanBrand"), QStringLiteral("La Cabra")}}, 0, 50);
+        QSignalSpy listed(&storage, &ShotHistoryStorage::shotsFilteredRequestReady);
+        storage.requestShotsFilteredForRequest(QStringLiteral("test"), {{QStringLiteral("beanBrand"), QStringLiteral("La Cabra")}}, 0, 50);
         QTRY_COMPARE(listed.size(), 1);
-        const auto historyRows = listed.first().at(0).toList();
+        const auto historyRows = listed.first().at(2).toList();
         QCOMPARE(historyRows.size(), 8);
         for (const auto& value : historyRows) {
             const auto row = value.toMap();
@@ -1841,18 +1841,18 @@ private slots:
         const auto variantFit = calibrationReady.last().at(1).toMap();
         QCOMPARE(variantFit.value("shotCount").toInt(), 2);
         QVERIFY(std::abs(variantFit.value("proportionalK").toDouble() - 1.25) < 0.001);
-        storage.requestShotsFiltered({{QStringLiteral("beanBrand"), QStringLiteral("café")}}, 0, 50);
+        storage.requestShotsFilteredForRequest(QStringLiteral("test"), {{QStringLiteral("beanBrand"), QStringLiteral("café")}}, 0, 50);
         QTRY_COMPARE(listed.size(), 2);
-        const auto variantRows = listed.last().at(0).toList();
+        const auto variantRows = listed.last().at(2).toList();
         QCOMPARE(variantRows.size(), 3);  // " CAFé " is the same brand as "café"
         auto retainedHistoryRow = targetRow(variantRows);
         QVERIFY(std::abs(retainedHistoryRow.value("portalEstEyPct").toDouble() - 20.0) < 0.02);
         storage.requestUpdateShotMetadata(variantId, {{QStringLiteral("drinkTds"), 0.0}});
         QTRY_COMPARE(metadataSaved.size(), 7);
         QVERIFY(metadataSaved.last().at(1).toBool());
-        storage.requestShotsFiltered({{QStringLiteral("beanBrand"), QStringLiteral("café")}}, 0, 50);
+        storage.requestShotsFilteredForRequest(QStringLiteral("test"), {{QStringLiteral("beanBrand"), QStringLiteral("café")}}, 0, 50);
         QTRY_COMPARE(listed.size(), 3);
-        retainedHistoryRow.insert(targetRow(listed.last().at(0).toList()));
+        retainedHistoryRow.insert(targetRow(listed.last().at(2).toList()));
         QCOMPARE(retainedHistoryRow.value("portalEstEyPct").toDouble(), 0.0);
         QVERIFY(!retainedHistoryRow.value("portalEstimateReliable").toBool());
 

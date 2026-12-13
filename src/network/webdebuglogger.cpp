@@ -719,12 +719,6 @@ qint64 WebDebugLogger::writtenSequence() const
     return *m_writtenSequence;
 }
 
-QStringList WebDebugLogger::getAllLines() const
-{
-    QMutexLocker locker(&m_mutex);
-    return m_lines;
-}
-
 void WebDebugLogger::clear(bool clearFile)
 {
     QMutexLocker locker(&m_mutex);

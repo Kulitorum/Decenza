@@ -3896,7 +3896,6 @@ void ShotHistoryStorage::requestUpdateShotWaterResult(qint64 shotId, const QStri
 {
     const QVariantMap normalized = ShotWaterResult::fromMap(result).toMap();
     if (!m_ready || normalized.isEmpty()) {
-        emit shotWaterResultUpdateFinished(shotId, false);
         emit errorOccurred(QStringLiteral("Couldn't save the added water result."));
         return;
     }
@@ -3916,7 +3915,6 @@ void ShotHistoryStorage::requestUpdateShotWaterResult(qint64 shotId, const QStri
             } else {
                 emit errorOccurred(QStringLiteral("Couldn't save the added water result."));
             }
-            emit shotWaterResultUpdateFinished(shotId, success);
         }, Qt::QueuedConnection);
     });
 }
@@ -4681,7 +4679,7 @@ std::optional<QSet<qint64>> ShotHistoryStorage::existingShotIds(const QSet<qint6
     // lookup, flat in table size), which is what decides inline vs threaded.
     //
     // Three callers reach this, none of them a binding or a per-sample path:
-    // AIConversation::loadFromStorage via switchConversation (a tap in
+    // AIConversation::loadFromStorage via switchConversationFor (a tap in
     // ConversationOverlay.qml), via AIManager::loadMostRecentConversation at
     // startup, and via the MCP ai_advisor_invoke completion.
     //

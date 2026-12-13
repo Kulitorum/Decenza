@@ -244,16 +244,14 @@ private slots:
             }
         });
         QSignalSpy changed(&storage, &ShotHistoryStorage::shotWaterResultUpdated);
-        QSignalSpy finished(&storage, &ShotHistoryStorage::shotWaterResultUpdateFinished);
         QSignalSpy metadata(&storage, &ShotHistoryStorage::shotMetadataUpdated);
         QSignalSpy errors(&storage, &ShotHistoryStorage::errorOccurred);
         auto result = measured;
         result.insert("weightG", 103.2);
         if (ratio) result.insert("targetWeightG", 113.0);
         storage.requestUpdateShotWaterResult(id, data.uuid, result);
-        QTRY_COMPARE(finished.count(), 1);
-        QVERIFY(finished.first().at(1).toBool());
-        QCOMPARE(changed.count(), 1);
+        QTRY_COMPARE(changed.count(), 1);
+        QCOMPARE(errors.count(), 0);
         QCOMPARE(changed.first().at(1).toMap(), result);
         QCOMPARE(metadata.count(), 0);
         withRawDb(path, "water_async", [&](QSqlDatabase& db) {
@@ -272,11 +270,9 @@ private slots:
             QVERIFY(q.exec(QString("DELETE FROM shots WHERE id = %1").arg(id)));
         });
         storage.requestUpdateShotWaterResult(id, data.uuid, result);
-        QTRY_COMPARE(finished.count(), 2);
-        QVERIFY(!finished.last().at(1).toBool());
+        QTRY_COMPARE(errors.count(), 1);
         QCOMPARE(changed.count(), 1);
         QCOMPARE(metadata.count(), 0);
-        QCOMPARE(errors.count(), 1);
         QTRY_VERIFY(storage.isDbWorkIdle());
     }
 
@@ -1522,17 +1518,17 @@ private slots:
             sh.addBindValue(other); sh.addBindValue(valuesId); QVERIFY(sh.exec());
         });
 
-        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);
+        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredRequestReady);
 
         // "niche" matches only the Niche-package shot, via the pointer.
-        s.requestShotsFiltered({{"searchText", "niche"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"searchText", "niche"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);   // total == 1
+        QCOMPARE(spy.last().at(3).toInt(), 1);   // total == 1
 
         // A term in no grinder/bean/profile matches nothing.
-        s.requestShotsFiltered({{"searchText", "zzz-no-match"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"searchText", "zzz-no-match"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 0);
+        QCOMPARE(spy.last().at(3).toInt(), 0);
 
         s.close();
     }
@@ -1555,12 +1551,12 @@ private slots:
         RecipeSeed seed;
         seedRecipeShots(path, seed);
 
-        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);
-        s.requestShotsFiltered({}, 0, 50);
+        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredRequestReady);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {}, 0, 50);
         QVERIFY(spy.wait(3000));
 
         QVariantMap byUuid;
-        const QVariantList rows = spy.last().at(0).toList();
+        const QVariantList rows = spy.last().at(2).toList();
         for (const QVariant& v : rows) {
             const QVariantMap m = v.toMap();
             byUuid.insert(m.value("uuid").toString(), m);
@@ -1598,37 +1594,37 @@ private slots:
         seedRecipeShots(path, seed);
         Q_UNUSED(seed)
 
-        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);
+        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredRequestReady);
 
         // "monday" appears in no bean, profile or note — only in a recipe name.
-        s.requestShotsFiltered({{"searchText", "monday"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"searchText", "monday"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(0).toList().size(), 1);
+        QCOMPARE(spy.last().at(2).toList().size(), 1);
         // The count query runs against a DIFFERENT `FROM` (no `recipes` join) with
         // the same disjunction string, so this checks the qualified names stay
         // valid without the join. (It is no longer the "two independently built
         // strings" risk an earlier version of this comment described — this change
         // hoisted both to one shared `freeTextMatch`.)
-        QCOMPARE(spy.last().at(2).toInt(), 1);
+        QCOMPARE(spy.last().at(3).toInt(), 1);
 
         // Word order must not matter — FTS treats space-separated terms as AND in
         // any order, and this clause has to agree or the same query returns
         // different answers depending on how the user typed it.
-        s.requestShotsFiltered({{"searchText", "monday dad"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"searchText", "monday dad"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
-        QCOMPARE(spy.last().at(0).toList().size(), 1);
+        QCOMPARE(spy.last().at(3).toInt(), 1);
+        QCOMPARE(spy.last().at(2).toList().size(), 1);
 
         // Both terms must be present: "dad" matches two recipes, "dad vacation"
         // must match neither.
-        s.requestShotsFiltered({{"searchText", "dad vacation"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"searchText", "dad vacation"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 0);
+        QCOMPARE(spy.last().at(3).toInt(), 0);
 
         // Archived recipes still match: the shot happened.
-        s.requestShotsFiltered({{"searchText", "vacation"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"searchText", "vacation"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
+        QCOMPARE(spy.last().at(3).toInt(), 1);
 
         s.close();
     }
@@ -1642,33 +1638,33 @@ private slots:
         seedRecipeShots(path, seed);
         Q_UNUSED(seed)
 
-        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);
+        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredRequestReady);
 
         // Single token: both "Dad Monday" and "Dad Tuesday".
         // Assert ROWS as well as the count on every case: the count query does not
         // join `recipes`, so a defect confined to the data query leaves the count
         // correct and the rows empty — the "shots: [] beside a non-zero total"
         // shape that made the MCP tool's failure invisible.
-        s.requestShotsFiltered({{"recipeName", "dad"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"recipeName", "dad"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 2);
-        QCOMPARE(spy.last().at(0).toList().size(), 2);
+        QCOMPARE(spy.last().at(3).toInt(), 2);
+        QCOMPARE(spy.last().at(2).toList().size(), 2);
 
         // Quoted form (the QML hands the inner text through): disambiguates.
-        s.requestShotsFiltered({{"recipeName", "dad tuesday"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"recipeName", "dad tuesday"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
-        QCOMPARE(spy.last().at(0).toList().size(), 1);
+        QCOMPARE(spy.last().at(3).toInt(), 1);
+        QCOMPARE(spy.last().at(2).toList().size(), 1);
 
         // Keyword form is word-order independent too.
-        s.requestShotsFiltered({{"recipeName", "tuesday dad"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"recipeName", "tuesday dad"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
+        QCOMPARE(spy.last().at(3).toInt(), 1);
 
         // Case-insensitive.
-        s.requestShotsFiltered({{"recipeName", "DAD TUESDAY"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"recipeName", "DAD TUESDAY"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
+        QCOMPARE(spy.last().at(3).toInt(), 1);
 
         // An explicitly empty QUOTED term must filter to NOTHING, never to
         // everything — the search box sends a whitespace sentinel for it. (A bare
@@ -1676,16 +1672,16 @@ private slots:
         // keyword does not match at all and the following word searches normally,
         // because "recipe: dad" returning zero shots was worse than the widening
         // it was meant to prevent.)
-        s.requestShotsFiltered({{"recipeName", QStringLiteral(" ")}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"recipeName", QStringLiteral(" ")}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 0);
+        QCOMPARE(spy.last().at(3).toInt(), 0);
 
         // Scoped: every seeded shot has bean_brand 'Roaster', but no recipe is
         // named that, so the keyword must return nothing where bare text would
         // have returned everything.
-        s.requestShotsFiltered({{"recipeName", "Roaster"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"recipeName", "Roaster"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 0);
+        QCOMPARE(spy.last().at(3).toInt(), 0);
 
         s.close();
     }
@@ -1712,20 +1708,20 @@ private slots:
             sh.addBindValue(twin); QVERIFY(sh.exec());
         });
 
-        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);
+        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredRequestReady);
 
-        s.requestShotsFiltered({{"recipeId", seed.mondayId}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"recipeId", seed.mondayId}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
-        QCOMPARE(spy.last().at(0).toList().size(), 1);
-        QCOMPARE(spy.last().at(0).toList().first().toMap().value("uuid").toString(),
+        QCOMPARE(spy.last().at(3).toInt(), 1);
+        QCOMPARE(spy.last().at(2).toList().size(), 1);
+        QCOMPARE(spy.last().at(2).toList().first().toMap().value("uuid").toString(),
                  QString("s-monday"));
 
         // The name both share matches two shots, proving the id filter above was
         // doing something a name filter could not.
-        s.requestShotsFiltered({{"recipeName", "dad monday"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"recipeName", "dad monday"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 2);
+        QCOMPARE(spy.last().at(3).toInt(), 2);
 
         s.close();
     }
@@ -1749,27 +1745,27 @@ private slots:
         BagSeed seed;
         seedBagShots(path, seed);
 
-        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);
+        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredRequestReady);
 
         // Assert rows as well as the count throughout: the count query does not
         // carry the display join, so a defect confined to the data query leaves
         // a correct total beside empty rows.
-        s.requestShotsFiltered({{"bagId", seed.julyId}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagId", seed.julyId}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 2);
-        QCOMPARE(spy.last().at(0).toList().size(), 2);
+        QCOMPARE(spy.last().at(3).toInt(), 2);
+        QCOMPARE(spy.last().at(2).toList().size(), 2);
 
-        s.requestShotsFiltered({{"bagId", seed.augustId}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagId", seed.augustId}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
-        QCOMPARE(spy.last().at(0).toList().first().toMap().value("uuid").toString(),
+        QCOMPARE(spy.last().at(3).toInt(), 1);
+        QCOMPARE(spy.last().at(2).toList().first().toMap().value("uuid").toString(),
                  QString("b-august-1"));
 
         // Same coffee, no bag scope: both bags. This is the widening the bean
         // action deliberately keeps.
-        s.requestShotsFiltered({{"beanBrand", " roaster"}, {"beanType", "ETHIOPIA GUJI"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"beanBrand", " roaster"}, {"beanType", "ETHIOPIA GUJI"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 3);
+        QCOMPARE(spy.last().at(3).toInt(), 3);
 
         s.close();
     }
@@ -1785,19 +1781,19 @@ private slots:
         seedBagShots(path, seed);
         Q_UNUSED(seed)
 
-        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);
+        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredRequestReady);
 
         // -1 is parseFilterMap's default for an absent key; 0 is what a
         // present-but-malformed value parses to. Both mean unset — every shot,
         // including the NULL-bag one. (QML sends neither: the widget helper
         // returns no filter at all when there is no active bag.)
-        s.requestShotsFiltered({{"bagId", -1}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagId", -1}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 4);
+        QCOMPARE(spy.last().at(3).toInt(), 4);
 
-        s.requestShotsFiltered({{"bagId", 0}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagId", 0}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 4);
+        QCOMPARE(spy.last().at(3).toInt(), 4);
 
         s.close();
     }
@@ -1821,13 +1817,13 @@ private slots:
         seedBagShots(path, seed);
         Q_UNUSED(seed)
 
-        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);
+        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredRequestReady);
 
         // "roaster" is in both bags' values; the bean-less shot has none.
-        s.requestShotsFiltered({{"bagTerm", "roaster"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagTerm", "roaster"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 3);
-        const QVariantList rows = spy.last().at(0).toList();
+        QCOMPARE(spy.last().at(3).toInt(), 3);
+        const QVariantList rows = spy.last().at(2).toList();
         QCOMPARE(rows.size(), 3);
         for (const QVariant& v : rows)
             QVERIFY(v.toMap().value("uuid").toString() != QLatin1String("b-prebag"));
@@ -1846,61 +1842,61 @@ private slots:
         seedBagShots(path, seed);
         Q_UNUSED(seed)
 
-        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);
+        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredRequestReady);
 
         // Coffee name alone: both bags.
-        s.requestShotsFiltered({{"bagTerm", "guji"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagTerm", "guji"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 3);
-        QCOMPARE(spy.last().at(0).toList().size(), 3);
+        QCOMPARE(spy.last().at(3).toInt(), 3);
+        QCOMPARE(spy.last().at(2).toList().size(), 3);
 
         // Roast date alone narrows to one bag.
-        s.requestShotsFiltered({{"bagTerm", "2026-08"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagTerm", "2026-08"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
+        QCOMPARE(spy.last().at(3).toInt(), 1);
 
         // Terms drawn from DIFFERENT columns, ANDed: neither column contains
         // both words, so this is the case a per-column OR gets wrong.
-        s.requestShotsFiltered({{"bagTerm", "guji 2026-07"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagTerm", "guji 2026-07"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 2);
-        QCOMPARE(spy.last().at(0).toList().size(), 2);
+        QCOMPARE(spy.last().at(3).toInt(), 2);
+        QCOMPARE(spy.last().at(2).toList().size(), 2);
 
         // Word order must not matter, matching `recipe:` and FTS.
-        s.requestShotsFiltered({{"bagTerm", "2026-07 guji"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagTerm", "2026-07 guji"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 2);
+        QCOMPARE(spy.last().at(3).toInt(), 2);
 
         // Case-insensitive.
-        s.requestShotsFiltered({{"bagTerm", "GUJI"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagTerm", "GUJI"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 3);
+        QCOMPARE(spy.last().at(3).toInt(), 3);
 
         // An explicitly empty quoted term (`bag:""`) is the whitespace sentinel
         // the search box sends: filter to NOTHING, never to everything.
-        s.requestShotsFiltered({{"bagTerm", QStringLiteral(" ")}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagTerm", QStringLiteral(" ")}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 0);
+        QCOMPARE(spy.last().at(3).toInt(), 0);
 
         // Scoped to bags: "ristretto" is in every seeded shot's profile_name and
         // in no bag field, so the keyword must return nothing where the same
         // word as free text returns everything. Both halves asserted — the
         // zero alone would also be produced by a keyword that matches nothing
         // at all, which is the shape a broken clause takes.
-        s.requestShotsFiltered({{"bagTerm", "ristretto"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagTerm", "ristretto"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 0);
+        QCOMPARE(spy.last().at(3).toInt(), 0);
 
-        s.requestShotsFiltered({{"searchText", "ristretto"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"searchText", "ristretto"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 4);
+        QCOMPARE(spy.last().at(3).toInt(), 4);
 
         // Free text mixes a bean word with a shots_fts word: the bean is no
         // longer in shots_fts, so each word may match either side.
-        s.requestShotsFiltered({{"searchText", "ristretto guji"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"searchText", "ristretto guji"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 3);
-        QCOMPARE(spy.last().at(0).toList().size(), 3);
+        QCOMPARE(spy.last().at(3).toInt(), 3);
+        QCOMPARE(spy.last().at(2).toList().size(), 3);
 
         // Bean words fold case and accents as shots_fts does: "cafe" finds
         // "Café", "RÖSTEREI" finds "Rösterei".
@@ -1915,12 +1911,12 @@ private slots:
             sh.addBindValue(CoffeeBagStorage::currentValuesIdStatic(db, bagId));
             QVERIFY(sh.exec());
         });
-        s.requestShotsFiltered({{"searchText", "cafe"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"searchText", "cafe"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
-        s.requestShotsFiltered({{"searchText", QString::fromUtf8("RÖSTEREI kiambu")}}, 0, 50);
+        QCOMPARE(spy.last().at(3).toInt(), 1);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"searchText", QString::fromUtf8("RÖSTEREI kiambu")}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
+        QCOMPARE(spy.last().at(3).toInt(), 1);
 
         s.close();
     }
@@ -1962,21 +1958,21 @@ private slots:
             sh.addBindValue(CoffeeBagStorage::currentValuesIdStatic(db, plain)); QVERIFY(sh.exec());
         });
 
-        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);
+        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredRequestReady);
 
         // '%' is a literal here. Unescaped it is a wildcard, so "100%" would
         // match "100 Kenya" too and the count would read 2.
-        s.requestShotsFiltered({{"bagTerm", "100%"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagTerm", "100%"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
-        QCOMPARE(spy.last().at(0).toList().first().toMap().value("uuid").toString(),
+        QCOMPARE(spy.last().at(3).toInt(), 1);
+        QCOMPARE(spy.last().at(2).toList().first().toMap().value("uuid").toString(),
                  QString("b-pct"));
 
         // Positive control: without the metacharacter both bags match, so the 1
         // above is the escaping working and not the term simply missing.
-        s.requestShotsFiltered({{"bagTerm", "100"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagTerm", "100"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 2);
+        QCOMPARE(spy.last().at(3).toInt(), 2);
 
         s.close();
     }
@@ -2009,27 +2005,27 @@ private slots:
             add("Bob's Brew", "s-quote", 5000);   // an unescaped quote would break the SQL
         });
 
-        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredReady);
+        QSignalSpy spy(&s, &ShotHistoryStorage::shotsFilteredRequestReady);
 
-        s.requestShotsFiltered({{"recipeName", "50% off"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"recipeName", "50% off"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
-        QCOMPARE(spy.last().at(0).toList().size(), 1);
+        QCOMPARE(spy.last().at(3).toInt(), 1);
+        QCOMPARE(spy.last().at(2).toList().size(), 1);
 
-        s.requestShotsFiltered({{"recipeName", "a_b"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"recipeName", "a_b"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
+        QCOMPARE(spy.last().at(3).toInt(), 1);
 
-        s.requestShotsFiltered({{"recipeName", "Bob's"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"recipeName", "Bob's"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
+        QCOMPARE(spy.last().at(3).toInt(), 1);
 
         // Same escaping, but through the free-text path, which builds an inline
         // SQL literal instead of a bind — a different function with the same
         // failure mode.
-        s.requestShotsFiltered({{"searchText", "Bob's"}}, 0, 50);
+        s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"searchText", "Bob's"}}, 0, 50);
         QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.last().at(2).toInt(), 1);
+        QCOMPARE(spy.last().at(3).toInt(), 1);
 
         s.close();
         // The last request's thread is freed by the event loop, and no later test pumps it.

@@ -224,12 +224,14 @@ QVector<BundledMatch> bundledProfilesForShape(const Profile& p)
     return s_index.value(sig).profiles;
 }
 
+#ifdef DECENZA_TESTING
 void resetForTesting()
 {
     QMutexLocker lock(&s_mutex);
     s_index.clear();
     s_loaded = false;
 }
+#endif
 
 } // namespace ProfileShapeIndex
 

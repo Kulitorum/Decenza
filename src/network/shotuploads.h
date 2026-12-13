@@ -76,12 +76,7 @@ public:
         int failed = 0;          // of the missing shots, those whose upload failed
         bool readable = false;   // false: the history could not be read, which is not "nothing missing"
     };
-    // Reads only `db`, so it runs on a worker thread. A shot that failed at or
-    // after `skipFailedSince` (seconds since the epoch; 0 = none) is left out.
-    static Missing findMissing(QSqlDatabase& db, const ShotUploadDestination& destination, double minDurationSec,
-                               qint64 skipFailedSince = 0);
-
-    // Upload missing shots (D14): sends what findMissing lists for the
+    // Upload missing shots (D14): sends what findMissingFor lists for the
     // destination through its queue, kBatchSize at a time, batches at least the
     // batch spacing apart, each send paced with the destination's other background
     // requests (paceBackground), starting none while the machine is operating. A
@@ -103,12 +98,7 @@ public:
     Q_INVOKABLE void refreshMissing();
 
     static constexpr int kBatchSize = 5;
-    // Decaid's cadence: a rate limit, so the timer is not a guard.
-    void setBatchSpacingMs(int ms) { m_batchSpacingMs = ms; }
-
     static constexpr int kAttempts = 3;
-    // The first retry waits this long, the second twice as long (Decaid: 2 s, 4 s).
-    void setRetryDelayMs(int ms) { m_retryDelayMs = ms; }
 
 signals:
     void missingChanged();
@@ -152,7 +142,9 @@ private:
     void followRateLimit(ShotUploadDestination* destination);
     // Drops what is queued for a destination, and its run; logs how many and why.
     void dropQueue(ShotUploadDestination* destination, const QString& why);
-    // findMissing over a destination's name and conditions, which a worker can hold by value.
+    // Takes a destination's name and conditions by value so a worker can hold them.
+    // Reads only `db`. A shot that failed at or after `skipFailedSince` (seconds
+    // since the epoch; 0 = none) is left out.
     static Missing findMissingFor(QSqlDatabase& db, const QString& name, const QString& held, const QString& unsent,
                                   double minDurationSec, qint64 skipFailedSince, bool collectStarts = false);
     bool waitingUntilReady(ShotUploadDestination* destination) const;
@@ -165,6 +157,7 @@ private:
     QHash<ShotUploadDestination*, QList<Job>> m_queues;
     QHash<ShotUploadDestination*, Current> m_current;
     QHash<ShotUploadDestination*, Job> m_pacing;   // a background send waiting for its pacer turn
+    // The first retry waits this long, the second twice as long (Decaid: 2 s, 4 s).
     int m_retryDelayMs = 2000;
     // A destination's queue is held while it has an entry here; the timer ends the hold.
     QHash<ShotUploadDestination*, QTimer*> m_rateLimitWaits;
@@ -191,6 +184,7 @@ private:
     bool m_counting = false;
     bool m_countAgain = false;
     bool m_machineOperating = false;
+    // Decaid's cadence: a rate limit, so the timer is not a guard.
     int m_batchSpacingMs = 30000;
     struct Held {
         bool edited = false;   // a page save to send on release
@@ -198,4 +192,8 @@ private:
         int uploaded = 0;      // of those, how many an uploadNow already took
     };
     QHash<qint64, Held> m_held;
+
+#ifdef DECENZA_TESTING
+    friend class tst_DecentShotUpload;
+#endif
 };

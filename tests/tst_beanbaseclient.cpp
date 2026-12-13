@@ -174,11 +174,10 @@ private:
 struct ArchiveStub {
     FakeBeanBaseServer server;
     ArchiveStub() {
-        BeanBaseClient::setArchiveSnapshotHost(
-            QStringLiteral("127.0.0.1:%1").arg(server.baseUrl().section(':', -1)));
+        BeanBaseClient::s_archiveSnapshotHost = QStringLiteral("127.0.0.1:%1").arg(server.baseUrl().section(':', -1));
         server.setContentType("text/html");
     }
-    ~ArchiveStub() { BeanBaseClient::setArchiveSnapshotHost(QStringLiteral("web.archive.org")); }
+    ~ArchiveStub() { BeanBaseClient::s_archiveSnapshotHost = QStringLiteral("web.archive.org"); }
     QString availabilityBody(const QString& snapshotPath) const {
         return QStringLiteral("{\"archived_snapshots\":{\"closest\":{\"status\":\"200\","
                               "\"available\":true,\"url\":\"%1%2\"}}}")
@@ -290,7 +289,7 @@ private slots:
             "\"canonical_roaster_name\":\"Prodigal Coffee\",\"name\":\"Milk Blend\","
             "\"country\":\"Brazil\"}]}");
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
+        client.m_visualizerBaseUrl = server.baseUrl();
 
         QSignalSpy spy(&client, &BeanBaseClient::searchResults);
         // search() is the canonical path: debounced (350 ms), keyless.
@@ -361,7 +360,7 @@ private slots:
         server.respondForPath("/wayback/available", "{\"archived_snapshots\":{}}");
         server.respondForPathWithStatus("/products/gone", "404 Not Found", "gone");
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(server.baseUrl());
+        client.m_archiveBaseUrl = server.baseUrl();
         QSignalSpy deadSpy(&client, &BeanBaseClient::bagLinkDead);
         QSignalSpy resolvedSpy(&client, &BeanBaseClient::bagLinkResolved);
 
@@ -442,7 +441,7 @@ private slots:
     void recoverBagLinkMissEmitsTerminalCompletion() {
         FakeBeanBaseServer server;  // default {"data":[]} is a valid miss
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
+        client.m_visualizerBaseUrl = server.baseUrl();
         QSignalSpy finishedSpy(&client, &BeanBaseClient::bagLinkRecoveryFinished);
 
         client.recoverBagLink("canon-miss", "No Matching Coffee");
@@ -459,7 +458,7 @@ private slots:
             "{\"data\":[{\"id\":\"canon-duplicate\",\"name\":\"Milk Blend\","
             "\"canonical_roaster_name\":\"Prodigal\",\"url\":\"" + base + "/product\"}]}");
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
+        client.m_visualizerBaseUrl = server.baseUrl();
         QSignalSpy finishedSpy(&client, &BeanBaseClient::bagLinkRecoveryFinished);
 
         client.recoverBagLink("canon-duplicate", "Milk Blend");
@@ -475,7 +474,7 @@ private slots:
         FakeBeanBaseServer server;
         server.respondForPath("/wayback/available", "{\"archived_snapshots\":{}}");
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(server.baseUrl());
+        client.m_archiveBaseUrl = server.baseUrl();
         QSignalSpy archivedSpy(&client, &BeanBaseClient::bagLinkArchived);
         QSignalSpy finishedSpy(&client, &BeanBaseClient::bagArchiveLookupFinished);
 
@@ -610,7 +609,7 @@ private slots:
 
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setImageCacheDir(cacheDir.path());
+        client.m_imageCacheDir = cacheDir.path();
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Refusing unusable image"));
         client.ensureBagImage("canon-notimage", "X", server.baseUrl() + "/product");
         QTRY_VERIFY_WITH_TIMEOUT(server.requestCount() >= 2, 5000);
@@ -643,7 +642,7 @@ private slots:
         QFETCH(QString, url);
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setImageCacheDir(cacheDir.path());
+        client.m_imageCacheDir = cacheDir.path();
         QSignalSpy photo(&client, &BeanBaseClient::bagImageReady);
         QSignalSpy text(&client, &BeanBaseClient::pageTextReady);
         QSignalSpy noText(&client, &BeanBaseClient::pageTextFailed);
@@ -670,7 +669,7 @@ private slots:
         FakeBeanBaseServer server;
         server.respondForPathWithStatus("/flaky", "503 Service Unavailable", "down");
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(server.baseUrl());
+        client.m_archiveBaseUrl = server.baseUrl();
         QSignalSpy spy(&client, &BeanBaseClient::linkStateResolved);
 
         client.probeLinkState(server.baseUrl() + "/flaky");
@@ -696,7 +695,7 @@ private slots:
         FakeBeanBaseServer server;
         server.hangWithoutResponding();
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(server.baseUrl());
+        client.m_archiveBaseUrl = server.baseUrl();
         QSignalSpy spy(&client, &BeanBaseClient::linkStateResolved);
 
         // Fill the four in-flight slots, then queue one more.
@@ -739,7 +738,7 @@ private slots:
             "https://roaster.example/products/gone\"}}}");
         server.respondForPathWithStatus("/products/gone", "404 Not Found", "gone");
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(server.baseUrl());
+        client.m_archiveBaseUrl = server.baseUrl();
         QSignalSpy archivedSpy(&client, &BeanBaseClient::bagLinkArchived);
         QSignalSpy deadSpy(&client, &BeanBaseClient::bagLinkDead);
 
@@ -766,7 +765,7 @@ private slots:
                                         "<html>we are down</html>");
         server.respondForPathWithStatus("/products/gone", "404 Not Found", "gone");
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(server.baseUrl());
+        client.m_archiveBaseUrl = server.baseUrl();
         QSignalSpy archivedSpy(&client, &BeanBaseClient::bagLinkArchived);
         QSignalSpy deadSpy(&client, &BeanBaseClient::bagLinkDead);
 
@@ -783,7 +782,7 @@ private slots:
         FakeBeanBaseServer server;
         server.respondForPath("/wayback/available", "{\"archived_snapshots\":{}}");
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(server.baseUrl());
+        client.m_archiveBaseUrl = server.baseUrl();
         QSignalSpy archivedSpy(&client, &BeanBaseClient::bagLinkArchived);
         QSignalSpy finishedSpy(&client, &BeanBaseClient::bagArchiveLookupFinished);
 
@@ -801,7 +800,7 @@ private slots:
             "{\"archived_snapshots\":{\"closest\":{\"status\":\"200\",\"available\":true,"
             "\"url\":\"http://web.archive.org/web/20260101000000/https://r.example/p\"}}}");
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(server.baseUrl());
+        client.m_archiveBaseUrl = server.baseUrl();
         QSignalSpy archivedSpy(&client, &BeanBaseClient::bagLinkArchived);
 
         client.lookupArchivedLink("canon-arch-4", "https://r.example/p");
@@ -829,7 +828,7 @@ private slots:
         server.respondForPath("/alive", "ok");
 
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(server.baseUrl());
+        client.m_archiveBaseUrl = server.baseUrl();
         QSignalSpy spy(&client, &BeanBaseClient::linkStateResolved);
 
         // An entry with no URL needs no probe to be judged.
@@ -856,7 +855,7 @@ private slots:
         server.respondForPathWithStatus("/dead", "404 Not Found", "gone");
 
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(server.baseUrl());
+        client.m_archiveBaseUrl = server.baseUrl();
         client.probeLinkState(server.baseUrl() + "/dead");
         QTRY_COMPARE_WITH_TIMEOUT(client.linkState(server.baseUrl() + "/dead"),
                                   QString("none"), 4000);
@@ -871,7 +870,7 @@ private slots:
         server.respondForPath("/no-head", "ok");
 
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(server.baseUrl());
+        client.m_archiveBaseUrl = server.baseUrl();
         QSignalSpy spy(&client, &BeanBaseClient::linkStateResolved);
         client.probeLinkState(server.baseUrl() + "/no-head");
         QVERIFY(spy.wait(3000));
@@ -884,7 +883,7 @@ private slots:
         FakeBeanBaseServer server;
         server.respondForPath("/alive", "ok");
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(server.baseUrl());
+        client.m_archiveBaseUrl = server.baseUrl();
         QSignalSpy spy(&client, &BeanBaseClient::linkStateResolved);
 
         client.probeLinkState(server.baseUrl() + "/alive");
@@ -998,7 +997,7 @@ private slots:
 
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setImageCacheDir(cacheDir.path());
+        client.m_imageCacheDir = cacheDir.path();
         QSignalSpy ready(&client, &BeanBaseClient::bagImageReady);
         QString reason = "unset";
         client.storeBagImageFile("bag-7", photo, nullptr, [&reason](const QString& r) { reason = r; });
@@ -1034,8 +1033,8 @@ private slots:
 
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
-        client.setImageCacheDir(cacheDir.path());
+        client.m_visualizerBaseUrl = server.baseUrl();
+        client.m_imageCacheDir = cacheDir.path();
 
         QCOMPARE(client.bagImagePath("canon-img-1"), QString());
 
@@ -1084,8 +1083,8 @@ private slots:
 
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
-        client.setImageCacheDir(cacheDir.path());
+        client.m_visualizerBaseUrl = server.baseUrl();
+        client.m_imageCacheDir = cacheDir.path();
 
         QSignalSpy spy(&client, &BeanBaseClient::bagImageReady);
         client.ensureBagImage("canon-img-2", "Milk Blend", server.baseUrl() + "/product");
@@ -1121,8 +1120,8 @@ private slots:
 
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
-        client.setImageCacheDir(cacheDir.path());
+        client.m_visualizerBaseUrl = server.baseUrl();
+        client.m_imageCacheDir = cacheDir.path();
 
         auto cachedBytes = [&client]() {
             QFile f(client.bagImagePath(QStringLiteral("bag-42")));
@@ -1154,8 +1153,8 @@ private slots:
 
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
-        client.setImageCacheDir(cacheDir.path());
+        client.m_visualizerBaseUrl = server.baseUrl();
+        client.m_imageCacheDir = cacheDir.path();
 
         auto cachedBytes = [&client]() {
             QFile f(client.bagImagePath(QStringLiteral("bag-77")));
@@ -1203,8 +1202,8 @@ private slots:
 
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
-        client.setImageCacheDir(cacheDir.path());
+        client.m_visualizerBaseUrl = server.baseUrl();
+        client.m_imageCacheDir = cacheDir.path();
 
         QSignalSpy first(&client, &BeanBaseClient::bagImageReady);
         client.ensureBagImage("bag-43", "Milk Blend", server.baseUrl() + "/product-old");
@@ -1243,8 +1242,8 @@ private slots:
         seeded.close();
 
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
-        client.setImageCacheDir(cacheDir.path());
+        client.m_visualizerBaseUrl = server.baseUrl();
+        client.m_imageCacheDir = cacheDir.path();
 
         // Image path short-circuits on the seeded file — no network.
         QSignalSpy imgSpy(&client, &BeanBaseClient::bagImageReady);
@@ -1277,9 +1276,9 @@ private slots:
     void bagImageFromSnapshotFetchesRawFormAndOriginalAsset() {
         FakeBeanBaseServer server;
         const QString host = QStringLiteral("127.0.0.1:%1").arg(server.baseUrl().section(':', -1));
-        BeanBaseClient::setArchiveSnapshotHost(host);
+        BeanBaseClient::s_archiveSnapshotHost = host;
         auto restore = qScopeGuard([]() {
-            BeanBaseClient::setArchiveSnapshotHost(QStringLiteral("web.archive.org"));
+            BeanBaseClient::s_archiveSnapshotHost = QStringLiteral("web.archive.org");
         });
 
         const QByteArray base = server.baseUrl().toUtf8();
@@ -1289,7 +1288,7 @@ private slots:
 
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setImageCacheDir(cacheDir.path());
+        client.m_imageCacheDir = cacheDir.path();
 
         QSignalSpy spy(&client, &BeanBaseClient::bagImageReady);
         client.ensureBagImage("canon-snap-1", "Buenos Aires",
@@ -1317,8 +1316,8 @@ private slots:
         stub.server.respondForPathWithStatus("/product", "429 Too Many Requests", "slow down");
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(stub.server.baseUrl());
-        client.setImageCacheDir(cacheDir.path());
+        client.m_archiveBaseUrl = stub.server.baseUrl();
+        client.m_imageCacheDir = cacheDir.path();
         const auto asked = [&stub]() {
             qsizetype n = 0;
             for (const QString& line : stub.server.requestLines())
@@ -1341,9 +1340,9 @@ private slots:
     void bagImageFallsBackToArchivedAsset() {
         FakeBeanBaseServer server;
         const QString host = QStringLiteral("127.0.0.1:%1").arg(server.baseUrl().section(':', -1));
-        BeanBaseClient::setArchiveSnapshotHost(host);
+        BeanBaseClient::s_archiveSnapshotHost = host;
         auto restore = qScopeGuard([]() {
-            BeanBaseClient::setArchiveSnapshotHost(QStringLiteral("web.archive.org"));
+            BeanBaseClient::s_archiveSnapshotHost = QStringLiteral("web.archive.org");
         });
 
         const QByteArray base = server.baseUrl().toUtf8();
@@ -1356,7 +1355,7 @@ private slots:
 
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setImageCacheDir(cacheDir.path());
+        client.m_imageCacheDir = cacheDir.path();
 
         QSignalSpy spy(&client, &BeanBaseClient::bagImageReady);
         client.ensureBagImage("canon-snap-2", "Buenos Aires",
@@ -1373,9 +1372,9 @@ private slots:
     void archivedAssetStillObeysTheSizeCap() {
         FakeBeanBaseServer server;
         const QString host = QStringLiteral("127.0.0.1:%1").arg(server.baseUrl().section(':', -1));
-        BeanBaseClient::setArchiveSnapshotHost(host);
+        BeanBaseClient::s_archiveSnapshotHost = host;
         auto restore = qScopeGuard([]() {
-            BeanBaseClient::setArchiveSnapshotHost(QStringLiteral("web.archive.org"));
+            BeanBaseClient::s_archiveSnapshotHost = QStringLiteral("web.archive.org");
         });
 
         const QByteArray base = server.baseUrl().toUtf8();
@@ -1385,7 +1384,7 @@ private slots:
 
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setImageCacheDir(cacheDir.path());
+        client.m_imageCacheDir = cacheDir.path();
 
         QSignalSpy spy(&client, &BeanBaseClient::bagImageReady);
         client.ensureBagImage("canon-snap-3", "Buenos Aires",
@@ -1405,9 +1404,9 @@ private slots:
     void artworkResolvesWithNoAiInvolved() {
         FakeBeanBaseServer server;
         const QString host = QStringLiteral("127.0.0.1:%1").arg(server.baseUrl().section(':', -1));
-        BeanBaseClient::setArchiveSnapshotHost(host);
+        BeanBaseClient::s_archiveSnapshotHost = host;
         auto restore = qScopeGuard([]() {
-            BeanBaseClient::setArchiveSnapshotHost(QStringLiteral("web.archive.org"));
+            BeanBaseClient::s_archiveSnapshotHost = QStringLiteral("web.archive.org");
         });
 
         const QByteArray base = server.baseUrl().toUtf8();
@@ -1420,7 +1419,7 @@ private slots:
 
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setImageCacheDir(cacheDir.path());
+        client.m_imageCacheDir = cacheDir.path();
 
         QSignalSpy spy(&client, &BeanBaseClient::bagImageReady);
         client.ensureBagImage("canon-noai-1", "X", server.baseUrl() + "/live-product");
@@ -1444,8 +1443,8 @@ private slots:
         FakeBeanBaseServer server;
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
-        client.setImageCacheDir(cacheDir.path());
+        client.m_visualizerBaseUrl = server.baseUrl();
+        client.m_imageCacheDir = cacheDir.path();
 
         QCOMPARE(client.bagImagePath("../escape"), QString());
         QCOMPARE(client.bagImagePath("a/b"), QString());
@@ -1473,8 +1472,8 @@ private slots:
         server.respondWith("200 OK", "{\"data\":[]}");
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
-        client.setImageCacheDir(cacheDir.path());
+        client.m_visualizerBaseUrl = server.baseUrl();
+        client.m_imageCacheDir = cacheDir.path();
 
         QSignalSpy spy(&client, &BeanBaseClient::bagImageReady);
         client.ensureBagImage("missing-1", "Nope", "");
@@ -1495,7 +1494,7 @@ private slots:
             FakeBeanBaseServer server;
             server.respondWith("429 Too Many Requests", "{\"data\":[]}");
             BeanBaseClient client(&m_nam);
-            client.setVisualizerBaseUrl(server.baseUrl());
+            client.m_visualizerBaseUrl = server.baseUrl();
             QSignalSpy ok(&client, &BeanBaseClient::searchResults);
             QSignalSpy fail(&client, &BeanBaseClient::searchFailed);
             client.search("ethiopia");
@@ -1507,7 +1506,7 @@ private slots:
             FakeBeanBaseServer server;
             server.respondWith("200 OK", "not json at all");
             BeanBaseClient client(&m_nam);
-            client.setVisualizerBaseUrl(server.baseUrl());
+            client.m_visualizerBaseUrl = server.baseUrl();
             QSignalSpy ok(&client, &BeanBaseClient::searchResults);
             QSignalSpy fail(&client, &BeanBaseClient::searchFailed);
             client.search("ethiopia");
@@ -1519,7 +1518,7 @@ private slots:
             FakeBeanBaseServer server;
             server.respondWith("200 OK", QByteArray(2 * 1024 * 1024 + 1, 'x'));
             BeanBaseClient client(&m_nam);
-            client.setVisualizerBaseUrl(server.baseUrl());
+            client.m_visualizerBaseUrl = server.baseUrl();
             QSignalSpy ok(&client, &BeanBaseClient::searchResults);
             QSignalSpy fail(&client, &BeanBaseClient::searchFailed);
             client.search("ethiopia");
@@ -1537,7 +1536,7 @@ private slots:
         FakeBeanBaseServer server;
         server.hangWithoutResponding();  // keep reply A in flight
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
+        client.m_visualizerBaseUrl = server.baseUrl();
 
         QSignalSpy fail(&client, &BeanBaseClient::searchFailed);
 
@@ -1588,7 +1587,7 @@ private slots:
         // API), so enrichment re-emits it locally (deferred) — zero requests.
         FakeBeanBaseServer server;
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
+        client.m_visualizerBaseUrl = server.baseUrl();
 
         QVariantMap entry;
         entry["id"] = "bag-uuid-1";
@@ -1632,7 +1631,7 @@ private slots:
             "{\"data\":[{\"id\":\"abc-123\",\"canonical_roaster_id\":\"r1\","
             "\"canonical_roaster_name\":\"Prodigal Coffee\",\"name\":\"Milk Blend\"}]}");
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
+        client.m_visualizerBaseUrl = server.baseUrl();
 
         McpToolRegistry registry;
         registerBeanSearchTool(&registry, &client);
@@ -1657,7 +1656,7 @@ private slots:
         FakeBeanBaseServer server;
         server.respondWith("200 OK", "{\"data\":[]}");
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
+        client.m_visualizerBaseUrl = server.baseUrl();
 
         McpToolRegistry registry;
         registerBeanSearchTool(&registry, &client);
@@ -2004,7 +2003,7 @@ private slots:
         stub.server.respondForPathWithStatus("/dead", "404 Not Found", "gone");
 
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(stub.server.baseUrl());
+        client.m_archiveBaseUrl = stub.server.baseUrl();
         QSignalSpy failed(&client, &BeanBaseClient::pageTextFailed);
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("terminal outcome=failed reason=pageFailed_lookup"));
         client.fetchPageText(stub.server.baseUrl() + "/dead");
@@ -2073,7 +2072,7 @@ private slots:
         stub.server.respondForPathWithStatus("/dead", "404 Not Found", "gone");
 
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(stub.server.baseUrl());
+        client.m_archiveBaseUrl = stub.server.baseUrl();
         QSignalSpy failed(&client, &BeanBaseClient::pageTextFailed);
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("terminal outcome=failed reason=" + reason));
         client.fetchPageText(stub.server.baseUrl() + "/dead");
@@ -2131,7 +2130,7 @@ private slots:
         stub.server.respondWith("404 Not Found", "gone");
 
         BeanBaseClient client(&m_nam);
-        client.setArchiveBaseUrl(stub.server.baseUrl());
+        client.m_archiveBaseUrl = stub.server.baseUrl();
         QSignalSpy failed(&client, &BeanBaseClient::pageTextFailed);
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("terminal outcome=failed reason=pageFetchFailed"));
         client.fetchPageText(stub.server.baseUrl() + "/web/20260106073238/https://r.example/p");
@@ -2331,7 +2330,7 @@ private slots:
         // A site refusing the device (403/429, a bot or rate block) asks the
         // archive first; with no capture it is the stable "blocked" code the
         // provider fetch can take over, not Qt's transport text.
-        client.setArchiveBaseUrl(server.baseUrl());
+        client.m_archiveBaseUrl = server.baseUrl();
         server.respondForPath("/wayback/available", "{\"archived_snapshots\":{}}");
         server.respondForPathWithStatus("/refused", "429 Too Many Requests",
                                         "<script src=\"/cdn-cgi/challenge-platform/x.js\"></script>");
@@ -2389,8 +2388,8 @@ private slots:
         FakeBeanBaseServer server;
         QTemporaryDir cacheDir;
         BeanBaseClient client(&m_nam);
-        client.setVisualizerBaseUrl(server.baseUrl());
-        client.setImageCacheDir(cacheDir.path());
+        client.m_visualizerBaseUrl = server.baseUrl();
+        client.m_imageCacheDir = cacheDir.path();
         QSignalSpy spy(&client, &BeanBaseClient::bagImageReady);
         client.ensureBagImage("bag-42", "My Home Roast", "");
         QVERIFY(!spy.wait(300));

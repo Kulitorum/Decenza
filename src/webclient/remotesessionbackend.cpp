@@ -147,20 +147,6 @@ void RemoteSessionBackend::setApiOrigin(const QString& origin)
     if (!valid) { setError(QStringLiteral("Invalid API origin")); setStatus(QStringLiteral("error")); }
 }
 
-void RemoteSessionBackend::setBootstrapIdentity(const QString& packageId, const QString& hostId)
-{
-#if defined(__EMSCRIPTEN__)
-    if (packageId != entryIdentity("decenza-session-package")
-        || hostId != entryIdentity("decenza-session-host")) return;
-#endif
-    if (m_expectedPackage == packageId && m_expectedHost == hostId) return;
-    const quint64 generation = m_generation + 1;
-    disconnectFromHost();
-    if (generation != m_generation) return;
-    m_expectedPackage = packageId;
-    m_expectedHost = hostId;
-}
-
 void RemoteSessionBackend::connectToHost()
 {
     if (busy() || (m_connected && !m_stale)) return;

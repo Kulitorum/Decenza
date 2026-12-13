@@ -697,8 +697,7 @@ T.Page {
                         placeholder: TranslationManager.translate("shothistory.searchplaceholder", "Search shots...")
                         // An edit drops the exact-match filter a caller opened the page
                         // with; the text search takes over. One query per edit: a reply
-                        // overtaken by a newer query is dropped (m_filterSerial in
-                        // ShotHistoryStorage::requestShotsFiltered).
+                        // overtaken by a newer query is dropped (_pageRequestId).
                         onQueryChanged: {
                             if (shotHistoryPage.initialFilter)
                                 shotHistoryPage.initialFilter = null
@@ -883,7 +882,7 @@ T.Page {
                     // because detail view is the more useful primary action for screen reader users.
                     // A shot made with a recipe (history-recipe-identity). The name
                     // and drink type ride in with the shot list itself (one LEFT
-                    // JOIN in requestShotsFiltered), NOT resolved per delegate.
+                    // JOIN in requestShotsFilteredForRequest), NOT resolved per delegate.
                     // Gated on the NAME resolving, not just on the id. The invariant
                     // that a shot-linked recipe is never hard-deleted is enforced in
                     // exactly one function (RecipeStorage::requestDeleteRecipe) and

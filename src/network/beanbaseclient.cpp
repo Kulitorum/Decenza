@@ -1019,8 +1019,6 @@ QString BeanBaseClient::extractPageText(const QByteArray& html) {
 // url>. The modifier (id_, im_, if_, cs_, js_ …) selects what the archive
 // serves; with none it rewrites the page for browsing.
 namespace {
-QString g_archiveSnapshotHost = QStringLiteral("web.archive.org");
-
 QRegularExpression archiveSnapshotRe(const QString& host) {
     return QRegularExpression(
         QStringLiteral("^(https?://%1/web/)(\\d{4,14})([a-z]{2}_)?/(.+)$")
@@ -1029,8 +1027,8 @@ QRegularExpression archiveSnapshotRe(const QString& host) {
 }
 }  // namespace
 
-QString BeanBaseClient::archiveSnapshotHost() { return g_archiveSnapshotHost; }
-void BeanBaseClient::setArchiveSnapshotHost(const QString& host) { g_archiveSnapshotHost = host; }
+QString BeanBaseClient::s_archiveSnapshotHost = QStringLiteral("web.archive.org");
+QString BeanBaseClient::archiveSnapshotHost() { return s_archiveSnapshotHost; }
 
 bool BeanBaseClient::isArchiveUrl(const QString& url, const QString& host) {
     return archiveSnapshotRe(host).match(url.trimmed()).hasMatch();
