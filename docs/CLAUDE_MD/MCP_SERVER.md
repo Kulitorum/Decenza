@@ -445,7 +445,7 @@ The auto-load pin (profile OR recipe) is the `auto_load` tool — see its own ro
 | `flow_calibration` action=`clear` | Clear the per-profile multiplier. Unlike get/set it accepts a profile that no longer exists, so orphan entries can be removed; `hadCalibration` reports whether anything was stored. | settings |
 | `auto_load` action=`get`/`set`/`clear`, target=`profile`/`recipe` | The auto-load pin: what reloads on app start, DE1 wake, and after `revertMinutes` idle on the Idle page. `target` is required. The profile and recipe pins are mutually exclusive — setting one clears the other, which is why they are one tool. `clear` leaves `revertMinutes` untouched. | read (get) / settings (set, clear) |
 | `apply_theme` | Apply a preset theme ('Default Dark', 'Default Light', or user-created). | settings |
-| `backup_now` | Create an immediate backup of database, settings, profiles, and media. | control |
+| `backup_now` | Start a background backup of the database, settings, profiles, and media. A successful response (`status: "started"`) confirms only that the backup started. The tool returns no final result or file path. | control |
 | `mqtt` action=`connect`/`disconnect`/`publish_discovery` | The Home Assistant MQTT bridge. `publish_discovery` requires a live connection; `disconnect` on an already-disconnected broker is a success carrying `alreadyDisconnected: true`, not an error. | control |
 
 ### Steam & Hot Water Presets

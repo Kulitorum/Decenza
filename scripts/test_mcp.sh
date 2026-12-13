@@ -658,8 +658,8 @@ assert_ok "machine_skip_frame rejects when not extracting" "$SKIP_RESULT" \
 # Test backup_now
 BACKUP_RAW=$(rpc 73 "tools/call" '{"name":"backup_now","arguments":{"confirmed":true}}')
 BACKUP_RESULT=$(echo "$BACKUP_RAW" | parse_tool_result)
-assert_ok "backup_now returns success or error" "$BACKUP_RESULT" \
-    "'success' in d or 'error' in d"
+assert_ok "backup_now reports a start or an error" "$BACKUP_RESULT" \
+    "(d.get('success') is True and d.get('status') == 'started') or 'error' in d"
 
 # Test reset_saw_learning
 SAW_RAW=$(rpc 74 "tools/call" '{"name":"reset_saw_learning","arguments":{"action":"all","confirmed":true}}')

@@ -243,8 +243,8 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
     // backup_now
     registry->registerTool(
         "backup_now",
-        "Create an immediate backup of the database, settings, profiles, and media. "
-        "Returns the backup file path on success.",
+        "Start a background backup of the database, settings, profiles, and media. "
+        "Success confirms only that the backup started. This tool does not return a final result or file path.",
         QJsonObject{{"type", "object"}, {"properties", QJsonObject{
             {"confirmed", QJsonObject{{"type", "boolean"}, {"description", "Set to true after user confirms this action in chat"}}}
         }}},
@@ -257,9 +257,10 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
             bool ok = mainController->backupManager()->createBackup(true);
             if (ok) {
                 result["success"] = true;
-                result["message"] = "Backup created successfully";
+                result["status"] = "started";
+                result["message"] = "Backup started in the background. Completion is unconfirmed.";
             } else {
-                result["error"] = "Backup creation failed";
+                result["error"] = "Could not start backup";
             }
             return result;
         },
