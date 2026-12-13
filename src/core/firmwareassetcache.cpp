@@ -11,7 +11,6 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QLoggingCategory>
-#include <QNetworkAccessManager>
 
 Q_LOGGING_CATEGORY(firmwareLog, "decenza.firmware")
 
@@ -228,24 +227,6 @@ ValidationResult validateBundledFirmwareFile(const QString& path,
 FirmwareAssetCache::FirmwareAssetCache(QObject* parent)
     : QObject(parent)
 {
-}
-
-FirmwareAssetCache::~FirmwareAssetCache() {
-    if (m_ownsManager) {
-        delete m_manager;
-    }
-}
-
-void FirmwareAssetCache::setNetworkManager(QNetworkAccessManager* manager) {
-    if (m_ownsManager) {
-        delete m_manager;
-        m_ownsManager = false;
-    }
-    m_manager = manager;
-}
-
-void FirmwareAssetCache::setCacheRoot(const QString& absolutePath) {
-    m_cacheRoot = absolutePath;
 }
 
 bool FirmwareAssetCache::hasCacheOverride() const {
