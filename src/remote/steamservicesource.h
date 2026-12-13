@@ -22,9 +22,9 @@ class NativeSteamServiceSource final : public SteamStateSimpleSource
     Q_OBJECT
 
 public:
-    NativeSteamServiceSource(MainController* controller, Settings* settings,
-                             MachineState* machineState, DE1Device* device,
-                             ScaleDeviceProxy* scale, QObject* parent = nullptr);
+    NativeSteamServiceSource(MainController& controller, Settings& settings,
+                             MachineState& machineState, DE1Device& device,
+                             ScaleDeviceProxy& scale, QObject* parent = nullptr);
 
     void setIdentity(const QString& packageId, const QString& hostId);
     void refreshSnapshot();
@@ -42,11 +42,11 @@ private:
                                 const QString& expectedRevision);
     bool contextMatches(const QString& expectedRevision) const;
 
-    QPointer<MainController> m_controller;
-    QPointer<Settings> m_settings;
-    QPointer<MachineState> m_machineState;
-    QPointer<DE1Device> m_device;
-    QPointer<ScaleDeviceProxy> m_scale;
+    MainController& m_controller;
+    Settings& m_settings;
+    MachineState& m_machineState;
+    DE1Device& m_device;
+    ScaleDeviceProxy& m_scale;
     QPointer<SteamDataModel> m_graph;
     QPointer<SteamHealthTracker> m_health;
     QPointer<SteamPageEditor> m_editor;

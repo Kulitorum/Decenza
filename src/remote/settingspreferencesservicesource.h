@@ -16,7 +16,7 @@ class NativeSettingsPreferencesSource final : public SettingsPreferencesStateSim
 {
     Q_OBJECT
 public:
-    explicit NativeSettingsPreferencesSource(Settings* settings, QObject* parent = nullptr);
+    explicit NativeSettingsPreferencesSource(Settings& settings, QObject* parent = nullptr);
     void setScreensaverManager(ScreensaverVideoManager* manager);
     void setBatteryManager(BatteryManager* manager);
     void setShotReporter(ShotReporter* reporter);
@@ -43,7 +43,7 @@ private:
                           const QVariant& value, QString* reason);
     quint64 domainRevision(const QString& domain) const;
 
-    QPointer<Settings> m_settings;
+    Settings& m_settings;
     QPointer<ScreensaverVideoManager> m_screensaverManager;
     QPointer<BatteryManager> m_batteryManager;
     QPointer<ShotReporter> m_shotReporter;

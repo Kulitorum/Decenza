@@ -146,26 +146,22 @@ QString operationError(const QString& reason)
 }
 } // namespace
 
-NativeBagServiceSource::NativeBagServiceSource(CoffeeBagStorage* storage, SettingsDye* dye,
+NativeBagServiceSource::NativeBagServiceSource(CoffeeBagStorage& storage, SettingsDye& dye,
                                                QObject* parent)
     : BagStateSimpleSource(parent)
     , m_storage(storage)
     , m_dye(dye)
 {
-    if (m_storage) {
-        connect(m_storage, &CoffeeBagStorage::bagsChanged, this,
-                &NativeBagServiceSource::refreshAfterStorageChange);
-        connect(m_storage, &CoffeeBagStorage::bagRestocked, this, &BagStateSimpleSource::bagRestocked);
-        connect(m_storage, &CoffeeBagStorage::bagFinished, this, &BagStateSimpleSource::bagFinished);
-        connect(m_storage, &CoffeeBagStorage::bagPulledFromVisualizer,
-                this, &BagStateSimpleSource::bagPulledFromVisualizer);
-        connect(m_storage, &CoffeeBagStorage::bagVisualizerFieldsChanged,
-                this, &BagStateSimpleSource::bagVisualizerFieldsChanged);
-    }
-    if (m_dye) {
-        connect(m_dye, &SettingsDye::activeBagIdChanged,
-                this, &NativeBagServiceSource::updateActiveBagId);
-    }
+    connect(&m_storage, &CoffeeBagStorage::bagsChanged, this,
+            &NativeBagServiceSource::refreshAfterStorageChange);
+    connect(&m_storage, &CoffeeBagStorage::bagRestocked, this, &BagStateSimpleSource::bagRestocked);
+    connect(&m_storage, &CoffeeBagStorage::bagFinished, this, &BagStateSimpleSource::bagFinished);
+    connect(&m_storage, &CoffeeBagStorage::bagPulledFromVisualizer,
+            this, &BagStateSimpleSource::bagPulledFromVisualizer);
+    connect(&m_storage, &CoffeeBagStorage::bagVisualizerFieldsChanged,
+            this, &BagStateSimpleSource::bagVisualizerFieldsChanged);
+    connect(&m_dye, &SettingsDye::activeBagIdChanged,
+            this, &NativeBagServiceSource::updateActiveBagId);
     updateActiveBagId();
     setInventory({});
     setFinishedBags({});
@@ -177,10 +173,10 @@ NativeBagServiceSource::NativeBagServiceSource(CoffeeBagStorage* storage, Settin
 
 void NativeBagServiceSource::updateActiveBagId()
 {
-    setActiveBagId(m_dye ? m_dye->activeBagId() : -1);
+    setActiveBagId(m_dye.activeBagId());
     QVariantList rows;
     rows.reserve(m_inventory.size());
-    const qint64 activeId = m_dye ? m_dye->activeBagId() : -1;
+    const qint64 activeId = m_dye.activeBagId();
     for (const QVariant& rowValue : m_inventory) {
         QVariantMap row = rowValue.toMap();
         row.insert(QStringLiteral("isActive"), row.value(QStringLiteral("id")).toLongLong() == activeId);
@@ -218,17 +214,6 @@ void NativeBagServiceSource::refresh(QString requestId)
         }
         m_inventoryRequestIds.append(requestId);
     }
-    if (!m_storage) {
-        setErrorMessage(QStringLiteral("Bag storage is unavailable"));
-        setInventoryReady(false);
-        setLoading(false);
-        const auto requests = std::exchange(m_inventoryRequestIds, {});
-        for (const QString& id : requests) {
-            m_requests.finish(id);
-            emit inventoryResult(id, false, {}, errorMessage());
-        }
-        return;
-    }
     setErrorMessage(QString());
     setLoading(true);
     startInventoryRead();
@@ -236,10 +221,10 @@ void NativeBagServiceSource::refresh(QString requestId)
 
 void NativeBagServiceSource::startInventoryRead()
 {
-    if (!m_storage || m_inventoryReadInFlight)
+    if (m_inventoryReadInFlight)
         return;
     m_inventoryReadInFlight = true;
-    m_storage->requestInventoryWithCompletion(this,
+    m_storage.requestInventoryWithCompletion(this,
         [this](bool success, const QVariantList& rows, const QString& reason) {
             m_inventoryReadInFlight = false;
             if (m_inventoryDirty) {
@@ -285,12 +270,7 @@ void NativeBagServiceSource::refreshFinished(QString requestId)
         }
         return;
     }
-    if (!m_storage) {
-        m_requests.finish(requestId);
-        emit finishedBagsResult(requestId, false, {}, QStringLiteral("storageUnavailable"));
-        return;
-    }
-    m_storage->requestInventoryWithCompletion(this,
+    m_storage.requestInventoryWithCompletion(this,
         [this, requestId](bool success, const QVariantList& rows, const QString& reason) {
             if (!m_requests.finish(requestId))
                 return;
@@ -317,12 +297,7 @@ void NativeBagServiceSource::refreshFinishedCount(QString requestId)
         }
         return;
     }
-    if (!m_storage) {
-        m_requests.finish(requestId);
-        emit finishedBagCountResult(requestId, false, 0, QStringLiteral("storageUnavailable"));
-        return;
-    }
-    m_storage->requestFinishedBagCountWithCompletion(this,
+    m_storage.requestFinishedBagCountWithCompletion(this,
         [this, requestId](bool success, int count, const QString& reason) {
             if (m_requests.finish(requestId))
                 emit finishedBagCountResult(requestId, success, count, reason);
@@ -342,13 +317,12 @@ void NativeBagServiceSource::requestBag(QString requestId, qint64 bagId)
         }
         return;
     }
-    if (bagId <= 0 || !m_storage) {
+    if (bagId <= 0) {
         m_requests.finish(requestId);
-        emit bagResult(requestId, bagId, false, {}, bagId <= 0
-            ? QStringLiteral("notFound") : QStringLiteral("storageUnavailable"));
+        emit bagResult(requestId, bagId, false, {}, QStringLiteral("notFound"));
         return;
     }
-    m_storage->requestBagWithCompletion(bagId, this,
+    m_storage.requestBagWithCompletion(bagId, this,
         [this, requestId](qint64 resultId, bool success, const QVariantMap& bag, const QString& reason) {
             if (!m_requests.finish(requestId))
                 return;
@@ -384,30 +358,26 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
     auto reject = [this, requestId, operation, bagId](const QString& reason) {
         finishOperation(requestId, operation, bagId, false, {}, reason);
     };
-    if (!m_storage) {
-        reject(QStringLiteral("storageUnavailable"));
-        return;
-    }
     if (operation == QLatin1String("activate")) {
-        if (!m_dye || (bagId != -1 && (bagId <= 0 || bagId > std::numeric_limits<int>::max()))
+        if ((bagId != -1 && (bagId <= 0 || bagId > std::numeric_limits<int>::max()))
             || !fields.isEmpty() || !expectedEditable.isEmpty()
             || expectedActiveBagId != -1) {
             reject(QStringLiteral("invalidRequest"));
             return;
         }
         if (bagId == -1) {
-            m_dye->setActiveBagId(-1);
+            m_dye.setActiveBagId(-1);
             finishOperation(requestId, operation, bagId, true, {}, {});
             return;
         }
-        m_storage->requestBagWithCompletion(bagId, this,
+        m_storage.requestBagWithCompletion(bagId, this,
             [this, requestId, operation](qint64 id, bool success, const QVariantMap& bag, const QString& reason) {
-                if (!success || bag.isEmpty() || !m_dye) {
+                if (!success || bag.isEmpty()) {
                     finishOperation(requestId, operation, id, false, {},
                         reason.isEmpty() ? QStringLiteral("notFound") : reason);
                     return;
                 }
-                m_dye->setActiveBagId(static_cast<int>(id));
+                m_dye.setActiveBagId(static_cast<int>(id));
                 finishOperation(requestId, operation, id, true, bag, {});
             });
         return;
@@ -419,7 +389,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
             reject(QStringLiteral("invalidFields"));
             return;
         }
-        m_storage->requestCreateBagWithCompletion(fields, this,
+        m_storage.requestCreateBagWithCompletion(fields, this,
             [this, requestId, operation](qint64 resultId, bool success,
                                          const QVariantMap& bag, const QString& reason) {
                 finishOperation(requestId, operation, resultId, success, bag, reason);
@@ -434,7 +404,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
             return;
         }
         if (expectedActiveBagId != -1 && (operation != QLatin1String("update")
-            || expectedActiveBagId != bagId || !m_dye || m_dye->activeBagId() != expectedActiveBagId)) {
+            || expectedActiveBagId != bagId || m_dye.activeBagId() != expectedActiveBagId)) {
             reject(QStringLiteral("staleData"));
             return;
         }
@@ -481,7 +451,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
             reject(QStringLiteral("invalidFields"));
             return;
         }
-        m_storage->requestUpdateBagWithCompletion(bagId, fields, this,
+        m_storage.requestUpdateBagWithCompletion(bagId, fields, this,
             [this, requestId, operation](qint64 resultId, bool success,
                                          const QString& refusal, const QString& reason) {
                 finishOperation(requestId, operation, resultId, success,
@@ -495,7 +465,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
             reject(QStringLiteral("invalidRequest"));
             return;
         }
-        m_storage->requestDeleteBagWithCompletion(bagId, this,
+        m_storage.requestDeleteBagWithCompletion(bagId, this,
             [this, requestId, operation](qint64 resultId, bool success, const QString& reason) {
                 finishOperation(requestId, operation, resultId, success, {}, reason);
             });
@@ -507,7 +477,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
             reject(QStringLiteral("invalidRequest"));
             return;
         }
-        m_storage->requestMarkAiPageSearchedWithCompletion(bagId, this,
+        m_storage.requestMarkAiPageSearchedWithCompletion(bagId, this,
             [this, requestId, operation](qint64 resultId, bool success, const QString& reason) {
                 finishOperation(requestId, operation, resultId, success, {}, reason);
             });
@@ -519,7 +489,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
             reject(QStringLiteral("invalidRequest"));
             return;
         }
-        m_storage->requestTouchLastUsedWithCompletion(bagId, this,
+        m_storage.requestTouchLastUsedWithCompletion(bagId, this,
             [this, requestId, operation](qint64 resultId, bool success, const QString& reason) {
                 finishOperation(requestId, operation, resultId, success, {}, reason);
             });

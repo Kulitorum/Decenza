@@ -253,7 +253,7 @@ private slots:
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(&manager, nullptr);
+        ConversationSessionSource source(manager, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(clientId);
         auto* session = source.ensureSession(clientId);
@@ -304,7 +304,7 @@ private slots:
         manager.loadConversationIndex();
         manager.conversation()->setContextLabel(QStringLiteral("Active chat"));
         const int activeCount = manager.conversation()->messageCount();
-        ConversationSessionSource source(&manager, nullptr);
+        ConversationSessionSource source(manager, nullptr);
         const QString client = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString otherClient = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(client);
@@ -365,7 +365,7 @@ private slots:
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(&manager, nullptr);
+        ConversationSessionSource source(manager, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString readId = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -412,7 +412,7 @@ private slots:
             manager.saveConversationIndex();
         });
         manager.m_conversationIndex.clear();
-        ConversationSessionSource source(&manager, nullptr);
+        ConversationSessionSource source(manager, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(clientId);
         auto* session = source.ensureSession(clientId);
@@ -492,7 +492,7 @@ private slots:
             manager.saveConversationIndex();
         });
         manager.m_conversationIndex.clear();
-        ConversationSessionSource source(&manager, nullptr);
+        ConversationSessionSource source(manager, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString openId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString readId = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -538,7 +538,7 @@ private slots:
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(&manager, nullptr);
+        ConversationSessionSource source(manager, nullptr);
         const QString nativeId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.bindNativeSession(nativeId);
         for (int i = 0; i < ConversationSessionSource::MaxRemoteSessions * 2; ++i) {
@@ -565,7 +565,7 @@ private slots:
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(&manager, nullptr);
+        ConversationSessionSource source(manager, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(clientId);
         auto* session = source.ensureSession(clientId);
@@ -586,7 +586,7 @@ private slots:
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(&manager, nullptr);
+        ConversationSessionSource source(manager, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(clientId);
         QVERIFY(source.ensureSession(clientId));
@@ -990,7 +990,7 @@ private slots:
         connect(provider, &AIProvider::analysisComplete, &mgr, &AIManager::onAnalysisComplete);
         mgr.m_openaiProvider = std::move(fake);
         BeanBaseClient beans(&nam);
-        NativeBeanUiServiceSource source(&beans, &mgr, &settings, nullptr, nullptr);
+        NativeBeanUiServiceSource source(beans, mgr, settings, nullptr, nullptr);
         QSignalSpy results(&source, &BeanUiStateSource::result);
         const QString url = QStringLiteral("https://roaster.example/bag");
 
@@ -1045,7 +1045,7 @@ private slots:
         AiSettingsGuard guard(&settings);
         AIManager mgr(&nam, &settings);
         BeanBaseClient beans(&nam);
-        NativeBeanUiServiceSource source(&beans, &mgr, &settings, nullptr, nullptr);
+        NativeBeanUiServiceSource source(beans, mgr, settings, nullptr, nullptr);
         QSignalSpy results(&source, &BeanUiStateSource::result);
 
         source.invoke("typed", "page", {{"url", " roaster.example/bag?id=7 "}, {"bagId", qint64(5)}});

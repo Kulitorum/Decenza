@@ -251,7 +251,7 @@ private:
         AccessibilityManager accessibility{AccessibilityManager::TestSkipAudioInit::SkipAudio};
         std::unique_ptr<ScreensaverVideoManager> screensaverManager;
         std::unique_ptr<ShotReporter> shotReporter;
-        NativeSettingsPreferencesSource source{&settings};
+        NativeSettingsPreferencesSource source{settings};
         QRemoteObjectHost host;
         QRemoteObjectNode client;
         QQmlEngine engine;

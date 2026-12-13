@@ -3,8 +3,6 @@
 #include "rep_sensorcalibrationservice_source.h"
 #include "serviceoperation.h"
 
-#include <QPointer>
-
 class DE1Device;
 class SensorCalibrationController;
 
@@ -12,7 +10,7 @@ class NativeSensorCalibrationSource final : public SensorCalibrationStateSimpleS
 {
     Q_OBJECT
 public:
-    NativeSensorCalibrationSource(SensorCalibrationController* controller, DE1Device* device,
+    NativeSensorCalibrationSource(SensorCalibrationController& controller, DE1Device& device,
                                   QObject* parent = nullptr);
 
     void refresh() override;
@@ -31,8 +29,8 @@ private:
                         ServiceRequestIds::Start start);
     QVariantMap sensorSnapshot(int sensor) const;
 
-    QPointer<SensorCalibrationController> m_controller;
-    QPointer<DE1Device> m_device;
+    SensorCalibrationController& m_controller;
+    DE1Device& m_device;
     ServiceRequestIds m_requests;
     qint64 m_contextRevision = 0;
     qint64 m_calibrationRevision = 0;

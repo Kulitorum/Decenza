@@ -15,7 +15,7 @@ class NativeProfileImportServiceSource final : public ProfileImportStateSimpleSo
 {
     Q_OBJECT
 public:
-    NativeProfileImportServiceSource(ProfileImporter* importer,
+    NativeProfileImportServiceSource(ProfileImporter& importer,
                                       NativeImportServiceSource* transfers,
                                       QObject* parent = nullptr);
     ~NativeProfileImportServiceSource() override;
@@ -35,7 +35,7 @@ private:
                       const QString& reason = {});
     void finishReason(QString requestId, QString operation, const QString& reason);
 
-    QPointer<ProfileImporter> m_importer;
+    ProfileImporter& m_importer;
     QPointer<NativeImportServiceSource> m_importService;
     ServiceRequestIds m_requests;
     QHash<QString, QString> m_pathsById;

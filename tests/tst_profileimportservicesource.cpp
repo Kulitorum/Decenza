@@ -38,7 +38,7 @@ private slots:
     void refreshDoesNotStartAnUnrequestedScan()
     {
         ProfileImporter importer(nullptr, nullptr);
-        NativeProfileImportServiceSource source(&importer, nullptr);
+        NativeProfileImportServiceSource source(importer, nullptr);
         QSignalSpy scanSpy(&importer, &ProfileImporter::scanComplete);
         source.refresh();
         QCOMPARE(scanSpy.size(), 0);
@@ -72,7 +72,7 @@ private slots:
     {
         ProfileImporter importer(nullptr, nullptr);
         NativeImportServiceSource transfer(nullptr, nullptr, nullptr);
-        NativeProfileImportServiceSource source(&importer, &transfer);
+        NativeProfileImportServiceSource source(importer, &transfer);
         QSignalSpy completed(&source, &ProfileImportStateSimpleSource::operationCompleted);
 
         QVERIFY(source.m_requests.begin(QStringLiteral("request-1"))
@@ -98,7 +98,7 @@ private slots:
     {
         ProfileImporter importer(nullptr, nullptr);
         NativeImportServiceSource transfer(nullptr, nullptr, nullptr);
-        NativeProfileImportServiceSource source(&importer, &transfer);
+        NativeProfileImportServiceSource source(importer, &transfer);
         QSignalSpy completed(&source, &ProfileImportStateSimpleSource::operationCompleted);
 
         QVERIFY(source.m_requests.begin(QStringLiteral("batch-1"))
@@ -124,7 +124,7 @@ private slots:
     {
         ProfileImporter importer(nullptr, nullptr);
         NativeImportServiceSource transfer(nullptr, nullptr, nullptr);
-        NativeProfileImportServiceSource source(&importer, &transfer);
+        NativeProfileImportServiceSource source(importer, &transfer);
         QSignalSpy rejected(&source, &ProfileImportStateSimpleSource::requestRejected);
         QSignalSpy completed(&source, &ProfileImportStateSimpleSource::operationCompleted);
 

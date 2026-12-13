@@ -95,40 +95,36 @@ QString operationFailure(const QString& reason)
 } // namespace
 
 NativeEquipmentServiceSource::NativeEquipmentServiceSource(
-    EquipmentStorage* storage, SettingsDye* dye, ShotHistoryStorage* history, QObject* parent)
+    EquipmentStorage& storage, SettingsDye& dye, ShotHistoryStorage* history, QObject* parent)
     : EquipmentStateSimpleSource(parent)
     , m_storage(storage)
     , m_dye(dye)
     , m_history(history)
     , m_operations(new EquipmentUiOperations(this))
 {
-    m_operations->setStorage(storage);
-    m_operations->setDye(dye);
+    m_operations->setStorage(&storage);
+    m_operations->setDye(&dye);
     connect(m_operations, &EquipmentUiOperations::operationCompleted, this,
             [this](const QString& requestId, bool success, qint64 resultId, const QString& reason) {
         finishOperation(requestId, success, resultId, operationFailure(reason));
     });
 
-    if (m_storage) {
-        connect(m_storage, &EquipmentStorage::packagesChanged, this, [this] {
-            emit packagesInvalidated();
-            if (m_inventoryReadInFlight) {
-                m_inventoryDirty = true;
-            } else {
-                refresh();
-            }
-        });
-    }
-    if (m_dye) {
-        connect(m_dye, &SettingsDye::activeEquipmentIdChanged,
-                this, &NativeEquipmentServiceSource::publishActivePackage);
-        for (auto signal : {&SettingsDye::dyeGrinderBrandChanged,
-                            &SettingsDye::dyeGrinderModelChanged,
-                            &SettingsDye::dyeGrinderBurrsChanged,
-                            &SettingsDye::dyeBasketChanged,
-                            &SettingsDye::dyePuckPrepChanged}) {
-            connect(m_dye, signal, this, &NativeEquipmentServiceSource::publishCreateSeed);
+    connect(&m_storage, &EquipmentStorage::packagesChanged, this, [this] {
+        emit packagesInvalidated();
+        if (m_inventoryReadInFlight) {
+            m_inventoryDirty = true;
+        } else {
+            refresh();
         }
+    });
+    connect(&m_dye, &SettingsDye::activeEquipmentIdChanged,
+            this, &NativeEquipmentServiceSource::publishActivePackage);
+    for (auto signal : {&SettingsDye::dyeGrinderBrandChanged,
+                        &SettingsDye::dyeGrinderModelChanged,
+                        &SettingsDye::dyeGrinderBurrsChanged,
+                        &SettingsDye::dyeBasketChanged,
+                        &SettingsDye::dyePuckPrepChanged}) {
+        connect(&m_dye, signal, this, &NativeEquipmentServiceSource::publishCreateSeed);
     }
     publishOptions();
     publishCreateSeed();
@@ -146,7 +142,7 @@ void NativeEquipmentServiceSource::finishOperation(const QString& requestId, boo
 
 void NativeEquipmentServiceSource::publishActivePackage()
 {
-    const qint64 activeId = m_dye ? m_dye->activeEquipmentId() : -1;
+    const qint64 activeId = m_dye.activeEquipmentId();
     setActivePackageId(activeId > 0 ? activeId : -1);
     QVariantList updated;
     updated.reserve(m_packages.size());
@@ -164,12 +160,12 @@ void NativeEquipmentServiceSource::publishActivePackage()
 
 void NativeEquipmentServiceSource::publishCreateSeed()
 {
-    setCreateSeed(EquipmentUiSnapshot::createSeed(m_dye));
+    setCreateSeed(EquipmentUiSnapshot::createSeed(&m_dye));
 }
 
 void NativeEquipmentServiceSource::publishOptions()
 {
-    setOptions(EquipmentUiSnapshot::options(m_dye, m_history));
+    setOptions(EquipmentUiSnapshot::options(&m_dye, m_history));
 }
 
 void NativeEquipmentServiceSource::refresh()
@@ -177,12 +173,6 @@ void NativeEquipmentServiceSource::refresh()
     publishOptions();
     if (m_inventoryReadInFlight) {
         m_inventoryDirty = true;
-        return;
-    }
-    if (!m_storage) {
-        setInventoryReady(false);
-        setErrorMessage(QStringLiteral("Equipment storage is unavailable"));
-        setLoading(false);
         return;
     }
     // Keep the last complete inventory available while a refresh runs. Other
@@ -196,10 +186,10 @@ void NativeEquipmentServiceSource::refresh()
 
 void NativeEquipmentServiceSource::startInventoryRead()
 {
-    if (!m_storage || m_inventoryReadInFlight)
+    if (m_inventoryReadInFlight)
         return;
     m_inventoryReadInFlight = true;
-    m_storage->requestInventoryWithCompletion(this,
+    m_storage.requestInventoryWithCompletion(this,
         [this](bool success, const QVariantList& packages, const QString& reason) {
             m_inventoryReadInFlight = false;
             if (m_inventoryDirty) {
@@ -333,14 +323,14 @@ void NativeEquipmentServiceSource::requestPackage(QString requestId, qint64 pack
         }
         return;
     }
-    if (packageId <= 0 || !inventoryReady() || !m_storage) {
+    if (packageId <= 0 || !inventoryReady()) {
         const QString reason = packageId <= 0 ? QStringLiteral("notFound")
                                                : QStringLiteral("inventoryUnavailable");
         m_requests.finish(requestId);
         emit packageResult(requestId, packageId, {}, reason);
         return;
     }
-    m_storage->requestPackageWithCompletion(packageId, this,
+    m_storage.requestPackageWithCompletion(packageId, this,
         [this, requestId](qint64 resultId, bool success, const QVariantMap& package,
                           const QString& failureReason) {
             if (!m_requests.finish(requestId))
@@ -362,12 +352,7 @@ void NativeEquipmentServiceSource::requestArchived(QString requestId)
             ? QStringLiteral("tooManyRequests") : QStringLiteral("invalidRequestId"));
         return;
     }
-    if (!m_storage) {
-        m_requests.finish(requestId);
-        emit archivedResult(requestId, {}, QStringLiteral("unavailable"));
-        return;
-    }
-    m_storage->requestArchivedWithCompletion(this,
+    m_storage.requestArchivedWithCompletion(this,
         [this, requestId](bool success, const QVariantList& packages, const QString& reason) {
             if (m_requests.finish(requestId))
                 emit archivedResult(requestId, packages, success ? QString() : reason);
@@ -395,7 +380,7 @@ void NativeEquipmentServiceSource::requestGrindContext(
     // Equipment and shots share this database; the storage path also keeps
     // equipment-only callers usable before a ShotHistoryStorage is attached.
     const QString dbPath = m_history ? m_history->databasePath()
-        : m_storage ? m_storage->databasePath() : QString();
+        : m_storage.databasePath();
     if (dbPath.isEmpty()) {
         m_requests.finish(requestId);
         emit grindContextResult(requestId, {}, QStringLiteral("dbUnavailable"));
@@ -433,7 +418,7 @@ void NativeEquipmentServiceSource::writeGrindAnchor(
     bool replacePair)
 {
     const QString dbPath = m_history ? m_history->databasePath()
-        : m_storage ? m_storage->databasePath() : QString();
+        : m_storage.databasePath();
     if (dbPath.isEmpty()) {
         finishOperation(requestId, false, id, QStringLiteral("dbUnavailable"));
         return;

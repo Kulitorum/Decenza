@@ -15,7 +15,7 @@ class NativeDebugConversionServiceSource final : public DebugConversionStateSimp
 {
     Q_OBJECT
 public:
-    NativeDebugConversionServiceSource(ProfileConverter* converter,
+    NativeDebugConversionServiceSource(ProfileConverter& converter,
                                        NativeImportServiceSource* imports,
                                        QObject* parent = nullptr);
     void refresh() override;
@@ -31,7 +31,7 @@ private:
     void packageBundleFinished(const QString& requestId, const QString& archivePath,
                                bool success, const QVariantMap& result, const QString& reason);
 
-    QPointer<ProfileConverter> m_converter;
+    ProfileConverter& m_converter;
     QPointer<NativeImportServiceSource> m_imports;
     ServiceRequestIds m_requests;
     QString m_activeId;

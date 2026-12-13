@@ -13,7 +13,7 @@ class NativeProfileServiceSource final : public ProfileStateSimpleSource
 {
     Q_OBJECT
 public:
-    NativeProfileServiceSource(ProfileManager* profiles, SettingsApp* app,
+    NativeProfileServiceSource(ProfileManager& profiles, SettingsApp& app,
                                SettingsCalibration* calibration = nullptr,
                                QObject* parent = nullptr);
 
@@ -35,8 +35,8 @@ private:
     QVariantMap captureRoastAffinities() const;
     QVariantMap captureGrindDirections() const;
 
-    QPointer<ProfileManager> m_profiles;
-    QPointer<SettingsApp> m_app;
+    ProfileManager& m_profiles;
+    SettingsApp& m_app;
     QPointer<SettingsCalibration> m_calibration;
     ServiceRequestIds m_reads;
     ServiceRequestIds m_operations;

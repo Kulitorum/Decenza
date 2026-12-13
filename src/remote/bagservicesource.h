@@ -3,7 +3,6 @@
 #include "rep_bagservice_source.h"
 #include "serviceoperation.h"
 
-#include <QPointer>
 #include <QStringList>
 
 class CoffeeBagStorage;
@@ -13,7 +12,7 @@ class NativeBagServiceSource final : public BagStateSimpleSource
 {
     Q_OBJECT
 public:
-    NativeBagServiceSource(CoffeeBagStorage* storage, SettingsDye* dye,
+    NativeBagServiceSource(CoffeeBagStorage& storage, SettingsDye& dye,
                            QObject* parent = nullptr);
 
     void refresh(QString requestId) override;
@@ -34,8 +33,8 @@ private:
                          const QString& reason);
     void updateActiveBagId();
 
-    QPointer<CoffeeBagStorage> m_storage;
-    QPointer<SettingsDye> m_dye;
+    CoffeeBagStorage& m_storage;
+    SettingsDye& m_dye;
     ServiceRequestIds m_requests;
     QStringList m_inventoryRequestIds;
     QVariantList m_inventory;

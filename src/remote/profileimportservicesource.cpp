@@ -74,77 +74,75 @@ bool importOperation(const QString& operation)
 }
 
 NativeProfileImportServiceSource::NativeProfileImportServiceSource(
-    ProfileImporter* importer, NativeImportServiceSource* transfer, QObject* parent)
+    ProfileImporter& importer, NativeImportServiceSource* transfer, QObject* parent)
     : ProfileImportStateSimpleSource(parent), m_importer(importer), m_importService(transfer)
 {
-    if (importer) {
-        connect(importer, &ProfileImporter::isScanningChanged,
-                this, &NativeProfileImportServiceSource::refreshSnapshot);
-        connect(importer, &ProfileImporter::isImportingChanged,
-                this, &NativeProfileImportServiceSource::refreshSnapshot);
-        connect(importer, &ProfileImporter::availableProfilesChanged, this, [this] {
-            projectRows();
-            refreshSnapshot();
-        });
-        connect(importer, &ProfileImporter::statusMessageChanged,
-                this, &NativeProfileImportServiceSource::refreshSnapshot);
-        connect(importer, &ProfileImporter::detectedPathChanged,
-                this, &NativeProfileImportServiceSource::refreshSnapshot);
-        connect(importer, &ProfileImporter::scanComplete, this, [this](int count) {
-            if (!m_activeId.isEmpty()
-                && (m_activeOperation == QLatin1String("scanProfiles")
-                    || m_activeOperation == QLatin1String("scanTransfer"))) {
-                finishActive(true, {{QStringLiteral("found"), count}});
-                return;
-            }
-            if (m_activeOperation != QLatin1String("importTransfer") || !m_importAfterScan)
-                return;
+    connect(&importer, &ProfileImporter::isScanningChanged,
+            this, &NativeProfileImportServiceSource::refreshSnapshot);
+    connect(&importer, &ProfileImporter::isImportingChanged,
+            this, &NativeProfileImportServiceSource::refreshSnapshot);
+    connect(&importer, &ProfileImporter::availableProfilesChanged, this, [this] {
+        projectRows();
+        refreshSnapshot();
+    });
+    connect(&importer, &ProfileImporter::statusMessageChanged,
+            this, &NativeProfileImportServiceSource::refreshSnapshot);
+    connect(&importer, &ProfileImporter::detectedPathChanged,
+            this, &NativeProfileImportServiceSource::refreshSnapshot);
+    connect(&importer, &ProfileImporter::scanComplete, this, [this](int count) {
+        if (!m_activeId.isEmpty()
+            && (m_activeOperation == QLatin1String("scanProfiles")
+                || m_activeOperation == QLatin1String("scanTransfer"))) {
+            finishActive(true, {{QStringLiteral("found"), count}});
+            return;
+        }
+        if (m_activeOperation != QLatin1String("importTransfer") || !m_importAfterScan)
+            return;
 
-            m_importAfterScan = false;
-            const QVariantList rows = m_importer->availableProfiles();
-            if (rows.isEmpty()) {
-                finishActive(false, {}, QStringLiteral("noValidProfiles"));
-                return;
-            }
-            const QString path = rows.first().toMap().value(QStringLiteral("sourcePath")).toString();
-            if (path.isEmpty()) {
-                finishActive(false, {}, QStringLiteral("noValidProfiles"));
-                return;
-            }
-            m_importer->importProfile(path);
-        });
-        connect(importer, &ProfileImporter::importSuccess, this, [this](const QString& title) {
-            if (!m_activeId.isEmpty() && importOperation(m_activeOperation))
-                finishActive(true, {{QStringLiteral("title"), title.left(160)}});
-            refreshSnapshot();
-        });
-        connect(importer, &ProfileImporter::importFailed, this, [this](const QString&) {
-            if (!m_activeId.isEmpty() && importOperation(m_activeOperation))
-                finishActive(false, {}, QStringLiteral("importFailed"));
-            refreshSnapshot();
-        });
-        connect(importer, &ProfileImporter::duplicateFound, this,
-                [this](const QString& title, const QString&) {
-            if (m_activeId.isEmpty() || !importOperation(m_activeOperation))
-                return;
-            m_duplicateId = m_activeId;
-            emit duplicateFound(m_activeId, title.left(160));
-        });
-        connect(importer, &ProfileImporter::batchImportComplete, this,
-                [this](int imported, int skipped, int failed) {
-            if (m_activeId.isEmpty()
-                || (m_activeOperation != QLatin1String("importAllNew")
-                    && m_activeOperation != QLatin1String("updateAllDifferent")))
-                return;
-            finishActive(failed == 0,
-                         {{QStringLiteral("imported"), imported},
-                          {QStringLiteral("skipped"), skipped},
-                          {QStringLiteral("failed"), failed}},
-                         failed == 0 ? QString() : QStringLiteral("someProfilesFailed"));
-        });
-        connect(importer, &ProfileImporter::progressChanged,
-                this, &NativeProfileImportServiceSource::refreshSnapshot);
-    }
+        m_importAfterScan = false;
+        const QVariantList rows = m_importer.availableProfiles();
+        if (rows.isEmpty()) {
+            finishActive(false, {}, QStringLiteral("noValidProfiles"));
+            return;
+        }
+        const QString path = rows.first().toMap().value(QStringLiteral("sourcePath")).toString();
+        if (path.isEmpty()) {
+            finishActive(false, {}, QStringLiteral("noValidProfiles"));
+            return;
+        }
+        m_importer.importProfile(path);
+    });
+    connect(&importer, &ProfileImporter::importSuccess, this, [this](const QString& title) {
+        if (!m_activeId.isEmpty() && importOperation(m_activeOperation))
+            finishActive(true, {{QStringLiteral("title"), title.left(160)}});
+        refreshSnapshot();
+    });
+    connect(&importer, &ProfileImporter::importFailed, this, [this](const QString&) {
+        if (!m_activeId.isEmpty() && importOperation(m_activeOperation))
+            finishActive(false, {}, QStringLiteral("importFailed"));
+        refreshSnapshot();
+    });
+    connect(&importer, &ProfileImporter::duplicateFound, this,
+            [this](const QString& title, const QString&) {
+        if (m_activeId.isEmpty() || !importOperation(m_activeOperation))
+            return;
+        m_duplicateId = m_activeId;
+        emit duplicateFound(m_activeId, title.left(160));
+    });
+    connect(&importer, &ProfileImporter::batchImportComplete, this,
+            [this](int imported, int skipped, int failed) {
+        if (m_activeId.isEmpty()
+            || (m_activeOperation != QLatin1String("importAllNew")
+                && m_activeOperation != QLatin1String("updateAllDifferent")))
+            return;
+        finishActive(failed == 0,
+                     {{QStringLiteral("imported"), imported},
+                      {QStringLiteral("skipped"), skipped},
+                      {QStringLiteral("failed"), failed}},
+                     failed == 0 ? QString() : QStringLiteral("someProfilesFailed"));
+    });
+    connect(&importer, &ProfileImporter::progressChanged,
+            this, &NativeProfileImportServiceSource::refreshSnapshot);
     projectRows();
     refreshSnapshot();
 }
@@ -163,13 +161,13 @@ QVariantMap NativeProfileImportServiceSource::makeSnapshot()
     QString detectedFolder;
     if (m_scanTransfer) {
         detectedFolder = QStringLiteral("Selected folder");
-    } else if (m_importer && !m_importer->detectedPath().isEmpty()) {
-        detectedFolder = QFileInfo(m_importer->detectedPath()).fileName();
+    } else if (!m_importer.detectedPath().isEmpty()) {
+        detectedFolder = QFileInfo(m_importer.detectedPath()).fileName();
     }
 
-    QString status = m_importer ? m_importer->statusMessage() : QString();
-    if (m_importer && !m_importer->detectedPath().isEmpty())
-        status.replace(m_importer->detectedPath(), QFileInfo(m_importer->detectedPath()).fileName());
+    QString status = m_importer.statusMessage();
+    if (!m_importer.detectedPath().isEmpty())
+        status.replace(m_importer.detectedPath(), QFileInfo(m_importer.detectedPath()).fileName());
     if (m_scanTransfer)
         status.replace(m_scanTransfer->path(), QStringLiteral("selected folder"));
     status.replace(QRegularExpression(QStringLiteral(R"((?:[A-Za-z]:[\\/]|/)[^\s\"<>]+)")),
@@ -177,12 +175,12 @@ QVariantMap NativeProfileImportServiceSource::makeSnapshot()
     status = status.left(512);
 
     return {
-        {QStringLiteral("isScanning"), m_importer && m_importer->isScanning()},
-        {QStringLiteral("isImporting"), m_importer && m_importer->isImporting()},
+        {QStringLiteral("isScanning"), m_importer.isScanning()},
+        {QStringLiteral("isImporting"), m_importer.isImporting()},
         {QStringLiteral("statusMessage"), status},
         {QStringLiteral("detectedFolder"), detectedFolder},
-        {QStringLiteral("totalProfiles"), m_importer ? m_importer->totalProfiles() : 0},
-        {QStringLiteral("processedProfiles"), m_importer ? m_importer->processedProfiles() : 0},
+        {QStringLiteral("totalProfiles"), m_importer.totalProfiles()},
+        {QStringLiteral("processedProfiles"), m_importer.processedProfiles()},
         {QStringLiteral("totalAvailableProfiles"), m_totalAvailableProfiles},
         {QStringLiteral("profilesTruncated"), m_profilesTruncated}
     };
@@ -191,12 +189,12 @@ QVariantMap NativeProfileImportServiceSource::makeSnapshot()
 void NativeProfileImportServiceSource::refreshSnapshot()
 {
     setStatus(makeSnapshot());
-    setReady(bool(m_importer && m_importService));
+    setReady(bool(m_importService));
 }
 
 void NativeProfileImportServiceSource::projectRows()
 {
-    QVariantList sourceRows = m_importer ? m_importer->availableProfiles() : QVariantList{};
+    QVariantList sourceRows = m_importer.availableProfiles();
     m_totalAvailableProfiles = sourceRows.size();
     QSet<QString> livePaths;
     for (const QVariant& value : sourceRows) {
@@ -310,10 +308,6 @@ void NativeProfileImportServiceSource::execute(QString requestId, QString operat
     if (resolution) {
         if (requestId.isEmpty() || requestId != m_duplicateId)
             return;
-        if (!m_importer) {
-            emit requestRejected(requestId, operation, QStringLiteral("unavailable"));
-            return;
-        }
         QString newName;
         if (operation == QLatin1String("saveWithNewName")) {
             if (!hasOnlyKeys(arguments, {QLatin1StringView("name")})
@@ -328,20 +322,15 @@ void NativeProfileImportServiceSource::execute(QString requestId, QString operat
         }
 
         if (operation == QLatin1String("saveOverwrite")) {
-            m_importer->saveOverwrite();
+            m_importer.saveOverwrite();
         } else if (operation == QLatin1String("saveAsNew")) {
-            m_importer->saveAsNew();
+            m_importer.saveAsNew();
         } else if (operation == QLatin1String("saveWithNewName")) {
-            m_importer->saveWithNewName(newName.trimmed());
+            m_importer.saveWithNewName(newName.trimmed());
         } else {
-            m_importer->cancelImport();
+            m_importer.cancelImport();
             finishActive(false, {}, QStringLiteral("cancelled"));
         }
-        return;
-    }
-
-    if (!m_importer) {
-        finishReason(requestId, operation, QStringLiteral("unavailable"));
         return;
     }
 
@@ -378,7 +367,7 @@ void NativeProfileImportServiceSource::execute(QString requestId, QString operat
         }
         return;
     }
-    if (!m_activeId.isEmpty() || m_importer->isImporting() || m_importer->isScanning()) {
+    if (!m_activeId.isEmpty() || m_importer.isImporting() || m_importer.isScanning()) {
         finish(requestId, operation, false, {}, QStringLiteral("busy"));
         return;
     }
@@ -387,9 +376,9 @@ void NativeProfileImportServiceSource::execute(QString requestId, QString operat
     m_activeOperation = operation;
     if (operation == QLatin1String("scanProfiles")) {
         if (m_scanTransfer)
-            m_importer->scanProfilesFromPath(m_scanTransfer->path());
+            m_importer.scanProfilesFromPath(m_scanTransfer->path());
         else
-            m_importer->scanProfiles();
+            m_importer.scanProfiles();
     } else if (operation == QLatin1String("scanTransfer")
                || operation == QLatin1String("importTransfer")) {
         if (!m_importService) {
@@ -430,7 +419,7 @@ void NativeProfileImportServiceSource::execute(QString requestId, QString operat
         }
         m_scanTransfer = std::move(transfer);
         m_importAfterScan = operation == QLatin1String("importTransfer");
-        m_importer->scanProfilesFromPath(root);
+        m_importer.scanProfilesFromPath(root);
     } else if (operation == QLatin1String("importProfile")
                || operation == QLatin1String("forceImport")) {
         const QString path = m_pathsById.value(profileId);
@@ -439,13 +428,13 @@ void NativeProfileImportServiceSource::execute(QString requestId, QString operat
             return;
         }
         if (operation == QLatin1String("forceImport"))
-            m_importer->forceImportProfile(path);
+            m_importer.forceImportProfile(path);
         else
-            m_importer->importProfile(path);
+            m_importer.importProfile(path);
     } else if (operation == QLatin1String("importAllNew")) {
-        m_importer->importAllNew();
+        m_importer.importAllNew();
     } else if (operation == QLatin1String("updateAllDifferent")) {
-        m_importer->updateAllDifferent();
+        m_importer.updateAllDifferent();
     }
     refreshSnapshot();
 }

@@ -107,7 +107,7 @@ private slots:
         EquipmentStorage storage;
         storage.initialize(path);
         SettingsDye dye;
-        NativeEquipmentServiceSource source(&storage, &dye, nullptr);
+        NativeEquipmentServiceSource source(storage, dye, nullptr);
 
         QTRY_VERIFY_WITH_TIMEOUT(source.inventoryReady(), 15000);
         QVERIFY(!source.loading());
@@ -144,7 +144,7 @@ private slots:
         EquipmentStorage storage;
         storage.initialize(path);
         SettingsDye dye;
-        NativeEquipmentServiceSource source(&storage, &dye, nullptr);
+        NativeEquipmentServiceSource source(storage, dye, nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(source.inventoryReady(), 15000);
 
         QSignalSpy operationSpy(&source, &EquipmentStateSource::operationCompleted);
@@ -237,8 +237,8 @@ private slots:
         RecipeStorage recipeStorage;
         recipeStorage.initialize(path);
         SettingsDye dye;
-        NativeEquipmentServiceSource source(&storage, &dye, nullptr);
-        NativeRecipeServiceSource recipeSource(&recipeStorage, &dye, {}, {});
+        NativeEquipmentServiceSource source(storage, dye, nullptr);
+        NativeRecipeServiceSource recipeSource(recipeStorage, dye, {}, {});
         QRemoteObjectHost host;
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("equipment-test:///native")),
                                 QRemoteObjectHost::AllowExternalRegistration));
@@ -300,7 +300,7 @@ private slots:
         EquipmentStorage storage;
         storage.initialize(path);
         SettingsDye dye;
-        NativeEquipmentServiceSource source(&storage, &dye, nullptr);
+        NativeEquipmentServiceSource source(storage, dye, nullptr);
         QRemoteObjectHost host;
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<EquipmentStateSourceAPI>(&source));
@@ -352,7 +352,7 @@ private slots:
         storage.initialize(path);
         SettingsDye dye;
         int deactivationCalls = 0;
-        NativeRecipeServiceSource source(&storage, &dye, {}, [&] {
+        NativeRecipeServiceSource source(storage, dye, {}, [&] {
             ++deactivationCalls;
             dye.setActiveRecipeId(-1);
         });
@@ -500,7 +500,7 @@ private slots:
         qint64 activationCallbackId = -1;
         bool completeActivationInline = false;
         bool acceptActivation = false;
-        NativeRecipeServiceSource source(&storage, &dye,
+        NativeRecipeServiceSource source(storage, dye,
             [&](qint64 id) {
                 activationCallbackId = id;
                 if (completeActivationInline && sourcePtr) {
@@ -667,7 +667,7 @@ private slots:
         RecipeStorage storage;
         storage.initialize(path);
         SettingsDye dye;
-        NativeRecipeServiceSource source(&storage, &dye, {}, {});
+        NativeRecipeServiceSource source(storage, dye, {}, {});
         QRemoteObjectHost host;
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<RecipeStateSourceAPI>(&source));
@@ -743,7 +743,7 @@ private slots:
         EquipmentStorage storage;
         storage.initialize(path);
         SettingsDye dye;
-        NativeEquipmentServiceSource source(&storage, &dye, nullptr);
+        NativeEquipmentServiceSource source(storage, dye, nullptr);
         QRemoteObjectHost host;
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<EquipmentStateSourceAPI>(&source));
@@ -818,7 +818,7 @@ private slots:
         EquipmentStorage storage;
         storage.initialize(path);
         SettingsDye dye;
-        NativeEquipmentServiceSource source(&storage, &dye, &history);
+        NativeEquipmentServiceSource source(storage, dye, &history);
         QTRY_VERIFY_WITH_TIMEOUT(source.inventoryReady(), 15000);
         QSignalSpy operations(&source, &EquipmentStateSource::operationCompleted);
         QSignalSpy changes(&source, &EquipmentStateSource::grindCalibrationChanged);

@@ -7,7 +7,7 @@
 #include "ghcsimulatoroperationpolicy.h"
 
 NativeGHCSimulatorServiceSource::NativeGHCSimulatorServiceSource(
-    DE1Device* device, DE1Simulator* simulator, QObject* parent)
+    DE1Device& device, DE1Simulator* simulator, QObject* parent)
     : GHCSimulatorStateSimpleSource(parent), m_device(device), m_simulator(simulator)
 {
     // The service controller intentionally has no DE1Device set. GHCSimulator's
@@ -18,14 +18,8 @@ NativeGHCSimulatorServiceSource::NativeGHCSimulatorServiceSource(
             &NativeGHCSimulatorServiceSource::publish);
     connect(&m_controller, &GHCSimulator::activeFunctionChanged, this,
             &NativeGHCSimulatorServiceSource::publish);
-    if (device) {
-        connect(device, &DE1Device::simulationModeChanged, this,
-                &NativeGHCSimulatorServiceSource::publish);
-        connect(device, &QObject::destroyed, this, [this] {
-            m_device = nullptr;
-            publish();
-        });
-    }
+    connect(&m_device, &DE1Device::simulationModeChanged, this,
+            &NativeGHCSimulatorServiceSource::publish);
     setSimulator(simulator);
 }
 
@@ -62,20 +56,20 @@ void NativeGHCSimulatorServiceSource::setSimulator(DE1Simulator* simulator)
 QVariantMap NativeGHCSimulatorServiceSource::capture() const
 {
     return GHCSimulatorOperationPolicy::snapshot(
-        m_device && m_device->simulationMode(), !m_simulator.isNull(),
+        m_device.simulationMode(), !m_simulator.isNull(),
         m_controller.ledColors(), m_controller.stopPressed(),
         static_cast<int>(m_controller.activeFunction()));
 }
 
 void NativeGHCSimulatorServiceSource::publish()
 {
-    if ((!m_device || !m_device->simulationMode() || m_simulator.isNull())
+    if ((!m_device.simulationMode() || m_simulator.isNull())
         && m_controller.stopPressed()) {
         m_controller.releaseStop();
     }
     const QVariantMap state = capture();
     setSnapshot(state);
-    setReady(m_device != nullptr);
+    setReady(true);
 }
 
 void NativeGHCSimulatorServiceSource::refresh()
@@ -107,7 +101,7 @@ void NativeGHCSimulatorServiceSource::execute(QString requestId, QString operati
         return;
     }
 
-    const bool simulationMode = m_device && m_device->simulationMode();
+    const bool simulationMode = m_device.simulationMode();
     if (!GHCSimulatorOperationPolicy::supported(operation)) {
         complete(requestId, operation, false, QStringLiteral("unsupportedOperation"));
         return;

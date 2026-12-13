@@ -17,7 +17,7 @@ class NativeEquipmentServiceSource final : public EquipmentStateSimpleSource
 {
     Q_OBJECT
 public:
-    NativeEquipmentServiceSource(EquipmentStorage* storage, SettingsDye* dye,
+    NativeEquipmentServiceSource(EquipmentStorage& storage, SettingsDye& dye,
                                  ShotHistoryStorage* history, QObject* parent = nullptr);
 
     void refresh() override;
@@ -47,8 +47,8 @@ private:
                           const QString& side, qint64 expectedPackageId, bool clear,
                           bool replacePair);
 
-    QPointer<EquipmentStorage> m_storage;
-    QPointer<SettingsDye> m_dye;
+    EquipmentStorage& m_storage;
+    SettingsDye& m_dye;
     QPointer<ShotHistoryStorage> m_history;
     QPointer<EquipmentUiOperations> m_operations;
     std::function<QString(const QString&)> m_profileKbId;

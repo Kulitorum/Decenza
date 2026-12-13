@@ -5,24 +5,21 @@
 #include <QMetaObject>
 #include <QUuid>
 
-NativePreparationServiceSource::NativePreparationServiceSource(PreparationState* preparation,
+NativePreparationServiceSource::NativePreparationServiceSource(PreparationState& preparation,
                                                                QObject* parent)
     : PreparationServiceStateSimpleSource(parent), m_preparation(preparation)
 {
     setSourceId(QUuid::createUuid().toString(QUuid::WithoutBraces));
-    if (preparation) {
-        connect(preparation, &PreparationState::changed, this, &NativePreparationServiceSource::publish);
-        connect(preparation, &PreparationState::availableChanged, this,
-                &NativePreparationServiceSource::publish);
-        connect(preparation, &QObject::destroyed, this, &NativePreparationServiceSource::publish);
-    }
+    connect(&preparation, &PreparationState::changed, this, &NativePreparationServiceSource::publish);
+    connect(&preparation, &PreparationState::availableChanged, this,
+            &NativePreparationServiceSource::publish);
     publish();
 }
 
 void NativePreparationServiceSource::publish()
 {
-    setSnapshot(m_preparation ? m_preparation->snapshot().toJson().toVariantMap() : QVariantMap{});
-    setReady(m_preparation && m_preparation->available());
+    setSnapshot(m_preparation.snapshot().toJson().toVariantMap());
+    setReady(m_preparation.available());
 }
 
 void NativePreparationServiceSource::openClient(const QString& clientId)
@@ -34,8 +31,7 @@ void NativePreparationServiceSource::openClient(const QString& clientId)
 void NativePreparationServiceSource::closeClient(const QString& clientId)
 {
     m_clients.remove(clientId);
-    if (m_preparation)
-        m_preparation->releaseMilkClient(clientId);
+    m_preparation.releaseMilkClient(clientId);
 }
 
 void NativePreparationServiceSource::execute(QString requestId, QString action, QString owner)
@@ -52,10 +48,10 @@ void NativePreparationServiceSource::execute(QString requestId, QString action, 
     }
     bool success = false;
     QString message;
-    if (!m_preparation || !m_preparation->available()) {
+    if (!m_preparation.available()) {
         message = tr("Preparation is unavailable.");
     } else if (PreparationSnapshot::isMode(action)) {
-        success = m_preparation->selectMode(action);
+        success = m_preparation.selectMode(action);
     } else if ((action == QLatin1String("milk-start") || action == QLatin1String("milk-cancel"))
                && owner.isEmpty()) {
         message = tr("The milk sample has no owner.");
@@ -63,11 +59,11 @@ void NativePreparationServiceSource::execute(QString requestId, QString action, 
                && !m_clients.contains(PreparationSnapshot::milkOwnerClient(owner))) {
         message = tr("The milk sample's client is not connected.");
     } else if (action == QLatin1String("milk-start")) {
-        success = m_preparation->startMilkAttempt(owner);
+        success = m_preparation.startMilkAttempt(owner);
     } else if (action == QLatin1String("milk-cancel")) {
-        success = m_preparation->cancelMilkAttempt(owner);
+        success = m_preparation.cancelMilkAttempt(owner);
     } else if (action == QLatin1String("milk-lock") || action == QLatin1String("milk-unlock")) {
-        success = m_preparation->setMilkTimeLocked(action == QLatin1String("milk-lock"));
+        success = m_preparation.setMilkTimeLocked(action == QLatin1String("milk-lock"));
     } else {
         message = tr("Unknown preparation action.");
     }

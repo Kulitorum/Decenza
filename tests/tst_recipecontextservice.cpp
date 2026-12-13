@@ -278,7 +278,7 @@ private slots:
         brew->addWaterVesselPreset("Deleted selected vessel", 200, "weight", 40, 85);
         const int index = static_cast<int>(brew->waterVesselPresets().size()) - 1;
         brew->setSelectedWaterCup(index);
-        NativeRecipeContextSource source(&settings, nullptr);
+        NativeRecipeContextSource source(settings, nullptr);
         QSignalSpy apply(&source, &NativeRecipeContextSource::presetApplyRequested);
         source.executePresetEdit(QUuid::createUuid().toString(QUuid::WithoutBraces),
             "waterVessel", "remove", {{"index", index}, {"expectedName", "Deleted selected vessel"}},
@@ -513,7 +513,7 @@ private slots:
                   brew->waterVolumeMode(), brew->waterTemperature(), hardware->hotWaterFlowRate(),
                   brew->flushFlow(), brew->flushSeconds()};
 
-        NativeRecipeContextSource source(&settings, nullptr);
+        NativeRecipeContextSource source(settings, nullptr);
         QVERIFY(source.ready());
         QSignalSpy completed(&source, &RecipeContextStateSimpleSource::presetEditCompleted);
         const auto request = [] {
@@ -786,7 +786,7 @@ private slots:
         });
         brew->setDoseCupTareWeight(12.5);
         brew->setDoseCaptureSoundEnabled(false);
-        NativeRecipeContextSource source(&settings, nullptr);
+        NativeRecipeContextSource source(settings, nullptr);
         QSignalSpy completed(&source, &RecipeContextStateSimpleSource::preferenceCompleted);
         const auto write = [&](const QString& name, const QVariant& value, quint64 revision) {
             const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
@@ -831,7 +831,7 @@ private slots:
         settings.setValue(QStringLiteral("espresso/showPhaseIndicator"), true);
         settings.setValue(QStringLiteral("espresso/showStats"), true);
 
-        NativeRecipeContextSource source(&settings, nullptr);
+        NativeRecipeContextSource source(settings, nullptr);
         QSignalSpy completed(&source, &RecipeContextStateSimpleSource::preferenceCompleted);
         const auto write = [&](const QString& name, const QVariant& value, quint64 revision) {
             const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
@@ -877,7 +877,7 @@ private slots:
         Settings settings;
         settings.setValue(QStringLiteral("postShotReviewTimeout"), 31);
 
-        NativeRecipeContextSource source(&settings, nullptr);
+        NativeRecipeContextSource source(settings, nullptr);
         QSignalSpy completed(&source, &RecipeContextStateSimpleSource::preferenceCompleted);
         QVERIFY(completed.isValid());
         const auto write = [&](const QVariant& value, quint64 expectedRevision) {
@@ -934,7 +934,7 @@ private slots:
 
         dye->setDyeGrinderSetting(QStringLiteral("4.0"));
         dye->setDyeGrinderRpm(1200);
-        NativeRecipeContextSource source(&settings, nullptr);
+        NativeRecipeContextSource source(settings, nullptr);
         QVERIFY(source.ready());
         QSignalSpy completed(&source, &RecipeContextStateSimpleSource::preferenceCompleted);
         QSignalSpy preferencesChanged(&source,
@@ -993,7 +993,7 @@ private slots:
             graph->setRightAxisMode(originalAxis);
         });
 
-        NativeRecipeContextSource source(&settings, nullptr);
+        NativeRecipeContextSource source(settings, nullptr);
         QVERIFY(source.ready());
         QVariantMap preferences = source.preferences();
         QVERIFY(preferences.contains(QStringLiteral("showPressure")));
@@ -1083,7 +1083,7 @@ private slots:
         }
         QSqlDatabase::removeDatabase(connectionName);
 
-        NativeRecipeContextSource source(&settings, &history);
+        NativeRecipeContextSource source(settings, &history);
         QVERIFY(source.ready());
         QVERIFY(source.historyReady());
         QRemoteObjectHost host;

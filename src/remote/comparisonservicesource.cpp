@@ -34,7 +34,7 @@ bool boundedVariantMap(const QVariantMap& value, qsizetype maximumBytes)
 }
 }
 
-NativeComparisonServiceSource::NativeComparisonServiceSource(ShotHistoryStorage* storage, QObject* parent)
+NativeComparisonServiceSource::NativeComparisonServiceSource(ShotHistoryStorage& storage, QObject* parent)
     : ComparisonStateSimpleSource(parent), m_storage(storage)
 {
 }
@@ -47,10 +47,6 @@ void NativeComparisonServiceSource::query(QString requestId, QVariantList shotId
     if (started != ServiceRequestIds::Start::Accepted) {
         emit snapshotReady(requestId, {}, started == ServiceRequestIds::Start::LimitReached
             ? QStringLiteral("busy") : QStringLiteral("invalidRequest"));
-        return;
-    }
-    if (!m_storage) {
-        finishError(requestId, QStringLiteral("disconnected"));
         return;
     }
     if (shotIds.size() > MaximumSelection || windowStart < 0 || windowStart > MaximumSelection
@@ -80,7 +76,7 @@ void NativeComparisonServiceSource::query(QString requestId, QVariantList shotId
     }
 
     auto* model = new ShotComparisonModel(this);
-    model->setStorage(m_storage);
+    model->setStorage(&m_storage);
     m_models.insert(requestId, model);
     connect(model, &ShotComparisonModel::loadingChanged, this, [this, requestId, model] {
         if (!model->loading()) finishModel(requestId, model);

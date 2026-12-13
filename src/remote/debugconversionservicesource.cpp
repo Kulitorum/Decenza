@@ -80,26 +80,19 @@ BundleResult writeBundle(const QString& inputPath, const QString& archivePath,
 } // namespace
 
 NativeDebugConversionServiceSource::NativeDebugConversionServiceSource(
-    ProfileConverter* converter, NativeImportServiceSource* imports, QObject* parent)
+    ProfileConverter& converter, NativeImportServiceSource* imports, QObject* parent)
     : DebugConversionStateSimpleSource(parent), m_converter(converter), m_imports(imports)
 {
-    if (m_converter) {
-        connect(m_converter, &ProfileConverter::conversionComplete,
-                this, &NativeDebugConversionServiceSource::conversionFinished);
-        connect(m_converter, &ProfileConverter::conversionError,
-                this, &NativeDebugConversionServiceSource::conversionFailed);
-        connect(m_converter, &ProfileConverter::progressChanged,
-                this, &NativeDebugConversionServiceSource::publishProgress);
-        connect(m_converter, &ProfileConverter::currentFileChanged,
-                this, &NativeDebugConversionServiceSource::publishProgress);
-        connect(m_converter, &ProfileConverter::statusMessageChanged,
-                this, &NativeDebugConversionServiceSource::publishProgress);
-        connect(m_converter, &QObject::destroyed, this, [this] {
-            m_converter = nullptr;
-            setReady(false);
-            conversionFailed(QStringLiteral("serviceUnavailable"));
-        });
-    }
+    connect(&m_converter, &ProfileConverter::conversionComplete,
+            this, &NativeDebugConversionServiceSource::conversionFinished);
+    connect(&m_converter, &ProfileConverter::conversionError,
+            this, &NativeDebugConversionServiceSource::conversionFailed);
+    connect(&m_converter, &ProfileConverter::progressChanged,
+            this, &NativeDebugConversionServiceSource::publishProgress);
+    connect(&m_converter, &ProfileConverter::currentFileChanged,
+            this, &NativeDebugConversionServiceSource::publishProgress);
+    connect(&m_converter, &ProfileConverter::statusMessageChanged,
+            this, &NativeDebugConversionServiceSource::publishProgress);
     if (m_imports) {
         connect(m_imports, &QObject::destroyed, this, [this] {
             m_imports = nullptr;
@@ -111,20 +104,20 @@ NativeDebugConversionServiceSource::NativeDebugConversionServiceSource(
 
 void NativeDebugConversionServiceSource::refresh()
 {
-    setReady(m_converter && m_imports);
+    setReady(!m_imports.isNull());
 }
 
 void NativeDebugConversionServiceSource::publishProgress()
 {
-    if (m_activeId.isEmpty() || !m_converter) return;
+    if (m_activeId.isEmpty()) return;
     emit operationProgress(m_activeId,
-        {{QStringLiteral("statusMessage"), m_converter->statusMessage().left(160)},
-         {QStringLiteral("currentFile"), QFileInfo(m_converter->currentFile()).fileName().left(128)},
-         {QStringLiteral("totalFiles"), m_converter->totalFiles()},
-         {QStringLiteral("processedFiles"), m_converter->processedFiles()},
-         {QStringLiteral("successCount"), m_converter->successCount()},
-         {QStringLiteral("errorCount"), m_converter->errorCount()},
-         {QStringLiteral("skippedCount"), m_converter->skippedCount()}});
+        {{QStringLiteral("statusMessage"), m_converter.statusMessage().left(160)},
+         {QStringLiteral("currentFile"), QFileInfo(m_converter.currentFile()).fileName().left(128)},
+         {QStringLiteral("totalFiles"), m_converter.totalFiles()},
+         {QStringLiteral("processedFiles"), m_converter.processedFiles()},
+         {QStringLiteral("successCount"), m_converter.successCount()},
+         {QStringLiteral("errorCount"), m_converter.errorCount()},
+         {QStringLiteral("skippedCount"), m_converter.skippedCount()}});
 }
 
 
@@ -159,8 +152,8 @@ void NativeDebugConversionServiceSource::execute(QString requestId, QString oper
             return;
         }
         const QString transferId = arguments.value(QStringLiteral("transferId")).toString();
-        if (!DebugConversionPolicy::validOpaqueId(transferId) || !m_converter || !m_imports
-            || m_converter->isConverting() || !m_activeId.isEmpty()
+        if (!DebugConversionPolicy::validOpaqueId(transferId) || !m_imports
+            || m_converter.isConverting() || !m_activeId.isEmpty()
             || m_bundles.hasBundle()) {
             finish(requestId, operation, false, {}, QStringLiteral("busyOrUnavailable"));
             return;
@@ -179,7 +172,7 @@ void NativeDebugConversionServiceSource::execute(QString requestId, QString oper
         m_bundleDirectory = std::move(bundle);
         m_activeId = requestId;
         m_activeOperation = operation;
-        if (!m_converter->convertProfilesToBundle(m_sourceDirectory->path(),
+        if (!m_converter.convertProfilesToBundle(m_sourceDirectory->path(),
                                                    m_bundleDirectory->path(),
                                                    arguments.value(QStringLiteral("overwrite")).toBool())) {
             conversionFailed(QStringLiteral("conversionFailed"));
@@ -285,7 +278,7 @@ void NativeDebugConversionServiceSource::conversionFinished(int converted, int e
 {
     if (m_activeId.isEmpty() || m_activeOperation != QLatin1String("convertProfiles")) return;
     packageBundleAsync(m_activeId, converted, errors,
-                       m_converter ? m_converter->skippedCount() : 0);
+                       m_converter.skippedCount());
 }
 
 void NativeDebugConversionServiceSource::conversionFailed(const QString&)

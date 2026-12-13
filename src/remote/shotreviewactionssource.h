@@ -19,8 +19,8 @@ class NativeShotReviewActionSource final : public ShotReviewActionStateSimpleSou
 {
     Q_OBJECT
 public:
-    explicit NativeShotReviewActionSource(MainController* controller, Settings* settings,
-                                          BLEManager* bleManager, RefractometerProxy* refractometer,
+    explicit NativeShotReviewActionSource(MainController& controller, Settings& settings,
+                                          BLEManager& bleManager, RefractometerProxy& refractometer,
                                           QObject* parent = nullptr);
 
     // Whether the remote connector is live decides if Discuss pastes the shot.
@@ -96,10 +96,10 @@ private:
     QHash<QString, QString> m_latestCarryPreview;
     QHash<QString, qint64> m_pendingReviewShotWrites;
 
-    QPointer<MainController> m_controller;
-    QPointer<Settings> m_settings;
-    QPointer<BLEManager> m_bleManager;
-    QPointer<RefractometerProxy> m_refractometer;
+    MainController& m_controller;
+    Settings& m_settings;
+    BLEManager& m_bleManager;
+    RefractometerProxy& m_refractometer;
     QPointer<RemoteAccess> m_remoteAccess;
     ServiceRequestIds m_requests;
     ShotReviewSessions m_sessions;

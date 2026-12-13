@@ -42,12 +42,9 @@ bool strictFiniteNumber(const QVariant& value, double* result)
     return true;
 }
 
-QVariantMap brewDialogSnapshot(const MainController* controller)
+QVariantMap brewDialogSnapshot(const MainController& controller)
 {
-    if (!controller)
-        return {};
-
-    const QVariantMap activeRecipe = controller->activeRecipe();
+    const QVariantMap activeRecipe = controller.activeRecipe();
     return {
         {QStringLiteral("activeRecipe"), QVariantMap{
             {QStringLiteral("name"), activeRecipe.value(QStringLiteral("name"))},
@@ -55,16 +52,16 @@ QVariantMap brewDialogSnapshot(const MainController* controller)
             {QStringLiteral("yieldMode"), activeRecipe.value(QStringLiteral("yieldMode"))}
         }},
         {QStringLiteral("activeBaselineTemperatureC"),
-         controller->activeBaselineTemperatureC()},
-        {QStringLiteral("activeBaselineYieldValue"), controller->activeBaselineYieldValue()},
-        {QStringLiteral("activeBaselineYieldMode"), controller->activeBaselineYieldMode()},
-        {QStringLiteral("activeBaselineYieldSource"), controller->activeBaselineYieldSource()},
-        {QStringLiteral("yieldPersistTarget"), controller->yieldPersistTarget()}
+         controller.activeBaselineTemperatureC()},
+        {QStringLiteral("activeBaselineYieldValue"), controller.activeBaselineYieldValue()},
+        {QStringLiteral("activeBaselineYieldMode"), controller.activeBaselineYieldMode()},
+        {QStringLiteral("activeBaselineYieldSource"), controller.activeBaselineYieldSource()},
+        {QStringLiteral("yieldPersistTarget"), controller.yieldPersistTarget()}
     };
 }
 
 QVariantMap brewSettingsSnapshotMap(const BrewSettingsSnapshot& snapshot,
-                                    const MainController* controller)
+                                    const MainController& controller)
 {
     const QVariantMap dialog = brewDialogSnapshot(controller);
     QJsonObject revisionView{
@@ -122,9 +119,9 @@ bool validBrewRevision(const QVariant& value, QString* revision)
 }
 
 NativeMachineControlServiceSource::NativeMachineControlServiceSource(
-    MainController* controller, Settings* settings, MachineState* machineState,
-    DE1Device* device, BLEManager* bleManager, BatteryManager* batteryManager,
-    ScaleDeviceProxy* scaleDevice, QObject* parent)
+    MainController& controller, Settings& settings, MachineState& machineState,
+    DE1Device& device, BLEManager& bleManager, BatteryManager& batteryManager,
+    ScaleDeviceProxy& scaleDevice, QObject* parent)
     : MachineControlStateSimpleSource(parent)
     , m_controller(controller)
     , m_settings(settings)
@@ -134,101 +131,85 @@ NativeMachineControlServiceSource::NativeMachineControlServiceSource(
     , m_batteryManager(batteryManager)
     , m_scaleDevice(scaleDevice)
 {
-    setSelectedRecipeId(m_controller ? m_controller->selectedRecipeId() : -1);
-    setEspressoOperationId(m_controller ? m_controller->espressoOperationId() : 0);
+    setSelectedRecipeId(m_controller.selectedRecipeId());
+    setEspressoOperationId(m_controller.espressoOperationId());
     setEventSourceId(QUuid::createUuid().toString(QUuid::WithoutBraces));
     setEventSequence(0);
-    setPhase(m_machineState ? static_cast<int>(m_machineState->phase())
-                            : static_cast<int>(MachineState::Phase::Disconnected));
+    setPhase(static_cast<int>(m_machineState.phase()));
     setCurrentFrameIndex(-1);
-    setCurrentFrameName(m_controller ? m_controller->currentFrameName() : QString());
-    setPendingDrinkStep(m_controller ? m_controller->pendingDrinkStep()
-                                     : static_cast<int>(DrinkSequenceController::Step::None));
-    setDrinkSequenceActive(m_controller && m_controller->drinkSequenceActive());
+    setCurrentFrameName(m_controller.currentFrameName());
+    setPendingDrinkStep(m_controller.pendingDrinkStep());
+    setDrinkSequenceActive(m_controller.drinkSequenceActive());
     const auto publishAppCanStart = [this] {
-        if (m_device)
-            setAppCanStart(MachineControlStartPolicy::appCanStart(m_device->isHeadless(),
-                                                                  m_device->simulationMode()));
+        setAppCanStart(MachineControlStartPolicy::appCanStart(m_device.isHeadless(),
+                                                              m_device.simulationMode()));
     };
     publishAppCanStart();
-    if (m_device) {
-        connect(m_device, &DE1Device::isHeadlessChanged, this, publishAppCanStart);
-        connect(m_device, &DE1Device::simulationModeChanged, this, publishAppCanStart);
-    }
-    if (m_controller) {
-        connect(m_controller, &MainController::pendingDrinkStepChanged, this, [this] {
-            if (m_controller)
-                setPendingDrinkStep(m_controller->pendingDrinkStep());
-        });
-        connect(m_controller, &MainController::drinkSequenceActiveChanged, this, [this] {
-            if (m_controller)
-                setDrinkSequenceActive(m_controller->drinkSequenceActive());
-        });
-    }
-    if (m_controller && m_controller->shotDataModel()) {
-        const auto& markers = m_controller->shotDataModel()->phaseMarkersList();
+    connect(&m_device, &DE1Device::isHeadlessChanged, this, publishAppCanStart);
+    connect(&m_device, &DE1Device::simulationModeChanged, this, publishAppCanStart);
+    connect(&m_controller, &MainController::pendingDrinkStepChanged, this, [this] {
+        setPendingDrinkStep(m_controller.pendingDrinkStep());
+    });
+    connect(&m_controller, &MainController::drinkSequenceActiveChanged, this, [this] {
+        setDrinkSequenceActive(m_controller.drinkSequenceActive());
+    });
+    if (m_controller.shotDataModel()) {
+        const auto& markers = m_controller.shotDataModel()->phaseMarkersList();
         if (!markers.isEmpty() && markers.constLast().frameNumber >= 0) {
             setCurrentFrameIndex(markers.constLast().frameNumber);
             setCurrentFrameName(markers.constLast().label);
         }
     }
-    if (m_machineState) {
-        connect(m_machineState, &MachineState::phaseChanged, this, [this] {
-            if (!m_machineState)
-                return;
-            const int currentPhase = static_cast<int>(m_machineState->phase());
-            setPhase(currentPhase);
-            publishPresentationEvent(QStringLiteral("phaseChanged"),
-                                     {{QStringLiteral("phase"), currentPhase}});
-        });
-        connect(m_machineState, &MachineState::targetWeightReached, this, [this] {
-            if (m_controller)
-                m_controller->reportShotStopReason(QStringLiteral("weight"));
-            publishPresentationEvent(QStringLiteral("targetWeightReached"));
-        });
-    }
-    if (m_controller) {
-        connect(m_controller, &MainController::shotFlowStartedForOperation, this,
-                [this](qint64 operationId, int phase) {
-            publishPresentationEvent(QStringLiteral("shotStarted"),
-                                     {{QStringLiteral("phase"), phase},
-                                      {QStringLiteral("operationId"), operationId}});
-        });
-        connect(m_controller, &MainController::shotFlowEndedForOperation, this,
-                [this](qint64 operationId, const QString& reason) {
-            publishPresentationEvent(QStringLiteral("shotEnded"),
-                                     {{QStringLiteral("operationId"), operationId},
-                                      {QStringLiteral("reason"), reason}});
-        });
-        connect(m_controller, &MainController::selectedRecipeIdChanged, this, [this] {
-            setSelectedRecipeId(m_controller ? m_controller->selectedRecipeId() : -1);
-        });
-        connect(m_controller, &MainController::espressoOperationIdChanged, this, [this] {
-            setEspressoOperationId(m_controller ? m_controller->espressoOperationId() : 0);
-        });
-        connect(m_controller, &MainController::recipeShotStartRequestCompleted,
-                this, &NativeMachineControlServiceSource::onRecipeStartCompleted);
-        connect(m_controller, &MainController::simulatedShotRequestCompleted,
-                this, &NativeMachineControlServiceSource::onSimulatedShotRequestCompleted);
-        connect(m_controller, &MainController::frameChanged, this,
-                [this](int frameIndex, const QString& frameName,
-                       const QString& transitionReason) {
-            setCurrentFrameIndex(frameIndex);
-            setCurrentFrameName(frameName);
-            publishPresentationEvent(QStringLiteral("frameChanged"),
-                                     {{QStringLiteral("frameIndex"), frameIndex},
-                                      {QStringLiteral("frameName"), frameName},
-                                      {QStringLiteral("transitionReason"), transitionReason}});
-        });
-        connect(m_controller, &MainController::shotEndedShowMetadataForOperation, this,
-                [this](qint64 shotId, qint64 operationId) {
-            // Preserve zero as the explicit save-failure sentinel. The shared
-            // completion coordinator must never fall back to a previous shot.
-            publishPresentationEvent(QStringLiteral("shotReviewReady"),
-                                     {{QStringLiteral("shotId"), shotId},
-                                      {QStringLiteral("operationId"), operationId}});
-        });
-    }
+    connect(&m_machineState, &MachineState::phaseChanged, this, [this] {
+        const int currentPhase = static_cast<int>(m_machineState.phase());
+        setPhase(currentPhase);
+        publishPresentationEvent(QStringLiteral("phaseChanged"),
+                                 {{QStringLiteral("phase"), currentPhase}});
+    });
+    connect(&m_machineState, &MachineState::targetWeightReached, this, [this] {
+        m_controller.reportShotStopReason(QStringLiteral("weight"));
+        publishPresentationEvent(QStringLiteral("targetWeightReached"));
+    });
+    connect(&m_controller, &MainController::shotFlowStartedForOperation, this,
+            [this](qint64 operationId, int phase) {
+        publishPresentationEvent(QStringLiteral("shotStarted"),
+                                 {{QStringLiteral("phase"), phase},
+                                  {QStringLiteral("operationId"), operationId}});
+    });
+    connect(&m_controller, &MainController::shotFlowEndedForOperation, this,
+            [this](qint64 operationId, const QString& reason) {
+        publishPresentationEvent(QStringLiteral("shotEnded"),
+                                 {{QStringLiteral("operationId"), operationId},
+                                  {QStringLiteral("reason"), reason}});
+    });
+    connect(&m_controller, &MainController::selectedRecipeIdChanged, this, [this] {
+        setSelectedRecipeId(m_controller.selectedRecipeId());
+    });
+    connect(&m_controller, &MainController::espressoOperationIdChanged, this, [this] {
+        setEspressoOperationId(m_controller.espressoOperationId());
+    });
+    connect(&m_controller, &MainController::recipeShotStartRequestCompleted,
+            this, &NativeMachineControlServiceSource::onRecipeStartCompleted);
+    connect(&m_controller, &MainController::simulatedShotRequestCompleted,
+            this, &NativeMachineControlServiceSource::onSimulatedShotRequestCompleted);
+    connect(&m_controller, &MainController::frameChanged, this,
+            [this](int frameIndex, const QString& frameName,
+                   const QString& transitionReason) {
+        setCurrentFrameIndex(frameIndex);
+        setCurrentFrameName(frameName);
+        publishPresentationEvent(QStringLiteral("frameChanged"),
+                                 {{QStringLiteral("frameIndex"), frameIndex},
+                                  {QStringLiteral("frameName"), frameName},
+                                  {QStringLiteral("transitionReason"), transitionReason}});
+    });
+    connect(&m_controller, &MainController::shotEndedShowMetadataForOperation, this,
+            [this](qint64 shotId, qint64 operationId) {
+        // Preserve zero as the explicit save-failure sentinel. The shared
+        // completion coordinator must never fall back to a previous shot.
+        publishPresentationEvent(QStringLiteral("shotReviewReady"),
+                                 {{QStringLiteral("shotId"), shotId},
+                                  {QStringLiteral("operationId"), operationId}});
+    });
 }
 
 void NativeMachineControlServiceSource::publishPresentationEvent(
@@ -324,27 +305,26 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
                QStringLiteral("Wait for the simulated shot save to finish before using machine controls."));
         return;
     }
-    if (!m_controller || !m_settings || !m_settings->brew()) {
+    if (!m_settings.brew()) {
         finish(requestId, operation, false, QStringLiteral("Machine controls are unavailable."));
         return;
     }
     const auto currentContext = [this, &expectedContextId] {
-        return m_machineState && MachineControlStartPolicy::contextMatches(
-            expectedContextId, m_machineState->controlContextId());
+        return MachineControlStartPolicy::contextMatches(
+            expectedContextId, m_machineState.controlContextId());
     };
 
     if (operation == QLatin1String("stop-espresso")) {
-        const bool allowed = m_machineState && m_device
-            && MachineControlEspressoPolicy::stopAllowed(
-                expectedContextId, m_machineState->controlContextId(),
-                static_cast<MachinePhase>(m_machineState->phase()), m_device->isConnected());
+        const bool allowed = MachineControlEspressoPolicy::stopAllowed(
+                expectedContextId, m_machineState.controlContextId(),
+                static_cast<MachinePhase>(m_machineState.phase()), m_device.isConnected());
         if (!fields.isEmpty() || !allowed) {
             finish(requestId, operation, false,
                    QStringLiteral("The espresso operation changed before it could be stopped."));
             return;
         }
-        m_controller->reportShotStopReason(QStringLiteral("manual"));
-        m_device->stopOperation();
+        m_controller.reportShotStopReason(QStringLiteral("manual"));
+        m_device.stopOperation();
         finish(requestId, operation, true, {}, {{QStringLiteral("stopped"), true}});
         return;
     }
@@ -354,77 +334,76 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         const bool validPayload = fields.size() == 1
             && fields.contains(QStringLiteral("deltaG"))
             && strictFiniteNumber(fields.value(QStringLiteral("deltaG")), &deltaG);
-        const bool allowed = validPayload && m_machineState && m_device
+        const bool allowed = validPayload
             && MachineControlEspressoPolicy::targetAdjustmentAllowed(
-                expectedContextId, m_machineState->controlContextId(),
-                static_cast<MachinePhase>(m_machineState->phase()), m_device->isConnected(),
-                m_machineState->targetWeight(), m_machineState->canDecreaseTargetWeight(),
+                expectedContextId, m_machineState.controlContextId(),
+                static_cast<MachinePhase>(m_machineState.phase()), m_device.isConnected(),
+                m_machineState.targetWeight(), m_machineState.canDecreaseTargetWeight(),
                 deltaG);
         if (!allowed) {
             finish(requestId, operation, false,
                    QStringLiteral("The espresso target can no longer be adjusted."));
             return;
         }
-        m_controller->bumpTargetWeight(deltaG);
+        m_controller.bumpTargetWeight(deltaG);
         finish(requestId, operation, true, {},
-               {{QStringLiteral("targetWeightG"), m_machineState->targetWeight()}});
+               {{QStringLiteral("targetWeightG"), m_machineState.targetWeight()}});
         return;
     }
 
     if (operation == QLatin1String("start-steam-purge")) {
-        const bool allowed = fields.isEmpty() && m_machineState && m_device
+        const bool allowed = fields.isEmpty()
             && MachineControlStartPolicy::purgeCanStart(
-                expectedContextId, m_machineState->controlContextId(), m_machineState->isReady());
+                expectedContextId, m_machineState.controlContextId(), m_machineState.isReady());
         if (!allowed) {
             finish(requestId, operation, false,
                    QStringLiteral("The machine is not ready to purge the steam wand."));
             return;
         }
-        m_device->startSteamPurge();
+        m_device.startSteamPurge();
         finish(requestId, operation, true, {}, {{QStringLiteral("dispatched"), true}});
         return;
     }
 
     if (operation == QLatin1String("skip-drink-step")) {
-        const bool current = m_controller && m_machineState && fields.isEmpty()
-            && m_controller->pendingDrinkStep() != static_cast<int>(DrinkSequenceController::Step::None)
-            && expectedContextId == m_machineState->controlContextId();
+        const bool current = fields.isEmpty()
+            && m_controller.pendingDrinkStep() != static_cast<int>(DrinkSequenceController::Step::None)
+            && expectedContextId == m_machineState.controlContextId();
         if (!current) {
             finish(requestId, operation, false,
                    QStringLiteral("There is no next step to skip."));
             return;
         }
-        m_controller->skipPendingDrinkStep();
+        m_controller.skipPendingDrinkStep();
         finish(requestId, operation, true);
         return;
     }
 
     if (operation == QLatin1String("skip-frame")) {
-        const bool allowed = m_machineState && m_device
-            && MachineControlEspressoPolicy::skipAllowed(
-                expectedContextId, m_machineState->controlContextId(),
-                static_cast<MachinePhase>(m_machineState->phase()), m_device->isConnected());
+        const bool allowed = MachineControlEspressoPolicy::skipAllowed(
+                expectedContextId, m_machineState.controlContextId(),
+                static_cast<MachinePhase>(m_machineState.phase()), m_device.isConnected());
         if (!fields.isEmpty() || !allowed) {
             finish(requestId, operation, false,
                    QStringLiteral("The espresso frame can no longer be skipped."));
             return;
         }
-        m_device->skipToNextFrame();
+        m_device.skipToNextFrame();
         finish(requestId, operation, true, {}, {{QStringLiteral("dispatched"), true}});
         return;
     }
 
     if (operation == QLatin1String("generate-fake-shot")) {
-        if (!fields.isEmpty() || !currentContext() || !m_device
-            || !m_device->simulationMode() || !m_machineState
-            || m_machineState->isOperating() || m_machineState->isFlowing()
+        if (!fields.isEmpty() || !currentContext()
+            || !m_device.simulationMode()
+            || m_machineState.isOperating() || m_machineState.isFlowing()
             || m_requestIds.pendingCount() != 1 || !m_simulatedShotRequests.isEmpty()) {
             finish(requestId, operation, false,
                    QStringLiteral("A simulated shot is available only while the simulator is idle."));
             return;
         }
         m_simulatedShotRequests.insert(requestId);
-        if (!m_controller->requestSimulatedShotData(requestId)) {
+        if (!m_controller.requestSimulatedShotData(requestId)) {
             m_simulatedShotRequests.remove(requestId);
             finish(requestId, operation, false,
                    QStringLiteral("The simulator could not save a test shot."));
@@ -433,20 +412,20 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
     }
 
     if (operation == QLatin1String("sleep-machine")) {
-        if (!fields.isEmpty() || !currentContext() || !m_device) {
+        if (!fields.isEmpty() || !currentContext()) {
             finish(requestId, operation, false, QStringLiteral("Sleep is unavailable right now."));
             return;
         }
-        if (m_scaleDevice && m_scaleDevice->connected())
-            m_scaleDevice->disableLcd();
-        const bool sleepSent = m_device->goToSleep();
+        if (m_scaleDevice.connected())
+            m_scaleDevice.disableLcd();
+        const bool sleepSent = m_device.goToSleep();
         if (m_screensaverManager) m_screensaverManager->setScreensaverActive(true);
         finish(requestId, operation, true, {}, {{QStringLiteral("sleepSent"), sleepSent}});
         return;
     }
 
     if (operation == QLatin1String("wake-machine")) {
-        if (!fields.isEmpty() || !currentContext() || !m_device) {
+        if (!fields.isEmpty() || !currentContext()) {
             finish(requestId, operation, false, QStringLiteral("Wake is unavailable right now."));
             return;
         }
@@ -455,20 +434,18 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         // wake semantics for disconnected/connecting devices, while BLEManager
         // suppresses physical reconnect attempts for simulated devices. A
         // headless DE1 is still a real machine and must receive the same wake.
-        const bool simulated = m_device->simulationMode();
-        const bool headless = m_device->isHeadless();
+        const bool simulated = m_device.simulationMode();
+        const bool headless = m_device.isHeadless();
         if (m_screensaverManager) m_screensaverManager->setScreensaverActive(false);
-        m_device->wakeUp();
-        if (!simulated && !m_device->isConnected() && !m_device->isConnecting()
-            && m_bleManager) {
-            m_bleManager->tryDirectConnectToDE1();
-        }
+        m_device.wakeUp();
+        if (!simulated && !m_device.isConnected() && !m_device.isConnecting())
+            m_bleManager.tryDirectConnectToDE1();
 
-        if (m_scaleDevice && m_scaleDevice->connected()) {
-            m_scaleDevice->wake();
-        } else if (m_bleManager) {
+        if (m_scaleDevice.connected()) {
+            m_scaleDevice.wake();
+        } else {
             // BLEManager also guards simulated scales and saved simulator IDs.
-            m_bleManager->tryDirectConnectToScale();
+            m_bleManager.tryDirectConnectToScale();
         }
 
         finish(requestId, operation, true, {},
@@ -479,31 +456,31 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
     }
 
     if (operation == QLatin1String("request-idle")) {
-        if (!fields.isEmpty() || !currentContext() || !m_device) {
+        if (!fields.isEmpty() || !currentContext()) {
             finish(requestId, operation, false, QStringLiteral("Idle is unavailable right now."));
             return;
         }
-        m_device->requestIdle();
+        m_device.requestIdle();
         finish(requestId, operation, true);
         return;
     }
 
     if (operation == QLatin1String("disconnect-machine")) {
-        if (!fields.isEmpty() || !currentContext() || !m_device) {
+        if (!fields.isEmpty() || !currentContext()) {
             finish(requestId, operation, false, QStringLiteral("Disconnect is unavailable right now."));
             return;
         }
-        m_device->disconnect();
+        m_device.disconnect();
         finish(requestId, operation, true);
         return;
     }
 
     if (operation == QLatin1String("scan-for-devices")) {
-        if (!fields.isEmpty() || !expectedContextId.isEmpty() || !m_bleManager) {
+        if (!fields.isEmpty() || !expectedContextId.isEmpty()) {
             finish(requestId, operation, false, QStringLiteral("Device scanning is unavailable right now."));
             return;
         }
-        m_bleManager->scanForDevices();
+        m_bleManager.scanForDevices();
         finish(requestId, operation, true);
         return;
     }
@@ -513,32 +490,32 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             finish(requestId, operation, false, QStringLiteral("Steam heater control is unavailable."));
             return;
         }
-        m_controller->toggleSteamHeater(QStringLiteral("custom-widget-toggle"));
+        m_controller.toggleSteamHeater(QStringLiteral("custom-widget-toggle"));
         finish(requestId, operation, true);
         return;
     }
 
     if (operation == QLatin1String("toggle-charging")) {
-        if (!fields.isEmpty() || !currentContext() || !m_batteryManager) {
+        if (!fields.isEmpty() || !currentContext()) {
             finish(requestId, operation, false, QStringLiteral("Charging control is unavailable right now."));
             return;
         }
-        if (!m_batteryManager->usbChargerEnabled())
-            m_batteryManager->setUsbChargerEnabled(true);
+        if (!m_batteryManager.usbChargerEnabled())
+            m_batteryManager.setUsbChargerEnabled(true);
         else
-            m_batteryManager->setChargingMode((m_batteryManager->chargingMode() + 1) % 3);
+            m_batteryManager.setChargingMode((m_batteryManager.chargingMode() + 1) % 3);
         finish(requestId, operation, true);
         return;
     }
 
     if (operation == QLatin1String("load-previous-profile")) {
-        if (!fields.isEmpty() || !currentContext() || !m_controller->profileManager()) {
+        if (!fields.isEmpty() || !currentContext() || !m_controller.profileManager()) {
             finish(requestId, operation, false, QStringLiteral("Profile navigation is unavailable right now."));
             return;
         }
-        const QString previous = m_controller->profileManager()->previousProfileName();
+        const QString previous = m_controller.profileManager()->previousProfileName();
         if (previous.isEmpty()
-            || !m_controller->profileManager()->loadProfile(previous)) {
+            || !m_controller.profileManager()->loadProfile(previous)) {
             finish(requestId, operation, false, QStringLiteral("There is no previous profile to load."));
             return;
         }
@@ -588,14 +565,14 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             && temperatureOk && std::isfinite(valueC)
             && valueC >= 70.0 && valueC <= 100.0;
         if (!payloadValid || !currentContext()
-            || !m_settings->brew() || !m_controller->profileManager()) {
+            || !m_settings.brew() || !m_controller.profileManager()) {
             finish(requestId, operation, false,
                    QStringLiteral("Temperature override is unavailable or the machine state changed."));
             return;
         }
 
-        SettingsBrew* brew = m_settings->brew();
-        ProfileManager* profiles = m_controller->profileManager();
+        SettingsBrew* brew = m_settings.brew();
+        ProfileManager* profiles = m_controller.profileManager();
         const bool actualHasOverride = brew->hasTemperatureOverride();
         const double actualValueC = brew->temperatureOverride();
         if (profiles->baseProfileName() != expectedFilename.toString()
@@ -616,13 +593,13 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
 
     if (operation == QLatin1String("brew-settings-snapshot")) {
         if (!fields.isEmpty() || !expectedContextId.isEmpty()
-            || !m_controller->profileManager()) {
+            || !m_controller.profileManager()) {
             finish(requestId, operation, false,
                    QStringLiteral("Brew settings are unavailable right now."));
             return;
         }
         const QVariantMap snapshot = brewSettingsSnapshotMap(
-            m_controller->profileManager()->brewSettingsSnapshot(), m_controller);
+            m_controller.profileManager()->brewSettingsSnapshot(), m_controller);
         finish(requestId, operation, true, {},
                {{QStringLiteral("snapshot"), snapshot},
                 {QStringLiteral("revision"), snapshot.value(QStringLiteral("revision"))}});
@@ -630,7 +607,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
     }
 
     if (operation == QLatin1String("brew-settings-apply")) {
-        ProfileManager* profiles = m_controller->profileManager();
+        ProfileManager* profiles = m_controller.profileManager();
         QString expectedRevision;
         if (!profiles || !currentContext()
             || fields.size() != 7
@@ -701,7 +678,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
     }
 
     if (operation == QLatin1String("brew-settings-update-profile-temperature")) {
-        ProfileManager* profiles = m_controller->profileManager();
+        ProfileManager* profiles = m_controller.profileManager();
         QString expectedRevision;
         double valueC = 0.0;
         if (!profiles || !currentContext() || fields.size() != 2
@@ -745,27 +722,26 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             return;
         }
         if (operation == QLatin1String("apply-hot-water-settings"))
-            m_controller->applyHotWaterSettings();
+            m_controller.applyHotWaterSettings();
         else
-            m_controller->applyFlushSettings();
+            m_controller.applyFlushSettings();
         finish(requestId, operation, true);
         return;
     }
 
     if (operation == QLatin1String("set-hot-water-flow")) {
         int flow = 0;
-        const bool activeHotWater = m_machineState
-            && m_machineState->phase() == MachineState::Phase::HotWater;
+        const bool activeHotWater = m_machineState.phase() == MachineState::Phase::HotWater;
         if (!readIndex(fields, QStringLiteral("flow"), &flow)
             || flow < 5 || flow > 100 || flow % 5 != 0
-            || !m_machineState || !MachineControlStartPolicy::contextMatches(
-                expectedContextId, m_machineState->controlContextId())
-            || !activeHotWater || !m_device || !m_device->isConnected()) {
+            || !MachineControlStartPolicy::contextMatches(
+                expectedContextId, m_machineState.controlContextId())
+            || !activeHotWater || !m_device.isConnected()) {
             finish(requestId, operation, false,
                    QStringLiteral("The hot-water flow control is no longer active."));
             return;
         }
-        m_controller->setHotWaterFlowRateImmediate(flow);
+        m_controller.setHotWaterFlowRateImmediate(flow);
         finish(requestId, operation, true, {}, {{QStringLiteral("flow"), flow}});
         return;
     }
@@ -775,17 +751,17 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         if (fields.size() != 1 || !fields.contains(QStringLiteral("deltaSec"))
             || !strictFiniteNumber(fields.value(QStringLiteral("deltaSec")), &deltaSec)
             || (deltaSec != -5.0 && deltaSec != 5.0)
-            || !m_machineState || !MachineControlStartPolicy::contextMatches(
-                expectedContextId, m_machineState->controlContextId())
-            || m_machineState->phase() != MachineState::Phase::Flushing
-            || !m_device || !m_device->isConnected()) {
+            || !MachineControlStartPolicy::contextMatches(
+                expectedContextId, m_machineState.controlContextId())
+            || m_machineState.phase() != MachineState::Phase::Flushing
+            || !m_device.isConnected()) {
             finish(requestId, operation, false,
                    QStringLiteral("The flush time can no longer be adjusted."));
             return;
         }
-        m_controller->bumpFlushSeconds(deltaSec);
+        m_controller.bumpFlushSeconds(deltaSec);
         finish(requestId, operation, true, {},
-               {{QStringLiteral("flushSeconds"), m_settings->brew()->flushSeconds()}});
+               {{QStringLiteral("flushSeconds"), m_settings.brew()->flushSeconds()}});
         return;
     }
 
@@ -794,16 +770,16 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         if (fields.size() != 1 || !fields.contains(QStringLiteral("deltaG"))
             || !strictFiniteNumber(fields.value(QStringLiteral("deltaG")), &deltaG)
             || (deltaG != -10.0 && deltaG != 10.0)
-            || !m_machineState || !MachineControlStartPolicy::contextMatches(
-                expectedContextId, m_machineState->controlContextId())
-            || !m_device || !m_device->isConnected()
-            || !m_machineState->adjustHotWaterTarget(deltaG)) {
+            || !MachineControlStartPolicy::contextMatches(
+                expectedContextId, m_machineState.controlContextId())
+            || !m_device.isConnected()
+            || !m_machineState.adjustHotWaterTarget(deltaG)) {
             finish(requestId, operation, false,
                    QStringLiteral("The hot-water target can no longer be adjusted."));
             return;
         }
         finish(requestId, operation, true, {},
-               {{QStringLiteral("targetWeightG"), m_machineState->hotWaterTargetWeight()}});
+               {{QStringLiteral("targetWeightG"), m_machineState.hotWaterTargetWeight()}});
         return;
     }
 
@@ -811,17 +787,17 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         || operation == QLatin1String("stop-flush")) {
         const MachineState::Phase expectedPhase = operation == QLatin1String("stop-hot-water")
             ? MachineState::Phase::HotWater : MachineState::Phase::Flushing;
-        if (!fields.isEmpty() || !m_machineState || !MachineControlStartPolicy::contextMatches(
-                expectedContextId, m_machineState->controlContextId())
-            || m_machineState->phase() != expectedPhase
-            || !m_device || !m_device->isConnected()) {
+        if (!fields.isEmpty() || !MachineControlStartPolicy::contextMatches(
+                expectedContextId, m_machineState.controlContextId())
+            || m_machineState.phase() != expectedPhase
+            || !m_device.isConnected()) {
             finish(requestId, operation, false,
                    QStringLiteral("The operation changed before it could be stopped."));
             return;
         }
         if (operation == QLatin1String("stop-flush"))
-            emit m_controller->homeFlushStopRequested();
-        m_device->stopOperation();
+            emit m_controller.homeFlushStopRequested();
+        m_device.stopOperation();
         finish(requestId, operation, true, {}, {{QStringLiteral("stopped"), true}});
         return;
     }
@@ -834,13 +810,13 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
                    QStringLiteral("Invalid steam-pitcher selection."));
             return;
         }
-        const QVariantMap currentPreset = m_settings->brew()->getSteamPitcherPreset(index);
+        const QVariantMap currentPreset = m_settings.brew()->getSteamPitcherPreset(index);
         if (!MachineControlPresets::matchesSnapshot(expectedPreset, currentPreset)) {
             finish(requestId, operation, false,
                    QStringLiteral("The selected steam pitcher changed. Review it and try again."));
             return;
         }
-        m_controller->selectSteamPitcher(index);
+        m_controller.selectSteamPitcher(index);
         finish(requestId, operation, true, {}, {{QStringLiteral("index"), index}});
         return;
     }
@@ -853,12 +829,12 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             return;
         }
         if (!MachineControlPresets::matchesSnapshot(
-                expectedPreset, m_settings->brew()->getWaterVesselPreset(index))) {
+                expectedPreset, m_settings.brew()->getWaterVesselPreset(index))) {
             finish(requestId, operation, false,
                    QStringLiteral("The selected water-vessel preset changed. Review it and try again."));
             return;
         }
-        if (!m_controller->selectWaterVessel(index)) {
+        if (!m_controller.selectWaterVessel(index)) {
             finish(requestId, operation, false,
                    QStringLiteral("The selected water-vessel preset is no longer available."));
             return;
@@ -875,12 +851,12 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             return;
         }
         if (!MachineControlPresets::matchesSnapshot(
-                expectedPreset, m_settings->brew()->getFlushPreset(index))) {
+                expectedPreset, m_settings.brew()->getFlushPreset(index))) {
             finish(requestId, operation, false,
                    QStringLiteral("The selected flush preset changed. Review it and try again."));
             return;
         }
-        if (!m_controller->selectFlushPreset(index)) {
+        if (!m_controller.selectFlushPreset(index)) {
             finish(requestId, operation, false,
                    QStringLiteral("The selected flush preset is no longer available."));
             return;
@@ -901,13 +877,13 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             finish(requestId, operation, false, QStringLiteral("Invalid recipe-start request."));
             return;
         }
-        if (m_controller->selectedRecipeId() != recipeId) {
+        if (m_controller.selectedRecipeId() != recipeId) {
             finish(requestId, operation, false,
                    QStringLiteral("The selected recipe changed. Select it again before starting."));
             return;
         }
         m_recipeStartRequests.insert(requestId);
-        m_controller->requestStartRecipeShotWhenApplied(requestId, recipeId, expectedContextId);
+        m_controller.requestStartRecipeShotWhenApplied(requestId, recipeId, expectedContextId);
         return;
     }
 
@@ -919,13 +895,13 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         }
         const QString expectedFilename = fields.value(QStringLiteral("profileFilename")).toString();
         if (expectedFilename.isEmpty()
-            || m_settings->app()->currentProfile() != expectedFilename
-            || m_controller->selectedRecipeId() > 0) {
+            || m_settings.app()->currentProfile() != expectedFilename
+            || m_controller.selectedRecipeId() > 0) {
             finish(requestId, operation, false,
                    QStringLiteral("The selected profile changed. Select it again before starting."));
             return;
         }
-        m_device->startEspresso();
+        m_device.startEspresso();
         finish(requestId, operation, true, {}, {{QStringLiteral("dispatched"), true}});
         return;
     }
@@ -937,9 +913,9 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             finish(requestId, operation, false, QStringLiteral("Invalid steam-pitcher selection."));
             return;
         }
-        const QVariantMap preset = m_settings->brew()->getSteamPitcherPreset(index);
+        const QVariantMap preset = m_settings.brew()->getSteamPitcherPreset(index);
         if (!MachineControlPresets::matchesSelection(
-                index, m_settings->brew()->selectedSteamPitcher(), expectedPreset, preset)
+                index, m_settings.brew()->selectedSteamPitcher(), expectedPreset, preset)
             || preset.value(QStringLiteral("disabled")).toBool()) {
             finish(requestId, operation, false,
                    QStringLiteral("The selected steam pitcher changed. Select it again before starting."));
@@ -947,19 +923,19 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         }
         // Native Home's second tap reapplies the selected pitcher's values before
         // the machine starts.
-        m_controller->selectSteamPitcher(index);
+        m_controller.selectSteamPitcher(index);
         QString applyReason;
         if (!validateStart(expectedContextId, &applyReason)
             || !MachineControlPresets::matchesSelection(
-                index, m_settings->brew()->selectedSteamPitcher(), expectedPreset,
-                m_settings->brew()->getSteamPitcherPreset(index))) {
+                index, m_settings.brew()->selectedSteamPitcher(), expectedPreset,
+                m_settings.brew()->getSteamPitcherPreset(index))) {
             finish(requestId, operation, false,
                    applyReason.isEmpty()
                        ? QStringLiteral("The steam pitcher changed before the machine could start.")
                        : applyReason);
             return;
         }
-        m_device->startSteam();
+        m_device.startSteam();
         finish(requestId, operation, true, {}, {{QStringLiteral("dispatched"), true}});
         return;
     }
@@ -969,13 +945,13 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         QVariantMap expectedPreset;
         if (!readPresetIndex(fields, QStringLiteral("waterVesselIndex"), &index, &expectedPreset)
             || !MachineControlPresets::matchesSelection(
-                index, m_settings->brew()->selectedWaterVessel(), expectedPreset,
-                m_settings->brew()->getWaterVesselPreset(index))) {
+                index, m_settings.brew()->selectedWaterVessel(), expectedPreset,
+                m_settings.brew()->getWaterVesselPreset(index))) {
             finish(requestId, operation, false,
                    QStringLiteral("The selected water-vessel preset changed. Select it again before starting."));
             return;
         }
-        if (!m_controller->selectWaterVessel(index)) {
+        if (!m_controller.selectWaterVessel(index)) {
             finish(requestId, operation, false,
                    QStringLiteral("The selected water-vessel preset is no longer available."));
             return;
@@ -983,20 +959,20 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         QString applyReason;
         if (!validateStart(expectedContextId, &applyReason)
             || !MachineControlPresets::matchesSelection(
-                index, m_settings->brew()->selectedWaterVessel(), expectedPreset,
-                m_settings->brew()->getWaterVesselPreset(index))) {
+                index, m_settings.brew()->selectedWaterVessel(), expectedPreset,
+                m_settings.brew()->getWaterVesselPreset(index))) {
             finish(requestId, operation, false,
                    applyReason.isEmpty()
                        ? QStringLiteral("The water-vessel preset changed before the machine could start.")
                        : applyReason);
             return;
         }
-        const QString waterError = m_controller->recipeWaterStartError();
+        const QString waterError = m_controller.recipeWaterStartError();
         if (!waterError.isEmpty()) {
             finish(requestId, operation, false, waterError);
             return;
         }
-        m_device->startHotWater();
+        m_device.startHotWater();
         finish(requestId, operation, true, {}, {{QStringLiteral("dispatched"), true}});
         return;
     }
@@ -1006,13 +982,13 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         QVariantMap expectedPreset;
         if (!readPresetIndex(fields, QStringLiteral("flushPresetIndex"), &index, &expectedPreset)
             || !MachineControlPresets::matchesSelection(
-                index, m_settings->brew()->selectedFlushPreset(), expectedPreset,
-                m_settings->brew()->getFlushPreset(index))) {
+                index, m_settings.brew()->selectedFlushPreset(), expectedPreset,
+                m_settings.brew()->getFlushPreset(index))) {
             finish(requestId, operation, false,
                    QStringLiteral("The selected flush preset changed. Select it again before starting."));
             return;
         }
-        if (!m_controller->selectFlushPreset(index)) {
+        if (!m_controller.selectFlushPreset(index)) {
             finish(requestId, operation, false,
                    QStringLiteral("The selected flush preset is no longer available."));
             return;
@@ -1020,15 +996,15 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         QString applyReason;
         if (!validateStart(expectedContextId, &applyReason)
             || !MachineControlPresets::matchesSelection(
-                index, m_settings->brew()->selectedFlushPreset(), expectedPreset,
-                m_settings->brew()->getFlushPreset(index))) {
+                index, m_settings.brew()->selectedFlushPreset(), expectedPreset,
+                m_settings.brew()->getFlushPreset(index))) {
             finish(requestId, operation, false,
                    applyReason.isEmpty()
                        ? QStringLiteral("The flush preset changed before the machine could start.")
                        : applyReason);
             return;
         }
-        m_device->startFlush();
+        m_device.startFlush();
         finish(requestId, operation, true, {}, {{QStringLiteral("dispatched"), true}});
         return;
     }
@@ -1049,17 +1025,17 @@ void NativeMachineControlServiceSource::onSimulatedShotRequestCompleted(
 bool NativeMachineControlServiceSource::validateStart(const QString& expectedContextId,
                                                       QString* reason) const
 {
-    if (!m_machineState || !m_device || !m_settings || !m_settings->app()) {
+    if (!m_settings.app()) {
         if (reason) *reason = QStringLiteral("Machine controls are unavailable.");
         return false;
     }
     if (!MachineControlStartPolicy::machineCanStart(
-            expectedContextId, m_machineState->controlContextId(),
-            m_machineState->isReady(), m_device->isHeadless(), m_device->simulationMode())) {
+            expectedContextId, m_machineState.controlContextId(),
+            m_machineState.isReady(), m_device.isHeadless(), m_device.simulationMode())) {
         if (expectedContextId.isEmpty()
-            || expectedContextId != m_machineState->controlContextId()) {
+            || expectedContextId != m_machineState.controlContextId()) {
             if (reason) *reason = QStringLiteral("The machine state changed. Review it before starting.");
-        } else if (!m_machineState->isReady()) {
+        } else if (!m_machineState.isReady()) {
             if (reason) *reason = QStringLiteral("The machine is not ready to start an operation.");
         } else if (reason) {
             *reason = QStringLiteral("Starting from this app is disabled while the group head control is active.");

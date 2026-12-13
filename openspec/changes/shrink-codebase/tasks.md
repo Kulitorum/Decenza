@@ -9,7 +9,7 @@ Each pull request pays a fixed cost: a build and the full suite, a gate audit, C
 1. 3.12 (done).
 2. Send the improbable list for approval now (5.1's unverified reads, 5.5, then 5.2), so the decisions arrive while the pull requests below are in review.
 3. Code before comments, so a comment is never trimmed on code that is about to change or go (the reason the ledger put dead code first):
-   - 4.7 (done), then 5.4 on its own: 5.4 rewrites the host sources (`*servicesource`), not the service files 4.7 touched, so they do not share a pull request.
+   - 4.7, then 5.4 on its own (both done): 5.4 rewrites the host sources (`*servicesource`), not the service files 4.7 touched, so they do not share a pull request.
    - 4.8 with 4.10: both in `updatechecker.cpp`.
    - 4.1 with 4.2: both QML, opened in one running-app check.
    - 4.3, then 4.4, each taking any 4.6 cluster in the same files.
@@ -79,7 +79,7 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 - [ ] 5.1 Remove the branches classed unreachable, grouped by area as the delivery plan says; verify each pull request lists every caller that was read. Before removing, read every caller for the rows the ledger marks unverified: the scale-latch empty-`kind` fallback (`blemanager.h:253`), and the three mechanisms named as candidates (the DE1 service-discovery retry, the Acaia ident retry, the deferred wake), and record each as unreachable or improbable
 - [x] 5.2 Present the improbable list for approval, one named item each with what it guards and what removing it changes: the 35 self-declared defensive sites, the 14 improbable retry mechanisms, the improbable generation guards, the `QPointer<Self>` re-entrancy guards in `src/remote`, and the redundant timed re-sends; done when each item has a recorded yes or no in the ledger
 - [x] 5.3 Remove the approved items; any that alters a spec requirement is moved to its own change with a delta instead
-- [ ] 5.4 `src/remote` host sources: replace the 159 `QPointer<Domain>` members and their null checks with references, keeping `NativeImportServiceSource`'s holders as they are, and rework the 44 test sites that pass `nullptr`; verify the service tests pass
+- [x] 5.4 `src/remote` host sources: replace the 159 `QPointer<Domain>` members and their null checks with references, keeping `NativeImportServiceSource`'s holders as they are, and rework the 44 test sites that pass `nullptr`; verify the service tests pass
 - [x] 5.5 For each stack of retries in the ledger (DE1 connect, the DE1 write path, AI provider under user retry, SQLite lock retries on a 5 s `busy_timeout`), read whether the lower layer makes an upper one redundant and record the answer; redundant layers join the 5.2 list
 
 ## 6. HTTP server spike

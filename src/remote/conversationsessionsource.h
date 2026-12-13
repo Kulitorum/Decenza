@@ -16,7 +16,7 @@ class ConversationSessionSource final : public ConversationSessionStateSimpleSou
 {
     Q_OBJECT
 public:
-    explicit ConversationSessionSource(AIManager* manager, ShotHistoryStorage* shotHistory,
+    explicit ConversationSessionSource(AIManager& manager, ShotHistoryStorage* shotHistory,
                                        QObject* parent = nullptr);
     void openClient(const QString& clientId);
 
@@ -93,7 +93,7 @@ private:
                       const QString& operation);
     void endRequest(const QString& clientId, const QString& requestId);
 
-    QPointer<AIManager> m_manager;
+    AIManager& m_manager;
     QSet<QString> m_openClients;
     QPointer<ShotHistoryStorage> m_shotHistory;
     QString m_nativeSessionId;

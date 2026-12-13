@@ -2,7 +2,6 @@
 
 #include "rep_aisettingsservice_source.h"
 
-#include <QPointer>
 #include <QStringList>
 
 class AIManager;
@@ -15,9 +14,9 @@ class NativeAISettingsSource final : public AISettingsStateSimpleSource
 {
     Q_OBJECT
 public:
-    NativeAISettingsSource(Settings* settings, AIManager* manager,
-                           RemoteAccess* remoteMcp, McpServer* mcpServer,
-                           ShotServer* shotServer,
+    NativeAISettingsSource(Settings& settings, AIManager& manager,
+                           RemoteAccess& remoteMcp, McpServer& mcpServer,
+                           ShotServer& shotServer,
                            QObject* parent = nullptr);
 
     void refresh() override;
@@ -33,11 +32,11 @@ private:
     void finishOllamaRefreshWhenTerminal();
     QVariantMap captureSnapshot() const;
 
-    QPointer<Settings> m_settings;
-    QPointer<AIManager> m_manager;
-    QPointer<RemoteAccess> m_remoteMcp;
-    QPointer<McpServer> m_mcpServer;
-    QPointer<ShotServer> m_shotServer;
+    Settings& m_settings;
+    AIManager& m_manager;
+    RemoteAccess& m_remoteMcp;
+    McpServer& m_mcpServer;
+    ShotServer& m_shotServer;
     QString m_pendingTest;
     QString m_pendingOllamaRefresh;
     bool m_ollamaRefreshModelsArrived = false;

@@ -52,17 +52,12 @@ bool hasOnlyKeys(const QVariantMap& arguments, const QStringList& allowed)
 }
 }
 
-NativeMqttServiceSource::NativeMqttServiceSource(Settings* settings, MqttClient* client,
-                                                 ShotServer* shotServer, QObject* parent)
+NativeMqttServiceSource::NativeMqttServiceSource(Settings& settings, MqttClient& client,
+                                                 ShotServer& shotServer, QObject* parent)
     : MqttStateSimpleSource(parent), m_settings(settings), m_client(client), m_shotServer(shotServer)
 {
-    if (m_settings)
-        connect(m_settings, &QObject::destroyed, this, [this] {
-            m_settings = nullptr;
-            publish();
-        });
-    if (m_settings && m_settings->mqtt()) {
-        auto* mqtt = m_settings->mqtt();
+    if (m_settings.mqtt()) {
+        auto* mqtt = m_settings.mqtt();
         const auto changed = [this] { publish(); };
         connect(mqtt, &SettingsMqtt::mqttEnabledChanged, this, changed);
         connect(mqtt, &SettingsMqtt::mqttBrokerHostChanged, this, changed);
@@ -78,18 +73,11 @@ NativeMqttServiceSource::NativeMqttServiceSource(Settings* settings, MqttClient*
         connect(mqtt, &SettingsMqtt::mqttCaCertificateChanged, this, changed);
         connect(mqtt, &SettingsMqtt::mqttDeviceIdChanged, this, changed);
     }
-    if (m_client) {
-        const auto changed = [this] { publish(); };
-        connect(m_client, &MqttClient::connectedChanged, this, changed);
-        connect(m_client, &MqttClient::statusChanged, this, changed);
-        connect(m_client, &QObject::destroyed, this, [this] { publish(); });
-    }
-    if (m_shotServer) {
-        const auto changed = [this] { publish(); };
-        connect(m_shotServer, &ShotServer::runningChanged, this, changed);
-        connect(m_shotServer, &ShotServer::urlChanged, this, changed);
-        connect(m_shotServer, &QObject::destroyed, this, [this] { publish(); });
-    }
+    const auto changed = [this] { publish(); };
+    connect(&m_client, &MqttClient::connectedChanged, this, changed);
+    connect(&m_client, &MqttClient::statusChanged, this, changed);
+    connect(&m_shotServer, &ShotServer::runningChanged, this, changed);
+    connect(&m_shotServer, &ShotServer::urlChanged, this, changed);
     publish();
 }
 
@@ -101,15 +89,15 @@ void NativeMqttServiceSource::refresh()
 QVariantMap NativeMqttServiceSource::capture() const
 {
     QVariantMap result{
-        {QStringLiteral("connected"), m_client && m_client->isConnected()},
-        {QStringLiteral("status"), m_client ? m_client->status() : QStringLiteral("Disconnected")},
-        {QStringLiteral("shotServerRunning"), m_shotServer && m_shotServer->isRunning()},
-        {QStringLiteral("shotServerUrl"), m_shotServer ? m_shotServer->url() : QString()}
+        {QStringLiteral("connected"), m_client.isConnected()},
+        {QStringLiteral("status"), m_client.status()},
+        {QStringLiteral("shotServerRunning"), m_shotServer.isRunning()},
+        {QStringLiteral("shotServerUrl"), m_shotServer.url()}
     };
-    if (!m_settings || !m_settings->mqtt())
+    if (!m_settings.mqtt())
         return result;
 
-    const auto* mqtt = m_settings->mqtt();
+    const auto* mqtt = m_settings.mqtt();
     const QString ca = mqtt->mqttCaCertificate();
     result.insert(QStringLiteral("mqttEnabled"), mqtt->mqttEnabled());
     result.insert(QStringLiteral("mqttBrokerHost"), mqtt->mqttBrokerHost());
@@ -132,8 +120,8 @@ void NativeMqttServiceSource::publish()
 {
     const QVariantMap current = capture();
     QByteArray passwordToken;
-    if (m_settings && m_settings->mqtt()) {
-        passwordToken = QCryptographicHash::hash(m_settings->mqtt()->mqttPassword().toUtf8(),
+    if (m_settings.mqtt()) {
+        passwordToken = QCryptographicHash::hash(m_settings.mqtt()->mqttPassword().toUtf8(),
                                                   QCryptographicHash::Sha256);
     }
     QVariantMap preferences;
@@ -149,7 +137,7 @@ void NativeMqttServiceSource::publish()
     m_snapshot = current;
     setSnapshot(m_snapshot);
     setRevision(m_revision);
-    setReady(m_settings && m_settings->mqtt() && m_client);
+    setReady(m_settings.mqtt() != nullptr);
 }
 
 bool NativeMqttServiceSource::setPreference(const QVariantMap& arguments, QString* reason)
@@ -159,7 +147,7 @@ bool NativeMqttServiceSource::setPreference(const QVariantMap& arguments, QStrin
         *reason = QStringLiteral("invalidArguments");
         return false;
     }
-    if (!m_settings || !m_settings->mqtt()) {
+    if (!m_settings.mqtt()) {
         *reason = QStringLiteral("unavailable");
         return false;
     }
@@ -177,7 +165,7 @@ bool NativeMqttServiceSource::setPreference(const QVariantMap& arguments, QStrin
         *reason = QStringLiteral("invalidValue");
         return false;
     }
-    auto* mqtt = m_settings->mqtt();
+    auto* mqtt = m_settings.mqtt();
     bool boolValue = false;
     int intValue = 0;
     QString stringValue;
@@ -302,7 +290,7 @@ void NativeMqttServiceSource::execute(QString requestId, QString operation,
         }, Qt::QueuedConnection);
         return;
     }
-    if (!m_settings || !m_client || !ready()) {
+    if (!ready()) {
         finish(requestId, operation, false, failure(QStringLiteral("unavailable")), QStringLiteral("unavailable"));
         return;
     }
@@ -329,26 +317,26 @@ void NativeMqttServiceSource::execute(QString requestId, QString operation,
         publish();
         finish(requestId, operation, true, {}, {});
     } else if (operation == QLatin1String("connectToBroker")) {
-        if (m_settings->mqtt()->mqttBrokerHost().trimmed().isEmpty()) {
+        if (m_settings.mqtt()->mqttBrokerHost().trimmed().isEmpty()) {
             reason = QStringLiteral("brokerHostRequired");
             finish(requestId, operation, false, failure(reason), reason);
             return;
         }
-        m_client->connectToBroker();
+        m_client.connectToBroker();
         finish(requestId, operation, true, {}, {});
     } else if (operation == QLatin1String("disconnectFromBroker")) {
-        m_client->disconnectFromBroker();
+        m_client.disconnectFromBroker();
         finish(requestId, operation, true, {}, {});
     } else if (operation == QLatin1String("publishDiscovery")) {
-        if (!m_client->isConnected()) {
+        if (!m_client.isConnected()) {
             reason = QStringLiteral("notConnected");
             finish(requestId, operation, false, failure(reason), reason);
             return;
         }
-        m_client->publishDiscovery();
+        m_client.publishDiscovery();
         finish(requestId, operation, true, {}, {});
     } else if (operation == QLatin1String("newDeviceId")) {
-        m_client->newDeviceId();
+        m_client.newDeviceId();
         publish();
         finish(requestId, operation, true, {}, {});
     }

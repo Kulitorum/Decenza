@@ -85,8 +85,8 @@ QString requestStartReason(ServiceRequestIds::Start start)
 } // namespace
 
 NativeGlobalSupportServiceSource::NativeGlobalSupportServiceSource(
-    CrashReporter* crashReporter, MainController* mainController,
-    ProfileManager* profileManager, McpServer* mcpServer, QObject* parent)
+    CrashReporter& crashReporter, MainController& mainController,
+    ProfileManager& profileManager, McpServer& mcpServer, QObject* parent)
     : GlobalSupportStateSimpleSource(parent)
     , m_crashReporter(crashReporter)
     , m_mainController(mainController)
@@ -99,68 +99,61 @@ NativeGlobalSupportServiceSource::NativeGlobalSupportServiceSource(
     connect(m_mcpTimeoutTimer, &QTimer::timeout,
             this, &NativeGlobalSupportServiceSource::timeoutMcpConfirmation);
 
-    if (crashReporter) {
-        m_crashAvailable = !crashReporter->previousCrashLog().isEmpty();
-        connect(crashReporter, &CrashReporter::submittingChanged,
-                this, &NativeGlobalSupportServiceSource::refreshSnapshot);
-        connect(crashReporter, &CrashReporter::lastErrorChanged, this, [this] {
-            if (m_crashReporter)
-                m_crashError = safeText(m_crashReporter->lastError(), kMaxSafeErrorLength);
-            refreshSnapshot();
-        });
-        connect(crashReporter, &CrashReporter::submitted, this, [this](const QString& url) {
-            const QString requestId = std::exchange(m_crashSubmitRequestId, {});
-            m_crashSubmissionStatus = QStringLiteral("success");
-            m_crashIssueUrl = safeText(url, 2048);
-            m_crashError.clear();
-            refreshSnapshot();
-            if (!requestId.isEmpty())
-                finish(requestId, QStringLiteral("submitCrashReport"), true,
-                       {{QStringLiteral("issueUrl"), m_crashIssueUrl}});
-        });
-        connect(crashReporter, &CrashReporter::failed, this, [this](const QString& error) {
-            const QString requestId = std::exchange(m_crashSubmitRequestId, {});
-            m_crashSubmissionStatus = QStringLiteral("error");
-            m_crashError = safeText(error, kMaxSafeErrorLength);
-            m_crashIssueUrl.clear();
-            refreshSnapshot();
-            if (!requestId.isEmpty())
-                finish(requestId, QStringLiteral("submitCrashReport"), false, {},
-                       QStringLiteral("submissionFailed"));
-        });
-    }
+    m_crashAvailable = !crashReporter.previousCrashLog().isEmpty();
+    connect(&crashReporter, &CrashReporter::submittingChanged,
+            this, &NativeGlobalSupportServiceSource::refreshSnapshot);
+    connect(&crashReporter, &CrashReporter::lastErrorChanged, this, [this] {
+        m_crashError = safeText(m_crashReporter.lastError(), kMaxSafeErrorLength);
+        refreshSnapshot();
+    });
+    connect(&crashReporter, &CrashReporter::submitted, this, [this](const QString& url) {
+        const QString requestId = std::exchange(m_crashSubmitRequestId, {});
+        m_crashSubmissionStatus = QStringLiteral("success");
+        m_crashIssueUrl = safeText(url, 2048);
+        m_crashError.clear();
+        refreshSnapshot();
+        if (!requestId.isEmpty())
+            finish(requestId, QStringLiteral("submitCrashReport"), true,
+                   {{QStringLiteral("issueUrl"), m_crashIssueUrl}});
+    });
+    connect(&crashReporter, &CrashReporter::failed, this, [this](const QString& error) {
+        const QString requestId = std::exchange(m_crashSubmitRequestId, {});
+        m_crashSubmissionStatus = QStringLiteral("error");
+        m_crashError = safeText(error, kMaxSafeErrorLength);
+        m_crashIssueUrl.clear();
+        refreshSnapshot();
+        if (!requestId.isEmpty())
+            finish(requestId, QStringLiteral("submitCrashReport"), false, {},
+                   QStringLiteral("submissionFailed"));
+    });
 
-    if (profileManager) {
-        connect(profileManager, &ProfileManager::de1CommunicationFailureChanged,
-                this, &NativeGlobalSupportServiceSource::refreshSnapshot);
-        connect(profileManager, &ProfileManager::profileRefusedUnreadable,
-                this, &NativeGlobalSupportServiceSource::onProfileRefusedUnreadable);
-    }
+    connect(&profileManager, &ProfileManager::de1CommunicationFailureChanged,
+            this, &NativeGlobalSupportServiceSource::refreshSnapshot);
+    connect(&profileManager, &ProfileManager::profileRefusedUnreadable,
+            this, &NativeGlobalSupportServiceSource::onProfileRefusedUnreadable);
 
-    if (mcpServer) {
-        connect(mcpServer, &McpServer::confirmationRequested, this,
-                [this](const QString&, const QString& description, const QString& confirmationId) {
-            if (confirmationId.isEmpty() || confirmationId.size() > 64)
-                return;
-            m_mcpTimeoutTimer->stop();
-            const qint64 deadlineEpochMs = QDateTime::currentMSecsSinceEpoch()
-                + kMcpConfirmationTimeoutMs;
-            m_mcpConfirmationClock.restart();
-            if (!m_mcpConfirmation.begin(confirmationId,
-                                         safeText(description, kMaxMcpDescriptionLength),
-                                         deadlineEpochMs,
-                                         m_mcpConfirmationClock.elapsed()
-                                             + kMcpConfirmationTimeoutMs)) {
-                return;
-            }
-            m_mcpTimeoutTimer->start(kMcpConfirmationTimeoutMs);
-            refreshSnapshot();
-        });
-        connect(mcpServer, &McpServer::confirmationCancelled, this,
-                [this](const QString& confirmationId, const QString&) {
-            clearMcpConfirmation(confirmationId);
-        });
-    }
+    connect(&mcpServer, &McpServer::confirmationRequested, this,
+            [this](const QString&, const QString& description, const QString& confirmationId) {
+        if (confirmationId.isEmpty() || confirmationId.size() > 64)
+            return;
+        m_mcpTimeoutTimer->stop();
+        const qint64 deadlineEpochMs = QDateTime::currentMSecsSinceEpoch()
+            + kMcpConfirmationTimeoutMs;
+        m_mcpConfirmationClock.restart();
+        if (!m_mcpConfirmation.begin(confirmationId,
+                                     safeText(description, kMaxMcpDescriptionLength),
+                                     deadlineEpochMs,
+                                     m_mcpConfirmationClock.elapsed()
+                                         + kMcpConfirmationTimeoutMs)) {
+            return;
+        }
+        m_mcpTimeoutTimer->start(kMcpConfirmationTimeoutMs);
+        refreshSnapshot();
+    });
+    connect(&mcpServer, &McpServer::confirmationCancelled, this,
+            [this](const QString& confirmationId, const QString&) {
+        clearMcpConfirmation(confirmationId);
+    });
 
     refreshSnapshot();
 }
@@ -174,12 +167,11 @@ void NativeGlobalSupportServiceSource::refreshSnapshot()
 {
     setReady(true);
     setCrashAvailable(m_crashAvailable);
-    setCrashSubmitting(m_crashReporter && m_crashReporter->isSubmitting());
+    setCrashSubmitting(m_crashReporter.isSubmitting());
     setCrashSubmissionStatus(m_crashSubmissionStatus);
     setCrashIssueUrl(m_crashIssueUrl);
     setCrashError(m_crashError);
-    const bool de1CommunicationFailure = m_profileManager
-        && m_profileManager->de1CommunicationFailure();
+    const bool de1CommunicationFailure = m_profileManager.de1CommunicationFailure();
     if (de1CommunicationFailure && m_de1CommunicationEventId.isEmpty())
         m_de1CommunicationEventId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     else if (!de1CommunicationFailure)
@@ -202,7 +194,7 @@ QVariantMap NativeGlobalSupportServiceSource::requestCrashReport(QString request
                 {QStringLiteral("reason"), startError}};
 
     QVariantMap response;
-    if (!m_crashReporter || !m_crashAvailable) {
+    if (!m_crashAvailable) {
         response = {{QStringLiteral("success"), false},
                     {QStringLiteral("reason"), QStringLiteral("crashReportUnavailable")}};
     } else {
@@ -210,9 +202,9 @@ QVariantMap NativeGlobalSupportServiceSource::requestCrashReport(QString request
                     {QStringLiteral("result"),
                      QVariantMap{
                          {QStringLiteral("crashLog"),
-                          m_crashReporter->previousCrashLog().left(CrashHandler::kCrashLogBudget)},
+                          m_crashReporter.previousCrashLog().left(CrashHandler::kCrashLogBudget)},
                          {QStringLiteral("debugLogTail"),
-                          m_crashReporter->previousDebugLogTail().left(
+                          m_crashReporter.previousDebugLogTail().left(
                               CrashHandler::kDebugLogTailBudget)}}}};
     }
     m_requests.finish(requestId);
@@ -267,8 +259,7 @@ void NativeGlobalSupportServiceSource::timeoutMcpConfirmation()
         return;
     m_mcpTimeoutTimer->stop();
     refreshSnapshot();
-    if (m_mcpServer)
-        m_mcpServer->confirmationResolved(confirmationId, false, true);
+    m_mcpServer.confirmationResolved(confirmationId, false, true);
 }
 
 void NativeGlobalSupportServiceSource::execute(QString requestId, QString operation,
@@ -287,16 +278,15 @@ void NativeGlobalSupportServiceSource::execute(QString requestId, QString operat
     };
 
     if (operation == QLatin1String("dismissCrashReport")) {
-        if (!ServiceValue::hasExactKeys(arguments, {}) || !m_mainController || !m_crashAvailable) {
-            reject(!m_mainController ? QStringLiteral("unavailable")
-                                     : QStringLiteral("crashReportUnavailable"));
+        if (!ServiceValue::hasExactKeys(arguments, {}) || !m_crashAvailable) {
+            reject(QStringLiteral("crashReportUnavailable"));
             return;
         }
-        if (m_crashReporter && m_crashReporter->isSubmitting()) {
+        if (m_crashReporter.isSubmitting()) {
             reject(QStringLiteral("busy"));
             return;
         }
-        m_mainController->clearCrashLog();
+        m_mainController.clearCrashLog();
         m_crashAvailable = false;
         m_crashSubmissionStatus = QStringLiteral("prompt");
         m_crashIssueUrl.clear();
@@ -314,11 +304,11 @@ void NativeGlobalSupportServiceSource::execute(QString requestId, QString operat
             reject(QStringLiteral("invalidArguments"));
             return;
         }
-        if (!m_crashReporter || !m_crashAvailable) {
+        if (!m_crashAvailable) {
             reject(QStringLiteral("crashReportUnavailable"));
             return;
         }
-        if (m_crashReporter->isSubmitting() || !m_crashSubmitRequestId.isEmpty()) {
+        if (m_crashReporter.isSubmitting() || !m_crashSubmitRequestId.isEmpty()) {
             reject(QStringLiteral("busy"));
             return;
         }
@@ -331,10 +321,10 @@ void NativeGlobalSupportServiceSource::execute(QString requestId, QString operat
         m_crashIssueUrl.clear();
         m_crashError.clear();
         refreshSnapshot();
-        m_crashReporter->submitReport(
-            m_crashReporter->previousCrashLog().left(CrashHandler::kCrashLogBudget),
+        m_crashReporter.submitReport(
+            m_crashReporter.previousCrashLog().left(CrashHandler::kCrashLogBudget),
             userNotes,
-            m_crashReporter->previousDebugLogTail().left(CrashHandler::kDebugLogTailBudget));
+            m_crashReporter.previousDebugLogTail().left(CrashHandler::kDebugLogTailBudget));
         return;
     }
 
@@ -345,16 +335,15 @@ void NativeGlobalSupportServiceSource::execute(QString requestId, QString operat
             reject(QStringLiteral("invalidArguments"));
             return;
         }
-        if (!m_profileManager || !m_profileManager->de1CommunicationFailure()) {
-            reject(!m_profileManager ? QStringLiteral("unavailable")
-                                     : QStringLiteral("notPending"));
+        if (!m_profileManager.de1CommunicationFailure()) {
+            reject(QStringLiteral("notPending"));
             return;
         }
         if (eventId != m_de1CommunicationEventId) {
             reject(QStringLiteral("staleEvent"));
             return;
         }
-        m_profileManager->acknowledgeDe1CommunicationFailure();
+        m_profileManager.acknowledgeDe1CommunicationFailure();
         refreshSnapshot();
         finish(requestId, operation, true);
         return;
@@ -390,9 +379,8 @@ void NativeGlobalSupportServiceSource::execute(QString requestId, QString operat
             reject(QStringLiteral("invalidArguments"));
             return;
         }
-        if (!m_mcpServer || !m_mcpConfirmation.isCurrent(confirmationId)) {
-            reject(!m_mcpServer ? QStringLiteral("unavailable")
-                                : QStringLiteral("staleConfirmation"));
+        if (!m_mcpConfirmation.isCurrent(confirmationId)) {
+            reject(QStringLiteral("staleConfirmation"));
             return;
         }
         if (timedOut) {
@@ -404,7 +392,7 @@ void NativeGlobalSupportServiceSource::execute(QString requestId, QString operat
         if (resolution == GlobalSupportConfirmationState::Resolution::TimedOut) {
             m_mcpTimeoutTimer->stop();
             refreshSnapshot();
-            m_mcpServer->confirmationResolved(confirmationId, false, true);
+            m_mcpServer.confirmationResolved(confirmationId, false, true);
             reject(QStringLiteral("confirmationTimedOut"));
             return;
         }
@@ -414,7 +402,7 @@ void NativeGlobalSupportServiceSource::execute(QString requestId, QString operat
         }
         m_mcpTimeoutTimer->stop();
         refreshSnapshot();
-        m_mcpServer->confirmationResolved(confirmationId, accepted, timedOut);
+        m_mcpServer.confirmationResolved(confirmationId, accepted, timedOut);
         finish(requestId, operation, true,
                {{QStringLiteral("confirmationId"), confirmationId}});
         return;

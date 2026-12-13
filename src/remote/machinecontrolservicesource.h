@@ -19,10 +19,10 @@ class NativeMachineControlServiceSource final : public MachineControlStateSimple
 {
     Q_OBJECT
 public:
-    NativeMachineControlServiceSource(MainController* controller, Settings* settings,
-                                      MachineState* machineState, DE1Device* device,
-                                      BLEManager* bleManager, BatteryManager* batteryManager,
-                                      ScaleDeviceProxy* scaleDevice,
+    NativeMachineControlServiceSource(MainController& controller, Settings& settings,
+                                      MachineState& machineState, DE1Device& device,
+                                      BLEManager& bleManager, BatteryManager& batteryManager,
+                                      ScaleDeviceProxy& scaleDevice,
                                       QObject* parent = nullptr);
 
     void execute(QString requestId, QString operation, QVariantMap fields,
@@ -46,13 +46,13 @@ private:
     static bool readPositiveId(const QVariantMap& fields, const QString& key, qint64* value);
     static bool onlyField(const QVariantMap& fields, const QString& key);
 
-    QPointer<MainController> m_controller;
-    QPointer<Settings> m_settings;
-    QPointer<MachineState> m_machineState;
-    QPointer<DE1Device> m_device;
-    QPointer<BLEManager> m_bleManager;
-    QPointer<BatteryManager> m_batteryManager;
-    QPointer<ScaleDeviceProxy> m_scaleDevice;
+    MainController& m_controller;
+    Settings& m_settings;
+    MachineState& m_machineState;
+    DE1Device& m_device;
+    BLEManager& m_bleManager;
+    BatteryManager& m_batteryManager;
+    ScaleDeviceProxy& m_scaleDevice;
     QPointer<ScreensaverVideoManager> m_screensaverManager;
     ServiceRequestIds m_requestIds;
     QSet<QString> m_recipeStartRequests;

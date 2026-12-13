@@ -68,123 +68,114 @@ QVariantMap counts(int total, int imported, int skipped, int failed)
 } // namespace
 
 NativeShotUploadServiceSource::NativeShotUploadServiceSource(
-    Settings* settings, VisualizerUploader* visualizer, DecentAccount* decent,
-    VisualizerImporter* importer, ShotUploads* uploads, QObject* parent)
+    Settings& settings, VisualizerUploader& visualizer, DecentAccount& decent,
+    VisualizerImporter& importer, ShotUploads& uploads, QObject* parent)
     : ShotUploadStateSimpleSource(parent)
     , m_settings(settings), m_visualizer(visualizer), m_decent(decent)
     , m_importer(importer), m_uploads(uploads)
 {
-    if (m_settings) {
-        connect(m_settings->visualizer(), &SettingsVisualizer::visualizerActiveChanged,
-                this, &NativeShotUploadServiceSource::refreshSnapshot);
-    }
-    if (m_visualizer) {
-        connect(m_visualizer, &VisualizerUploader::accountConnectFinished, this,
-                [this](AccountLink::Error error) {
-            const QString id = m_visualizerLinkId;
-            m_visualizerLinkId.clear();
-            if (!id.isEmpty())
-                complete(id, QStringLiteral("connectVisualizer"), true,
-                         {{QStringLiteral("errorCode"), static_cast<int>(error)}});
-            refreshSnapshot();
-        });
-        connect(m_visualizer, &VisualizerUploader::connectingChanged, this,
-                &NativeShotUploadServiceSource::refreshSnapshot);
-    }
-    if (m_decent) {
-        connect(m_decent, &DecentAccount::linkFinished, this, [this](AccountLink::Error error) {
-            const QString id = m_decentLinkId;
-            m_decentLinkId.clear();
-            if (!id.isEmpty()) {
-                if (error == AccountLink::Error::None)
-                    m_decentChoiceOwnerId = id;
-                else
-                    m_decentChoiceOwnerId.clear();
-                complete(id, QStringLiteral("linkDecent"), true,
-                         {{QStringLiteral("errorCode"), static_cast<int>(error)}});
+    connect(m_settings.visualizer(), &SettingsVisualizer::visualizerActiveChanged,
+            this, &NativeShotUploadServiceSource::refreshSnapshot);
+    connect(&m_visualizer, &VisualizerUploader::accountConnectFinished, this,
+            [this](AccountLink::Error error) {
+        const QString id = m_visualizerLinkId;
+        m_visualizerLinkId.clear();
+        if (!id.isEmpty())
+            complete(id, QStringLiteral("connectVisualizer"), true,
+                     {{QStringLiteral("errorCode"), static_cast<int>(error)}});
+        refreshSnapshot();
+    });
+    connect(&m_visualizer, &VisualizerUploader::connectingChanged, this,
+            &NativeShotUploadServiceSource::refreshSnapshot);
+    connect(&m_decent, &DecentAccount::linkFinished, this, [this](AccountLink::Error error) {
+        const QString id = m_decentLinkId;
+        m_decentLinkId.clear();
+        if (!id.isEmpty()) {
+            if (error == AccountLink::Error::None)
+                m_decentChoiceOwnerId = id;
+            else
+                m_decentChoiceOwnerId.clear();
+            complete(id, QStringLiteral("linkDecent"), true,
+                     {{QStringLiteral("errorCode"), static_cast<int>(error)}});
+        }
+        refreshSnapshot();
+    });
+    connect(&m_decent, &DecentAccount::stateChanged, this,
+            &NativeShotUploadServiceSource::refreshSnapshot);
+    connect(&m_decent, &DecentAccount::busyChanged, this,
+            &NativeShotUploadServiceSource::refreshSnapshot);
+    connect(&m_decent, &DecentAccount::machineChoiceNeeded, this,
+            [this](const QStringList& serials, const QStringList& labels) {
+        const QString requestId = m_decentChoiceOwnerId;
+        m_decentChoiceOwnerId.clear();
+        if (!requestId.isEmpty()) {
+            QStringList safeSerials;
+            QStringList safeLabels;
+            const qsizetype limit = qMin<qsizetype>(32, qMin(serials.size(), labels.size()));
+            for (qsizetype i = 0; i < limit; ++i) {
+                if (serials.at(i).size() > 64 || labels.at(i).size() > 128)
+                    continue;
+                safeSerials.append(serials.at(i));
+                safeLabels.append(labels.at(i));
             }
-            refreshSnapshot();
-        });
-        connect(m_decent, &DecentAccount::stateChanged, this,
-                &NativeShotUploadServiceSource::refreshSnapshot);
-        connect(m_decent, &DecentAccount::busyChanged, this,
-                &NativeShotUploadServiceSource::refreshSnapshot);
-        connect(m_decent, &DecentAccount::machineChoiceNeeded, this,
-                [this](const QStringList& serials, const QStringList& labels) {
-            const QString requestId = m_decentChoiceOwnerId;
-            m_decentChoiceOwnerId.clear();
-            if (!requestId.isEmpty()) {
-                QStringList safeSerials;
-                QStringList safeLabels;
-                const qsizetype limit = qMin<qsizetype>(32, qMin(serials.size(), labels.size()));
-                for (qsizetype i = 0; i < limit; ++i) {
-                    if (serials.at(i).size() > 64 || labels.at(i).size() > 128)
-                        continue;
-                    safeSerials.append(serials.at(i));
-                    safeLabels.append(labels.at(i));
-                }
-                if (!safeSerials.isEmpty())
-                    emit machineChoiceNeeded(requestId, safeSerials, safeLabels);
-            }
-        });
-        connect(m_decent, &DecentAccount::accountUrlReady, this,
-                [this](const QString& requestId, const QUrl& url) {
-            const QString receipt = m_decentAccountUrlRequests.take(requestId);
-            if (receipt.isEmpty()) return;
-            const QString encodedUrl = url.toString(QUrl::FullyEncoded);
-            if (encodedUrl.isEmpty() || encodedUrl.size() > 4096) {
-                complete(requestId, QStringLiteral("openDecentAccount"), false, {},
-                         QStringLiteral("privateResultUnavailable"));
-                return;
-            }
-            while (m_privateResults.size() >= 16 && !m_privateResultOrder.isEmpty())
-                m_privateResults.remove(m_privateResultOrder.dequeue());
-            if (m_privateResults.size() >= 16) {
-                complete(requestId, QStringLiteral("openDecentAccount"), false, {},
-                         QStringLiteral("privateResultUnavailable"));
-                return;
-            }
-            m_privateResults.insert(receipt, {{QStringLiteral("url"), encodedUrl}});
-            m_privateResultOrder.enqueue(receipt);
-            complete(requestId, QStringLiteral("openDecentAccount"), true);
-        });
-    }
-    if (m_importer) {
-        connect(m_importer, &VisualizerImporter::recoveringChanged, this,
-                &NativeShotUploadServiceSource::refreshSnapshot);
-        connect(m_importer, &VisualizerImporter::recoveryProgress, this,
-                [this](int total, int imported, int skipped, int failed) {
-            if (!m_recoveryId.isEmpty())
-                emit recoveryProgress(m_recoveryId, total, imported, skipped, failed);
-        });
-        connect(m_importer, &VisualizerImporter::recoveryComplete, this,
-                [this](int total, int imported, int skipped, int failed) {
-            const QString id = m_recoveryId;
-            m_recoveryId.clear();
-            if (!id.isEmpty()) {
-                emit recoveryComplete(id, total, imported, skipped, failed);
-                complete(id, QStringLiteral("recoverVisualizer"), true,
-                         counts(total, imported, skipped, failed));
-            }
-            refreshSnapshot();
-        });
-        connect(m_importer, &VisualizerImporter::recoveryFailed, this,
-                [this](const QString& message) {
-            const QString id = m_recoveryId;
-            m_recoveryId.clear();
-            QString safeMessage = message.left(512);
-            safeMessage.replace(QRegularExpression(QStringLiteral("[\\x00-\\x1f]")),
-                                QStringLiteral(" "));
-            if (!id.isEmpty())
-                complete(id, QStringLiteral("recoverVisualizer"), false,
-                         {{QStringLiteral("error"), safeMessage}},
-                         QStringLiteral("recoveryFailed"));
-            refreshSnapshot();
-        });
-    }
-    if (m_uploads)
-        connect(m_uploads, &ShotUploads::missingChanged, this,
-                &NativeShotUploadServiceSource::refreshSnapshot);
+            if (!safeSerials.isEmpty())
+                emit machineChoiceNeeded(requestId, safeSerials, safeLabels);
+        }
+    });
+    connect(&m_decent, &DecentAccount::accountUrlReady, this,
+            [this](const QString& requestId, const QUrl& url) {
+        const QString receipt = m_decentAccountUrlRequests.take(requestId);
+        if (receipt.isEmpty()) return;
+        const QString encodedUrl = url.toString(QUrl::FullyEncoded);
+        if (encodedUrl.isEmpty() || encodedUrl.size() > 4096) {
+            complete(requestId, QStringLiteral("openDecentAccount"), false, {},
+                     QStringLiteral("privateResultUnavailable"));
+            return;
+        }
+        while (m_privateResults.size() >= 16 && !m_privateResultOrder.isEmpty())
+            m_privateResults.remove(m_privateResultOrder.dequeue());
+        if (m_privateResults.size() >= 16) {
+            complete(requestId, QStringLiteral("openDecentAccount"), false, {},
+                     QStringLiteral("privateResultUnavailable"));
+            return;
+        }
+        m_privateResults.insert(receipt, {{QStringLiteral("url"), encodedUrl}});
+        m_privateResultOrder.enqueue(receipt);
+        complete(requestId, QStringLiteral("openDecentAccount"), true);
+    });
+    connect(&m_importer, &VisualizerImporter::recoveringChanged, this,
+            &NativeShotUploadServiceSource::refreshSnapshot);
+    connect(&m_importer, &VisualizerImporter::recoveryProgress, this,
+            [this](int total, int imported, int skipped, int failed) {
+        if (!m_recoveryId.isEmpty())
+            emit recoveryProgress(m_recoveryId, total, imported, skipped, failed);
+    });
+    connect(&m_importer, &VisualizerImporter::recoveryComplete, this,
+            [this](int total, int imported, int skipped, int failed) {
+        const QString id = m_recoveryId;
+        m_recoveryId.clear();
+        if (!id.isEmpty()) {
+            emit recoveryComplete(id, total, imported, skipped, failed);
+            complete(id, QStringLiteral("recoverVisualizer"), true,
+                     counts(total, imported, skipped, failed));
+        }
+        refreshSnapshot();
+    });
+    connect(&m_importer, &VisualizerImporter::recoveryFailed, this,
+            [this](const QString& message) {
+        const QString id = m_recoveryId;
+        m_recoveryId.clear();
+        QString safeMessage = message.left(512);
+        safeMessage.replace(QRegularExpression(QStringLiteral("[\\x00-\\x1f]")),
+                            QStringLiteral(" "));
+        if (!id.isEmpty())
+            complete(id, QStringLiteral("recoverVisualizer"), false,
+                     {{QStringLiteral("error"), safeMessage}},
+                     QStringLiteral("recoveryFailed"));
+        refreshSnapshot();
+    });
+    connect(&m_uploads, &ShotUploads::missingChanged, this,
+            &NativeShotUploadServiceSource::refreshSnapshot);
     refreshSnapshot();
 }
 
@@ -209,37 +200,32 @@ void NativeShotUploadServiceSource::refresh()
 
 QVariantMap NativeShotUploadServiceSource::makeSnapshot() const
 {
-    if (!m_settings)
-        return {};
-    const bool visualizerConnected = m_settings->visualizer()->visualizerConnected();
-    const bool visualizerBusy = m_visualizer && m_visualizer->connecting();
-    const QString decentState = m_decent
-        ? safeDecentState(m_decent->state()) : QStringLiteral("notLinked");
+    const bool visualizerConnected = m_settings.visualizer()->visualizerConnected();
+    const bool visualizerBusy = m_visualizer.connecting();
+    const QString decentState = safeDecentState(m_decent.state());
     QVariantMap missing;
-    if (m_uploads) {
-        const QVariantMap all = m_uploads->missing();
-        missing.insert(QStringLiteral("visualizer"), safeMissing(all, QStringLiteral("visualizer")));
-        missing.insert(QStringLiteral("decent"), safeMissing(all, QStringLiteral("decent")));
-    }
+    const QVariantMap all = m_uploads.missing();
+    missing.insert(QStringLiteral("visualizer"), safeMissing(all, QStringLiteral("visualizer")));
+    missing.insert(QStringLiteral("decent"), safeMissing(all, QStringLiteral("decent")));
     return {
         {QStringLiteral("visualizer"), QVariantMap{
             {QStringLiteral("connected"), visualizerConnected},
             {QStringLiteral("busy"), visualizerBusy},
-            {QStringLiteral("username"), m_settings->visualizer()->visualizerUsername().left(320)}}},
+            {QStringLiteral("username"), m_settings.visualizer()->visualizerUsername().left(320)}}},
         {QStringLiteral("decent"), QVariantMap{
             {QStringLiteral("state"), decentState},
-            {QStringLiteral("busy"), m_decent && m_decent->busy()},
-            {QStringLiteral("email"), m_decent ? m_decent->email().left(320) : QString()}}},
+            {QStringLiteral("busy"), m_decent.busy()},
+            {QStringLiteral("email"), m_decent.email().left(320)}}},
         {QStringLiteral("missing"), missing},
         {QStringLiteral("importer"), QVariantMap{
-            {QStringLiteral("recovering"), m_importer && m_importer->isRecovering()}}}
+            {QStringLiteral("recovering"), m_importer.isRecovering()}}}
     };
 }
 
 void NativeShotUploadServiceSource::refreshSnapshot()
 {
     setSnapshot(makeSnapshot());
-    setReady(m_settings && m_visualizer && m_decent && m_importer && m_uploads);
+    setReady(true);
 }
 
 void NativeShotUploadServiceSource::complete(const QString& requestId,
@@ -267,59 +253,54 @@ void NativeShotUploadServiceSource::execute(QString requestId, QString operation
         emit operationCompleted(requestId, operation, false, {}, reason);
         return;
     }
-    if (!m_settings || !m_visualizer || !m_decent || !m_importer || !m_uploads) {
-        complete(requestId, operation, false, {}, QStringLiteral("unavailable"));
-        return;
-    }
-
     if (operation == QLatin1String("connectVisualizer")) {
-        if (m_visualizer->connecting() || !m_visualizerLinkId.isEmpty()) {
+        if (m_visualizer.connecting() || !m_visualizerLinkId.isEmpty()) {
             complete(requestId, operation, false, {}, QStringLiteral("busy"));
             return;
         }
         m_visualizerLinkId = requestId;
         const QVariantMap args = command.arguments;
-        m_visualizer->connectAccount(args.value(QStringLiteral("identity")).toString().trimmed(),
+        m_visualizer.connectAccount(args.value(QStringLiteral("identity")).toString().trimmed(),
                                      args.value(QStringLiteral("password")).toString());
         refreshSnapshot();
         return;
     }
     if (operation == QLatin1String("linkDecent")) {
-        if (m_decent->busy() || !m_decentLinkId.isEmpty()) {
+        if (m_decent.busy() || !m_decentLinkId.isEmpty()) {
             complete(requestId, operation, false, {}, QStringLiteral("busy"));
             return;
         }
         m_decentLinkId = requestId;
         const QVariantMap args = command.arguments;
-        m_decent->link(args.value(QStringLiteral("email")).toString().trimmed(),
+        m_decent.link(args.value(QStringLiteral("email")).toString().trimmed(),
                        args.value(QStringLiteral("password")).toString());
         refreshSnapshot();
         return;
     }
     if (operation == QLatin1String("recoverVisualizer")) {
-        if (m_importer->isRecovering() || !m_recoveryId.isEmpty()) {
+        if (m_importer.isRecovering() || !m_recoveryId.isEmpty()) {
             complete(requestId, operation, false, {}, QStringLiteral("busy"));
             return;
         }
         m_recoveryId = requestId;
-        m_importer->recoverShots(command.arguments.value(QStringLiteral("fromEpoch")).toLongLong(),
+        m_importer.recoverShots(command.arguments.value(QStringLiteral("fromEpoch")).toLongLong(),
                                  command.arguments.value(QStringLiteral("toEpoch")).toLongLong());
         refreshSnapshot();
         return;
     }
     if (operation == QLatin1String("chooseDecentMachine")) {
         const QString serial = command.arguments.value(QStringLiteral("serial")).toString();
-        if (!m_decent->isRegisteredDe1Choice(serial)) {
+        if (!m_decent.isRegisteredDe1Choice(serial)) {
             complete(requestId, operation, false, {}, QStringLiteral("unregisteredMachine"));
             return;
         }
-        m_decent->chooseMachine(serial);
+        m_decent.chooseMachine(serial);
         complete(requestId, operation, true);
         return;
     }
     if (operation == QLatin1String("uploadMissing")) {
         const QString destination = command.arguments.value(QStringLiteral("destination")).toString();
-        const bool started = m_uploads->uploadMissing(destination);
+        const bool started = m_uploads.uploadMissing(destination);
         complete(requestId, operation, started,
                  started ? QVariantMap{{QStringLiteral("destination"), destination}} : QVariantMap(),
                  started ? QString() : QStringLiteral("notStarted"));
@@ -327,11 +308,11 @@ void NativeShotUploadServiceSource::execute(QString requestId, QString operation
         return;
     }
     if (operation == QLatin1String("disconnectVisualizer")) {
-        m_visualizer->disconnectAccount();
+        m_visualizer.disconnectAccount();
         complete(requestId, operation, true);
     } else if (operation == QLatin1String("unlinkDecent")) {
         m_decentChoiceOwnerId.clear();
-        m_decent->unlink();
+        m_decent.unlink();
         complete(requestId, operation, true);
     } else if (operation == QLatin1String("openDecentAccount")) {
         const QString receipt = command.arguments.value(QStringLiteral("receipt")).toString();
@@ -342,7 +323,7 @@ void NativeShotUploadServiceSource::execute(QString requestId, QString operation
             return;
         }
         m_decentAccountUrlRequests.insert(requestId, receipt);
-        m_decent->requestAccountUrl(requestId);
+        m_decent.requestAccountUrl(requestId);
         return;
     }
     refreshSnapshot();
