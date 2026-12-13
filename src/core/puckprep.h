@@ -26,8 +26,11 @@ inline const QStringList& flagKeys()
     static const QStringList keys = {
         QStringLiteral("wdt"),
         QStringLiteral("shaker"),
+        QStringLiteral("leveler"),
+        QStringLiteral("piercing"),
         QStringLiteral("puckScreen"),
         QStringLiteral("paperFilter"),
+        QStringLiteral("topPaperFilter"),
         QStringLiteral("rdt"),
     };
     return keys;
@@ -43,11 +46,14 @@ struct FlagLabel {
 inline const QVector<FlagLabel>& flagLabels()
 {
     static const QVector<FlagLabel> labels = {
-        { "wdt",         "equipment.dialog.puckWdt",    "WDT" },
-        { "shaker",      "equipment.dialog.puckShaker", "Shaker" },
-        { "puckScreen",  "equipment.dialog.puckScreen", "Puck screen" },
-        { "paperFilter", "equipment.dialog.puckPaper",  "Bottom paper filter" },
-        { "rdt",         "equipment.dialog.puckRdt",    "RDT (spritz)" },
+        { "wdt",            "equipment.dialog.puckWdt",      "WDT" },
+        { "shaker",         "equipment.dialog.puckShaker",   "Shaker" },
+        { "leveler",        "equipment.dialog.puckLeveler",  "Leveler / spinner" },
+        { "piercing",       "equipment.dialog.puckPiercing", "Puck piercing (Porcupress, Hog)" },
+        { "puckScreen",     "equipment.dialog.puckScreen",   "Puck screen" },
+        { "paperFilter",    "equipment.dialog.puckPaper",    "Bottom paper filter" },
+        { "topPaperFilter", "equipment.dialog.puckTopPaper", "Top paper filter" },
+        { "rdt",            "equipment.dialog.puckRdt",      "RDT (spritz)" },
     };
     return labels;
 }
@@ -145,15 +151,15 @@ inline QString canonicalMerged(const QString& currentCanon, const QVariantMap& m
 // and are weighted EQUALLY — which is "better" is genuinely contested (a good
 // shaker / needle distributor matches or beats mediocre WDT, and WDT quality is
 // highly technique-dependent), so the rollup does not rank them; it answers "did
-// the user actively distribute, or is this dump-and-tamp?". RDT alone is
-// anti-static declumping, not active distribution, so it counts as light. The
-// other flags (puckScreen/paperFilter) are read individually and do not move the
-// rollup. Pure function of the canonical string — never stored.
+// the user actively distribute, or is this dump-and-tamp?". RDT (anti-static
+// declumping) and a leveler (surface only) count as light. Piercing does not
+// redistribute grounds, and the filters and screen are read individually; none of
+// them move the rollup. Pure function of the canonical string — never stored.
 inline QString distribution(const QString& canon)
 {
     if (has(canon, QStringLiteral("wdt")) || has(canon, QStringLiteral("shaker")))
         return QStringLiteral("thorough");
-    if (has(canon, QStringLiteral("rdt")))
+    if (has(canon, QStringLiteral("rdt")) || has(canon, QStringLiteral("leveler")))
         return QStringLiteral("light");
     return QStringLiteral("none");
 }

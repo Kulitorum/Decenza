@@ -974,6 +974,8 @@ private slots:
         QCOMPARE(PuckPrep::distribution("shaker"), QString("thorough"));     // shaker == WDT (equal weight)
         QCOMPARE(PuckPrep::distribution("rdt"), QString("light"));           // anti-static only
         QCOMPARE(PuckPrep::distribution("puckScreen"), QString("none"));     // no active distribution
+        QCOMPARE(PuckPrep::distribution("leveler"), QString("light"));       // surface only
+        QCOMPARE(PuckPrep::distribution("piercing"), QString("none"));       // does not redistribute
 
         // recanonical: idempotent, re-sorts an unsorted string, drops unknown tokens.
         QCOMPARE(PuckPrep::recanonical("shaker,wdt"), QString("shaker,wdt"));

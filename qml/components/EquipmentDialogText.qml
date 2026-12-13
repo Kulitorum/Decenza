@@ -45,11 +45,4 @@ QtObject {
     property string inventoryEmptyHint: "Add your grinder to track its model, burrs and last-used grind."
     property string inventoryAddButton: "Equipment"
     property string inventoryAccessibleAdd: "Add a new equipment package"
-    property var puckPrepLabels: ({
-        wdt: "WDT",
-        shaker: "Shaker",
-        puckScreen: "Puck screen",
-        paperFilter: "Bottom paper filter",
-        rdt: "RDT (spritz)"
-    })
 }

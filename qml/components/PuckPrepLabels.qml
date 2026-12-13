@@ -15,13 +15,6 @@ QtObject {
         }))
     }
 
-    readonly property var labelsByKey: {
-        let labels = {}
-        for (const row of rows)
-            labels[row.key] = row.label
-        return labels
-    }
-
     function labelsFor(canonical) {
         const flags = (canonical || "").split(",")
         return rows.filter(row => flags.indexOf(row.key) >= 0).map(row => row.label)

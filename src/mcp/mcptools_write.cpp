@@ -2920,8 +2920,11 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                     {"properties", QJsonObject{
                         {"wdt", QJsonObject{{"type", "boolean"}}},
                         {"shaker", QJsonObject{{"type", "boolean"}}},
+                        {"leveler", QJsonObject{{"type", "boolean"}}},
+                        {"piercing", QJsonObject{{"type", "boolean"}}},
                         {"puckScreen", QJsonObject{{"type", "boolean"}}},
                         {"paperFilter", QJsonObject{{"type", "boolean"}}},
+                        {"topPaperFilter", QJsonObject{{"type", "boolean"}}},
                         {"rdt", QJsonObject{{"type", "boolean"}}}
                     }}}},
                 {"sourcePackageId", QJsonObject{{"type", "integer"}, {"description", "merge only: package to fold in and delete"}}},

@@ -24,7 +24,8 @@ copy-on-write FORK: changing a component on a package that already has shots
 leaves those shots on the old identity and returns a new `package.id`, while filling in a
 component that was EMPTY is enrichment and edits in place.
 
-`puckPrep` carries the technique flags (`wdt`, `shaker`, `puckScreen`, `paperFilter`, `rdt`);
+`puckPrep` carries the technique flags (`wdt`, `shaker`, `leveler`, `piercing`, `puckScreen`,
+`paperFilter`, `topPaperFilter`, `rdt`);
 flags you pass override, and the ones you omit keep their current value.
 
 Omitting the basket leaves a package grinder-only. Basket edits follow the same package-identity
