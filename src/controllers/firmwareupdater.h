@@ -107,15 +107,6 @@ public:
     // clean). Not-set is treated as "yes, allow".
     void setPreconditionProvider(std::function<bool()> fn);
 
-    // Timing knobs (defaults match the spec). Tests set these to small
-    // values to avoid minute-long test runs.
-    void setPostEraseWaitMs(int ms);          // default 10000, every platform
-    void setChunkPumpIntervalMs(int ms);      // default 1
-    void setEraseTimeoutMs(int ms);           // default 30000
-    void setVerifyTimeoutMs(int ms);          // default 60000
-    void setVerifyDisconnectGraceMs(int ms);  // default 180000 (3 min)
-    void setPostUploadSettleMs(int ms);       // default 1500
-
     // Read-only state -----------------------------------------------
 
     State state() const { return m_state; }
@@ -292,9 +283,7 @@ private:
     QElapsedTimer m_updateTimer;
     qint64 m_uploadStartedMs = 0;  // relative to m_updateTimer; excludes erase
 
-    // NB: these inline initializers are the actual defaults. The
-    // constexpr DEFAULT_*_MS values in firmwareupdater.cpp are advisory
-    // documentation only — they're never used to construct these members.
+    // Tests shorten these as a friend.
     int         m_postEraseWaitMs      = 0;       // set in ctor; see DEFAULT_POST_ERASE_WAIT_MS
     int         m_chunkPumpIntervalMs  = 1;
     int         m_eraseTimeoutMs       = 30000;
@@ -304,8 +293,7 @@ private:
     // DE1's BLE queue time to drain the upload tail before we ask "did it
     // work?". Without it the verify request lands behind the last few chunks
     // still in flight, and the DE1 either ignores it or its response races our
-    // timeout. (This explanation lived beside a duplicate constexpr in the .cpp
-    // that nothing referenced; it belongs with the value actually used.)
+    // timeout.
     int         m_postUploadSettleMs   = 1500;    // delay after last ACK → verify
 
     std::function<uint32_t()> m_installedVersionProvider;

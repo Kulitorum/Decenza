@@ -1081,13 +1081,10 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     connect(m_updateChecker, &UpdateChecker::periodicCheckTriggered,
             m_difluidFirmwareUpdate, &DiFluidFirmwareUpdateController::checkForUpdates);
 
-    // Initialize DE1 firmware update pipeline. FirmwareAssetCache shares
-    // the MainController's QNetworkAccessManager (so proxy/TLS settings
-    // apply uniformly). FirmwareUpdater is wired to DE1Device for BLE
+    // Initialize DE1 firmware update pipeline. FirmwareUpdater is wired to DE1Device for BLE
     // writes, to MachineState for the precondition gate, and exposes a
     // QProperty for QML.
     m_firmwareAssetCache = new DE1::Firmware::FirmwareAssetCache(this);
-    m_firmwareAssetCache->setNetworkManager(m_networkManager);
     if (m_settings) {
         m_firmwareAssetCache->setChannel(m_settings->app()->firmwareEarlyAccess()
             ? DE1::Firmware::FirmwareAssetCache::Channel::EarlyAccess

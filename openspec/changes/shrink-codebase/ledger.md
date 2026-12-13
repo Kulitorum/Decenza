@@ -282,6 +282,8 @@ Re-checked 2026-12-12 against `main`. Of the 75 seam rows, two were already gone
 
 **Steam editor and pitcher presets.** The app reaches `SteamPageEditor` only through `SteamServiceSource`, which validates a request and calls `dispatch()`. No QML or C++ called the editor's invokable operations, so all of them go, not only the seven the survey listed. That is `newRequestId`, the eleven operations and `submit`. Its tests validate and dispatch the same way the service does. With them gone nothing in QML reads the editor, so it is no longer registered with QML and `MainController` no longer exposes it as a property. Its `errorMessage` property had no reader at all, and only the test read `busy`; the test now reads `m_busy` as a friend. `SettingsBrew::addSteamPitcherPreset` and `moveSteamPitcherPreset` wrapped `tryAddSteamPitcherPreset` and `tryMoveSteamPitcherPreset`; the tests call those directly.
 
+**Firmware updater and simulator timing.** `FirmwareUpdater`'s six timing setters, `FirmwareFlashSimulator::setAckDelayMs` and `FirmwareAssetCache::setCacheRoot` existed only so `tst_FirmwareUpdater` could shorten waits and use a synthetic image; the test, a friend of all three classes, sets the fields. The chunk pump now passes its interval to `start()`, so a value set after construction still applies. Found in passing: `FirmwareAssetCache::setNetworkManager` stored a manager nothing read, a leftover from when the cache downloaded firmware. It goes, with its members, the destructor that freed it and the call in `MainController`.
+
 Not in this group: the 154 lines that `tools/profile_sync.cpp` calls. A built developer tool is a real caller.
 
 ### Possibly a lost hookup, not dead code

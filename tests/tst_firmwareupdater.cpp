@@ -136,14 +136,14 @@ private:
 
         Fixture(bool useDeviceVersion = false) : updater(&device, &cache) {
             device.setTransport(&transport);
-            cache.setCacheRoot(tmp.path());
+            cache.m_cacheRoot = tmp.path();
 
             // Fast timings so the test runs in milliseconds.
-            updater.setPostEraseWaitMs(0);
-            updater.setChunkPumpIntervalMs(0);
-            updater.setPostUploadSettleMs(0);
-            updater.setEraseTimeoutMs(5000);
-            updater.setVerifyTimeoutMs(5000);
+            updater.m_postEraseWaitMs = 0;
+            updater.m_chunkPumpIntervalMs = 0;
+            updater.m_postUploadSettleMs = 0;
+            updater.m_eraseTimeoutMs = 5000;
+            updater.m_verifyTimeoutMs = 5000;
 
             // Pretend machine is idle and installed firmware is older.
             updater.setPreconditionProvider([]{ return true; });
@@ -192,8 +192,8 @@ private slots:
         f.device.setSimulationMode(true);
         f.updater.setPreconditionProvider([] { return true; });
         writeCachedBlob(&f.updater, &f.cache, makeFirmwareBlob(1352));
-        static_cast<FirmwareFlashSimulator*>(f.updater.m_simulatedFlashTransport)->setAckDelayMs(0);
-        f.updater.setPostEraseWaitMs(5000);
+        static_cast<FirmwareFlashSimulator*>(f.updater.m_simulatedFlashTransport)->m_ackMs = 0;
+        f.updater.m_postEraseWaitMs = 5000;
         source.execute(QStringLiteral("retry-firmware"), QStringLiteral("retryFirmware"), {});
         QCOMPARE(completed.size(), 2);
         QVERIFY(completed.last().at(2).toBool());
@@ -257,7 +257,7 @@ private slots:
     {
         Fixture f;
         writeCachedBlob(&f.updater, &f.cache, makeFirmwareBlob(1352, 4096));
-        f.updater.setChunkPumpIntervalMs(10);
+        f.updater.m_chunkPumpIntervalMs = 10;
         Settings settings;
         QNetworkAccessManager network;
         UpdateChecker app(&network, &settings);
@@ -376,7 +376,7 @@ private slots:
     {
         Fixture f;
         writeCachedBlob(&f.updater, &f.cache, makeFirmwareBlob(1352));
-        f.updater.setPostEraseWaitMs(5000);
+        f.updater.m_postEraseWaitMs = 5000;
         QSignalBlocker blocked(&f.cache);
         f.updater.startUpdate();
         QCOMPARE(f.updater.state(), FirmwareUpdater::State::Downloading);
@@ -393,7 +393,7 @@ private slots:
         Fixture f;
         const QByteArray blob = makeFirmwareBlob(1352);
         writeCachedBlob(&f.updater, &f.cache, blob);
-        f.updater.setVerifyTimeoutMs(50);
+        f.updater.m_verifyTimeoutMs = 50;
         f.updater.startUpdate();
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Uploading);
         simulateFullUpload(f.transport, blob);
@@ -477,8 +477,8 @@ private slots:
         // first — otherwise state transitions Erasing → Uploading and the
         // timeout's early-return guard (state != Erasing) means no Failed.
         // Set wait >> timeout so the timeout is the first thing to fire.
-        f.updater.setEraseTimeoutMs(50);
-        f.updater.setPostEraseWaitMs(5000);
+        f.updater.m_eraseTimeoutMs = 50;
+        f.updater.m_postEraseWaitMs = 5000;
         writeCachedBlob(&f.updater, &f.cache, makeFirmwareBlob(1352));
         f.updater.startUpdate();
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Erasing);
@@ -551,8 +551,8 @@ private slots:
         // is the erase-complete notification. A captured DE1+/PCB 1.3 flash
         // reported it at +1.31 s against a 10 s wait, so this is the normal
         // path and the timer is the exception.
-        f.updater.setPostEraseWaitMs(60000);
-        f.updater.setEraseTimeoutMs(60000);
+        f.updater.m_postEraseWaitMs = 60000;
+        f.updater.m_eraseTimeoutMs = 60000;
         writeCachedBlob(&f.updater, &f.cache, makeFirmwareBlob(1352));
         f.updater.startUpdate();
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Erasing);
@@ -578,8 +578,8 @@ private slots:
         // Retry, and the late response lands in the new Erasing window. Acting
         // on it would stream the whole upload into a bank still being erased.
         // Without the ACK gate this test transitions to Uploading.
-        f.updater.setPostEraseWaitMs(60000);
-        f.updater.setEraseTimeoutMs(60000);
+        f.updater.m_postEraseWaitMs = 60000;
+        f.updater.m_eraseTimeoutMs = 60000;
         writeCachedBlob(&f.updater, &f.cache, makeFirmwareBlob(1352));
         f.updater.startUpdate();
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Erasing);
@@ -604,8 +604,8 @@ private slots:
         Fixture f;
         // fwToErase=1 is "still erasing" — v1333+ skips it, but older
         // firmware sends it first and it must not be mistaken for completion.
-        f.updater.setPostEraseWaitMs(60000);
-        f.updater.setEraseTimeoutMs(60000);
+        f.updater.m_postEraseWaitMs = 60000;
+        f.updater.m_eraseTimeoutMs = 60000;
         writeCachedBlob(&f.updater, &f.cache, makeFirmwareBlob(1352));
         f.updater.startUpdate();
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Erasing);
@@ -621,7 +621,7 @@ private slots:
         QTest::ignoreMessage(QtWarningMsg,
             QRegularExpression(R"(\[DE1\]\[Firmware\].* FAIL phase=\s*Uploading.*reason=\s*DE1 disconnected)"));
         writeCachedBlob(&f.updater, &f.cache, makeFirmwareBlob(1352, 4096));  // more chunks
-        f.updater.setChunkPumpIntervalMs(5);            // slow enough to catch mid-upload
+        f.updater.m_chunkPumpIntervalMs = 5;            // slow enough to catch mid-upload
         f.updater.startUpdate();
         // Fixture's postEraseWaitMs=0 races past Erasing synchronously —
         // observe Uploading directly. The erase notifications that used to
@@ -785,7 +785,7 @@ private slots:
         // yank the transport. A disconnect mid-upload routes through
         // failWith(), which is the path we want to cover here.
         writeCachedBlob(&f.updater, &f.cache, makeFirmwareBlob(1352, 4096));
-        f.updater.setChunkPumpIntervalMs(5);
+        f.updater.m_chunkPumpIntervalMs = 5;
         f.updater.startUpdate();
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Uploading);
         QVERIFY(f.device.firmwareFlashInProgress());
@@ -836,8 +836,8 @@ private slots:
         QCOMPARE(f.updater.installedVersion(), 1342);
         auto* simulator = static_cast<FirmwareFlashSimulator*>(f.updater.m_simulatedFlashTransport);
         QVERIFY(simulator);
-        simulator->setAckDelayMs(0);
-        f.updater.setPostEraseWaitMs(5000);
+        simulator->m_ackMs = 0;
+        f.updater.m_postEraseWaitMs = 5000;
         const QByteArray blob = makeFirmwareBlob(1352);
         writeCachedBlob(&f.updater, &f.cache, blob);
         f.updater.startUpdate();
@@ -861,8 +861,8 @@ private slots:
     void simulatorModeCannotChangeWhileFlashing() {
         Fixture f;
         f.device.setSimulationMode(true);
-        static_cast<FirmwareFlashSimulator*>(f.updater.m_simulatedFlashTransport)->setAckDelayMs(0);
-        f.updater.setPostEraseWaitMs(5000);
+        static_cast<FirmwareFlashSimulator*>(f.updater.m_simulatedFlashTransport)->m_ackMs = 0;
+        f.updater.m_postEraseWaitMs = 5000;
         writeCachedBlob(&f.updater, &f.cache, makeFirmwareBlob(1352));
         f.updater.startUpdate();
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Erasing);
@@ -879,7 +879,7 @@ private slots:
 
     void simulatorRejectsNoncontiguousFirmwareChunks() {
         FirmwareFlashSimulator simulator;
-        simulator.setAckDelayMs(0);
+        simulator.m_ackMs = 0;
         QSignalSpy replies(&simulator, &DE1Transport::dataReceived);
         simulator.write(DE1::Characteristic::FW_MAP_REQUEST, DE1::Firmware::buildFWMapRequest(1, 1));
         QTRY_COMPARE(replies.size(), 1);
@@ -905,8 +905,8 @@ private slots:
         // Short erase timeout so the first attempt fails fast. Bump the
         // post-erase wait past the timeout so the timeout actually fires
         // before the synchronous transition to Uploading would mask it.
-        f.updater.setEraseTimeoutMs(50);
-        f.updater.setPostEraseWaitMs(5000);
+        f.updater.m_eraseTimeoutMs = 50;
+        f.updater.m_postEraseWaitMs = 5000;
         f.updater.startUpdate();
         QTRY_COMPARE_WITH_TIMEOUT(f.updater.state(),
                                   FirmwareUpdater::State::Failed, 2000);
@@ -914,7 +914,7 @@ private slots:
 
         // Restore a sensible erase timeout so retry has room to succeed.
         // Leave postEraseWaitMs large so retry observably re-enters Erasing.
-        f.updater.setEraseTimeoutMs(5000);
+        f.updater.m_eraseTimeoutMs = 5000;
         f.transport.clearWrites();
 
         f.updater.retry();
@@ -1089,7 +1089,7 @@ private slots:
         Fixture f;
         QTest::ignoreMessage(QtWarningMsg,
             QRegularExpression(R"(\[DE1\]\[Firmware\].* FAIL phase=\s*Verifying.*reason=\s*DE1 did not reconnect)"));
-        f.updater.setVerifyDisconnectGraceMs(50);   // short grace for test
+        f.updater.m_verifyDisconnectGraceMs = 50;   // short grace for test
         const QByteArray blob = makeFirmwareBlob(1352);
         writeCachedBlob(&f.updater, &f.cache, blob);
         f.updater.startUpdate();

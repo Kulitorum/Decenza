@@ -21,7 +21,6 @@ public:
         const int delay = qEnvironmentVariableIntValue("DECENZA_SIM_FIRMWARE_ACK_MS", &ok);
         if (ok && delay >= 0 && delay <= 1000) m_ackMs = delay;
     }
-    void setAckDelayMs(int ms) { m_ackMs = qBound(0, ms, 1000); }
     qsizetype receivedBytes() const { return m_image.size(); }
     void write(const QBluetoothUuid& uuid, const QByteArray& data) override {
         BleGattQueue::Operation op;
@@ -112,6 +111,10 @@ private:
     // slower links without adding work to the ACK consumer itself.
     int m_ackMs = 1;
     bool m_corrupt = false;
+
+#ifdef DECENZA_TESTING
+    friend class tst_FirmwareUpdater;
+#endif
 };
 
 #endif

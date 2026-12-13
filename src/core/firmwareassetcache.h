@@ -16,10 +16,6 @@
 // The firmware catalog is a manifest in Decaid's format, included in resources
 // alongside the binaries. Two product channels are exposed: Stable and Early
 // access, each the manifest entry whose `channel` is "stable" / "early-access".
-//
-// Test scaffolding can still point setCacheRoot() at a temporary directory
-// containing bootfwupdate.dat; that override keeps FirmwareUpdater state
-// machine tests focused on BLE behavior rather than real bundled bytes.
 
 namespace DE1::Firmware {
 
@@ -78,9 +74,10 @@ ValidationResult validateBundledFirmwareFile(const QString& path,
 // the flash state machine.
 // -----------------------------------------------------------------------
 
-class QNetworkAccessManager;
-class QNetworkReply;
-class QFile;
+
+#ifdef DECENZA_TESTING
+class tst_FirmwareUpdater;
+#endif
 
 namespace DE1::Firmware {
 
@@ -113,14 +110,6 @@ public:
     };
 
     explicit FirmwareAssetCache(QObject* parent = nullptr);
-    ~FirmwareAssetCache() override;
-
-    // No-op compatibility hook retained for older tests/call sites. The
-    // production firmware path no longer performs network requests.
-    void setNetworkManager(QNetworkAccessManager* manager);
-
-    // Tests point this at a QTemporaryDir; without it the bundled resources are used.
-    void setCacheRoot(const QString& absolutePath);
 
     // Product firmware channel. Default is Channel::Stable.
     Channel channel() const { return m_channel; }
@@ -154,13 +143,16 @@ private:
     bool hasCacheOverride() const;
     void failDownload(const QString& reason);
 
-    QNetworkAccessManager* m_manager      = nullptr;
-    bool                   m_ownsManager  = false;
-
-    QString  m_cacheRoot;                     // empty unless a test sets it
+    // Empty uses the bundled resources. Tests, as a friend, point it at a
+    // temporary directory holding their own bootfwupdate.dat.
+    QString  m_cacheRoot;
 
     uint32_t       m_installedVersion = 0;
     Channel        m_channel = Channel::Stable;
+
+#ifdef DECENZA_TESTING
+    friend class ::tst_FirmwareUpdater;
+#endif
 };
 
 }  // namespace DE1::Firmware

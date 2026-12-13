@@ -65,7 +65,6 @@ FirmwareUpdater::FirmwareUpdater(DE1Device* device, FirmwareAssetCache* cache,
     m_eraseTimeoutTimer.setSingleShot(true);
     m_verifyTimeoutTimer.setSingleShot(true);
     m_verifyDisconnectGrace.setSingleShot(true);
-    m_chunkPumpTimer.setInterval(m_chunkPumpIntervalMs);
 
     connect(&m_postEraseWaitTimer, &QTimer::timeout,
             this, &FirmwareUpdater::onPostEraseWaitComplete);
@@ -285,18 +284,6 @@ void FirmwareUpdater::setInstalledVersionProvider(std::function<uint32_t()> fn) 
 void FirmwareUpdater::setPreconditionProvider(std::function<bool()> fn) {
     m_preconditionProvider = std::move(fn);
 }
-
-void FirmwareUpdater::setPostEraseWaitMs(int ms) { m_postEraseWaitMs = ms; }
-
-void FirmwareUpdater::setChunkPumpIntervalMs(int ms) {
-    m_chunkPumpIntervalMs = ms;
-    m_chunkPumpTimer.setInterval(ms);
-}
-
-void FirmwareUpdater::setEraseTimeoutMs(int ms)            { m_eraseTimeoutMs            = ms; }
-void FirmwareUpdater::setVerifyTimeoutMs(int ms)           { m_verifyTimeoutMs           = ms; }
-void FirmwareUpdater::setVerifyDisconnectGraceMs(int ms)   { m_verifyDisconnectGraceMs   = ms; }
-void FirmwareUpdater::setPostUploadSettleMs(int ms)        { m_postUploadSettleMs        = ms; }
 
 // ---- Read-only state helpers -------------------------------------------
 
@@ -727,7 +714,7 @@ void FirmwareUpdater::beginUploadPhase() {
 
     setProgress(0.0);
     setState(State::Uploading);
-    m_chunkPumpTimer.start();
+    m_chunkPumpTimer.start(m_chunkPumpIntervalMs);
 }
 
 void FirmwareUpdater::loadCachedPayload() {
