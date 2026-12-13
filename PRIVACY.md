@@ -14,7 +14,7 @@ Decenza can send location information automatically. The **Shot Map** is **on by
 
 ## Network Connections
 
-The following is a complete list of the servers Decenza can contact and why:
+These connections depend on the features you use and the services you configure.
 
 - **Your DE1 espresso machine** and **Bluetooth scale** — local Bluetooth only; no internet.
 
@@ -29,6 +29,12 @@ The following is a complete list of the servers Decenza can contact and why:
 - **Crash reporter** (`api.decenza.coffee/v1/crash-report`) — **user-submitted only.** If the app crashes, you may choose to submit a crash report (log tail plus any notes you type). It is sent to decenza.coffee, which files a GitHub issue. Nothing is sent unless you press submit.
 
 - **Visualizer.coffee** (optional) — if you enable shot uploads, your shot data, metadata, and approximate location (if location is enabled) are sent to visualizer.coffee. See their privacy policy at https://visualizer.coffee.
+
+- **Decent account and shot uploads** (`decentespresso.com`, optional) — Signing in sends your email and password to Decent. Later requests use your email and a credential returned by Decent. Manual and automatic uploads associate shots with your account and machine serial number. They include the shot ID, time, measurements, profile and app version, and can include machine model and firmware, coffee and grinder details, barista name, rating and notes.
+
+- **Bean Base** (optional) — As you type, Decenza sends search terms to `visualizer.coffee` without requiring a Visualizer account. Checking product links and retrieving details or photos can contact roasters’ websites and image hosts. For unavailable pages, Decenza may send the product URL to `archive.org` and fetch archived pages or images from `web.archive.org`.
+
+- **MQTT home automation** (optional) — Decenza connects to the broker you configure with your client ID and any login credentials you supply. It publishes machine status, profile and recipe names, and readings such as temperature, pressure, flow and weight. It also receives control commands. The broker can retain messages. Enable TLS to encrypt the connection.
 
 - **AI analysis** (optional) — if you enable AI shot analysis, shot data is sent to the AI provider you configure (OpenAI, Anthropic, Google, OpenRouter, or a local/Ollama endpoint) using your own API key. Data handling is governed by your chosen provider's policy.
 
