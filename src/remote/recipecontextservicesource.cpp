@@ -367,10 +367,6 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
         fail(QStringLiteral("invalidRequest"));
         return;
     }
-    if (!ready()) {
-        fail(QStringLiteral("unavailable"));
-        return;
-    }
     if (expectedRevision != revision()) {
         DIAG_DEBUG(RECIPES, "NativeRecipeContextSource")
             << "setPreference" << name << "refused: sent revision" << expectedRevision
@@ -658,10 +654,6 @@ void NativeRecipeContextSource::executePresetEdit(QString requestId, QString dom
         finish(false, QStringLiteral("invalidRequest"));
         return;
     }
-    if (!ready()) {
-        finish(false, QStringLiteral("unavailable"));
-        return;
-    }
     if (expectedRevision != revision()) {
         refresh();
         finish(false, QStringLiteral("stalePreferences"));
@@ -877,10 +869,6 @@ void NativeRecipeContextSource::applyShotBaseline(QString requestId, QVariantMap
     };
     if (!validRequestId(requestId)) {
         fail(QStringLiteral("invalidRequest"));
-        return;
-    }
-    if (!ready()) {
-        fail(QStringLiteral("unavailable"));
         return;
     }
     if (expectedRevision != revision()) {

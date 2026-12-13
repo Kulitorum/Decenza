@@ -164,15 +164,13 @@ MachineUiSnapshot NativeHostSessionServiceSource::captureMachineUi(DE1Device& m_
     machineUi.appWaterLevelDisplayUnit = m_settings.app()->waterLevelDisplayUnit();
     machineUi.appWaterRefillPoint = m_settings.app()->waterRefillPoint();
     machineUi.appRefillKitOverride = m_settings.app()->refillKitOverride();
-    if (m_mainController.profileManager()) {
-        const ProfileManager* profileManager = m_mainController.profileManager();
-        machineUi.profileTargetTemperature = profileManager->profileTargetTemperature();
-        machineUi.profileTargetWeight = profileManager->profileTargetWeight();
-        machineUi.profileEffectiveTargetWeight = profileManager->targetWeight();
-        machineUi.profileBrewByRatio = profileManager->brewByRatio();
-        machineUi.profileBrewByRatioDose = profileManager->brewByRatioDose();
-        machineUi.profileBrewByRatioActive = profileManager->brewByRatioActive();
-    }
+    const ProfileManager* profileManager = m_mainController.profileManager();
+    machineUi.profileTargetTemperature = profileManager->profileTargetTemperature();
+    machineUi.profileTargetWeight = profileManager->profileTargetWeight();
+    machineUi.profileEffectiveTargetWeight = profileManager->targetWeight();
+    machineUi.profileBrewByRatio = profileManager->brewByRatio();
+    machineUi.profileBrewByRatioDose = profileManager->brewByRatioDose();
+    machineUi.profileBrewByRatioActive = profileManager->brewByRatioActive();
     machineUi.portalState = m_belkaPortal.state();
     machineUi.portalActive = m_belkaPortal.active();
     machineUi.portalHasReading = m_belkaPortal.hasReading();

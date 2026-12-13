@@ -305,10 +305,6 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
                QStringLiteral("Wait for the simulated shot save to finish before using machine controls."));
         return;
     }
-    if (!m_settings.brew()) {
-        finish(requestId, operation, false, QStringLiteral("Machine controls are unavailable."));
-        return;
-    }
     const auto currentContext = [this, &expectedContextId] {
         return MachineControlStartPolicy::contextMatches(
             expectedContextId, m_machineState.controlContextId());
@@ -509,7 +505,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
     }
 
     if (operation == QLatin1String("load-previous-profile")) {
-        if (!fields.isEmpty() || !currentContext() || !m_controller.profileManager()) {
+        if (!fields.isEmpty() || !currentContext()) {
             finish(requestId, operation, false, QStringLiteral("Profile navigation is unavailable right now."));
             return;
         }
@@ -564,8 +560,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             && temperatureValue.metaType().id() != QMetaType::QString
             && temperatureOk && std::isfinite(valueC)
             && valueC >= 70.0 && valueC <= 100.0;
-        if (!payloadValid || !currentContext()
-            || !m_settings.brew() || !m_controller.profileManager()) {
+        if (!payloadValid || !currentContext()) {
             finish(requestId, operation, false,
                    QStringLiteral("Temperature override is unavailable or the machine state changed."));
             return;
@@ -592,8 +587,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
     }
 
     if (operation == QLatin1String("brew-settings-snapshot")) {
-        if (!fields.isEmpty() || !expectedContextId.isEmpty()
-            || !m_controller.profileManager()) {
+        if (!fields.isEmpty() || !expectedContextId.isEmpty()) {
             finish(requestId, operation, false,
                    QStringLiteral("Brew settings are unavailable right now."));
             return;
@@ -609,7 +603,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
     if (operation == QLatin1String("brew-settings-apply")) {
         ProfileManager* profiles = m_controller.profileManager();
         QString expectedRevision;
-        if (!profiles || !currentContext()
+        if (!currentContext()
             || fields.size() != 7
             || !fields.contains(QStringLiteral("expectedRevision"))
             || !validBrewRevision(fields.value(QStringLiteral("expectedRevision")),
@@ -681,7 +675,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         ProfileManager* profiles = m_controller.profileManager();
         QString expectedRevision;
         double valueC = 0.0;
-        if (!profiles || !currentContext() || fields.size() != 2
+        if (!currentContext() || fields.size() != 2
             || !validBrewRevision(fields.value(QStringLiteral("expectedRevision")),
                                   &expectedRevision)
             || !strictFiniteNumber(fields.value(QStringLiteral("valueC")), &valueC)
@@ -1025,10 +1019,6 @@ void NativeMachineControlServiceSource::onSimulatedShotRequestCompleted(
 bool NativeMachineControlServiceSource::validateStart(const QString& expectedContextId,
                                                       QString* reason) const
 {
-    if (!m_settings.app()) {
-        if (reason) *reason = QStringLiteral("Machine controls are unavailable.");
-        return false;
-    }
     if (!MachineControlStartPolicy::machineCanStart(
             expectedContextId, m_machineState.controlContextId(),
             m_machineState.isReady(), m_device.isHeadless(), m_device.simulationMode())) {

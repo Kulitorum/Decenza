@@ -81,7 +81,6 @@ QVariantMap NativeCalibrationSource::capture() const
     const QString scale = m_machineState.activeScaleType();
     const auto* cal = m_settings.calibration();
     const auto* hardware = m_settings.hardware();
-    const auto* health = &m_steamHealth;
     return {
         {QStringLiteral("revision"), m_revision},
         {QStringLiteral("profileFilename"), profile},
@@ -107,16 +106,16 @@ QVariantMap NativeCalibrationSource::capture() const
         {QStringLiteral("steamTwoTapStop"), hardware->steamTwoTapStop()},
         {QStringLiteral("connected"), m_device.isConnected()},
         {QStringLiteral("nominalHeaterVoltage"), m_device.nominalHeaterVoltage()},
-        {QStringLiteral("steamSessionCount"), health->sessionCount()},
-        {QStringLiteral("steamHasData"), health->hasData()},
-        {QStringLiteral("steamBaselinePressure"), health->baselinePressure()},
-        {QStringLiteral("steamBaselineTemperature"), health->baselineTemperature()},
-        {QStringLiteral("steamCurrentPressure"), health->currentPressure()},
-        {QStringLiteral("steamCurrentTemperature"), health->currentTemperature()},
-        {QStringLiteral("steamPressureThreshold"), health->pressureThreshold()},
-        {QStringLiteral("steamTemperatureThreshold"), health->temperatureThreshold()},
-        {QStringLiteral("steamMinSessionsForTrend"), health->minSessionsForTrend()},
-        {QStringLiteral("steamBaselineState"), static_cast<int>(health->baselineState())}
+        {QStringLiteral("steamSessionCount"), m_steamHealth.sessionCount()},
+        {QStringLiteral("steamHasData"), m_steamHealth.hasData()},
+        {QStringLiteral("steamBaselinePressure"), m_steamHealth.baselinePressure()},
+        {QStringLiteral("steamBaselineTemperature"), m_steamHealth.baselineTemperature()},
+        {QStringLiteral("steamCurrentPressure"), m_steamHealth.currentPressure()},
+        {QStringLiteral("steamCurrentTemperature"), m_steamHealth.currentTemperature()},
+        {QStringLiteral("steamPressureThreshold"), m_steamHealth.pressureThreshold()},
+        {QStringLiteral("steamTemperatureThreshold"), m_steamHealth.temperatureThreshold()},
+        {QStringLiteral("steamMinSessionsForTrend"), m_steamHealth.minSessionsForTrend()},
+        {QStringLiteral("steamBaselineState"), static_cast<int>(m_steamHealth.baselineState())}
     };
 }
 

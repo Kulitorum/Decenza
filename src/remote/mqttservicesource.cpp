@@ -56,24 +56,21 @@ NativeMqttServiceSource::NativeMqttServiceSource(Settings& settings, MqttClient&
                                                  ShotServer& shotServer, QObject* parent)
     : MqttStateSimpleSource(parent), m_settings(settings), m_client(client), m_shotServer(shotServer)
 {
-    if (m_settings.mqtt()) {
-        auto* mqtt = m_settings.mqtt();
-        const auto changed = [this] { publish(); };
-        connect(mqtt, &SettingsMqtt::mqttEnabledChanged, this, changed);
-        connect(mqtt, &SettingsMqtt::mqttBrokerHostChanged, this, changed);
-        connect(mqtt, &SettingsMqtt::mqttBrokerPortChanged, this, changed);
-        connect(mqtt, &SettingsMqtt::mqttUsernameChanged, this, changed);
-        connect(mqtt, &SettingsMqtt::mqttPasswordChanged, this, changed);
-        connect(mqtt, &SettingsMqtt::mqttBaseTopicChanged, this, changed);
-        connect(mqtt, &SettingsMqtt::mqttPublishIntervalChanged, this, changed);
-        connect(mqtt, &SettingsMqtt::mqttRetainMessagesChanged, this, changed);
-        connect(mqtt, &SettingsMqtt::mqttHomeAssistantDiscoveryChanged, this, changed);
-        connect(mqtt, &SettingsMqtt::mqttClientIdChanged, this, changed);
-        connect(mqtt, &SettingsMqtt::mqttUseTlsChanged, this, changed);
-        connect(mqtt, &SettingsMqtt::mqttCaCertificateChanged, this, changed);
-        connect(mqtt, &SettingsMqtt::mqttDeviceIdChanged, this, changed);
-    }
+    auto* mqtt = m_settings.mqtt();
     const auto changed = [this] { publish(); };
+    connect(mqtt, &SettingsMqtt::mqttEnabledChanged, this, changed);
+    connect(mqtt, &SettingsMqtt::mqttBrokerHostChanged, this, changed);
+    connect(mqtt, &SettingsMqtt::mqttBrokerPortChanged, this, changed);
+    connect(mqtt, &SettingsMqtt::mqttUsernameChanged, this, changed);
+    connect(mqtt, &SettingsMqtt::mqttPasswordChanged, this, changed);
+    connect(mqtt, &SettingsMqtt::mqttBaseTopicChanged, this, changed);
+    connect(mqtt, &SettingsMqtt::mqttPublishIntervalChanged, this, changed);
+    connect(mqtt, &SettingsMqtt::mqttRetainMessagesChanged, this, changed);
+    connect(mqtt, &SettingsMqtt::mqttHomeAssistantDiscoveryChanged, this, changed);
+    connect(mqtt, &SettingsMqtt::mqttClientIdChanged, this, changed);
+    connect(mqtt, &SettingsMqtt::mqttUseTlsChanged, this, changed);
+    connect(mqtt, &SettingsMqtt::mqttCaCertificateChanged, this, changed);
+    connect(mqtt, &SettingsMqtt::mqttDeviceIdChanged, this, changed);
     connect(&m_client, &MqttClient::connectedChanged, this, changed);
     connect(&m_client, &MqttClient::statusChanged, this, changed);
     connect(&m_shotServer, &ShotServer::runningChanged, this, changed);
@@ -94,9 +91,6 @@ QVariantMap NativeMqttServiceSource::capture() const
         {QStringLiteral("shotServerRunning"), m_shotServer.isRunning()},
         {QStringLiteral("shotServerUrl"), m_shotServer.url()}
     };
-    if (!m_settings.mqtt())
-        return result;
-
     const auto* mqtt = m_settings.mqtt();
     const QString ca = mqtt->mqttCaCertificate();
     result.insert(QStringLiteral("mqttEnabled"), mqtt->mqttEnabled());
@@ -119,11 +113,8 @@ QVariantMap NativeMqttServiceSource::capture() const
 void NativeMqttServiceSource::publish()
 {
     const QVariantMap current = capture();
-    QByteArray passwordToken;
-    if (m_settings.mqtt()) {
-        passwordToken = QCryptographicHash::hash(m_settings.mqtt()->mqttPassword().toUtf8(),
-                                                  QCryptographicHash::Sha256);
-    }
+    const QByteArray passwordToken = QCryptographicHash::hash(
+        m_settings.mqtt()->mqttPassword().toUtf8(), QCryptographicHash::Sha256);
     QVariantMap preferences;
     for (auto it = current.cbegin(); it != current.cend(); ++it) {
         if (it.key().startsWith(QLatin1String("mqtt")))
@@ -137,7 +128,7 @@ void NativeMqttServiceSource::publish()
     m_snapshot = current;
     setSnapshot(m_snapshot);
     setRevision(m_revision);
-    setReady(m_settings.mqtt() != nullptr);
+    setReady(true);
 }
 
 bool NativeMqttServiceSource::setPreference(const QVariantMap& arguments, QString* reason)
@@ -145,10 +136,6 @@ bool NativeMqttServiceSource::setPreference(const QVariantMap& arguments, QStrin
     if (!hasOnlyKeys(arguments, {QStringLiteral("name"), QStringLiteral("value"),
                                  QStringLiteral("passwordConfirmation"), QStringLiteral("recommendedPort")})) {
         *reason = QStringLiteral("invalidArguments");
-        return false;
-    }
-    if (!m_settings.mqtt()) {
-        *reason = QStringLiteral("unavailable");
         return false;
     }
     QString name;
@@ -288,10 +275,6 @@ void NativeMqttServiceSource::execute(QString requestId, QString operation,
         QMetaObject::invokeMethod(this, [this, requestId, operation, reason] {
             finish(requestId, operation, false, failure(reason), reason);
         }, Qt::QueuedConnection);
-        return;
-    }
-    if (!ready()) {
-        finish(requestId, operation, false, failure(QStringLiteral("unavailable")), QStringLiteral("unavailable"));
         return;
     }
     if (!MqttServicePolicy::supportedOperation(operation)) {

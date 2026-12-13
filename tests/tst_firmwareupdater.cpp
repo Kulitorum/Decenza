@@ -171,7 +171,7 @@ private slots:
     void sharedSourceProjectsCanonicalVersionAndAllowsSimulatedFlash()
     {
         Fixture f;
-        NativeUpdateServiceSource source(nullptr, &f.updater, nullptr, &f.device, {});
+        NativeUpdateServiceSource source(nullptr, f.updater, nullptr, f.device, {});
         // The fixture's provider seeds the canonical updater immediately,
         // even though the transport has no connected-device version.
         QCOMPARE(source.snapshot().value(QStringLiteral("firmware")).toMap()
@@ -209,7 +209,7 @@ private slots:
     void sharedSourceReportsImmediateFlashRefusal()
     {
         Fixture f;
-        NativeUpdateServiceSource source(nullptr, &f.updater, nullptr, &f.device, {});
+        NativeUpdateServiceSource source(nullptr, f.updater, nullptr, f.device, {});
         DE1::Firmware::FirmwareAssetCache::CheckResult available;
         available.kind = DE1::Firmware::FirmwareAssetCache::CheckResult::Newer;
         available.remoteVersion = 1352;
@@ -235,7 +235,7 @@ private slots:
         QNetworkAccessManager network;
         UpdateChecker app(&network, &settings);
         NativeImportServiceSource imports(nullptr, nullptr);
-        NativeUpdateServiceSource source(&app, &f.updater, settings.app(), &f.device, {});
+        NativeUpdateServiceSource source(&app, f.updater, settings.app(), f.device, {});
         source.setImportService(&imports);
         source.setInstallAllowed([] { return true; });
         QVERIFY(source.ready());
@@ -261,7 +261,7 @@ private slots:
         Settings settings;
         QNetworkAccessManager network;
         UpdateChecker app(&network, &settings);
-        NativeUpdateServiceSource source(&app, &f.updater, settings.app(), &f.device, {});
+        NativeUpdateServiceSource source(&app, f.updater, settings.app(), f.device, {});
         DE1::Firmware::FirmwareAssetCache::CheckResult available;
         available.kind = DE1::Firmware::FirmwareAssetCache::CheckResult::Newer;
         available.remoteVersion = 1352;

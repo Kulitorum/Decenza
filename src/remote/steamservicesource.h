@@ -4,7 +4,6 @@
 #include "core/steamgraphupdate.h"
 
 #include <QMetaObject>
-#include <QPointer>
 #include <QVariantMap>
 
 class DE1Device;
@@ -47,10 +46,10 @@ private:
     MachineState& m_machineState;
     DE1Device& m_device;
     ScaleDeviceProxy& m_scale;
-    QPointer<SteamDataModel> m_graph;
-    QPointer<SteamHealthTracker> m_health;
-    QPointer<SteamPageEditor> m_editor;
-    QPointer<PreparationController> m_preparation;
+    SteamDataModel& m_graph;
+    SteamHealthTracker& m_health;
+    SteamPageEditor& m_editor;
+    PreparationController& m_preparation;
     bool m_refreshQueued = false;
     bool m_settingsDirty = true;
     bool m_warningsDirty = true;

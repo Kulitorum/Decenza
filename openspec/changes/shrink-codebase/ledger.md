@@ -571,16 +571,17 @@ Done in one pull request: the approved items fit one review, so 4.9 stays a pull
 
 ### Host-source references (task 5.4, 2026-12-13)
 
-- 90 domain members became references across 33 host sources, with their null checks, their `destroyed` handlers and the "unavailable" replies only those reached. Each source's constructor takes a reference for them, so `main.cpp` and the tests pass objects.
-- The survey's premise held for these: `main()` declares every pointee before the sources (DE1Device at 1251, the rest later but before 2210), `MainController` creates each member its getters return unconditionally in its constructor, and `WebDebugLogger` lives to process exit.
+- 95 domain members became references across 32 host sources, with their null checks, their `destroyed` handlers and the "unavailable" replies only those reached. Each source's constructor takes a reference for them, so `main.cpp` and the tests pass objects.
+- The survey's premise held for these: `main()` declares every pointee before the sources (Settings at 1150, DE1Device at 1251, the rest before 2210), and `MainController` creates each member its getters return unconditionally in its constructor.
+- The same reasoning removed, in the files this touched, the guards on objects that always exist: `Settings` sub-objects, the `MainController` getters other than the setter-filled `aiManager()`, and `main.cpp`'s eight `shotServer()` and five `mqttClient()` checks.
 - Kept as pointers, each for a stated reason:
   - Tests pass `nullptr` (17 members), e.g. `ShotHistoryStorage` in the history, recipe-context and equipment tests, `MachineState` and `ProfileManager` in the live-graph test, `m_calibration` by its defaulted parameter. Making them references would link heavy dependencies into those test targets for a few checks each.
   - A test destroys the dependency while the source lives: the screensaver manager (`tst_screensavermediatickets`), the translation manager (`tst_languageservicesource`) and the logger (`tst_webdebuglogger`).
   - Null in production: the simulator (`nullptr` in `main.cpp`) and, on iOS, the two USB managers.
   - Filled by a setter after construction (15), including the `NativeImportServiceSource` holders the task named.
-  - Derived in the constructor from another dependency (7): the steam graph, health tracker, editor and preparation, the theme, the bag-link controller and the equipment operations. Out of scope for this pass.
+  - Derived in the constructor from another dependency (3): the theme, the bag-link controller and the equipment operations. Out of scope for this pass.
   - Transient objects: network replies, per-search clients, the per-conversation entries, the worker thread.
-- The survey estimated about 680 check lines. The net is −496 in `src` (63 files); the tests change line for line (call sites, and one source-text expectation in `tst_steamheaterpolicy`). Build clean; full suite 202/202 under the Debug sanitizers.
+- The survey estimated about 680 check lines. The net is −646 in `src` (66 files); the tests change line for line (call sites, and one source-text expectation in `tst_steamheaterpolicy`). Build clean; full suite 202/202 under the Debug sanitizers.
 
 ## Totals and order (task 1.6)
 

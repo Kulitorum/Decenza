@@ -107,7 +107,7 @@ void NativeAISettingsSource::refresh()
 
 QVariantMap NativeAISettingsSource::captureSnapshot() const
 {
-    QVariantMap result = AISettingsSnapshot::fromSettings(&m_settings);
+    QVariantMap result = AISettingsSnapshot::fromSettings(m_settings);
     result.insert(QStringLiteral("availableProviders"), m_manager.availableProviders());
     result.insert(QStringLiteral("configured"), m_manager.isConfigured());
     result.insert(QStringLiteral("currentModelName"), m_manager.currentModelName());

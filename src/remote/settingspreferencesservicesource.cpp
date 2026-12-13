@@ -1111,10 +1111,6 @@ void NativeSettingsPreferencesSource::setPreference(QString requestId, QString d
         return;
     }
 
-    if (!ready()) {
-        finishPreference(requestId, domain, name, false, QStringLiteral("unavailable"));
-        return;
-    }
     if (!kDomains.contains(domain)) {
         finishPreference(requestId, domain, name, false, QStringLiteral("invalidDomain"));
         return;

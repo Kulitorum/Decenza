@@ -33,54 +33,54 @@ QVariantList pointList(const QVector<QPointF>& points)
     return values;
 }
 
-QVariantMap goals(const ShotDataModel* model)
+QVariantMap goals(const ShotDataModel& model)
 {
     QVariantList pressure;
-    for (const auto& segment : model->pressureGoalSegmentsData())
+    for (const auto& segment : model.pressureGoalSegmentsData())
         pressure.append(QVariant::fromValue(pointList(segment)));
     QVariantList flow;
-    for (const auto& segment : model->flowGoalSegmentsData())
+    for (const auto& segment : model.flowGoalSegmentsData())
         flow.append(QVariant::fromValue(pointList(segment)));
     return {
         {QStringLiteral("pressureGoalPoints"), pressure},
         {QStringLiteral("flowGoalPoints"), flow},
-        {QStringLiteral("temperatureGoalPoints"), pointList(model->temperatureGoalData())},
-        {QStringLiteral("temperatureMixGoalPoints"), pointList(model->temperatureMixGoalData())}
+        {QStringLiteral("temperatureGoalPoints"), pointList(model.temperatureGoalData())},
+        {QStringLiteral("temperatureMixGoalPoints"), pointList(model.temperatureMixGoalData())}
     };
 }
 
-bool goalsWithinLimit(const ShotDataModel* model)
+bool goalsWithinLimit(const ShotDataModel& model)
 {
     qsizetype pressureCount = 0;
-    for (const auto& segment : model->pressureGoalSegmentsData())
+    for (const auto& segment : model.pressureGoalSegmentsData())
         pressureCount += segment.size();
     qsizetype flowCount = 0;
-    for (const auto& segment : model->flowGoalSegmentsData())
+    for (const auto& segment : model.flowGoalSegmentsData())
         flowCount += segment.size();
     return pressureCount <= FastLineRenderer::MAX_POINTS
         && flowCount <= FastLineRenderer::MAX_POINTS
-        && model->temperatureGoalData().size() <= FastLineRenderer::MAX_POINTS
-        && model->temperatureMixGoalData().size() <= FastLineRenderer::MAX_POINTS;
+        && model.temperatureGoalData().size() <= FastLineRenderer::MAX_POINTS
+        && model.temperatureMixGoalData().size() <= FastLineRenderer::MAX_POINTS;
 }
 
-QVariantList markers(const ShotDataModel* model)
+QVariantList markers(const ShotDataModel& model)
 {
-    return model->phaseMarkersVariant();
+    return model.phaseMarkersVariant();
 }
 
-QVariantMap metadata(const ShotDataModel* model, const ProfileManager* profiles,
+QVariantMap metadata(const ShotDataModel& model, const ProfileManager* profiles,
                      const MachineState* machineState)
 {
     return {
-        {QStringLiteral("rawTime"), model->rawTime()},
-        {QStringLiteral("maxTime"), model->maxTime()},
-        {QStringLiteral("stopTime"), model->stopTime()},
-        {QStringLiteral("weightAtStop"), model->weightAtStop()},
-        {QStringLiteral("finalWeight"), model->finalWeight()},
+        {QStringLiteral("rawTime"), model.rawTime()},
+        {QStringLiteral("maxTime"), model.maxTime()},
+        {QStringLiteral("stopTime"), model.stopTime()},
+        {QStringLiteral("weightAtStop"), model.weightAtStop()},
+        {QStringLiteral("finalWeight"), model.finalWeight()},
         {QStringLiteral("profileTargetWeight"), profiles ? profiles->targetWeight() : 0.0},
         {QStringLiteral("machineTargetWeight"), machineState ? machineState->targetWeight() : 0.0},
-        {QStringLiteral("portalEcMin"), model->portalEcMin()},
-        {QStringLiteral("portalEcMax"), model->portalEcMax()}
+        {QStringLiteral("portalEcMin"), model.portalEcMin()},
+        {QStringLiteral("portalEcMax"), model.portalEcMax()}
     };
 }
 } // namespace
@@ -96,8 +96,8 @@ NativeLiveShotGraphSource::NativeLiveShotGraphSource(ShotDataModel& model,
 {
     m_pressureGoalCursors.fill(0, m_model.pressureGoalSegmentsData().size());
     m_flowGoalCursors.fill(0, m_model.flowGoalSegmentsData().size());
-    m_lastMarkers = markers(&m_model);
-    m_lastMetadata = metadata(&m_model, m_profiles, m_machineState);
+    m_lastMarkers = markers(m_model);
+    m_lastMetadata = metadata(m_model, m_profiles, m_machineState);
     m_lastPortalCount = m_model.portalSampleCount();
     connect(&m_model, &ShotDataModel::flushed,
             this, &NativeLiveShotGraphSource::publishModelChanges);
@@ -184,7 +184,7 @@ QVariantMap NativeLiveShotGraphSource::captureSnapshot(QString* error) const
         || !withinSeriesLimit(m_model.darcyResistanceData().size())
         || !withinSeriesLimit(m_model.portalSampleCount())
         || m_model.phaseMarkersList().size() > 512
-        || !goalsWithinLimit(&m_model)) {
+        || !goalsWithinLimit(m_model)) {
         if (error) *error = QStringLiteral("Live graph exceeds its point or marker limit.");
         return {};
     }
@@ -216,7 +216,7 @@ QVariantMap NativeLiveShotGraphSource::captureSnapshot(QString* error) const
         {QStringLiteral("stopTime"), m_model.stopTime()},
         {QStringLiteral("weightAtStop"), m_model.weightAtStop()},
         {QStringLiteral("finalWeight"), m_model.finalWeight()},
-        {QStringLiteral("phaseMarkers"), markers(&m_model)},
+        {QStringLiteral("phaseMarkers"), markers(m_model)},
         {QStringLiteral("portalSamples"), m_model.portalSamplesVariant()},
         {QStringLiteral("portalSampleCount"), m_model.portalSampleCount()},
         {QStringLiteral("portalEcMin"), m_model.portalEcMin()},
@@ -224,7 +224,7 @@ QVariantMap NativeLiveShotGraphSource::captureSnapshot(QString* error) const
         {QStringLiteral("profileTargetWeight"), m_profiles ? m_profiles->targetWeight() : 0.0},
         {QStringLiteral("machineTargetWeight"), m_machineState ? m_machineState->targetWeight() : 0.0}
     };
-    const QVariantMap goalValues = goals(&m_model);
+    const QVariantMap goalValues = goals(m_model);
     for (auto it = goalValues.cbegin(); it != goalValues.cend(); ++it) {
         if (!withinSeriesLimit(it.value().toList().size())) {
             if (error) *error = QStringLiteral("Live graph goal curve exceeds its point limit.");
@@ -276,8 +276,8 @@ void NativeLiveShotGraphSource::resetEpoch()
             m_flowGoalCursors[i] = flowSegments.at(i).size();
         m_temperatureGoalCursor = m_model.temperatureGoalData().size();
         m_temperatureMixGoalCursor = m_model.temperatureMixGoalData().size();
-        m_lastMarkers = markers(&m_model);
-        m_lastMetadata = metadata(&m_model, m_profiles, m_machineState);
+        m_lastMarkers = markers(m_model);
+        m_lastMetadata = metadata(m_model, m_profiles, m_machineState);
         QString error;
         const QVariantMap snapshot = captureSnapshot(&error);
         QVariantMap delta{
@@ -425,7 +425,7 @@ void NativeLiveShotGraphSource::publishModelChanges()
     if (!goalAppend.isEmpty())
         fields.insert(QStringLiteral("goalAppend"), goalAppend);
 
-    const QVariantList currentMarkers = markers(&m_model);
+    const QVariantList currentMarkers = markers(m_model);
     if (currentMarkers.size() > 512) {
         resetEpoch();
         return;
@@ -460,7 +460,7 @@ void NativeLiveShotGraphSource::publishModelChanges()
         m_lastPortalCount = currentPortal.size();
     }
 
-    const QVariantMap currentMetadata = metadata(&m_model, m_profiles, m_machineState);
+    const QVariantMap currentMetadata = metadata(m_model, m_profiles, m_machineState);
     for (auto it = currentMetadata.cbegin(); it != currentMetadata.cend(); ++it) {
         if (m_lastMetadata.value(it.key()) != it.value())
             fields.insert(it.key(), it.value());

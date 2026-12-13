@@ -86,14 +86,12 @@ NativeSettingsConnectionsServiceSource::NativeSettingsConnectionsServiceSource(
             ? 1 : m_refractometerRevision + 1;
         refreshSnapshot();
     });
-    if (m_settings.hardware()) {
-        connect(m_settings.hardware(), &SettingsHardware::portalDeviceChanged,
-                this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
-        connect(m_settings.hardware(), &SettingsHardware::portalMountingModeChanged,
-                this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_settings.hardware(), &SettingsHardware::portalMountingModeChanged,
-                this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
-    }
+    connect(m_settings.hardware(), &SettingsHardware::portalDeviceChanged,
+            this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
+    connect(m_settings.hardware(), &SettingsHardware::portalMountingModeChanged,
+            this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(m_settings.hardware(), &SettingsHardware::portalMountingModeChanged,
+            this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
     connect(m_settings.dye(), &SettingsDye::activeBagIdChanged,
             this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
     connect(m_settings.dye(), &SettingsDye::dyeBeanBrandChanged,
@@ -375,7 +373,7 @@ void NativeSettingsConnectionsServiceSource::refreshSnapshot()
         {QStringLiteral("errorMessage"), m_portalDevice.errorMessage()},
         {QStringLiteral("syncDisplay"), m_portalDevice.syncDisplay()},
         {QStringLiteral("mountingMode"),
-         m_settings.hardware() ? m_settings.hardware()->portalMountingMode() : QString()},
+         m_settings.hardware()->portalMountingMode()},
         {QStringLiteral("canControlDisplay"), m_portalDevice.canControlDisplay()},
         {QStringLiteral("displayCommandStatus"), m_portalDevice.displayCommandStatus()},
         {QStringLiteral("lastPacket"), m_portalDevice.lastPacket()},
@@ -553,8 +551,7 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
     if (operation == QLatin1String("setPortalMountingMode")) {
         const QString mode = boundedText(arguments, QStringLiteral("mode"), 32);
         if (!exactArguments(arguments, {QStringLiteral("mode")})
-            || PortalTailAnalyzer::mountingModeFromString(mode) == PortalTailAnalyzer::MountingMode::Unknown
-            || !m_settings.hardware()) {
+            || PortalTailAnalyzer::mountingModeFromString(mode) == PortalTailAnalyzer::MountingMode::Unknown) {
             reject(QStringLiteral("invalidArguments")); return;
         }
         m_settings.hardware()->setPortalMountingMode(mode);

@@ -70,10 +70,10 @@ NativeSteamServiceSource::NativeSteamServiceSource(MainController& controller,
     , m_machineState(machineState)
     , m_device(device)
     , m_scale(scale)
-    , m_graph(controller.steamDataModel())
-    , m_health(controller.steamHealthTracker())
-    , m_editor(controller.steamPageEditor())
-    , m_preparation(controller.preparation())
+    , m_graph(*controller.steamDataModel())
+    , m_health(*controller.steamHealthTracker())
+    , m_editor(*controller.steamPageEditor())
+    , m_preparation(*controller.preparation())
 {
     auto* brew = m_settings.brew();
     for (auto signal : {&SettingsBrew::steamPitcherPresetsChanged,
@@ -131,10 +131,8 @@ NativeSteamServiceSource::NativeSteamServiceSource(MainController& controller,
     connect(&m_scale, &ScaleDeviceProxy::targetChanged,
             this, &NativeSteamServiceSource::scheduleRefresh);
 
-    if (m_preparation) {
-        connect(m_preparation, &PreparationState::changed,
-                this, &NativeSteamServiceSource::scheduleRefresh);
-    }
+    connect(&m_preparation, &PreparationState::changed,
+            this, &NativeSteamServiceSource::scheduleRefresh);
 
     connect(&m_controller, &MainController::steamSoftStoppedChanged,
             this, &NativeSteamServiceSource::scheduleRefresh);
@@ -148,21 +146,16 @@ NativeSteamServiceSource::NativeSteamServiceSource(MainController& controller,
         connect(coach, &LiveSteamCoach::durationMilkDerivedChanged,
                 this, &NativeSteamServiceSource::scheduleRefresh);
     }
-    if (m_editor)
-        connect(m_editor, &SteamPageEditor::editorRevisionChanged,
-                this, &NativeSteamServiceSource::scheduleSettingsRefresh);
-    if (m_health) {
-        connect(m_health, &SteamHealthTracker::warningSnapshotChanged,
-                this, &NativeSteamServiceSource::scheduleWarningRefresh);
-    }
-    if (m_graph) {
-        connect(m_graph, &SteamDataModel::flushed,
-                this, &NativeSteamServiceSource::scheduleGraphRefresh);
-        connect(m_graph, &SteamDataModel::cleared, this, [this] {
-            m_graphPublisher.reset();
-            scheduleGraphRefresh();
-        });
-    }
+    connect(&m_editor, &SteamPageEditor::editorRevisionChanged,
+            this, &NativeSteamServiceSource::scheduleSettingsRefresh);
+    connect(&m_health, &SteamHealthTracker::warningSnapshotChanged,
+            this, &NativeSteamServiceSource::scheduleWarningRefresh);
+    connect(&m_graph, &SteamDataModel::flushed,
+            this, &NativeSteamServiceSource::scheduleGraphRefresh);
+    connect(&m_graph, &SteamDataModel::cleared, this, [this] {
+        m_graphPublisher.reset();
+        scheduleGraphRefresh();
+    });
     refreshSnapshot();
 }
 
@@ -203,14 +196,11 @@ void NativeSteamServiceSource::scheduleGraphRefresh()
 
 QVariantMap NativeSteamServiceSource::currentGraphSnapshot()
 {
-    return m_graph ? SteamGraphUpdate::capture(*m_graph) : QVariantMap{};
+    return SteamGraphUpdate::capture(m_graph);
 }
 
 void NativeSteamServiceSource::refreshSnapshot()
 {
-    if (!m_preparation || !m_health || !m_editor)
-        return;
-
     if (std::exchange(m_settingsDirty, false)) {
         const auto* brew = m_settings.brew();
         const auto* app = m_settings.app();
@@ -237,13 +227,13 @@ void NativeSteamServiceSource::refreshSnapshot()
         setShowSteamPressure(graph->showSteamPressure());
         setShowSteamFlow(graph->showSteamFlow());
         setShowSteamTemperature(graph->showSteamTemperature());
-        setEditorRevision(m_editor->editorRevision());
+        setEditorRevision(m_editor.editorRevision());
     }
     if (std::exchange(m_warningsDirty, false)) {
-        setActiveWarningKinds(m_health->activeWarningKinds());
-        setActiveWarningSessionId(m_health->activeWarningSessionId());
-        setActiveSteamSession(m_health->activeSession());
-        setWarningSnapshot(m_health->warningSnapshot().toJson().toVariantMap());
+        setActiveWarningKinds(m_health.activeWarningKinds());
+        setActiveWarningSessionId(m_health.activeWarningSessionId());
+        setActiveSteamSession(m_health.activeSession());
+        setWarningSnapshot(m_health.warningSnapshot().toJson().toVariantMap());
     }
     const auto preset = SteamPitcherSelection::presetAt(steamPitcherPresets(), selectedSteamPitcher());
     setDeviceConnected(m_device.isConnected());
@@ -261,22 +251,22 @@ void NativeSteamServiceSource::refreshSnapshot()
     setScaleIsFlowScale(m_scale.isFlowScale());
     setScaleWeight(m_machineState.scaleWeight());
     setSteamTemperatureActual(m_device.steamTemperature());
-    setPlannedSteamDurationSec(m_preparation->plannedSteamDurationSec(
+    setPlannedSteamDurationSec(m_preparation.plannedSteamDurationSec(
         preset, milkAutoCaptureEnabled(), steamTimeout()));
     setSteamHeaterOn(m_controller.steamHeaterOn());
     setSteamSoftStopped(m_controller.steamSoftStopped());
     setSteamAutoFlushCountdown(m_controller.steamAutoFlushCountdown());
-    setSteamTimeoutScaled(m_preparation->steamTimeoutScaled());
-    setSteamPourRecorded(m_preparation->steamPourRecorded());
-    setMilkScaleLoadG(m_preparation->milkScaleLoadG());
+    setSteamTimeoutScaled(m_preparation.steamTimeoutScaled());
+    setSteamPourRecorded(m_preparation.steamPourRecorded());
+    setMilkScaleLoadG(m_preparation.milkScaleLoadG());
     const auto* coach = m_controller.liveSteamCoach();
     setCueText(coach ? coach->cueText() : QString());
     setCueSeverity(coach ? coach->cueSeverity() : QString());
     setCueActive(coach && coach->cueActive());
     setDurationMilkDerived(coach && coach->durationMilkDerived());
     const bool publishGraph = std::exchange(m_graphSnapshotDirty, false);
-    if (publishGraph && m_graph) {
-        const auto update = m_graphPublisher.next(*m_graph);
+    if (publishGraph) {
+        const auto update = m_graphPublisher.next(m_graph);
         if (!update.isEmpty()) setGraphUpdate(update);
     }
 }
@@ -286,7 +276,7 @@ QVariantMap NativeSteamServiceSource::failure(const QString& message) const
     return {{QStringLiteral("success"), false},
             {QStringLiteral("message"), message},
             {QStringLiteral("result"), QVariantMap{}},
-            {QStringLiteral("newRevision"), m_editor ? m_editor->editorRevision() : QString()}};
+            {QStringLiteral("newRevision"), m_editor.editorRevision()}};
 }
 
 bool NativeSteamServiceSource::contextMatches(const QString& expectedRevision) const
@@ -297,17 +287,17 @@ bool NativeSteamServiceSource::contextMatches(const QString& expectedRevision) c
 
 static bool pitcherContextMatches(const QString& expectedRevision,
                                   const MachineState& machineState,
-                                  const SteamPageEditor* editor)
+                                  const SteamPageEditor& editor)
 {
-    return editor && !expectedRevision.isEmpty()
+    return !expectedRevision.isEmpty()
         && expectedRevision == machineState.controlContextId() + QLatin1Char(':')
-            + editor->editorRevision();
+            + editor.editorRevision();
 }
 
 QVariantMap NativeSteamServiceSource::editorOperation(const QVariantMap& fields,
                                                       const QString& expectedRevision)
 {
-    if (!m_editor || !ServiceValue::hasExactKeys(fields, {QStringLiteral("editorOperation"), QStringLiteral("fields")})
+    if (!ServiceValue::hasExactKeys(fields, {QStringLiteral("editorOperation"), QStringLiteral("fields")})
         || fields.value(QStringLiteral("editorOperation")).metaType().id() != QMetaType::QString
         || fields.value(QStringLiteral("fields")).metaType().id() != QMetaType::QVariantMap)
         return failure(QStringLiteral("Steam editor request has invalid fields."));
@@ -326,7 +316,7 @@ QVariantMap NativeSteamServiceSource::editorOperation(const QVariantMap& fields,
     const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     QVariantMap completion;
     bool received = false;
-    const auto connection = connect(m_editor, &SteamPageEditor::operationCompleted, this,
+    const auto connection = connect(&m_editor, &SteamPageEditor::operationCompleted, this,
         [&completion, &received, &requestId](const QString& id, const QString& name,
                                              bool success, const QString& message,
                                              const QVariantMap& result, const QString& revision) {
@@ -339,7 +329,7 @@ QVariantMap NativeSteamServiceSource::editorOperation(const QVariantMap& fields,
                           {QStringLiteral("operation"), name}};
             received = true;
         });
-    m_editor->dispatch(validated.command, editorRevision, requestId);
+    m_editor.dispatch(validated.command, editorRevision, requestId);
     disconnect(connection);
     if (!received)
         return failure(QStringLiteral("Steam editor did not complete the operation."));
@@ -350,9 +340,6 @@ QVariantMap NativeSteamServiceSource::execute(QString operation,
                                              QVariantMap fields,
                                              QString expectedRevision)
 {
-    if (!m_preparation)
-        return failure(QStringLiteral("Steam controls are unavailable."));
-
     QVariantMap result;
     bool success = false;
     QString message;
@@ -362,7 +349,7 @@ QVariantMap NativeSteamServiceSource::execute(QString operation,
         return QVariantMap{{QStringLiteral("success"), ok},
                            {QStringLiteral("message"), error},
                            {QStringLiteral("result"), details},
-                           {QStringLiteral("newRevision"), m_editor ? m_editor->editorRevision() : QString()},
+                           {QStringLiteral("newRevision"), m_editor.editorRevision()},
                            {QStringLiteral("operation"), operation}};
     };
 

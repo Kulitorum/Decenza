@@ -114,8 +114,7 @@ bool NativeLibraryServiceSource::validArguments(const QString& operation,
 
 bool NativeLibraryServiceSource::expectedLayoutMatches(const QVariantMap& args) const
 {
-    return m_settings.network()
-        && args.value(QStringLiteral("expectedLayout")).toString()
+    return args.value(QStringLiteral("expectedLayout")).toString()
         == m_settings.network()->layoutConfiguration();
 }
 

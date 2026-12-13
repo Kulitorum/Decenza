@@ -39,7 +39,6 @@ private:
 
     Settings& m_settings;
     QPointer<ShotHistoryStorage> m_history;
-    quint64 m_revision = 0;
     bool m_suppressPreferenceRefresh = false;
     QHash<QString, QString> m_pendingRequestIds;
     QHash<QString, QVariantMap> m_pendingGrindFields;
