@@ -96,10 +96,10 @@
 // the tag at each of the seven sites — one misspelling in a file this size is
 // invisible, and the line it produces is silently absent from every
 // [DE1][SettingsDrift] search. See LOGGING.md, "Alias the macro, never copy its
-// body". STDERR because MainController has no logMessage signal.
-#define DRIFT_LOG(msg)  DE1_LOG_STDERR_TAGGED("SettingsDrift", msg)
-#define DRIFT_INFO(msg) DE1_INFO_STDERR_TAGGED("SettingsDrift", msg)
-#define DRIFT_WARN(msg) DE1_WARN_STDERR_TAGGED("SettingsDrift", msg)
+// body".
+#define DRIFT_LOG(msg)  DE1_LOG_TAGGED("SettingsDrift", msg)
+#define DRIFT_INFO(msg) DE1_INFO_TAGGED("SettingsDrift", msg)
+#define DRIFT_WARN(msg) DE1_WARN_TAGGED("SettingsDrift", msg)
 
 // Collapse key for the drift ladder's terminal WARN — see
 // MainController::m_driftGiveUpLog. A constant rather than the line's text: the

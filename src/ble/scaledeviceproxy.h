@@ -135,7 +135,6 @@ signals:
     void errorOccurred(const QString& error);
     void simulationModeChanged();
     void sleepCompleted();
-    void logMessage(const QString& message);
 
     // Fired when the attached scale itself changes. Drives the three properties that are facts
     // about the device rather than about its readings.

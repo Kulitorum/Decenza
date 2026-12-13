@@ -5,8 +5,7 @@
 #include "../machine/sawprediction.h"
 #include "../ble/scales/scaletypeids.h"  // ScaleTypeIds::normalizeScaleTypeId (dependency-free)
 
-// Aliases, not copies — see sawlogging.h. This is a settings store with no
-// logMessage signal, so the STDERR forms apply. "Learning" as the source: every
+// Aliases, not copies — see sawlogging.h. "Learning" as the source: every
 // line here is about the per-(profile, scale) learning store rather than about
 // an individual shot's stop.
 #define SAWC_LOG(msg)  SAW_LOG_STDERR("Learning", msg)

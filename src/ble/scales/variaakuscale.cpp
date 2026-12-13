@@ -27,9 +27,6 @@ VariaAkuScale::VariaAkuScale(ScaleBleTransport* transport, QObject* parent)
                 this, &VariaAkuScale::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &VariaAkuScale::onCharacteristicChanged);
-        // Forward transport logs to scale log
-        connect(m_transport, &ScaleBleTransport::logMessage,
-                this, &ScaleDevice::logMessage);
     }
 
     // Create watchdog timer (fires if no updates received after enable)

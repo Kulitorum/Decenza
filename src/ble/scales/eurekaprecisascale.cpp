@@ -27,9 +27,6 @@ EurekaPrecisaScale::EurekaPrecisaScale(ScaleBleTransport* transport, QObject* pa
                 this, &EurekaPrecisaScale::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &EurekaPrecisaScale::onCharacteristicChanged);
-        // Forward transport logs to scale log
-        connect(m_transport, &ScaleBleTransport::logMessage,
-                this, &ScaleDevice::logMessage);
     }
 }
 

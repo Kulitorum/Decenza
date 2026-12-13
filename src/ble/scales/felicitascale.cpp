@@ -27,9 +27,6 @@ FelicitaScale::FelicitaScale(ScaleBleTransport* transport, QObject* parent)
                 this, &FelicitaScale::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &FelicitaScale::onCharacteristicChanged);
-        // Forward transport logs to scale log
-        connect(m_transport, &ScaleBleTransport::logMessage,
-                this, &ScaleDevice::logMessage);
     }
 }
 

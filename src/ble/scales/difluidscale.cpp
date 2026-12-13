@@ -27,9 +27,6 @@ DifluidScale::DifluidScale(ScaleBleTransport* transport, QObject* parent)
                 this, &DifluidScale::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &DifluidScale::onCharacteristicChanged);
-        // Forward transport logs to scale log
-        connect(m_transport, &ScaleBleTransport::logMessage,
-                this, &ScaleDevice::logMessage);
     }
 }
 

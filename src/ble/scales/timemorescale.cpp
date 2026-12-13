@@ -53,8 +53,6 @@ TimemoreScale::TimemoreScale(ScaleBleTransport* transport, QObject* parent)
                 this, &TimemoreScale::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &TimemoreScale::onCharacteristicChanged);
-        connect(m_transport, &ScaleBleTransport::logMessage,
-                this, &ScaleDevice::logMessage);
     }
 }
 

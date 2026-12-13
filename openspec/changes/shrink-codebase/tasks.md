@@ -1,6 +1,24 @@
 # Tasks
 
-Every pull request below is one lens on one subsystem, and is verified by a Qt Creator build, the full test suite and a read of its `text-invariants` run (design.md, decisions 2 and 8). Tasks name only the checks beyond those.
+Every pull request below is one lens, and is verified by a Qt Creator build, the full test suite and a read of its `text-invariants` run (design.md, decisions 2 and 8), except a comment-only one (see the delivery plan). Tasks name only the checks beyond those.
+
+## Delivery plan (2026-12-13)
+
+Each pull request pays a fixed cost: a build and the full suite, a gate audit, CI, the Codex wait and a merge. The open tasks are grouped so that cost is paid about 15 times instead of 28. Task numbers stay as they are, since the ledger cites them. In order:
+
+1. 3.12 (done).
+2. Send the improbable list for approval now (5.1's unverified reads, 5.5, then 5.2), so the decisions arrive while the pull requests below are in review.
+3. Code before comments, so a comment is never trimmed on code that is about to change or go (the reason the ledger put dead code first):
+   - 4.7 with 5.4: both rewrite the same `src/remote` service files.
+   - 4.8 with 4.10: both in `updatechecker.cpp`.
+   - 4.1 with 4.2: both QML, opened in one running-app check.
+   - 4.3, then 4.4, each taking any 4.6 cluster in the same files.
+   - 5.3 removals in two or three pull requests by area rather than one per subsystem, each carrying the 4.9 extraction for the retries that survive in its files.
+4. Comments in five pull requests of about 2,500 to 3,500 lines each, by area: `src/ble`, `src/usb` and `src/simulator`; `src/core`, `src/screensaver` and `src/models`; `src/ai` and `src/mcp`; `src/controllers`, `src/history`, `src/network`, `src/remote`, `src/profile`, `src/machine` and `src/main.cpp`; `qml/`. A comment-only pull request is verified by the comment-stripped diff (no code differences) and `text-invariants`, with no Qt Creator build or suite run, since the stripped diff proves the compiled code is unchanged.
+5. 3.7 with 4.5: one pull request held for one Android and iOS build.
+6. Close-out: 6.1, 7.1 and 7.2 with the archive.
+
+3.9 and 3.10 are recorded when the build they wait for exists, in whichever pull request is open.
 
 ## 1. Baseline and ledger
 
@@ -41,7 +59,7 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 - [ ] 3.9 After pull request 2338 merges, on the next launch of a build from `main`, read the log for QML errors after opening the widget library, the recipe wizard and a shot plan; record the result in the ledger
 - [ ] 3.10 On the next release's iOS and Android builds, confirm both compile with `SettingsNetwork::openDiscussUrl` and `ShotHistoryStorage::performDatabaseCopy` gone, and record the result in the ledger
 - [x] 3.11 Remove `MainController::m_beanSearch` and the instance half of `UnifiedBeanSearchModel` (model roles, `setQuery`, `rebuild`, its QML registration), keeping the statics the live search uses; name the behaviour change in the pull request (bag changes stop triggering an inventory read and link checks; their answers reached only the MCP `bean_search` tool and the suggested-page check, never the Change Beans list, which builds its own client per search); verify the bean search tests pass and Change Beans search still orders by link state
-- [ ] 3.12 Remove `logMessage`, which nothing in the app consumes (ledger, task 2.1): the emit in `DECENZA_SUBSYS_LOG`, the signal on its 10 classes and their forwarding connections, then fold each `_TAGGED` family into its `_STDERR` twin. First move the four tests that spy on it (`tst_scaleprotocol`, `tst_difluidr1`, `tst_difluidr2`, `tst_wifiscalediscovery`) to one shared helper that captures the message handler's output; verify each moved assertion goes red when its log line is removed
+- [x] 3.12 Remove `logMessage`, which nothing in the app consumes (ledger, task 2.1): the emit in `DECENZA_SUBSYS_LOG`, the signal on its 10 classes and their forwarding connections, then fold each `_TAGGED` family into its `_STDERR` twin. First move the four tests that spy on it (`tst_scaleprotocol`, `tst_difluidr1`, `tst_difluidr2`, `tst_wifiscalediscovery`) to one shared helper that captures the message handler's output; verify each moved assertion goes red when its log line is removed
 
 ## 4. Duplication clusters
 
@@ -58,7 +76,7 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 
 ## 5. Improbable edge cases
 
-- [ ] 5.1 Remove the branches classed unreachable, one subsystem per pull request; verify each pull request lists every caller that was read. Before removing, read every caller for the rows the ledger marks unverified: the scale-latch empty-`kind` fallback (`blemanager.h:253`), and the three mechanisms named as candidates (the DE1 service-discovery retry, the Acaia ident retry, the deferred wake), and record each as unreachable or improbable
+- [ ] 5.1 Remove the branches classed unreachable, grouped by area as the delivery plan says; verify each pull request lists every caller that was read. Before removing, read every caller for the rows the ledger marks unverified: the scale-latch empty-`kind` fallback (`blemanager.h:253`), and the three mechanisms named as candidates (the DE1 service-discovery retry, the Acaia ident retry, the deferred wake), and record each as unreachable or improbable
 - [ ] 5.2 Present the improbable list for approval, one named item each with what it guards and what removing it changes: the 35 self-declared defensive sites, the 14 improbable retry mechanisms, the improbable generation guards, the `QPointer<Self>` re-entrancy guards in `src/remote`, and the redundant timed re-sends; done when each item has a recorded yes or no in the ledger
 - [ ] 5.3 Remove the approved items; any that alters a spec requirement is moved to its own change with a delta instead
 - [ ] 5.4 `src/remote` host sources: replace the 159 `QPointer<Domain>` members and their null checks with references, keeping `NativeImportServiceSource`'s holders as they are, and rework the 44 test sites that pass `nullptr`; verify the service tests pass

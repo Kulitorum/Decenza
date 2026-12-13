@@ -23,8 +23,7 @@
 #include <QNetworkReply>
 
 // The listener and the Tailscale node serve both remote routes (MCP and the web
-// interface), so their story is [Network], not [MCP]. Stderr forms: this class
-// has no logMessage signal.
+// interface), so their story is [Network], not [MCP].
 #define RA_LOG(msg)  NETWORK_LOG_STDERR("RemoteAccess", msg)
 #define RA_INFO(msg) NETWORK_INFO_STDERR("RemoteAccess", msg)
 #define RA_WARN(msg) NETWORK_WARN_STDERR("RemoteAccess", msg)

@@ -65,7 +65,6 @@ DiFluidRS::DiFluidRS(ScaleBleTransport* transport, QObject* parent)
     connect(m_transport, &ScaleBleTransport::gattOperationFailed, this, [this](const QBluetoothUuid& key) {
         abandonSetup(QStringLiteral("GATT operation on %1 failed").arg(key.toString()));
     });
-    connect(m_transport, &ScaleBleTransport::logMessage, this, &DiFluidRS::logMessage);
 }
 
 DiFluidRS::~DiFluidRS() {

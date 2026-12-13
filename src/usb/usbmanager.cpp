@@ -380,9 +380,6 @@ void USBManager::onPollTimerTickDesktop()
     if (!m_hasLoggedInitialPorts && !ports.isEmpty()) {
         m_hasLoggedInitialPorts = true;
         for (const auto& port : ports) {
-            // One line carrying every field: the two this used to print
-            // (a rich qDebug, a four-field logMessage) meant the log a user sent
-            // in had the short one and the terminal had the long one.
             USB_LOG(QStringLiteral("Found port %1 VID:%2 PID:%3 desc:\"%4\" mfg:\"%5\" "
                                    "serial:%6 sysLoc:%7")
                         .arg(port.portName())

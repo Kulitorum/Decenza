@@ -449,8 +449,7 @@ private slots:
         }
         QCOMPARE(signalNames, QStringList({QStringLiteral("resultFound"),
                                            QStringLiteral("probeFinished"),
-                                           QStringLiteral("browseFinished"),
-                                           QStringLiteral("logMessage")}));
+                                           QStringLiteral("browseFinished")}));
     }
 
     // browseFinished() is TERMINAL: callers stop waiting when it arrives, so it

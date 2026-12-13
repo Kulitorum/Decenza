@@ -13,8 +13,7 @@
 
 using namespace Settling;
 
-// Aliases, not copies — see sawlogging.h. No logMessage signal on this
-// controller, so the STDERR forms apply. "Timing" as the source: this file owns
+// Aliases, not copies — see sawlogging.h. "Timing" as the source: this file owns
 // the stop decision and the settling pass that follows it, as distinct from the
 // learning store ([SAW][Learning]) and the weight worker ([SAW][Worker]).
 #define SAWT_LOG(msg)  SAW_LOG_STDERR("Timing", msg)

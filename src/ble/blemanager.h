@@ -597,9 +597,6 @@ public:
     // They used to go through appendScaleLog(), which reached only the in-app view
     // — so the ladder was absent from every submitted log. `source` must name who
     // actually wrote the line; it is defaulted only for this class's own calls.
-    //
-    // BLEManager cannot use the SCALE_* macros directly: those `emit
-    // logMessage(...)`, which this class does not have.
     void scaleDebug(const QString& message,
                     const QString& source = QStringLiteral("BLEManager"));
     void scaleInfo(const QString& message,

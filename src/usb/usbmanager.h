@@ -59,7 +59,6 @@ signals:
     void de1ConnectedChanged();
     void de1Discovered(SerialTransport* transport);
     void de1Lost();
-    void logMessage(const QString& message);
 
 private slots:
     void onPollTimerTick();

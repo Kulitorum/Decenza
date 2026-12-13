@@ -24,8 +24,7 @@ bool AndroidUsbScaleHelper::hasDevice()
 {
     QJniObject ctx = getContext();
     if (!ctx.isValid()) {
-        // Stderr-only form: this is a static helper with no logMessage signal.
-        SCALE_WARN_STDERR_TAGGED("USB Scale", QStringLiteral("JNI: context invalid"));
+        SCALE_WARN_TAGGED("USB Scale", QStringLiteral("JNI: context invalid"));
         return false;
     }
 
@@ -36,7 +35,7 @@ bool AndroidUsbScaleHelper::hasDevice()
         ctx.object());
 
     if (env.checkAndClearExceptions()) {
-        SCALE_WARN_STDERR_TAGGED("USB Scale",
+        SCALE_WARN_TAGGED("USB Scale",
             QStringLiteral("JNI: EXCEPTION in hasDevice — class %1 not found?")
                 .arg(QLatin1String(JAVA_CLASS)));
         return false;

@@ -93,26 +93,24 @@ DiFluidR1::DiFluidR1(ScaleBleTransport* transport, QObject* parent)
         connect(m_transport, &ScaleBleTransport::characteristicsDiscoveryFinished,
                 this, &DiFluidR1::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicDiscovered,
-                this, [this](const QBluetoothUuid& service,
-                             const QBluetoothUuid& ch, int properties) {
+                this, [](const QBluetoothUuid& service,
+                         const QBluetoothUuid& ch, int properties) {
             if (service != Refractometer::DiFluidR1::SERVICE) return;
             R1_LOG(QString("  characteristic %1 props=0x%2")
                        .arg(ch.toString(), QString::number(properties, 16)));
         });
         connect(m_transport, &ScaleBleTransport::notificationsEnabled,
-                this, [this](const QBluetoothUuid& ch) {
+                this, [](const QBluetoothUuid& ch) {
             R1_LOG(QString("Notifications enabled OK on %1").arg(ch.toString()));
         });
         connect(m_transport, &ScaleBleTransport::characteristicWritten,
-                this, [this](const QBluetoothUuid& ch) {
+                this, [](const QBluetoothUuid& ch) {
             R1_LOG(QString("Write completed on %1").arg(ch.toString()));
         });
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &DiFluidR1::onCharacteristicChanged);
         connect(m_transport, &ScaleBleTransport::characteristicRead,
                 this, &DiFluidR1::onCharacteristicRead);
-        connect(m_transport, &ScaleBleTransport::logMessage,
-                this, &DiFluidR1::logMessage);
     }
 }
 

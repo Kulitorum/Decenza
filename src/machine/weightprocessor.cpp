@@ -7,13 +7,11 @@
 #include <QDebug>
 #include <chrono>
 
-// Aliases, not copies — see sawlogging.h. This class runs on a worker thread and
-// carries no logMessage signal, so the STDERR forms are the right ones here.
-// The feed-liveness/stall/interval lines answer "did the readings arrive", which
+// Aliases, not copies — see sawlogging.h. The feed-liveness/stall/interval lines answer "did the readings arrive", which
 // is a [Scale] question, not a [SAW] one — they were a sixth hand-rolled family
 // ("[Weight-Worker]") that no registered marker matched.
-#define SCALEFEED_LOG(msg)  SCALE_LOG_STDERR_TAGGED("ScaleFeed", msg)
-#define SCALEFEED_WARN(msg) SCALE_WARN_STDERR_TAGGED("ScaleFeed", msg)
+#define SCALEFEED_LOG(msg)  SCALE_LOG_TAGGED("ScaleFeed", msg)
+#define SCALEFEED_WARN(msg) SCALE_WARN_TAGGED("ScaleFeed", msg)
 
 #define SAWW_LOG(msg)  SAW_LOG_STDERR("Worker", msg)
 #define SAWW_INFO(msg) SAW_INFO_STDERR("Worker", msg)

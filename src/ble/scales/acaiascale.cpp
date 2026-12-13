@@ -28,9 +28,6 @@ AcaiaScale::AcaiaScale(ScaleBleTransport* transport, QObject* parent)
                 this, &AcaiaScale::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &AcaiaScale::onCharacteristicChanged);
-        // Forward transport logs to scale log
-        connect(m_transport, &ScaleBleTransport::logMessage,
-                this, &ScaleDevice::logMessage);
     }
 
     m_heartbeatTimer = new QTimer(this);

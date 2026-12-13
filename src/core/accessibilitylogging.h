@@ -17,13 +17,6 @@
 // route over any assumption about the reader: #1300's reporter ran TalkMan under
 // TalkBack's class name.
 
-#define A11Y_LOG_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_ACCESSIBILITY, tag, msg, qDebug)
-#define A11Y_INFO_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_ACCESSIBILITY, tag, msg, qInfo)
-#define A11Y_WARN_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_ACCESSIBILITY, tag, msg, qWarning)
-
 #define A11Y_LOG_STDERR(tag, msg) \
     DECENZA_SUBSYS_LOG_STDERR(DECENZA_LOG_MARKER_ACCESSIBILITY, tag, msg, qDebug)
 #define A11Y_INFO_STDERR(tag, msg) \

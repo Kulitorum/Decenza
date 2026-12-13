@@ -14,8 +14,7 @@
 // Rendering bugs arrive as "the buttons are clipped in Japanese" or a missing
 // ligature (#1537), and the first question is which family resolved. The bundled
 // family covers Latin, Greek and Cyrillic only, so in CJK, Arabic, Hebrew,
-// Devanagari and Thai every glyph is a platform fallback. Stderr only: font setup
-// runs before any object with a logMessage signal exists.
+// Devanagari and Thai every glyph is a platform fallback.
 
 #define FONT_LOG_STDERR(tag, msg) \
     DECENZA_SUBSYS_LOG_STDERR(DECENZA_LOG_MARKER_FONT, tag, msg, qDebug)

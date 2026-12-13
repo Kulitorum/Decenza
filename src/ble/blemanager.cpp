@@ -1082,17 +1082,10 @@ void BLEManager::probeMdnsForManualEntry() {
     // they tap Use.
     if (!m_manualEntryDiscovery) {
         m_manualEntryDiscovery = new WifiScaleDiscovery(this);
-        // No logMessage forwarder. WifiScaleDiscovery logs through the shared
-        // helper, so its mDNS-side diagnostics — timeout vs no-responder vs lookup
-        // failure, which is what a "I clicked Add WiFi Scale and nothing showed up"
-        // report needs — already carry [Scale][WifiScaleDiscovery] and already
-        // reached the system log at that class's chosen severity. This connection
-        // only ever fed the private buffer, which is gone.
         connect(m_manualEntryDiscovery, &WifiScaleDiscovery::resultFound, this,
                 [this](const WifiScaleResult& result) {
-            // (Result line — the WifiScaleDiscovery logMessage above already
-            // logged the "mDNS resolved …" detail; this is the higher-level
-            // event for the user reading the log top-to-bottom.)
+            // (WifiScaleDiscovery already logged the "mDNS resolved …" detail;
+            // this is the higher-level event for the user reading the log.)
             scaleInfo(QString("Manual-entry mDNS found %1 at %2")
                                .arg(result.hostname, result.address));
             m_manualEntryFoundThisProbe = true;
@@ -1968,11 +1961,6 @@ void BLEManager::setScaleDevice(ScaleDevice* scale) {
     if (m_scaleDevice) {
         connect(m_scaleDevice, &ScaleDevice::connectedChanged,
                 this, &BLEManager::onScaleConnectedChanged);
-        // No logMessage forwarder, for the same reason: every source behind that
-        // signal has already written the line to the system log at the right
-        // severity — the 13 drivers via SCALE_LOG/SCALE_WARN, and the transports
-        // (whose logMessage each driver re-emits as its own) via their log()/warn()
-        // helpers.
     }
 }
 
@@ -3076,9 +3064,6 @@ void BLEManager::ensureWifiDiscovery() {
             [this](bool ran) { m_lastWifiProbeRan = ran; emit scanningChanged(); });
     connect(m_wifiDiscovery, &WifiScaleDiscovery::browseFinished, this,
             [this](bool ran) { m_lastWifiBrowseRan = ran; emit scanningChanged(); });
-    // No logMessage forwarder — see the manual-entry probe above. The mDNS-layer
-    // diagnostics reach the system log from WifiScaleDiscovery itself, which is
-    // also the log a user uploads, so there is nothing left to forward them to.
     // Single unified handler that handles both code paths (user-initiated
     // scan AND saved-scale direct-wake). Before this consolidation, each
     // call site lazy-created the discovery object with a DIFFERENT lambda

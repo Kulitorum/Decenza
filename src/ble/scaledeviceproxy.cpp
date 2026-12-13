@@ -35,7 +35,6 @@ void ScaleDeviceProxy::setTarget(ScaleDevice* target)
         connect(m_target, &ScaleDevice::errorOccurred, this, &ScaleDeviceProxy::errorOccurred);
         connect(m_target, &ScaleDevice::simulationModeChanged, this, &ScaleDeviceProxy::simulationModeChanged);
         connect(m_target, &ScaleDevice::sleepCompleted, this, &ScaleDeviceProxy::sleepCompleted);
-        connect(m_target, &ScaleDevice::logMessage, this, &ScaleDeviceProxy::logMessage);
     }
 
     // Announce everything, unconditionally. Comparing old and new values to emit selectively would

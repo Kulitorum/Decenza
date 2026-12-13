@@ -66,10 +66,10 @@ The helper headers, one per subsystem:
 | `[Scale]` | `src/ble/scales/scalelogging.h` | `SCALE_LOG/INFO/WARN` | short form tags `"BLE <prefix>"`; `*_TAGGED` takes the tag verbatim |
 | `[DE1]` | `src/ble/de1logging.h` | `DE1_LOG/INFO/WARN_TAGGED` | |
 | `[Refractometer]` | `src/ble/refractometers/refractometerlogging.h` | `REFRACTOMETER_LOG/INFO/WARN` | same `"BLE "` short form |
-| `[Bluetooth]` | `src/ble/bluetoothlogging.h` | `BT_LOG/INFO/WARN_TAGGED` | **stderr-only by construction** — nothing here has a `logMessage`, so there is no `BT_*_STDERR_TAGGED` and `BT_*_TAGGED` does not emit |
-| `[SAW]` | `src/machine/sawlogging.h` | `SAW_{LOG,INFO,WARN}_{TAGGED,STDERR}` | mostly stderr in practice — SAW lives in controllers, a settings store and a worker thread, none of which carry `logMessage` |
+| `[Bluetooth]` | `src/ble/bluetoothlogging.h` | `BT_LOG/INFO/WARN_TAGGED` | |
+| `[SAW]` | `src/machine/sawlogging.h` | `SAW_{LOG,INFO,WARN}_{TAGGED,STDERR}` | |
 | `[PORTAL][BLE]` | `src/ble/portallogging.h` | `PORTAL_DEBUG/INFO/WARN` | stderr, BLE events collapsed per selection episode |
-| `[Font]` | `src/core/fontlogging.h` | `FONT_{LOG,INFO,WARN}_STDERR` | stderr-only by construction — font setup runs before any object with a `logMessage` exists |
+| `[Font]` | `src/core/fontlogging.h` | `FONT_{LOG,INFO,WARN}_STDERR` | |
 | `[Network]` | `src/core/networklogging.h` | `NETWORK_{LOG,INFO,WARN}_{TAGGED,STDERR}` | reachability; app servers also use the registered `DIAG_*` helpers with the Network owner |
 | `[Screensaver]` | `src/screensaver/screensaverlogging.h` | `SCREENSAVER_{LOG,INFO,WARN}_{TAGGED,STDERR}` | |
 | `[Theme]` | `src/core/themelogging.h` | `THEME_{LOG,INFO,WARN}_{TAGGED,STDERR}` | appearance: themes, colours, backgrounds, font SIZES (vs `[Font]`, which is which family resolved) |
@@ -87,12 +87,9 @@ found and applied in three places, and the two copies were identical only by luc
 - **`*_TAGGED(tag, msg)`** — the normal form. `tag` names the source and is a string
   literal: the class name as written (`"ProfileManager"`, not `"profilemanager"`), or
   the file's basename for code with no class (`"main"`, `"dialing_blocks"`).
-- **`*_STDERR_TAGGED`** — for code with no `logMessage` signal in scope: free
-  functions, static helpers, JNI shims, simulators. Also for a `const` member
-  function: `DECENZA_SUBSYS_LOG` emits as well as writing, and our `logMessage`
-  signals are declared non-const (`de1device.h:504`), so `emit` will not compile
-  there. (moc itself is fine with a const signal — it const_casts `this`,
-  `qtbase/src/tools/moc/generator.cpp:1297-1300` — so the limit is our declaration.)
+  Some families spell this form `*_STDERR` instead; both write the line and nothing
+  else, so either works from any context, including free functions, worker threads
+  and `const` members.
 - **`*_STDERR_DYN(tag, msg)`** — only when one helper logs on behalf of several
   sources, so a hard-coded tag would name the wrong one. `BLEManager`'s scale and
   refractometer tiers use it because `main.cpp` drives the reconnect ladders and its

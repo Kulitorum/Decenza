@@ -12,10 +12,8 @@
 #include <QPointer>
 #endif
 
-// _STDERR forms throughout: everything here is a free function, and the non-STDERR
-// macros expand to `emit logMessage(...)`.
-#define HOTPLUG_INFO(msg) SCALE_INFO_STDERR_TAGGED("USB Scale", msg)
-#define HOTPLUG_WARN(msg) SCALE_WARN_STDERR_TAGGED("USB Scale", msg)
+#define HOTPLUG_INFO(msg) SCALE_INFO_TAGGED("USB Scale", msg)
+#define HOTPLUG_WARN(msg) SCALE_WARN_TAGGED("USB Scale", msg)
 
 #ifdef Q_OS_ANDROID
 
@@ -44,7 +42,7 @@ void nativeOnUsbDeviceChanged(JNIEnv*, jclass, jint vendorId, jint productId, jb
         // Both, when the id is ambiguous. A manager whose device did not answer its
         // probe gives up on its own; the cost of asking is one handshake.
         if (usbPidMayBeDe1(pid)) {
-            DE1_INFO_STDERR_TAGGED("USB", what);
+            DE1_INFO_TAGGED("USB", what);
             if (s_de1Manager) s_de1Manager->onHotplugEvent();
         }
         if (usbPidMayBeScale(pid)) {
@@ -69,7 +67,7 @@ void nativeOnUsbPermissionResult(JNIEnv*, jclass, jboolean isScale)
             HOTPLUG_INFO(what);
             if (s_scaleManager) s_scaleManager->onPermissionResult();
         } else {
-            DE1_INFO_STDERR_TAGGED("USB", what);
+            DE1_INFO_TAGGED("USB", what);
             if (s_de1Manager) s_de1Manager->onPermissionResult();
         }
     }, Qt::QueuedConnection);

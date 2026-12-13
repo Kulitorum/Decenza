@@ -183,10 +183,4 @@ signals:
      * what a kind means to them.
      */
     void de1LinkFault(const QString& kind);
-
-    /**
-     * Emitted for debug/diagnostic logging.
-     * @param message Log text to be captured by ShotDebugLogger.
-     */
-    void logMessage(const QString& message);
 };

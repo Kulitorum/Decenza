@@ -29,7 +29,6 @@ void RefractometerProxy::setTarget(RefractometerDevice* target)
         connect(m_target, &RefractometerDevice::measurementFinished, this, &RefractometerProxy::measurementFinished);
         connect(m_target, &RefractometerDevice::averageProgress, this, &RefractometerProxy::averageProgress);
         connect(m_target, &RefractometerDevice::errorOccurred, this, &RefractometerProxy::errorOccurred);
-        connect(m_target, &RefractometerDevice::logMessage, this, &RefractometerProxy::logMessage);
     }
 
     // Announce everything: a device arriving or leaving changes every reading at once, and a

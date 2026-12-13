@@ -78,7 +78,6 @@ signals:
     void measurementComplete();
     void averageProgress(int completed, int total);
     void errorOccurred(const QString& error);
-    void logMessage(const QString& message);
 
     void targetChanged();
 

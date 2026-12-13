@@ -94,6 +94,16 @@ Comment-stripped diff: 19 source files, 0 with code differences. `check_log_mark
 
 Task 3.12, not done: the emit inside `DECENZA_SUBSYS_LOG`, the `logMessage` signals on 10 classes and their forwarding connections have no consumer in the app. Four test files spy on `logMessage` (`tst_scaleprotocol`, `tst_difluidr1`, `tst_difluidr2`, `tst_wifiscalediscovery`), so removing it means moving those tests to a message handler first.
 
+### Removal (task 3.12)
+
+Done on branch `shrink-logmessage`, 2026-12-13. Removed: the emit in `DECENZA_SUBSYS_LOG` (the macro itself went, with the 30 emitting definitions in ten `*logging.h` headers), the `logMessage` signal on its 10 classes, and the 18 connections forwarding it. Each family's `_TAGGED` name now writes through `DECENZA_SUBSYS_LOG_STDERR`; the 59 `*_STDERR_TAGGED` call sites were renamed to `*_TAGGED`, and `de1device.cpp`'s `DEVICE_WARN_STDERR` and `MMR_WARN_STDERR` were folded into `DEVICE_WARN` and `MMR_WARN`. About 25 comments that explained which form to use, or that a class had no `logMessage`, were deleted.
+
+Tests: `tst_scaleprotocol`, `tst_difluidr1` and `tst_difluidr2` read the log through the existing `tests/messagecapture.h` instead of a `QSignalSpy`, with the same "at least one" or "none" assertions; `tst_wifiscalediscovery`'s signal list drops `logMessage`. The task's deliberate-break check (each moved assertion red when its log line is removed) was skipped by the maintainer's decision: it costs another build cycle, and `MessageCapture` reads the same text the spies read.
+
+Net: `src/` +92/−340, `tests/` +43/−93. Qt Creator build clean, 202 of 202 tests. `check_log_markers.py` passes.
+
+For 7.2: `openspec/specs/wifi-scale-discovery/spec.md:266` says the HDS firmware version is logged "via `logMessage`". The behaviour (logged once) holds; only the mechanism name is stale, and the spec cannot be edited by hand.
+
 ## Dead code (task 1.3)
 
 Four inventories by Sonnet readers on 2026-12-10, kept whole in `survey/findings/dead-*.md`. Every C++ row was then re-checked here with `git grep -w` for the name (plus `set<Name>`, `<name>Changed` and `on<Name>` where they apply) over `src`, `qml`, `tests`, `tools`, `android`, `ios`, `resources`, `macos` and `scripts`, discounting comments and the declaring class's own files. Line counts are floors: members, includes and attached comments that would also go are mostly not counted.
@@ -493,7 +503,7 @@ What the survey found, against 380,272 lines in `src/` and `qml/`:
 
 The survey supports removing about 16,000 lines without a decision and up to about 22,000 with every approval, which is 4% to 6% of the tree. Nine tenths of that is comments. The code itself is mostly live and mostly not duplicated.
 
-Order, and the reason for each place:
+Order, and the reason for each place. Superseded for the remaining work by the delivery plan in `tasks.md` (2026-12-13), which groups tasks into fewer pull requests and puts code before comments.
 
 1. **Dead code (group 3), all of it first.** It is small, and trimming comments on code about to be deleted is wasted work. One pull request for all dead C++ and QML (decided 2026-12-10). The two unstored settings (`skinPath`, `dyeBasketSummary`) go with it; the rest of 3.3 waits for approval. The lost-hookup rulings (3.4) and the test-only removals (3.5) follow as their own pull requests.
 2. **Comments (group 2), by removable lines.** Logging headers (2.1), then `src/ble` 2,280, `src/core` 2,085, `src/ai` 1,228, `src/controllers` 1,191, `src/history` 1,080, `src/network` 1,013, `qml/` about 1,600, `src/mcp` 871, `src/profile` and `src/machine` 1,108, `src/main.cpp` and the rest. This moves 2.2 and 2.5 down and 2.7, 2.10 up from the order tasks.md lists them in.

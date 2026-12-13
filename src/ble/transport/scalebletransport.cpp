@@ -129,7 +129,7 @@ void ScaleBleTransport::logLine(const char* platformTag, const QString& message,
         case LineLevel::Warn:  REFRACTOMETER_WARN_TAGGED(platformTag, message); return;
         }
         return;
-    case LinkRole::Portal:  // the portal's helpers are stderr-only; nothing listens for its logMessage
+    case LinkRole::Portal:
         switch (level) {
         case LineLevel::Debug: PORTAL_DEBUG(message); return;
         case LineLevel::Info:  PORTAL_INFO(message); return;

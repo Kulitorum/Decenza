@@ -35,11 +35,10 @@
 //
 // ---- Suffixes in the per-subsystem headers ---------------------------------
 //
-//   _TAGGED   writes the line and emits logMessage(QString), which must be in scope
-//   _STDERR   writes the line only: free functions, static helpers, worker threads,
-//             JNI shims, and const members (our logMessage signals are non-const)
-//   _DYN      the tag is a runtime QString (see DECENZA_SUBSYS_LOG_STDERR_DYN)
-//   _STREAM   a stream, for sites that interleave several values
+//   _TAGGED or _STDERR   the statement form, taking a literal tag (one spelling per
+//                        family; both write the line through Qt logging)
+//   _DYN                 the tag is a runtime QString (see DECENZA_SUBSYS_LOG_STDERR_DYN)
+//   _STREAM              a stream, for sites that interleave several values
 //
 // Every form reaches the log views, which read the system log by marker. Apply
 // markers and tiers only inside a helper, and alias a helper per file rather than
@@ -223,19 +222,12 @@
 // ---- The one place a log line's shape is built -------------------------
 //
 // Per-subsystem headers alias these. `marker` and `tag` are string LITERALS; `qFn`
-// is qDebug, qInfo or qWarning. One call writes and emits, so a site cannot
-// describe its event two ways (usbscalemanager.cpp drifted at 21 of 73 sites).
-#define DECENZA_SUBSYS_LOG(marker, tag, msg, qFn) do { \
-    QString _msg = DecenzaLog::prefix(QLatin1String(marker), QLatin1String(tag)) + QLatin1Char(' ') + (msg); \
-    qFn().noquote() << _msg; \
-    emit logMessage(_msg); \
-} while(0)
-
+// is qDebug, qInfo or qWarning.
 #define DECENZA_SUBSYS_LOG_STDERR(marker, tag, msg, qFn) \
     qFn().noquote() << (DecenzaLog::prefix(QLatin1String(marker), QLatin1String(tag)) + QLatin1Char(' ') + (msg))
 
 // Stream form, for sites that interleave several values apiece (mdnsresolver's
-// per-packet traces). It cannot emit: a stream has no single QString to hand on.
+// per-packet traces).
 #define DECENZA_SUBSYS_STREAM(marker, tag, qFn) \
     (qFn().noquote() << DecenzaLog::prefix(QLatin1String(marker), QLatin1String(tag)))
 

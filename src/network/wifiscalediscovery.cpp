@@ -114,17 +114,6 @@ void WifiScaleDiscovery::probe(const QStringList& hostnames, int timeoutMs) {
                 MdnsResolver::ResolveStats rs;
                 const QString ip = MdnsResolver::resolveHostname(hostname, timeoutMs,
                                                                  &rs, cancel.get());
-                // STDERR_TAGGED, not the emitting SCALE_INFO_TAGGED used elsewhere in this
-                // file: these lambdas run detached from any `this`, reaching the object
-                // only through the QPointer `self` the null-check above guards. The macro's
-                // `emit logMessage(...)` needs `this` in scope, which none of these six
-                // sites has. (The CONNECTION to logMessage was removed elsewhere in
-                // this change, but the SIGNAL is still declared and must stay —
-                // wifiscalediscovery.h says so at its declaration, the _TAGGED macros
-                // used by this class need it in scope, and
-                // discoveryExposesNoResultRetraction asserts the exact signal list.
-                // An earlier version of this comment said the signal itself had been
-                // deleted; acting on that breaks six call sites and a test.)
                 QMetaObject::invokeMethod(qApp, [self, hostname, ip, generation, rs]() {
                     if (!self) return;
                     if (generation != self->m_probeGeneration) return;  // cancelled/timed out
@@ -136,7 +125,7 @@ void WifiScaleDiscovery::probe(const QStringList& hostnames, int timeoutMs) {
                         // sleeping scale or the wrong SSID — so say which happened
                         // instead of logging one guess for both.
                         if (!rs.error.isEmpty()) {
-                            SCALE_WARN_STDERR_TAGGED("WifiScaleDiscovery",
+                            SCALE_WARN_TAGGED("WifiScaleDiscovery",
                                 QString("mDNS lookup of %1 could not run: %2").arg(hostname, rs.error));
                         } else {
                             self->logLookupMiss(hostname, QString("mDNS no responder for %1").arg(hostname),
@@ -232,7 +221,7 @@ void WifiScaleDiscovery::browse(int timeoutMs) {
 
                     const WifiScaleResult r = WifiScaleResultUtil::fromBrowseTxt(
                         si.instanceName, si.hostname, si.address, si.port, si.txt);
-                    SCALE_INFO_STDERR_TAGGED("WifiScaleDiscovery",
+                    SCALE_INFO_TAGGED("WifiScaleDiscovery",
                         QString("DNS-SD found %1 at %2 (%3) fw=%4")
                             .arg(r.instanceName.isEmpty() ? r.hostname : r.instanceName,
                                  r.address, r.hostname,
@@ -260,8 +249,8 @@ void WifiScaleDiscovery::browse(int timeoutMs) {
                                            QDateTime::currentMSecsSinceEpoch(), &collapsed)) {
                 const QString text = result + QStringLiteral(" elapsedMs=%1").arg(stats.elapsedMs)
                     + LogCollapse::suffixSimilar(collapsed);
-                if (stats.error.isEmpty()) { SCALE_INFO_STDERR_TAGGED("WifiScaleDiscovery", text); }
-                else { SCALE_WARN_STDERR_TAGGED("WifiScaleDiscovery", text); }
+                if (stats.error.isEmpty()) { SCALE_INFO_TAGGED("WifiScaleDiscovery", text); }
+                else { SCALE_WARN_TAGGED("WifiScaleDiscovery", text); }
             }
             // `ran` is false when the browse could not actually run. Reporting
             // true here regardless — as an earlier version did — made the flag
@@ -294,7 +283,7 @@ WifiScaleDiscovery::NsdLine WifiScaleDiscovery::parseNsdLine(const QString& line
         // between the two halves of this feature, not an expected state — and
         // returning silently makes it indistinguishable from "nothing arrived this
         // slice", which is the one thing the caller must never confuse it with.
-        SCALE_WARN_STDERR_TAGGED("WifiScaleDiscovery",
+        SCALE_WARN_TAGGED("WifiScaleDiscovery",
             QString("NSD line malformed (%1 field(s), expected 5) — dropped").arg(f.size()));
         return out;
     }
@@ -376,10 +365,6 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
 
     QPointer<WifiScaleDiscovery> self(this);
     auto runnable = QRunnable::create([self, timeoutMs, generation, cancel, token, queuedAt]() {
-        // STDERR_TAGGED throughout, never the emitting SCALE_INFO_TAGGED: this
-        // lambda and the ones it posts are detached from any `this` and reach the
-        // object only through the QPointer. The emitting macro needs `this` in
-        // scope and does not compile here — see the longer note in probe().
         const char* const kHelper = "io/github/kulitorum/decenza_de1/WifiScaleNsdHelper";
 
         // Every exit from here must retire this path, or browseFinished() never
@@ -421,7 +406,7 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
 
         QJniObject ctx = QNativeInterface::QAndroidApplication::context();
         if (!ctx.isValid()) {
-            SCALE_WARN_STDERR_TAGGED("WifiScaleDiscovery",
+            SCALE_WARN_TAGGED("WifiScaleDiscovery",
                 QStringLiteral("NSD browse: no Android context"));
             return;
         }
@@ -432,7 +417,7 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
         if (!started) {
             // "Could not start" and "started and nobody answered" have completely
             // different fixes, and both show a user an empty list. Say which.
-            SCALE_WARN_STDERR_TAGGED("WifiScaleDiscovery",
+            SCALE_WARN_TAGGED("WifiScaleDiscovery",
                 QStringLiteral("NSD browse could not run (NsdManager unavailable "
                                "or discoverServices rejected)"));
             return;
@@ -475,7 +460,7 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
                 // to devices_wifi, rather than the OR, is what would make an NSD
                 // start failure visible on its own; that is not done here.
                 nsdRan = false;
-                SCALE_WARN_STDERR_TAGGED("WifiScaleDiscovery",
+                SCALE_WARN_TAGGED("WifiScaleDiscovery",
                     QString("NSD browse failed to start (NsdManager error %1)")
                         .arg(parsed.failureCode));
                 break;
@@ -494,7 +479,7 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
                 // poison the saved "wifi:<hostname>" primary, so the row is
                 // dropped — loudly, with the one thing a reader needs to know.
                 ++unnamed;
-                SCALE_WARN_STDERR_TAGGED("WifiScaleDiscovery",
+                SCALE_WARN_TAGGED("WifiScaleDiscovery",
                     QString("NSD resolved '%1' at %2 but this Android (API %3) does not "
                             "expose the mDNS hostname — needs API 36+; add the scale by "
                             "IP if it does not appear otherwise")
@@ -511,7 +496,7 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
                 if (!self->m_browseInFlight) return;
                 const WifiScaleResult r = WifiScaleResultUtil::fromBrowseTxt(
                     instanceName, host, ip, port, txt);
-                SCALE_INFO_STDERR_TAGGED("WifiScaleDiscovery",
+                SCALE_INFO_TAGGED("WifiScaleDiscovery",
                     QString("NSD found %1 at %2 (%3) fw=%4")
                         .arg(r.instanceName.isEmpty() ? r.hostname : r.instanceName,
                              r.address, r.hostname,
@@ -558,7 +543,7 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
             LogCollapse::Collapsed collapsed;
             if (self->m_browseLog.shouldLog(QStringLiteral("nsd"), result,
                                            QDateTime::currentMSecsSinceEpoch(), &collapsed)) {
-                SCALE_INFO_STDERR_TAGGED("WifiScaleDiscovery",
+                SCALE_INFO_TAGGED("WifiScaleDiscovery",
                     result + QStringLiteral(" elapsedMs=%1").arg(elapsedMs)
                         + LogCollapse::suffixSimilar(collapsed));
             }
@@ -632,14 +617,14 @@ void WifiScaleDiscovery::logLookupMiss(const QString& hostname, const QString& t
 {
     if (m_browseLog.shouldLog(QStringLiteral("miss:") + hostname, text,
                               QDateTime::currentMSecsSinceEpoch(), nullptr))
-        SCALE_INFO_STDERR_TAGGED("WifiScaleDiscovery", text + detail);
+        SCALE_INFO_TAGGED("WifiScaleDiscovery", text + detail);
 }
 
 void WifiScaleDiscovery::logLookupResolved(const QString& hostname, const QString& address)
 {
     const LogCollapse::Collapsed misses =
         m_browseLog.flush(QStringLiteral("miss:") + hostname, QDateTime::currentMSecsSinceEpoch());
-    SCALE_INFO_STDERR_TAGGED("WifiScaleDiscovery",
+    SCALE_INFO_TAGGED("WifiScaleDiscovery",
         QString("mDNS resolved %1 to %2%3").arg(hostname, address,
             misses.suppressed > 0
                 ? QString(" (after %1 more unanswered lookup(s))").arg(misses.suppressed)
