@@ -1384,7 +1384,7 @@ int main(int argc, char *argv[])
     QObject::connect(&timingController, &ShotTimingController::sawLearningComplete,
                      [&settings, &mainController, &machineState, &sawScaleKeyForShot,
                       &sawBasketKeyForShot](
-                             double drip, double flowAtStop, double overshoot) {
+                             double drip, double flowAtStop, double overshoot, double predictedDrip) {
                          // Prefer the latched key. Empty only if learning somehow fires
                          // without a cycle start, in which case live state is all there is.
                          const QString liveScaleType = machineState.activeScaleType();
@@ -1405,8 +1405,7 @@ int main(int argc, char *argv[])
                          const QString basketKey = sawBasketKeyForShot.isEmpty()
                                                        ? settings.calibration()->currentBasketKey()
                                                        : sawBasketKeyForShot;
-                         const double predictedDrip = settings.calibration()->getExpectedDripFor(
-                             profileFilename, scaleType, flowAtStop, basketKey);
+                         // Report the worker's prediction. Recomputing here uses a shorter history.
                          SAW_LOG_STDERR("Learning",
                              QStringLiteral("Accuracy: predictedDrip=%1 g actualDrip=%2 g "
                                             "delta=%3 g overshoot=%4 g flow=%5 g/s "

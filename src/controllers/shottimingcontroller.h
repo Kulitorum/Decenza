@@ -91,7 +91,7 @@ public:
     void setAppliedZeroOffset(double offsetG) { m_appliedZeroOffsetG = offsetG; }
 
     // Called by WeightProcessor when SAW triggers (captures state for learning)
-    void onSawTriggered(double weightAtStop, double flowRateAtStop, double targetWeight);
+    void onSawTriggered(double weightAtStop, double flowRateAtStop, double targetWeight, double expectedDrip = 0.0);
 
     // Called by WeightProcessor when per-frame weight exit fires (for transition tracking)
     void recordWeightExit(int frameNumber);
@@ -119,7 +119,7 @@ signals:
     void weightSourceUsed(const QString& source);
 
     // SAW learning - emits drip (grams after stop) and flow rate for learning
-    void sawLearningComplete(double drip, double flowAtStop, double overshoot);
+    void sawLearningComplete(double drip, double flowAtStop, double overshoot, double expectedDrip);
 
     // Emitted when shot is ready to be saved/processed
     // (immediately if no SAW, or after settling if SAW triggered)
@@ -169,6 +169,7 @@ private:
     double m_flowRateAtStop = 0.0;
     double m_weightAtStop = 0.0;      // Weight when SAW triggered
     double m_targetWeightAtStop = 0.0;
+    double m_expectedDripAtStop = 0.0;
     QTimer m_settlingTimer;
     bool m_sawSettling = false;  // Event-based flag (not timer-backed) for settling state
     double m_lastStableWeight = 0.0;  // For detecting weight stabilization

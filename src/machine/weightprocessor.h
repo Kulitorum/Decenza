@@ -26,7 +26,7 @@
 //
 // Output (via QueuedConnection back to main thread):
 //   - stopNow(triggerMs): triggers DE1Device::stopOperationUrgent(triggerMs)
-//   - sawTriggered(weightAtStop, flowRateAtStop, targetWeight): carries context for SAW learning
+//   - sawTriggered(weightAtStop, flowRateAtStop, targetWeight, expectedDrip): carries context for SAW learning
 //   - skipFrame(): triggers DE1Device::skipToNextFrame()
 //   - flowRatesReady(): feeds ShotTimingController for graph/settling
 
@@ -102,7 +102,7 @@ signals:
     // Emitted when SAW triggers. Includes monotonic timestamp (ms) for latency tracing.
     void stopNow(qint64 triggerMs);
     // Carries SAW context for learning (weight/flow at stop time)
-    void sawTriggered(double weightAtStop, double flowRateAtStop, double targetWeight);
+    void sawTriggered(double weightAtStop, double flowRateAtStop, double targetWeight, double expectedDrip);
     void skipFrame(int frameNumber);
     void flowRatesReady(double weight, double flowRate, double flowRateShort);
     void untaredCupDetected();

@@ -254,7 +254,7 @@ private slots:
         QVERIFY(stopSpy.count() >= 1);
         QVERIFY(sawSpy.count() >= 1);
 
-        // Verify sawTriggered carries: weightAtStop, flowRateAtStop, targetWeight
+        // With no history, the stop uses sensor lag plus 0.1 s of machine lag.
         QList<QVariant> args = sawSpy.first();
         double weightAtStop = args.at(0).toDouble();
         double flowAtStop = args.at(1).toDouble();
@@ -262,7 +262,9 @@ private slots:
 
         QVERIFY(weightAtStop >= 30.0);    // Should be a reasonable weight
         QVERIFY(flowAtStop >= 0.5);       // Flow must be valid (>= 0.5 guard)
-        QCOMPARE(target, 36.0);           // Target passed through correctly
+        QCOMPARE(target, 36.0);
+        QCOMPARE(args.size(), 4);
+        QCOMPARE(args.at(3).toDouble(), flowAtStop * (0.38 + 0.1));
     }
 
     // ===== Untared cup detection =====
