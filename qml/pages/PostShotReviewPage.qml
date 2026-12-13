@@ -58,6 +58,12 @@ T.Page {
                 postShotReviewPage._ensureReviewLease()
         }
         function onActionCompleted(requestId, operation, success, result, reason) {
+            if (operation === "updateReviewShot" && postShotReviewPage._pendingMetadataWrites[requestId] !== undefined) {
+                postShotReviewPage.finishMetadata(requestId, success, result, reason)
+                if (postShotReviewPage._carryLeaveIntent !== -1)
+                    Qt.callLater(function() { postShotReviewPage._continueReviewLeave() })
+                return
+            }
             const ownLease = operation === "hold" && requestId === postShotReviewPage._leaseRequestId
             if (ownLease) {
                 postShotReviewPage._leaseRequestId = ""
@@ -508,6 +514,7 @@ T.Page {
         _committedState = ({})
         _editLoaded = false
         _saveFailed = false
+        _uploadAfterSaveId = 0
         r2CommitPending = false
         pendingVisualizerUpdate = false
         pendingDecentUpdate = false
@@ -984,53 +991,9 @@ T.Page {
             }
             if (postShotReviewPage._carryLeaveIntent !== -1)
                 Qt.callLater(function() { postShotReviewPage._continueReviewLeave() })
-            const pendingMetadata = postShotReviewPage._pendingMetadataWrites[requestId]
-            const pendingMetadataShotId = pendingMetadata !== undefined
-                ? pendingMetadata.shotId : undefined
             if (operation === "metadata") {
-                if (pendingMetadata !== undefined) {
-                    const pending = Object.assign({}, postShotReviewPage._pendingMetadataWrites)
-                    delete pending[requestId]
-                    postShotReviewPage._pendingMetadataWrites = pending
-                }
-                const metadataShotId = Number(result.shotId ?? pendingMetadataShotId ?? 0)
-                if (metadataShotId === postShotReviewPage.editShotId) {
-                    // This correlated acknowledgement is the commit boundary.
-                    // The local shot baseline is still advanced optimistically
-                    // so an in-progress edit is never overwritten by a reload.
-                    if (success) {
-                        // Only a successful full-state retry can clear an
-                        // earlier failure: another in-flight patch may have
-                        // succeeded without including the failed fields.
-                        const retryMetadata = pendingMetadata !== undefined
-                            ? pendingMetadata.metadata : ({})
-                        if (pendingMetadata !== undefined && pendingMetadata.fullRetry)
-                            postShotReviewPage._saveFailed = false
-                        if (postShotReviewPage._fieldSpecs.some(
-                                function(spec) { return spec.bean && retryMetadata[spec.meta] !== undefined }))
-                            postShotReviewPage._refreshShotBag()
-                        postShotReviewPage.refreshShotOutcome(metadataShotId)
-                        if (Object.keys(postShotReviewPage._pendingMetadataWrites).length === 0
-                            && !postShotReviewPage._saveFailed)
-                            postShotReviewPage._sendPendingGrindAnchor()
-                    } else if (result.refused && pendingMetadata !== undefined) {
-                        postShotReviewPage._beanRefused(pendingMetadata)
-                        if (Object.keys(postShotReviewPage._pendingMetadataWrites).length === 0
-                            && !postShotReviewPage._saveFailed)
-                            postShotReviewPage._sendPendingGrindAnchor()
-                    } else {
-                        postShotReviewPage._pendingAnchorSide = ""
-                        postShotReviewPage._pendingAnchorShotId = -1
-                        postShotReviewPage._pendingAnchorPackageId = -1
-                        postShotReviewPage._pendingAnchorReplace = false
-                        WebDebugLogger.warn("Shot", "PostShotReviewPage", ["Failed to save metadata for shot", metadataShotId, reason].map(String).join(" "))
-                        postShotReviewPage._saveFailed = true
-                        if (AccessibilityManager.enabled)
-                            AccessibilityManager.announce(TranslationManager.translate(
-                                "postshotreview.saveFailed", "Saving shot changes failed — will retry"))
-                    }
-                }
-                if (pendingMetadata !== undefined) return
+                postShotReviewPage.finishMetadata(requestId, success, result, reason)
+                return
             }
             if (operation === "shot") {
                 if (requestId === postShotReviewPage._beanRestoreRequestId) {
@@ -1605,18 +1568,69 @@ T.Page {
         }
     }
 
+    function finishMetadata(requestId, success, result, reason) {
+        const pendingMetadata = postShotReviewPage._pendingMetadataWrites[requestId]
+        const pendingMetadataShotId = pendingMetadata !== undefined
+            ? pendingMetadata.shotId : undefined
+        if (pendingMetadata !== undefined) {
+            const pending = Object.assign({}, postShotReviewPage._pendingMetadataWrites)
+            delete pending[requestId]
+            postShotReviewPage._pendingMetadataWrites = pending
+        }
+        const metadataShotId = Number(result.shotId ?? pendingMetadataShotId ?? 0)
+        if (metadataShotId === postShotReviewPage.editShotId) {
+            if (!success) _uploadAfterSaveId = 0
+            // This correlated acknowledgement is the commit boundary.
+            // The local shot baseline is still advanced optimistically
+            // so an in-progress edit is never overwritten by a reload.
+            if (success) {
+                // Only a successful full-state retry can clear an
+                // earlier failure: another in-flight patch may have
+                // succeeded without including the failed fields.
+                const retryMetadata = pendingMetadata !== undefined
+                    ? pendingMetadata.metadata : ({})
+                if (pendingMetadata !== undefined && pendingMetadata.fullRetry)
+                    postShotReviewPage._saveFailed = false
+                if (postShotReviewPage._fieldSpecs.some(
+                        function(spec) { return spec.bean && retryMetadata[spec.meta] !== undefined }))
+                    postShotReviewPage._refreshShotBag()
+                postShotReviewPage.refreshShotOutcome(metadataShotId)
+                if (Object.keys(postShotReviewPage._pendingMetadataWrites).length === 0
+                    && !postShotReviewPage._saveFailed)
+                    postShotReviewPage._sendPendingGrindAnchor()
+            } else if (result.refused && pendingMetadata !== undefined) {
+                postShotReviewPage._beanRefused(pendingMetadata)
+                if (Object.keys(postShotReviewPage._pendingMetadataWrites).length === 0
+                    && !postShotReviewPage._saveFailed)
+                    postShotReviewPage._sendPendingGrindAnchor()
+            } else {
+                postShotReviewPage._pendingAnchorSide = ""
+                postShotReviewPage._pendingAnchorShotId = -1
+                postShotReviewPage._pendingAnchorPackageId = -1
+                postShotReviewPage._pendingAnchorReplace = false
+                WebDebugLogger.warn("Shot", "PostShotReviewPage", ["Failed to save metadata for shot", metadataShotId, reason].map(String).join(" "))
+                postShotReviewPage._saveFailed = true
+                if (AccessibilityManager.enabled)
+                    AccessibilityManager.announce(TranslationManager.translate(
+                        "postshotreview.saveFailed", "Saving shot changes failed — will retry"))
+            }
+            if (success && pendingMetadata !== undefined) _flushUpload()
+        }
+    }
+
     // `fullRetry`: the write carries every field, so its success clears _saveFailed.
     function _sendShotMetadata(metadata, fullRetry): bool {
-        const requestId = HistoryService.requestUpdateShotMetadata(editShotId, metadata)
+        // The host validates the lease and the metadata before registering a
+        // pending save. A rejected request cannot leave an unmatched hold.
+        const requestId = _heldShotId === editShotId
+            ? ShotReviewActions.executeFileOperation("updateReviewShot", {
+                reviewId: _reviewSessionId, shotId: editShotId, metadata: metadata
+            })
+            : HistoryService.requestUpdateShotMetadata(editShotId, metadata)
         if (requestId.length === 0) {
-            // HistoryService normally returns a UUID and posts a correlated
-            // refusal when it is unavailable. Keep the edit dirty if that
-            // contract is ever broken instead of advancing the baseline.
             _saveFailed = true
             return false
         }
-        // Held while the page is open: this save reaches the destinations on close.
-        if (_heldShotId === editShotId) ShotReviewActions.expectHeldShotEdit(editShotId, _reviewSessionId)
         pendingVisualizerUpdate = true
         pendingDecentUpdate = true
         const pending = Object.assign({}, _pendingMetadataWrites)
@@ -1738,10 +1752,18 @@ T.Page {
         editShotData = nb
     }
 
-    // The Upload button: every active destination, through ShotUploads. Flushes
-    // the edit first; the upload reads the saved row after that write.
+    // A rejected save must not upload the old row as a full replacement.
+    property int _uploadAfterSaveId: 0
     function uploadNow() {
         autosave()
+        _uploadAfterSaveId = editShotId
+        _flushUpload()
+    }
+    function _flushUpload() {
+        if (_uploadAfterSaveId <= 0 || _uploadAfterSaveId !== editShotId) return
+        if (Object.keys(_pendingMetadataWrites).some(id => _pendingMetadataWrites[id].shotId === editShotId)) return
+        _uploadAfterSaveId = 0
+        if (_saveFailed) return
         if (ShotReviewActions.visualizerActive) {
             // Cleared before dispatching: an edit made after this goes on close.
             pendingVisualizerUpdate = false

@@ -121,9 +121,10 @@ shots — come back to Decenza. `src/network/visualizershotsync.{h,cpp}`, rules 
   the read if it moved — the read may predate our own change, which comes back next pass anyway.
 - **Dirty tracking** (migration 43): `updateShotMetadataStatic` sets a `VisualizerSync::Field` bit
   in `shots.visualizer_dirty` for each field whose value an edit changes (compared in SQL, NULL and
-  "" equal) and, only then, bumps `visualizer_dirty_seq`. A successful send clears only the bits it carried, and
-  only if the seq is unchanged — an edit that landed while the request was out keeps its bits. A
-  pull does not mark Visualizer edits. Both columns travel with backups.
+  "" equal) and, only then, bumps `visualizer_dirty_seq`. The uploader reads the payload,
+  revision, dirty fields, bean snapshot and remote bag ID in the same SELECT. A PATCH receipt
+  clears only sent fields at the same revision. For a first POST the snapshot rule above
+  also applies. A pull leaves Visualizer edits untouched. Both columns travel with backups.
   A known assignment stays pending after upload until read-back or a repair confirms it.
   A PATCH must return the shot ID and expected bag ID. Detach sends explicit
   null. Visualizer can omit the cleared ID in a complete shot response. A later

@@ -281,6 +281,7 @@ private slots:
 private:
 #ifdef DECENZA_TESTING
     friend class tst_DbMigration;
+    std::function<void()> m_afterPayloadRead;
 #endif
     // PATCH `fields` (VisualizerSync::Field bits) of an already-uploaded shot;
     // false if nothing was sent.

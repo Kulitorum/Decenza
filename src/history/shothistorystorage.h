@@ -116,7 +116,7 @@ public:
     // are built from ShotUploadDestination::name(), so only "decent" and
     // "visualizer" are accepted: a third destination needs the allow-list in
     // requestRecordUploadOutcome and a migration.
-    enum class UploadOutcome { Sent, Failed, Rejected };
+    enum class UploadOutcome { Sent, Failed, Rejected, Edited };
     void requestRecordUploadOutcome(qint64 shotId, const QString& destination, UploadOutcome outcome,
                                     int httpStatus = 0);
     // Runs `task` on the serial DB worker, after every write already queued —
@@ -262,10 +262,17 @@ public:
     // columns the analysis needs. nullopt when the shot does not exist.
     static std::optional<ShotAnalysis::DetectorResults> analyzeStoredShotStatic(QSqlDatabase& db,
                                                                                 qint64 shotId);
+    struct UploadSnapshot {
+        quint32 dirty = 0;
+        qint64 sequence = -1;
+        qint64 valuesId = -1;
+        QString remoteBag;
+    };
     static ShotRecord loadShotRecordStatic(QSqlDatabase& db, qint64 shotId,
                                             bool* outBadgesPersisted = nullptr,
                                             const char* requestedBy = "unspecified",
-                                            PortalCalibration portalCalibration = PortalCalibration::Include);
+                                            PortalCalibration portalCalibration = PortalCalibration::Include,
+                                            UploadSnapshot* upload = nullptr);
 
     // Compute resistance, conductance, Darcy resistance, and the conductance
     // derivative from a shot's own raw pressure/flow data. Called
@@ -316,7 +323,7 @@ public:
     // QVariantMap projection that lived here pre-#975 — see shotprojection.h.
     static ShotProjection convertShotRecord(const ShotRecord& record);
     // Both destinations serialize the recorded snapshot, without portal calculations.
-    static ShotProjection loadUploadShotStatic(QSqlDatabase& db, qint64 shotId);
+    static ShotProjection loadUploadShotStatic(QSqlDatabase& db, qint64 shotId, UploadSnapshot* upload = nullptr);
     // A shot's time as a label, "Oct 6, 10:35 AM": the comparison headers, the shot
     // page's previous shot and the web pages.
     static QString shortDateTime(qint64 secsSinceEpoch);
@@ -368,7 +375,9 @@ public:
     // updateShotMetadataStatic sets a VisualizerSync::Field bit in
     // shots.visualizer_dirty for each field it changes and bumps
     // visualizer_dirty_seq; a successful send clears what it carried.
+#ifdef DECENZA_TESTING
     static bool readVisualizerDirtyStatic(QSqlDatabase& db, qint64 shotId, quint32* dirty, qint64* seq);
+#endif
     // Clears `fields` only if no edit has landed since `seq` was read: that
     // edit's bits are not in the send being acknowledged.
     static bool clearVisualizerDirtyStatic(QSqlDatabase& db, qint64 shotId, quint32 fields, qint64 seq);
@@ -674,7 +683,8 @@ signals:
     void importDatabaseFinished(bool success);
     // Emitted on the owning thread after an imported database commits.
     void importedDatabaseChanged();
-    void shotMetadataUpdated(qint64 shotId, bool success, ShotUploadChange change = ShotUploadChange::Both);
+    void shotMetadataUpdated(qint64 shotId, bool success, ShotUploadChange change = ShotUploadChange::Both,
+                             const QString& requestId = {});
     void shotWaterResultUpdated(qint64 shotId, const QVariantMap& result);
     // `refused`: the bean the update named fails the bag rules, and `reason` says
     // why (CoffeeBag::writeError); sending it again cannot succeed.
@@ -786,6 +796,7 @@ private:
 public:
     static QString grinderModelMatchSql(const QString& placeholder);
 private:
+    QHash<QPair<qint64, QString>, int> m_pendingRejections;
 
     static bool refreshPortalEligibilityInTransaction(QSqlDatabase& db, qint64 shotId);
 

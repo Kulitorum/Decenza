@@ -884,6 +884,64 @@ private slots:
         QCOMPARE(result.toString(), QStringLiteral("[\"write-1\",\"updateReviewShot\",\"review-1\",12,42]"));
     }
 
+    void uploadWaitsForReviewWrite()
+    {
+        QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/qml/pages/PostShotReviewPage.qml"));
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        const auto source = QString::fromUtf8(file.readAll());
+        QJSEngine engine;
+        for (const auto& name : {"uploadNow", "finishMetadata", "_flushUpload"}) {
+            const auto loaded = engine.evaluate(sourceFunction(source, QLatin1String(name)));
+            QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
+        }
+        const auto result = engine.evaluate(QStringLiteral(R"JS(
+            var postShotReviewPage=this, editShotId=5, _saveFailed=false, _uploadAfterSaveId=0;
+            var _pendingMetadataWrites={}, _fieldSpecs=[], attempts=[], before=[];
+            var ShotReviewActions={uploadShot:function(id){attempts.push(id);}};
+            function autosave(){_pendingMetadataWrites={save:{shotId:5,metadata:{enjoyment:72}}};}
+            function refreshShotOutcome() {}
+            function _sendPendingGrindAnchor() {}
+            function _beanRefused() {}
+            uploadNow();
+            before.push(attempts.length);
+            finishMetadata("save",false,{refused:true},"");
+            if (_uploadAfterSaveId !== 0) throw new Error("refused save kept a queued upload");
+            before.push(attempts.length);
+            uploadNow();
+            before.push(attempts.length);
+            finishMetadata("save",true,{},"");
+            JSON.stringify([before,attempts]);
+        )JS"));
+        QVERIFY2(!result.isError(), qPrintable(result.toString()));
+        QCOMPARE(result.toString(), QStringLiteral("[[0,0,0],[5]]"));
+    }
+
+    void reviewMetadataUsesOneValidatedWrite()
+    {
+        QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/qml/pages/PostShotReviewPage.qml"));
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        auto fn = sourceFunction(QString::fromUtf8(file.readAll()), QStringLiteral("_sendShotMetadata"));
+        QVERIFY(!fn.isEmpty());
+        fn.replace(QStringLiteral("): bool"), QStringLiteral(")"));
+        QJSEngine engine;
+        const auto result = engine.evaluate(fn + QStringLiteral(R"JS(
+            var _heldShotId=12, editShotId=12, _reviewSessionId="lease", _pendingMetadataWrites={};
+            var calls=[];
+            var HistoryService={requestUpdateShotMetadata:function(){calls.push("separate"); return "req";}};
+            var ShotReviewActions={
+                expectHeldShotEdit:function(){calls.push("unvalidated");},
+                executeFileOperation:function(op,args){
+                    calls.push([op,args.shotId,args.reviewId,args.metadata.enjoyment]);
+                    return "req";
+                }
+            };
+            _sendShotMetadata({enjoyment:73},false);
+            JSON.stringify(calls);
+        )JS"));
+        QVERIFY2(!result.isError(), qPrintable(result.toString()));
+        QCOMPARE(result.toString(), QStringLiteral(R"([["updateReviewShot",12,"lease",73]])"));
+    }
+
     void carryForwardOpeningStateSurvivesLaterEdits()
     {
         QFile review(QStringLiteral(DECENZA_SOURCE_DIR "/qml/pages/PostShotReviewPage.qml"));
@@ -1167,12 +1225,10 @@ private slots:
         QCOMPARE(actions->clientId(), clientId);
 
         actions->holdShotEdits(11, reviewId);
-        actions->expectHeldShotEdit(11, reviewId);
         actions->releaseShotEdits(11, reviewId);
-        QTRY_COMPARE(source.calls.size(), 3);
+        QTRY_COMPARE(source.calls.size(), 2);
         QCOMPARE(source.calls.at(0).operation, QStringLiteral("hold"));
-        QCOMPARE(source.calls.at(1).operation, QStringLiteral("expectHeldEdit"));
-        QCOMPARE(source.calls.at(2).operation, QStringLiteral("release"));
+        QCOMPARE(source.calls.at(1).operation, QStringLiteral("release"));
         const QVariantMap expected{{QStringLiteral("clientId"), clientId},
                                    {QStringLiteral("reviewId"), reviewId},
                                    {QStringLiteral("shotId"), qint64(11)}};
@@ -1180,7 +1236,7 @@ private slots:
             QCOMPARE(call.arguments, expected);
             source.complete(call);
         }
-        QTRY_COMPARE(completed.size(), 3);
+        QTRY_COMPARE(completed.size(), 2);
     }
 
     void refractometerCallsStayCorrelatedAndHostOwned()

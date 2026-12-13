@@ -76,12 +76,10 @@ struct ShotLink {
 // What a full update sends. Not CoffeeBag: a link change goes only after a re-point.
 constexpr quint32 kAllFields = (ProfileTitle << 1) - 1;
 
-// The fields a shot update sends: all of them for the Upload button (the user
-// asked for Visualizer to match the shot) or when the edit state could not be
-// read; otherwise only those edited here (0 = nothing to send).
-inline quint32 fieldsToSend(bool fullUpdate, bool dirtyKnown, quint32 dirty)
+// A missing revision now fails the payload read as a unit.
+inline quint32 fieldsToSend(bool fullUpdate, quint32 dirty)
 {
-    return (fullUpdate || !dirtyKnown) ? kAllFields | (dirty & CoffeeBag) : dirty;
+    return fullUpdate ? kAllFields | (dirty & CoffeeBag) : dirty;
 }
 
 // Visualizer finds a user's roaster and coffee bag by name lower-cased and

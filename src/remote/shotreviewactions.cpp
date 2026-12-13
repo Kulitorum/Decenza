@@ -275,11 +275,6 @@ QString ShotReviewActions::holdShotEdits(qint64 shotId, const QString& reviewId)
     return send(QStringLiteral("hold"), {{QStringLiteral("shotId"), shotId}, {QStringLiteral("reviewId"), reviewId}});
 }
 
-void ShotReviewActions::expectHeldShotEdit(qint64 shotId, const QString& reviewId)
-{
-    send(QStringLiteral("expectHeldEdit"), {{QStringLiteral("shotId"), shotId}, {QStringLiteral("reviewId"), reviewId}});
-}
-
 void ShotReviewActions::releaseShotEdits(qint64 shotId, const QString& reviewId)
 {
     send(QStringLiteral("release"), {{QStringLiteral("shotId"), shotId}, {QStringLiteral("reviewId"), reviewId}});

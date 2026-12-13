@@ -63,7 +63,8 @@ linked before the list existed has none, so the remedy for a stuck upload is to 
 review page saved a moment earlier. The metadata transaction reports which destinations
 the edit affects. A Visualizer pull or a beverage-only edit updates Decent alone and leaves
 any Visualizer rejection intact. Review holds are scoped to each destination's account,
-including saves that finish after the page closes. A completed edit refreshes the displayed
+including saves that finish after the page closes. The host registers a review save only
+after validating the lease and payload. A completed edit refreshes the displayed
 Decent state even when automatic updates are disabled.
 
 Every request body is written to `Documents/last_decent_upload.json`, and the server's reply to `Documents/last_decent_upload_response.txt`.

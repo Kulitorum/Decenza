@@ -64,7 +64,7 @@ public:
 
     Q_INVOKABLE void holdUpdates(qint64 shotId);
     // The holding page is about to save the shot; that save waits for release.
-    Q_INVOKABLE void expectHeldEdit(qint64 shotId);
+    void expectHeldEdit(qint64 shotId, const QString& requestId);
     Q_INVOKABLE void releaseUpdates(qint64 shotId);
 
     // What a destination is missing (D14): edits it has not received, then shots
@@ -124,7 +124,7 @@ private:
         bool cancelled = false;
     };
 
-    void onShotEdited(qint64 shotId, bool success, ShotUploadChange change);
+    void onShotEdited(qint64 shotId, bool success, ShotUploadChange change, const QString& requestId);
     void onShotPulled(qint64 shotId, const QVariantMap& previous, const QVariantMap& written);
     void dispatchEdit(qint64 shotId, ShotUploadChange change, bool defer);
     void enqueue(qint64 shotId, Send how);
@@ -195,8 +195,8 @@ private:
         QHash<ShotUploadDestination*, QString> owners;
         QSet<ShotUploadDestination*> edited;
         bool released = false;
-        int pending = 0;       // page saves whose shotMetadataUpdated is still to come
-        int uploaded = 0;      // of those, how many an uploadNow already took
+        // Keyed by accepted review request. True if uploadNow already took it.
+        QHash<QString, bool> pending;
     };
     QHash<qint64, Held> m_held;
 

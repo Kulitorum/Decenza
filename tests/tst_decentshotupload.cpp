@@ -857,16 +857,17 @@ private slots:
 
     void editWhileRejected_data() {
         QTest::addColumn<QString>("name");
-        QTest::addColumn<bool>("noop");
-        for (const QString& destination : {QStringLiteral("decent"), QStringLiteral("visualizer")}) {
-            QTest::newRow(qPrintable(destination + "-noop")) << destination << true;
-            QTest::newRow(qPrintable(destination + "-late")) << destination << false;
-        }
+        QTest::addColumn<QString>("scenario");
+        for (const auto& destination : {QStringLiteral("decent"), QStringLiteral("visualizer")})
+            for (const auto& scenario : {QStringLiteral("noop"), QStringLiteral("late"), QStringLiteral("queued")})
+                QTest::newRow(qPrintable(destination + "-" + scenario)) << destination << scenario;
     }
 
     void editWhileRejected() {
         QFETCH(QString, name);
-        QFETCH(bool, noop);
+        QFETCH(QString, scenario);
+        const bool noop = scenario == "noop";
+        const bool queued = scenario == "queued";
         SettingsUpload settings;
         const bool old = settings.autoUpdate();
         settings.setAutoUpdate(false);
@@ -893,10 +894,13 @@ private slots:
             value = q.value(0).toInt();
         });
         QSignalSpy saved(&storage, &ShotHistoryStorage::shotMetadataUpdated);
+        // Queue the refusal callback first. Its DB write lands after the edit
+        // but before the dispatcher has seen the edit's completion.
+        if (queued) destination.finish();
         storage.requestUpdateShotMetadata(id, {{"enjoyment",noop ? value : value == 88 ? 87 : 88}});
         QTRY_COMPARE(saved.size(), 1);
         QVERIFY(saved.first().at(1).toBool());
-        if (!noop) destination.finish();
+        if (!noop && !queued) destination.finish();
         QTRY_VERIFY(uploads.m_current.isEmpty() && storage.isDbWorkIdle());
         withTempDb(storage.databasePath(), "rejected_end", [&](QSqlDatabase& db) {
             QSqlQuery q(db);
@@ -1016,9 +1020,9 @@ private slots:
         if (pull) {
             emit storage.shotPulledFromVisualizer(id, {}, {{"enjoyment", 81}});
         } else {
-            if (held) uploads.expectHeldEdit(id);
+            if (held) uploads.expectHeldEdit(id, "review");
             QSignalSpy saved(&storage, &ShotHistoryStorage::shotMetadataUpdated);
-            storage.requestUpdateShotMetadata(id, {{"beverageType", "tea"}});
+            storage.requestUpdateShotMetadataForRequest("review", id, {{"beverageType", "tea"}});
             QTRY_COMPARE(saved.size(), 1);
             QVERIFY(saved.first().at(1).toBool());
         }
@@ -1032,6 +1036,35 @@ private slots:
         QVERIFY(visualizer.sent.isEmpty());
         QVERIFY(visualizer.edited.isEmpty());
         QCOMPARE(state.size(), 1);
+    }
+
+    void unrelatedEditCannotConsumeReviewSave() {
+        SettingsUpload settings;
+        const bool old = settings.autoUpdate();
+        settings.setAutoUpdate(true);
+        const auto restore = qScopeGuard([&] { settings.setAutoUpdate(old); });
+        ShotHistoryStorage storage;
+        QVERIFY(storage.initialize(m_dir.filePath("review-request.db")));
+        const auto id = storage.importShotRecord(makeShot(), false);
+        QVERIFY(id > 0);
+        FakeDestination destination("visualizer");
+        ShotUploads uploads(&settings, &storage, {&destination});
+        uploads.holdUpdates(id);
+        uploads.expectHeldEdit(id, "review");
+        QSignalSpy saved(&storage, &ShotHistoryStorage::shotMetadataUpdateRequestFinished);
+        storage.requestUpdateShotMetadataForRequest("review", id, {{"espressoNotes", "review edit"}});
+        // A concurrent MCP edit is announced first, with no review request ID.
+        emit storage.shotMetadataUpdated(id, true);
+        const auto immediate = destination.sent.size();
+        QTRY_COMPARE(saved.size(), 1);
+        QTRY_VERIFY(uploads.m_current.isEmpty());
+        const auto beforeRelease = destination.sent.size();
+        uploads.releaseUpdates(id);
+        QTRY_VERIFY(uploads.m_current.isEmpty() && storage.isDbWorkIdle());
+        closeStorage(storage);
+        QCOMPARE(immediate, 1);
+        QCOMPARE(beforeRelease, 1);
+        QCOMPARE(destination.sent.size(), 2);
     }
 
     // The review page holds its shot: field-by-field saves go out once, on close.
@@ -1048,10 +1081,10 @@ private slots:
 
         // The page's own saves are held and go out once, on release.
         uploads.holdUpdates(8);
-        uploads.expectHeldEdit(8);
-        uploads.expectHeldEdit(8);
-        emit storage.shotMetadataUpdated(8, true);
-        emit storage.shotMetadataUpdated(8, true);
+        uploads.expectHeldEdit(8, "first");
+        uploads.expectHeldEdit(8, "second");
+        emit storage.shotMetadataUpdated(8, true, ShotUploadChange::Both, "first");
+        emit storage.shotMetadataUpdated(8, true, ShotUploadChange::Both, "second");
         QVERIFY(destination.sent.isEmpty());
         QCOMPARE(destination.edited.size(), 2);
         // An edit from elsewhere (MCP, ShotServer) is not the page's: it goes out now.
@@ -1066,9 +1099,9 @@ private slots:
         settle();
         destination.sent.clear();
         uploads.holdUpdates(9);
-        uploads.expectHeldEdit(9);
+        uploads.expectHeldEdit(9, "review");
         uploads.uploadNow(9);
-        emit storage.shotMetadataUpdated(9, true);
+        emit storage.shotMetadataUpdated(9, true, ShotUploadChange::Both, "review");
         uploads.releaseUpdates(9);
         QCOMPARE(destination.sent, QList<Sent>{Sent(9, Send::UploadOrUpdate)});
 
@@ -1079,8 +1112,8 @@ private slots:
 
         settle();
         uploads.holdUpdates(11);
-        uploads.expectHeldEdit(11);
-        emit storage.shotMetadataUpdated(11, true);
+        uploads.expectHeldEdit(11, "review");
+        emit storage.shotMetadataUpdated(11, true, ShotUploadChange::Both, "review");
         destination.owner = QStringLiteral("other");
         uploads.releaseUpdates(11);
         settle();
@@ -1090,10 +1123,10 @@ private slots:
         // that owned the edit may receive it, even if the callback comes late.
         for (qint64 id : {12, 13}) {
             uploads.holdUpdates(id);
-            uploads.expectHeldEdit(id);
+            uploads.expectHeldEdit(id, "review");
             uploads.releaseUpdates(id);
             if (id == 13) destination.owner = QStringLiteral("third");
-            emit storage.shotMetadataUpdated(id, true);
+            emit storage.shotMetadataUpdated(id, true, ShotUploadChange::Both, "review");
             settle();
             QCOMPARE(destination.sent.size(), 2);
             QCOMPARE(destination.sent.last(), Sent(12, Send::UpdateOnly));

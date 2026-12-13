@@ -61,7 +61,7 @@ void ShotUploads::uploadNow(qint64 shotId) {
     const auto held = m_held.find(shotId);
     if (held != m_held.end()) {
         held->edited.clear();
-        held->uploaded = held->pending;
+        for (auto& taken : held->pending) taken = true;
     }
     enqueue(shotId, Send::UploadOrUpdate);
 }
@@ -106,15 +106,15 @@ void ShotUploads::holdUpdates(qint64 shotId) {
         held.owners.insert(destination, destination->account());
 }
 
-void ShotUploads::expectHeldEdit(qint64 shotId) {
+void ShotUploads::expectHeldEdit(qint64 shotId, const QString& requestId) {
     const auto held = m_held.find(shotId);
-    if (held != m_held.end()) ++held->pending;
+    if (held != m_held.end() && !requestId.isEmpty()) held->pending.insert(requestId, false);
 }
 
 void ShotUploads::releaseUpdates(qint64 shotId) {
     auto it = m_held.find(shotId);
     if (it == m_held.end()) return;
-    if (it->pending > 0) {
+    if (!it->pending.isEmpty()) {
         it->released = true;
         return;
     }
@@ -125,21 +125,13 @@ void ShotUploads::releaseUpdates(qint64 shotId) {
             enqueueTo(destination, shotId, Send::UpdateOnly, false);
 }
 
-void ShotUploads::onShotEdited(qint64 shotId, bool success, ShotUploadChange change) {
+void ShotUploads::onShotEdited(qint64 shotId, bool success, ShotUploadChange change, const QString& requestId) {
     if (shotId <= 0) return;
-    // A save the holding page announced waits for release, unless an upload
-    // already took it. Counted even when it failed, so the count stays matched.
+    // A concurrent MCP edit must not consume a pending review save.
     const auto held = m_held.find(shotId);
-    const bool pageSave = held != m_held.end() && held->pending > 0;
-    bool takenByUpload = false;
-    if (pageSave) {
-        --held->pending;
-        if (held->uploaded > 0) {
-            --held->uploaded;
-            takenByUpload = true;
-        }
-    }
-    const bool release = pageSave && held->released && !held->pending;
+    const bool pageSave = held != m_held.end() && held->pending.contains(requestId);
+    const bool takenByUpload = pageSave && held->pending.take(requestId);
+    const bool release = pageSave && held->released && held->pending.isEmpty();
     if (success && !takenByUpload) dispatchEdit(shotId, change, pageSave);
     if (release) releaseUpdates(shotId);
 }
@@ -156,6 +148,7 @@ void ShotUploads::dispatchEdit(qint64 shotId, ShotUploadChange change, bool defe
         if (!affected(destination, change)) continue;
         auto current = m_current.find(destination);
         if (current != m_current.end() && current->shotId == shotId) current->superseded = true;
+        m_storage->requestRecordUploadOutcome(shotId, destination->name(), ShotHistoryStorage::UploadOutcome::Edited);
         destination->noteEdited(shotId);
         if (defer) m_held[shotId].edited.insert(destination);
         else if (m_settings->autoUpdate() && destination->isActive())

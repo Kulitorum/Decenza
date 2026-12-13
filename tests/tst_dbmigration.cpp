@@ -1,3 +1,4 @@
+#include "core/dbutils.h"
 #include <QtTest>
 #include <QLoggingCategory>
 #include "core/settings.h"
@@ -998,6 +999,31 @@ private slots:
         QTRY_VERIFY(f.shots.isDbWorkIdle() && f.bags.isDbWorkIdle() && f.network.findChildren<QNetworkReply*>().isEmpty());
         const bool pending = scenario == "readback" || scenario == "stale";
         QCOMPARE(f.dirty(), pending ? quint32(VisualizerSync::CoffeeBag) : 0u);
+    }
+
+    void visualizerEditBetweenPayloadAndRevision()
+    {
+        SyncFixture f(freshDbPath());
+        f.a.visualizerBagId.clear();
+        f.b.visualizerBagId.clear();
+        f.seed();
+        withRawDb(f.path, "before_upload", [](QSqlDatabase& db) {
+            QVERIFY(QSqlQuery(db).exec("UPDATE shots SET visualizer_id=NULL"));
+        });
+        connect(&f.uploader, &VisualizerUploader::uploadSucceededForShot, &f.shots, &ShotHistoryStorage::requestUpdateVisualizerInfo);
+        f.network.responses = {{R"({"id":"s1"})"}, {R"({"id":"s1"})"}};
+        std::atomic_bool committed = false;
+        f.uploader.m_afterPayloadRead = [&] {
+            withTempDb(f.path, "parallel_edit", [&](QSqlDatabase& db) {
+                committed = ShotHistoryStorage::updateShotMetadataStatic(db, f.shotId, {{"bagId", f.localB}});
+            });
+        };
+        f.uploader.setAttemptCallback([](ShotUploadDestination::Attempt) {});
+        f.uploader.attemptSavedShot(f.shotId, ShotUploadDestination::Send::UploadOrUpdate);
+        QTRY_VERIFY(!f.network.requests.isEmpty());
+        QTRY_VERIFY(f.network.findChildren<QNetworkReply*>().isEmpty() && f.shots.isDbWorkIdle());
+        QVERIFY(committed);
+        QVERIFY(f.dirty() & VisualizerSync::CoffeeBag);
     }
 
     void visualizerUploadMovedDuringPost_data() { scenarios({"move", "rating", "remote", "timeout", "preassigned", "preassigned-rating", "disabled"}); }

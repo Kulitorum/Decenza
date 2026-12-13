@@ -200,47 +200,38 @@ void VisualizerUploader::attemptSavedShot(qint64 shotId, Send how)
     if (isUploading() != wasUploading) emit uploadingChanged();
     const QString dbPath = m_storage->databasePath();
     QPointer<VisualizerUploader> self(this);
-    m_storage->runAfterQueuedWrites([self, dbPath, shotId, how, user = account()]() {
+    m_storage->runAfterQueuedWrites([self, dbPath, shotId, how, user = account()
+#ifdef DECENZA_TESTING
+                                     , afterRead = m_afterPayloadRead
+#endif
+    ]() {
         ShotProjection shot;
-        quint32 dirty = 0;
-        qint64 seq = 0;
-        bool dirtyRead = false;
-        VisualizerSync::ShotLink link;
-        bool bagLinkRead = false;
+        ShotHistoryStorage::UploadSnapshot snapshot;
         withTempDb(dbPath, "viz_upload", [&](QSqlDatabase& db) {
-            shot = ShotHistoryStorage::loadUploadShotStatic(db, shotId);
-            if (shot.id <= 0) return;
-            dirtyRead = ShotHistoryStorage::readVisualizerDirtyStatic(db, shotId, &dirty, &seq);
-            if (shot.visualizerId.isEmpty() || (dirty & VisualizerSync::CoffeeBag))
-                bagLinkRead = ShotHistoryStorage::visualizerShotLinkStatic(db, shotId, &link);
+            shot = ShotHistoryStorage::loadUploadShotStatic(db, shotId, &snapshot);
+#ifdef DECENZA_TESTING
+            if (afterRead) afterRead();
+#endif
         });
-        QMetaObject::invokeMethod(qApp, [self, shot, shotId, how, dirty, seq, dirtyRead, link, bagLinkRead, user]() {
+        QMetaObject::invokeMethod(qApp, [self, shot, shotId, how, snapshot, user]() {
             if (!self) return;
             if (self->account() != user || !self->isActive())
                 return self->endAttempt(shotId, Outcome::NothingToSend);
-            self->m_jobValuesId = bagLinkRead ? link.valuesId : -1;
+            self->m_jobValuesId = snapshot.valuesId;
             if (shot.id <= 0 || !shouldSend(how, !shot.visualizerId.isEmpty()))
                 return self->endAttempt(shotId, Outcome::NothingToSend);
-            self->m_jobDirtySeq = dirtyRead ? seq : -1;
+            self->m_jobDirtySeq = snapshot.sequence;
             self->m_jobShot = shot;
             bool sent = false;
             if (!shot.visualizerId.isEmpty()) {
-                quint32 fields = VisualizerSync::fieldsToSend(how == Send::UploadOrUpdate, dirtyRead, dirty);
-                if (!dirtyRead && how == Send::UpdateOnly)
-                    DIAG_WARN(VISUALIZER, "VisualizerUploader") << "shot" << shotId
-                        << "edit state unreadable - updating every field, which can overwrite edits made on Visualizer";
-                if ((fields & VisualizerSync::CoffeeBag) && !bagLinkRead) {
-                    DIAG_WARN(VISUALIZER, "VisualizerUploader") << "shot" << shotId
-                        << "coffee bag link change kept: its bag's Visualizer bag is unreadable";
-                    fields &= ~quint32(VisualizerSync::CoffeeBag);
-                }
+                const auto fields = VisualizerSync::fieldsToSend(how == Send::UploadOrUpdate, snapshot.dirty);
                 if (fields == 0) {
                     DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "shot" << shotId
                              << "unchanged since its last Visualizer upload - nothing to update";
                 } else {
                     self->m_jobVisualizerId = shot.visualizerId;
                     self->m_jobFields = fields;
-                    sent = self->updateShotOnVisualizer(shot.visualizerId, shot, fields, link.fromBag);
+                    sent = self->updateShotOnVisualizer(shot.visualizerId, shot, fields, snapshot.remoteBag);
                 }
             } else {
                 sent = self->uploadShotFromHistory(shot);

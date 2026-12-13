@@ -1928,8 +1928,15 @@ void ShotHistoryStorage::requestRecordUploadOutcome(qint64 shotId, const QString
         emit uploadOutcomeUpdated(shotId, false);
         return;
     }
+    const auto key = qMakePair(shotId, destination);
     QString set;
     switch (outcome) {
+    case UploadOutcome::Edited:
+        // The edit transaction cleared any previous rejection. Only a refusal
+        // queued behind that transaction can put it back before we see the edit.
+        if (!m_pendingRejections.contains(key)) return;
+        set = QStringLiteral("%1_rejected_at = NULL, %1_rejected_status = NULL");
+        break;
     case UploadOutcome::Sent:
         set = QStringLiteral("%1_failed_at = NULL, %1_rejected_at = NULL, %1_rejected_status = NULL");
         break;
@@ -1937,6 +1944,7 @@ void ShotHistoryStorage::requestRecordUploadOutcome(qint64 shotId, const QString
         set = QStringLiteral("%1_failed_at = strftime('%s', 'now')");
         break;
     case UploadOutcome::Rejected:
+        ++m_pendingRejections[key];
         set = QStringLiteral("%1_rejected_at = strftime('%s', 'now'), %1_rejected_status = :status, %1_failed_at = NULL");
         break;
     }
@@ -1948,16 +1956,18 @@ void ShotHistoryStorage::requestRecordUploadOutcome(qint64 shotId, const QString
         if (outcome == UploadOutcome::Rejected) q.bindValue(":status", httpStatus);
         q.bindValue(":id", shotId);
         return q.exec();
-    }, [this, shotId, destination](bool success) {
+    }, [this, shotId, destination, outcome, key](bool success) {
+        if (outcome == UploadOutcome::Rejected && --m_pendingRejections[key] == 0)
+            m_pendingRejections.remove(key);
         emit uploadOutcomeUpdated(shotId, success);
         // The shot pages show Decent's rejection from its upload state.
         if (destination == QLatin1String("decent")) emit decentUploadStateUpdated(shotId, success);
     });
 }
 
-ShotProjection ShotHistoryStorage::loadUploadShotStatic(QSqlDatabase& db, qint64 shotId)
+ShotProjection ShotHistoryStorage::loadUploadShotStatic(QSqlDatabase& db, qint64 shotId, UploadSnapshot* upload)
 {
-    return convertShotRecord(loadShotRecordStatic(db, shotId, nullptr, Q_FUNC_INFO, PortalCalibration::Skip));
+    return convertShotRecord(loadShotRecordStatic(db, shotId, nullptr, Q_FUNC_INFO, PortalCalibration::Skip, upload));
 }
 
 void ShotHistoryStorage::requestRecordDecentUpload(qint64 shotId, const QString& serverShotId, const QString& serial,
@@ -2738,7 +2748,7 @@ ShotHistoryStorage::analyzeStoredShotStatic(QSqlDatabase& db, qint64 shotId)
 
 ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 shotId,
                                                      bool* outBadgesPersisted, const char* requestedBy,
-                                                     PortalCalibration portalCalibration)
+                                                     PortalCalibration portalCalibration, UploadSnapshot* upload)
 {
     if (outBadgesPersisted) *outBadgesPersisted = false;
     ShotRecord record;
@@ -2777,7 +2787,7 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
                s.hot_water_result_json,
                s.portal_mean_ec, s.portal_integral_ec_g, s.portal_mean_temp_c, s.portal_estimate_reliable,
                s.weight_source, s.portal_mounting_mode,
-               s.drink_tds_temp_c
+               s.drink_tds_temp_c %13
         FROM shots s %12
         LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder'
         LEFT JOIN equipment_items eb ON eb.package_id = s.equipment_id AND eb.kind = 'basket'
@@ -2787,7 +2797,10 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
     )").arg(BagJoin::col(Field::Roaster), BagJoin::col(Field::Coffee), BagJoin::col(Field::RoastDate),
             BagJoin::col(Field::RoastLevel), BagJoin::col(Field::BeanNotes), BagJoin::col(Field::BeanBaseJson),
             BagJoin::col(Field::BagId), BagJoin::col(Field::FrozenDate), BagJoin::col(Field::DefrostDate),
-            BagJoin::col(Field::StorageHint), BagJoin::col(Field::OpenedDate), BagJoin::joins()))) {
+            BagJoin::col(Field::StorageHint), BagJoin::col(Field::OpenedDate), BagJoin::joins(),
+            upload ? QStringLiteral(", s.visualizer_dirty, s.visualizer_dirty_seq, s.bean_values_id, "
+                                    "(SELECT b.visualizer_bag_id FROM coffee_bags b WHERE b.id = %1) AS upload_bag_id")
+                         .arg(BagJoin::col(Field::BagId)) : QString()))) {
         DIAG_WARN(STORAGE, "ShotHistoryStorage") << "operation=loadShotRecord requestedBy=" << requestedBy << "shotId=" << shotId
             << "result=prepareFailed sqlError=" << query.lastError().text();
         return record;
@@ -2805,6 +2818,14 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
         return record;
     }
 
+    // One SELECT binds the acknowledgement to the same version as the
+    // payload, even when a second connection edits the shot during loading.
+    if (upload) {
+        upload->dirty = query.value("visualizer_dirty").toUInt();
+        upload->sequence = query.value("visualizer_dirty_seq").toLongLong();
+        upload->valuesId = query.value("bean_values_id").toLongLong();
+        upload->remoteBag = query.value("upload_bag_id").toString();
+    }
     record.summary.id = query.value(0).toLongLong();
     record.summary.uuid = query.value(1).toString();
     record.summary.timestamp = query.value(2).toLongLong();
@@ -3629,6 +3650,7 @@ bool ShotHistoryStorage::refreshPortalEligibilityInTransaction(QSqlDatabase& db,
     return true;
 }
 
+#ifdef DECENZA_TESTING
 bool ShotHistoryStorage::readVisualizerDirtyStatic(QSqlDatabase& db, qint64 shotId, quint32* dirty, qint64* seq)
 {
     QSqlQuery q(db);
@@ -3652,6 +3674,8 @@ bool ShotHistoryStorage::readVisualizerDirtyStatic(QSqlDatabase& db, qint64 shot
     *seq = q.value(1).toLongLong();
     return true;
 }
+
+#endif
 
 bool ShotHistoryStorage::clearVisualizerDirtyStatic(QSqlDatabase& db, qint64 shotId, quint32 fields, qint64 seq)
 {
@@ -4105,7 +4129,7 @@ void ShotHistoryStorage::requestUpdateShotMetadataForRequest(const QString& requ
                                                              const QVariantMap& metadata)
 {
     if (!m_ready) {
-        emit shotMetadataUpdated(shotId, false);
+        emit shotMetadataUpdated(shotId, false, ShotUploadChange::None, requestId);
         if (!requestId.isEmpty())
             emit shotMetadataUpdateRequestFinished(requestId, shotId, false,
                                                    QStringLiteral("notReady"));
@@ -4141,7 +4165,7 @@ void ShotHistoryStorage::requestUpdateShotMetadataForRequest(const QString& requ
                 // A requester shows its own refusal; no retry can succeed.
                 emit errorOccurred(QStringLiteral("Couldn't save these bean details: %1").arg(refusal));
             }
-            emit shotMetadataUpdated(shotId, success, changed);
+            emit shotMetadataUpdated(shotId, success, changed, requestId);
             if (!requestId.isEmpty())
                 emit shotMetadataUpdateRequestFinished(requestId, shotId, success,
                     success ? QString() : refusal.isEmpty() ? QStringLiteral("writeFailed") : refusal,
