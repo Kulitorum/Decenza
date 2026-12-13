@@ -5,6 +5,7 @@
 #include <QTemporaryDir>
 
 #include "mocks/McpTestFixture.h"
+#include "messagecapture.h"
 #include "ble/protocol/de1characteristics.h"
 #include "profile/profileparams.h"
 #include "core/settings_brew.h"
@@ -458,6 +459,11 @@ private slots:
         };
         QVERIFY(edit({QJsonObject{{"seconds", 15.0}}}).contains("error"));
         auto frame = steps.first().toObject();
+        frame.remove("name");
+        QVERIFY(edit({frame}).value("error").toString().contains("steps[0].name"));
+        frame["name"] = 42;
+        QVERIFY(edit({frame}).value("error").toString().contains("steps[0].name"));
+        frame["name"] = "";
         frame.remove("temperature");
         QVERIFY(edit({frame}).value("error").toString().contains("temperature"));
         frame = steps.first().toObject();
@@ -472,7 +478,13 @@ private slots:
 
         frame["exit_pressure_over"] = 4.0;
         frame.remove("exit_weight");
+        frame["name"] = "";
+        // Unnamed frames are editable in Decenza but can trigger a Decaid portability warning.
+        ScopedWarningFilter unnamedFrame("Decaid.*step\\[0\\] missing 'name' \\| profile:");
         QVERIFY(edit({frame}).value("success").toBool());
+        const auto updated = f.callTool("profiles_get_params", {})["steps"].toArray();
+        QCOMPARE(updated.size(), 1);
+        QCOMPARE(updated.first().toObject().value("name"), QJsonValue(QStringLiteral("")));
         QVERIFY(!f.writesTo(FRAME_WRITE).isEmpty());
     }
 

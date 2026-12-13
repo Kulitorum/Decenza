@@ -28,7 +28,9 @@ static QString advancedStepsError(const QJsonValue& value)
             return QStringLiteral("Missing or invalid steps[%1].%2. Send complete frames from profiles_get_params.")
                 .arg(i).arg(key);
         };
-        for (const auto key : {"name", "pump", "sensor", "transition"}) {
+        if (!step.value("name").isString())
+            return invalid("name");
+        for (const auto key : {"pump", "sensor", "transition"}) {
             if (step.value(key).toString().isEmpty())
                 return invalid(key);
         }
