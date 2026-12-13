@@ -7,7 +7,6 @@
 #include <QRemoteObjectNode>
 #include <QSignalSpy>
 #include <QUrl>
-#include <memory>
 
 #include "core/appsettings.h"
 #include "core/layoutcatalog.h"

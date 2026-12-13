@@ -4,7 +4,7 @@
 #include <QRemoteObjectHost>
 #include <QRemoteObjectNode>
 #include <QSignalSpy>
-#include <QPointer>
+#include <QSet>
 #include <QUuid>
 #include <QQmlEngine>
 #include <limits>
@@ -296,15 +296,20 @@ private slots:
         QVERIFY(completed.isValid());
         QTRY_VERIFY(session->ready());
 
-        const QString requestId = session->request(QStringLiteral("sendMessage"),
-            {{QStringLiteral("text"), QStringLiteral("pending")}});
-        QTRY_COMPARE(source.pending.size(), 1);
+        const QSet<QString> requestIds{
+            session->request(QStringLiteral("sendMessage"), {{QStringLiteral("text"), QStringLiteral("first")}}),
+            session->request(QStringLiteral("sendMessage"), {{QStringLiteral("text"), QStringLiteral("second")}})};
+        QTRY_COMPARE(source.pending.size(), 2);
         host.reset();
-        QTRY_COMPARE(completed.size(), 1);
-        QCOMPARE(completed.constFirst().at(0).toString(), requestId);
-        QCOMPARE(completed.constFirst().at(1).toString(), QStringLiteral("sendMessage"));
-        QCOMPARE(completed.constFirst().at(2).toBool(), false);
-        QCOMPARE(completed.constFirst().at(4).toString(), QStringLiteral("disconnected"));
+        QTRY_COMPARE(completed.size(), 2);
+        QSet<QString> completedIds;
+        for (const auto& result : std::as_const(completed)) {
+            completedIds.insert(result.at(0).toString());
+            QCOMPARE(result.at(1).toString(), QStringLiteral("sendMessage"));
+            QCOMPARE(result.at(2).toBool(), false);
+            QCOMPARE(result.at(4).toString(), QStringLiteral("disconnected"));
+        }
+        QCOMPARE(completedIds, requestIds);
         QVERIFY(!session->ready());
     }
 

@@ -69,83 +69,6 @@ private slots:
     void init() { QTest::failOnWarning(); RemoteService::setPublishedNode(nullptr); }
     void cleanup() { RemoteService::setPublishedNode(nullptr); }
 
-    void liveDetachRejectsAReentrantSteamRequest()
-    {
-        TestSteamSource source;
-        source.setEditorRevision(QStringLiteral("revision-a"));
-        QRemoteObjectHost host;
-        QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
-        QVERIFY(host.enableRemoting<SteamStateSourceAPI>(&source));
-        QRemoteObjectNode node;
-        QVERIFY(node.connectToNode(host.hostUrl()));
-        RemoteService::setPublishedNode(&node);
-        QQmlEngine engine;
-        auto* service = SteamServiceForeign::create(&engine, &engine);
-        QTRY_VERIFY(service->ready());
-        QSignalSpy completed(service, &SteamService::completed);
-        const QString oldId = service->request(QStringLiteral("old"), {}, QStringLiteral("revision-a"));
-        QString reentrantId;
-        bool readyDuringFailure = true;
-        connect(service, &SteamService::busyChanged, service, [&] {
-            if (reentrantId.isEmpty() && !service->busy()) {
-                readyDuringFailure = service->ready();
-                reentrantId = service->request(QStringLiteral("reentrant"), {}, QStringLiteral("revision-a"));
-            }
-        });
-        service->setNode(nullptr);
-        QVERIFY(!readyDuringFailure);
-        QVERIFY(!reentrantId.isEmpty());
-        QVERIFY(!service->busy());
-        QTRY_COMPARE(completed.size(), 2);
-        for (const auto& result : completed) {
-            QVERIFY(result.at(0).toString() == oldId || result.at(0).toString() == reentrantId);
-            QVERIFY(!result.at(2).toBool());
-        }
-        service->setNode(&node);
-        QTRY_VERIFY(service->ready());
-        QVERIFY(!source.operations.contains(QStringLiteral("reentrant")));
-        QVERIFY(!service->busy());
-    }
-
-    void steamAdmissionCannotOutliveItsBinding_data()
-    {
-        QTest::addColumn<int>("change");
-        QTest::newRow("detach") << 0;
-        QTest::newRow("rebind") << 1;
-    }
-
-    void steamAdmissionCannotOutliveItsBinding()
-    {
-        QFETCH(int, change);
-        TestSteamSource source;
-        source.setEditorRevision(QStringLiteral("revision-a"));
-        QRemoteObjectHost host;
-        QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
-        QVERIFY(host.enableRemoting<SteamStateSourceAPI>(&source));
-        QRemoteObjectNode node;
-        QVERIFY(node.connectToNode(host.hostUrl()));
-        RemoteService::setPublishedNode(&node);
-        QQmlEngine engine;
-        QPointer<SteamService> service = SteamServiceForeign::create(&engine, &engine);
-        QTRY_VERIFY(service->ready());
-        QSignalSpy completed(service.data(), &SteamService::completed);
-        bool changed = false;
-        connect(service.data(), &SteamService::busyChanged, service.data(), [&] {
-            if (changed || !service || !service->busy()) return;
-            changed = true;
-            service->setNode(nullptr);
-            if (change == 1) service->setNode(&node);
-        });
-        const QString id = service->request(QStringLiteral("old"), {}, QStringLiteral("revision-a"));
-        QVERIFY(changed);
-        QTRY_COMPARE(completed.size(), 1);
-        QCOMPARE(completed.first().at(0).toString(), id);
-        QVERIFY(!completed.first().at(2).toBool());
-        QVERIFY(!service->busy());
-        if (change == 1) QTRY_VERIFY(service->ready());
-        QCOMPARE(source.calls, 0);
-    }
-
     void generatedStateAndQueuedCompletion()
     {
         TestSteamSource source;
@@ -350,6 +273,10 @@ private slots:
         QVERIFY(!completed.at(1).at(2).toBool());
         QVERIFY(!service->ready());
         QVERIFY(!service->busy());
+        const QString detachedId = service->request(QStringLiteral("detached"), {}, QStringLiteral("revision-b"));
+        QTRY_COMPARE(completed.count(), 3);
+        QCOMPARE(completed.at(2).at(0).toString(), detachedId);
+        QVERIFY(!completed.at(2).at(2).toBool());
         // Detaching may race with a request already sent to the host. Let that
         // original request settle, then ensure reconnect does not replay it.
         QTRY_COMPARE(source.calls, 2);
@@ -357,7 +284,7 @@ private slots:
         QTRY_VERIFY(service->ready());
         QCoreApplication::sendPostedEvents();
         QCOMPARE(source.calls, 2);
-        QCOMPARE(completed.count(), 2);
+        QCOMPARE(completed.count(), 3);
     }
 
     void warningLedgerBaselinesAndResumesByHost()

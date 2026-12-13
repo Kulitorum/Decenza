@@ -198,8 +198,7 @@ QString SteamService::request(const QString& operation, const QVariantMap& field
         else if (isMachineOperation(operation))
             revision = m_state->controlContextId();
     } else if ((operation == QStringLiteral("steam-prepare")
-                || operation == QStringLiteral("steam-select-pitcher"))
-               && ready()) {
+                || operation == QStringLiteral("steam-select-pitcher"))) {
         // Page controls capture the machine token at click time. Bind the
         // accompanying pitcher selection revision at dispatch time as well.
         revision += QLatin1Char(':') + m_state->editorRevision();
@@ -210,10 +209,6 @@ QString SteamService::request(const QString& operation, const QVariantMap& field
     m_requestGeneration = m_generation;
     setBusy(true);
     setErrorMessage({});
-    if (!ready()) {
-        failPending(QStringLiteral("Steam session was lost; the operation was not retried."));
-        return requestId;
-    }
     auto* watcher = new QRemoteObjectPendingCallWatcher(
         m_state->execute(operation, fields, revision), this);
     connect(watcher, &QRemoteObjectPendingCallWatcher::finished, this,
@@ -252,8 +247,8 @@ void SteamService::finishRequest(QRemoteObjectPendingCallWatcher* watcher,
 void SteamService::onReplicaStateChanged()
 {
     const bool nowReady = ready();
-    if (!nowReady) ++m_generation;
     if (!nowReady) {
+        ++m_generation;
         failPending(QStringLiteral("Steam session was lost; the operation was not retried."));
         resetGraphSync();
         m_graph->clear();
@@ -355,7 +350,6 @@ bool SteamService::applyGraphUpdate(const QVariantMap& update, bool append)
         return false;
     work.items = pressure.size() + flow.size() + temperature.size() + goals.size();
     work.changes = !append;
-    // Set before notifying: graph listeners may synchronously replace this binding.
     m_graphInitialized = true;
     return append ? m_graph->appendSnapshot(base, revision, rawTime, pressure, flow, temperature,
                                             hasGoals ? &goals : nullptr)

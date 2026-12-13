@@ -269,19 +269,17 @@ void ConversationSessionSource::loadMostRecent(QString clientId, QString request
     session->contextRequestOperation.clear();
     ++session->contextGeneration;
     forgetShotLoads(clientId);
-    const QPointer<AIConversation> conversation = session->conversation;
+    AIConversation* const conversation = session->conversation;
     conversation->setShotIdForCurrentTurn(0);
     const auto index = m_manager.conversationIndex();
     if (index.isEmpty()) {
         conversation->setStorageKey(QString());
         conversation->setContextLabel(QString());
-        if (!conversation || m_sessions.value(clientId).conversation != conversation) return;
         conversation->resetInMemory();
     } else {
         const auto& recent = index.first();
         conversation->setStorageKey(recent.key);
         conversation->setContextLabel(recent.label());
-        if (!conversation || m_sessions.value(clientId).conversation != conversation) return;
         conversation->loadFromStorage();
     }
     finish(clientId, requestId, operation, true);

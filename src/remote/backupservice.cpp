@@ -70,21 +70,12 @@ QString BackupService::execute(const QString& operation, const QVariantMap& argu
     QVariantMap ownedArguments = arguments;
     ownedArguments.remove(QStringLiteral("clientId"));
     const bool fileOperation = BackupOperationPolicy::isFileOperation(operation);
-    if (fileOperation) {
-        if (m_clientId.isEmpty()) {
-            const QPointer<BackupService> guard(this);
-            QMetaObject::invokeMethod(this, [guard, id, operation] {
-                if (guard) emit guard->operationCompleted(id, operation, false, {},
-                                                          QStringLiteral("clientUnavailable"));
-            }, Qt::QueuedConnection);
-            return id;
-        }
-    }
     const auto reject = [this, id, operation](const QString& reason) {
         QMetaObject::invokeMethod(this, [this, id, operation, reason] {
             emit operationCompleted(id, operation, false, {}, reason);
         }, Qt::QueuedConnection);
     };
+    if (fileOperation && m_clientId.isEmpty()) { reject(QStringLiteral("clientUnavailable")); return id; }
     if (!connected() || !m_state->ready()) { reject(QStringLiteral("disconnected")); return id; }
     if (m_pending.size() >= 8) { reject(QStringLiteral("tooManyRequests")); return id; }
     if (!BackupOperationPolicy::supported(operation)

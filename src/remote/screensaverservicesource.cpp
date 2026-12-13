@@ -148,19 +148,19 @@ void NativeScreensaverServiceSource::importMedia(QString requestId, QString tran
         return;
     }
     const QPointer<NativeScreensaverServiceSource> guard(this);
-    const auto reject = [guard, requestId, transferId](const QString& reason) {
+    const auto reject = [this, requestId, transferId](const QString& reason) {
         // A refused consumer must release its complete staging capability too;
         // otherwise the common uploader stays occupied until its idle expiry.
-        if (guard->m_importService) {
-            auto abandoned = guard->m_importService->takeCompletedTransfer(transferId, QStringLiteral("personalMediaFile"));
+        if (m_importService) {
+            auto abandoned = m_importService->takeCompletedTransfer(transferId, QStringLiteral("personalMediaFile"));
         }
-        if (guard->m_mediaImportId == requestId) {
-            guard->m_mediaImportId.clear();
-            guard->m_mediaImportClient.clear();
-            guard->m_mediaWorkerInFlight = false;
-            guard->m_mediaCancelled.reset();
+        if (m_mediaImportId == requestId) {
+            m_mediaImportId.clear();
+            m_mediaImportClient.clear();
+            m_mediaWorkerInFlight = false;
+            m_mediaCancelled.reset();
         }
-        guard->finish(requestId, QStringLiteral("import-media"), false, {}, reason);
+        finish(requestId, QStringLiteral("import-media"), false, {}, reason);
     };
     if (!m_clients.contains(clientId)) { reject(QStringLiteral("clientUnavailable")); return; }
     if (!m_manager || !m_importService || !QCoreApplication::instance()) {

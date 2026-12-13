@@ -1074,8 +1074,8 @@ private slots:
         }
         QTRY_VERIFY(f.network.requests.size() >= 2);
         QTRY_VERIFY(f.network.findChildren<QNetworkReply*>().isEmpty() && f.shots.isDbWorkIdle());
-        // The uploader checks the bag on its own thread, which isDbWorkIdle() does not
-        // count, so the idle wait above can return before the link is written.
+        // The uploader hops between the history worker and the main thread, so the
+        // worker and the network can both be idle before the link is written.
         const auto bagId = [&](qint64 localId) {
             QString id;
             withRawDb(f.path, "viz_post", [&](QSqlDatabase& db) {

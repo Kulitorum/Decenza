@@ -32,8 +32,48 @@ class tst_ShotServerSettingsPolicy final : public QObject
 {
     Q_OBJECT
 private slots:
-
     void init() { QTest::failOnWarning(); }
+
+    void detachFailsPendingAndRebindReachesOnlyTheNewSource()
+    {
+        PendingShotServerSettingsServiceSource firstSource, secondSource;
+        QRemoteObjectHost firstHost, secondHost;
+        QVERIFY(firstHost.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
+        QVERIFY(secondHost.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
+        QVERIFY(firstHost.enableRemoting<ShotServerSettingsStateSourceAPI>(&firstSource));
+        QVERIFY(secondHost.enableRemoting<ShotServerSettingsStateSourceAPI>(&secondSource));
+        QRemoteObjectNode firstClient, secondClient;
+        QVERIFY(firstClient.connectToNode(firstHost.hostUrl()));
+        QVERIFY(secondClient.connectToNode(secondHost.hostUrl()));
+        QQmlEngine engine;
+        QScopedPointer<ShotServerSettingsService> service(ShotServerSettingsService::create(&engine, nullptr));
+        service->setNode(&firstClient);
+        QTRY_VERIFY(service->ready());
+        QSignalSpy completed(service.data(), &ShotServerSettingsService::operationCompleted);
+
+        const QString firstId = service->execute(QStringLiteral("resetTotpSecret"));
+        QTRY_COMPARE(completed.size(), 1);
+        QVERIFY(completed.first().at(2).toBool());
+        QCOMPARE(firstSource.requests, QStringList{firstId});
+
+        const QString retiredId = service->execute(QStringLiteral("resetTotpSecret"));
+        service->setNode(nullptr);
+        QTRY_COMPARE(completed.size(), 2);
+        QCOMPARE(completed.at(1).at(0).toString(), retiredId);
+        QVERIFY(!completed.at(1).at(2).toBool());
+        QCOMPARE(completed.at(1).at(4).toString(), QStringLiteral("disconnected"));
+
+        service->setNode(&secondClient);
+        QTRY_VERIFY(service->ready());
+        const QString freshId = service->execute(QStringLiteral("resetTotpSecret"));
+        QTRY_COMPARE(completed.size(), 3);
+        QCOMPARE(completed.last().at(0).toString(), freshId);
+        QVERIFY(completed.last().at(2).toBool());
+        QCOMPARE(secondSource.requests, QStringList{freshId});
+        QVERIFY(!firstSource.requests.contains(freshId));
+        QVERIFY(!service->busy());
+    }
+
     void requestIdsAreCanonical()
     {
         const QString id = QStringLiteral("f439d89b-028c-4b72-a1c2-52a811f351ee");

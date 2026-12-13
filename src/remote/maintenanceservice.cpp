@@ -149,18 +149,17 @@ QString MaintenanceService::execute(const QString& operation, const QVariantMap&
         }, Qt::QueuedConnection);
         return id;
     }
-    const QPointer<MaintenanceService> guard(this);
     const qint64 expectedRevision = m_revision;
     const QPointer<MaintenanceStateReplica> requestedState = m_state;
     m_pending.insert(id, operation);
     emit busyChanged();
-    QMetaObject::invokeMethod(guard.data(), [guard, requestedState, id, operation, arguments, expectedRevision] {
-        if (guard->m_pending.value(id) != operation) return;
-        if (!requestedState || requestedState != guard->m_state || !guard->connected()) {
-            guard->m_pending.remove(id);
-            emit guard->busyChanged();
-            const qint64 currentRevision = guard->revision();
-            emit guard->operationCompleted(id, operation, false, {}, QStringLiteral("disconnected"), currentRevision);
+    QMetaObject::invokeMethod(this, [this, requestedState, id, operation, arguments, expectedRevision] {
+        if (m_pending.value(id) != operation) return;
+        if (!requestedState || requestedState != m_state || !connected()) {
+            m_pending.remove(id);
+            emit busyChanged();
+            const qint64 currentRevision = revision();
+            emit operationCompleted(id, operation, false, {}, QStringLiteral("disconnected"), currentRevision);
             return;
         }
         requestedState->execute(id, operation, arguments, expectedRevision);

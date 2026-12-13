@@ -189,14 +189,13 @@ void ComparisonService::shiftWindowRight()
 
 void ComparisonService::requestSnapshot()
 {
-    const QPointer<ComparisonService> guard(this);
     const QPointer<ComparisonStateReplica> requestedState = m_state;
     const quint64 generation = ++m_generation;
     m_activeRequestId.clear();
     m_snapshot.clear();
     setError({});
     emit shotsChanged();
-    if (!requestedState || !connected()) {
+    if (!connected()) {
         const bool wasLoading = m_loading;
         m_loading = false;
         if (wasLoading)
@@ -210,13 +209,11 @@ void ComparisonService::requestSnapshot()
         m_loading = true;
         emit loadingChanged();
     }
-    QMetaObject::invokeMethod(guard.data(), [guard, requestedState, generation, requestId] {
-        if (guard->m_generation != generation
-            || guard->m_activeRequestId != requestId
-            || !requestedState || requestedState != guard->m_state || !guard->connected())
+    QMetaObject::invokeMethod(this, [this, requestedState, generation, requestId] {
+        if (m_generation != generation || m_activeRequestId != requestId
+            || !requestedState || requestedState != m_state || !connected())
             return;
-        requestedState->query(requestId, guard->m_selectedShotIds,
-                              guard->m_baseShotId, guard->m_windowStart);
+        requestedState->query(requestId, m_selectedShotIds, m_baseShotId, m_windowStart);
     }, Qt::QueuedConnection);
 }
 

@@ -124,23 +124,22 @@ QString CalibrationService::execute(const QString& operation, const QVariantMap&
         reject(QStringLiteral("busy"));
         return id;
     }
-    const QPointer<CalibrationService> guard(this);
     const QPointer<CalibrationStateReplica> requestedState = m_state;
     const qint64 expectedRevision = m_revision;
     m_pending.insert(id, operation);
     if (!m_busy) { m_busy = true; emit busyChanged(); }
-    QMetaObject::invokeMethod(guard.data(), [guard, requestedState, id, operation, arguments, expectedRevision] {
-        if (guard->m_pending.value(id) != operation) return;
-        if (!requestedState || requestedState != guard->m_state || !guard->connected()) {
-            guard->m_pending.remove(id);
-            guard->m_error = QStringLiteral("disconnected");
-            if (guard->m_busy != guard->busy()) {
-                guard->m_busy = guard->busy();
-                emit guard->busyChanged();
+    QMetaObject::invokeMethod(this, [this, requestedState, id, operation, arguments, expectedRevision] {
+        if (m_pending.value(id) != operation) return;
+        if (!requestedState || requestedState != m_state || !connected()) {
+            m_pending.remove(id);
+            m_error = QStringLiteral("disconnected");
+            if (m_busy != busy()) {
+                m_busy = busy();
+                emit busyChanged();
             }
-            emit guard->stateChanged();
-            const qint64 revision = guard->m_revision;
-            emit guard->operationCompleted(id, operation, false, {}, guard->m_error, revision);
+            emit stateChanged();
+            const qint64 revision = m_revision;
+            emit operationCompleted(id, operation, false, {}, m_error, revision);
             return;
         }
         requestedState->execute(id, operation, arguments, expectedRevision);

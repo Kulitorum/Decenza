@@ -17,7 +17,6 @@
 #include <QFile>
 #include <QImage>
 #include <QJsonObject>
-#include <QPointer>
 #include <QStandardPaths>
 #include <QtTest>
 
