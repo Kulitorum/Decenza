@@ -32,33 +32,17 @@
 //     both "WaterLevel".
 // Between those two and `[BLE DE1]`/`[DE1]`, this file carried nine distinct
 // prefixes before this change, not five.
-//
-// DEBUG uses the _STDERR_ variants (no `emit logMessage`) so DEBUG detail stops
-// flowing into the connections-page DE1 view. Note what that view is TODAY: an
-// unfiltered `de1LogText.text += message` with no level, no cap and no Clear
-// button (SettingsConnectionsTab.qml), so every DEBUG line grew a QML string for
-// the process lifetime. Sourcing it from the system log at INFO+ is task 5.1/5.2
-// of the openspec change; this anticipates that contract rather than waiting for
-// it, and shrinks an unbounded accumulation meanwhile.
-#define DEVICE_LOG(msg)         DE1_LOG_STDERR_TAGGED("Device", msg)
+#define DEVICE_LOG(msg)         DE1_LOG_TAGGED("Device", msg)
 #define DEVICE_INFO(msg)        DE1_INFO_TAGGED("Device", msg)
 #define DEVICE_WARN(msg)        DE1_WARN_TAGGED("Device", msg)
-// The two _WARN_STDERR aliases are NOT a tier choice — they are required. Their
-// only call sites are the const members dropDeviceWriteIfFirmwareFlash() and
-// dropIfFirmwareFlashInProgress(), and `logMessage` is declared non-const
-// (de1device.h:361) so `emit logMessage(...)` will not compile in one. (Not a moc
-// limitation, which this comment used to claim without a citation — moc emits a
-// const signal fine, qtbase/src/tools/moc/generator.cpp:1297-1300.)
-#define DEVICE_WARN_STDERR(msg) DE1_WARN_STDERR_TAGGED("Device", msg)
-#define MMR_LOG(msg)            DE1_LOG_STDERR_TAGGED("MMR", msg)
+#define MMR_LOG(msg)            DE1_LOG_TAGGED("MMR", msg)
 #define MMR_WARN(msg)           DE1_WARN_TAGGED("MMR", msg)
-#define MMR_WARN_STDERR(msg)    DE1_WARN_STDERR_TAGGED("MMR", msg)
-#define FW_LOG(msg)             DE1_LOG_STDERR_TAGGED("Firmware", msg)
+#define FW_LOG(msg)             DE1_LOG_TAGGED("Firmware", msg)
 #define FW_WARN(msg)            DE1_WARN_TAGGED("Firmware", msg)
-#define PHASE_LOG(msg)          DE1_LOG_STDERR_TAGGED("Phase", msg)
-#define WATER_LOG(msg)          DE1_LOG_STDERR_TAGGED("WaterLevel", msg)
-#define DESCALE_LOG(msg)        DE1_LOG_STDERR_TAGGED("Descale", msg)
-#define SHOTSETTINGS_LOG(msg)   DE1_LOG_STDERR_TAGGED("ShotSettings", msg)
+#define PHASE_LOG(msg)          DE1_LOG_TAGGED("Phase", msg)
+#define WATER_LOG(msg)          DE1_LOG_TAGGED("WaterLevel", msg)
+#define DESCALE_LOG(msg)        DE1_LOG_TAGGED("Descale", msg)
+#define SHOTSETTINGS_LOG(msg)   DE1_LOG_TAGGED("ShotSettings", msg)
 #include <QStringList>
 #include <chrono>
 #include <memory>
@@ -144,8 +128,6 @@ void DE1Device::setTransport(DE1Transport* transport) {
                 this, &DE1Device::errorOccurred);
         connect(m_transport, &DE1Transport::de1LinkFault,
                 this, &DE1Device::de1LinkFault);
-        connect(m_transport, &DE1Transport::logMessage,
-                this, &DE1Device::logMessage);
     }
 
     if (wasConnected != isConnected()) {
@@ -2193,7 +2175,7 @@ void DE1Device::setFirmwareFlashInProgress(bool inProgress) {
 
 bool DE1Device::dropDeviceWriteIfFirmwareFlash(const char* label) const {
     if (!m_firmwareFlashInProgress) return false;
-    DEVICE_WARN_STDERR(QStringLiteral("%1 DROPPED (firmware flash in progress)")
+    DEVICE_WARN(QStringLiteral("%1 DROPPED (firmware flash in progress)")
                            .arg(QString::fromLatin1(label)));
     return true;
 }
@@ -2202,7 +2184,7 @@ bool DE1Device::dropIfFirmwareFlashInProgress(uint32_t address, uint32_t value,
                                               const QString& reason,
                                               const char* label) const {
     if (!m_firmwareFlashInProgress) return false;
-    MMR_WARN_STDERR(QStringLiteral("%1 DROPPED (firmware flash in progress): %2%3")
+    MMR_WARN(QStringLiteral("%1 DROPPED (firmware flash in progress): %2%3")
                         .arg(QString::fromLatin1(label),
                              DE1::MMR::describeRegister(address, value),
                              reason.isEmpty() ? QString()

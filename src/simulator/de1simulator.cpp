@@ -23,12 +23,9 @@
 // showed an ENTIRELY EMPTY DE1 log. Nothing else fills it in simulator mode either:
 // BLE is disabled, so BLEManager's scan/permission/"Found DE1" lines never fire.
 // The machine that the whole page is about was the one thing it could not report.
-//
-// STDERR variants because DE1Simulator has no logMessage signal. It needs none —
-// the marker is what makes these findable, in the view and in a submitted log.
-#define SIM_LOG(msg)  DE1_LOG_STDERR_TAGGED("Simulator", msg)
-#define SIM_INFO(msg) DE1_INFO_STDERR_TAGGED("Simulator", msg)
-#define SIM_WARN(msg) DE1_WARN_STDERR_TAGGED("Simulator", msg)
+#define SIM_LOG(msg)  DE1_LOG_TAGGED("Simulator", msg)
+#define SIM_INFO(msg) DE1_INFO_TAGGED("Simulator", msg)
+#define SIM_WARN(msg) DE1_WARN_TAGGED("Simulator", msg)
 
 DE1Simulator::DE1Simulator(QObject* parent)
     : QObject(parent)

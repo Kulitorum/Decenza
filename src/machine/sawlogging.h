@@ -19,10 +19,6 @@
 // different code. The stop and what the shot settled at are INFO, once per shot;
 // per-sample settling and model inputs are DEBUG.
 
-#define SAW_LOG_TAGGED(tag, msg)  DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_SAW, tag, msg, qDebug)
-#define SAW_INFO_TAGGED(tag, msg) DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_SAW, tag, msg, qInfo)
-#define SAW_WARN_TAGGED(tag, msg) DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_SAW, tag, msg, qWarning)
-
 #define SAW_LOG_STDERR(tag, msg) \
     DECENZA_SUBSYS_LOG_STDERR(DECENZA_LOG_MARKER_SAW, tag, msg, qDebug)
 #define SAW_INFO_STDERR(tag, msg) \

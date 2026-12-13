@@ -27,9 +27,6 @@ SmartChefScale::SmartChefScale(ScaleBleTransport* transport, QObject* parent)
                 this, &SmartChefScale::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &SmartChefScale::onCharacteristicChanged);
-        // Forward transport logs to scale log
-        connect(m_transport, &ScaleBleTransport::logMessage,
-                this, &ScaleDevice::logMessage);
     }
 }
 

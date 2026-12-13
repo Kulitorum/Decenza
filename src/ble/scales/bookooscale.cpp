@@ -30,9 +30,6 @@ BookooScale::BookooScale(ScaleBleTransport* transport, QObject* parent)
                 this, &BookooScale::onCharacteristicChanged);
         connect(m_transport, &ScaleBleTransport::notificationsEnabled,
                 this, &BookooScale::onNotificationsEnabled);
-        // Forward transport logs to scale log
-        connect(m_transport, &ScaleBleTransport::logMessage,
-                this, &ScaleDevice::logMessage);
     }
 }
 

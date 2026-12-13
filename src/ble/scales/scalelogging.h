@@ -18,15 +18,11 @@
 // SCALE_LOG/INFO/WARN(prefix, msg) are the BLE-driver shorthand, tagging
 // "BLE <prefix>".
 
-#define SCALE_LOG_TAGGED(tag, msg)  DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_SCALE, tag, msg, qDebug)
-#define SCALE_INFO_TAGGED(tag, msg) DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_SCALE, tag, msg, qInfo)
-#define SCALE_WARN_TAGGED(tag, msg) DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_SCALE, tag, msg, qWarning)
-
-#define SCALE_LOG_STDERR_TAGGED(tag, msg) \
+#define SCALE_LOG_TAGGED(tag, msg) \
     DECENZA_SUBSYS_LOG_STDERR(DECENZA_LOG_MARKER_SCALE, tag, msg, qDebug)
-#define SCALE_INFO_STDERR_TAGGED(tag, msg) \
+#define SCALE_INFO_TAGGED(tag, msg) \
     DECENZA_SUBSYS_LOG_STDERR(DECENZA_LOG_MARKER_SCALE, tag, msg, qInfo)
-#define SCALE_WARN_STDERR_TAGGED(tag, msg) \
+#define SCALE_WARN_TAGGED(tag, msg) \
     DECENZA_SUBSYS_LOG_STDERR(DECENZA_LOG_MARKER_SCALE, tag, msg, qWarning)
 
 #define SCALE_LOG_STDERR_DYN(tag, msg) \

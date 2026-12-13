@@ -8,9 +8,9 @@
 #include <QNetworkRequest>
 #include <QUrl>
 
-#define CLOUD_LOG(msg) REFRACTOMETER_LOG_STDERR_TAGGED("DiFluid Cloud", msg)
-#define CLOUD_INFO(msg) REFRACTOMETER_INFO_STDERR_TAGGED("DiFluid Cloud", msg)
-#define CLOUD_WARN(msg) REFRACTOMETER_WARN_STDERR_TAGGED("DiFluid Cloud", msg)
+#define CLOUD_LOG(msg) REFRACTOMETER_LOG_TAGGED("DiFluid Cloud", msg)
+#define CLOUD_INFO(msg) REFRACTOMETER_INFO_TAGGED("DiFluid Cloud", msg)
+#define CLOUD_WARN(msg) REFRACTOMETER_WARN_TAGGED("DiFluid Cloud", msg)
 
 namespace {
 

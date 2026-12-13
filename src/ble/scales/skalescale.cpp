@@ -27,9 +27,6 @@ SkaleScale::SkaleScale(ScaleBleTransport* transport, QObject* parent)
                 this, &SkaleScale::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &SkaleScale::onCharacteristicChanged);
-        // Forward transport logs to scale log
-        connect(m_transport, &ScaleBleTransport::logMessage,
-                this, &ScaleDevice::logMessage);
     }
 }
 

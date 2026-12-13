@@ -41,7 +41,7 @@ What each lens found:
 **1. Ledger before edits.** The survey writes `ledger.md` in this change directory: subsystem, lens, location, lines removable, risk class, evidence, status, pull request. Nothing is edited from a finding that is not in the ledger.
 Alternative: fix as found. Rejected because finder output overstates, and a second read of each candidate is cheaper before the edit than after.
 
-**2. One lens per pull request, and one subsystem where the cuts need reading.** This is the one-concern rule from `CONTRIBUTING.md`, and it makes each pull request checkable by one method. Comment trims go one subsystem at a time so the cuts can be read. Dead code goes in a single pull request (decided 2026-12-10): every row is checked the same way, by a search for the removed name, and splitting it would multiply the audit and review rounds without making any row easier to check.
+**2. One lens per pull request, and one subsystem where the cuts need reading.** This is the one-concern rule from `CONTRIBUTING.md`, and it makes each pull request checkable by one method. Comment trims go a few related subsystems at a time, about 2,500 to 3,500 lines, so the cuts can still be read (revised 2026-12-13 from one subsystem each, which would have meant eleven pull requests). Dead code goes in a single pull request (decided 2026-12-10): every row is checked the same way, by a search for the removed name, and splitting it would multiply the audit and review rounds without making any row easier to check.
 Alternative: one pull request per subsystem across all lenses. Rejected because a comment-only pull request can be verified mechanically and a mixed one cannot.
 
 **3. Comment-only pull requests are verified by a comment-stripped diff.** A script strips comments from the before and after trees; the diff must be empty. Review then only has to confirm that no fact was lost.
@@ -63,14 +63,14 @@ A citation whose premise the design has since moved past counts as no citation. 
 
 **7. The HTTP question is a spike with a written finding.** It answers: does `QHttpServer` build on all five platforms, does it cover TLS, WebSocket upgrade, streamed uploads and the auth flow, and how many lines would go. Adoption is its own change.
 
-**8. Verification per pull request.** Qt Creator build (which includes the QML lint gate) and the full test suite, plus reading the `text-invariants` run. A QML change that touches a delegate or its base type also needs the affected screen opened.
+**8. Verification per pull request.** Qt Creator build (which includes the QML lint gate) and the full test suite, plus reading the `text-invariants` run. A comment-only pull request instead shows a comment-stripped diff with no code differences, which proves the compiled code is unchanged, so it needs no build or suite run. A QML change that touches a delegate or its base type also needs the affected screen opened.
 
 **9. Progress is net lines removed from `src/` and `qml/`,** counted by the same scripts that produced the baseline and recorded in the ledger per pull request. No target is set: only the comment and duplication estimates exist, and both are rough.
 
 ## Risks / Trade-offs
 
 - [Dead-code finder reports code that QML, a string dispatch, a `.rep` file or JNI still reaches] → Each candidate is searched across QML, string literals, `.rep`, Java and Swift before it enters the ledger as removable.
-- [A comment trim drops a fact someone needs] → Sources and measurements are never cut; pull requests are one subsystem each so the cuts can be read.
+- [A comment trim drops a fact someone needs] → Sources and measurements are never cut; pull requests are sized so the cuts can be read.
 - [A branch judged unreachable is reachable] → The pull request lists every caller read. Where the proof is not complete, the item is classed improbable instead.
 - [Estimates rest on small samples] → The survey replaces them with per-subsystem counts before work is ordered.
 - [Wide edits collide with feature branches] → Small pull requests, and a subsystem with an open pull request waits.

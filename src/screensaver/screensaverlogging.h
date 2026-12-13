@@ -16,13 +16,6 @@
 // wake, and persisted to NSUserDefaults so a crash while dimmed recovers on the
 // next launch; "stuck dim" turns on which of those three happened.
 
-#define SCREENSAVER_LOG_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_SCREENSAVER, tag, msg, qDebug)
-#define SCREENSAVER_INFO_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_SCREENSAVER, tag, msg, qInfo)
-#define SCREENSAVER_WARN_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_SCREENSAVER, tag, msg, qWarning)
-
 #define SCREENSAVER_LOG_STDERR(tag, msg) \
     DECENZA_SUBSYS_LOG_STDERR(DECENZA_LOG_MARKER_SCREENSAVER, tag, msg, qDebug)
 #define SCREENSAVER_INFO_STDERR(tag, msg) \

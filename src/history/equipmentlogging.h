@@ -21,13 +21,6 @@
 // equipment_id (#1713). The INFO line naming which branch ran is the point of the
 // marker. Not under a device marker: no package owns a transport.
 
-#define EQUIP_LOG_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_EQUIPMENT, tag, msg, qDebug)
-#define EQUIP_INFO_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_EQUIPMENT, tag, msg, qInfo)
-#define EQUIP_WARN_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_EQUIPMENT, tag, msg, qWarning)
-
 #define EQUIP_LOG_STDERR(tag, msg) \
     DECENZA_SUBSYS_LOG_STDERR(DECENZA_LOG_MARKER_EQUIPMENT, tag, msg, qDebug)
 #define EQUIP_INFO_STDERR(tag, msg) \

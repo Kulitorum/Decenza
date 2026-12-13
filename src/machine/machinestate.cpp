@@ -19,10 +19,9 @@
 #include <QMetaEnum>
 #include <QUuid>
 
-// MachineState carries no logMessage signal, so the stderr form. Aliased, never
-// copied — see de1logging.h.
-#define STANDBY_LOG(msg)  DE1_LOG_STDERR_TAGGED("StandbySwitch", msg)
-#define STANDBY_INFO(msg) DE1_INFO_STDERR_TAGGED("StandbySwitch", msg)
+// Aliased, never copied — see de1logging.h.
+#define STANDBY_LOG(msg)  DE1_LOG_TAGGED("StandbySwitch", msg)
+#define STANDBY_INFO(msg) DE1_INFO_TAGGED("StandbySwitch", msg)
 
 MachineState::MachineState(DE1Device* device, QObject* parent)
     : QObject(parent)
@@ -1030,7 +1029,7 @@ void MachineState::onScaleWeightSample(double weight) {
         // anywhere saying why.
         if (!m_settleWaitLogged) {
             m_settleWaitLogged = true;
-            SCALE_INFO_STDERR_TAGGED("AutoTare",
+            SCALE_INFO_TAGGED("AutoTare",
                 QStringLiteral("Cup placed during %1 (weight %2 g) — holding tare until the "
                                "reading settles (spread %3, needs under %4 g across "
                                "%5 samples)")
@@ -1054,7 +1053,7 @@ void MachineState::onScaleWeightSample(double weight) {
     // The samples still in flight carry the pre-tare weight; announcing a hold on
     // them would describe a wait that is not happening.
     m_settleWaitLogged = true;
-    SCALE_INFO_STDERR_TAGGED("AutoTare",
+    SCALE_INFO_TAGGED("AutoTare",
         QStringLiteral("Cup placed during %1 (weight %2 g) — taring")
             .arg(phaseString()).arg(weight, 0, 'f', 1));
     tareScale();

@@ -44,9 +44,6 @@ DecentScale::DecentScale(ScaleBleTransport* transport, QObject* parent)
                 this, &DecentScale::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &DecentScale::onCharacteristicChanged);
-        // Forward transport logs to scale log
-        connect(m_transport, &ScaleBleTransport::logMessage,
-                this, &ScaleDevice::logMessage);
     }
 }
 

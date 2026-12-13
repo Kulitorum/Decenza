@@ -316,39 +316,27 @@ private slots:
 
     void decentFirmwareVersionLoggedOnceOnFirstLedResponse() {
         // Current openscale source (include/config.h:29) is `FW: 3.0.9` →
-        // wire bytes 0x03 0x09. Verify the exact decode, and verify
-        // mechanically (via QSignalSpy on logMessage — see SCALE_LOG in
-        // scalelogging.h, which emits logMessage alongside qDebug) that
-        // the second identical packet does NOT re-log.
+        // wire bytes 0x03 0x09. Verify the exact decode, and that the second
+        // identical packet does NOT re-log.
         DecentScale scale(nullptr);
         auto pkt = buildDecentLedResponse(50, 3, 0, 9);
         QCOMPARE(static_cast<uint8_t>(pkt[5]), uint8_t(0x03));
         QCOMPARE(static_cast<uint8_t>(pkt[6]), uint8_t(0x09));
 
-        QSignalSpy logSpy(&scale, &ScaleDevice::logMessage);
+        MessageCapture log;
 
         QTest::ignoreMessage(QtDebugMsg, QRegularExpression(".*Battery byte d\\[4\\]=.*"));
         QTest::ignoreMessage(QtDebugMsg,
             QRegularExpression(".*Firmware version: 3\\.0\\.9 \\(raw 0x03 0x09\\).*"));
         scale.onCharacteristicChanged(Scale::Decent::READ, pkt);
 
-        // Count "Firmware version" log emissions after the first packet —
-        // exactly one expected.
-        const auto firmwareLogCount = [&logSpy]() {
-            int n = 0;
-            for (const auto& args : logSpy) {
-                if (args.value(0).toString().contains(QStringLiteral("Firmware version:")))
-                    ++n;
-            }
-            return n;
-        };
-        QCOMPARE(firmwareLogCount(), 1);
+        QCOMPARE(log.count(QStringLiteral("Firmware version:")), 1);
 
         // Second identical packet: no new "Firmware version" log line. If
         // dedup regresses, this QCOMPARE fires (and the unsuppressed qDebug
         // would also appear in test output).
         scale.onCharacteristicChanged(Scale::Decent::READ, pkt);
-        QCOMPARE(firmwareLogCount(), 1);
+        QCOMPARE(log.count(QStringLiteral("Firmware version:")), 1);
     }
 
     void decentFirmwareVersionBcdMajor() {

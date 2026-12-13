@@ -13,8 +13,7 @@
 //
 // Separate from [Scale] and [DE1] because the adapter is beneath both: a radio
 // that is off or wedged is not a scale fault, and filing it there sends a reader
-// to the wrong file. These _TAGGED names write stderr only: nothing here has a
-// logMessage signal.
+// to the wrong file.
 #define BT_LOG_TAGGED(tag, msg) \
     DECENZA_SUBSYS_LOG_STDERR(DECENZA_LOG_MARKER_BLUETOOTH, tag, msg, qDebug)
 #define BT_INFO_TAGGED(tag, msg) \

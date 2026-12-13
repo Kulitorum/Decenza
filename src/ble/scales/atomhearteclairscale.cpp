@@ -28,9 +28,6 @@ AtomheartEclairScale::AtomheartEclairScale(ScaleBleTransport* transport, QObject
                 this, &AtomheartEclairScale::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &AtomheartEclairScale::onCharacteristicChanged);
-        // Forward transport logs to scale log
-        connect(m_transport, &ScaleBleTransport::logMessage,
-                this, &ScaleDevice::logMessage);
     }
 
     // Watchdog fires if no weight updates arrive after enabling notifications

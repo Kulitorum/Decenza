@@ -2100,7 +2100,7 @@ int main(int argc, char *argv[])
             usbScaleManager.stopPolling();
             // Without this a submitted log carries no USB lines at all, and "off"
             // reads exactly like "broken".
-            SCALE_INFO_STDERR_TAGGED("USB Scale",
+            SCALE_INFO_TAGGED("USB Scale",
                 QStringLiteral("Scanning disabled (Settings > Connections > Scan for USB "
                                "devices). Hotplug and Scan for Devices still work."));
         }
@@ -2604,12 +2604,6 @@ int main(int argc, char *argv[])
         }
     });
 
-    // No DE1Device::logMessage forwarder. It existed to feed the connections-page
-    // DE1 view through BLEManager::de1LogMessage, a signal that reached that window
-    // and nothing else — so everything sent through it was missing from every log a
-    // user submitted. DE1Device's macros already write each line to the system log
-    // carrying [DE1][<source>], which is what the view now reads.
-
 #ifndef Q_OS_IOS
     // When USB DE1 discovered: disconnect BLE, switch to USB transport
     QObject::connect(&usbManager, &USBManager::de1Discovered,
@@ -2631,9 +2625,6 @@ int main(int argc, char *argv[])
             // Resume BLE scanning to find DE1 via Bluetooth
             bleManager.startScan();
         });
-
-    // No USBManager::logMessage forwarder either — same reason. USB_LOG/INFO/WARN
-    // already carry [DE1][USB].
 #endif
 
     // Scale auto-reconnect after disconnect: backoff ramp 5s → 30s → 60s, then
@@ -3722,11 +3713,6 @@ int main(int argc, char *argv[])
         settings.setSavedRefractometerName(device.name());
         bleManager.setSavedRefractometerAddress(getDeviceIdentifier(device), device.name());
 
-        // No logMessage forwarder. The R1_LOG/R2_INFO/R2_WARN macros already write
-        // each line to the system log carrying [Refractometer][BLE DiFluidRx], which
-        // is both what the connections view reads and what a user submits. This
-        // connection existed only to copy them into the private buffer.
-
         // Surface actionable measurement errors ("No liquid detected", "Beyond
         // range", …) to the error dialog. requestMeasurement() is user-initiated
         // (Post-Shot Review / Settings buttons), so an error here is a direct
@@ -4073,13 +4059,6 @@ int main(int argc, char *argv[])
                      [&bleManager]() {
         bleManager.onUsbProbeFinished();
     });
-
-    // No UsbScaleManager::logMessage forwarders. There were TWO of them — one into
-    // the scale log, one into the DE1 log — because the USB scale is diagnosed from
-    // both panels and neither view could read the other's channel. That was the
-    // whole problem: a line had to be copied per view, and 73 hand-rolled prefixes
-    // with 21 drifted qDebug/emit pairs grew out of the same gap. Every line now
-    // carries [Scale][USB Scale] once, in the system log, which both views read.
 #endif // !Q_OS_IOS
 
     // Load saved scale address for direct wake connection. Read from the
@@ -4352,7 +4331,7 @@ int main(int argc, char *argv[])
         // distinguished "simulated machine attached" from "no machine at all" —
         // the simulator is also why no real DE1 will ever appear, which is the
         // question a reader of that log is most likely to be asking.
-        DE1_INFO_STDERR_TAGGED("Simulator",
+        DE1_INFO_TAGGED("Simulator",
             QStringLiteral("Simulated DE1 attached — no real machine will be "
                            "scanned for or connected this session"));
 

@@ -258,12 +258,6 @@ signals:
      */
     void error(const QString& message);
 
-
-    /**
-     * Emitted for debug logging (shown in UI and written to log file).
-     */
-    void logMessage(const QString& message);
-
 protected:
     // Default no-op: only QtScaleBleTransport (Android/desktop) requests connection
     // priority. Reached through setLinkRole() only.

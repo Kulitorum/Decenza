@@ -121,5 +121,4 @@ signals:
     void errorOccurred(const QString& error);
     // The device answered at connect, but not as this driver expects.
     void connectFailed(const QString& error);
-    void logMessage(const QString& message);
 };

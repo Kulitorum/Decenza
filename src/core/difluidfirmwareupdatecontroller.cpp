@@ -14,8 +14,8 @@
 #include <QtGlobal>
 
 
-#define UPDATE_INFO(msg) REFRACTOMETER_INFO_STDERR_TAGGED("DiFluid Update", msg)
-#define UPDATE_WARN(msg) REFRACTOMETER_WARN_STDERR_TAGGED("DiFluid Update", msg)
+#define UPDATE_INFO(msg) REFRACTOMETER_INFO_TAGGED("DiFluid Update", msg)
+#define UPDATE_WARN(msg) REFRACTOMETER_WARN_TAGGED("DiFluid Update", msg)
 
 namespace {
 

@@ -501,7 +501,6 @@ signals:
     void shotSettingsReported(double deviceSteamTargetC, int deviceSteamDurationSec,
                               double deviceHotWaterTempC, int deviceHotWaterVolMl,
                               double deviceGroupTargetC);
-    void logMessage(const QString& message);
 
 protected:
     void customEvent(QEvent* event) override;

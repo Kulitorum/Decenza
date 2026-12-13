@@ -1,5 +1,7 @@
 #include <QSignalSpy>
 #include <QtTest>
+
+#include "messagecapture.h"
 #include <QRegularExpression>
 
 #include "ble/protocol/de1characteristics.h"
@@ -164,7 +166,7 @@ private slots:
         const auto key = DiFluidR1::deriveKey(kSalt);
         r1.m_key = key;
         r1.m_phase = DiFluidR1::Phase::Ready;
-        QSignalSpy logSpy(&r1, &RefractometerDevice::logMessage);
+        MessageCapture log;
 
         // RI = 1.20 — below the [1.30, 1.50] band; the out-of-band warning
         // is the behaviour under test.
@@ -173,14 +175,7 @@ private slots:
         const QByteArray pt = makePlaintext(25.0, 2.0, 1.20, 2.0);
         r1.handleMeasurementFrame(encryptUnderTestKey(pt, key));
 
-        bool sawWarning = false;
-        for (const QList<QVariant>& args : logSpy) {
-            if (args.first().toString().contains("outside the plausible band")) {
-                sawWarning = true;
-                break;
-            }
-        }
-        QVERIFY(sawWarning);
+        QVERIFY(log.count(QStringLiteral("outside the plausible band")) > 0);
     }
 
     void handleMeasurementFrame_noRiWarning_inBand() {
@@ -188,16 +183,14 @@ private slots:
         const auto key = DiFluidR1::deriveKey(kSalt);
         r1.m_key = key;
         r1.m_phase = DiFluidR1::Phase::Ready;
-        QSignalSpy logSpy(&r1, &RefractometerDevice::logMessage);
+        MessageCapture log;
 
         // RI = 1.40 — in band.
         const QByteArray pt = makePlaintext(25.0, 2.0, 1.40, 2.0);
         r1.handleMeasurementFrame(encryptUnderTestKey(pt, key));
 
-        for (const QList<QVariant>& args : logSpy) {
-            QVERIFY2(!args.first().toString().contains("outside the plausible band"),
-                     "Should not warn about RI when in band");
-        }
+        QVERIFY2(log.count(QStringLiteral("outside the plausible band")) == 0,
+                 "Should not warn about RI when in band");
     }
 
     void requestMeasurement_isNoOpWhenNotReady() {

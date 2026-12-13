@@ -24,13 +24,6 @@
 // nothing cannot be told from one that never ran. WARN is work discarded, or not
 // drained before exit.
 
-#define STORAGE_LOG_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_STORAGE, tag, msg, qDebug)
-#define STORAGE_INFO_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_STORAGE, tag, msg, qInfo)
-#define STORAGE_WARN_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_STORAGE, tag, msg, qWarning)
-
 #define STORAGE_LOG_STDERR(tag, msg) \
     DECENZA_SUBSYS_LOG_STDERR(DECENZA_LOG_MARKER_STORAGE, tag, msg, qDebug)
 #define STORAGE_INFO_STDERR(tag, msg) \

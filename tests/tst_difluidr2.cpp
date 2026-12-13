@@ -932,7 +932,7 @@ private slots:
         // no divergence detection at all while its name claimed the opposite.
         auto* transport = new MockScaleBleTransport;
         QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
-        QSignalSpy logSpy(r2.data(), &DiFluidR2::logMessage);
+        MessageCapture log;
 
         QByteArray off;
         off.append(static_cast<char>(0x00));
@@ -942,17 +942,14 @@ private slots:
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Auto Test write did not take"));
         r2->handlePacket(buildR2Packet(0x01, 0x01, off));
 
-        bool stated = false;
-        for (const auto& e : logSpy)
-            if (e.at(0).toString().contains(QLatin1String("did not take"))) stated = true;
-        QVERIFY2(stated, "a write that the device did not honour was reported as normal");
+        QVERIFY2(log.count(QStringLiteral("did not take")) > 0, "a write that the device did not honour was reported as normal");
         QVERIFY(!r2->autoTest());
     }
 
     void autoTestEchoMatchingTheRequestIsNotAWarning() {
         auto* transport = new MockScaleBleTransport;
         QScopedPointer<DiFluidR2> r2(connectedDriver(transport));
-        QSignalSpy logSpy(r2.data(), &DiFluidR2::logMessage);
+        MessageCapture log;
 
         r2->handlePacket(buildR2Packet(0x01, 0x01, QByteArray(1, '\0')));  // reads off
         r2->setAutoTest(true);
@@ -961,16 +958,15 @@ private slots:
         r2->handlePacket(buildR2Packet(0x01, 0x01, on));
 
         QVERIFY(r2->autoTest());
-        for (const auto& e : logSpy)
-            QVERIFY2(!e.at(0).toString().contains(QLatin1String("did not take")),
-                     "a write the device honoured was reported as a failure");
+        QVERIFY2(log.count(QStringLiteral("did not take")) == 0,
+                 "a write the device honoured was reported as a failure");
     }
 
     void deviceTestCountEchoDistinguishesAveragedFromSingle() {
         // This setting governs runs the DEVICE starts (physical button, Auto Test).
         // A log reader needs to be able to tell which mode a reading came from.
         DiFluidR2 r2(nullptr);
-        QSignalSpy logSpy(&r2, &DiFluidR2::logMessage);
+        MessageCapture log;
 
         QByteArray three;
         three.append(static_cast<char>(0x03));
@@ -980,16 +976,10 @@ private slots:
         one.append(static_cast<char>(0x01));
         r2.handlePacket(buildR2Packet(0x01, 0x03, one));
 
-        bool sawAveraged = false, sawSingle = false;
-        for (const auto& e : logSpy) {
-            const QString s = e.at(0).toString();
-            if (s.contains(QLatin1String("count is now 3")) && s.contains(QLatin1String("averaged")))
-                sawAveraged = true;
-            if (s.contains(QLatin1String("count is now 1")) && s.contains(QLatin1String("single")))
-                sawSingle = true;
-        }
-        QVERIFY2(sawAveraged, "a device test count above 1 was not reported as averaged");
-        QVERIFY2(sawSingle, "a device test count of 1 was not reported as single");
+        QVERIFY2(log.count(QStringLiteral("count is now 3 (device-started reads are averaged)")) > 0,
+                 "a device test count above 1 was not reported as averaged");
+        QVERIFY2(log.count(QStringLiteral("count is now 1 (device-started reads are single)")) > 0,
+                 "a device test count of 1 was not reported as single");
     }
 
     void deviceTestCountEchoIsNotTreatedAsMeasurement() {
@@ -1633,28 +1623,22 @@ private slots:
         // A loop test re-measures one sample until it settles; an averaged run converges
         // on a mean. Calling a loop reading a "running average" names the wrong thing.
         DiFluidR2 loop(nullptr);
-        QSignalSpy loopLog(&loop, &DiFluidR2::logMessage);
+        MessageCapture log;
         beginMeasuringWithShortWatchdog(loop, 500);
         loop.handlePacket(buildLoopRunPacket(2, tdsPayload(7.65)));
 
-        bool loopSettling = false, loopMislabelled = false;
-        for (const auto& e : loopLog) {
-            const QString s = e.at(0).toString();
-            if (s.contains(QLatin1String("still settling"))) loopSettling = true;
-            if (s.contains(QLatin1String("running average"))) loopMislabelled = true;
-        }
-        QVERIFY2(loopSettling, "loop reading was not described as still settling");
-        QVERIFY2(!loopMislabelled, "loop reading was described as a running average");
+        QVERIFY2(log.count(QStringLiteral("still settling")) > 0,
+                 "loop reading was not described as still settling");
+        QVERIFY2(log.count(QStringLiteral("running average")) == 0,
+                 "loop reading was described as a running average");
 
+        log.clear();
         DiFluidR2 avg(nullptr);
-        QSignalSpy avgLog(&avg, &DiFluidR2::logMessage);
         beginMeasuringWithShortWatchdog(avg, 500);
         avg.handlePacket(buildAveragedRunPacket(3, tdsPayload(7.83)));
 
-        bool avgLabelled = false;
-        for (const auto& e : avgLog)
-            if (e.at(0).toString().contains(QLatin1String("running average"))) avgLabelled = true;
-        QVERIFY2(avgLabelled, "averaged reading was not described as a running average");
+        QVERIFY2(log.count(QStringLiteral("running average")) > 0,
+                 "averaged reading was not described as a running average");
     }
 
     void singleTestIsStillTerminalOnItsOwnResult() {
@@ -1839,17 +1823,15 @@ private slots:
 
     void serialNumberAssembledFromThreeParts() {
         DiFluidR2 r2(nullptr);
-        QSignalSpy logSpy(&r2, &DiFluidR2::logMessage);
+        MessageCapture log;
 
         r2.handlePacket(buildSerialPacket(0, "68B6B"));
         r2.handlePacket(buildSerialPacket(1, "32417"));
         r2.handlePacket(buildSerialPacket(2, "B0000"));
 
         QCOMPARE(r2.m_serialNumber, QStringLiteral("68B6B32417B0000"));
-        bool logged = false;
-        for (const auto& e : logSpy)
-            if (e.at(0).toString().contains(QLatin1String("68B6B32417B0000"))) logged = true;
-        QVERIFY2(logged, "complete serial number was not logged");
+        QVERIFY2(log.count(QStringLiteral("68B6B32417B0000")) > 0,
+                 "complete serial number was not logged");
     }
 
     void serialNumberPartsArrivingOutOfOrder() {
@@ -1865,18 +1847,15 @@ private slots:
 
     void partialSerialNumberIsNotReportedAsIdentity() {
         DiFluidR2 r2(nullptr);
-        QSignalSpy logSpy(&r2, &DiFluidR2::logMessage);
+        MessageCapture log;
 
         r2.handlePacket(buildSerialPacket(0, "68B6B"));
         r2.handlePacket(buildSerialPacket(2, "B0000"));
 
         // Middle part missing: no serial number exists yet.
         QVERIFY(r2.m_serialNumber.isEmpty());
-        for (const auto& e : logSpy) {
-            const QString line = e.at(0).toString();
-            QVERIFY2(!line.contains(QLatin1String("Serial number: ")),
-                     "a partial serial was logged as the device identity");
-        }
+        QVERIFY2(log.count(QStringLiteral("Serial number: ")) == 0,
+                 "a partial serial was logged as the device identity");
     }
 
     void malformedSerialPartIsRejected() {
@@ -1918,28 +1897,22 @@ private slots:
 
         for (const auto& c : cases) {
             DiFluidR2 r2(nullptr);
-            QSignalSpy logSpy(&r2, &DiFluidR2::logMessage);
+            MessageCapture log;
             r2.handlePacket(buildStatusPacket(c.code));
 
-            bool found = false;
-            for (const auto& entry : logSpy)
-                if (entry.at(0).toString().contains(QLatin1String(c.fragment))) found = true;
-            QVERIFY2(found, qPrintable(QString("status %1 was not logged as \"%2\"")
+            QVERIFY2(log.count(QLatin1String(c.fragment)) > 0, qPrintable(QString("status %1 was not logged as \"%2\"")
                                            .arg(c.code).arg(c.fragment)));
         }
     }
 
     void unknownStatusCodeStillLogsItsNumber() {
         DiFluidR2 r2(nullptr);
-        QSignalSpy logSpy(&r2, &DiFluidR2::logMessage);
+        MessageCapture log;
         QSignalSpy measSpy(&r2, &DiFluidR2::measuringChanged);
 
         r2.handlePacket(buildStatusPacket(200));
 
-        bool found = false;
-        for (const auto& entry : logSpy)
-            if (entry.at(0).toString().contains(QLatin1String("200"))) found = true;
-        QVERIFY2(found, "unnamed status code was not logged with its number");
+        QVERIFY2(log.count(QStringLiteral("200")) > 0, "unnamed status code was not logged with its number");
         // An unrecognised status must not move the measurement state machine.
         QCOMPARE(measSpy.count(), 0);
     }
@@ -1947,15 +1920,12 @@ private slots:
     void hardwareErrorNamesTheOnScreenCode() {
         DiFluidR2 r2(nullptr);
         QSignalSpy errorSpy(&r2, &DiFluidR2::errorOccurred);
-        QSignalSpy logSpy(&r2, &DiFluidR2::logMessage);
+        MessageCapture log;
 
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("hardware error.*code 7"));
         r2.handlePacket(buildErrorPacket(3, 7));
 
-        bool found = false;
-        for (const auto& entry : logSpy)
-            if (entry.at(0).toString().contains(QLatin1String("code 7"))) found = true;
-        QVERIFY2(found, "hardware error did not report the code shown on the device screen");
+        QVERIFY2(log.count(QStringLiteral("code 7")) > 0, "hardware error did not report the code shown on the device screen");
         QCOMPARE(errorSpy.count(), 1);
         QCOMPARE(errorSpy.first().first().toString(), QStringLiteral("Error 0x07"));
     }

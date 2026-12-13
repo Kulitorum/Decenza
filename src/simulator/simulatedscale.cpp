@@ -15,11 +15,8 @@
 // `qDebug() << "SimulatedScale: ..."` lines that no [Scale] search returned, so a
 // sim session's scale view showed connects and tares from real hardware and
 // nothing from the scale it was actually using.
-//
-// STDERR variants: ScaleDevice has a logMessage signal, but these three fire from
-// contexts where the paired-emit adds nothing the marker does not already give.
-#define SIMSCALE_INFO(msg) SCALE_INFO_STDERR_TAGGED("Simulator", msg)
-#define SIMSCALE_LOG(msg)  SCALE_LOG_STDERR_TAGGED("Simulator", msg)
+#define SIMSCALE_INFO(msg) SCALE_INFO_TAGGED("Simulator", msg)
+#define SIMSCALE_LOG(msg)  SCALE_LOG_TAGGED("Simulator", msg)
 
 SimulatedScale::SimulatedScale(QObject* parent)
     : ScaleDevice(parent)

@@ -16,13 +16,6 @@
 // internet still works, which presents as a WiFi scale that will not connect; the
 // evidence is network-level (no local port ever bound).
 
-#define NETWORK_LOG_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_NETWORK, tag, msg, qDebug)
-#define NETWORK_INFO_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_NETWORK, tag, msg, qInfo)
-#define NETWORK_WARN_TAGGED(tag, msg) \
-    DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_NETWORK, tag, msg, qWarning)
-
 #define NETWORK_LOG_STDERR(tag, msg) \
     DECENZA_SUBSYS_LOG_STDERR(DECENZA_LOG_MARKER_NETWORK, tag, msg, qDebug)
 #define NETWORK_INFO_STDERR(tag, msg) \

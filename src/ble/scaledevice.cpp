@@ -128,10 +128,10 @@ void ScaleDevice::setConnected(bool connected) {
             // The virtual FlowScale reaches here too, at startup, before any real
             // scale; "Flow Scale CONNECTED" read as hardware arriving.
             if (isFlowScale()) {
-                SCALE_INFO_STDERR_TAGGED("ScaleDevice",
+                SCALE_INFO_TAGGED("ScaleDevice",
                     QStringLiteral("Flow Scale active (no physical scale: weight estimated from DE1 flow)"));
             } else {
-                SCALE_INFO_STDERR_TAGGED("ScaleDevice",
+                SCALE_INFO_TAGGED("ScaleDevice",
                     QStringLiteral("%1 CONNECTED").arg(name()));
             }
             m_keepAliveTimer.start();
@@ -151,10 +151,10 @@ void ScaleDevice::setConnected(bool connected) {
             const bool expected = m_expectedDisconnect;
             m_expectedDisconnect = false;
             if (expected) {
-                SCALE_INFO_STDERR_TAGGED("ScaleDevice",
+                SCALE_INFO_TAGGED("ScaleDevice",
                     QStringLiteral("%1 DISCONNECTED (expected)").arg(name()));
             } else {
-                SCALE_WARN_STDERR_TAGGED("ScaleDevice",
+                SCALE_WARN_TAGGED("ScaleDevice",
                     QStringLiteral("%1 DISCONNECTED").arg(name()));
             }
             m_keepAliveTimer.stop();

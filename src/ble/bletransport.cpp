@@ -25,7 +25,7 @@ static void storeDE1AddressForShutdown(const QString& address) {
         "()Landroid/content/Context;");
 
     if (!context.isValid()) {
-        DE1_WARN_STDERR_TAGGED("Android", QStringLiteral("storeDE1AddressForShutdown: Android context is invalid"));
+        DE1_WARN_TAGGED("Android", QStringLiteral("storeDE1AddressForShutdown: Android context is invalid"));
         return;
     }
 
@@ -44,7 +44,7 @@ static void clearDE1AddressForShutdown() {
         "()Landroid/content/Context;");
 
     if (!context.isValid()) {
-        DE1_WARN_STDERR_TAGGED("Android", QStringLiteral("clearDE1AddressForShutdown: Android context is invalid"));
+        DE1_WARN_TAGGED("Android", QStringLiteral("clearDE1AddressForShutdown: Android context is invalid"));
         return;
     }
 
@@ -62,7 +62,7 @@ static void startBleConnectionService() {
         "()Landroid/content/Context;");
 
     if (!context.isValid()) {
-        DE1_WARN_STDERR_TAGGED("Android", QStringLiteral("startBleConnectionService: Android context is invalid"));
+        DE1_WARN_TAGGED("Android", QStringLiteral("startBleConnectionService: Android context is invalid"));
         return;
     }
 
@@ -80,7 +80,7 @@ static void stopBleConnectionService() {
         "()Landroid/content/Context;");
 
     if (!context.isValid()) {
-        DE1_WARN_STDERR_TAGGED("Android", QStringLiteral("stopBleConnectionService: Android context is invalid"));
+        DE1_WARN_TAGGED("Android", QStringLiteral("stopBleConnectionService: Android context is invalid"));
         return;
     }
 

@@ -225,8 +225,6 @@ DiFluidR2::DiFluidR2(ScaleBleTransport* transport, QObject* parent)
                 this, &DiFluidR2::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &DiFluidR2::onCharacteristicChanged);
-        connect(m_transport, &ScaleBleTransport::logMessage,
-                this, &DiFluidR2::logMessage);
     }
 }
 

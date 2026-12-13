@@ -386,8 +386,7 @@ void DecentScaleWifi::attemptHostname() {
             // Back on the object's thread. `guard` gates liveness — the object
             // may have been destroyed during the blocking resolve. The `!guard`
             // check runs first (short-circuit), so member access via `this`
-            // (incl. the WIFI_LOG macro's `emit logMessage`) only happens once
-            // the object is confirmed alive.
+            // only happens once the object is confirmed alive.
             QMetaObject::invokeMethod(guard.data(), [this, guard, ip, host, generation]() {
                 if (!guard || generation != m_resolveGeneration) return;
                 if (!ip.isEmpty()) {
