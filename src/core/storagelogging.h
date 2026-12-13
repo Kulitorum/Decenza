@@ -21,7 +21,8 @@
 // pulled on; this answers whether any write survived, for every kind of record.
 //
 // The ordinary outcome, including "nothing queued", is DEBUG: a drain that logs
-// nothing cannot be told from one that never ran. WARN is work actually discarded.
+// nothing cannot be told from one that never ran. WARN is work discarded, or not
+// drained before exit.
 
 #define STORAGE_LOG_TAGGED(tag, msg) \
     DECENZA_SUBSYS_LOG(DECENZA_LOG_MARKER_STORAGE, tag, msg, qDebug)

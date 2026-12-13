@@ -49,8 +49,8 @@
 //     lines defeats a text-keyed suppressor (de1app 3abea2fb: 589 lines of a
 //     597-line log, from a once-per-second event).
 //   - At most kMaxFrameShapes shapes per run: a corrupted command byte varies the
-//     key, so past the cap every new shape folds into one key, bounding the lines
-//     at kMaxFrameShapes + 1 whatever arrives on the wire.
+//     key, so past the cap every new shape folds into one key. Live lines and
+//     flushed run summaries are then each bounded by kMaxFrameShapes + 1.
 inline constexpr int kMaxFrameShapes = 4;
 
 inline QString scaleFrameShapeLine(LogCollapse& collapse, const QString& shape,

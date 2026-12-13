@@ -7,7 +7,8 @@
 
 // Logging helpers for [MCP]: sessions, the HTTP/SSE transport and tool dispatch.
 // Tiers are in core/logtags.h. The remote-access listener and Tailscale tunnel log
-// under [Network][RemoteAccess] instead, since they serve Remote Web Access too.
+// under [Network] instead (tags RemoteAccess and Tunnel): they serve Remote Web
+// Access too.
 //
 //     [MCP][Server] session 1868a90c initialized, protocol 2025-11-25
 //
