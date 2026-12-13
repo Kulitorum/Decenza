@@ -91,7 +91,6 @@ class MainController : public QObject,
                        private SideEffectPort {
     Q_OBJECT
     Q_PROPERTY(PreparationState* preparation READ preparation CONSTANT FINAL)
-    Q_PROPERTY(SteamPageEditor* steamPageEditor READ steamPageEditor CONSTANT FINAL)
 
     // Registered to QML by MainControllerForeign (core/contextsingletons_qml.h), not by macros
     // on this class. That registration is what puts the type in the module's generated

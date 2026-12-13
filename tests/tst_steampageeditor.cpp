@@ -253,7 +253,7 @@ private slots:
         connect(&f.editor, &SteamPageEditor::operationCompleted, &f.editor,
                 [&](const QString&, const QString& operation, bool success,
                     const QString&, const QVariantMap&, const QString&) {
-            busyDuringCompletion.append(f.editor.busy());
+            busyDuringCompletion.append(f.editor.m_busy);
             if (!attemptedReentrantEdit && operation == QStringLiteral("rename-preset") && success) {
                 attemptedReentrantEdit = true;
                 QVERIFY(!f.run("set-milk-auto-capture", {{"enabled", true}}));
@@ -269,7 +269,7 @@ private slots:
         QCOMPARE(completed.at(1).at(1).toString(), QStringLiteral("set-milk-auto-capture"));
         QVERIFY(!completed.at(1).at(2).toBool());
         QCOMPARE(busyDuringCompletion, QList<bool>({true, true}));
-        QVERIFY(!f.editor.busy());
+        QVERIFY(!f.editor.m_busy);
     }
 
     void rejectsInvalidNamesWithoutWriting()

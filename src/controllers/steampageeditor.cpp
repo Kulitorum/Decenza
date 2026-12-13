@@ -99,8 +99,7 @@ bool SteamPageEditor::dispatch(const SteamEditRequest::Command& command,
         return false;
     }
 
-    setBusy(true);
-    setErrorMessage({});
+    m_busy = true;
     bool success = false;
     QString message;
     QVariantMap result;
@@ -235,7 +234,7 @@ bool SteamPageEditor::dispatch(const SteamEditRequest::Command& command,
     if (!success && message.isEmpty())
         message = QStringLiteral("The steam setting could not be changed.");
     finish(requestId, operation, success, message, result);
-    setBusy(false);
+    m_busy = false;
     return success;
 }
 
@@ -246,22 +245,5 @@ void SteamPageEditor::finish(const QString& requestId, const QString& operation,
     // trace of a refused edit.
     if (!success)
         DIAG_INFO(STEAM, "SteamPageEditor") << operation << "refused:" << message;
-    setErrorMessage(success ? QString() : message);
     emit operationCompleted(requestId, operation, success, message, result, editorRevision());
-}
-
-void SteamPageEditor::setBusy(bool busy)
-{
-    if (m_busy == busy)
-        return;
-    m_busy = busy;
-    emit busyChanged();
-}
-
-void SteamPageEditor::setErrorMessage(const QString& message)
-{
-    if (m_errorMessage == message)
-        return;
-    m_errorMessage = message;
-    emit errorMessageChanged();
 }
