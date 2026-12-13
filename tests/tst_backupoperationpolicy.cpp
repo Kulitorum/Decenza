@@ -15,6 +15,7 @@
 #include <QtTest>
 #include <QNetworkAccessManager>
 #include <QDir>
+#include <QDataStream>
 #include <QStandardPaths>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -146,11 +147,15 @@ private slots:
         archive.close();
 
         // Damage the first compressed payload while keeping its directory.
+        QDataStream header(original);
+        header.setByteOrder(QDataStream::LittleEndian);
+        QCOMPARE(header.skipRawData(26), 26);
+        quint16 nameLength = 0, extraLength = 0;
+        header >> nameLength >> extraLength;
+        QCOMPARE(header.status(), QDataStream::Ok);
+        const int offset = 30 + nameLength + extraLength;
+        QVERIFY(offset + 1 < original.size());
         QByteArray damaged = original;
-        QVERIFY(damaged.size() >= 30);
-        const int offset = 30 + qFromLittleEndian<quint16>(damaged.constData() + 26)
-                              + qFromLittleEndian<quint16>(damaged.constData() + 28);
-        QVERIFY(offset + 1 < damaged.size());
         damaged[offset + 1] ^= 1;
         QVERIFY(archive.open(QIODevice::WriteOnly));
         QCOMPARE(archive.write(damaged), damaged.size());
