@@ -16,6 +16,47 @@
 #include <QJsonDocument>
 #include <QSet>
 
+static QString advancedStepsError(const QJsonValue& value)
+{
+    const QJsonArray steps = value.toArray();
+    if (steps.isEmpty() || steps.size() > Profile::MAX_FRAMES)
+        return QStringLiteral("Supply a complete 'steps' array with 1 to %1 frames.").arg(Profile::MAX_FRAMES);
+
+    for (qsizetype i = 0; i < steps.size(); ++i) {
+        const QJsonObject step = steps.at(i).toObject();
+        const auto invalid = [i](const QString& key) {
+            return QStringLiteral("Missing or invalid steps[%1].%2. Send complete frames from profiles_get_params.")
+                .arg(i).arg(key);
+        };
+        for (const auto key : {"name", "pump", "sensor", "transition"}) {
+            if (step.value(key).toString().isEmpty())
+                return invalid(key);
+        }
+        for (const auto key : {"temperature", "pressure", "flow", "seconds", "volume"}) {
+            if (!step.value(key).isDouble())
+                return invalid(key);
+        }
+        if (step.contains("exit_if") && !step.value("exit_if").isBool())
+            return invalid("exit_if");
+        static const QStringList exits{"exit_pressure_over", "exit_pressure_under",
+                                       "exit_flow_over", "exit_flow_under", "exit_weight"};
+        if (step.value("exit_if").toBool()) {
+            const QString key = QStringLiteral("exit_") + step.value("exit_type").toString();
+            if (!exits.contains(key))
+                return invalid("exit_type");
+            if (!step.contains(key))
+                return invalid(key);
+        }
+        static const QStringList optionalNumbers = exits + QStringList{
+            "max_flow_or_pressure", "max_flow_or_pressure_range"};
+        for (const QString& key : optionalNumbers) {
+            if (step.contains(key) && !step.value(key).isDouble())
+                return invalid(key);
+        }
+    }
+    return {};
+}
+
 void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileManager)
 {
     // profiles_list
@@ -373,7 +414,7 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
     registry->registerTool(
         "profiles_edit_params",
         "Edit the current profile's parameters using the same code path as the app's editor. "
-        "Only provide fields you want to change — unspecified fields keep their current values. "
+        "Unspecified top-level fields keep their current values. If supplied, 'steps' replaces all frames. "
         "For dflow/aflow/pressure/flow profiles: accepts profile params, regenerates frames via uploadProfileFromParams(). "
         "For advanced profiles: accepts profile-level fields and a 'steps' array of frame objects via uploadProfile(). "
         "Call profiles_get_params first to see which fields are available for the current editor type.",
@@ -428,7 +469,7 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 {"maximum_flow_range_advanced", QJsonObject{{"type", "number"}, {"description", "Advanced: flow limiter range (mL/s)"}}},
                 {"maximum_pressure_range_advanced", QJsonObject{{"type", "number"}, {"description", "Advanced: pressure limiter range (bar)"}}},
                 {"preinfuse_frame_count", QJsonObject{{"type", "integer"}, {"description", "Advanced: number of preinfusion frames for BLE header (de1app defaults to 0)"}}},
-                {"steps", QJsonObject{{"type", "array"}, {"description", "Advanced: array of frame objects (same format as profiles_get_params returns)"}}},
+                {"steps", QJsonObject{{"type", "array"}, {"description", "Advanced: complete replacement array. Edit the full frames returned by profiles_get_params."}}},
                 // Confirmation
                 {"confirmed", QJsonObject{{"type", "boolean"}, {"description", "Set to true after user confirms this action in chat"}}}
             }}
@@ -510,6 +551,13 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                                                      "profile failed.");
                 }
                 return result;
+            }
+
+            // Reject the entire edit before even a co-submitted dose can change the profile.
+            if (editorType == "advanced" && remaining.contains("steps")) {
+                const QString error = advancedStepsError(remaining.value("steps"));
+                if (!error.isEmpty())
+                    return QJsonObject{{"success", false}, {"error", error}};
             }
 
             // `dose` is handled here for BOTH paths, before anything else looks at

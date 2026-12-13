@@ -442,6 +442,40 @@ private slots:
         QVERIFY2(!frameWrites.isEmpty(), "profiles_edit_params must write shot frames to BLE");
     }
 
+    void advancedStepsAreValidatedBeforeAnyEdit()
+    {
+        McpTestFixture f;
+        registerProfileTools(&f.registry, &f.profileManager);
+        loadAdvancedProfile(f);
+        const auto before = f.callTool("profiles_get_params", {});
+        const auto steps = before["steps"].toArray();
+        QCOMPARE(steps.size(), 1);
+        f.transport.clearWrites();
+
+        const auto edit = [&](const QJsonArray& frames) {
+            return f.callTool("profiles_edit_params", QJsonObject{
+                {"confirmed", true}, {"dose", 18.0}, {"steps", frames}});
+        };
+        QVERIFY(edit({QJsonObject{{"seconds", 15.0}}}).contains("error"));
+        auto frame = steps.first().toObject();
+        frame.remove("temperature");
+        QVERIFY(edit({frame}).value("error").toString().contains("temperature"));
+        frame = steps.first().toObject();
+        frame["flow"] = "fast";
+        QVERIFY(edit({steps.first(), frame}).value("error").toString().contains("steps[1].flow"));
+        frame["flow"] = 0.0;
+        frame.remove("exit_pressure_over");
+        QVERIFY(edit({frame}).contains("error"));
+        QCOMPARE(f.callTool("profiles_get_params", {}), before);
+        QVERIFY(f.writesTo(HEADER_WRITE).isEmpty());
+        QVERIFY(f.writesTo(FRAME_WRITE).isEmpty());
+
+        frame["exit_pressure_over"] = 4.0;
+        frame.remove("exit_weight");
+        QVERIFY(edit({frame}).value("success").toBool());
+        QVERIFY(!f.writesTo(FRAME_WRITE).isEmpty());
+    }
+
     void editParamsAdvancedTriggersBleUpload()
     {
         McpTestFixture f;
