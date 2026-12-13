@@ -309,11 +309,6 @@ void EquipmentStorage::runAsync(const QString& connPrefix,
     m_dbWorker->run(m_dbPath, connPrefix, std::move(work), std::move(done), this, m_destroyed);
 }
 
-void EquipmentStorage::requestInventory()
-{
-    requestInventoryInternal(nullptr, {}, true);
-}
-
 void EquipmentStorage::requestInventoryWithCompletion(QObject* context,
                                                        InventoryCompletion completion)
 {
@@ -321,15 +316,10 @@ void EquipmentStorage::requestInventoryWithCompletion(QObject* context,
 }
 
 void EquipmentStorage::requestInventoryInternal(QObject* context,
-                                                InventoryCompletion completion,
-                                                bool emitLegacySignals, bool archived)
+                                                InventoryCompletion completion, bool archived)
 {
     if (m_dbPath.isEmpty()) {
         const QString reason = QStringLiteral("Equipment database is not initialized");
-        if (emitLegacySignals) {
-            if (archived) emit archivedFailed(reason);
-            else emit inventoryFailed(reason);
-        }
         if (completion && context)
             completion(false, {}, reason);
         return;
@@ -346,51 +336,23 @@ void EquipmentStorage::requestInventoryInternal(QObject* context,
         // Keep open failures distinct from a genuine empty inventory. Consumers
         // can stop loading and report the read error without enabling writes
         // against an unknown package list.
-        [this, packages, safeContext, context, callback = std::move(completion),
-         emitLegacySignals, archived](bool dbOpened) {
+        [packages, safeContext, context, callback = std::move(completion)](bool dbOpened) {
             const QString reason = dbOpened ? QString() : QStringLiteral("Could not open equipment database");
-            if (emitLegacySignals) {
-                if (archived) {
-                    if (dbOpened) emit archivedReady(*packages);
-                    else emit archivedFailed(reason);
-                } else {
-                    if (dbOpened) emit inventoryReady(*packages);
-                    else emit inventoryFailed(reason);
-                }
-            }
             if (callback && context && safeContext)
                 callback(dbOpened, *packages, reason);
         });
 }
 
-void EquipmentStorage::requestArchived()
-{
-    requestInventoryInternal(nullptr, {}, true, true);
-}
-
 void EquipmentStorage::requestArchivedWithCompletion(QObject* context, InventoryCompletion completion)
 {
-    requestInventoryInternal(context, std::move(completion), false, true);
-}
-
-void EquipmentStorage::requestRestorePackage(qint64 packageId)
-{
-    requestRestorePackageInternal(packageId, nullptr, {}, true);
+    requestInventoryInternal(context, std::move(completion), true);
 }
 
 void EquipmentStorage::requestRestorePackageWithCompletion(
     qint64 packageId, QObject* context, PackageUpdateCompletion completion)
 {
-    requestRestorePackageInternal(packageId, context, std::move(completion), false);
-}
-
-void EquipmentStorage::requestRestorePackageInternal(
-    qint64 packageId, QObject* context, PackageUpdateCompletion completion, bool emitLegacySignals)
-{
     const QPointer<QObject> safeContext(context);
     if (m_dbPath.isEmpty()) {
-        if (emitLegacySignals)
-            emit packageUpdated(packageId, false);
         if (completion && safeContext)
             completion(packageId, packageId, false, QStringLiteral("dbUnavailable"));
         return;
@@ -402,10 +364,8 @@ void EquipmentStorage::requestRestorePackageInternal(
             *ok = restorePackageStatic(db, packageId, failReason.get());
         },
         [this, packageId, ok, failReason, safeContext,
-         callback = std::move(completion), emitLegacySignals](bool dbOpened) {
+         callback = std::move(completion)](bool dbOpened) {
             if (!dbOpened) *failReason = QStringLiteral("dbUnavailable");
-            if (emitLegacySignals)
-                emit packageUpdated(packageId, *ok);
             if (*ok)
                 emit packagesChanged();
             if (callback && safeContext)
@@ -431,8 +391,6 @@ void EquipmentStorage::requestPackageInternal(qint64 packageId, QObject* context
     const QPointer<QObject> safeContext(context);
     if (m_dbPath.isEmpty()) {
         const QString reason = QStringLiteral("Equipment database is not initialized");
-        if (emitLegacySignals)
-            emit packageFailed(packageId, reason);
         if (completion && context && safeContext)
             completion(packageId, false, {}, reason);
         return;
@@ -450,17 +408,13 @@ void EquipmentStorage::requestPackageInternal(qint64 packageId, QObject* context
                 *result = view.toVariantMap();
             }
         },
-        // An empty packageReady means a real not-found only. Open failures have a
-        // separate completion signal so selection consumers keep their state.
+        // An empty packageReady means a real not-found only: an open failure emits
+        // nothing, so selection consumers keep their state.
         [this, packageId, result, safeContext, context,
          callback = std::move(completion), emitLegacySignals](bool dbOpened) {
             const QString reason = dbOpened ? QString() : QStringLiteral("Could not open equipment database");
-            if (emitLegacySignals) {
-                if (dbOpened)
-                    emit packageReady(packageId, *result);
-                else
-                    emit packageFailed(packageId, reason);
-            }
+            if (emitLegacySignals && dbOpened)
+                emit packageReady(packageId, *result);
             if (callback && context && safeContext)
                 callback(packageId, dbOpened, *result, reason);
         });
@@ -789,11 +743,6 @@ void EquipmentStorage::requestUpdatePackageImpl(
         });
 }
 
-void EquipmentStorage::requestMarkRemoved(qint64 packageId)
-{
-    requestUpdatePackage(packageId, {{QStringLiteral("inInventory"), false}});
-}
-
 void EquipmentStorage::requestTouchLastUsed(qint64 packageId)
 {
     runAsync("equip_touch",
@@ -811,22 +760,10 @@ void EquipmentStorage::requestTouchLastUsed(qint64 packageId)
         [](bool) {});
 }
 
-void EquipmentStorage::requestDeletePackage(qint64 packageId)
-{
-    requestDeletePackageImpl(packageId, nullptr, {}, true);
-}
-
 void EquipmentStorage::requestDeletePackageWithCompletion(
     qint64 packageId, QObject* context, PackageDeleteCompletion completion)
 {
-    requestDeletePackageImpl(packageId, context, std::move(completion), false);
-}
-
-void EquipmentStorage::requestDeletePackageImpl(
-    qint64 packageId, QObject* completionContext,
-    PackageDeleteCompletion completion, bool emitLegacyCompletionSignals)
-{
-    QPointer<QObject> contextGuard(completionContext);
+    QPointer<QObject> contextGuard(context);
     auto success = std::make_shared<bool>(false);
     runAsync("equip_delete",
         [packageId, success](QSqlDatabase& db) {
@@ -884,10 +821,7 @@ void EquipmentStorage::requestDeletePackageImpl(
             }
         },
         // Write: emit regardless — *success is false on open failure, terminal.
-        [this, packageId, success, contextGuard, completion,
-         emitLegacyCompletionSignals](bool) {
-            if (emitLegacyCompletionSignals)
-                emit packageDeleted(packageId, *success);
+        [this, packageId, success, contextGuard, completion](bool) {
             if (*success)
                 emit packagesChanged();
             if (completion && contextGuard)
@@ -1957,7 +1891,7 @@ qint64 EquipmentStorage::supersedeOrEditStatic(QSqlDatabase& db, qint64 packageI
             // Inherit the lineage before the row goes: an older package may have
             // been superseded BY this one, and hard-deleting it would leave that
             // package pointing at an id that no longer exists — it would render
-            // as "older" with no successor to resolve. requestDeletePackage
+            // as "older" with no successor to resolve. requestDeletePackageWithCompletion
             // refuses the delete outright for this reason; here the merge target
             // is the natural successor, so re-point rather than refuse.
             //

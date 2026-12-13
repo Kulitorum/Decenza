@@ -98,30 +98,38 @@ private slots:
     void asyncReadsReportOpenFailuresWithoutInventingEmptyResults() {
         EquipmentStorage bad;
         bad.initialize(m_dir.filePath(QStringLiteral("missing/equipment.db")));
-        QSignalSpy inventoryReady(&bad, &EquipmentStorage::inventoryReady);
-        QSignalSpy inventoryFailed(&bad, &EquipmentStorage::inventoryFailed);
         QSignalSpy packageReady(&bad, &EquipmentStorage::packageReady);
-        QSignalSpy packageFailed(&bad, &EquipmentStorage::packageFailed);
 
         // Each failed open produces the low-level open warning and the worker's
-        // failure summary; these are expected while the explicit failure signals
-        // are the read API's terminal result.
-        for (int i = 0; i < 2; ++i)
+        // failure summary.
+        for (int i = 0; i < 3; ++i)
             QTest::ignoreMessage(QtWarningMsg, QRegularExpression("withTempDb: DB open failed"));
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; i < 3; ++i)
             QTest::ignoreMessage(QtWarningMsg, QRegularExpression("SerialDbWorker.*failed to open DB"));
-        bad.requestInventory();
+        QString inventoryReason;
+        bool inventoryDone = false;
+        bad.requestInventoryWithCompletion(this,
+            [&](bool success, const QVariantList& packages, const QString& reason) {
+                QVERIFY(!success);
+                QVERIFY(packages.isEmpty());
+                inventoryReason = reason;
+                inventoryDone = true;
+            });
+        // The worker is serial, so the completion read below finishes after the
+        // signal read and proves it emitted nothing.
         bad.requestPackage(42);
+        QString packageReason;
+        bad.requestPackageWithCompletion(42, this,
+            [&](qint64 id, bool success, const QVariantMap&, const QString& reason) {
+                QCOMPARE(id, 42);
+                QVERIFY(!success);
+                packageReason = reason;
+            });
 
-        QTRY_COMPARE_WITH_TIMEOUT(inventoryFailed.size(), 1, 15000);
-        QTRY_COMPARE_WITH_TIMEOUT(packageFailed.size(), 1, 15000);
-        QCOMPARE(inventoryReady.size(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(inventoryDone && !packageReason.isEmpty(), 15000);
         QCOMPARE(packageReady.size(), 0);
-        QCOMPARE(inventoryFailed.first().first().toString(),
-                 QStringLiteral("Could not open equipment database"));
-        QCOMPARE(packageFailed.first().at(0).toLongLong(), 42);
-        QCOMPARE(packageFailed.first().at(1).toString(),
-                 QStringLiteral("Could not open equipment database"));
+        QCOMPARE(inventoryReason, QStringLiteral("Could not open equipment database"));
+        QCOMPARE(packageReason, QStringLiteral("Could not open equipment database"));
 
         // An opened database with no such row remains a genuine not-found result.
         const QString path = freshDbPath();
@@ -131,10 +139,8 @@ private slots:
         EquipmentStorage valid;
         valid.initialize(path);
         QSignalSpy validReady(&valid, &EquipmentStorage::packageReady);
-        QSignalSpy validFailed(&valid, &EquipmentStorage::packageFailed);
         valid.requestPackage(42);
         QTRY_COMPARE_WITH_TIMEOUT(validReady.size(), 1, 15000);
-        QCOMPARE(validFailed.size(), 0);
         QCOMPARE(validReady.first().at(0).toLongLong(), 42);
         QVERIFY(validReady.first().at(1).toMap().isEmpty());
     }
@@ -148,7 +154,6 @@ private slots:
         });
         EquipmentStorage storage;
         storage.initialize(path);
-        QSignalSpy legacyReady(&storage, &EquipmentStorage::inventoryReady);
         QStringList completed;
         storage.requestInventoryWithCompletion(this,
             [&completed](bool success, const QVariantList&, const QString&) {
@@ -163,7 +168,6 @@ private slots:
 
         QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 2, 15000);
         QCOMPARE(completed, QStringList({QStringLiteral("first"), QStringLiteral("second")}));
-        QCOMPARE(legacyReady.size(), 0);
     }
 
     // --- package create + load ---
@@ -525,7 +529,6 @@ private slots:
                      QString("Basket setup renamed"));
         });
 
-        QSignalSpy legacyDeleteSpy(&storage, &EquipmentStorage::packageDeleted);
         bool createCompleted = false;
         bool deleteCompleted = false;
         storage.requestCreatePackageWithCompletion(
@@ -543,7 +546,6 @@ private slots:
             });
         QTRY_VERIFY(createCompleted);
         QTRY_VERIFY(deleteCompleted);
-        QCOMPARE(legacyDeleteSpy.count(), 0);
     }
 
     void referencedPackageDeleteGuardPreservesThePackage() {
@@ -567,13 +569,16 @@ private slots:
 
         EquipmentStorage storage;
         storage.initialize(path);
-        QSignalSpy deleted(&storage, &EquipmentStorage::packageDeleted);
         QTest::ignoreMessage(QtWarningMsg,
                              QRegularExpression("refusing to delete package.*with references"));
-        storage.requestDeletePackage(packageId);
-        QTRY_COMPARE(deleted.size(), 1);
-        QCOMPARE(deleted.first().at(0).toLongLong(), packageId);
-        QVERIFY(!deleted.first().at(1).toBool());
+        bool done = false;
+        storage.requestDeletePackageWithCompletion(packageId, this,
+            [&](qint64 id, bool success) {
+                QCOMPARE(id, packageId);
+                QVERIFY(!success);
+                done = true;
+            });
+        QTRY_VERIFY(done);
         withRawDb(path, "eq_delete_reference_guard_verify", [&](QSqlDatabase& db) {
             QVERIFY(EquipmentStorage::loadPackageStatic(db, packageId).isValid());
         });
