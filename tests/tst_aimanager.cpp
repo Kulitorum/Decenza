@@ -3068,6 +3068,8 @@ private slots:
         QCOMPARE(recordedRoast(), QStringLiteral("Medium"));
         mgr.maybePersistBeanCorrectionFromReply("The coffee was a light roast and sour", prior, id);
         QCOMPARE(recordedRoast(), QStringLiteral("Light"));
+        // shotReady can arrive before the worker finishes the read or follow-up work.
+        QTRY_VERIFY(storage.isDbWorkIdle());
     }
 
     void maybePersistBeanCorrectionFromReply_noopWhenShotIdZero()
