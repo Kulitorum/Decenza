@@ -10,8 +10,8 @@
 //
 // Distinct from two neighbouring questions: EquipmentStorage
 // ::findPackageByGrinderIdentityStatic() folds accidental forks of one real
-// package, and grind step size stays grinder-wide to match the Grind widget's
-// grindStepForGrinder().
+// package, and grind step size stays grinder-wide to match the grind picker's
+// grindStepStatic().
 class AdviceScope
 {
 public:

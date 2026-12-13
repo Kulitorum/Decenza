@@ -8,18 +8,10 @@ uint8_t BinaryCodec::encodeU8P4(double value) {
     return static_cast<uint8_t>(std::round(value * 16.0));
 }
 
-double BinaryCodec::decodeU8P4(uint8_t value) {
-    return value / 16.0;
-}
-
 // U8P1: 8-bit with 1 fractional bit (range 0-127.5)
 uint8_t BinaryCodec::encodeU8P1(double value) {
     value = std::clamp(value, 0.0, 127.5);  // 255/2 — max representable in uint8_t
     return static_cast<uint8_t>(std::round(value * 2.0));
-}
-
-double BinaryCodec::decodeU8P1(uint8_t value) {
-    return value / 2.0;
 }
 
 // U8P0: 8-bit integer (range 0-255)
@@ -78,10 +70,6 @@ double BinaryCodec::decodeF8_1_7(uint8_t value) {
 uint16_t BinaryCodec::encodeU10P0(double value) {
     uint16_t intVal = static_cast<uint16_t>(std::round(std::clamp(value, 0.0, 1023.0)));
     return intVal | 0x0400;  // Set bit 10 as flag
-}
-
-double BinaryCodec::decodeU10P0(uint16_t value) {
-    return static_cast<double>(value & 0x03FF);  // Mask to 10 bits
 }
 
 // U32P0: 32-bit big-endian integer

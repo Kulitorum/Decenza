@@ -263,6 +263,19 @@ The spec wording that still named `ShotSummarizer::buildHistoryContext` and `AIM
 
 That left `ShotSummarizer::RenderMode::HistoryBlock` with no shipped caller: only `buildHistoryContext` had passed it. The enum goes in its own pull request with its two tests, and `renderShotAnalysisProse` folds into `buildShotAnalysisProse`, the one mode it still served. The mixed and seam rows are the next pull requests of this task.
 
+### Removal (task 3.5, mixed rows)
+
+2026-12-12, in its own pull request. `persistYieldSpecToBag` had already gone under task 3.4. The other seven were re-searched against `src/`, `qml/` and `tools/` and still had no shipped caller. Each test that asserted its own result was moved to the path the app uses before the function went:
+
+| Removed | Tests now go through |
+|---|---|
+| `ShotHistoryStorage::autoFavoritesReady`, and `autoFavoriteGroupDetailsReady`, the same legacy branch for details | The request-correlated `autoFavoritesRequestReady` and `autoFavoriteGroupDetailsRequestReady`; `requestId` is now required |
+| `BinaryCodec::decodeU8P4`, `decodeU8P1`, `decodeU10P0` | The encoders' exact bytes; the frame fidelity tests decode inline |
+| `ShotHistoryStorage::grindStepForGrinder`, `grindRpmStepForGrinder`, and their log narration (`reportGrindStep`), which only they called | `requestGrindContextForRequest`, which the grind picker uses |
+| `SettingsDye::stepGrinderSetting` | `stepGrinderSettingRange` with a one-row window |
+
+The grind-step getters were named by the `grind-step-derivation` spec, which also required a thin history to report `0`; only the getters did. The spec change `grind-step-from-grind-context` rides in the same pull request and states the fallback the picker ships: the pooled history, then `1.0`, and `50` for RPM. `grinderWideRpms` lost its `queryOk` parameter, which nothing read once the getters went.
+
 Not in this group: the 154 lines that `tools/profile_sync.cpp` calls. A built developer tool is a real caller.
 
 ### Possibly a lost hookup, not dead code

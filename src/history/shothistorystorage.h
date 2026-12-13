@@ -305,7 +305,7 @@ public:
     // caller may want bean-scoped only.
     //
     // `scope` bounds the observed axes only. stepSize / rpmStepSize stay
-    // grinder-wide so the advisor's step equals grindStepForGrinder().
+    // grinder-wide so the advisor's step equals the grind picker's (grindStepStatic).
     static GrinderContext queryGrinderContext(QSqlDatabase& db, const QString& grinderModel,
                                               const AdviceScope& scope,
                                               const QString& beverageType,
@@ -413,31 +413,15 @@ public:
     // be fixed for exactly that.
     Q_INVOKABLE QStringList getDistinctGrinderBrands();
 
-    // Typical dial increment observed for a grinder, for the Grind quick-select
-    // widget. Non-empty model → that grinder's settings; empty model → the full
-    // cross-grinder history (grinderWideNumericSettings handles both).
-    // Parses the numeric subset and runs the same noise-filtered estimator the
-    // AI dialing context uses, so the widget and the AI never disagree. Returns
-    // 0 when it cannot derive (<2 distinct numeric settings) — the caller
-    // applies its own default.
-    Q_INVOKABLE double grindStepForGrinder(const QString& grinderModel);
     // The step a grind picker uses: this grinder's history, else every
     // grinder's pooled, else 1.0. Thread-safe on a caller-owned connection.
     static double grindStepStatic(QSqlDatabase& db, const QString& grinderModel);
 
-    // RPM counterpart of grindStepForGrinder, for variable-RPM grinders: the
-    // typical increment between the RPMs the user has actually dialed on this
-    // grinder (the shots.rpm column), via the same noise-filtered estimator.
-    // Returns 0 when it cannot derive (<2 distinct RPMs) — the
-    // widget falls back to its fixed RPM step. Empty model → 0 (RPM mode always
-    // has an identified grinder).
-    Q_INVOKABLE double grindRpmStepForGrinder(const QString& grinderModel);
-
-    // Async: runs query on background thread, emits autoFavoritesReady()
+    // Async: runs query on background thread, emits autoFavoritesRequestReady()
     Q_INVOKABLE void requestAutoFavorites(const QString& groupBy, int maxItems,
-                                          const QString& requestId = {});
+                                          const QString& requestId);
 
-    // Async: runs query on background thread, emits autoFavoriteGroupDetailsReady().
+    // Async: runs query on background thread, emits autoFavoriteGroupDetailsRequestReady().
     // doseBucket/targetWeight are only consulted when groupBy == "bean_profile_grinder_weight".
     Q_INVOKABLE void requestAutoFavoriteGroupDetails(const QString& groupBy,
                                                       const QString& beanBrand,
@@ -445,9 +429,9 @@ public:
                                                       const QString& profileName,
                                                       qint64 equipmentId,
                                                       const QString& grinderSetting,
-                                                      double doseBucket = 0.0,
-                                                      double targetWeight = 0.0,
-                                                      const QString& requestId = {});
+                                                      double doseBucket,
+                                                      double targetWeight,
+                                                      const QString& requestId);
 
     // Async: runs import on background thread, emits importDatabaseFinished()
     Q_INVOKABLE void requestImportDatabase(const QString& filePath, bool merge);
@@ -706,15 +690,9 @@ signals:
     // moved. The cache's problem was that it fired on every async single-key
     // fill as well, re-running every consumer for an answer that had not
     // changed — this fires on writes only.
-    //
-    // A binding whose value can change with history needs it: a `readonly
-    // property` over grindStepForGrinder() depends on nothing else, so without
-    // this a resident widget keeps its first answer for its whole life.
     void historyDataChanged();
     void autoFavoritesRequestReady(const QString& requestId, const QVariantList& results, const QString& reason);
     void autoFavoriteGroupDetailsRequestReady(const QString& requestId, const QVariantMap& details, const QString& reason);
-    void autoFavoritesReady(const QVariantList& results);
-    void autoFavoriteGroupDetailsReady(const QVariantMap& details);
     void visualizerInfoUpdated(qint64 shotId, bool success);
     void decentUploadStateUpdated(qint64 shotId, bool success);
     void uploadOutcomeUpdated(qint64 shotId, bool success);
@@ -845,19 +823,6 @@ private:
     qint64 m_lastSavedShotId = 0;
     std::atomic<bool> m_importInProgress{false};   // Prevent concurrent import/restore operations (thread-safe)
 
-    // Deduped narration of what grindStepForGrinder() derived — see its definition.
-    // Why a derivation answered what it did. All three non-derived outcomes
-    // return the SAME 0.0, so a log that does not name them cannot tell a broken
-    // query from a grinder with no numeric history — which is exactly how the
-    // single-digit grind report stayed undiagnosed for so long.
-    enum class GrindStepOutcome { Derived, NotReady, QueryFailed, TooThin, NoGrinder };
-    void reportGrindStep(const QString& grinderModel, qsizetype sampleCount, double step,
-                         GrindStepOutcome outcome);
-    // Last "<count>:<step>" reported per grinder model, so the derivation is
-    // logged when it CHANGES rather than on every re-evaluation. Keyed by model:
-    // a single scalar alternated between two live GrindRowSources (startup has
-    // two, one usually empty) and deduped nothing. Not a cache — only compared.
-    QHash<QString, QString> m_lastGrindStepReport;
 
     // Async filter support
     int m_filterSerial = 0;
