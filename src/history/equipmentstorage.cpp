@@ -743,7 +743,6 @@ void EquipmentStorage::requestUpdatePackageImpl(
         });
 }
 
-
 void EquipmentStorage::requestTouchLastUsed(qint64 packageId)
 {
     runAsync("equip_touch",
