@@ -57,7 +57,6 @@ public:
     // destroyed logger — see the comment on create().
     ~WebDebugLogger() override;
 
-
     // Get persisted log from file (survives crashes)
     QString getPersistedLog() const;
 

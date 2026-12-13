@@ -330,8 +330,8 @@ private:
     friend class tst_McpToolsWrite;
     friend struct ArchiveStub;
 #endif
-    // Tests, as friends, point these at local servers and a temporary cache.
-    // Process-wide because the archive helpers above are static.
+    // Static because the archive helpers above are. Tests, as friends, point
+    // it at a local server.
     static QString s_archiveSnapshotHost;
     void doSendCanonicalSearch(const QString& query);
     // Shared body of ensureBagImage/refreshBagImage. force=true skips the
