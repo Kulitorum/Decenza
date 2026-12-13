@@ -90,9 +90,13 @@ shots — come back to Decenza. `src/network/visualizershotsync.{h,cpp}`, rules 
   a known CM-off account or an unsent bean edit leaves the snapshot alone. A transient
   lookup failure leaves the cursor in place for retry. The same bag ID always keeps the shot's
   snapshot, including after a bag rename. Recipe names never supply bean names.
+  A changed roaster ID requires a verified account roaster before applying the pair.
+  All bag pulls check for a unique link inside the write transaction. Inventory reuses
+  details read for reassignment in the same pass. A rename invalidates queued photo keys.
 - **Diagnostics**: a pass with imports, renames, moves or conflicts emits one debug summary with counts
   and at most one example. An on-demand assignment outside a pass logs at most once per minute.
-  Search INFO for `recipe name match` when investigating #2417. The flags compare the live
+  Search INFO for `Recipe name matches a coffee label` when investigating #2417.
+  The DEBUG entry `recipe name match` compares the live
   recipe name with the original snapshot (`before`), Visualizer shot label (`shotApi`),
   resulting snapshot (`after`) and current source bag (`sourceBag`). A match includes
   roaster plus coffee or the coffee alone. Disagreements involving the shot log at most
@@ -109,7 +113,10 @@ shots — come back to Decenza. `src/network/visualizershotsync.{h,cpp}`, rules 
   in `shots.visualizer_dirty` for each field whose value an edit changes (compared in SQL, NULL and
   "" equal) and, only then, bumps `visualizer_dirty_seq`. A successful send clears only the bits it carried, and
   only if the seq is unchanged — an edit that landed while the request was out keeps its bits. A
-  pull does not mark anything. Both columns travel with backups.
+  pull does not mark Visualizer edits. Both columns travel with backups.
+  A known assignment stays pending after upload until read-back or a repair confirms it.
+  A PATCH must return the shot ID and expected bag ID (explicit null for a detach).
+  A mismatch keeps the bag pending even if the server accepted other fields.
 - **Coffee bags**:
   - **Discovery**: the account list supplies active personal bags even without a local shot.
     For unknown IDs, read the bag and its account roaster through the shared pacer. Check both IDs,

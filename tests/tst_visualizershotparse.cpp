@@ -275,6 +275,23 @@ private slots:
         QVERIFY(!VisualizerSync::bagArchiveForPush(bag(true, neverSeen), now, &sent));
     }
 
+    void bag_pull_preserves_detail_invariants()
+    {
+        const QJsonObject remote{{"url", "https://example.org/new"}};
+        QVariantMap bag{{"beanBaseData", R"({"link":"old","linkDead":true,"region":"South"})"},
+                        {"visualizerSeen", R"({"url":"old"})"}};
+        auto pull = VisualizerSync::bagFieldPullChanges(remote, bag);
+        auto blob = QJsonDocument::fromJson(pull.fields.value("beanBaseData").toByteArray()).object();
+        QCOMPARE(blob.value("link"), remote.value("url"));
+        QCOMPARE(blob.value("region").toString(), QString("South"));
+        QVERIFY(!blob.contains("linkDead"));
+        bag["beanBaseData"] = "{bad";
+        bag.remove("visualizerSeen");
+        pull = VisualizerSync::bagFieldPullChanges(remote, bag);
+        QVERIFY(!pull.fields.contains("beanBaseData"));
+        QVERIFY(!pull.seen.contains("url"));
+    }
+
     void bag_nameAndDateRoundTrip()
     {
         using namespace VisualizerSync;
@@ -341,11 +358,6 @@ private slots:
         QCOMPARE(bag.value("roasterName").toString(), QString("Roaster"));
         QCOMPARE(bagSeen(bag).value("name").toString(), QString("Original"));
         QVERIFY(bagFieldPullChanges(detail, bag).isEmpty());
-        detail["name"] = "Renamed";
-        QCOMPARE(bagFieldPullChanges(detail, bag).fields.value("coffeeName").toString(), QString("Renamed"));
-        auto edited = bag;
-        edited["coffeeName"] = "Local edit";
-        QVERIFY(!bagFieldPullChanges(detail, edited).fields.contains("coffeeName"));
         detail["name"] = " ";
         QVERIFY(bagFieldPullChanges(detail, bag).isEmpty());
         QVERIFY(importedBag(detail, brand).isEmpty());

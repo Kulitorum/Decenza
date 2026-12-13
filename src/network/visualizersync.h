@@ -1,5 +1,6 @@
 #pragma once
 
+#include "beanbase_blob.h"
 #include "roastdate.h"
 #include "tastecvamap.h"
 #include "visualizernotes.h"
@@ -267,6 +268,8 @@ inline constexpr BagBlobField kBagBlobFields[] = {
 // What a pull writes to a bag: CoffeeBag fields, and the remote values to
 // record in visualizer_seen (merged into it, never written over it).
 struct BagPull {
+    enum class Result { Applied, Renamed, NeedRoaster, Conflict, Failed };
+    Result result = Result::Applied;
     QVariantMap fields;
     QVariantMap seen;
     bool isEmpty() const { return fields.isEmpty() && seen.isEmpty(); }
@@ -406,8 +409,8 @@ inline BagPull bagFieldPullChanges(const QJsonObject& remoteBag, const QVariantM
     const QMap<QString, QString> local = bagLocalValues(bag);
     const QVariantMap seen = bagSeen(bag);
     BagPull pull;
-    QJsonObject blob = QJsonDocument::fromJson(bag.value(QStringLiteral("beanBaseData")).toString().toUtf8()).object();
-    bool blobChanged = false;
+    const QString blob = bag.value(QStringLiteral("beanBaseData")).toString();
+    QVariantMap edits;
 
     auto consider = [&](const QString& apiKey, const std::function<void(const QString&)>& apply) {
         if (!remote.contains(apiKey))
@@ -437,19 +440,43 @@ inline BagPull bagFieldPullChanges(const QJsonObject& remoteBag, const QVariantM
         const QString localKey = field.second;
         consider(field.first, [&pull, localKey](const QString& r) { pull.fields.insert(localKey, r); });
     }
-    for (const BagBlobField& f : kBagBlobFields) {
-        const QString blobKey = QString::fromLatin1(f.blobKey);
-        consider(QString::fromLatin1(f.apiKey), [&, blobKey](const QString& r) {
-            if (r.isEmpty())
-                blob.remove(blobKey);
-            else
-                blob.insert(blobKey, r);
-            blobChanged = true;
-        });
+    if (!BeanBaseBlob::isCorruptBlob(blob)) {
+        for (const BagBlobField& f : kBagBlobFields)
+            consider(QString::fromLatin1(f.apiKey), [&](const QString& r) {
+                edits.insert(QString::fromLatin1(f.blobKey), r);
+            });
+        if (!edits.isEmpty())
+            pull.fields.insert(QStringLiteral("beanBaseData"), BeanBaseBlob::mergeBeanDetails(blob, edits));
     }
-    if (blobChanged)
-        pull.fields.insert(QStringLiteral("beanBaseData"),
-                           QString::fromUtf8(QJsonDocument(blob).toJson(QJsonDocument::Compact)));
+    return pull;
+}
+
+// Apply a name and roaster as a pair. A pending edit on an older row
+// without a roaster baseline could itself be a roaster change.
+inline BagPull linkedBagPull(const QJsonObject& detail, const QVariantMap& current,
+                             const QString& roasterId, const QString& brand, bool withArchive)
+{
+    auto pull = bagFieldPullChanges(detail, current);
+    const auto seen = bagSeen(current);
+    const bool rebrand = current.value("visualizerRoasterId") != roasterId;
+    const bool rename = pull.fields.contains("coffeeName");
+    const bool localRoasterEdit = seen.contains("roasterName")
+        ? seen.value("roasterName") != current.value("roasterName")
+        : current.value("visualizerSyncPending").toBool();
+    if ((rebrand || rename) && localRoasterEdit)
+        return {BagPull::Result::Conflict, {}, {}};
+    if (rebrand) {
+        if (!rename && current.value("coffeeName") != detail.value("name").toString())
+            return {BagPull::Result::Conflict, {}, {}};
+        if (brand.isEmpty())
+            return {BagPull::Result::NeedRoaster, {}, {}};
+        pull.fields.insert("visualizerRoasterId", roasterId);
+        pull.fields.insert("roasterName", brand);
+        pull.seen.insert("roasterName", brand);
+    }
+    const auto archive = detail.value("archived_at");
+    if (withArchive && (archive.isNull() || QDateTime::fromString(archive.toString(), Qt::ISODate).isValid()))
+        pull.add(bagArchivePullChanges(archive.toString(), current));
     return pull;
 }
 
@@ -468,6 +495,7 @@ inline QVariantMap importedBag(const QJsonObject& detail, const QJsonObject& roa
     BagPull pull = bagFieldPullChanges(detail, {});
     pull.seen.insert(QStringLiteral("archived_at"), archive.toString());
     pull.fields.insert(QStringLiteral("inInventory"), archive.isNull());
+    pull.seen.insert(QStringLiteral("roasterName"), brand);
     pull.fields.insert(QStringLiteral("roasterName"), brand);
     pull.fields.insert(QStringLiteral("visualizerBagId"), id);
     pull.fields.insert(QStringLiteral("visualizerRoasterId"), roasterId);

@@ -394,6 +394,8 @@ public:
     // shotMetadataUpdated, whose listeners take it as the result of their own write.
     void requestApplyVisualizerPull(const VisualizerSync::ShotLink& link, const QVariantMap& remote,
                                     std::function<void(bool ok, bool moved, const QString& recipeMatch)> done);
+    void requestConfirmVisualizerBag(qint64 shotId, const QString& remoteShot, const QString& remoteBag);
+    static bool visualizerShotLinkStatic(QSqlDatabase& db, qint64 shotId, VisualizerSync::ShotLink* link);
     // The local shot linked to each of `visualizerIds`, for those linked here.
     static bool shotIdsForVisualizerIdsStatic(QSqlDatabase& db, const QStringList& visualizerIds,
                                               QHash<QString, VisualizerSync::ShotLink>* out);

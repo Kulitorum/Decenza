@@ -1829,10 +1829,16 @@ void ShotHistoryStorage::requestUpdateVisualizerInfo(qint64 shotId, const QStrin
         bool opened = withTempDb(dbPath, "shs_vizupd", [&](QSqlDatabase& db) {
             QSqlQuery query(db);
             if (!query.prepare("UPDATE shots SET visualizer_id = :viz_id, visualizer_url = :viz_url, "
-                               "updated_at = strftime('%s', 'now') WHERE id = :id")) {
+                               "visualizer_dirty = visualizer_dirty | CASE WHEN EXISTS ("
+                               "SELECT 1 FROM bean_values v JOIN coffee_bags b ON b.id = v.bag_id "
+                               "WHERE v.id = shots.bean_values_id AND COALESCE(b.visualizer_bag_id,'') <> '') "
+                               "THEN :link ELSE 0 END, updated_at = strftime('%s', 'now') WHERE id = :id")) {
                 DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Failed to prepare visualizer update:" << query.lastError().text();
                 return;
             }
+            // Publishing a new shot ID exposes it to pulls. Keep a known bag
+            // pending until the parser's assignment has been verified.
+            query.bindValue(":link", quint32(VisualizerSync::CoffeeBag));
             query.bindValue(":viz_id", visualizerId);
             query.bindValue(":viz_url", visualizerUrl);
             query.bindValue(":id", shotId);
@@ -3938,6 +3944,46 @@ void ShotHistoryStorage::requestApplyVisualizerPull(const VisualizerSync::ShotLi
     });
 }
 
+void ShotHistoryStorage::requestConfirmVisualizerBag(qint64 shotId, const QString& remoteShot, const QString& remoteBag)
+{
+    const QString path = m_dbPath;
+    runOnDbThread([path, shotId, remoteShot, remoteBag] {
+        withTempDb(path, "viz_bag_ack", [&](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            q.prepare("UPDATE shots SET visualizer_dirty = visualizer_dirty & ~? "
+                      "WHERE id = ? AND visualizer_id = ? AND bean_values_id IN "
+                      "(SELECT v.id FROM bean_values v JOIN coffee_bags b ON b.id = v.bag_id "
+                      "WHERE b.visualizer_bag_id = ?)");
+            q.addBindValue(quint32(VisualizerSync::CoffeeBag));
+            q.addBindValue(shotId);
+            q.addBindValue(remoteShot);
+            q.addBindValue(remoteBag);
+            if (!q.exec())
+                DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Could not confirm Visualizer bag for shot" << shotId;
+        });
+    });
+}
+
+static const QString kShotLinkSelect = QStringLiteral(
+    "SELECT s.visualizer_id, s.id, s.bean_values_id, b.visualizer_bag_id "
+    "FROM shots s LEFT JOIN bean_values v ON v.id = s.bean_values_id "
+    "LEFT JOIN coffee_bags b ON b.id = v.bag_id WHERE ");
+
+static VisualizerSync::ShotLink readShotLink(const QSqlQuery& q)
+{
+    return {q.value(0).toString(), q.value(1).toLongLong(), q.value(2).toLongLong(), q.value(3).toString(), {}};
+}
+
+bool ShotHistoryStorage::visualizerShotLinkStatic(QSqlDatabase& db, qint64 shotId, VisualizerSync::ShotLink* link)
+{
+    QSqlQuery q(db);
+    q.prepare(kShotLinkSelect + QStringLiteral("s.id = ?"));
+    q.addBindValue(shotId);
+    if (!q.exec() || !q.next()) return false;
+    *link = readShotLink(q);
+    return true;
+}
+
 bool ShotHistoryStorage::shotIdsForVisualizerIdsStatic(QSqlDatabase& db, const QStringList& visualizerIds,
                                                       QHash<QString, VisualizerSync::ShotLink>* out)
 {
@@ -3948,9 +3994,7 @@ bool ShotHistoryStorage::shotIdsForVisualizerIdsStatic(QSqlDatabase& db, const Q
     for (qsizetype i = 0; i < visualizerIds.size(); ++i)
         placeholders << QStringLiteral("?");
     QSqlQuery q(db);
-    if (!q.prepare(QString("SELECT s.visualizer_id, s.id, s.bean_values_id, b.visualizer_bag_id "
-                           "FROM shots s LEFT JOIN bean_values v ON v.id = s.bean_values_id "
-                           "LEFT JOIN coffee_bags b ON b.id = v.bag_id WHERE s.visualizer_id IN (%1)")
+    if (!q.prepare(kShotLinkSelect + QStringLiteral("s.visualizer_id IN (%1)")
                        .arg(placeholders.join(", ")))) {
         DIAG_WARN(STORAGE, "ShotHistoryStorage") << "linked-shot lookup failed:" << q.lastError().text();
         return false;
@@ -3962,8 +4006,8 @@ bool ShotHistoryStorage::shotIdsForVisualizerIdsStatic(QSqlDatabase& db, const Q
         return false;
     }
     while (q.next()) {
-        const QString id = q.value(0).toString();
-        out->insert(id, {id, q.value(1).toLongLong(), q.value(2).toLongLong(), q.value(3).toString(), {}});
+        const auto link = readShotLink(q);
+        out->insert(link.visualizerId, link);
     }
     return !q.lastError().isValid();
 }

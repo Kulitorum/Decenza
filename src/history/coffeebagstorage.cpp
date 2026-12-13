@@ -1071,7 +1071,11 @@ CoffeeBagStorage::LinkResult CoffeeBagStorage::resolveVisualizerBagStatic(
         return LinkResult::Failed;
     if (match > 0)
         return LinkResult::Conflict;
-    return insertBagStatic(db, bag) > 0 && txn->commit() ? LinkResult::Imported : LinkResult::Failed;
+    const qint64 inserted = insertBagStatic(db, bag);
+    if (inserted <= 0 || !txn->commit())
+        return LinkResult::Failed;
+    if (linkedId) *linkedId = inserted;
+    return LinkResult::Imported;
 }
 
 void CoffeeBagStorage::requestResolveVisualizerBag(const QString& id, const QVariantMap& fields,
@@ -1091,12 +1095,13 @@ void CoffeeBagStorage::requestResolveVisualizerBag(const QString& id, const QVar
     });
 }
 
-void CoffeeBagStorage::requestApplyVisualizerPull(qint64 bagId,
+void CoffeeBagStorage::requestApplyVisualizerPull(qint64 bagId, const QString& expectedId,
                                                   std::function<VisualizerSync::BagPull(const QVariantMap&)> decide,
-                                                  std::function<void(bool, bool)> done)
+                                                  std::function<void(VisualizerSync::BagPull::Result)> done)
 {
+    using Result = VisualizerSync::BagPull::Result;
     if (m_dbPath.isEmpty()) {
-        if (done) done(false, false);
+        if (done) done(Result::Failed);
         return;
     }
     auto pull = std::make_shared<VisualizerSync::BagPull>();
@@ -1106,10 +1111,18 @@ void CoffeeBagStorage::requestApplyVisualizerPull(qint64 bagId,
     // queued before this job wins over a pull read from an older snapshot; the
     // field write and the seen merge commit together.
     runAsync("bags_vizpull",
-        [bagId, ownedDecide = std::move(decide), pull, outcome, refused](QSqlDatabase& db) {
+        [bagId, expectedId, ownedDecide = std::move(decide), pull, outcome, refused](QSqlDatabase& db) {
             DbWriteTxn txn = DbWriteTxn::begin(db, "Visualizer bag pull");
             if (!txn.ok()) {
                 *outcome = QStringLiteral("could not take the write lock");
+                return;
+            }
+            // Validate uniqueness under the same lock as the write, including
+            // archive-only pulls and links changed while the GET was in flight.
+            qint64 linkedId = 0;
+            const auto link = resolveVisualizerBagStatic(db, expectedId, {}, &linkedId);
+            if (link != LinkResult::Linked || linkedId != bagId) {
+                pull->result = link == LinkResult::Failed ? Result::Failed : Result::Conflict;
                 return;
             }
             QString readError;
@@ -1118,9 +1131,13 @@ void CoffeeBagStorage::requestApplyVisualizerPull(qint64 bagId,
                 *outcome = QStringLiteral("bag unreadable");
                 return;
             }
-            if (!bag.isValid())
-                return;  // deleted here since
+            if (!bag.isValid()) {
+                pull->result = Result::Conflict;
+                return;
+            }
             *pull = ownedDecide(bag.toVariantMap());
+            if (pull->result != Result::Applied)
+                return;
             // A value this bag can't hold is skipped but stays seen, so one bad
             // field can't block every later pull. Each date must be valid on its
             // own; the dates that remain are ordered as a set, since a pull can
@@ -1149,9 +1166,11 @@ void CoffeeBagStorage::requestApplyVisualizerPull(qint64 bagId,
                 *outcome = QStringLiteral("commit failed: %1").arg(txn.commitError());
         },
         [this, bagId, pull, outcome, refused, ownedDone = std::move(done)](bool dbOpened) {
-            const bool renamed = pull->fields.contains(QStringLiteral("coffeeName"));
+            const bool renamed = pull->fields.contains(QStringLiteral("coffeeName"))
+                              || pull->fields.contains(QStringLiteral("roasterName"));
             if (ownedDone)
-                ownedDone(dbOpened && outcome->isEmpty(), renamed);
+                ownedDone(!dbOpened || !outcome->isEmpty() ? Result::Failed
+                          : renamed ? Result::Renamed : pull->result);
             if (!refused->isEmpty())
                 DIAG_WARN(VISUALIZER, "CoffeeBagStorage") << "bag" << bagId
                     << "pull from Visualizer skipped:" << refused->join(QStringLiteral("; "));
@@ -2064,11 +2083,11 @@ bool CoffeeBagStorage::updateBagFieldsInTransaction(QSqlDatabase& db, qint64 bag
             droppedLink = dropConflictedCanonicalLink(identity, &link);
             // Check the original canonical names first, including legacy blobs
             // where the working name is the only evidence of a conflict.
-            if (fromVisualizer && fields.contains("coffeeName") && !link.blob.isEmpty()
+            if (fromVisualizer && (fields.contains("coffeeName") || fields.contains("roasterName"))
+                && !link.blob.isEmpty()
                 && !BeanBaseBlob::isCorruptBlob(link.blob)) {
-                QJsonObject blob = QJsonDocument::fromJson(link.blob.toUtf8()).object();
-                blob.insert(QStringLiteral("roastName"), identity.coffee);
-                link.blob = QString::fromUtf8(QJsonDocument(blob).toJson(QJsonDocument::Compact));
+                link.blob = BeanBaseBlob::mergeBeanDetails(link.blob,
+                    {{"roastName", identity.coffee}, {"roasterName", identity.roaster}});
                 fields.insert(QStringLiteral("beanBaseData"), link.blob);
             }
             if (droppedLink) {

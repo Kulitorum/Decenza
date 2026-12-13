@@ -1476,7 +1476,11 @@ T.Page {
         const moved = written.bagId !== undefined
         const matchesBean = function(frame) {
             return _fieldSpecs.every(function(field) {
-                return !field.bean || frame[field.state] === _asField(field, previous[field.meta])
+                if (!field.bean) return true
+                const oldValue = _asField(field, previous[field.meta])
+                if (field.meta === "beanBaseJson")
+                    return BeanUiService.beanValuesOnly(frame[field.state] || "") === BeanUiService.beanValuesOnly(oldValue)
+                return frame[field.state] === oldValue
             })
         }
         const takeBean = moved && matchesBean(state)
@@ -1517,7 +1521,7 @@ T.Page {
             }
             const targets = spec.bean ? beanFrames : frames
             for (let f = 0; f < targets.length; ++f)
-                if (targets[f][spec.state] === before) targets[f][spec.state] = after
+                if (spec.bean || targets[f][spec.state] === before) targets[f][spec.state] = after
         }
         editShotData = nb
         if (!shownChanged) return

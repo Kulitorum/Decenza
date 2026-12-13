@@ -152,6 +152,7 @@ void BeanUiService::refreshBagImage(const QString& key,const QString& name,const
 void BeanUiService::replaceBagImageFromUrl(const QString& key,const QString& url) { if (!key.isEmpty()) send("replaceImage",{{"key",key},{"url",url}}); }
 QString BeanUiService::linkState(const QString& url) const { return m_links.value(url,QStringLiteral("unknown")); }
 void BeanUiService::probeLinkState(const QString& url) { send("probeLink",{{"url",url}}); }
+QString BeanUiService::beanValuesOnly(const QString& blob) const { return BeanBaseBlob::valuesOnly(blob); }
 QString BeanUiService::mergeEditorDetails(const QString& blob,const QVariantMap& details,const QString& roaster,const QString& coffee,const QString& roast) const { return BeanBaseBlob::mergeEditorDetails(blob,details,roaster,coffee,roast); }
 QString BeanUiService::revertToCanonical(const QString& blob) const { return BeanBaseBlob::revertToCanonical(blob); }
 bool BeanUiService::linkIsUsable(const QString& blob,const QString& link) const { return BeanBaseBlob::linkIsUsable(blob,link); }

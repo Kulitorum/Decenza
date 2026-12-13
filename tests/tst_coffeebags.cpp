@@ -1543,8 +1543,10 @@ private slots:
         const QString path = freshDb();
         qint64 bagId = 0;
         qint64 shotId = 0;
+        const QString remoteId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         withRawDb(path, "pull_setup", [&](QSqlDatabase& db) {
             CoffeeBag bag; bag.roasterName = "R"; bag.coffeeName = "C";
+            bag.visualizerBagId = remoteId;
             bag.notes = "local";
             bag.roastDate = "2026-09-01";
             bag.frozenDate = "2026-09-03";
@@ -1566,7 +1568,7 @@ private slots:
         QSignalSpy finished(&storage, &CoffeeBagStorage::bagFinished);
 
         QString notesSeenByDecide;
-        storage.requestApplyVisualizerPull(bagId, [&notesSeenByDecide](const QVariantMap& current) {
+        storage.requestApplyVisualizerPull(bagId, remoteId, [&notesSeenByDecide](const QVariantMap& current) {
             notesSeenByDecide = current.value("notes").toString();
             VisualizerSync::BagPull pull;
             pull.fields.insert("inInventory", false);
@@ -1580,7 +1582,7 @@ private slots:
         // Seen only: recorded, but no field changed, so nothing is announced.
         // A future thaw date is skipped rather than failing the whole pull.
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("pull from Visualizer skipped: Thaw date"));
-        storage.requestApplyVisualizerPull(bagId, [](const QVariantMap&) {
+        storage.requestApplyVisualizerPull(bagId, remoteId, [](const QVariantMap&) {
             VisualizerSync::BagPull pull;
             pull.seen.insert("region", "Huila");
             pull.fields.insert("defrostDate", QDate::currentDate().addDays(1).toString(Qt::ISODate));
@@ -1592,7 +1594,7 @@ private slots:
 
         // Roast and freeze moved together are judged as a pair, not each against
         // the other's old value.
-        storage.requestApplyVisualizerPull(bagId, [](const QVariantMap&) {
+        storage.requestApplyVisualizerPull(bagId, remoteId, [](const QVariantMap&) {
             VisualizerSync::BagPull pull;
             pull.fields.insert("roastDate", "2026-10-01");
             pull.fields.insert("frozenDate", "2026-10-03");

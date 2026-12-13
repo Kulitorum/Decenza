@@ -56,6 +56,7 @@ public:
     Q_INVOKABLE QString importBagImage(const QString& key, const QString& transferId);
     Q_INVOKABLE QString linkState(const QString& url) const;
     Q_INVOKABLE void probeLinkState(const QString& url);
+    Q_INVOKABLE QString beanValuesOnly(const QString& blob) const;
     Q_INVOKABLE QString mergeEditorDetails(const QString& blob, const QVariantMap& details,
         const QString& roaster, const QString& coffee, const QString& roast) const;
     Q_INVOKABLE QString revertToCanonical(const QString& blob) const;

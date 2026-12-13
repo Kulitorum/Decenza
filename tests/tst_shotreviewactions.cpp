@@ -137,6 +137,34 @@ private slots:
         )JS"));
         QVERIFY2(!result.isError(), qPrintable(result.toString()));
         QCOMPARE(result.toString(), QStringLiteral("[\"unsaved draft\",82,103.2,true,true,true,12,false,true,1]"));
+        // Run the actual merge against a picked bag. Its working blob may
+        // include markers which the stored shot strips off.
+        const auto beans = engine.evaluate(QStringLiteral(R"JS(
+            var DateUtils={normalizeDateString:function(v){return v;}};
+            var BeanUiService={beanValuesOnly:function(v){return v.replace(',"linkDead":true','');}};
+            function exerciseMove(draft, markers) {
+                var old={bagId:1,beanBrand:"One",beanType:"A",roastDate:"",roastLevel:"",
+                         beanBaseJson:'{"id":"old"}',beanBaseId:"old"};
+                var next={bagId:2,beanBrand:"Two",beanType:"B",roastDate:"2026-05-01",roastLevel:"light",
+                          beanBaseJson:'{"id":"new"}',beanBaseId:"new"};
+                editShotData=Object.assign({},old);
+                if (markers) editShotData.beanBaseJson='{"id":"old","linkDead":true}';
+                _reviewOpeningValues=Object.assign({},editShotData);
+                _committedState=Object.assign({},editShotData);
+                _undoStack=[Object.assign({},editShotData)];
+                var state=Object.assign({},editShotData);
+                if (draft) state.beanType="Unsaved";
+                captureEditState=function(){return Object.assign({},state);};
+                applyEditState=function(s){state=s;};
+                mergePulledChanges(old,next);
+                return [state.beanType,state.beanBrand,_undoStack[0].beanType,
+                        _reviewOpeningValues.bagId,editShotData.bagId];
+            }
+            JSON.stringify([exerciseMove(false,false),exerciseMove(true,false),exerciseMove(false,true)]);
+        )JS"));
+        QVERIFY2(!beans.isError(), qPrintable(beans.toString()));
+        QCOMPARE(beans.toString(), QStringLiteral(R"([["B","Two","B",2,2],["Unsaved","One","B",1,2],["B","Two","B",2,2]])"));
+
     }
 
     void waterFormattingUsesSavedSettingAndConvertsTemperatureDeltas()

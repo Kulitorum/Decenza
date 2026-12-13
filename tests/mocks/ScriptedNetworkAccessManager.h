@@ -22,8 +22,10 @@ public:
         setRequest(request);
         setUrl(request.url());
         open(QIODevice::ReadOnly | QIODevice::Unbuffered);
-        QTimer::singleShot(delayMs, this, [this] { finish(); });
+        if (delayMs >= 0) QTimer::singleShot(delayMs, this, [this] { finish(); });
     }
+
+    void release() { finish(); }
 
     void abort() override
     {
@@ -62,6 +64,7 @@ private:
             return;
         }
         if (m_error != QNetworkReply::NoError) {
+            if (m_httpStatus >= 400) setAttribute(QNetworkRequest::HttpStatusCodeAttribute, m_httpStatus);
             setError(m_error, QStringLiteral("Scripted network failure"));
         } else {
             setAttribute(QNetworkRequest::HttpStatusCodeAttribute, m_httpStatus);
@@ -84,8 +87,8 @@ public:
     struct Response {
         QByteArray body;
         QNetworkReply::NetworkError error = QNetworkReply::NoError;
-        int delayMs = 0;
-        int httpStatus = 200;  // reported only when there is no network error
+        int delayMs = 0; // Negative holds the reply for explicit release.
+        int httpStatus = 200;  // error replies can supply a 4xx or 5xx status
     };
 
     QList<QNetworkRequest> requests;
