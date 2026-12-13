@@ -261,10 +261,7 @@ public:
     // with nothing shown for it.
     bool isDbWorkIdle() const;
 
-    // Async queries — results via signals (QVariantList of toVariantMap()).
-    Q_INVOKABLE void requestInventory();                   // inInventory = true, MRU order
-    Q_INVOKABLE void requestFinishedBags();                // inInventory = false, MRU order
-    Q_INVOKABLE void requestFinishedBagCount();            // finishedBagCountReady()
+    // Async queries (QVariantList of toVariantMap()).
     void requestFinishedBagCountWithCompletion(QObject* context, BagCountCompletion completion);
     Q_INVOKABLE void requestBag(qint64 bagId);             // bagReady()
     void requestInventoryWithCompletion(QObject* context, InventoryCompletion completion,
@@ -459,15 +456,6 @@ public:
                                  QHash<qint64, qint64>* outValuesIdMap = nullptr);
 
 signals:
-    void inventoryReady(const QVariantList& bags);
-    // The read did not happen: the database would not open, or storage was
-    // never initialized. Distinct from an empty inventoryReady, because a view
-    // that waits for "loaded" before deciding what to render would otherwise
-    // wait forever and show neither bags nor an empty state.
-    void inventoryFailed();
-    void finishedBagsReady(const QVariantList& bags);
-    void finishedBagsFailed();
-    void finishedBagCountReady(int count);
     void bagReady(qint64 bagId, const QVariantMap& bag);   // bag empty if not found
     // requestBag could not read the database. Not "not found": a listener that
     // acts on a missing bag (SettingsDye clears the selection) must not act on this.
@@ -513,10 +501,6 @@ signals:
     void bagsChanged();
 
 private:
-    void requestFinishedBagCountImpl(QObject* context, BagCountCompletion completion,
-                                     bool emitLegacySignals);
-    void requestShelf(bool finished, QObject* context = nullptr,
-                      InventoryCompletion completion = {}, bool emitLegacySignals = true);
     void requestDeleteBagImpl(qint64 bagId, QObject* context,
                               BagDeleteCompletion completion, bool emitLegacySignals);
     void requestMarkAiPageSearchedImpl(qint64 bagId, QObject* context,

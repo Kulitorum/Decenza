@@ -177,14 +177,11 @@ public:
     // rationale (same shape, same worker type).
     bool isDbWorkIdle() const;
 
-    // Async queries — results via signals.
-    Q_INVOKABLE void requestInventory();                       // inventoryReady() or inventoryFailed()
     void requestInventoryWithCompletion(QObject* context, InventoryCompletion completion);
-    Q_INVOKABLE void requestPackage(qint64 packageId);         // packageReady() or packageFailed()
+    Q_INVOKABLE void requestPackage(qint64 packageId);         // packageReady()
     void requestPackageWithCompletion(qint64 packageId, QObject* context,
                                       PackageReadCompletion completion);
     // Archived = removed by the user (inInventory 0, no supersededBy); forks are not listed.
-    Q_INVOKABLE void requestArchived();                        // archivedReady() or archivedFailed()
     void requestArchivedWithCompletion(QObject* context, InventoryCompletion completion);
 
     // Announce that packages changed underneath the app — for a writer that did
@@ -203,25 +200,21 @@ public:
     void requestCreatePackageWithCompletion(const QVariantMap& package, QObject* context,
                                             PackageCreateCompletion completion);
     Q_INVOKABLE void requestUpdatePackage(qint64 packageId, const QVariantMap& fields); // packageUpdated()
-    // C++ request-scoped completion for HTTP callers. Existing QML callers keep
-    // using requestUpdatePackage() and the packageUpdated signal;
-    // this path calls only its completion for terminal status, while still emitting
+    // Request-scoped completion for the service callers; SettingsDye keeps using
+    // requestUpdatePackage() and the packageUpdated signal. This path calls only
+    // its completion for terminal status, while still emitting
     // packageSuperseded/packagesChanged so native caches follow successful edits.
     void requestUpdatePackageWithCompletion(qint64 packageId, const QVariantMap& fields,
                                             QObject* context,
                                             PackageUpdateCompletion completion,
                                             std::optional<QString> expectedName = std::nullopt,
                                             std::optional<QVariantMap> expectedEditable = std::nullopt);
-    Q_INVOKABLE void requestMarkRemoved(qint64 packageId);                 // archive (packageUpdated)
-    // Back into inventory. Refused for a forked package ("notArchived"):
-    // packageUpdated(id, false).
-    Q_INVOKABLE void requestRestorePackage(qint64 packageId);
+    // Back into inventory. Refused for a forked package ("notArchived").
     void requestRestorePackageWithCompletion(qint64 packageId, QObject* context,
                                              PackageUpdateCompletion completion);
     Q_INVOKABLE void requestTouchLastUsed(qint64 packageId);              // bump MRU (no signal)
-    // Deletes only when no shot, recipe or superseded_by references the package; emits
-    // packageDeleted(packageId, success) — success false when references exist.
-    Q_INVOKABLE void requestDeletePackage(qint64 packageId);
+    // Deletes only when no shot, recipe or superseded_by references the package;
+    // the completion's success is false when references exist.
     void requestDeletePackageWithCompletion(qint64 packageId, QObject* context,
                                             PackageDeleteCompletion completion);
 
@@ -407,24 +400,15 @@ public:
                                                const QHash<qint64, qint64>& shotIdMap);
 
 signals:
-    void inventoryReady(const QVariantList& packages);
-    void archivedReady(const QVariantList& packages);
-    void archivedFailed(const QString& reason);
-    void inventoryFailed(const QString& reason);
     void packageReady(qint64 packageId, const QVariantMap& package); // empty if not found
-    void packageFailed(qint64 packageId, const QString& reason);
     void packageUpdated(qint64 packageId, bool success);
-    void packageDeleted(qint64 packageId, bool success);
     // An update forked or merged `fromId` into `toId` (recipes moved with it).
     // Emitted immediately BEFORE packageUpdated(toId, true).
     void packageSuperseded(qint64 fromId, qint64 toId);
     void packagesChanged();
 
 private:
-    void requestInventoryInternal(QObject* context, InventoryCompletion completion,
-                                  bool emitLegacySignals, bool archived = false);
-    void requestRestorePackageInternal(qint64 packageId, QObject* context,
-                                       PackageUpdateCompletion completion, bool emitLegacySignals);
+    void requestInventoryInternal(QObject* context, InventoryCompletion completion, bool archived);
     void requestPackageInternal(qint64 packageId, QObject* context,
                                 PackageReadCompletion completion, bool emitLegacySignals);
     void requestUpdatePackageImpl(qint64 packageId, const QVariantMap& fields,
@@ -433,9 +417,6 @@ private:
                                    std::optional<QString> expectedName,
                                    std::optional<QVariantMap> expectedEditable,
                                    bool emitLegacyCompletionSignals);
-    void requestDeletePackageImpl(qint64 packageId, QObject* completionContext,
-                                  PackageDeleteCompletion completion,
-                                  bool emitLegacyCompletionSignals);
 
     // Run `work(db)` on a background thread, then `done(dbOpened)` on the main
     // thread. Read callers must skip their "Ready" emission when dbOpened is

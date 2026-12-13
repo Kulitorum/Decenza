@@ -158,8 +158,6 @@ NativeShotReviewActionSource::NativeShotReviewActionSource(MainController* contr
     if (controller->equipmentStorage()) {
         connect(controller->equipmentStorage(), &EquipmentStorage::packageUpdated, this,
                 [this](qint64 id, bool success) { if (success) invalidateCarryForRecord(QStringLiteral("equipment"), id); });
-        connect(controller->equipmentStorage(), &EquipmentStorage::packageDeleted, this,
-                [this](qint64 id, bool success) { if (success) invalidateCarryForRecord(QStringLiteral("equipment"), id); });
     }
     if (bleManager) {
         connect(bleManager, &BLEManager::refractometerConnectedChanged,

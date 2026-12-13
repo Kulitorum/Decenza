@@ -770,10 +770,10 @@ private slots:
     }
 
     void requestInventoryInjectsShotCountIntoMap() {
-        // shotCount is no longer a CoffeeBag field: requestInventory injects it
+        // shotCount is no longer a CoffeeBag field: the inventory read injects it
         // into the variant map the QML card reads. Assert that C++->QML contract
-        // through the async signal, not just the loader struct (the field could
-        // be present on InventoryBag yet dropped from the emitted map).
+        // through the async read, not just the loader struct (the field could
+        // be present on InventoryBag yet dropped from the delivered map).
         const QString path = freshDb();
         withRawDb(path, "inv_map", [&](QSqlDatabase& db) {
             CoffeeBag used;
@@ -790,11 +790,16 @@ private slots:
 
         CoffeeBagStorage storage;
         storage.initialize(path);
-        QSignalSpy readySpy(&storage, &CoffeeBagStorage::inventoryReady);
-        storage.requestInventory();
-        QTRY_COMPARE(readySpy.count(), 1);
+        QVariantList bags;
+        bool done = false;
+        storage.requestInventoryWithCompletion(this,
+            [&](bool success, const QVariantList& rows, const QString&) {
+                QVERIFY(success);
+                bags = rows;
+                done = true;
+            });
+        QTRY_VERIFY(done);
 
-        const QVariantList bags = readySpy.at(0).at(0).toList();
         QCOMPARE(bags.size(), 2);
         QHash<QString, qint64> countByRoaster;
         QHash<QString, QStringList> actionsByRoaster;
@@ -3278,12 +3283,15 @@ private slots:
         QCOMPARE(ready.count(), 0);
         QCOMPARE(dye.activeBagId(), static_cast<int>(bagId));
 
-        QSignalSpy inventoryFailed(&storage, &CoffeeBagStorage::inventoryFailed);
-        QSignalSpy inventoryReady(&storage, &CoffeeBagStorage::inventoryReady);
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("inventory query failed"));
-        storage.requestInventory();
-        QTRY_COMPARE(inventoryFailed.count(), 1);
-        QCOMPARE(inventoryReady.count(), 0);
+        bool inventoryDone = false;
+        storage.requestInventoryWithCompletion(this,
+            [&](bool success, const QVariantList& rows, const QString&) {
+                QVERIFY(!success);
+                QVERIFY(rows.isEmpty());
+                inventoryDone = true;
+            });
+        QTRY_VERIFY(inventoryDone);
 
         drainDbWork(storage);
         clearDyeSettings();

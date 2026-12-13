@@ -52,7 +52,7 @@ QVariant nullIfEmpty(const QString& s) {
 // `shotCount` is intentionally NOT in this table, and not a CoffeeBag field at
 // all: it is a per-query aggregate fed by loadInventoryStatic's subquery alias.
 // It rides on InventoryBag (the inventory loader's return type) and is injected
-// into the variant map by requestInventory, so toVariantMap/fromVariantMap stay
+// into the variant map by InventoryBag::toVariantMap, so the CoffeeBag maps stay
 // pure column round-trips.
 //
 // Per-column behaviour is parameterised on the CoffeeBag member pointer so the
@@ -829,30 +829,8 @@ void CoffeeBagStorage::runAsync(const QString& connPrefix,
     m_dbWorker->run(m_dbPath, connPrefix, std::move(work), std::move(done), this, m_destroyed);
 }
 
-void CoffeeBagStorage::requestInventory()
-{
-    requestShelf(false, nullptr, {}, true);
-}
-
-void CoffeeBagStorage::requestFinishedBags()
-{
-    requestShelf(true, nullptr, {}, true);
-}
-
-void CoffeeBagStorage::requestFinishedBagCount()
-{
-    requestFinishedBagCountImpl(nullptr, {}, true);
-}
-
 void CoffeeBagStorage::requestFinishedBagCountWithCompletion(QObject* context,
                                                               BagCountCompletion completion)
-{
-    requestFinishedBagCountImpl(context, std::move(completion), false);
-}
-
-void CoffeeBagStorage::requestFinishedBagCountImpl(QObject* context,
-                                                    BagCountCompletion completion,
-                                                    bool emitLegacySignals)
 {
     QPointer<QObject> contextGuard(context);
     if (m_dbPath.isEmpty()) {
@@ -872,11 +850,9 @@ void CoffeeBagStorage::requestFinishedBagCountImpl(QObject* context,
             }
             *count = query.value(0).toLongLong();
         },
-        [this, count, error, contextGuard, completion, emitLegacySignals](bool dbOpened) {
+        [count, error, contextGuard, completion](bool dbOpened) {
             const bool success = dbOpened && error->isEmpty() && *count >= 0
                 && *count <= std::numeric_limits<int>::max();
-            if (success && emitLegacySignals)
-                emit finishedBagCountReady(static_cast<int>(*count));
             if (completion && contextGuard)
                 completion(success, success ? static_cast<int>(*count) : 0,
                            success ? QString() : (dbOpened ? QStringLiteral("queryFailed")
@@ -888,29 +864,13 @@ void CoffeeBagStorage::requestInventoryWithCompletion(QObject* context,
                                                         InventoryCompletion completion,
                                                         bool finished)
 {
-    requestShelf(finished, context, std::move(completion), false);
-}
-
-void CoffeeBagStorage::requestShelf(bool finished, QObject* context,
-                                    InventoryCompletion completion,
-                                    bool emitLegacySignals)
-{
     // runAsync silently drops the job when storage was never initialized, and a
     // view gated on "have we loaded yet" would wait forever — the same guard
     // the create and update requests carry, for the same reason.
     QPointer<QObject> contextGuard(context);
-    auto fail = [this, finished, contextGuard, completion, emitLegacySignals](const QString& reason) {
-        if (emitLegacySignals) {
-            if (finished)
-                emit finishedBagsFailed();
-            else
-                emit inventoryFailed();
-        }
-        if (completion && contextGuard)
-            completion(false, {}, reason);
-    };
     if (m_dbPath.isEmpty()) {
-        fail(QStringLiteral("Bag database is not initialized"));
+        if (completion && contextGuard)
+            completion(false, {}, QStringLiteral("Bag database is not initialized"));
         return;
     }
     auto bags = std::make_shared<QVariantList>();
@@ -925,26 +885,12 @@ void CoffeeBagStorage::requestShelf(bool finished, QObject* context,
         // A database that would not open or a query that failed is not an
         // empty shelf: the view keeps its list and says the read failed,
         // rather than telling the user they have no bags.
-        [this, bags, error, finished, contextGuard, completion, emitLegacySignals](bool dbOpened) {
-            if (!dbOpened || !error->isEmpty()) {
-                const QString reason = !dbOpened ? QStringLiteral("Could not open bag database") : *error;
-                if (emitLegacySignals) {
-                    if (finished)
-                        emit finishedBagsFailed();
-                    else
-                        emit inventoryFailed();
-                }
-                if (completion && contextGuard)
-                    completion(false, {}, reason);
+        [bags, error, contextGuard, completion](bool dbOpened) {
+            if (!completion || !contextGuard)
                 return;
-            }
-            if (emitLegacySignals) {
-                if (finished)
-                    emit finishedBagsReady(*bags);
-                else
-                    emit inventoryReady(*bags);
-            }
-            if (completion && contextGuard)
+            if (!dbOpened || !error->isEmpty())
+                completion(false, {}, !dbOpened ? QStringLiteral("Could not open bag database") : *error);
+            else
                 completion(true, *bags, QString());
         });
 }
