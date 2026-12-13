@@ -1,11 +1,11 @@
 #include <QtTest>
-#include <QSignalSpy>
 
 #include "machine/machinestate.h"
 #include "ble/de1device.h"
 #include "core/settings.h"
 #include "core/settings_brew.h"
 #include "mocks/MockScaleDevice.h"
+#include "mocks/MockTransport.h"
 
 // Test SAV (stop-at-volume) logic across all 4 profile types.
 // Uses DECENZA_TESTING friend access to manipulate private state directly.
@@ -17,12 +17,14 @@ private:
     // Helper: set up a MachineState ready for SAV testing.
     // Returns the MachineState with espresso-like state configured.
     struct TestFixture {
+        MockTransport transport;
         DE1Device device;
         Settings settings;
         MockScaleDevice scale;
         MachineState state{&device};
 
         TestFixture() {
+            device.setTransport(&transport);
             state.setSettings(&settings);
             state.setScale(&scale);
         }
@@ -135,9 +137,11 @@ private slots:
 
         f.addPourVolume(40.0);
         f.state.checkStopAtVolume();
-        f.state.checkStopAtVolume();  // Second call — should not fire again
-
         QVERIFY(f.state.wasVolumeStopped());
+        const qsizetype stopWrites = f.transport.writes.size();
+        QVERIFY(stopWrites > 0);
+        f.state.checkStopAtVolume();  // Second call — should not fire again
+        QCOMPARE(f.transport.writes.size(), stopWrites);
     }
 
     // ===== SAV uses raw comparison, no lag compensation =====
@@ -391,10 +395,12 @@ private slots:
 
         f.addPourVolume(200.0);
         f.state.checkStopAtVolumeHotWater();
+        QVERIFY(f.state.wasVolumeStopped());
+        const qsizetype stopWrites = f.transport.writes.size();
+        QVERIFY(stopWrites > 0);
         f.addPourVolume(210.0);
         f.state.checkStopAtVolumeHotWater();
-
-        QVERIFY(f.state.wasVolumeStopped());
+        QCOMPARE(f.transport.writes.size(), stopWrites);
     }
 
     // ===== Hot Water SAV disabled when waterVolume == 0 =====

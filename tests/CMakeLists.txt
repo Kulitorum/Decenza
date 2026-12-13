@@ -1691,6 +1691,7 @@ target_link_libraries(tst_settling PRIVATE decenza_shotlib)
 add_decenza_test(tst_sav
     tst_sav.cpp
     mocks/MockScaleDevice.h
+    mocks/MockTransport.h
 )
 
 # --- Shared Q_OBJECT headers for tests using MockTransport (listed as sources for AUTOMOC) ---
