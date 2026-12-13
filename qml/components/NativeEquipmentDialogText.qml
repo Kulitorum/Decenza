@@ -49,5 +49,4 @@ EquipmentDialogText {
     inventoryAddButton: TranslationManager.translate("equipment.inventory.addButton", "Equipment")
     inventoryAccessibleAdd: TranslationManager.translate("equipment.inventory.accessible.add",
         "Add a new equipment package")
-    puckPrepLabels: PuckPrepLabels.labelsByKey
 }
