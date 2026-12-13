@@ -47,9 +47,7 @@ void ImportService::setNode(QRemoteObjectNode* node)
             [this](const QString& id, const QString& operation, bool success,
                    const QVariantMap& result, const QString& reason) {
         if (!m_pending.finish(id, operation)) return;
-        const QPointer<ImportService> completionGuard(this);
         emit busyChanged();
-        if (!completionGuard) return;
         emit operationCompleted(id, operation, success, result, reason);
     }, Qt::QueuedConnection);
     connect(m_state, &ImportStateReplica::operationProgress, this,
@@ -61,17 +59,15 @@ void ImportService::setNode(QRemoteObjectNode* node)
 
 void ImportService::changed()
 {
-    const QPointer<ImportService> guard(this);
     if (!connected()) failPending(QStringLiteral("disconnected"));
-    if (guard) emit stateChanged();
+    emit stateChanged();
 }
 
 void ImportService::failPending(const QString& reason)
 {
-    const QPointer<ImportService> guard(this);
-    m_pending.failAll([guard] { if (guard) emit guard->busyChanged(); },
-                      [guard, reason](const QString& id, const QString& operation) {
-        if (guard) emit guard->operationCompleted(id, operation, false, {}, reason);
+    m_pending.failAll([this] { emit busyChanged(); },
+                      [this, reason](const QString& id, const QString& operation) {
+        emit operationCompleted(id, operation, false, {}, reason);
     });
 }
 
@@ -99,13 +95,9 @@ QString ImportService::execute(const QString& operation, const QVariantMap& argu
         reject(QStringLiteral("tooManyRequests"));
         return id;
     }
-    const QPointer<ImportStateReplica> requested = m_state;
-    const QPointer<ImportService> guard(this);
     m_pending.insert(id, operation);
     emit busyChanged();
-    if (!guard || requested != m_state || !m_pending.contains(id)) return id;
-    if (!ready()) { failPending(QStringLiteral("disconnected")); return id; }
-    requested->execute(id, operation, arguments);
+    m_state->execute(id, operation, arguments);
     return id;
 }
 

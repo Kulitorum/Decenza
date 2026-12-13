@@ -561,6 +561,7 @@ private slots:
             .arg(harness.listener.serverPort())
             .arg(QString::fromLatin1(remoteObjectsTarget()))));
         QTRY_VERIFY_WITH_TIMEOUT(hostDevice, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(socket.state(), QAbstractSocket::ConnectedState, 5000);
 
         // Exceeds both the old client write cap and old host accumulation cap,
         // and leaves room for the envelope of a maximum-size service request.
@@ -595,6 +596,7 @@ private slots:
             .arg(harness.listener.serverPort())
             .arg(QString::fromLatin1(remoteObjectsTarget()))));
         QTRY_VERIFY_WITH_TIMEOUT(hostDevice, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(socket.state(), QAbstractSocket::ConnectedState, 5000);
         QCOMPARE(clientDevice.write(QByteArray(QtRoWebSocketDevice::MaximumPacketBytes + 1, 'x')),
                  qint64(-1));
         QTRY_COMPARE_WITH_TIMEOUT(closed.size(), 1, 5000);
@@ -621,6 +623,7 @@ private slots:
                              .arg(harness.listener.serverPort())
                              .arg(QString::fromLatin1(remoteObjectsTarget()))));
         QTRY_VERIFY_WITH_TIMEOUT(remoteDevice, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(client.state(), QAbstractSocket::ConnectedState, 5000);
         QSignalSpy readyRead(remoteDevice, &QIODevice::readyRead);
         QVERIFY(readyRead.isValid());
         const int validationsAfterAccept = validationCount;

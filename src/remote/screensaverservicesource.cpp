@@ -84,11 +84,9 @@ NativeScreensaverServiceSource::NativeScreensaverServiceSource(
         connect(manager, &ScreensaverVideoManager::videoReady, this,
                 [this](const QString&) { emit mediaAvailable(); });
         connect(manager, &QObject::destroyed, this, [this] {
-            const QPointer<NativeScreensaverServiceSource> guard(this);
             cancelActiveMediaImport();
-            if (!guard) return;
             setReady(false);
-            if (guard) failAsyncOperations(QStringLiteral("Screensaver service is unavailable."));
+            failAsyncOperations(QStringLiteral("Screensaver service is unavailable."));
         });
         publishState();
     }
@@ -136,10 +134,9 @@ void NativeScreensaverServiceSource::cancelMediaImport(QString requestId, QStrin
         finish(requestId, QStringLiteral("cancel-media-import"), false, {}, QStringLiteral("clientUnavailable")); return;
     }
     const bool active = targetRequestId == m_mediaImportId && clientId == m_mediaImportClient;
-    const QPointer<NativeScreensaverServiceSource> guard(this);
     if (active) cancelActiveMediaImport();
-    if (guard) finish(requestId, QStringLiteral("cancel-media-import"), true,
-                      {{QStringLiteral("cancelled"), active}});
+    finish(requestId, QStringLiteral("cancel-media-import"), true,
+           {{QStringLiteral("cancelled"), active}});
 }
 
 void NativeScreensaverServiceSource::importMedia(QString requestId, QString transferId, QString clientId)
@@ -151,21 +148,19 @@ void NativeScreensaverServiceSource::importMedia(QString requestId, QString tran
         return;
     }
     const QPointer<NativeScreensaverServiceSource> guard(this);
-    const auto reject = [guard, requestId, transferId](const QString& reason) {
-        if (!guard) return;
+    const auto reject = [this, requestId, transferId](const QString& reason) {
         // A refused consumer must release its complete staging capability too;
         // otherwise the common uploader stays occupied until its idle expiry.
-        if (guard->m_importService) {
-            auto abandoned = guard->m_importService->takeCompletedTransfer(transferId, QStringLiteral("personalMediaFile"));
+        if (m_importService) {
+            auto abandoned = m_importService->takeCompletedTransfer(transferId, QStringLiteral("personalMediaFile"));
         }
-        if (!guard) return;
-        if (guard->m_mediaImportId == requestId) {
-            guard->m_mediaImportId.clear();
-            guard->m_mediaImportClient.clear();
-            guard->m_mediaWorkerInFlight = false;
-            guard->m_mediaCancelled.reset();
+        if (m_mediaImportId == requestId) {
+            m_mediaImportId.clear();
+            m_mediaImportClient.clear();
+            m_mediaWorkerInFlight = false;
+            m_mediaCancelled.reset();
         }
-        guard->finish(requestId, QStringLiteral("import-media"), false, {}, reason);
+        finish(requestId, QStringLiteral("import-media"), false, {}, reason);
     };
     if (!m_clients.contains(clientId)) { reject(QStringLiteral("clientUnavailable")); return; }
     if (!m_manager || !m_importService || !QCoreApplication::instance()) {
@@ -179,13 +174,6 @@ void NativeScreensaverServiceSource::importMedia(QString requestId, QString tran
     auto cancelled = std::make_shared<std::atomic_bool>(false);
     m_mediaCancelled = cancelled;
     auto owned = m_importService->takeCompletedTransfer(transferId, QStringLiteral("personalMediaFile"));
-    if (!guard) return;
-    if (m_mediaImportId != requestId) {
-        m_mediaWorkerInFlight = false;
-        m_mediaCancelled.reset();
-        return;
-    }
-    if (!m_clients.contains(clientId) || !m_manager) { reject(QStringLiteral("clientUnavailable")); return; }
     if (!owned) { reject(QStringLiteral("unknownTransfer")); return; }
     auto upload = std::shared_ptr<QTemporaryDir>(std::move(owned));
     const QFileInfoList files = QDir(upload->path()).entryInfoList(QDir::Files | QDir::NoSymLinks);
@@ -224,7 +212,6 @@ void NativeScreensaverServiceSource::importMedia(QString requestId, QString tran
                 reason = QStringLiteral("mediaCatalogChanged");
             if (reason.isEmpty() && !guard->m_manager->adoptPreparedPersonalMedia(
                     prepared.path, originalName, prepared.mediaDate)) reason = QStringLiteral("mediaAdoptionFailed");
-            if (!guard) return;
             guard->finish(requestId, QStringLiteral("import-media"), reason.isEmpty(),
                 reason.isEmpty() ? QVariantMap{{QStringLiteral("imported"), 1}} : QVariantMap{}, reason);
         }, Qt::QueuedConnection);

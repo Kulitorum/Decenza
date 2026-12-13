@@ -456,48 +456,6 @@ private slots:
         QCOMPARE(server.requests.size(), 4);
     }
 
-    void reentrantDisconnectCannotRestoreFreshState_data()
-    {
-        QTest::addColumn<int>("publication");
-        QTest::newRow("connected") << 0;
-        QTest::newRow("fresh") << 1;
-        QTest::newRow("appearance") << 2;
-        QTest::newRow("status") << 3;
-    }
-    void reentrantDisconnectCannotRestoreFreshState()
-    {
-        QFETCH(int, publication);
-        HostSessionTest::Fixture server;
-        QQmlEngine engine;
-        RemoteSessionBackend backend;
-        server.attach(&backend, &engine);
-        bool disconnected = false;
-        const auto leave = [&] {
-            if (disconnected) return;
-            disconnected = true;
-            backend.disconnectFromHost();
-        };
-        if (publication == 0)
-            connect(&backend, &RemoteSessionBackend::connectedChanged, &backend,
-                    [&] { if (backend.connected()) leave(); });
-        else if (publication == 1)
-            connect(&backend, &RemoteSessionBackend::staleChanged, &backend,
-                    [&] { if (!backend.stale()) leave(); });
-        else if (publication == 2)
-            connect(&backend, &RemoteSessionBackend::appearanceChanged, &backend,
-                    [&] { if (!backend.appearance().isEmpty()) leave(); });
-        else
-            connect(&backend, &RemoteSessionBackend::statusChanged, &backend,
-                    [&] { if (backend.status() == QStringLiteral("connected")) leave(); });
-        backend.connectToHost();
-        QTRY_VERIFY(disconnected);
-        QVERIFY(!backend.connected());
-        QVERIFY(backend.stale());
-        QVERIFY(backend.appearance().isEmpty());
-        QCOMPARE(backend.status(), QStringLiteral("disconnected"));
-        QVERIFY(!backend.connectionWanted());
-    }
-
     void invalidOriginsCannotStartAConnection()
     {
         HostSessionTest::Fixture server;

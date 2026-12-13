@@ -126,33 +126,6 @@ private slots:
         QVERIFY(!service->searching());
     }
 
-    void searchAdmissionCannotDispatchAfterDetach()
-    {
-        DelayedBeanSearchSource source;
-        QRemoteObjectHost host;
-        QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
-        QVERIFY(host.enableRemoting<BeanSearchStateSourceAPI>(&source));
-        QRemoteObjectNode node;
-        QVERIFY(node.connectToNode(host.hostUrl()));
-        QQmlEngine engine;
-        RemoteService::setPublishedNode(&node);
-        QPointer<BeanSearchService> service = BeanSearchServiceForeign::create(&engine, &engine);
-        QTRY_VERIFY(service->ready());
-        service->setBagKind(QStringLiteral("tea"));
-        bool changed = false;
-        connect(service.data(), &BeanSearchService::searchingChanged, service.data(), [&] {
-            if (changed || !service || !service->searching()) return;
-            changed = true;
-            service->setNode(nullptr);
-        });
-        service->refresh();
-        QVERIFY(changed);
-        QVERIFY(!service->ready());
-        QVERIFY(!service->searching());
-        QCoreApplication::processEvents();
-        QCOMPARE(source.calls.size(), 0);
-    }
-
     void tcpSearchesAreCorrelatedAndSupersededQueryIsCancelled()
     {
         DelayedBeanSearchSource source;

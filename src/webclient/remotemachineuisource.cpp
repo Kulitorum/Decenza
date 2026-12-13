@@ -13,7 +13,6 @@ void RemoteMachineUiSource::setSession(RemoteSessionBackend* session)
         disconnect(connection);
     m_connections.clear();
     m_session = session;
-    ++m_generation;
     m_publishedValues.clear();
     if (session) {
         m_connections.append(connect(session, &RemoteSessionBackend::snapshotChanged,
@@ -24,16 +23,12 @@ void RemoteMachineUiSource::setSession(RemoteSessionBackend* session)
                                      this, &RemoteMachineUiSource::publishChanges));
         m_connections.append(connect(session, &QObject::destroyed, this, [this] {
             m_session = nullptr;
-            ++m_generation;
-            const QPointer<RemoteMachineUiSource> guard(this);
             emit sessionChanged();
-            if (guard) publishChanges();
+            publishChanges();
         }));
     }
-    const QPointer<RemoteMachineUiSource> guard(this);
-    const auto generation = m_generation;
     emit sessionChanged();
-    if (guard && generation == m_generation) publishChanges();
+    publishChanges();
 }
 
 void RemoteMachineUiSource::publishChanges()
@@ -56,13 +51,8 @@ void RemoteMachineUiSource::publishChanges()
         ++work.items;
     }
     work.changes = notifications.size();
-    // Commit every value before notifying: a handler may replace this session.
-    const QPointer<RemoteMachineUiSource> guard(this);
-    const auto generation = m_generation;
-    for (const auto& signal : notifications) {
+    for (const auto& signal : notifications)
         (void)signal.invoke(this, Qt::DirectConnection);
-        if (!guard || generation != m_generation) return;
-    }
     emit machineUiChanged();
 }
 

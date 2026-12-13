@@ -223,9 +223,8 @@ void NativeSystemLogServiceSource::execute(QString id, QString operation, QVaria
         const bool active = target == m_activeId && clientId == m_activeClient;
         const bool bundled = target == m_bundleRequest && clientId == m_bundleClient;
         if (bundled) clearBundle();
-        const QPointer<NativeSystemLogServiceSource> guard(this);
         if (active) cancelPreparation();
-        if (guard) finish(id, operation, true, {{QStringLiteral("cancelled"), active || bundled}});
+        finish(id, operation, true, {{QStringLiteral("cancelled"), active || bundled}});
         return;
     }
     if (clientId != m_bundleClient || args.value(QStringLiteral("bundleId")).toString() != m_bundleId) {

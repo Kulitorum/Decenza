@@ -36,9 +36,8 @@ void FlowCalibrationService::setNode(QRemoteObjectNode* node)
     if (!RemoteServiceReplica::replace(this, node, m_node, m_state, m_nodeDestroyed,
                                       [this] { failPending(QStringLiteral("disconnected")); })) return;
     connect(m_state, &QRemoteObjectReplica::stateChanged, this, [this] {
-        const QPointer<FlowCalibrationService> guard(this);
         if (!connected()) failPending(QStringLiteral("disconnected"));
-        if (guard) emit stateChanged();
+        emit stateChanged();
     });
     connect(m_state, &QRemoteObjectReplica::notified, this, &FlowCalibrationService::stateChanged);
     connect(m_state, &FlowCalibrationStateReplica::readyChanged, this, &FlowCalibrationService::stateChanged);
@@ -52,15 +51,13 @@ void FlowCalibrationService::setNode(QRemoteObjectNode* node)
                    const QVariantMap& result, const QString& reason) {
         if (m_state != replica) return;
         if (!m_pending.finish(id, operation)) return;
-        const QPointer<FlowCalibrationService> guard(this);
         if (success && (operation == QLatin1String("loadRecentShots")
                         || operation == QLatin1String("loadShot"))) {
             m_flowSnapshot = result;
             emit flowSnapshotChanged();
-            if (!guard) return;
         }
         emit busyChanged();
-        if (guard) emit operationCompleted(id, operation, success, result, reason);
+        emit operationCompleted(id, operation, success, result, reason);
     }, Qt::QueuedConnection);
     emit stateChanged();
 }
@@ -105,17 +102,13 @@ QString FlowCalibrationService::send(
     if (m_pending.size() >= 32) { fail(QStringLiteral("tooManyRequests")); return id; }
     const QPointer<FlowCalibrationStateReplica> replica = m_state;
     const quint64 ticket = m_pending.insert(id, operation);
-    const QPointer<FlowCalibrationService> guard(this);
     emit busyChanged();
-    if (!guard) return id;
     m_pending.dispatch(this, id, ticket,
                        [this, replica] { return replica && m_state == replica && ready(); },
                        [replica, call, id] { call(replica, id); },
                        [this, id, operation] {
-        const QPointer<FlowCalibrationService> alive(this);
         emit busyChanged();
-        if (alive)
-            emit operationCompleted(id, operation, false, {}, QStringLiteral("disconnected"));
+        emit operationCompleted(id, operation, false, {}, QStringLiteral("disconnected"));
     });
     return id;
 }
@@ -170,10 +163,8 @@ QVariantList FlowCalibrationService::replayFlowData(const QVariantList& original
 
 void FlowCalibrationService::failPending(const QString& reason)
 {
-    const QPointer<FlowCalibrationService> guard(this);
     m_pending.failAll([this] { emit busyChanged(); },
-                      [this, guard, reason](const QString& id, const QString& operation) {
-        if (!guard) return;
+                      [this, reason](const QString& id, const QString& operation) {
         QMetaObject::invokeMethod(this, [this, id, operation, reason] {
             emit operationCompleted(id, operation, false, {}, reason);
         }, Qt::QueuedConnection);

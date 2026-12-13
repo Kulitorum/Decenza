@@ -287,7 +287,6 @@ void ScreensaverService::setNode(QRemoteObjectNode* node)
     const QString previousClient = m_node ? m_node->property("decenzaClientId").toString() : QString();
     if (!RemoteServiceReplica::replace(this, node, m_node, m_state, m_nodeDestroyed,
             [this, previous, previousClient] {
-        const QPointer<ScreensaverService> guard(this);
         // Native calls can reenter here (Qt 6.12 qremoteobjectreplica.cpp:874-891).
         const auto pending = std::exchange(m_pending, {});
         queueFailures(this, pending, QStringLiteral("Screensaver connection lost; the operation was not retried."));
@@ -296,7 +295,6 @@ void ScreensaverService::setNode(QRemoteObjectNode* node)
                 if (!previous) break;
                 if (it.value() == QLatin1String("import-media")) {
                     previous->cancelMediaImport(newRequestId(), it.key(), previousClient);
-                    if (!guard) return;
                 }
             }
         }
@@ -327,10 +325,9 @@ void ScreensaverService::setNode(QRemoteObjectNode* node)
 
 void ScreensaverService::onStateChanged()
 {
-    const QPointer<ScreensaverService> guard(this);
     if (!ready())
         failPending(QStringLiteral("Screensaver connection lost; the operation was not retried."));
-    if (guard) emit stateChanged();
+    emit stateChanged();
 }
 
 QString ScreensaverService::execute(const QString& operation, const QString& ticket)
@@ -370,15 +367,11 @@ QString ScreensaverService::execute(const QString& operation, const QString& tic
         }, Qt::QueuedConnection);
         return requestId;
     }
-    const QPointer<ScreensaverService> guard(this);
-    const auto requestedState = m_state;
     m_pending.insert(requestId, operation);
     emit busyChanged();
-    if (!guard || m_state != requestedState || !ready()
-        || m_pending.value(requestId) != operation) return requestId;
-    if (operation == QLatin1String("import-media")) requestedState->importMedia(requestId, ticket, clientId);
-    else if (operation == QLatin1String("cancel-media-import")) requestedState->cancelMediaImport(requestId, ticket, clientId);
-    else requestedState->execute(requestId, operation, ticket);
+    if (operation == QLatin1String("import-media")) m_state->importMedia(requestId, ticket, clientId);
+    else if (operation == QLatin1String("cancel-media-import")) m_state->cancelMediaImport(requestId, ticket, clientId);
+    else m_state->execute(requestId, operation, ticket);
     return requestId;
 }
 
@@ -387,7 +380,6 @@ void ScreensaverService::finish(const QString& requestId, const QString& operati
 {
     if (!m_pending.remove(requestId))
         return;
-    const QPointer<ScreensaverService> guard(this);
     if (success) {
         if (!m_errorMessage.isEmpty()) {
             m_errorMessage.clear();
@@ -397,19 +389,15 @@ void ScreensaverService::finish(const QString& requestId, const QString& operati
         m_errorMessage = reason;
         emit stateChanged();
     }
-    if (!guard) return;
     emit busyChanged();
-    if (!guard) return;
     emit completed(requestId, operation, success, result, reason);
 }
 
 void ScreensaverService::failPending(const QString& reason)
 {
-    const QPointer<ScreensaverService> guard(this);
     const auto pending = std::exchange(m_pending, {});
     if (pending.isEmpty())
         return;
     emit busyChanged();
-    if (!guard) return;
     queueFailures(this, pending, reason);
 }

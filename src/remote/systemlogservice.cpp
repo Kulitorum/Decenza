@@ -32,7 +32,6 @@ bool SystemLogService::ready() const
 
 void SystemLogService::setNode(QRemoteObjectNode* node)
 {
-    const quint64 generation = ++m_nodeGeneration;
     if (m_node == node && (node || !m_nodeDestroyed)) {
         syncReplica();
         return;
@@ -40,12 +39,9 @@ void SystemLogService::setNode(QRemoteObjectNode* node)
     const QPointer<QRemoteObjectNode> requestedNode(node);
     disconnect(m_nodeDestroyed);
     m_nodeDestroyed = {};
-    const QPointer<SystemLogService> guard(this);
     m_node = nullptr;
     m_clientId.clear();
     releaseReplica();
-    if (!guard || generation != m_nodeGeneration)
-        return;
     m_node = requestedNode;
     m_clientId = m_node ? m_node->property("decenzaClientId").toString() : QString();
     if (m_node) {
@@ -94,9 +90,8 @@ void SystemLogService::releaseReplica()
         syncReplica();
     });
     replica->deleteLater();
-    const QPointer<SystemLogService> guard(this);
     failPending();
-    if (guard) emit stateChanged();
+    emit stateChanged();
 }
 
 void SystemLogService::syncReplica()
@@ -122,17 +117,14 @@ void SystemLogService::syncReplica()
             [this, requested = m_state](const QString& id, const QString& operation, bool success,
                                        const QVariantMap& result, const QString& reason) {
         if (requested != m_state || !m_pending.finish(id, operation)) return;
-        const QPointer<SystemLogService> guard(this);
         m_deliveringFileReply = true;
         emit operationCompleted(id, operation, success, result, reason);
-        if (!guard) return;
         m_deliveringFileReply = false;
         syncReplica();
     }, Qt::QueuedConnection);
     connect(m_state, &QRemoteObjectReplica::stateChanged, this, [this] {
-        const QPointer<SystemLogService> guard(this);
         if (!ready()) failPending();
-        if (guard) emit stateChanged();
+        emit stateChanged();
     });
     connect(m_state, &QRemoteObjectReplica::notified,
             this, &SystemLogService::stateChanged);
@@ -180,9 +172,8 @@ bool SystemLogService::lineMatches(const QString& line,
 
 void SystemLogService::failPending()
 {
-    const QPointer<SystemLogService> guard(this);
-    m_pending.failAll([] {}, [guard](const QString& id, const QString& operation) {
-        if (guard) emit guard->operationCompleted(id, operation, false, {}, QStringLiteral("disconnected"));
+    m_pending.failAll([] {}, [this](const QString& id, const QString& operation) {
+        emit operationCompleted(id, operation, false, {}, QStringLiteral("disconnected"));
     });
 }
 
@@ -212,9 +203,8 @@ QString SystemLogService::execute(const QString& operation, const QVariantMap& a
         [this, requested] { return requested && requested == m_state && ready(); },
         [requested, id, operation, owned] { requested->execute(id, operation, owned); },
         [this, id, operation] {
-            const QPointer<SystemLogService> guard(this);
             emit operationCompleted(id, operation, false, {}, QStringLiteral("disconnected"));
-            if (guard) syncReplica();
+            syncReplica();
         });
     return id;
 }

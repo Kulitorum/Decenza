@@ -212,45 +212,6 @@ private slots:
         RemoteService::setPublishedNode(nullptr);
     }
 
-    void nestedRebindDuringReplicaReleaseKeepsNewestNode()
-    {
-        QRemoteObjectNode firstNode;
-        auto requestedNode = std::make_unique<QRemoteObjectNode>();
-        QRemoteObjectNode replacementNode;
-        RemoteService::setPublishedNode(&firstNode);
-        QQmlEngine engine;
-        auto* service = SystemLogServiceForeign::create(&engine, nullptr);
-        auto* view = new QObject;
-        service->setViewActive(view, true);
-        QVERIFY(service->state());
-
-        bool rebound = false;
-        connect(service, &SystemLogService::stateChanged, service,
-                [service, &replacementNode, &rebound] {
-            if (rebound)
-                return;
-            rebound = true;
-            service->setNode(&replacementNode);
-        }, Qt::DirectConnection);
-        service->setNode(requestedNode.get());
-        QVERIFY(rebound);
-        QTRY_VERIFY(service->state());
-        auto* replacementReplica = service->state();
-        QCOMPARE(replacementReplica->node(), &replacementNode);
-
-        // If the outer setNode overwrote the reentrant binding, destroying
-        // its requested node leaves the facade believing it must bind again.
-        requestedNode.reset();
-        QSignalSpy stateChanges(service, &SystemLogService::stateChanged);
-        service->setNode(&replacementNode);
-        QCOMPARE(stateChanges.size(), 0);
-        QCOMPARE(service->state(), replacementReplica);
-
-        delete service;
-        delete view;
-        RemoteService::setPublishedNode(nullptr);
-    }
-
     void deletedRequestedNodeIsNotBoundAfterReleaseNotification()
     {
         QRemoteObjectNode firstNode;

@@ -28,7 +28,6 @@ protected:
     void publishChanges();
 
 private:
-    quint64 m_generation = 0;
     QHash<int, QVariant> m_publishedValues;
     QPointer<RemoteSessionBackend> m_session;
     QList<QMetaObject::Connection> m_connections;

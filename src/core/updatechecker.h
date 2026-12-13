@@ -243,8 +243,10 @@ private:
     // sets m_currentLaunchWasAutoRelaunch accordingly.
     void readAutoRelaunchDiagnostic();
 #endif
-    // Generation counter lives at file scope in updatechecker.cpp so background
-    // QFile::remove threads don't capture `this` (see s_downloadGeneration).
+    void abandonDownload();
+    void forgetDownloadedApk();
+    void discardDownloadedApk();
+    void discardStaleApk();
 
     static const QString GITHUB_REPO;
 

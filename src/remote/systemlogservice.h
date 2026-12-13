@@ -57,7 +57,6 @@ private:
 
     QHash<QObject*, QMetaObject::Connection> m_activeViews;
     QMetaObject::Connection m_nodeDestroyed;
-    quint64 m_nodeGeneration = 0;
     QString m_clientId;
     ServiceRequests m_pending;
     bool m_deliveringFileReply = false;

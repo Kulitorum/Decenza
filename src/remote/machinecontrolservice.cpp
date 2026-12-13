@@ -36,11 +36,10 @@ void MachineControlService::setNode(QRemoteObjectNode* node)
     m_wasReady = false;
     if (m_state) {
         connect(m_state, &QRemoteObjectReplica::stateChanged, this, [this] {
-            const QPointer<MachineControlService> guard(this);
             updatePresentationReadiness();
             if (!ready())
                 failPending(QStringLiteral("Connection lost; the result is unknown. The action was not retried."));
-            if (guard) emit stateChanged();
+            emit stateChanged();
         });
         connect(m_state, &QRemoteObjectReplica::notified,
                 this, &MachineControlService::stateChanged);
@@ -377,23 +376,14 @@ QString MachineControlService::send(const QString& operation, const QVariantMap&
         }, Qt::QueuedConnection);
         return requestId;
     }
-    const QPointer<MachineControlStateReplica> requested = m_state;
-    const QPointer<MachineControlService> guard(this);
     m_pending.insert(requestId, operation);
     if (m_pending.size() == 1)
         emit busyChanged();
-    if (!guard) return requestId;
     if (!m_errorMessage.isEmpty()) {
         m_errorMessage.clear();
         emit stateChanged();
     }
-    if (!guard || requested != m_state || m_pending.value(requestId) != operation)
-        return requestId;
-    if (!ready()) {
-        failPending(QStringLiteral("Connection lost; the result is unknown. The action was not retried."));
-        return requestId;
-    }
-    requested->execute(requestId, operation, fields, expectedContextId);
+    m_state->execute(requestId, operation, fields, expectedContextId);
     // The typed QtRO slot is one-way. A disconnect fails the local request;
     // it is never retried or replayed after reconnection.
     return requestId;
@@ -411,12 +401,9 @@ void MachineControlService::onOperationCompleted(const QString& requestId,
     if (!success)
         m_errorMessage = message;
     const bool wasBusy = !m_pending.isEmpty();
-    const QPointer<MachineControlService> guard(this);
     emit stateChanged();
-    if (!guard) return;
     if (!wasBusy)
         emit busyChanged();
-    if (!guard) return;
     QMetaObject::invokeMethod(this, [this, requestId, operation, success, message, result] {
         emit completed(requestId, operation, success, message, result);
     }, Qt::QueuedConnection);
@@ -428,11 +415,8 @@ void MachineControlService::failPending(const QString& message)
         return;
     const auto pending = std::exchange(m_pending, {});
     m_errorMessage = message;
-    const QPointer<MachineControlService> guard(this);
     emit busyChanged();
-    if (!guard) return;
     emit stateChanged();
-    if (!guard) return;
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
         const QString requestId = it.key();
         const QString operation = it.value();

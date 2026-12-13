@@ -49,9 +49,7 @@ void DataMigrationService::setNode(QRemoteObjectNode* node)
                 [this](const QString& id, const QString& operation, bool success,
                        const QVariantMap& result, const QString& reason) {
             if (!m_pending.finish(id, operation)) return;
-            const QPointer<DataMigrationService> completionGuard(this);
             emit busyChanged();
-            if (!completionGuard) return;
             emit operationCompleted(id, operation, success, result, reason);
         }, Qt::QueuedConnection);
         connect(m_state, &DataMigrationStateReplica::operationProgress, this,
@@ -64,17 +62,15 @@ void DataMigrationService::setNode(QRemoteObjectNode* node)
 
 void DataMigrationService::changed()
 {
-    const QPointer<DataMigrationService> guard(this);
     if (!connected()) failPending(QStringLiteral("disconnected"));
-    if (guard) emit stateChanged();
+    emit stateChanged();
 }
 
 void DataMigrationService::failPending(const QString& reason)
 {
-    const QPointer<DataMigrationService> guard(this);
-    m_pending.failAll([guard] { if (guard) emit guard->busyChanged(); },
-                      [guard, reason](const QString& id, const QString& operation) {
-        if (guard) emit guard->operationCompleted(id, operation, false, {}, reason);
+    m_pending.failAll([this] { emit busyChanged(); },
+                      [this, reason](const QString& id, const QString& operation) {
+        emit operationCompleted(id, operation, false, {}, reason);
     });
 }
 
@@ -110,13 +106,9 @@ QString DataMigrationService::execute(const QString& operation, const QVariantMa
         }, Qt::QueuedConnection);
         return id;
     }
-    const QPointer<DataMigrationStateReplica> requested = m_state;
-    const QPointer<DataMigrationService> guard(this);
     m_pending.insert(id, operation);
     emit busyChanged();
-    if (!guard || requested != m_state || !m_pending.contains(id)) return id;
-    if (!ready()) { failPending(QStringLiteral("disconnected")); return id; }
-    requested->execute(id, operation, arguments);
+    m_state->execute(id, operation, arguments);
     return id;
 }
 
