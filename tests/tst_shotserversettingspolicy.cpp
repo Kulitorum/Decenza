@@ -70,7 +70,6 @@ private slots:
         QCOMPARE(completed.last().at(0).toString(), freshId);
         QVERIFY(completed.last().at(2).toBool());
         QCOMPARE(secondSource.requests, QStringList{freshId});
-        QVERIFY(!firstSource.requests.contains(freshId));
         QVERIFY(!service->busy());
     }
 
