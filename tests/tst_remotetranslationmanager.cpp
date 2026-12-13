@@ -181,8 +181,10 @@ private slots:
             page.insert(QStringLiteral("total"), 16);
             page.insert(QStringLiteral("rows"), rows);
         }
+        QVERIFY(!fixture.manager->m_pendingRequestId.isEmpty());
         fixture.source.complete(index, page);
-        QTRY_VERIFY(!fixture.manager->m_catalogReady);
+        QTRY_VERIFY(fixture.manager->m_pendingRequestId.isEmpty());
+        QVERIFY(!fixture.manager->m_catalogReady);
         QCOMPARE(fixture.manager->translateString(QStringLiteral("greeting"), QStringLiteral("Hello")), QStringLiteral("Hello"));
     }
 
