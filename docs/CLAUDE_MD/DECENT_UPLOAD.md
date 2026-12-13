@@ -60,7 +60,11 @@ linked before the list existed has none, so the remedy for a stuck upload is to 
 **One path.** `ShotUploads` decides when for both destinations (D13 in the change's design): the shot saved after an extraction, any edit to the shot (a bag edit changes no shot, so sends none), and the Upload button, layout action and MCP `shots_upload`. `DecentShotUploader` is a `ShotUploadDestination`; it is handed one shot at a time and never decides on its own. `ShotUploads` makes every attempt and records failures and rejections the same way for both destinations (D15). Local edits and Visualizer pulls mark uploaded shots replace-pending and clear stale Decent rejection details in the same database transaction. This includes a change to `beverageType` alone. Saving unchanged values preserves the rejection. Both destinations ignore a late rejection for a superseded upload. A retry reads the current shot and can record its own outcome.
 
 **Ordering.** The upload is prepared on the storage's serial DB worker (`runAfterQueuedWrites`), so it reads an edit the
-review page saved a moment earlier.
+review page saved a moment earlier. The metadata transaction reports which destinations
+the edit affects. A Visualizer pull or a beverage-only edit updates Decent alone and leaves
+any Visualizer rejection intact. Review holds are scoped to each destination's account,
+including saves that finish after the page closes. A completed edit refreshes the displayed
+Decent state even when automatic updates are disabled.
 
 Every request body is written to `Documents/last_decent_upload.json`, and the server's reply to `Documents/last_decent_upload_response.txt`.
 

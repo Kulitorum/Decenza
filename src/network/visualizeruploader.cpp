@@ -70,9 +70,8 @@
 
 using VisualizerSync::grinderSettingWithRpm;
 
-bool VisualizerUploader::confirmsShotBag(const QByteArray& body, const QString& shotId, const QString& expected)
+bool VisualizerUploader::confirmsShotBag(const QJsonObject& saved, const QString& shotId, const QString& expected)
 {
-    const auto saved = QJsonDocument::fromJson(body).object();
     if (saved.value("id").toString() != shotId)
         return false;
     if (!expected.isEmpty())
@@ -219,7 +218,7 @@ void VisualizerUploader::attemptSavedShot(qint64 shotId, Send how)
             if (!self) return;
             if (self->account() != user || !self->isActive())
                 return self->endAttempt(shotId, Outcome::NothingToSend);
-            self->m_jobValuesId = link.valuesId;
+            self->m_jobValuesId = bagLinkRead ? link.valuesId : -1;
             if (shot.id <= 0 || !shouldSend(how, !shot.visualizerId.isEmpty()))
                 return self->endAttempt(shotId, Outcome::NothingToSend);
             self->m_jobDirtySeq = dirtyRead ? seq : -1;
@@ -244,7 +243,6 @@ void VisualizerUploader::attemptSavedShot(qint64 shotId, Send how)
                     sent = self->updateShotOnVisualizer(shot.visualizerId, shot, fields, link.fromBag);
                 }
             } else {
-                self->m_jobFields = VisualizerSync::kAllFields;
                 sent = self->uploadShotFromHistory(shot);
             }
             if (!sent) self->endAttempt(shotId, Outcome::NothingToSend);
@@ -493,12 +491,12 @@ void VisualizerUploader::onUpdateFinished(QNetworkReply* reply, const QString& v
     int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     QByteArray response = reply->readAll();
 
-    if (!currentReply(reply)) {
+    if (!acceptShotReply(reply)) {
         reply->deleteLater();
         return endAttempt(m_jobShotId, Outcome::NothingToSend);
     }
-    if (reply->error() == QNetworkReply::NoError
-        && QJsonDocument::fromJson(response).object().value("id").toString() != visualizerId) {
+    const auto saved = QJsonDocument::fromJson(response).object();
+    if (reply->error() == QNetworkReply::NoError && saved.value("id").toString() != visualizerId) {
         noteJobFailure(tr_("visualizer.error.invalidResponse", "Invalid response from Visualizer"), visualizerId);
         reply->deleteLater();
         return endAttempt(m_jobShotId, Outcome::Transient, statusCode);
@@ -522,7 +520,7 @@ void VisualizerUploader::onUpdateFinished(QNetworkReply* reply, const QString& v
     Outcome outcome = Outcome::Sent;
     if (reply->error() == QNetworkReply::NoError) {
         if (visualizerId == m_jobVisualizerId && (m_jobFields & VisualizerSync::CoffeeBag)
-            && !confirmsShotBag(response, visualizerId, m_jobSentBagLink)) {
+            && !confirmsShotBag(saved, visualizerId, m_jobSentBagLink)) {
             m_jobFields &= ~quint32(VisualizerSync::CoffeeBag);
             m_lastUploadStatus = tr_("visualizer.status.bagPending", "Visualizer did not confirm the bag change. It remains pending.");
             noteJobFailure(m_lastUploadStatus, visualizerId);
@@ -625,7 +623,7 @@ void VisualizerUploader::onUploadFinished(QNetworkReply* reply)
     const QString diagnosticShotTimestamp = shotTime.toOffsetFromUtc(shotTime.offsetFromUtc()).toString(Qt::ISODate);
     setUploading(false);
 
-    if (!currentReply(reply)) {
+    if (!acceptShotReply(reply)) {
         reply->deleteLater();
         return endAttempt(diagnosticShotId, Outcome::NothingToSend);
     }
@@ -654,14 +652,12 @@ void VisualizerUploader::onUploadFinished(QNetworkReply* reply)
             // Authoritative C++ writeback path: carry the originating
             // local shots.id so MainController can persist the link
             // regardless of which (if any) UI page is alive.
-            emit uploadSucceededForShot(diagnosticShotId, shotId, shotUrl);
-            if (diagnosticShotId == m_jobShotId)
-                clearJobDirty();
+            emit uploadSucceededForShot(diagnosticShotId, shotId, shotUrl, m_jobDirtySeq, valuesId);
             DIAG_INFO(VISUALIZER, "VisualizerUploader") << "Upload successful: shotTimestamp=" << diagnosticShotTimestamp
                      << "shotId=" << diagnosticShotId << "visualizerId=" << DecenzaLog::field(shotId);
             // Coffee Management: the server auto-links the shot to its bag on
             // upload; read that link back and enrich the bag's descriptive fields.
-            syncCoffeeBagAfterUpload(sent, shotId, valuesId);
+            if (isActive()) syncCoffeeBagAfterUpload(sent, shotId, valuesId);
         } else {
             // A 200 with no parseable shot id is a failure, not a success: the
             // local shot row never gets its visualizer_id and the bag sync
@@ -1219,7 +1215,19 @@ QString VisualizerUploader::account() const
 
 bool VisualizerUploader::currentReply(const QNetworkReply* reply) const
 {
-    return isActive() && reply->request().rawHeader("Authorization") == authHeader().toUtf8();
+    return isActive() && sameAccount(reply);
+}
+
+// The enable switch stops further requests. Losing the successful receipt
+// for a POST already sent would make the next upload create a duplicate.
+bool VisualizerUploader::acceptShotReply(const QNetworkReply* reply) const
+{
+    return sameAccount(reply) && (isActive() || reply->error() == QNetworkReply::NoError);
+}
+
+bool VisualizerUploader::sameAccount(const QNetworkReply* reply) const
+{
+    return reply->request().rawHeader("Authorization") == authHeader().toUtf8();
 }
 
 QString VisualizerUploader::authHeader() const
@@ -1901,7 +1909,8 @@ void VisualizerUploader::linkShotToVisualizerBag(qint64 dbShotId, qint64 localBa
             // shot.rb:146 - also what a Visualizer bag deleted on visualizer.coffee returns.
             const auto body = reply->readAll();
             const bool refused = status == 422 && body.contains("must belong to the shot's owner");
-            const bool linked = status == 200 && confirmsShotBag(body, visualizerShotId, visualizerBagId);
+            const bool linked = status == 200 && reply->error() == QNetworkReply::NoError
+                && confirmsShotBag(QJsonDocument::fromJson(body).object(), visualizerShotId, visualizerBagId);
             if (linked && m_storage)
                 m_storage->requestConfirmVisualizerBag(dbShotId, visualizerShotId, visualizerBagId);
             if (status == 200 && !linked)
@@ -2198,8 +2207,10 @@ QJsonObject VisualizerUploader::buildBagEnrichBody(const QJsonObject& remoteBag,
 void VisualizerUploader::verifyFirstLink(qint64 shotId, const QString& remoteShot, const QVariantMap& bag,
                                          const QString& id, const QString& roasterId)
 {
+    // This is discovery, not a user edit. A failed read must never queue
+    // a detach on the next unrelated PATCH. A later upload can verify again.
     if (VisualizerSync::remoteId(id).isEmpty() || VisualizerSync::remoteId(roasterId).isEmpty())
-        return keepShotLinkUnsent(shotId);
+        return;
     auto* reply = m_networkManager->get(makeApiJsonRequest(QStringLiteral("/api/coffee_bags/") + id));
     connect(reply, &QNetworkReply::finished, this, [this, reply, shotId, remoteShot, bag, id, roasterId] {
         reply->deleteLater();
@@ -2207,7 +2218,7 @@ void VisualizerUploader::verifyFirstLink(qint64 shotId, const QString& remoteSho
         const auto detail = QJsonDocument::fromJson(reply->readAll()).object();
         if (reply->error() != QNetworkReply::NoError || !matchesCandidate(detail, id, roasterId, bag)
             || !VisualizerSync::sameRoastDay(detail.value("roast_date").toString(), bag.value("roastDate").toString()))
-            return keepShotLinkUnsent(shotId);
+            return;
         auto* brand = m_networkManager->get(makeApiJsonRequest(QStringLiteral("/api/roasters/") + roasterId));
         connect(brand, &QNetworkReply::finished, this, [this, brand, shotId, remoteShot, bag, id, roasterId, detail] {
             brand->deleteLater();
@@ -2216,7 +2227,7 @@ void VisualizerUploader::verifyFirstLink(qint64 shotId, const QString& remoteSho
             if (brand->error() != QNetworkReply::NoError || roaster.value("id").toString() != roasterId
                 || VisualizerSync::visualizerNameKey(roaster.value("name").toString())
                     != VisualizerSync::visualizerNameKey(bag.value("roasterName").toString()))
-                return keepShotLinkUnsent(shotId);
+                return;
             const qint64 localId = bag.value("id").toLongLong();
             whenShotStillOnBag(shotId, localId, [this, shotId, remoteShot, bag, id, roasterId, detail, localId, roaster] {
                 persistBagFields(localId, firstLinkFields(bag, id, roasterId), shotId);
@@ -2525,12 +2536,17 @@ void VisualizerUploader::patchRemoteBag(const QVariantMap& bag, const QString& r
         if (!currentReply(reply)) return releaseBagPush(localBagId);
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status == 200) {
+            const auto saved = QJsonDocument::fromJson(reply->readAll()).object();
+            if (reply->error() != QNetworkReply::NoError || saved.value("id").toString() != bagUuid)
+                return releaseBagPush(localBagId);
             DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: updated coffee bag" << bagUuid;
             // The archive as the server stored it, so the next list read matches.
             QVariantMap accepted = sent;
-            if (accepted.contains(QStringLiteral("archived_at")))
-                accepted.insert(QStringLiteral("archived_at"),
-                                QJsonDocument::fromJson(reply->readAll()).object().value("archived_at").toString());
+            if (accepted.contains(QStringLiteral("archived_at"))) {
+                const auto archive = VisualizerSync::archivedAt(saved);
+                if (!archive) return releaseBagPush(localBagId);
+                accepted.insert(QStringLiteral("archived_at"), *archive);
+            }
             finishBagPush(localBagId, bagUuid, accepted, roasterChanged ? roasterId : QString());
         } else if (status == 403) {
             // Bag CRUD is premium-gated: a 403 means not premium. Definitive —

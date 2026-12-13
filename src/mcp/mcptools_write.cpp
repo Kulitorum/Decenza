@@ -282,7 +282,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 // either, so the advice could only send it in a circle.
                 QStringList holding;
                 QString refusal;
-                bool changed = false;
+                ShotUploadChange changed = ShotUploadChange::None;
                 const bool opened = withTempDb(dbPath, "mcp_update", [&](QSqlDatabase& db) {
                     // One write transaction, so the equipment package checked is
                     // the one the update lands on.
@@ -303,7 +303,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                         ok = false;
                         refusal = QStringLiteral("The update could not be saved: %1").arg(txn.commitError());
                     }
-                    if (ok && changed && shotUploads) holding = shotUploads->destinationsHolding(db, shotId);
+                    if (ok && changed != ShotUploadChange::None && shotUploads)
+                        holding = shotUploads->destinationsHolding(db, shotId, changed);
                 });
 
                 QJsonObject result;

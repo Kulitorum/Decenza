@@ -95,7 +95,7 @@ private slots:
         const auto source = QString::fromUtf8(file.readAll());
         QJSEngine engine;
         for (const auto& name : {"clonePersistedShot", "refreshShotOutcome", "completeShotOutcome", "onShotWaterResultUpdated",
-                                 "onShotPulledFromVisualizer", "mergePulledChanges", "_asField", "_stored"}) {
+                                 "onShotPulledFromVisualizer", "mergePulledChanges", "beanDetails", "saveEditedShot", "_asField", "_stored"}) {
             const auto loaded = engine.evaluate(sourceFunction(source, QLatin1String(name)));
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
         }
@@ -142,11 +142,14 @@ private slots:
         const auto beans = engine.evaluate(QStringLiteral(R"JS(
             var DateUtils={normalizeDateString:function(v){return v;}};
             var BeanUiService={beanValuesOnly:function(v){return v.replace(',"linkDead":true','');}};
+            var Keyboard={commit:function(){}}, _saveFailed=false, beanBaseLinked=false, sent;
+            function _sendShotMetadata(metadata) { sent=metadata; return false; }
             function exerciseMove(draft, markers) {
-                var old={bagId:1,beanBrand:"One",beanType:"A",roastDate:"",roastLevel:"",
+                var old={bagId:1,frozenDate:"2025-01-03",defrostDate:"",openedDate:"",storageHint:"freezer",beanBrand:"One",beanType:"A",roastDate:"",roastLevel:"",
                          beanBaseJson:'{"id":"old"}',beanBaseId:"old"};
-                var next={bagId:2,beanBrand:"Two",beanType:"B",roastDate:"2026-05-01",roastLevel:"light",
+                var next={bagId:2,frozenDate:"2026-05-03",defrostDate:"",openedDate:"",storageHint:"",beanBrand:"Two",beanType:"B",roastDate:"2026-05-01",roastLevel:"light",
                           beanBaseJson:'{"id":"new"}',beanBaseId:"new"};
+                _draftDetails=null;
                 editShotData=Object.assign({},old);
                 if (markers) editShotData.beanBaseJson='{"id":"old","linkDead":true}';
                 _reviewOpeningValues=Object.assign({},editShotData);
@@ -157,13 +160,20 @@ private slots:
                 captureEditState=function(){return Object.assign({},state);};
                 applyEditState=function(s){state=s;};
                 mergePulledChanges(old,next);
+                if (draft) {
+                    _shownBeanDetails=_draftDetails || editShotData;
+                    saveEditedShot();
+                    if (sent.beanType!=="Unsaved" || sent.beanBrand!=="One"
+                        || sent.frozenDate!==old.frozenDate || sent.storageHint!=="freezer")
+                        throw new Error(JSON.stringify(sent));
+                }
                 return [state.beanType,state.beanBrand,_undoStack[0].beanType,
-                        _reviewOpeningValues.bagId,editShotData.bagId];
+                        _reviewOpeningValues.bagId,editShotData.bagId,(_draftDetails || editShotData).frozenDate];
             }
             JSON.stringify([exerciseMove(false,false),exerciseMove(true,false),exerciseMove(false,true)]);
         )JS"));
         QVERIFY2(!beans.isError(), qPrintable(beans.toString()));
-        QCOMPARE(beans.toString(), QStringLiteral(R"([["B","Two","B",2,2],["Unsaved","One","B",1,2],["B","Two","B",2,2]])"));
+        QCOMPARE(beans.toString(), QStringLiteral(R"([["B","Two","B",2,2,"2026-05-03"],["Unsaved","One","B",1,2,"2025-01-03"],["B","Two","B",2,2,"2026-05-03"]])"));
 
     }
 

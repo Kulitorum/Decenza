@@ -3314,6 +3314,7 @@ void TestCustomWidgetHtml::reviewBeanPickerFollowsTheShotAndAcknowledgedSelectio
             property QtObject reviewPage: QtObject {
                 id: postShotReviewPage
                 property var editShotData: ({bagId:42, notes:"Persisted notes", equipmentId:73, recoveryToken:"keep"})
+                property var _draftDetails: ({frozenDate:"2025-01-03"})
                 property string editBeanBrand: "Old roaster"
                 property string editBeanType: "Old coffee"
                 property string editRoastDate: ""
@@ -3357,6 +3358,7 @@ void TestCustomWidgetHtml::reviewBeanPickerFollowsTheShotAndAcknowledgedSelectio
     QVERIFY(QMetaObject::invokeMethod(object.get(), "selected",
         Q_ARG(QVariant, QVariant(44)), Q_ARG(QVariant, QVariant(bag))));
     QCOMPARE(object->property("selectedBagId").toInt(), 44);
+    QVERIFY(engine.newQObject(page).property(QStringLiteral("_draftDetails")).isNull());
     QCOMPARE(service->property("activeBagId").toInt(), 99);
     QVERIFY(object->setProperty("rowBagId", 44));
     QVERIFY(object->property("isActiveBag").toBool());

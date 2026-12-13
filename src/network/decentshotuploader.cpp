@@ -101,7 +101,12 @@ void DecentShotUploader::setUploading(bool uploading) {
     emit uploadingChanged();
 }
 
+QString DecentShotUploader::account() const {
+    return m_account->email();
+}
+
 void DecentShotUploader::attemptSavedShot(qint64 shotId, Send how) {
+    m_attemptAccount = account();
     // Each attempt reads the row again, so it carries every edit saved before it.
     m_editedInFlight = false;
     m_current = Prepared{};
@@ -176,6 +181,7 @@ void DecentShotUploader::attemptSavedShot(qint64 shotId, Send how) {
 
 void DecentShotUploader::onPrepared(const Prepared& prepared) {
     m_current = prepared;
+    if (account() != m_attemptAccount) return endAttempt(Result::NotLinked);
     if (prepared.skip) {
         endAttempt(Result::None);
         return;
@@ -213,6 +219,7 @@ static QString bodyForLog(const QByteArray& body) {
 
 void DecentShotUploader::onReplyFinished(QNetworkReply* reply) {
     reply->deleteLater();
+    if (account() != m_attemptAccount) return endAttempt(Result::NotLinked);
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const bool transportError = reply->error() != QNetworkReply::NoError && status == 0;
     const QByteArray body = reply->readAll();

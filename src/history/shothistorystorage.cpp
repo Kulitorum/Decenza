@@ -115,6 +115,16 @@ const QString ShotHistoryStorage::DB_CONNECTION_NAME = "ShotHistoryConnection";
 ShotHistoryStorage::ShotHistoryStorage(QObject* parent)
     : QObject(parent)
 {
+    // Pending and rejection state now commits with the edit. An open review
+    // needs the notification even when no upload or separate state write follows.
+    connect(this, &ShotHistoryStorage::shotMetadataUpdated, this,
+            [this](qint64 id, bool ok, ShotUploadChange change) {
+        if (ok && change != ShotUploadChange::None) emit decentUploadStateUpdated(id, true);
+    });
+    connect(this, &ShotHistoryStorage::shotPulledFromVisualizer, this,
+            [this](qint64 id, const QVariantMap&, const QVariantMap& written) {
+        if (!written.isEmpty()) emit decentUploadStateUpdated(id, true);
+    });
 }
 
 ShotHistoryStorage::~ShotHistoryStorage()
@@ -1815,7 +1825,8 @@ qint64 ShotHistoryStorage::saveShotStatic(const QString& dbPath, const ShotSaveD
     return shotId;
 }
 
-void ShotHistoryStorage::requestUpdateVisualizerInfo(qint64 shotId, const QString& visualizerId, const QString& visualizerUrl)
+void ShotHistoryStorage::requestUpdateVisualizerInfo(qint64 shotId, const QString& visualizerId, const QString& visualizerUrl,
+                                                      qint64 sentSeq, qint64 sentValuesId)
 {
     if (!m_ready) {
         emit visualizerInfoUpdated(shotId, false);
@@ -1824,20 +1835,26 @@ void ShotHistoryStorage::requestUpdateVisualizerInfo(qint64 shotId, const QStrin
 
     const QString dbPath = m_dbPath;
     auto destroyed = m_destroyed;
-    runOnDbThread([this, dbPath, shotId, visualizerId, visualizerUrl, destroyed]() {
+    runOnDbThread([this, dbPath, shotId, visualizerId, visualizerUrl, sentSeq, sentValuesId, destroyed]() {
         bool success = false;
         bool opened = withTempDb(dbPath, "shs_vizupd", [&](QSqlDatabase& db) {
             QSqlQuery query(db);
             if (!query.prepare("UPDATE shots SET visualizer_id = :viz_id, visualizer_url = :viz_url, "
-                               "visualizer_dirty = visualizer_dirty | CASE WHEN EXISTS ("
+                               "visualizer_dirty = (CASE WHEN visualizer_dirty_seq = :seq THEN 0 "
+                               "WHEN COALESCE(bean_values_id,0) = :snapshot THEN visualizer_dirty & ~:beanFields "
+                               "ELSE visualizer_dirty END) | CASE WHEN EXISTS ("
                                "SELECT 1 FROM bean_values v JOIN coffee_bags b ON b.id = v.bag_id "
                                "WHERE v.id = shots.bean_values_id AND COALESCE(b.visualizer_bag_id,'') <> '') "
                                "THEN :link ELSE 0 END, updated_at = strftime('%s', 'now') WHERE id = :id")) {
                 DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Failed to prepare visualizer update:" << query.lastError().text();
                 return;
             }
-            // Publishing a new shot ID exposes it to pulls. Keep a known bag
-            // pending until the parser's assignment has been verified.
+            // Publish the ID and acknowledge the POST together. A newer rating
+            // cannot invalidate the immutable bean snapshot. A different bean
+            // still needs sending. Only a known link needs parser confirmation.
+            query.bindValue(":seq", sentSeq);
+            query.bindValue(":snapshot", sentValuesId);
+            query.bindValue(":beanFields", quint32(VisualizerSync::kBeanFields));
             query.bindValue(":link", quint32(VisualizerSync::CoffeeBag));
             query.bindValue(":viz_id", visualizerId);
             query.bindValue(":viz_url", visualizerUrl);
@@ -1935,23 +1952,6 @@ void ShotHistoryStorage::requestRecordUploadOutcome(qint64 shotId, const QString
         emit uploadOutcomeUpdated(shotId, success);
         // The shot pages show Decent's rejection from its upload state.
         if (destination == QLatin1String("decent")) emit decentUploadStateUpdated(shotId, success);
-    });
-}
-
-void ShotHistoryStorage::requestClearUploadRejections(qint64 shotId)
-{
-    runUploadStateWrite(shotId, QStringLiteral("upload rejection clear"),
-                        "the shot stays out of Upload missing shots until it is uploaded",
-                        [shotId](QSqlQuery& q) {
-        if (!q.prepare("UPDATE shots SET decent_rejected_at = NULL, decent_rejected_status = NULL, "
-                       "visualizer_rejected_at = NULL, visualizer_rejected_status = NULL "
-                       "WHERE id = :id AND (decent_rejected_at IS NOT NULL OR visualizer_rejected_at IS NOT NULL)"))
-            return false;
-        q.bindValue(":id", shotId);
-        return q.exec();
-    }, [this, shotId](bool success) {
-        emit uploadOutcomeUpdated(shotId, success);
-        emit decentUploadStateUpdated(shotId, success);
     });
 }
 
@@ -3390,7 +3390,7 @@ bool ShotHistoryStorage::validateShotMetadataRequest(const QVariantMap& metadata
 }
 
 bool ShotHistoryStorage::updateShotMetadataStatic(QSqlDatabase& db, qint64 shotId, const QVariantMap& metadataIn,
-                                                  QString* refusal, bool* uploadChanged)
+                                                  QString* refusal, ShotUploadChange* uploadChanged)
 {
     DbWriteTxn txn = DbWriteTxn::begin(db, "shot metadata update");
     if (!txn.ok() || !updateShotMetadataInTransaction(db, shotId, metadataIn, refusal, uploadChanged))
@@ -3404,7 +3404,7 @@ bool ShotHistoryStorage::updateShotMetadataStatic(QSqlDatabase& db, qint64 shotI
 }
 
 bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint64 shotId, const QVariantMap& metadataIn,
-                                                  QString* refusal, bool* uploadChanged)
+                                                  QString* refusal, ShotUploadChange* uploadChanged)
 {
     // Sanitize structured-taste values against their allowed sets before use.
     // "" is a valid "unset". Any out-of-set value is dropped (with a warning) so
@@ -3527,8 +3527,10 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
     QSqlQuery before(db);
     if (!before.prepare(QString("SELECT %1, %2 FROM shots WHERE id = ?").arg(
             comparisons.join(" | "), beverage ? QStringLiteral("IFNULL(beverage_type,'') IS NOT IFNULL(?,'')")
-                                              : QStringLiteral("0"))))
+                                              : QStringLiteral("0")))) {
+        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Metadata comparison prepare failed:" << before.lastError().text();
         return false;
+    }
     for (const auto& value : inputs) before.addBindValue(value);
     if (beverage) before.addBindValue(metadata.value("beverageType"));
     before.addBindValue(shotId);
@@ -3537,16 +3539,22 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
         return false;
     }
     if (!before.next()) {
-        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "No shot with id" << shotId << "to update";
+        if (before.lastError().isValid())
+            DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Cannot read shot" << shotId << before.lastError().text();
+        else
+            DIAG_WARN(STORAGE, "ShotHistoryStorage") << "No shot with id" << shotId << "to update";
         return false;
     }
     const auto mask = before.value(0).toUInt();
     const bool changed = mask || before.value(1).toBool();
     before.finish();
-    if (uploadChanged) *uploadChanged = changed;
+    if (uploadChanged)
+        *uploadChanged = mask ? ShotUploadChange::Both
+                             : changed ? ShotUploadChange::DecentOnly : ShotUploadChange::None;
     if (changed) setClauses << kDecentPendingAssignment;
     if (mask)
-        setClauses << "visualizer_dirty = visualizer_dirty | :mask" << "visualizer_dirty_seq = visualizer_dirty_seq + 1";
+        setClauses << "visualizer_rejected_at = NULL" << "visualizer_rejected_status = NULL"
+                   << "visualizer_dirty = visualizer_dirty | :mask" << "visualizer_dirty_seq = visualizer_dirty_seq + 1";
 
     setClauses << "updated_at = strftime('%s', 'now')";
 
@@ -3828,6 +3836,26 @@ bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shot
         }
     }
 
+    // A second local shot may have acquired this ID since the list lookup.
+    // Build the lookup index lazily on the sync worker for existing databases.
+    if (link) {
+        QSqlQuery other(db);
+        if (!other.exec("CREATE INDEX IF NOT EXISTS idx_shots_visualizer_id ON shots(visualizer_id) "
+                        "WHERE visualizer_id IS NOT NULL")
+            || !other.prepare("SELECT 1 FROM shots WHERE visualizer_id = ? AND id <> ? LIMIT 1")) {
+            DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Shot identity lookup failed:" << other.lastError().text();
+            return false;
+        }
+        other.addBindValue(link->visualizerId);
+        other.addBindValue(shotId);
+        if (!other.exec()) return false;
+        if (other.next()) {
+            other.finish();
+            return txn.commit();
+        }
+        if (other.lastError().isValid()) return false;
+    }
+
     if (link && link->confirmed && (dirty & VisualizerSync::CoffeeBag)
         && !confirmVisualizerBag(db, shotId, link->visualizerId, link->fromBag, link->dirtySeq, link->valuesId))
         return false;
@@ -4005,9 +4033,11 @@ bool ShotHistoryStorage::shotIdsForVisualizerIdsStatic(QSqlDatabase& db, const Q
         DIAG_WARN(STORAGE, "ShotHistoryStorage") << "linked-shot lookup failed:" << q.lastError().text();
         return false;
     }
+    QSet<QString> ambiguous;
     while (q.next()) {
         const auto link = readShotLink(q);
-        out->insert(link.visualizerId, link);
+        if (out->remove(link.visualizerId)) ambiguous.insert(link.visualizerId);
+        if (!ambiguous.contains(link.visualizerId)) out->insert(link.visualizerId, link);
     }
     return !q.lastError().isValid();
 }
@@ -4088,7 +4118,7 @@ void ShotHistoryStorage::requestUpdateShotMetadataForRequest(const QString& requ
     runOnDbThread([this, dbPath, shotId, metadata, requestId, destroyed]() {
         bool success = false;
         QString refusal;
-        bool changed = false;
+        ShotUploadChange changed = ShotUploadChange::None;
         withTempDb(dbPath, "shs_rupd", [&](QSqlDatabase& db) {
             success = updateShotMetadataStatic(db, shotId, metadata, &refusal, &changed);
         });

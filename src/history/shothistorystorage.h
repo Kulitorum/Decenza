@@ -2,6 +2,7 @@
 
 #include "shothistory_types.h"
 #include "shotprojection.h"
+#include "shotuploadchange.h"
 #include "shotscope.h"
 #include "decentuploadstate.h"
 #include "upgradefloor.h"
@@ -92,7 +93,8 @@ public:
     // Async: runs update on background thread, emits visualizerInfoUpdated()
     Q_INVOKABLE void requestUpdateVisualizerInfo(qint64 shotId,
                                                   const QString& visualizerId,
-                                                  const QString& visualizerUrl);
+                                                  const QString& visualizerUrl,
+                                                  qint64 sentSeq = -1, qint64 sentValuesId = -1);
 
     // Decent account upload state (add-decent-shot-upload). The writes emit
     // decentUploadStateUpdated, never shotMetadataUpdated, so recording an
@@ -113,12 +115,10 @@ public:
     // <destination>_failed_at and <destination>_rejected_at/_status. Column names
     // are built from ShotUploadDestination::name(), so only "decent" and
     // "visualizer" are accepted: a third destination needs the allow-list in
-    // requestRecordUploadOutcome, requestClearUploadRejections and a migration.
+    // requestRecordUploadOutcome and a migration.
     enum class UploadOutcome { Sent, Failed, Rejected };
     void requestRecordUploadOutcome(qint64 shotId, const QString& destination, UploadOutcome outcome,
                                     int httpStatus = 0);
-    // An edit may make a refused shot acceptable, so it clears every destination's rejection.
-    void requestClearUploadRejections(qint64 shotId);
     // Runs `task` on the serial DB worker, after every write already queued —
     // so a reader sees an edit the user just saved (the post-shot review page
     // saves, then uploads). The task opens its own connection with withTempDb.
@@ -344,10 +344,10 @@ public:
     // `refusal`, when given, receives why the write was refused (a bag id that
     // names no bag); "" for any other failure.
     static bool updateShotMetadataStatic(QSqlDatabase& db, qint64 shotId, const QVariantMap& metadata,
-                                         QString* refusal = nullptr, bool* uploadChanged = nullptr);
+                                         QString* refusal = nullptr, ShotUploadChange* uploadChanged = nullptr);
     // Caller owns a DbWriteTxn spanning validation and this write (MCP shots_update).
     static bool updateShotMetadataInTransaction(QSqlDatabase& db, qint64 shotId, const QVariantMap& metadata,
-                                                QString* refusal = nullptr, bool* uploadChanged = nullptr);
+                                                QString* refusal = nullptr, ShotUploadChange* uploadChanged = nullptr);
     // Strict input guard for requestShotMetadataUpdate transports. The legacy
     // static writer remains permissive for its established native callers.
     static bool validateShotMetadataRequest(const QVariantMap& metadata,
@@ -674,7 +674,7 @@ signals:
     void importDatabaseFinished(bool success);
     // Emitted on the owning thread after an imported database commits.
     void importedDatabaseChanged();
-    void shotMetadataUpdated(qint64 shotId, bool success, bool uploadChanged = true);
+    void shotMetadataUpdated(qint64 shotId, bool success, ShotUploadChange change = ShotUploadChange::Both);
     void shotWaterResultUpdated(qint64 shotId, const QVariantMap& result);
     // `refused`: the bean the update named fails the bag rules, and `reason` says
     // why (CoffeeBag::writeError); sending it again cannot succeed.

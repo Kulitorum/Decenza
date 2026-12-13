@@ -839,6 +839,7 @@ T.Page {
         // Do not replace an in-progress edit when the same shot is reloaded.
         if (postShotReviewPage.editShotData && postShotReviewPage.editShotData.id === shotId)
             return
+        postShotReviewPage._draftDetails = null
         postShotReviewPage.editShotData = shot
         postShotReviewPage._visualizerId = postShotReviewPage.editShotData.visualizerId || ""
         HistoryService.requestDecentUploadState(shotId)
@@ -1263,6 +1264,9 @@ T.Page {
     // bind to. Never mutate _undoStack without updating _undoDepth.
     property int _undoDepth: 0
     property var _committedState: ({})  // last persisted edit-field values
+    // A pull can move the stored shot while the user is correcting its old bean.
+    property var _draftDetails: null
+    readonly property var _shownBeanDetails: _draftDetails || editShotData
     // Independent of the autosave/undo baseline, which advances after every save.
     property var _reviewOpeningValues: ({})
     property bool _editLoaded: false    // true once _applyLoadedShot has populated fields
@@ -1463,6 +1467,11 @@ T.Page {
     }
     function _stored(spec, shot) { return _asField(spec, shot[spec.shot]) }
 
+    function beanDetails(shot) {
+        return { frozenDate: shot.frozenDate || "", defrostDate: shot.defrostDate || "",
+                 openedDate: shot.openedDate || "", storageHint: shot.storageHint || "" }
+    }
+
     // A Visualizer pull rewrote stored fields (`previous` -> `written`, keyed by
     // metadata key). Each field still showing its old value takes the new one;
     // a field edited here keeps the edit, which the next save sends. Undo frames
@@ -1489,13 +1498,11 @@ T.Page {
         const beanFrames = moved ? frames.filter(matchesBean) : []
         if (moved) {
             _bagRefreshRequestId = ""
+            _draftDetails = takeBean ? null : (_draftDetails || beanDetails(editShotData))
             nb.bagId = written.bagId
             nb.beanBaseId = written.beanBaseId || ""
             nb.beanNotes = written.beanNotes || ""
-            nb.frozenDate = written.frozenDate || ""
-            nb.defrostDate = written.defrostDate || ""
-            nb.openedDate = written.openedDate || ""
-            nb.storageHint = written.storageHint || ""
+            Object.assign(nb, beanDetails(written))
             if (advanceOpening) {
                 _reviewOpeningValues.bagId = written.bagId
                 _reviewOpeningValues.beanBaseId = written.beanBaseId || ""
@@ -1630,9 +1637,10 @@ T.Page {
         if (AccessibilityManager.enabled) AccessibilityManager.announce(message)
         var rest = {}
         var bean = {}
+        const details = beanDetails({})
         for (const key in sent.metadata) {
             const spec = _fieldSpecs.find(function(s) { return s.meta === key })
-            if ((spec && spec.bean) || key === "beanBaseId") bean[key] = sent.metadata[key]
+            if ((spec && spec.bean) || key === "beanBaseId" || key in details) bean[key] = sent.metadata[key]
             else rest[key] = sent.metadata[key]
         }
         _refusedBean = bean
@@ -1643,6 +1651,8 @@ T.Page {
         var state = captureEditState()
         var nb = clonePersistedShot(editShotData)
         nb.bagId = shot.bagId
+        _draftDetails = null
+        Object.assign(nb, beanDetails(shot))
         for (let i = 0; i < _fieldSpecs.length; ++i) {
             const spec = _fieldSpecs[i]
             if (!spec.bean || _refusedBean[spec.meta] === undefined) continue
@@ -1670,6 +1680,9 @@ T.Page {
             if (_saveFailed || state[spec.state] !== _stored(spec, editShotData))
                 metadata[spec.meta] = state[spec.state]
         }
+        if (_draftDetails && !_fieldSpecs.some(spec => spec.bean && metadata[spec.meta] !== undefined))
+            _draftDetails = null
+        if (_draftDetails || _saveFailed) Object.assign(metadata, beanDetails(_shownBeanDetails))
         // A TDS sent alone reads as typed and clears the stored temperature, so a
         // re-read at the same temperature must carry it too.
         if (metadata.drinkTds !== undefined)
@@ -1691,6 +1704,8 @@ T.Page {
         // clonePersistedShot (instead of Object.assign) preserves every
         // non-edited Q_GADGET field — see the helper's docstring for why.
         var nb = clonePersistedShot(editShotData)
+        if (_draftDetails) Object.assign(nb, _draftDetails)
+        _draftDetails = null
         nb.beanBrand = editBeanBrand
         nb.beanType = editBeanType
         nb.roastDate = editRoastDate
@@ -3216,9 +3231,9 @@ T.Page {
                     roastDate: postShotReviewPage.editRoastDate
                     roastLevel: postShotReviewPage.editRoastLevel
                     beanBaseData: postShotReviewPage.editBeanBaseJson
-                    frozenDate: postShotReviewPage.editShotData.frozenDate || ""
-                    defrostDate: postShotReviewPage.editShotData.defrostDate || ""
-                    openedDate: postShotReviewPage.editShotData.openedDate || ""
+                    frozenDate: postShotReviewPage._shownBeanDetails.frozenDate || ""
+                    defrostDate: postShotReviewPage._shownBeanDetails.defrostDate || ""
+                    openedDate: postShotReviewPage._shownBeanDetails.openedDate || ""
                     referenceDate: (postShotReviewPage.editShotData.timestampIso || "").substring(0, 10)
                     linkable: true
                     onLinkRequested: postShotReviewPage.requestBeanLink()
@@ -3405,9 +3420,9 @@ T.Page {
                                 roastDate: postShotReviewPage.editRoastDate
                                 roastLevel: postShotReviewPage.editRoastLevel
                                 beanBaseData: postShotReviewPage.editBeanBaseJson
-                                frozenDate: postShotReviewPage.editShotData.frozenDate || ""
-                                defrostDate: postShotReviewPage.editShotData.defrostDate || ""
-                                openedDate: postShotReviewPage.editShotData.openedDate || ""
+                                frozenDate: postShotReviewPage._shownBeanDetails.frozenDate || ""
+                                defrostDate: postShotReviewPage._shownBeanDetails.defrostDate || ""
+                                openedDate: postShotReviewPage._shownBeanDetails.openedDate || ""
                                 referenceDate: (postShotReviewPage.editShotData.timestampIso || "").substring(0, 10)
                                 linkable: true
                                 onLinkRequested: postShotReviewPage.requestBeanLink()
@@ -3811,6 +3826,7 @@ T.Page {
                     nb.roastDate = postShotReviewPage.editRoastDate
                     nb.roastLevel = postShotReviewPage.editRoastLevel
                     nb.beanBaseJson = postShotReviewPage.editBeanBaseJson
+                    postShotReviewPage._draftDetails = null
                     nb.frozenDate = bag.frozenDate || ""
                     nb.defrostDate = bag.defrostDate || ""
                     nb.storageHint = bag.storageHint || ""

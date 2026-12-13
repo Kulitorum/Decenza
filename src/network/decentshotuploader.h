@@ -120,6 +120,8 @@ private:
     static void writeDebugFile(const QString& name, const QByteArray& content);
 
     QNetworkAccessManager* m_network;
+    QString account() const override;
+    QString m_attemptAccount;
     DecentAccount* m_account;
     ShotHistoryStorage* m_storage;
     std::function<DecentMachineIdentity()> m_machineIdentity;

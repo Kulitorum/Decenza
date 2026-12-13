@@ -54,6 +54,8 @@ struct FakeDestination : ShotUploadDestination {
     QList<qint64> edited;
 
     explicit FakeDestination(QString n) : label(std::move(n)) {}
+    QString owner = QStringLiteral("fixture");
+    QString account() const override { return owner; }
     QString name() const override { return label; }
     bool isActive() const override { return active; }
     QString held = QStringLiteral("0"), unsent = QStringLiteral("0");   // SQL over shots, for Upload missing shots
@@ -820,6 +822,39 @@ private slots:
         settings.clearAccount();
     }
 
+    void accountChangedDuringRetry() {
+        Settings settings;
+        auto* vz = settings.visualizer();
+        const auto old = vz->visualizerUsername(), password = vz->visualizerPassword();
+        const bool enabled = vz->visualizerEnabled();
+        const auto restore = qScopeGuard([&] {
+            vz->setVisualizerUsername(old);
+            vz->setVisualizerPassword(password);
+            vz->setVisualizerEnabled(enabled);
+        });
+        vz->setVisualizerUsername("first");
+        vz->setVisualizerPassword("fixture");
+        vz->setVisualizerEnabled(true);
+        ShotHistoryStorage storage;
+        QVERIFY(storage.initialize(m_dir.filePath("account-switch.db")));
+        const auto id = storage.importShotRecord(makeShot(), false);
+        QVERIFY(id > 0);
+        CannedNam network;
+        network.replies = {{503,{}}, {200,R"({"id":"wrong-account"})"}};
+        VisualizerUploader visualizer(&network, &settings);
+        visualizer.setStorage(&storage);
+        ShotUploads uploads(settings.upload(), &storage, {&visualizer});
+        uploads.m_retryDelayMs = 0;
+        connect(&network, &QNetworkAccessManager::finished, &uploads, [&](QNetworkReply*) {
+            // Let the uploader classify the 503 before switching accounts.
+            QMetaObject::invokeMethod(&uploads, [vz] { vz->setVisualizerUsername("other"); }, Qt::QueuedConnection);
+        });
+        uploads.uploadNow(id);
+        QTRY_VERIFY(uploads.m_current.isEmpty() && storage.isDbWorkIdle());
+        QCOMPARE(network.requests.size(), 1);
+        closeStorage(storage);
+    }
+
     void editWhileRejected_data() {
         QTest::addColumn<QString>("name");
         QTest::addColumn<bool>("noop");
@@ -869,6 +904,15 @@ private slots:
             QCOMPARE(!q.value(0).isNull(), noop);
         });
         QCOMPARE(destination.edited.size(), noop ? 0 : 1);
+        if (noop && name == "visualizer") {
+            emit storage.shotPulledFromVisualizer(id, {}, {{"enjoyment", 75}});
+            QTRY_VERIFY(storage.isDbWorkIdle());
+            withTempDb(storage.databasePath(), "rejected_pull", [&](QSqlDatabase& db) {
+                QSqlQuery q(db);
+                QVERIFY(q.exec("SELECT visualizer_rejected_status FROM shots") && q.next());
+                QCOMPARE(q.value(0).toInt(), 422);
+            });
+        }
         closeStorage(storage);
     }
 
@@ -943,6 +987,53 @@ private slots:
         closeStorage(storage);
     }
 
+    void destinationSpecificEdits_data() {
+        QTest::addColumn<bool>("pull");
+        QTest::addColumn<bool>("held");
+        for (bool held : {false, true}) {
+            QTest::newRow(held ? "held-pull" : "pull") << true << held;
+            QTest::newRow(held ? "held-beverage" : "beverage") << false << held;
+        }
+    }
+
+    void destinationSpecificEdits() {
+        QFETCH(bool, pull);
+        QFETCH(bool, held);
+        SettingsUpload settings;
+        const auto old = settings.autoUpdate();
+        settings.setAutoUpdate(true);
+        const auto restore = qScopeGuard([&] { settings.setAutoUpdate(old); });
+        ShotHistoryStorage storage;
+        QVERIFY(storage.initialize(m_dir.filePath(QString("targets-%1.db").arg(QTest::currentDataTag()))));
+        const auto id = storage.importShotRecord(makeShot(), false);
+        QVERIFY(id > 0);
+        FakeDestination decent("decent"), visualizer("visualizer");
+        ShotUploads uploads(&settings, &storage, {&decent, &visualizer});
+        // No receipt can mask a missing notification from the edit itself.
+        decent.answer = ShotUploadDestination::Outcome::NothingToSend;
+        QSignalSpy state(&storage, &ShotHistoryStorage::decentUploadStateUpdated);
+        if (held) uploads.holdUpdates(id);
+        if (pull) {
+            emit storage.shotPulledFromVisualizer(id, {}, {{"enjoyment", 81}});
+        } else {
+            if (held) uploads.expectHeldEdit(id);
+            QSignalSpy saved(&storage, &ShotHistoryStorage::shotMetadataUpdated);
+            storage.requestUpdateShotMetadata(id, {{"beverageType", "tea"}});
+            QTRY_COMPARE(saved.size(), 1);
+            QVERIFY(saved.first().at(1).toBool());
+        }
+        if (held) {
+            QVERIFY(decent.sent.isEmpty());
+            uploads.releaseUpdates(id);
+        }
+        QTRY_VERIFY(uploads.m_current.isEmpty() && storage.isDbWorkIdle());
+        closeStorage(storage);
+        QCOMPARE(decent.sent.size(), 1);
+        QVERIFY(visualizer.sent.isEmpty());
+        QVERIFY(visualizer.edited.isEmpty());
+        QCOMPARE(state.size(), 1);
+    }
+
     // The review page holds its shot: field-by-field saves go out once, on close.
     void shotUploadsSendsAHeldShotsEditsOnRelease() {
         using Send = ShotUploadDestination::Send;
@@ -985,6 +1076,28 @@ private slots:
         uploads.holdUpdates(10);
         uploads.releaseUpdates(10);
         QCOMPARE(destination.sent.size(), 1);
+
+        settle();
+        uploads.holdUpdates(11);
+        uploads.expectHeldEdit(11);
+        emit storage.shotMetadataUpdated(11, true);
+        destination.owner = QStringLiteral("other");
+        uploads.releaseUpdates(11);
+        settle();
+        QCOMPARE(destination.sent.size(), 1);
+
+        // The page closes while its last write is queued. Only the account
+        // that owned the edit may receive it, even if the callback comes late.
+        for (qint64 id : {12, 13}) {
+            uploads.holdUpdates(id);
+            uploads.expectHeldEdit(id);
+            uploads.releaseUpdates(id);
+            if (id == 13) destination.owner = QStringLiteral("third");
+            emit storage.shotMetadataUpdated(id, true);
+            settle();
+            QCOMPARE(destination.sent.size(), 2);
+            QCOMPARE(destination.sent.last(), Sent(12, Send::UpdateOnly));
+        }
 
         upload.setAutoUpdate(autoUpdate);
         closeStorage(storage);
@@ -1113,8 +1226,11 @@ private slots:
 
         // An edit may make a refused shot acceptable: it clears the rejection everywhere.
         if (record == QLatin1String("rejected")) {
-            emit storage.shotMetadataUpdated(shotId, true);
-            (void)QTest::qWaitFor([&storage]() { return storage.isDbWorkIdle(); }, 5000);
+            QSignalSpy updated(&storage, &ShotHistoryStorage::shotMetadataUpdated);
+            storage.requestUpdateShotMetadata(shotId, {{"espressoNotes", "corrected after rejection"}});
+            QTRY_COMPARE(updated.size(), 1);
+            QVERIFY(updated.first().at(1).toBool());
+            QTRY_VERIFY(storage.isDbWorkIdle());
             QCOMPARE(recorded(QStringLiteral("decent")), QString());
             QCOMPARE(recorded(QStringLiteral("visualizer")), QString());
         }

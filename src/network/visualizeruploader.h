@@ -252,7 +252,8 @@ signals:
     // MainController can persist the link without a UI page. dbShotId is
     // 0 when the upload had no associated local row (should not happen
     // on the normal paths).
-    void uploadSucceededForShot(qint64 dbShotId, const QString& visualizerId, const QString& url);
+    void uploadSucceededForShot(qint64 dbShotId, const QString& visualizerId, const QString& url,
+                                qint64 sentSeq, qint64 sentValuesId);
     // A send ShotUploads made is over, after its last attempt: an empty error and
     // skip reason mean it was uploaded, updated, or had nothing to send.
     void savedShotFinished(qint64 shotId, const QString& error, const QString& skipReason);
@@ -303,7 +304,9 @@ private:
     struct HistoryCheck;
     void checkHistoryPage(const std::shared_ptr<HistoryCheck>& check, int page);
     QString authHeader() const;
-    QString account() const;
+    QString account() const override;
+    bool acceptShotReply(const QNetworkReply* reply) const;
+    bool sameAccount(const QNetworkReply* reply) const;
     bool currentReply(const QNetworkReply* reply) const;
 
     // Translate a user-visible string via the injected TranslationManager,
@@ -423,7 +426,7 @@ private:
     bool m_beanRepairRunning = false;
 
     // --- Coffee Management sync (bean-bag-inventory) ---
-    static bool confirmsShotBag(const QByteArray& body, const QString& shotId, const QString& expected);
+    static bool confirmsShotBag(const QJsonObject& saved, const QString& shotId, const QString& expected);
     void syncCoffeeBagAfterUpload(const ShotProjection& sent, const QString& visualizerShotId, qint64 valuesId);
     void reconcileShotBag(qint64 dbShotId, const QString& visualizerShotId, const QVariantMap& bag,
                           const QVariantMap& uploaded, const QJsonObject& shot);

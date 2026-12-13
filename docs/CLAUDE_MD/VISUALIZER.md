@@ -23,6 +23,12 @@ barista, taste taps (as CVA scores), and the canonical bean link.
   `VisualizerUploader` is a `ShotUploadDestination`: `sendSavedShot()` PATCHes a shot that has a
   `visualizer_id` on explicit upload. An explicit PATCH answered 404 clears the dead link and
   uploads afresh. Bulk first uploads use the checks below. Send requests through the dispatcher.
+  The initial upload receipt publishes the remote ID and acknowledges the sent fields in
+  one write. If a rating changed in flight, the unchanged bean snapshot is still acknowledged.
+  A newer local bean correction remains pending. A known remote bag requires confirmation.
+  The dispatcher drops queued and retry work when the destination account changes. Disabling Visualizer
+  still allows a successful in-flight shot receipt for the same credentials to be recorded,
+  so the next upload can use the returned ID. No follow-up bag request starts while disabled.
 - **Bulk check** (#2388). A DE1 file may represent an existing upload with a different telemetry
   hash. Before sending unlinked rows, `VisualizerShotList::UploadHistory` checks the authenticated
   list through the shared pacer. Starts within four seconds are skipped without linking. If no
@@ -190,7 +196,9 @@ so older shots there take its latest name. The upload read-back (`reconcileShotB
 shot the parser filed under another Visualizer bag to the bag's own and never moves the bag's link.
 The upload checks the original bean snapshot on read-back. An unrelated rating
 edit can remain pending while the first link is established. Verify the current
-bag detail and roaster before adopting the parser's link. Recheck a list
+bag detail and roaster before adopting the parser's link. If verification fails,
+leave the bag unlinked until another upload can verify it. A failed read must
+never mark the shot as locally reassigned or send a detach. Recheck a list
 candidate against its detail before linking or sending a rename. A changed
 account cancels follow-up writes. A bag with no link attaches only to a Visualizer bag matching its current roaster, name and roast date:
 the upload's, else one found (`GET /api/coffee_bags?roaster_id=`) or created (`POST`); a
