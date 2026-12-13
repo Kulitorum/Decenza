@@ -1243,6 +1243,9 @@ private slots:
         ShotReporter reporter(&network, &settings, &location);
         network.responses.append(ScriptedNam::Response{QByteArrayLiteral("{}")});
 
+#ifndef QT_NO_DEBUG_OUTPUT
+        QTest::ignoreMessage(QtDebugMsg, "[App][LocationProvider] Position updated");
+#endif
         const QGeoPositionInfo fix(QGeoCoordinate(39.746123, -104.984567), QDateTime::currentDateTimeUtc());
         QVERIFY(QMetaObject::invokeMethod(&location, "onPositionUpdated", Qt::DirectConnection,
                                           Q_ARG(QGeoPositionInfo, fix)));

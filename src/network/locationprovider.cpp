@@ -64,7 +64,6 @@ void LocationProvider::startPositioning()
             QGeoCoordinate coord = lastPos.coordinate();
             auto ageSecs = lastPos.timestamp().secsTo(QDateTime::currentDateTime());
             DIAG_DEBUG(APP, "LocationProvider") << "Last known position available -"
-                     << "Lat:" << coord.latitude() << "Lon:" << coord.longitude()
                      << "Age:" << ageSecs << "seconds";
 
             // Use cached position immediately (even if stale) so the UI shows a location
@@ -200,9 +199,7 @@ void LocationProvider::onPositionUpdated(const QGeoPositionInfo& info)
     }
 
     QGeoCoordinate coord = info.coordinate();
-    DIAG_DEBUG(APP, "LocationProvider") << "Position updated -"
-             << "Lat:" << coord.latitude()
-             << "Lon:" << coord.longitude();
+    DIAG_DEBUG(APP, "LocationProvider") << "Position updated";
 
     m_currentLocation.latitude = coord.latitude();
     m_currentLocation.longitude = coord.longitude();
@@ -462,9 +459,7 @@ void LocationProvider::onForwardGeocodeFinished(QNetworkReply* reply)
     settings.setValue("shotMap/manualCountryCode", m_manualCountryCode);
     settings.setValue("shotMap/manualGeocoded", true);
 
-    QString displayName = result["display_name"].toString();
-    DIAG_DEBUG(APP, "LocationProvider") << "Geocoded" << m_manualCity << "to"
-             << m_manualLat << m_manualLon << m_manualCountryCode << "-" << displayName;
+    DIAG_DEBUG(APP, "LocationProvider") << "Manual city geocoded" << m_manualCountryCode;
 
     emit locationChanged();
 }
