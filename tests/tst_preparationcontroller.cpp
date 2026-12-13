@@ -81,7 +81,7 @@ class tst_PreparationController : public QObject
 
         void addTestPitcher()
         {
-            settings.brew()->addSteamPitcherPreset(QStringLiteral("Test pitcher"), 20, 20, 160.0);
+            settings.brew()->tryAddSteamPitcherPreset(QStringLiteral("Test pitcher"), 20, 20, 160.0);
             settings.brew()->setSteamPitcherWeight(0, 50.0);
             settings.brew()->setSteamPitcherCalibration(0, 100.0);
             settings.brew()->setSelectedSteamCup(0);
@@ -263,7 +263,7 @@ private slots:
         f.captureMilk();
         QVERIFY(f.preparation.startMilkAttempt(kIdleRow));
         QCOMPARE(f.preparation.sessionMeasuredMilkG(), 100.0);
-        f.settings.brew()->addSteamPitcherPreset(QStringLiteral("Second pitcher"), 20, 20, 160.0);
+        f.settings.brew()->tryAddSteamPitcherPreset(QStringLiteral("Second pitcher"), 20, 20, 160.0);
         f.settings.brew()->setSteamPitcherWeight(1, secondEmptyG);
         f.settings.brew()->setSelectedSteamCup(1);
         QVERIFY(f.preparation.milkAttemptOpen());
@@ -707,7 +707,7 @@ private slots:
             QVERIFY(f.preparation.selectMode(QStringLiteral("steam")));
         } else if (milkState == QLatin1String("otherPitcher")) {
             // The pitcher still on the scale has not settled as the new one.
-            f.settings.brew()->addSteamPitcherPreset(QStringLiteral("Second pitcher"), 20, 20, 160.0);
+            f.settings.brew()->tryAddSteamPitcherPreset(QStringLiteral("Second pitcher"), 20, 20, 160.0);
             f.settings.brew()->setSteamPitcherWeight(1, 40.0);
             f.settings.brew()->setSelectedSteamCup(1);
         }

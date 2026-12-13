@@ -300,10 +300,8 @@ public:
     };
     PitcherApply applySteamPitcherValues(int index, double milkG);
 
-    Q_INVOKABLE void addSteamPitcherPreset(const QString& name, int duration, int flow, double temperature = 160.0);
     Q_INVOKABLE void updateSteamPitcherPreset(int index, const QString& name, int duration, int flow, double temperature = 160.0);
     Q_INVOKABLE void removeSteamPitcherPreset(int index);
-    Q_INVOKABLE void moveSteamPitcherPreset(int from, int to);
     Q_INVOKABLE QVariantMap getSteamPitcherPreset(int index) const;
     // As waterVesselNameTaken: for a dialog to check before it calls a setter.
     Q_INVOKABLE bool steamPitcherNameTaken(const QString& name, int ignoreIndex = -1) const;

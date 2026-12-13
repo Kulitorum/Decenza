@@ -1170,10 +1170,10 @@ private slots:
 
         // The pitcher list carries the identical contract.
         const qsizetype pitchersBefore = m_settings.brew()->steamPitcherPresets().size();
-        m_settings.brew()->addSteamPitcherPreset("Duplicate Pitcher", 30, 150, 150.0);
+        m_settings.brew()->tryAddSteamPitcherPreset("Duplicate Pitcher", 30, 150, 150.0);
         QTest::ignoreMessage(QtWarningMsg,
             QRegularExpression(QStringLiteral("refusing a duplicate steam pitcher named")));
-        m_settings.brew()->addSteamPitcherPreset("duplicate pitcher", 45, 150, 150.0);
+        m_settings.brew()->tryAddSteamPitcherPreset("duplicate pitcher", 45, 150, 150.0);
         QCOMPARE(m_settings.brew()->steamPitcherPresets().size(), pitchersBefore + 1);
     }
 
@@ -1301,7 +1301,7 @@ private slots:
 
     void steamPitcherPresetTemperatureRoundTrip() {
         // Per-pitcher steam temperature must survive an export -> import cycle.
-        m_settings.brew()->addSteamPitcherPreset("Latte", 45, 150, 135.0);
+        m_settings.brew()->tryAddSteamPitcherPreset("Latte", 45, 150, 135.0);
         const int idx = m_settings.brew()->steamPitcherCount() - 1;
 
         QJsonObject bundle = SettingsSerializer::exportToJson(&m_settings, false);
@@ -1320,7 +1320,7 @@ private slots:
     void effectiveSteamDurationSecFallsBackToBaseDuration() {
         // Weight-timed steaming OFF: scaledSteamTime() always yields 0, so the
         // effective duration must be the preset's fixed duration, not 0.
-        m_settings.brew()->addSteamPitcherPreset("Latte", 45, 150, 135.0);
+        m_settings.brew()->tryAddSteamPitcherPreset("Latte", 45, 150, 135.0);
         const int idx = m_settings.brew()->steamPitcherCount() - 1;
         QVERIFY(m_settings.brew()->tryCalibrateSteamPitcher(idx, QString(), 300.0, 45.0)
                 == SettingsBrew::PresetMutationResult::Applied);
@@ -1334,7 +1334,7 @@ private slots:
     void effectiveSteamDurationSecClampsScaledTime() {
         // The scaled path is clamped to [5,120]s; a large rate × milk product
         // must cap at 120, not program a multi-minute steam.
-        m_settings.brew()->addSteamPitcherPreset("Jug", 30, 150, 135.0);
+        m_settings.brew()->tryAddSteamPitcherPreset("Jug", 30, 150, 135.0);
         const int idx = m_settings.brew()->steamPitcherCount() - 1;
         QVERIFY(m_settings.brew()->tryCalibrateSteamPitcher(idx, QString(), 100.0, 30.0)
                 == SettingsBrew::PresetMutationResult::Applied);  // 0.30 s/g; also enables the toggle
@@ -1349,7 +1349,7 @@ private slots:
         // An enabled preset with no positive duration is corrupt (hand-edited or a
         // failed import). The helper must warn — loud and greppable — and still
         // return 0 rather than inventing a time.
-        m_settings.brew()->addSteamPitcherPreset("Corrupt", 0, 150, 135.0);
+        m_settings.brew()->tryAddSteamPitcherPreset("Corrupt", 0, 150, 135.0);
         const int idx = m_settings.brew()->steamPitcherCount() - 1;
 
         QTest::ignoreMessage(QtWarningMsg,
@@ -1360,7 +1360,7 @@ private slots:
     void effectiveSteamDurationSecUsesScaledTimeWhenAvailable() {
         // Weight-timed steaming ON + the pitcher's rate + positive milk: the scaled
         // value wins over the base duration.
-        m_settings.brew()->addSteamPitcherPreset("Latte", 30, 150, 135.0);
+        m_settings.brew()->tryAddSteamPitcherPreset("Latte", 30, 150, 135.0);
         const int idx = m_settings.brew()->steamPitcherCount() - 1;
         QVERIFY(m_settings.brew()->tryCalibrateSteamPitcher(idx, QString(), 200.0, 30.0)
                 == SettingsBrew::PresetMutationResult::Applied);  // 0.15 s/g; also enables the toggle
@@ -1391,7 +1391,7 @@ private slots:
         // Calibrated preset, weight-timing ON, but no milk available (no scale, nothing
         // captured): must yield the base duration — not 0, and not the 5s clamp floor.
         // The SteamItem popup tap relies on exactly this cell when tapped scale-less.
-        m_settings.brew()->addSteamPitcherPreset("Latte", 45, 150, 135.0);
+        m_settings.brew()->tryAddSteamPitcherPreset("Latte", 45, 150, 135.0);
         const int idx = m_settings.brew()->steamPitcherCount() - 1;
         m_settings.brew()->setSteamPitcherCalibration(idx, 300.0);  // also enables the toggle
 
@@ -1401,7 +1401,7 @@ private slots:
     void effectiveSteamDurationSecFallsBackWhenUncalibrated() {
         // Weight-timing on but this pitcher has no rate: the base duration, not 0.
         m_settings.brew()->setMilkAutoCaptureEnabled(true);
-        m_settings.brew()->addSteamPitcherPreset("Cortado", 20, 150, 135.0);
+        m_settings.brew()->tryAddSteamPitcherPreset("Cortado", 20, 150, 135.0);
         const int idx = m_settings.brew()->steamPitcherCount() - 1;
 
         QCOMPARE(m_settings.brew()->effectiveSteamDurationSec(idx, 300.0), 20);
@@ -1410,9 +1410,9 @@ private slots:
     void eachPitcherScalesAtItsOwnRate() {
         auto* brew = m_settings.brew();
         brew->setMilkAutoCaptureEnabled(true);
-        brew->addSteamPitcherPreset("Whole milk", 30, 150, 135.0);
+        brew->tryAddSteamPitcherPreset("Whole milk", 30, 150, 135.0);
         const int whole = brew->steamPitcherCount() - 1;
-        brew->addSteamPitcherPreset("Oat", 30, 150, 135.0);
+        brew->tryAddSteamPitcherPreset("Oat", 30, 150, 135.0);
         const int oat = whole + 1;
         QVERIFY(brew->trySetSteamPitcherSecondsPerGram(whole, "Whole milk", 0.14)
                 == SettingsBrew::PresetMutationResult::Applied);
@@ -1437,7 +1437,7 @@ private slots:
 
     void calibratingAPitcherSetsItsRateAndEnables() {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset("Latte", 30, 150, 135.0);
+        brew->tryAddSteamPitcherPreset("Latte", 30, 150, 135.0);
         const int idx = brew->steamPitcherCount() - 1;
         brew->setMilkAutoCaptureEnabled(false);
 
@@ -1467,7 +1467,7 @@ private slots:
         auto* brew = m_settings.brew();
         const QString origName = brew->lastSteamPitcherName();
         const auto restore = qScopeGuard([&] { brew->setLastSteamPitcherName(origName); });
-        brew->addSteamPitcherPreset("Oat", 30, 150, 135.0);
+        brew->tryAddSteamPitcherPreset("Oat", 30, 150, 135.0);
         const int oat = brew->steamPitcherCount() - 1;
         brew->setLastSteamPitcherName("Oat");
 
@@ -1482,7 +1482,7 @@ private slots:
 
     void newPitcherRateComesFromTheSelectedPitcher() {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset("Flat white", 30, 150, 135.0);
+        brew->tryAddSteamPitcherPreset("Flat white", 30, 150, 135.0);
         const int small = brew->steamPitcherCount() - 1;
         QVERIFY(brew->trySetSteamPitcherSecondsPerGram(small, "Flat white", 0.14)
                 == SettingsBrew::PresetMutationResult::Applied);
@@ -1550,9 +1550,9 @@ private slots:
 
     void pitcherSteamRatesRoundTrip() {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset("Whole milk", 30, 150, 135.0);
+        brew->tryAddSteamPitcherPreset("Whole milk", 30, 150, 135.0);
         const int whole = brew->steamPitcherCount() - 1;
-        brew->addSteamPitcherPreset("Oat", 30, 150, 135.0);
+        brew->tryAddSteamPitcherPreset("Oat", 30, 150, 135.0);
         QVERIFY(brew->trySetSteamPitcherSecondsPerGram(whole, "Whole milk", 0.14)
                 == SettingsBrew::PresetMutationResult::Applied);
         QVERIFY(brew->trySetSteamPitcherSecondsPerGram(whole + 1, "Oat", 0.18)
@@ -1593,7 +1593,7 @@ private slots:
     // would otherwise be asserting a stub.
     void applyingAPitcherWritesItsValuesToTheLiveSteamSettings() {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("ApplyMe"), 42, 120, 133.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("ApplyMe"), 42, 120, 133.0);
         const int idx = brew->steamPitcherCount() - 1;
 
         QCOMPARE(brew->applySteamPitcherValues(idx, 0.0), SettingsBrew::PitcherApply::Applied);
@@ -1605,8 +1605,8 @@ private slots:
     void selectingPitcherSynchronizesTemperatureWithoutPage()
     {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("Temp A"), 30, 120, 131.0);
-        brew->addSteamPitcherPreset(QStringLiteral("Temp B"), 40, 130, 142.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("Temp A"), 30, 120, 131.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("Temp B"), 40, 130, 142.0);
         const int tempA = brew->steamPitcherCount() - 2;
         const int tempB = tempA + 1;
 
@@ -1632,9 +1632,9 @@ private slots:
     void editingSelectedPitcherSynchronizesOnlyItsTemperature()
     {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("Unselected"), 30, 120, 132.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("Unselected"), 30, 120, 132.0);
         const int unselected = brew->steamPitcherCount() - 1;
-        brew->addSteamPitcherPreset(QStringLiteral("Selected"), 40, 130, 143.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("Selected"), 40, 130, 143.0);
         const int selected = brew->steamPitcherCount() - 1;
         brew->setSelectedSteamCup(selected);
         QCOMPARE(brew->steamTemperature(), 143.0);
@@ -1654,7 +1654,7 @@ private slots:
     // by a GHC press. Writing zeros here would silently destroy that fallback.
     void applyingTheBuiltInHeaterOffWritesNoValues() {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("Before"), 37, 110, 141.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("Before"), 37, 110, 141.0);
         brew->applySteamPitcherValues(brew->steamPitcherCount() - 1, 0.0);
 
         QCOMPARE(brew->applySteamPitcherValues(SettingsBrew::HeaterOffPitcherIndex, 0.0),
@@ -1666,7 +1666,7 @@ private slots:
 
     void applyingAStaleIndexWritesNothingAndSaysSo() {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("Live"), 31, 105, 139.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("Live"), 31, 105, 139.0);
         brew->applySteamPitcherValues(brew->steamPitcherCount() - 1, 0.0);
 
         QCOMPARE(brew->applySteamPitcherValues(9999, 0.0), SettingsBrew::PitcherApply::Missing);
@@ -1687,7 +1687,7 @@ private slots:
 
         // Add a pitcher: the display slot moved, the stored selection did not,
         // and it still resolves to the built-in.
-        brew->addSteamPitcherPreset(QStringLiteral("Later"), 30, 150, 150.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("Later"), 30, 150, 150.0);
         QCOMPARE(brew->selectedSteamPitcher(), int(SettingsBrew::HeaterOffPitcherIndex));
         QVERIFY(brew->getSteamPitcherPreset(brew->selectedSteamPitcher())
                     .value("disabled").toBool());
@@ -1697,8 +1697,8 @@ private slots:
 
     void removingAPresetShiftsTheSelectionRatherThanClampingIt() {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("R1"), 31, 150, 150.0);
-        brew->addSteamPitcherPreset(QStringLiteral("R2"), 32, 150, 151.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("R1"), 31, 150, 150.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("R2"), 32, 150, 151.0);
         const int r2 = brew->steamPitcherCount() - 1;
         const int r1 = r2 - 1;
         brew->setSelectedSteamCup(r2);
@@ -1768,7 +1768,7 @@ private slots:
 
     void removingTheSelectedPresetFallsBackToHeaterOff() {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("Doomed"), 33, 150, 150.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("Doomed"), 33, 150, 150.0);
         const int doomed = brew->steamPitcherCount() - 1;
         brew->setSelectedSteamCup(doomed);
 
@@ -1780,8 +1780,8 @@ private slots:
 
     void removingAPresetShiftsTheParkedStandingPitcherToo() {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("S1"), 34, 150, 150.0);
-        brew->addSteamPitcherPreset(QStringLiteral("S2"), 35, 150, 151.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("S1"), 34, 150, 150.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("S2"), 35, 150, 151.0);
         const int s2 = brew->steamPitcherCount() - 1;
         const int s1 = s2 - 1;
         brew->setStandingSteamPitcher(s2);        // as a recipe override would park it
@@ -1793,7 +1793,7 @@ private slots:
 
     void removingTheParkedStandingPitcherLandsItOnHeaterOff() {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("Parked"), 36, 150, 150.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("Parked"), 36, 150, 150.0);
         const int parked = brew->steamPitcherCount() - 1;
         brew->setStandingSteamPitcher(parked);
 
@@ -1805,20 +1805,20 @@ private slots:
     // for years; the parked one had neither until the review asked why.
     void reorderingPresetsMovesTheParkedStandingPitcherWithThem() {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("M1"), 37, 150, 150.0);
-        brew->addSteamPitcherPreset(QStringLiteral("M2"), 38, 150, 151.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("M1"), 37, 150, 150.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("M2"), 38, 150, 151.0);
         const int m2 = brew->steamPitcherCount() - 1;
         const int m1 = m2 - 1;
         brew->setStandingSteamPitcher(m2);
 
-        brew->moveSteamPitcherPreset(m2, m1);     // drag M2 above M1
+        brew->tryMoveSteamPitcherPreset(m2, QString(), m1, QString());  // drag M2 above M1
         QCOMPARE(brew->getSteamPitcherPreset(brew->standingSteamPitcher())
                      .value("name").toString(), QStringLiteral("M2"));
     }
 
     void recipePitcherSelectionDoesNotRestoreAnEarlierSelection() {
         auto* brew = m_settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("RecipeOwn"), 45, 120, 135.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("RecipeOwn"), 45, 120, 135.0);
         const int pitcher = brew->steamPitcherCount() - 1;
         brew->setSelectedSteamCup(SettingsBrew::HeaterOffPitcherIndex);
         // A parked value from an older version must not be restored either.
@@ -1848,7 +1848,7 @@ private slots:
         QVERIFY(brew->steamPitcherPresets().at(rowBefore).toMap().value("builtin").toBool());
 
         QSignalSpy spy(brew, &SettingsBrew::selectedSteamPitcherDisplayIndexChanged);
-        brew->addSteamPitcherPreset(QStringLiteral("Extra"), 30, 150, 150.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("Extra"), 30, 150, 150.0);
         QVERIFY(spy.count() > 0);        // the count moved the row: readers must hear it
         QCOMPARE(brew->selectedSteamPitcherDisplayIndex(), rowBefore + 1);
         QVERIFY(brew->steamPitcherPresets()

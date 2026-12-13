@@ -9,6 +9,10 @@
 #include "core/settings.h"
 #include "machine/machinestate.h"
 #include "mocks/MockScaleDevice.h"
+#include "network/steameditrequest.h"
+
+#include <QJsonObject>
+#include <QUuid>
 
 class tst_SteamPageEditor : public QObject
 {
@@ -33,12 +37,24 @@ class tst_SteamPageEditor : public QObject
             while (brew->steamPitcherCount() > 0)
                 brew->removeSteamPitcherPreset(0);
             brew->setSelectedSteamCup(0);
-            brew->addSteamPitcherPreset(QStringLiteral("Test pitcher"), 30, 150, 160.0);
+            brew->tryAddSteamPitcherPreset(QStringLiteral("Test pitcher"), 30, 150, 160.0);
             brew->setSelectedSteamCup(0);
         }
 
         QString revision() const { return editor.editorRevision(); }
-        QString requestId() const { return editor.newRequestId(); }
+
+        // What SteamServiceSource does with a request: validate, then dispatch.
+        bool run(const QString& operation, const QJsonObject& fields = {},
+                 const QString& expectedRevision = {})
+        {
+            const SteamEditRequest::Result validated =
+                SteamEditRequest::validateFields(operation, fields);
+            if (!validated.valid)
+                return false;
+            return editor.dispatch(validated.command,
+                                   expectedRevision.isNull() ? revision() : expectedRevision,
+                                   QUuid::createUuid().toString(QUuid::WithoutBraces));
+        }
     };
 
 private slots:
@@ -64,7 +80,7 @@ private slots:
         QFETCH(int, input);
         Fixture f;
         auto* brew = f.settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("Second pitcher"), 40, 160, 155);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("Second pitcher"), 40, 160, 155);
         const QString previous = f.revision();
         QString observed;
         connect(&f.editor, &SteamPageEditor::editorRevisionChanged, &f.editor,
@@ -92,9 +108,8 @@ private slots:
         const auto before = brew->getSteamPitcherPreset(0);
         QSignalSpy completed(&f.editor, &SteamPageEditor::operationCompleted);
 
-        QVERIFY(f.editor.renamePreset(f.requestId(), f.revision(), 0,
-                                      QStringLiteral("Test pitcher"),
-                                      QStringLiteral("Renamed pitcher")));
+        QVERIFY(f.run("rename-preset", {{"index", 0}, {"expectedName", "Test pitcher"},
+                            {"newName", "Renamed pitcher"}}));
         QCOMPARE(completed.size(), 1);
         QCOMPARE(completed.at(0).at(1).toString(), QStringLiteral("rename-preset"));
         QVERIFY(completed.at(0).at(2).toBool());
@@ -107,9 +122,8 @@ private slots:
 
         const QString staleRevision = f.revision();
         brew->setSteamTimeout(brew->steamTimeout() + 1);
-        QVERIFY(!f.editor.renamePreset(f.requestId(), staleRevision, 0,
-                                       QStringLiteral("Renamed pitcher"),
-                                       QStringLiteral("Stale rename")));
+        QVERIFY(!f.run("rename-preset", {{"index", 0}, {"expectedName", "Renamed pitcher"},
+                             {"newName", "Stale rename"}}, staleRevision));
         QCOMPARE(brew->getSteamPitcherPreset(0).value(QStringLiteral("name")).toString(),
                  QStringLiteral("Renamed pitcher"));
         QCOMPARE(completed.size(), 2);
@@ -123,20 +137,20 @@ private slots:
         QSignalSpy flowCommit(&f.editor, &SteamPageEditor::steamFlowCommitRequested);
         QSignalSpy temperatureCommit(&f.editor, &SteamPageEditor::steamTemperatureCommitRequested);
 
-        QVERIFY(f.editor.setPresetDuration(f.requestId(), f.revision(), 0,
-                                           QStringLiteral("Test pitcher"), 42));
+        QVERIFY(f.run("set-preset-duration", {{"index", 0}, {"expectedName", "Test pitcher"},
+                                             {"durationSec", 42}}));
         QCOMPARE(brew->steamTimeout(), 42);
         QCOMPARE(brew->getSteamPitcherPreset(0).value(QStringLiteral("duration")).toInt(), 42);
 
-        QVERIFY(f.editor.setPresetFlow(f.requestId(), f.revision(), 0,
-                                       QStringLiteral("Test pitcher"), 175));
+        QVERIFY(f.run("set-preset-flow", {{"index", 0}, {"expectedName", "Test pitcher"},
+                                         {"flow", 175}}));
         QCOMPARE(flowCommit.size(), 1);
         QCOMPARE(flowCommit.first().first().toInt(), 175);
         QCOMPARE(brew->getSteamPitcherPreset(0).value(QStringLiteral("flow")).toInt(), 175);
         QCOMPARE(brew->steamFlow(), 175);
 
-        QVERIFY(f.editor.setPresetTemperatureC(f.requestId(), f.revision(), 0,
-                                               QStringLiteral("Test pitcher"), 154.0));
+        QVERIFY(f.run("set-preset-temperature", {{"index", 0}, {"expectedName", "Test pitcher"},
+                                                {"temperatureC", 154.0}}));
         QCOMPARE(temperatureCommit.size(), 1);
         QCOMPARE(temperatureCommit.first().first().toDouble(), 154.0);
         QCOMPARE(brew->getSteamPitcherPreset(0).value(QStringLiteral("temperature")).toDouble(), 154.0);
@@ -146,22 +160,22 @@ private slots:
     {
         Fixture f;
         auto* brew = f.settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("Oat"), 30, 150, 160.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("Oat"), 30, 150, 160.0);
 
-        QVERIFY(f.editor.setPresetSecondsPerGram(f.requestId(), f.revision(), 0,
-                                                 QStringLiteral("Test pitcher"), 0.14));
+        QVERIFY(f.run("set-preset-seconds-per-gram", {{"index", 0}, {"expectedName", "Test pitcher"},
+                                                     {"value", 0.14}}));
         QCOMPARE(brew->getSteamPitcherPreset(0).value(QStringLiteral("secondsPerGram")).toDouble(), 0.14);
         QVERIFY(!brew->getSteamPitcherPreset(1).contains(QStringLiteral("secondsPerGram")));
 
         // A pitcher that is not the selected one is refused, as for the other tuning edits.
         QSignalSpy completed(&f.editor, &SteamPageEditor::operationCompleted);
-        f.editor.setPresetSecondsPerGram(f.requestId(), f.revision(), 1, QStringLiteral("Oat"), 0.3);
+        f.run("set-preset-seconds-per-gram", {{"index", 1}, {"expectedName", "Oat"}, {"value", 0.3}});
         QCOMPARE(completed.size(), 1);
         QVERIFY(!completed.first().at(2).toBool());
         QVERIFY(!brew->getSteamPitcherPreset(1).contains(QStringLiteral("secondsPerGram")));
 
         // A pitcher added from the page starts with the selected pitcher's rate.
-        QVERIFY(f.editor.createPreset(f.requestId(), f.revision(), QStringLiteral("Large")));
+        QVERIFY(f.run("create-preset", {{"name", "Large"}}));
         QCOMPARE(brew->getSteamPitcherPreset(2).value(QStringLiteral("secondsPerGram")).toDouble(), 0.14);
     }
 
@@ -169,7 +183,7 @@ private slots:
     {
         Fixture f;
         auto* brew = f.settings.brew();
-        brew->addSteamPitcherPreset(QStringLiteral("Oat"), 30, 150, 160.0);
+        brew->tryAddSteamPitcherPreset(QStringLiteral("Oat"), 30, 150, 160.0);
         brew->setMilkAutoCaptureEnabled(false);
         brew->setLastSteamPourMilkG(250.0);
         brew->setLastSteamTimeS(35.0);
@@ -179,18 +193,18 @@ private slots:
 
         // No pitcher recorded with the pour: nothing to calibrate.
         brew->setLastSteamPitcherName(QString());
-        f.editor.calibrateFromLastSteam(f.requestId(), f.revision());
+        f.run("calibrate-from-last-steam");
         QVERIFY(!completed.last().at(2).toBool());
 
         // Steamed with Oat while Test pitcher is selected: refused.
         brew->setLastSteamPitcherName(QStringLiteral("Oat"));
-        f.editor.calibrateFromLastSteam(f.requestId(), f.revision());
+        f.run("calibrate-from-last-steam");
         QVERIFY(!completed.last().at(2).toBool());
         QVERIFY(!brew->getSteamPitcherPreset(0).contains(QStringLiteral("secondsPerGram")));
         QVERIFY(!brew->milkAutoCaptureEnabled());
 
         brew->setSelectedSteamCup(1);
-        QVERIFY(f.editor.calibrateFromLastSteam(f.requestId(), f.revision()));
+        QVERIFY(f.run("calibrate-from-last-steam"));
         QVERIFY(completed.last().at(2).toBool());
         QCOMPARE(brew->getSteamPitcherPreset(1).value(QStringLiteral("secondsPerGram")).toDouble(),
                  35.0 / 250.0);
@@ -204,8 +218,7 @@ private slots:
         f.scale.mockSetWeight(182.4);
         QSignalSpy completed(&f.editor, &SteamPageEditor::operationCompleted);
 
-        QVERIFY(f.editor.storeCurrentPitcherWeight(f.requestId(), f.revision(), 0,
-                                                   QStringLiteral("Test pitcher")));
+        QVERIFY(f.run("store-current-pitcher-weight", {{"index", 0}, {"expectedName", "Test pitcher"}}));
         QCOMPARE(completed.size(), 1);
         QVERIFY(completed.first().at(2).toBool());
         const QVariantMap result = completed.first().at(4).toMap();
@@ -219,14 +232,13 @@ private slots:
         Fixture f;
         QSignalSpy completed(&f.editor, &SteamPageEditor::operationCompleted);
 
-        QVERIFY(f.editor.createPreset(f.requestId(), f.revision(), QStringLiteral("Second pitcher")));
+        QVERIFY(f.run("create-preset", {{"name", "Second pitcher"}}));
         QCOMPARE(completed.size(), 1);
         QVERIFY(completed.at(0).at(2).toBool());
         QCOMPARE(completed.at(0).at(4).toMap().value(QStringLiteral("index")).toInt(), 1);
 
         f.settings.brew()->setSteamPitcherWeight(0, 123.0);
-        QVERIFY(f.editor.clearPitcherWeight(f.requestId(), f.revision(),
-                                            0, QStringLiteral("Test pitcher")));
+        QVERIFY(f.run("clear-pitcher-weight", {{"index", 0}, {"expectedName", "Test pitcher"}}));
         QCOMPARE(completed.size(), 2);
         QVERIFY(completed.at(1).at(2).toBool());
         QCOMPARE(completed.at(1).at(4).toMap().value(QStringLiteral("weightG")).toDouble(), 0.0);
@@ -241,16 +253,15 @@ private slots:
         connect(&f.editor, &SteamPageEditor::operationCompleted, &f.editor,
                 [&](const QString&, const QString& operation, bool success,
                     const QString&, const QVariantMap&, const QString&) {
-            busyDuringCompletion.append(f.editor.busy());
+            busyDuringCompletion.append(f.editor.m_busy);
             if (!attemptedReentrantEdit && operation == QStringLiteral("rename-preset") && success) {
                 attemptedReentrantEdit = true;
-                QVERIFY(!f.editor.setMilkAutoCaptureEnabled(
-                    f.requestId(), f.revision(), true));
+                QVERIFY(!f.run("set-milk-auto-capture", {{"enabled", true}}));
             }
         });
 
-        QVERIFY(f.editor.renamePreset(f.requestId(), f.revision(), 0,
-                                      QStringLiteral("Test pitcher"), QStringLiteral("Renamed")));
+        QVERIFY(f.run("rename-preset", {{"index", 0}, {"expectedName", "Test pitcher"},
+                            {"newName", "Renamed"}}));
         QCOMPARE(completed.size(), 2);
         QCOMPARE(completed.at(0).at(1).toString(), QStringLiteral("rename-preset"));
         QVERIFY(completed.at(0).at(2).toBool());
@@ -258,7 +269,7 @@ private slots:
         QCOMPARE(completed.at(1).at(1).toString(), QStringLiteral("set-milk-auto-capture"));
         QVERIFY(!completed.at(1).at(2).toBool());
         QCOMPARE(busyDuringCompletion, QList<bool>({true, true}));
-        QVERIFY(!f.editor.busy());
+        QVERIFY(!f.editor.m_busy);
     }
 
     void rejectsInvalidNamesWithoutWriting()
@@ -267,7 +278,7 @@ private slots:
         QSignalSpy completed(&f.editor, &SteamPageEditor::operationCompleted);
         QTest::ignoreMessage(QtWarningMsg,
                              QRegularExpression("refusing a duplicate steam pitcher named Heater off"));
-        QVERIFY(!f.editor.createPreset(f.requestId(), f.revision(), QStringLiteral("Heater off")));
+        QVERIFY(!f.run("create-preset", {{"name", "Heater off"}}));
         QCOMPARE(f.settings.brew()->steamPitcherCount(), 1);
         QCOMPARE(completed.size(), 1);
         QVERIFY(!completed.first().at(2).toBool());

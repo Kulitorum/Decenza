@@ -99,7 +99,7 @@ private slots:
         f.selectPitcher(Fixture::offPitcher());
         QCOMPARE(f.policy.commandedTemperatureC(), 0.0);
 
-        f.brew()->addSteamPitcherPreset(QStringLiteral("Hot"), 40, 150, 149.0);
+        f.brew()->tryAddSteamPitcherPreset(QStringLiteral("Hot"), 40, 150, 149.0);
         f.selectPitcher(f.brew()->steamPitcherCount() - 1);
         QCOMPARE(f.policy.commandedTemperatureC(), 149.0);
         f.policy.setEventPermission(true);
@@ -201,7 +201,7 @@ private slots:
     void aPitcherWithItsOwnTemperatureOverridesTheGlobal()
     {
         Fixture f;
-        f.brew()->addSteamPitcherPreset(QStringLiteral("Hot"), 40, 150, 149.0);
+        f.brew()->tryAddSteamPitcherPreset(QStringLiteral("Hot"), 40, 150, 149.0);
         f.selectPitcher(f.brew()->steamPitcherCount() - 1);
         f.brew()->setKeepWarmWhenIdle(true);
         f.brew()->setLetRecipeDecide(false);

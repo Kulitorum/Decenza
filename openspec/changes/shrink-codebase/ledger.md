@@ -276,6 +276,12 @@ That left `ShotSummarizer::RenderMode::HistoryBlock` with no shipped caller: onl
 
 The grind-step getters were named by the `grind-step-derivation` spec, which also required a thin history to report `0`; only the getters did. The spec change `grind-step-from-grind-context` rides in the same pull request and states the fallback the picker ships: the pooled history, then `1.0`, and `50` for RPM. `grinderWideRpms` lost its `queryOk` parameter, which nothing read once the getters went.
 
+### Removal (task 3.5, seam rows)
+
+Re-checked 2026-12-12 against `main`. Of the 75 seam rows, two were already gone (`autoFavoriteGroupDetailsReady`, `bagLinkRecovered`), and nine are declared inside `#ifdef DECENZA_TESTING` and do not ship: `estimatedIntervalMsForTesting`, `installForTesting`, `resetTestSessionIndexRebuildCount`, `testSessionIndexRebuildCount`, `setIdleDelayForTesting`, `setStartTimeoutForTesting`, `setSteamPurgeSecondsForTesting`, `setTextDocumentForTesting` and `setWallClock`. The other 64 go in pull requests grouped by area.
+
+**Steam editor and pitcher presets.** The app reaches `SteamPageEditor` only through `SteamServiceSource`, which validates a request and calls `dispatch()`. No QML or C++ called the editor's invokable operations, so all of them go, not only the seven the survey listed. That is `newRequestId`, the eleven operations and `submit`. Its tests validate and dispatch the same way the service does. With them gone nothing in QML reads the editor, so it is no longer registered with QML and `MainController` no longer exposes it as a property. Its `errorMessage` property had no reader at all, and only the test read `busy`; the test now reads `m_busy` as a friend. `SettingsBrew::addSteamPitcherPreset` and `moveSteamPitcherPreset` wrapped `tryAddSteamPitcherPreset` and `tryMoveSteamPitcherPreset`; the tests call those directly.
+
 Not in this group: the 154 lines that `tools/profile_sync.cpp` calls. A built developer tool is a real caller.
 
 ### Possibly a lost hookup, not dead code
