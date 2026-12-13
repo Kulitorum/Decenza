@@ -330,10 +330,7 @@ inline QStringList modelsForBrand(const QString& brand)
 // The two statements only look contradictory if this one still claims the loop.
 //
 // thread_local because dialing_blocks reaches the registry from a background
-// thread (dialing_blocks.cpp:1170). NOT the ShotServer, which an earlier draft
-// also named: it is parented to MainController and handleGrindCandidatesApi has
-// no thread wrapper, unlike its siblings in that file, so it runs on the main
-// thread. Cached pointers never dangle — allGrinders() returns a function-local
+// thread (dialing_blocks.cpp:1170). Cached pointers never dangle — allGrinders() returns a function-local
 // static by reference.
 inline const GrinderEntry* findEntry(const QString& brand, const QString& model)
 {

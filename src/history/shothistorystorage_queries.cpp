@@ -1700,15 +1700,14 @@ static double deriveGrindStep(const QList<double>& sortedDistinct)
 // flagged it; it was found by reading the log attached to #1726, where the
 // post-shot review reached this branch with an empty model.
 //
-// So callers must exhaust their own identity first, and both surfaces now do:
-// GrindRowSource.grindStep() and ShotServer::handleGrindCandidatesApi each
-// resolve to the ACTIVE grinder before querying. queryGrinderContext returns
-// early on an empty model and never reaches here at all.
+// So callers must exhaust their own identity first: the grind picker's
+// grindContext request resolves to the ACTIVE grinder before querying, and
+// queryGrinderContext returns early on an empty model and never reaches here.
 //
 // What still legitimately pools is a user with no grinder anywhere — no
 // injected identity and none selected — for whom every grinder IS the only
 // pool available, and a grinder whose own history is too thin to derive from,
-// where grindStep() prefers the pool to a blind 1.0 default. Both are second
+// where grindStepStatic() prefers the pool to a blind 1.0 default. Both are second
 // attempts after a scoped one failed, never a first choice.
 //
 // Served by idx_shots_equip_grind (migration 40). Without it this is a full
@@ -1717,22 +1716,15 @@ static double deriveGrindStep(const QList<double>& sortedDistinct)
 // USING COVERING INDEX` and the table is never opened.
 //
 // Measured: 435 ms and 483 ms for this and its RPM twin on a 5,788-shot Android
-// database (user log 2026-09-01) — a ~0.9 s hang, since
-// GrindPickerDialog.onAboutToShow calls both before painting. Desktop SQLite on
+// database (user log 2026-09-01) — then a ~0.9 s hang on picker open, when both
+// ran on the main thread. Desktop SQLite on
 // synthetic copies: 3.6 / 5.1 / 10.5 ms at 13.6 / 24.2 / 61.1 MB before, 0.17 ms
 // after. Do not judge an unindexed variant by the desktop figures — the gap
 // between 10.5 ms and 483 ms is the machine this has to hold for.
 //
-// Three call paths reach it: GrindRowSource.grindStep() and the ShotServer's
-// grind-candidates endpoint build a picker's rows, while queryGrinderContext
-// (below) builds the AI dialing/advisor context. None is per frame, per
-// keystroke, or a binding.
-//
-// (Until PR Kulitorum/Decenza#1725 the QML side WAS a binding, and this sentence described it as
-// one; do not read the old shape back into it. It then listed only the two
-// picker callers, which read as exhaustive and was not — queryGrinderContext
-// returns early on an EMPTY model, which is a narrower thing than never
-// calling this.)
+// Two call paths reach it, both on background threads: the grind picker's
+// grindContext request (grindStepStatic) and queryGrinderContext (below), which
+// builds the AI dialing/advisor context.
 //
 // `queryOk` reports whether the QUERY ran, not whether it found anything. A failed
 // query and a grinder with no numeric history both yield an empty list, and the
