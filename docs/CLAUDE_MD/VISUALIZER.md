@@ -76,7 +76,9 @@ shots — come back to Decenza. `src/network/visualizershotsync.{h,cpp}`, rules 
   `visualizer/pullCursor` still has outstanding updates. Rechecking the cursor
   second handles ties. Inconsistent ownership, short pages, a shrinking result
   set, incomplete records and failed writes leave the cursor in place for retry.
-  A push after the page request invalidates only that shot in the response.
+  A local push after the page request invalidates only that shot in the response.
+  Keep the cursor for replay if a shot was skipped or overlapping pages leave
+  fewer distinct IDs than the advertised count.
 - **What a pull writes** (`shotPullChanges`): a field whose remote value differs from local, unless
   it is dirty here. A missing or null remote value never clears a local one (CVA needs Premium;
   barista never reached Visualizer before the `my_name` fix). Grinder identity and the canonical
@@ -146,6 +148,9 @@ shots — come back to Decenza. `src/network/visualizershotsync.{h,cpp}`, rules 
     A nonblank name follows these same rules. The canonical link stays push-only. Neither is
     sent as `null` by a bag edit. A remote rename can detach a conflicting canonical link on
     the bag without queuing a repair upload for historical shots.
+  - Bag edits are serialized by local bag ID. If a second save arrives during
+    a PATCH, reload the latest values after the prior reply and its baseline
+    commit. This includes an undo back to the original name.
   - **Photo**: whichever side lacks one gets the other's. Visualizer's signed `image_url`
     (expires in 5 min) goes into the bag photo cache under `BeanBaseClient::imageKeyFor()`; a
     cached photo is uploaded as `coffee_bag[image]` multipart. Neither side's photo is replaced.
@@ -183,8 +188,11 @@ each sync pass.
 A bag keeps one Visualizer bag (`coffee_bags.visualizer_bag_id`), pushed from its current values,
 so older shots there take its latest name. The upload read-back (`reconcileShotBag`) re-links a
 shot the parser filed under another Visualizer bag to the bag's own and never moves the bag's link.
-The upload keeps the sent shot snapshot. A delayed reply cannot assign its bag ID
-to a different bag selected during upload. A bag with no link attaches only to a Visualizer bag matching its current roaster, name and roast date:
+The upload checks the original bean snapshot on read-back. An unrelated rating
+edit can remain pending while the first link is established. Verify the current
+bag detail and roaster before adopting the parser's link. Recheck a list
+candidate against its detail before linking or sending a rename. A changed
+account cancels follow-up writes. A bag with no link attaches only to a Visualizer bag matching its current roaster, name and roast date:
 the upload's, else one found (`GET /api/coffee_bags?roaster_id=`) or created (`POST`); a
 mismatched one is left alone. A re-pointed shot PATCHes `coffee_bag_id` to its new bag's Visualizer
 bag, or `null`, always with its own bean fields and canonical id (`buildShotUpdateBody`), whatever the

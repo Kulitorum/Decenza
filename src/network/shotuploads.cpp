@@ -37,7 +37,8 @@ ShotUploads::ShotUploads(SettingsUpload* settings, ShotHistoryStorage* storage,
         connect(storage, changed, this, &ShotUploads::refreshMissing);
     for (auto changed : {&ShotHistoryStorage::shotSaved, &ShotHistoryStorage::shotDeleted})
         connect(storage, changed, this, &ShotUploads::refreshMissing);
-    for (auto changed : {&ShotHistoryStorage::shotMetadataUpdated, &ShotHistoryStorage::visualizerInfoUpdated,
+    connect(storage, &ShotHistoryStorage::shotMetadataUpdated, this, &ShotUploads::refreshMissing);
+    for (auto changed : {&ShotHistoryStorage::visualizerInfoUpdated,
                          &ShotHistoryStorage::uploadOutcomeUpdated, &ShotHistoryStorage::decentUploadStateUpdated})
         connect(storage, changed, this, &ShotUploads::refreshMissing);
     connect(storage, &ShotHistoryStorage::shotsDeleted, this, &ShotUploads::refreshMissing);
@@ -107,7 +108,7 @@ void ShotUploads::releaseUpdates(qint64 shotId) {
     if (edited && m_settings->autoUpdate()) enqueue(shotId, Send::UpdateOnly);
 }
 
-void ShotUploads::onShotEdited(qint64 shotId, bool success) {
+void ShotUploads::onShotEdited(qint64 shotId, bool success, bool changed) {
     if (shotId <= 0) return;
     // A save the holding page announced waits for release, unless an upload
     // already took it. Counted even when it failed, so the count stays matched.
@@ -121,7 +122,7 @@ void ShotUploads::onShotEdited(qint64 shotId, bool success) {
             takenByUpload = true;
         }
     }
-    if (!success || takenByUpload) return;
+    if (!success || takenByUpload || !changed) return;
     noteEdited(shotId);
     if (pageSave)
         held->edited = true;
@@ -143,6 +144,8 @@ void ShotUploads::onShotPulled(qint64 shotId, const QVariantMap& previous, const
 }
 
 void ShotUploads::noteEdited(qint64 shotId) {
+    for (auto& upload : m_current)
+        if (upload.shotId == shotId) upload.superseded = true;
     m_storage->requestClearUploadRejections(shotId);
     for (ShotUploadDestination* destination : std::as_const(m_destinations))
         destination->noteEdited(shotId);
@@ -260,8 +263,10 @@ void ShotUploads::onAttempt(ShotUploadDestination* destination, Attempt attempt)
             // Switched off during the wait: the send ends on the attempt that failed.
             if (!destination->isActive())
                 finishSend(destination, retry.last);
-            else
+            else {
+                m_current[destination].superseded = false;
                 destination->attemptSavedShot(retry.shotId, retry.how);
+            }
         });
         return;
     }
@@ -269,7 +274,8 @@ void ShotUploads::onAttempt(ShotUploadDestination* destination, Attempt attempt)
 }
 
 void ShotUploads::finishSend(ShotUploadDestination* destination, Attempt last) {
-    const qint64 shotId = m_current.take(destination).shotId;
+    const auto completed = m_current.take(destination);
+    const qint64 shotId = completed.shotId;
     using Record = ShotHistoryStorage::UploadOutcome;
     switch (last.outcome) {
     case Outcome::Sent:
@@ -279,7 +285,8 @@ void ShotUploads::finishSend(ShotUploadDestination* destination, Attempt last) {
         m_storage->requestRecordUploadOutcome(shotId, destination->name(), Record::Failed, last.httpStatus);
         break;
     case Outcome::Rejected:
-        m_storage->requestRecordUploadOutcome(shotId, destination->name(), Record::Rejected, last.httpStatus);
+        if (!completed.superseded)
+            m_storage->requestRecordUploadOutcome(shotId, destination->name(), Record::Rejected, last.httpStatus);
         break;
     case Outcome::NothingToSend:
     case Outcome::AuthFailed:

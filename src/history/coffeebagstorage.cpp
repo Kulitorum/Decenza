@@ -1066,7 +1066,7 @@ CoffeeBagStorage::LinkResult CoffeeBagStorage::resolveVisualizerBagStatic(
         return LinkResult::Conflict;
     // A manually created bag of this roast might already be waiting
     // for upload. Do not take over its link or create a duplicate.
-    const qint64 match = findSameBeanBagStatic(db, bag, 0, false, SameBeanOrder::OpenThenRecent, bag.roastDate);
+    const qint64 match = findSameBeanBagStatic(db, bag, 0, false, SameBeanOrder::VisualizerCollision);
     if (match < 0)
         return LinkResult::Failed;
     if (match > 0)
@@ -1494,6 +1494,13 @@ qint64 CoffeeBagStorage::findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag
         bag.roasterName = query.value(2).toString();
         bag.coffeeName = query.value(3).toString();
         bag.kind = query.value(4).toString();
+        if (order == SameBeanOrder::VisualizerCollision) {
+            if (probe.kind == bag.kind && VisualizerSync::sameVisualizerBag(
+                    probe.roasterName, probe.coffeeName, probe.roastDate,
+                    bag.roasterName, bag.coffeeName, query.value(7).toString()))
+                return query.value(0).toLongLong();
+            continue;
+        }
         const int match = sameBeanMatch(probe, bag);
         if (match > 0 && (!roastDate || RoastDate::dayKey(query.value(7).toString()) == wantedRoast))
             matches.append({query.value(0).toLongLong(), match, query.value(5).toBool(),

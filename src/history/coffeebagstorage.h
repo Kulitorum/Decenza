@@ -319,7 +319,7 @@ public:
     // bags, then last_used (the recipe upgrade). With `roastDate`, only bags
     // whose roast date names the same day (RoastDate::dayKey). 0 when none, -1
     // when the query fails.
-    enum class SameBeanOrder { NewestFirst, OpenThenRecent };
+    enum class SameBeanOrder { NewestFirst, OpenThenRecent, VisualizerCollision };
     static qint64 findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag& probe, qint64 excludeId,
                                         bool openOnly, SameBeanOrder order,
                                         const std::optional<QString>& roastDate = std::nullopt);

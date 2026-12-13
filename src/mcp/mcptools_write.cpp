@@ -282,6 +282,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 // either, so the advice could only send it in a circle.
                 QStringList holding;
                 QString refusal;
+                bool changed = false;
                 const bool opened = withTempDb(dbPath, "mcp_update", [&](QSqlDatabase& db) {
                     // One write transaction, so the equipment package checked is
                     // the one the update lands on.
@@ -297,12 +298,12 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                         refusal = QStringLiteral("No equipment package with id %1").arg(equipmentId);
                         return;
                     }
-                    ok = ShotHistoryStorage::updateShotMetadataInTransaction(db, shotId, metadata, &refusal);
+                    ok = ShotHistoryStorage::updateShotMetadataInTransaction(db, shotId, metadata, &refusal, &changed);
                     if (ok && !txn.commit()) {
                         ok = false;
                         refusal = QStringLiteral("The update could not be saved: %1").arg(txn.commitError());
                     }
-                    if (ok && shotUploads) holding = shotUploads->destinationsHolding(db, shotId);
+                    if (ok && changed && shotUploads) holding = shotUploads->destinationsHolding(db, shotId);
                 });
 
                 QJsonObject result;
@@ -327,13 +328,13 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                                       "Check the id with shots_list.";
                 }
 
-                QMetaObject::invokeMethod(qApp, [respond, result, shotHistory, shotId, ok, shotUploads, holding]() mutable {
+                QMetaObject::invokeMethod(qApp, [respond, result, shotHistory, shotId, ok, shotUploads, holding, changed]() mutable {
                     if (ok) {
                         // Same notification the in-process edit path emits. ShotUploads
                         // takes it from here: with automatic update on, every active
                         // destination already holding the shot is updated.
                         emit shotHistory->historyDataChanged();
-                        emit shotHistory->shotMetadataUpdated(shotId, true);
+                        emit shotHistory->shotMetadataUpdated(shotId, true, changed);
                         if (shotUploads)
                             result["autoUpdateTo"] = QJsonArray::fromStringList(shotUploads->autoUpdateDestinations(holding));
                     }

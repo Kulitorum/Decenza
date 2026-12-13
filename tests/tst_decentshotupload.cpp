@@ -820,6 +820,58 @@ private slots:
         settings.clearAccount();
     }
 
+    void editWhileRejected_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<bool>("noop");
+        for (const QString& destination : {QStringLiteral("decent"), QStringLiteral("visualizer")}) {
+            QTest::newRow(qPrintable(destination + "-noop")) << destination << true;
+            QTest::newRow(qPrintable(destination + "-late")) << destination << false;
+        }
+    }
+
+    void editWhileRejected() {
+        QFETCH(QString, name);
+        QFETCH(bool, noop);
+        SettingsUpload settings;
+        const bool old = settings.autoUpdate();
+        settings.setAutoUpdate(false);
+        const auto restore = qScopeGuard([&] { settings.setAutoUpdate(old); });
+        ShotHistoryStorage storage;
+        QVERIFY(storage.initialize(m_dir.filePath(QString::fromLatin1(QTest::currentDataTag()) + ".db")));
+        const auto id = storage.importShotRecord(makeShot(), false);
+        QVERIFY(id > 0);
+        FakeDestination destination(name);
+        destination.holding = true;
+        destination.answer = ShotUploadDestination::Outcome::Rejected;
+        destination.status = 422;
+        ShotUploads uploads(&settings, &storage, {&destination});
+        uploads.uploadNow(id);
+        QTRY_COMPARE(destination.sent.size(), 1);
+        if (noop) {
+            destination.finish();
+            QTRY_VERIFY(uploads.m_current.isEmpty() && storage.isDbWorkIdle());
+        }
+        int value = 0;
+        withTempDb(storage.databasePath(), "rejected_start", [&](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec("SELECT enjoyment FROM shots") && q.next());
+            value = q.value(0).toInt();
+        });
+        QSignalSpy saved(&storage, &ShotHistoryStorage::shotMetadataUpdated);
+        storage.requestUpdateShotMetadata(id, {{"enjoyment",noop ? value : value == 88 ? 87 : 88}});
+        QTRY_COMPARE(saved.size(), 1);
+        QVERIFY(saved.first().at(1).toBool());
+        if (!noop) destination.finish();
+        QTRY_VERIFY(uploads.m_current.isEmpty() && storage.isDbWorkIdle());
+        withTempDb(storage.databasePath(), "rejected_end", [&](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec(QString("SELECT %1_rejected_at FROM shots").arg(name)) && q.next());
+            QCOMPARE(!q.value(0).isNull(), noop);
+        });
+        QCOMPARE(destination.edited.size(), noop ? 0 : 1);
+        closeStorage(storage);
+    }
+
     // ShotUploads: the shared settings decide, each active destination gets the
     // shot, one at a time, never queued twice.
     void shotUploadsAppliesTheSharedSettingsOnce() {

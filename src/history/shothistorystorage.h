@@ -344,10 +344,10 @@ public:
     // `refusal`, when given, receives why the write was refused (a bag id that
     // names no bag); "" for any other failure.
     static bool updateShotMetadataStatic(QSqlDatabase& db, qint64 shotId, const QVariantMap& metadata,
-                                         QString* refusal = nullptr);
+                                         QString* refusal = nullptr, bool* uploadChanged = nullptr);
     // Caller owns a DbWriteTxn spanning validation and this write (MCP shots_update).
     static bool updateShotMetadataInTransaction(QSqlDatabase& db, qint64 shotId, const QVariantMap& metadata,
-                                                QString* refusal = nullptr);
+                                                QString* refusal = nullptr, bool* uploadChanged = nullptr);
     // Strict input guard for requestShotMetadataUpdate transports. The legacy
     // static writer remains permissive for its established native callers.
     static bool validateShotMetadataRequest(const QVariantMap& metadata,
@@ -674,7 +674,7 @@ signals:
     void importDatabaseFinished(bool success);
     // Emitted on the owning thread after an imported database commits.
     void importedDatabaseChanged();
-    void shotMetadataUpdated(qint64 shotId, bool success);
+    void shotMetadataUpdated(qint64 shotId, bool success, bool uploadChanged = true);
     void shotWaterResultUpdated(qint64 shotId, const QVariantMap& result);
     // `refused`: the bean the update named fails the bag rules, and `reason` says
     // why (CoffeeBag::writeError); sending it again cannot succeed.

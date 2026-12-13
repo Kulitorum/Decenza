@@ -119,9 +119,10 @@ private:
         int attempt = 0;
         Attempt last;   // the attempt a retry waits after
         bool background = false;
+        bool superseded = false;
     };
 
-    void onShotEdited(qint64 shotId, bool success);
+    void onShotEdited(qint64 shotId, bool success, bool changed);
     void onShotPulled(qint64 shotId, const QVariantMap& previous, const QVariantMap& written);
     void noteEdited(qint64 shotId);
     void enqueue(qint64 shotId, Send how);

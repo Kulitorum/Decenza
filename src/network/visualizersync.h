@@ -59,7 +59,7 @@ inline QString remoteId(const QJsonValue& value)
     return !uuid.isNull() && uuid.toString(QUuid::WithoutBraces) == id ? id : QString();
 }
 
-// Captured before the GET. The DB worker verifies the link again at commit.
+// The DB worker verifies this local snapshot again at commit.
 struct ShotLink {
     QString visualizerId;
     qint64 shotId = 0;

@@ -103,6 +103,7 @@ void VisualizerShotSync::start()
     m_newestChange = m_cursor;
     m_listCount = -1;
     m_incompleteShots = false;
+    m_deferred = false;
     m_changedIds.clear();
     m_listOwner.clear();
     m_recheckedCount = 0;
@@ -184,6 +185,8 @@ void VisualizerShotSync::fetchListPage(int page)
             if (updated <= m_cursor) ++m_recheckedCount;
         }
         m_nextPage = page < result.totalPages ? page + 1 : 0;
+        // Offset pages can overlap even if their counts agree.
+        if (!m_nextPage && m_changedIds.size() < count) m_deferred = true;
         lookUpLinkedShots();
     });
 }
@@ -223,11 +226,15 @@ void VisualizerShotSync::applyNextShot()
     while (!m_shotQueue.isEmpty()) {
         const auto link = m_shotQueue.takeFirst();
         const auto generation = m_uploader->shotPushGeneration(link.shotId);
-        if (generation > m_pageGeneration) continue;
+        if (generation > m_pageGeneration) {
+            m_deferred = true;
+            continue;
+        }
         applyShot(link, m_pageShots.take(link.visualizerId), m_passAccount, generation,
-                  [this](const QString& failure) {
+                  [this, generation, id = link.shotId](const QString& failure) {
             if (!failure.isEmpty()) return finishShots(false, failure);
-            ++m_shotsRead;
+            if (generation != m_uploader->shotPushGeneration(id)) m_deferred = true;
+            else ++m_shotsRead;
             applyNextShot();
         });
         return;
@@ -238,7 +245,7 @@ void VisualizerShotSync::applyNextShot()
     else if (m_incompleteShots)
         finishShots(false, QStringLiteral("changed-shot list has incomplete shot data"));
     else
-        finishShots(true, {});
+        finishShots(!m_deferred, {});
 }
 
 void VisualizerShotSync::readShot(const ShotToRead& shot, Completion done)
@@ -631,7 +638,7 @@ void VisualizerShotSync::applyBagDetail(qint64 localId, const QJsonObject& detai
     });
 }
 
-void VisualizerShotSync::ensureBag(const QString& id, Resolved done)
+void VisualizerShotSync::ensureBag(const QString& id, Resolved done, bool forShot)
 {
     const QString user = account();
     if (m_running && m_resolvedThisPass.contains(id)) {
@@ -640,16 +647,17 @@ void VisualizerShotSync::ensureBag(const QString& id, Resolved done)
     }
     const auto key = qMakePair(user, id);
     auto& waiting = m_resolving[key];
-    waiting.append(std::move(done));
-    if (waiting.size() > 1)
+    waiting.forShot |= forShot;
+    waiting.callbacks.append(std::move(done));
+    if (waiting.callbacks.size() > 1)
         return; // an open review and a scheduled pull can race
 
     QPointer<VisualizerShotSync> self(this);
-    auto finish = [self, key](Resolution result) {
+    auto finish = [self, key](Resolution result, bool cache = true) {
         if (!self) return;
-        if (self->m_running && self->current(key.first) && result != Resolution::Retry)
+        if (cache && self->m_running && self->current(key.first) && result != Resolution::Retry)
             self->m_resolvedThisPass.insert(key.second, result);
-        const auto callbacks = self->m_resolving.take(key);
+        const auto callbacks = self->m_resolving.take(key).callbacks;
         for (const auto& callback : callbacks)
             if (self) callback(result);
     };
@@ -690,6 +698,13 @@ void VisualizerShotSync::ensureBag(const QString& id, Resolved done)
                     });
                     return;
                 }
+                // A bag may have been archived since discovery. An explicit
+                // shot assignment still needs its historical snapshot.
+                if (const auto archived = VisualizerSync::archivedAt(detail);
+                    archived && !archived->isEmpty() && !self->m_resolving.value({user, id}).forShot) {
+                    finish(Resolution::Conflict, false);
+                    return;
+                }
                 const QString roaster = VisualizerSync::remoteId(detail.value("roaster_id"));
                 if (roaster.isEmpty()) {
                     finish(retry ? Resolution::Retry : Resolution::Conflict);
@@ -728,7 +743,7 @@ void VisualizerShotSync::importNextBag()
                 m_example = QStringLiteral("unresolved bag=%1").arg(id);
         }
         readNextBag();
-    });
+    }, false);
 }
 
 void VisualizerShotSync::readNextBag()
@@ -854,7 +869,10 @@ void VisualizerShotSync::syncBagPhoto(const BagToRead& bag, const QString& remot
         done();
         return;
     }
-    paced([this, bag, localPath, mime, ownedDone = std::move(done)]() {
+    paced([this, bag, localPath, mime, user = account(), generation = m_uploader->bagPushGeneration(bag.bagId),
+           ownedDone = std::move(done)]() {
+        if (!current(user) || !m_uploader->bagPullAllowed() || generation != m_uploader->bagPushGeneration(bag.bagId))
+            return ownedDone();
         auto* file = new QFile(localPath);
         if (!file->open(QIODevice::ReadOnly)) {
             DIAG_DEBUG(VISUALIZER, "VisualizerShotSync") << "bag" << bag.bagId << "photo unreadable:" << file->errorString();

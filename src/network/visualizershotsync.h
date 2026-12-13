@@ -74,7 +74,7 @@ private:
     using Resolved = std::function<void(Resolution)>;
     QString account() const;
     bool current(const QString& user) const;
-    void ensureBag(const QString& id, Resolved done);
+    void ensureBag(const QString& id, Resolved done, bool forShot = true);
     void fetchIdentity(const QString& path, const QString& id, const QString& user,
                        std::function<void(const QJsonObject&, bool)> done);
     void fetchRoaster(const QString& id, const QString& user, std::function<void(const QJsonObject&, bool)> done);
@@ -82,7 +82,11 @@ private:
     void importNextBag();
     void applyShot(ShotToRead shot, const QJsonObject& remote, const QString& user,
                    quint64 generation, Completion done);
-    QHash<QPair<QString, QString>, QList<Resolved>> m_resolving;
+    struct BagLookup {
+        QList<Resolved> callbacks;
+        bool forShot = false;
+    };
+    QHash<QPair<QString, QString>, BagLookup> m_resolving;
     QHash<QString, Resolution> m_resolvedThisPass;
     struct ReadDetail {
         QString remoteId;
@@ -153,6 +157,7 @@ private:
     qint64 m_newestChange = 0;
     qint64 m_listCount = -1;  // paging.count on the first list page
     bool m_incompleteShots = false;
+    bool m_deferred = false;
     QSet<QString> m_changedIds;
     QHash<QString, QJsonObject> m_pageShots;
     QString m_listOwner;

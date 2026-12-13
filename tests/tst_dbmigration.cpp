@@ -932,7 +932,8 @@ private slots:
         const QJsonValue link = QJsonDocument::fromJson(f.network.requestBodies.first()).object()["shot"].toObject()["coffee_bag_id"];
         if (detach) QVERIFY(link.isNull());
         else QCOMPARE(link.toString(), f.a.visualizerBagId);
-        QCOMPARE(f.dirty(), scenario == "accepted" || scenario == "detach" ? 0u : quint32(VisualizerSync::CoffeeBag));
+        QCOMPARE(f.dirty(), scenario == "wrong-shot" ? quint32(VisualizerSync::CoffeeBag | VisualizerSync::Enjoyment)
+                 : scenario == "accepted" || scenario == "detach" ? 0u : quint32(VisualizerSync::CoffeeBag));
     }
 
     void visualizerAcknowledgement_data() { scenarios({"adopt", "repair", "readback", "confirmed", "review", "stale"}); }
@@ -996,10 +997,14 @@ private slots:
         QCOMPARE(f.dirty(), pending ? quint32(VisualizerSync::CoffeeBag) : 0u);
     }
 
+    void visualizerUploadMovedDuringPost_data() { scenarios({"move", "rating", "remote"}); }
     void visualizerUploadMovedDuringPost()
     {
         SyncFixture f(freshDbPath());
+        QFETCH(QString, scenario);
+        const auto original = f.a.visualizerBagId;
         f.b.visualizerBagId.clear();
+        f.a.visualizerBagId.clear();
         f.seed();
         withRawDb(f.path, "viz_prepost", [](QSqlDatabase& db) {
             QSqlQuery q(db);
@@ -1007,22 +1012,126 @@ private slots:
         });
         connect(&f.uploader, &VisualizerUploader::uploadSucceededForShot, &f.shots, &ShotHistoryStorage::requestUpdateVisualizerInfo);
         f.network.responses = {{R"({"id":"s1"})", QNetworkReply::NoError, -1},
-                               {json({{"id","s1"},{"coffee_bag_id",f.a.visualizerBagId},{"roaster_id",f.a.visualizerRoasterId}})},
-                               {json({{"id", f.a.visualizerBagId}, {"name", "A"}})}};
+                               {json({{"id","s1"},{"coffee_bag_id",original},{"roaster_id",f.a.visualizerRoasterId}})},
+                               {json({{"id",original},{"name",scenario == "remote" ? "Wrong" : "A"},
+                                      {"roaster_id",f.a.visualizerRoasterId},{"roast_date",QJsonValue::Null}})},
+                               {json({{"id",f.a.visualizerRoasterId},{"name","Original"}})}};
         f.uploader.setAttemptCallback([](ShotUploadDestination::Attempt) {});
         f.uploader.attemptSavedShot(f.shotId, ShotUploadDestination::Send::UploadOrUpdate);
         QTRY_COMPARE(f.network.requests.size(), 1);
         withRawDb(f.path, "viz_midpost", [&](QSqlDatabase& db) {
-            QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, f.shotId, {{"bagId", f.localB}}));
+            if (scenario == "move")
+                QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, f.shotId, {{"bagId", f.localB}}));
+            if (scenario == "rating")
+                QVERIFY(ShotHistoryStorage::updateShotMetadataStatic(db, f.shotId, {{"enjoyment", 88}}));
         });
         release(f.network);
         QTRY_VERIFY(f.network.requests.size() >= 2);
         QTRY_VERIFY(f.network.findChildren<QNetworkReply*>().isEmpty() && f.shots.isDbWorkIdle());
         withRawDb(f.path, "viz_post", [&](QSqlDatabase& db) {
             QVERIFY(CoffeeBagStorage::loadBagStatic(db, f.localB).visualizerBagId.isEmpty());
+            QCOMPARE(CoffeeBagStorage::loadBagStatic(db, f.localA).visualizerBagId, scenario == "rating" ? original : QString());
         });
-        QCOMPARE(f.network.requests.size(), 2);
-        QVERIFY(f.dirty() & VisualizerSync::CoffeeBag);
+        if (scenario == "move") QCOMPARE(f.network.requests.size(), 2);
+        QVERIFY(f.dirty() & (scenario == "rating" ? VisualizerSync::Enjoyment : VisualizerSync::CoffeeBag));
+    }
+
+    void visualizerCandidate_data() { scenarios({"name", "roaster", "id", "absent-date", "valid"}); }
+    void visualizerCandidate()
+    {
+        QFETCH(QString, scenario);
+        SyncFixture f(freshDbPath());
+        f.seed();
+        const auto id = f.a.visualizerBagId;
+        const auto r = f.a.visualizerRoasterId;
+        QJsonObject detail{{"id",id},{"roaster_id",r},{"name","A"},{"roast_date",QJsonValue::Null}};
+        if (scenario == "name") detail["name"] = "Renamed";
+        if (scenario == "roaster") detail["roaster_id"] = f.b.visualizerBagId;
+        if (scenario == "id") detail["id"] = f.b.visualizerBagId;
+        if (scenario == "absent-date") detail.remove("roast_date");
+        f.network.responses = {{json({{"paging",QJsonObject{{"pages",1},{"page",1},{"count",1}}},
+                                      {"data",QJsonArray{QJsonObject{{"id",id},{"name","A"},{"roaster_id",r}}}}})},
+                               {json(detail)}};
+        bool done = false, failed = false;
+        QString found;
+        f.uploader.findVisualizerBag(f.a.toVariantMap(), r, 1, {}, [&](const QString& match, const QJsonObject&, bool error) {
+            found = match;
+            failed = error;
+            done = true;
+        });
+        QTRY_VERIFY(done);
+        QCOMPARE(failed, scenario != "valid");
+        QCOMPARE(found, scenario == "valid" ? id : QString());
+    }
+
+    void visualizerAccountSwitch()
+    {
+        SyncFixture f(freshDbPath());
+        f.seed();
+        f.uploader.m_cmState = VisualizerUploader::CmState::Active;
+        f.network.responses = {{R"({"paging":{"page":1,"count":0,"pages":0},"data":[]})",QNetworkReply::NoError,-1},
+                               {{},QNetworkReply::ConnectionRefusedError}};
+        bool done = false;
+        f.uploader.resolveRoasterId("Original", {}, [&](auto) { done = true; });
+        f.settings.visualizer()->setVisualizerUsername("second");
+        release(f.network);
+        QTRY_VERIFY(done);
+        QCOMPARE(f.network.requests.size(), 1);
+    }
+
+    void visualizerUndoRename()
+    {
+        SyncFixture f(freshDbPath());
+        f.b.coffeeName = "New";
+        f.seed();
+        f.network.responses = {{"{}", QNetworkReply::NoError, -1}, {"{}"}};
+        f.uploader.updateBagOnVisualizer(f.localB);
+        QTRY_COMPARE(f.network.requests.size(), 1);
+        withRawDb(f.path, "viz_undo", [&](QSqlDatabase& db) {
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, f.localB, {{"coffeeName","B"}}));
+        });
+        f.uploader.updateBagOnVisualizer(f.localB);
+        release(f.network);
+        QTRY_COMPARE(f.network.requests.size(), 2);
+        QCOMPARE(QJsonDocument::fromJson(f.network.requestBodies.last()).object().value("name").toString(), "B");
+        QTRY_VERIFY(f.network.findChildren<QNetworkReply*>().isEmpty() && f.shots.isDbWorkIdle());
+        withRawDb(f.path, "viz_undo_result", [&](QSqlDatabase& db) {
+            const auto b = CoffeeBagStorage::loadBagStatic(db, f.localB);
+            QVERIFY(!b.visualizerSyncPending);
+            QCOMPARE(VisualizerSync::bagSeen(b.toVariantMap()).value("name").toString(), "B");
+        });
+    }
+
+    void visualizerDiscoveryRace_data() { scenarios({"spaces", "archive", "assigned"}); }
+    void visualizerDiscoveryRace()
+    {
+        QFETCH(QString, scenario);
+        SyncFixture f(freshDbPath());
+        f.a.coffeeName = "Love  Tester";
+        f.a.visualizerBagId.clear();
+        f.seed();
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const auto r = f.a.visualizerRoasterId;
+        const QJsonObject detail{{"id",id},{"roaster_id",r},{"name",scenario == "spaces" ? "Love Tester" : "C"},
+                                 {"archived_at", scenario == "spaces" ? QJsonValue(QJsonValue::Null) : QJsonValue("2026-01-01T00:00:00Z")}};
+        if (scenario != "assigned")
+            f.network.responses.append({json({{"paging",QJsonObject{{"pages",1},{"page",1},{"count",1}}},
+                                        {"data",QJsonArray{QJsonObject{{"id",id},{"archived_at",QJsonValue::Null}}}}})});
+        f.network.responses.append({json(detail)});
+        f.network.responses.append({json({{"id",r},{"name","Original"}})});
+        if (scenario == "assigned") {
+            bool done = false;
+            f.sync.ensureBag(id, [&](auto) { done = true; });
+            QTRY_VERIFY(done);
+        } else {
+            f.sync.refreshBags();
+            QTRY_VERIFY(!f.sync.m_running);
+        }
+        withRawDb(f.path, "viz_discovery", [&](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec("SELECT count(*) FROM coffee_bags") && q.next());
+            QCOMPARE(q.value(0).toInt(), scenario == "assigned" ? 3 : 2);
+        });
     }
 
     void visualizerRoasterFailure_data() { scenarios({"list", "create"}); }
@@ -1033,7 +1142,7 @@ private slots:
         f.a.visualizerBagId.clear();
         f.seed();
         f.uploader.m_cmState = VisualizerUploader::CmState::Active;
-        if (scenario == "create") f.network.responses.append({R"({"data":[]})"});
+        if (scenario == "create") f.network.responses.append({R"({"data":[],"paging":{"page":1,"pages":0,"count":0}})"});
         f.network.responses.append({{}, QNetworkReply::ConnectionRefusedError});
         QSignalSpy replies(&f.network, &QNetworkAccessManager::finished);
         auto bag = f.a.toVariantMap();
@@ -1180,7 +1289,7 @@ private slots:
         });
     }
 
-    void visualizerFullPages_data() { scenarios({"two-pages", "partial", "timeout", "overtaken", "missing-owner", "wrong-owner", "short"}); }
+    void visualizerFullPages_data() { scenarios({"two-pages", "partial", "timeout", "overtaken", "missing-owner", "wrong-owner", "short", "overlap"}); }
     void visualizerFullPages()
     {
         QFETCH(QString, scenario);
@@ -1198,6 +1307,7 @@ private slots:
                                 {"updated_at", now - n}, {"user_id", "owner"}, {"bean_brand", "Original"},
                                 {"bean_type", "Remote label"}, {"coffee_bag_id", f.a.visualizerBagId},
                                 {"espresso_enjoyment", 81}};
+                if (n == 2 && scenario == "overlap") row["id"] = "external-99";
                 if (n == 2 && scenario == "partial") row.remove("bean_type");
                 if (n == 2 && scenario == "wrong-owner") row["user_id"] = "other";
                 rows.append(row);
@@ -1208,7 +1318,7 @@ private slots:
             return json(root);
         };
         f.network.responses = {{page(1)}};
-        const bool failure = scenario != "two-pages" && scenario != "overtaken";
+        const bool failure = scenario != "two-pages" && scenario != "overtaken" && scenario != "overlap";
         if (failure)
             QTest::ignoreMessage(QtWarningMsg, QRegularExpression(".*Visualizer sync failed.*changed-shot list.*"));
         if (scenario == "timeout")
@@ -1219,21 +1329,37 @@ private slots:
         f.sync.start();
         if (scenario == "overtaken") {
             QTRY_COMPARE(f.network.requests.size(), 2);
-            ++f.uploader.m_shotPushGeneration[f.shotId];
+            f.uploader.noteShotPush(f.shotId);
             release(f.network);
         }
         QTRY_VERIFY(!f.sync.m_running);
         QVERIFY(f.network.requests.at(0).url().query().contains("full=1"));
         QCOMPARE(f.network.requests.size(), scenario == "missing-owner" ? 1 : failure ? 2 : 3);
         if (scenario != "missing-owner") QVERIFY(f.network.requests.at(1).url().query().contains("page=2"));
-        if (failure) QVERIFY(!store.contains(key));
-        else if (scenario == "two-pages") QCOMPARE(store.value(key).toLongLong(), now - 1);
+        if (scenario != "two-pages") QVERIFY(!store.contains(key));
+        else QCOMPARE(store.value(key).toLongLong(), now - 1);
         withRawDb(f.path, "viz_page", [&](QSqlDatabase& db) {
             QSqlQuery q(db);
             QVERIFY(q.exec("SELECT enjoyment,coffee_name FROM shots JOIN bean_values ON bean_values.id=shots.bean_values_id") && q.next());
             QCOMPARE(q.value(0).toInt(), scenario == "two-pages" ? 81 : 0);
             QCOMPARE(q.value(1).toString(), f.a.coffeeName);
         });
+        if (scenario == "overtaken" || scenario == "overlap") {
+            // The local push never landed. A complete retry can still see the older edit.
+            const auto retry = json({{"paging",QJsonObject{{"page",1},{"pages",1},{"count",1}}},
+                                     {"user_id","owner"},{"data",QJsonArray{QJsonObject{
+                                         {"id","s1"},{"user_id","owner"},{"updated_at",now - 2},
+                                         {"bean_brand","Original"},{"bean_type","A"},{"espresso_enjoyment",81}}}}});
+            f.network.responses = {{retry},{R"({"paging":{"pages":0},"data":[]})"}};
+            f.sync.start();
+            QTRY_VERIFY(!f.sync.m_running);
+            QCOMPARE(store.value(key).toLongLong(), now - 2);
+            withRawDb(f.path, "viz_replayed", [&](QSqlDatabase& db) {
+                QSqlQuery q(db);
+                QVERIFY(q.exec("SELECT enjoyment FROM shots") && q.next());
+                QCOMPARE(q.value(0).toInt(), 81);
+            });
+        }
     }
 
     void visualizerBag_scheduledAndReview()
@@ -1351,7 +1477,7 @@ private slots:
             if (condition == 2) uploader.m_cmState = VisualizerUploader::CmState::PremiumNoCm;
             sync.refreshShot(shotId);
             QTRY_COMPARE(network.requests.size(), count + 1);
-            if (condition == 0) ++uploader.m_shotPushGeneration[shotId];
+            if (condition == 0) uploader.noteShotPush(shotId);
             if (condition == 1) settings.visualizer()->setVisualizerUsername("another");
             release(network);
             QTRY_VERIFY(network.findChildren<QNetworkReply*>().isEmpty());

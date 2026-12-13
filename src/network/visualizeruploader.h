@@ -8,6 +8,7 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QSet>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -302,6 +303,8 @@ private:
     struct HistoryCheck;
     void checkHistoryPage(const std::shared_ptr<HistoryCheck>& check, int page);
     QString authHeader() const;
+    QString account() const;
+    bool currentReply(const QNetworkReply* reply) const;
 
     // Translate a user-visible string via the injected TranslationManager,
     // falling back to the English source when none is set.
@@ -374,18 +377,10 @@ public:
     // what Visualizer holds; null leaves that record alone.
     static QVariantMap bagSyncFields(const QString& visualizerBagId, const QString& visualizerRoasterId,
                                      const QVariantMap* seen);
-    // A link to a Visualizer bag whose values were not read: nothing of it is
-    // seen, so a pull only fills the bag's blanks instead of taking that bag's
-    // values over the bag's own. Except the name, matched the way Visualizer
-    // matches, so it is seen as the bag's own (as adoptedBagSeen).
-    static QVariantMap unreadLinkFields(const QVariantMap& bag, const QString& visualizerBagId,
-                                        const QString& visualizerRoasterId);
-    // Visualizer refused the shot's link to the bag's Visualizer bag (it is
-    // gone): the one write to the bag, and whether the bag now links to the
-    // Visualizer bag the upload was filed under (else one is found or created).
-    struct RefusedLink { bool linkServerBag; QVariantMap bagWrite; };
-    static RefusedLink planRefusedLink(const QVariantMap& bag, const QString& serverBagId,
-                                       const QString& serverRoasterId, const QVariantMap& uploaded);
+    // A first link establishes identity. The first pull may fill other
+    // blanks without replacing the user's existing details.
+    static QVariantMap firstLinkFields(const QVariantMap& bag, const QString& visualizerBagId,
+                                       const QString& visualizerRoasterId);
     // What a found bag is recorded as holding when a bag adopts it. The name
     // matched the way Visualizer matches, so it is seen as the bag's own:
     // pushing a case or spacing difference would rename that bag and rewrite
@@ -429,7 +424,7 @@ private:
 
     // --- Coffee Management sync (bean-bag-inventory) ---
     static bool confirmsShotBag(const QByteArray& body, const QString& shotId, const QString& expected);
-    void syncCoffeeBagAfterUpload(const ShotProjection& sent, const QString& visualizerShotId, qint64 seq);
+    void syncCoffeeBagAfterUpload(const ShotProjection& sent, const QString& visualizerShotId, qint64 valuesId);
     void reconcileShotBag(qint64 dbShotId, const QString& visualizerShotId, const QVariantMap& bag,
                           const QVariantMap& uploaded, const QJsonObject& shot);
     // The read-back filed the shot under the server bag, but the bag has its own
@@ -454,7 +449,7 @@ private:
     using BagFound = std::function<void(const QString& id, const QJsonObject& remote, bool failed)>;
     void findVisualizerBag(const QVariantMap& bag, const QString& roasterId, int page,
                            QStringList candidates, BagFound done);
-    void checkBagCandidates(const QVariantMap& bag, QStringList candidates, BagFound done);
+    void checkBagCandidates(const QVariantMap& bag, const QString& roasterId, QStringList candidates, BagFound done);
     // Links the bag to a found Visualizer bag and pushes its values that differ there.
     void adoptVisualizerBag(qint64 dbShotId, const QString& visualizerShotId, const QVariantMap& bag,
                             const QString& foundId, const QString& roasterId, const QJsonObject& remote);
@@ -465,8 +460,12 @@ private:
     // server-managed name/roast_date/roast_level, and never clobbers a value the
     // user set on visualizer.coffee. 404 → bag deleted mid-flight, clear local id.
     void enrichRemoteBag(const QString& serverBagId, const QVariantMap& bag);
+    void verifyFirstLink(qint64 shotId, const QString& remoteShot, const QVariantMap& bag,
+                         const QString& id, const QString& roasterId);
+    void fillBagBlanks(const QString& serverBagId, const QVariantMap& bag, const QJsonObject& remote);
     // Best-effort verified-roaster badge: link the server-created roaster to its
     // canonical when blank (the badge is cosmetic, so failures are ignored).
+    void fillRoasterLink(const QString& roasterId, const QString& canonicalRoasterId, const QJsonObject& roaster);
     void enrichRemoteRoaster(const QString& roasterId, const QString& canonicalRoasterId);
     // PATCH the shot's canonical_coffee_bag_id (not CM-gated). Canonical-only
     // mode: attaches a known coffee to a shot with no personal bag.
@@ -491,17 +490,12 @@ private:
     // One background write of coffee_bags fields (bagSyncFields' shape), by
     // persistBagFieldsStatic.
     void persistBagFields(qint64 localBagId, const QVariantMap& fields, qint64 linkedShotId);
-    // Set/clear coffee_bags.visualizer_sync_pending (background write, no
-    // signals). Park-first contract: updateBagOnVisualizer SETS it before any
-    // network I/O; it is CLEARED only by an outcome — patchRemoteBag's reply
-    // (200/403/404/422), nothing left to send, or the not-synced-yet skip. Failures that never produce
-    // a reply (roaster-list GET dying offline, roaster create dropped, bag load
-    // failure) therefore leave it set for the next retry. One deliberate leak: a
-    // roaster-create 403 flips CM off with the flag still set — inert (retry
-    // skips CM-off) and self-draining if premium returns.
-    void persistBagSyncPending(qint64 localBagId, bool pending);
-    // Records the fields a bag push set as what Visualizer now holds.
-    void persistBagSeen(qint64 localBagId, const QVariantMap& sent);
+    // Coalesce edits until the previous acknowledgement is committed.
+    QSet<qint64> m_pushingBags;
+    QSet<qint64> m_resendBags;
+    void finishBagPush(qint64 id, const QString& expectedId, const QVariantMap& accepted = {},
+                       const QString& roaster = {});
+    void releaseBagPush(qint64 id);
 
     // Single mutation point for m_cmState — every CM-probe transition flows
     // through here so there is one place to log old->new. The CM probing is
@@ -527,6 +521,7 @@ private:
     QString m_jobSkipReason;
     // The visualizer id that job is PATCHing.
     QString m_jobVisualizerId;
+    void noteShotPush(qint64 id) { m_shotPushGeneration[id] = ++m_lastShotPush; }
     quint64 m_lastShotPush = 0;
     QHash<qint64, quint64> m_shotPushGeneration;
     QHash<qint64, quint64> m_bagPushGeneration;
@@ -536,6 +531,7 @@ private:
     // read (-1 if unread): a success clears those fields only if no edit landed since.
     quint32 m_jobFields = 0;
     qint64 m_jobDirtySeq = -1;
+    qint64 m_jobValuesId = 0;
     // The send already re-uploaded after a PATCH 404 (at most once).
     bool m_jobRelinked = false;
     // Snapshot sent by POST or PATCH, retained for read-back and link repair.
