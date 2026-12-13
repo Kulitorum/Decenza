@@ -61,7 +61,7 @@ private slots:
     void hostUsesControllerAllowlistAndQueuesRefusals()
     {
         PreparationControllerStub controller;
-        NativePreparationServiceSource source(&controller);
+        NativePreparationServiceSource source(controller);
         source.openClient(QStringLiteral("client"));
         QSignalSpy completed(&source, &PreparationServiceStateSimpleSource::operationCompleted);
         const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -111,7 +111,7 @@ private slots:
     void milkOffersComeOnlyFromConnectedClients()
     {
         PreparationControllerStub controller;
-        NativePreparationServiceSource source(&controller);
+        NativePreparationServiceSource source(controller);
         QSignalSpy completed(&source, &PreparationServiceStateSimpleSource::operationCompleted);
         const auto offer = [&source](const QString& owner) {
             source.execute(QUuid::createUuid().toString(QUuid::WithoutBraces),
@@ -191,7 +191,7 @@ private slots:
         snapshot.lastMilkSeconds = 5;
         snapshot.steamTimeoutScaled = true;
         controller.publish(snapshot);
-        NativePreparationServiceSource source(&controller);
+        NativePreparationServiceSource source(controller);
         QRemoteObjectHost host;
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<PreparationServiceStateSourceAPI>(&source));
@@ -235,7 +235,7 @@ private slots:
 
         QRemoteObjectHost replacementHost;
         QVERIFY(replacementHost.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
-        NativePreparationServiceSource replacement(&controller);
+        NativePreparationServiceSource replacement(controller);
         QVERIFY(replacement.sourceId() != source.sourceId());
         QVERIFY(replacementHost.enableRemoting<PreparationServiceStateSourceAPI>(&replacement));
         QRemoteObjectNode replacementClient;

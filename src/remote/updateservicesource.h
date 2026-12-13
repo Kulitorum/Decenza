@@ -16,8 +16,8 @@ class NativeUpdateServiceSource final : public UpdateStateSimpleSource
 {
     Q_OBJECT
 public:
-    NativeUpdateServiceSource(UpdateChecker* appUpdater, FirmwareUpdater* firmwareUpdater,
-                              SettingsApp* settingsApp, DE1Device* device,
+    NativeUpdateServiceSource(UpdateChecker* appUpdater, FirmwareUpdater& firmwareUpdater,
+                              SettingsApp* settingsApp, DE1Device& device,
                               std::function<void()> checkAllUpdates,
                               QObject* parent = nullptr);
     void setImportService(NativeImportServiceSource* imports);
@@ -32,9 +32,9 @@ private:
                 const QVariantMap& result = {}, const QString& reason = {});
 
     QPointer<UpdateChecker> m_appUpdater;
-    QPointer<FirmwareUpdater> m_firmwareUpdater;
+    FirmwareUpdater& m_firmwareUpdater;
     QPointer<SettingsApp> m_settingsApp;
-    QPointer<DE1Device> m_device;
+    DE1Device& m_device;
     QPointer<NativeImportServiceSource> m_imports;
     std::function<bool()> m_installAllowed;
     QString m_apkRequest;

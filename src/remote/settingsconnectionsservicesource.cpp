@@ -55,10 +55,10 @@ bool validHostName(QString value)
 } // namespace
 
 NativeSettingsConnectionsServiceSource::NativeSettingsConnectionsServiceSource(
-    Settings* settings, BLEManager* bleManager, DE1Device* de1Device,
-    ScaleDeviceProxy* scaleDevice, MachineState* machineState, USBManager* usbManager,
-    UsbScaleManager* usbScaleManager, BelkaPortalDevice* portalDevice,
-    HdsFirmwareUpdateController* hdsFirmwareUpdate, QObject* parent)
+    Settings& settings, BLEManager& bleManager, DE1Device& de1Device,
+    ScaleDeviceProxy& scaleDevice, MachineState& machineState, USBManager* usbManager,
+    UsbScaleManager* usbScaleManager, BelkaPortalDevice& portalDevice,
+    HdsFirmwareUpdateController& hdsFirmwareUpdate, QObject* parent)
     : ConnectionsStateSimpleSource(parent)
     , m_settings(settings)
     , m_bleManager(bleManager)
@@ -76,155 +76,141 @@ NativeSettingsConnectionsServiceSource::NativeSettingsConnectionsServiceSource(
     Q_UNUSED(usbManager)
     Q_UNUSED(usbScaleManager)
 #endif
-    if (m_settings) {
-        connect(m_settings, &Settings::knownScalesChanged, this, [this] {
-            m_knownScalesRevision = m_knownScalesRevision == std::numeric_limits<int>::max()
-                ? 1 : m_knownScalesRevision + 1;
-            refreshSnapshot();
-        });
-        connect(m_settings, &Settings::savedRefractometerChanged, this, [this] {
-            m_refractometerRevision = m_refractometerRevision == std::numeric_limits<int>::max()
-                ? 1 : m_refractometerRevision + 1;
-            refreshSnapshot();
-        });
-        if (m_settings->hardware()) {
-            connect(m_settings->hardware(), &SettingsHardware::portalDeviceChanged,
-                    this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
-            connect(m_settings->hardware(), &SettingsHardware::portalMountingModeChanged,
-                    this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-            connect(m_settings->hardware(), &SettingsHardware::portalMountingModeChanged,
-                    this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
+    connect(&m_settings, &Settings::knownScalesChanged, this, [this] {
+        m_knownScalesRevision = m_knownScalesRevision == std::numeric_limits<int>::max()
+            ? 1 : m_knownScalesRevision + 1;
+        refreshSnapshot();
+    });
+    connect(&m_settings, &Settings::savedRefractometerChanged, this, [this] {
+        m_refractometerRevision = m_refractometerRevision == std::numeric_limits<int>::max()
+            ? 1 : m_refractometerRevision + 1;
+        refreshSnapshot();
+    });
+    connect(m_settings.hardware(), &SettingsHardware::portalDeviceChanged,
+            this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
+    connect(m_settings.hardware(), &SettingsHardware::portalMountingModeChanged,
+            this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(m_settings.hardware(), &SettingsHardware::portalMountingModeChanged,
+            this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
+    connect(m_settings.dye(), &SettingsDye::activeBagIdChanged,
+            this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
+    connect(m_settings.dye(), &SettingsDye::dyeBeanBrandChanged,
+            this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
+    connect(m_settings.dye(), &SettingsDye::dyeBeanTypeChanged,
+            this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
+
+    connect(&m_bleManager, &BLEManager::scanningChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_bleManager, &BLEManager::bluetoothAvailableChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_bleManager, &BLEManager::devicesChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_bleManager, &BLEManager::scalesChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_bleManager, &BLEManager::refractometersChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_bleManager, &BLEManager::scaleConnectionFailedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_bleManager, &BLEManager::scaleConnectingChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_bleManager, &BLEManager::refractometerConnectedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    const auto cancelManualWifiOwner = [this] {
+        const QString requestId = m_manualWifiConnectOwner.requestId();
+        if (requestId.isEmpty())
+            return;
+        emit manualWifiValidationCancelled(requestId);
+        m_manualWifiConnectOwner.release(requestId);
+        refreshSnapshot();
+    };
+    connect(&m_bleManager, &BLEManager::manualWifiValidationCancelled, this,
+            [cancelManualWifiOwner](const QString&) { cancelManualWifiOwner(); });
+    connect(&m_bleManager, &BLEManager::disconnectScaleRequested, this,
+            [this, cancelManualWifiOwner] {
+        // connectToWifiScale may first drop the currently connected scale;
+        // that is part of starting this request, not cancellation.
+        if (!m_startingManualWifiConnect)
+            cancelManualWifiOwner();
+    });
+    connect(&m_bleManager, &BLEManager::scaleDiscovered, this,
+            [this, cancelManualWifiOwner](const QBluetoothDeviceInfo&, const QString&) {
+        // A different discovery can replace the pending WiFi driver before
+        // it emits a disconnect request (for example an auto-connect scan).
+        if (!m_startingManualWifiConnect)
+            cancelManualWifiOwner();
+    });
+    connect(&m_bleManager, &BLEManager::manualWifiMdnsDiscovered, this,
+            [this](const QString& hostname, const QString& ip) {
+        m_manualWifiHostname = hostname;
+        m_manualWifiIp = ip;
+        const QString requestId = m_manualWifiProbeOwner.requestId();
+        if (!requestId.isEmpty())
+            emit manualWifiMdnsDiscovered(requestId, hostname, ip);
+        refreshSnapshot();
+    });
+    connect(&m_bleManager, &BLEManager::manualWifiMdnsProbeFinished, this, [this] {
+        m_manualWifiProbeInProgress = false;
+        const QString requestId = m_manualWifiProbeOwner.requestId();
+        if (!requestId.isEmpty()) {
+            emit manualWifiMdnsProbeFinished(requestId);
+            m_manualWifiProbeOwner.release(requestId);
         }
-        connect(m_settings->dye(), &SettingsDye::activeBagIdChanged,
-                this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
-        connect(m_settings->dye(), &SettingsDye::dyeBeanBrandChanged,
-                this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
-        connect(m_settings->dye(), &SettingsDye::dyeBeanTypeChanged,
-                this, &NativeSettingsConnectionsServiceSource::refreshPortalCalibration);
-    }
-
-    if (m_bleManager) {
-        connect(m_bleManager, &BLEManager::scanningChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_bleManager, &BLEManager::bluetoothAvailableChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_bleManager, &BLEManager::devicesChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_bleManager, &BLEManager::scalesChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_bleManager, &BLEManager::refractometersChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_bleManager, &BLEManager::scaleConnectionFailedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_bleManager, &BLEManager::scaleConnectingChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_bleManager, &BLEManager::refractometerConnectedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        const auto cancelManualWifiOwner = [this] {
-            const QString requestId = m_manualWifiConnectOwner.requestId();
-            if (requestId.isEmpty())
-                return;
-            emit manualWifiValidationCancelled(requestId);
+        refreshSnapshot();
+    });
+    connect(&m_bleManager, &BLEManager::manualWifiValidationFailed, this,
+            [this](const QString& host) {
+        m_manualWifiError = host;
+        const QString requestId = m_manualWifiConnectOwner.requestId();
+        if (!requestId.isEmpty()) {
+            emit manualWifiValidationFailed(requestId, host);
             m_manualWifiConnectOwner.release(requestId);
-            refreshSnapshot();
-        };
-        connect(m_bleManager, &BLEManager::manualWifiValidationCancelled, this,
-                [cancelManualWifiOwner](const QString&) { cancelManualWifiOwner(); });
-        connect(m_bleManager, &BLEManager::disconnectScaleRequested, this,
-                [this, cancelManualWifiOwner] {
-            // connectToWifiScale may first drop the currently connected scale;
-            // that is part of starting this request, not cancellation.
-            if (!m_startingManualWifiConnect)
-                cancelManualWifiOwner();
-        });
-        connect(m_bleManager, &BLEManager::scaleDiscovered, this,
-                [this, cancelManualWifiOwner](const QBluetoothDeviceInfo&, const QString&) {
-            // A different discovery can replace the pending WiFi driver before
-            // it emits a disconnect request (for example an auto-connect scan).
-            if (!m_startingManualWifiConnect)
-                cancelManualWifiOwner();
-        });
-        connect(m_bleManager, &BLEManager::manualWifiMdnsDiscovered, this,
-                [this](const QString& hostname, const QString& ip) {
-            m_manualWifiHostname = hostname;
-            m_manualWifiIp = ip;
-            const QString requestId = m_manualWifiProbeOwner.requestId();
-            if (!requestId.isEmpty())
-                emit manualWifiMdnsDiscovered(requestId, hostname, ip);
-            refreshSnapshot();
-        });
-        connect(m_bleManager, &BLEManager::manualWifiMdnsProbeFinished, this, [this] {
-            m_manualWifiProbeInProgress = false;
-            const QString requestId = m_manualWifiProbeOwner.requestId();
-            if (!requestId.isEmpty()) {
-                emit manualWifiMdnsProbeFinished(requestId);
-                m_manualWifiProbeOwner.release(requestId);
-            }
-            refreshSnapshot();
-        });
-        connect(m_bleManager, &BLEManager::manualWifiValidationFailed, this,
-                [this](const QString& host) {
-            m_manualWifiError = host;
-            const QString requestId = m_manualWifiConnectOwner.requestId();
-            if (!requestId.isEmpty()) {
-                emit manualWifiValidationFailed(requestId, host);
-                m_manualWifiConnectOwner.release(requestId);
-            }
-            refreshSnapshot();
-        });
-        connect(m_bleManager, &BLEManager::manualWifiValidationSucceeded, this,
-                [this](const QString& host) {
-            m_manualWifiError.clear();
-            const QString requestId = m_manualWifiConnectOwner.requestId();
-            if (!requestId.isEmpty()) {
-                emit manualWifiValidationSucceeded(requestId, host);
-                m_manualWifiConnectOwner.release(requestId);
-            }
-            refreshSnapshot();
-        });
-    }
+        }
+        refreshSnapshot();
+    });
+    connect(&m_bleManager, &BLEManager::manualWifiValidationSucceeded, this,
+            [this](const QString& host) {
+        m_manualWifiError.clear();
+        const QString requestId = m_manualWifiConnectOwner.requestId();
+        if (!requestId.isEmpty()) {
+            emit manualWifiValidationSucceeded(requestId, host);
+            m_manualWifiConnectOwner.release(requestId);
+        }
+        refreshSnapshot();
+    });
 
-    if (m_de1Device) {
-        connect(m_de1Device, &DE1Device::connectedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_de1Device, &DE1Device::connectingChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_de1Device, &DE1Device::stateChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_de1Device, &DE1Device::firmwareVersionChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_de1Device, &DE1Device::simulationModeChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-    }
-    if (m_scaleDevice) {
-        connect(m_scaleDevice, &ScaleDeviceProxy::connectedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_scaleDevice, &ScaleDeviceProxy::batteryLevelChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_scaleDevice, &ScaleDeviceProxy::chargingChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_scaleDevice, &ScaleDeviceProxy::targetChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-    }
+    connect(&m_de1Device, &DE1Device::connectedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_de1Device, &DE1Device::connectingChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_de1Device, &DE1Device::stateChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_de1Device, &DE1Device::firmwareVersionChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_de1Device, &DE1Device::simulationModeChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_scaleDevice, &ScaleDeviceProxy::connectedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_scaleDevice, &ScaleDeviceProxy::batteryLevelChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_scaleDevice, &ScaleDeviceProxy::chargingChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_scaleDevice, &ScaleDeviceProxy::targetChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
 #ifndef Q_OS_IOS
     if (m_usbManager)
         connect(m_usbManager, &USBManager::de1ConnectedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
     if (m_usbScaleManager)
         connect(m_usbScaleManager, &UsbScaleManager::scaleConnectedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
 #endif
-    if (m_portalDevice) {
-        connect(m_portalDevice, &BelkaPortalDevice::stateChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        // Connection-state flaps during a shot must not refit; only ownership or activity changes matter.
-        const auto refreshWhenWantedChanges = [this] {
-            if (portalCalibrationWanted() != m_portalCalibrationWanted)
-                refreshPortalCalibration();
-        };
-        connect(m_portalDevice, &BelkaPortalDevice::stateChanged, this, refreshWhenWantedChanges);
-        connect(m_portalDevice, &BelkaPortalDevice::savedDeviceChanged, this, refreshWhenWantedChanges);
-        connect(m_portalDevice, &BelkaPortalDevice::devicesChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_portalDevice, &BelkaPortalDevice::machineBusyChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_portalDevice, &BelkaPortalDevice::savedDeviceChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_portalDevice, &BelkaPortalDevice::readingChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_portalDevice, &BelkaPortalDevice::errorMessageChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_portalDevice, &BelkaPortalDevice::displayCommandStatusChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_portalDevice, &BelkaPortalDevice::syncDisplayChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-    }
-    if (m_hdsFirmwareUpdate) {
-        connect(m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::activeScaleChanged, this, [this] {
-            refreshSnapshot();
-            emit activeHdsScaleChanged();
-        });
-        connect(m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::checkingChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::updateAvailableChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::availabilityChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::releaseNotesChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::releaseNotesLoadingChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::updateStartedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-        connect(m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::updateErrorChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-    }
+    connect(&m_portalDevice, &BelkaPortalDevice::stateChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    // Connection-state flaps during a shot must not refit; only ownership or activity changes matter.
+    const auto refreshWhenWantedChanges = [this] {
+        if (portalCalibrationWanted() != m_portalCalibrationWanted)
+            refreshPortalCalibration();
+    };
+    connect(&m_portalDevice, &BelkaPortalDevice::stateChanged, this, refreshWhenWantedChanges);
+    connect(&m_portalDevice, &BelkaPortalDevice::savedDeviceChanged, this, refreshWhenWantedChanges);
+    connect(&m_portalDevice, &BelkaPortalDevice::devicesChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_portalDevice, &BelkaPortalDevice::machineBusyChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_portalDevice, &BelkaPortalDevice::savedDeviceChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_portalDevice, &BelkaPortalDevice::readingChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_portalDevice, &BelkaPortalDevice::errorMessageChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_portalDevice, &BelkaPortalDevice::displayCommandStatusChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_portalDevice, &BelkaPortalDevice::syncDisplayChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::activeScaleChanged, this, [this] {
+        refreshSnapshot();
+        emit activeHdsScaleChanged();
+    });
+    connect(&m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::checkingChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::updateAvailableChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::availabilityChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::releaseNotesChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::releaseNotesLoadingChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::updateStartedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
+    connect(&m_hdsFirmwareUpdate, &HdsFirmwareUpdateController::updateErrorChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
     refreshSnapshot();
 }
 
@@ -282,8 +268,7 @@ void NativeSettingsConnectionsServiceSource::setShotHistory(ShotHistoryStorage* 
 
 bool NativeSettingsConnectionsServiceSource::portalCalibrationWanted() const
 {
-    return m_shotHistory && m_settings && m_portalDevice
-        && (m_portalDevice->owned() || m_portalDevice->active());
+    return m_shotHistory && (m_portalDevice.owned() || m_portalDevice.active());
 }
 
 void NativeSettingsConnectionsServiceSource::refreshPortalCalibration()
@@ -309,8 +294,8 @@ void NativeSettingsConnectionsServiceSource::runPortalCalibrationRefresh()
     auto pending = portalCalibration();
     pending.insert(QStringLiteral("loading"), true);
     setPortalCalibration(pending);
-    const auto dye = m_settings->dye();
-    const auto mode = PortalTailAnalyzer::mountingModeFromString(m_settings->hardware()->portalMountingMode());
+    const auto dye = m_settings.dye();
+    const auto mode = PortalTailAnalyzer::mountingModeFromString(m_settings.hardware()->portalMountingMode());
     m_shotHistory->requestPortalCalibration(m_portalCalibrationRequestId, dye->activeBagId(),
         dye->dyeBeanBrand(), dye->dyeBeanType(), mode);
 }
@@ -318,47 +303,34 @@ void NativeSettingsConnectionsServiceSource::runPortalCalibrationRefresh()
 void NativeSettingsConnectionsServiceSource::refreshSnapshot()
 {
     QVariantMap snapshot;
-    const auto settings = m_settings.data();
-    const auto ble = m_bleManager.data();
-    const auto de1 = m_de1Device.data();
-    const auto scale = m_scaleDevice.data();
-    const auto portal = m_portalDevice.data();
-    const auto firmware = m_hdsFirmwareUpdate.data();
-
-    if (settings) {
-        snapshot.insert(QStringLiteral("knownScales"), settings->knownScales());
-        snapshot.insert(QStringLiteral("primaryScaleAddress"), settings->primaryScaleAddress());
-        snapshot.insert(QStringLiteral("knownScalesRevision"), m_knownScalesRevision);
-        snapshot.insert(QStringLiteral("savedRefractometerAddress"), settings->savedRefractometerAddress());
-        snapshot.insert(QStringLiteral("savedRefractometerName"), settings->savedRefractometerName());
-        snapshot.insert(QStringLiteral("savedRefractometerModel"),
-                        refractometerModelId(refractometerModelForName(settings->savedRefractometerName())));
-        snapshot.insert(QStringLiteral("refractometerRevision"), m_refractometerRevision);
-    }
+    snapshot.insert(QStringLiteral("knownScales"), m_settings.knownScales());
+    snapshot.insert(QStringLiteral("primaryScaleAddress"), m_settings.primaryScaleAddress());
+    snapshot.insert(QStringLiteral("knownScalesRevision"), m_knownScalesRevision);
+    snapshot.insert(QStringLiteral("savedRefractometerAddress"), m_settings.savedRefractometerAddress());
+    snapshot.insert(QStringLiteral("savedRefractometerName"), m_settings.savedRefractometerName());
+    snapshot.insert(QStringLiteral("savedRefractometerModel"),
+                    refractometerModelId(refractometerModelForName(m_settings.savedRefractometerName())));
+    snapshot.insert(QStringLiteral("refractometerRevision"), m_refractometerRevision);
     if (const auto refractometer = m_refractometer.data()) {
         snapshot.insert(QStringLiteral("refractometerBatteryLevel"), refractometer->batteryLevel());
         snapshot.insert(QStringLiteral("refractometerBatteryCharging"), refractometer->batteryCharging());
     }
-    if (ble) {
-        snapshot.insert(QStringLiteral("discoveredDevices"), ble->discoveredDevices());
-        snapshot.insert(QStringLiteral("discoveredScales"), ble->discoveredScales());
-        snapshot.insert(QStringLiteral("discoveredRefractometers"), ble->discoveredRefractometers());
-        snapshot.insert(QStringLiteral("scanning"), ble->isScanning());
-        snapshot.insert(QStringLiteral("bluetoothAvailable"), ble->isBluetoothAvailable());
-        snapshot.insert(QStringLiteral("scaleConnecting"), ble->scaleConnecting());
-        snapshot.insert(QStringLiteral("scaleConnectionFailed"), ble->scaleConnectionFailed());
-        snapshot.insert(QStringLiteral("refractometerConnected"), ble->isRefractometerConnected());
-        snapshot.insert(QStringLiteral("manualWifiInProgress"), ble->isManualWifiConnect());
-    }
-    if (de1) {
-        snapshot.insert(QStringLiteral("de1"), QVariantMap{
-            {QStringLiteral("connected"), de1->isConnected()},
-            {QStringLiteral("connecting"), de1->isConnecting()},
-            {QStringLiteral("simulationMode"), de1->simulationMode()},
-            {QStringLiteral("connectionType"), de1->connectionType()},
-            {QStringLiteral("firmwareVersion"), de1->firmwareVersion()},
-            {QStringLiteral("stateString"), de1->stateString()}});
-    }
+    snapshot.insert(QStringLiteral("discoveredDevices"), m_bleManager.discoveredDevices());
+    snapshot.insert(QStringLiteral("discoveredScales"), m_bleManager.discoveredScales());
+    snapshot.insert(QStringLiteral("discoveredRefractometers"), m_bleManager.discoveredRefractometers());
+    snapshot.insert(QStringLiteral("scanning"), m_bleManager.isScanning());
+    snapshot.insert(QStringLiteral("bluetoothAvailable"), m_bleManager.isBluetoothAvailable());
+    snapshot.insert(QStringLiteral("scaleConnecting"), m_bleManager.scaleConnecting());
+    snapshot.insert(QStringLiteral("scaleConnectionFailed"), m_bleManager.scaleConnectionFailed());
+    snapshot.insert(QStringLiteral("refractometerConnected"), m_bleManager.isRefractometerConnected());
+    snapshot.insert(QStringLiteral("manualWifiInProgress"), m_bleManager.isManualWifiConnect());
+    snapshot.insert(QStringLiteral("de1"), QVariantMap{
+        {QStringLiteral("connected"), m_de1Device.isConnected()},
+        {QStringLiteral("connecting"), m_de1Device.isConnecting()},
+        {QStringLiteral("simulationMode"), m_de1Device.simulationMode()},
+        {QStringLiteral("connectionType"), m_de1Device.connectionType()},
+        {QStringLiteral("firmwareVersion"), m_de1Device.firmwareVersion()},
+        {QStringLiteral("stateString"), m_de1Device.stateString()}});
     QVariantMap usbMap{{QStringLiteral("available"), false},
                        {QStringLiteral("de1Connected"), false},
                        {QStringLiteral("portName"), QString()},
@@ -379,48 +351,42 @@ void NativeSettingsConnectionsServiceSource::refreshSnapshot()
 #else
     snapshot.insert(QStringLiteral("usbScaleConnected"), false);
 #endif
-    if (scale) {
-        snapshot.insert(QStringLiteral("scale"), QVariantMap{
-            {QStringLiteral("connected"), scale->connected()},
-            {QStringLiteral("name"), scale->name()},
-            {QStringLiteral("type"), scale->type()},
-            {QStringLiteral("isFlowScale"), scale->isFlowScale()},
-            {QStringLiteral("isSimulated"), scale->isSimulated()},
-            {QStringLiteral("batteryLevel"), scale->batteryLevel()},
-            {QStringLiteral("charging"), scale->charging()}});
-    }
-    if (portal) {
-        snapshot.insert(QStringLiteral("portal"), QVariantMap{
-            {QStringLiteral("state"), portal->state()},
-            {QStringLiteral("active"), portal->active()},
-            {QStringLiteral("owned"), portal->owned()},
-            {QStringLiteral("machineBusy"), portal->machineBusy()},
-            {QStringLiteral("hasReading"), portal->hasReading()},
-            {QStringLiteral("ecRaw"), portal->ecRaw()},
-            {QStringLiteral("temperatureC"), portal->temperatureC()},
-            {QStringLiteral("savedAddress"), portal->savedAddress()},
-            {QStringLiteral("savedName"), portal->savedName()},
-            {QStringLiteral("devices"), portal->devices()},
-            {QStringLiteral("errorMessage"), portal->errorMessage()},
-            {QStringLiteral("syncDisplay"), portal->syncDisplay()},
-            {QStringLiteral("mountingMode"),
-             (settings && settings->hardware()) ? settings->hardware()->portalMountingMode() : QString()},
-            {QStringLiteral("canControlDisplay"), portal->canControlDisplay()},
-            {QStringLiteral("displayCommandStatus"), portal->displayCommandStatus()},
-            {QStringLiteral("lastPacket"), portal->lastPacket()},
-            {QStringLiteral("packetCount"), portal->packetCount()}});
-    }
-    if (firmware) {
-        snapshot.insert(QStringLiteral("hdsFirmware"), QVariantMap{
-            {QStringLiteral("checking"), firmware->checking()},
-            {QStringLiteral("updateAvailable"), firmware->updateAvailable()},
-            {QStringLiteral("installedVersion"), firmware->installedVersion()},
-            {QStringLiteral("availableVersion"), firmware->availableVersion()},
-            {QStringLiteral("releaseNotes"), firmware->releaseNotes()},
-            {QStringLiteral("releaseNotesLoading"), firmware->releaseNotesLoading()},
-            {QStringLiteral("updateStarted"), firmware->updateStarted()},
-            {QStringLiteral("updateError"), firmware->updateError()}});
-    }
+    snapshot.insert(QStringLiteral("scale"), QVariantMap{
+        {QStringLiteral("connected"), m_scaleDevice.connected()},
+        {QStringLiteral("name"), m_scaleDevice.name()},
+        {QStringLiteral("type"), m_scaleDevice.type()},
+        {QStringLiteral("isFlowScale"), m_scaleDevice.isFlowScale()},
+        {QStringLiteral("isSimulated"), m_scaleDevice.isSimulated()},
+        {QStringLiteral("batteryLevel"), m_scaleDevice.batteryLevel()},
+        {QStringLiteral("charging"), m_scaleDevice.charging()}});
+    snapshot.insert(QStringLiteral("portal"), QVariantMap{
+        {QStringLiteral("state"), m_portalDevice.state()},
+        {QStringLiteral("active"), m_portalDevice.active()},
+        {QStringLiteral("owned"), m_portalDevice.owned()},
+        {QStringLiteral("machineBusy"), m_portalDevice.machineBusy()},
+        {QStringLiteral("hasReading"), m_portalDevice.hasReading()},
+        {QStringLiteral("ecRaw"), m_portalDevice.ecRaw()},
+        {QStringLiteral("temperatureC"), m_portalDevice.temperatureC()},
+        {QStringLiteral("savedAddress"), m_portalDevice.savedAddress()},
+        {QStringLiteral("savedName"), m_portalDevice.savedName()},
+        {QStringLiteral("devices"), m_portalDevice.devices()},
+        {QStringLiteral("errorMessage"), m_portalDevice.errorMessage()},
+        {QStringLiteral("syncDisplay"), m_portalDevice.syncDisplay()},
+        {QStringLiteral("mountingMode"),
+         m_settings.hardware()->portalMountingMode()},
+        {QStringLiteral("canControlDisplay"), m_portalDevice.canControlDisplay()},
+        {QStringLiteral("displayCommandStatus"), m_portalDevice.displayCommandStatus()},
+        {QStringLiteral("lastPacket"), m_portalDevice.lastPacket()},
+        {QStringLiteral("packetCount"), m_portalDevice.packetCount()}});
+    snapshot.insert(QStringLiteral("hdsFirmware"), QVariantMap{
+        {QStringLiteral("checking"), m_hdsFirmwareUpdate.checking()},
+        {QStringLiteral("updateAvailable"), m_hdsFirmwareUpdate.updateAvailable()},
+        {QStringLiteral("installedVersion"), m_hdsFirmwareUpdate.installedVersion()},
+        {QStringLiteral("availableVersion"), m_hdsFirmwareUpdate.availableVersion()},
+        {QStringLiteral("releaseNotes"), m_hdsFirmwareUpdate.releaseNotes()},
+        {QStringLiteral("releaseNotesLoading"), m_hdsFirmwareUpdate.releaseNotesLoading()},
+        {QStringLiteral("updateStarted"), m_hdsFirmwareUpdate.updateStarted()},
+        {QStringLiteral("updateError"), m_hdsFirmwareUpdate.updateError()}});
     if (const auto update = m_difluidFirmwareUpdate.data()) {
         // Neither password enters the snapshot: the WiFi one goes from the start request
         // to the device, the DiFluid one from the sign-in request to DiFluid.
@@ -445,10 +411,10 @@ void NativeSettingsConnectionsServiceSource::refreshSnapshot()
         {QStringLiteral("hostname"), m_manualWifiHostname},
         {QStringLiteral("ip"), m_manualWifiIp},
         {QStringLiteral("probeInProgress"), m_manualWifiProbeInProgress},
-        {QStringLiteral("connectInProgress"), ble && ble->isManualWifiConnect()},
+        {QStringLiteral("connectInProgress"), m_bleManager.isManualWifiConnect()},
         {QStringLiteral("error"), m_manualWifiError}});
     setSnapshot(snapshot);
-    setReady(settings && ble && de1 && scale && portal && firmware);
+    setReady(true);
 }
 
 bool NativeSettingsConnectionsServiceSource::exactArguments(
@@ -513,93 +479,92 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
 
     if (operation == QLatin1String("connectDe1")) {
         const QString address = boundedText(arguments, QStringLiteral("address"));
-        if (!exactArguments(arguments, {QStringLiteral("address")}) || !m_bleManager || !m_de1Device
-            || address.isEmpty() || !checkAddressRow(m_bleManager->discoveredDevices(), QStringLiteral("address"), address)) {
+        if (!exactArguments(arguments, {QStringLiteral("address")})
+            || address.isEmpty() || !checkAddressRow(m_bleManager.discoveredDevices(), QStringLiteral("address"), address)) {
             reject(QStringLiteral("deviceUnavailable")); return;
         }
-        m_de1Device->connectToDevice(address);
+        m_de1Device.connectToDevice(address);
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("connectScale")) {
         const QString address = boundedText(arguments, QStringLiteral("address"));
-        if (!exactArguments(arguments, {QStringLiteral("address")}) || !m_bleManager || address.isEmpty()
-            || !checkAddressRow(m_bleManager->discoveredScales(), QStringLiteral("address"), address)) {
+        if (!exactArguments(arguments, {QStringLiteral("address")}) || address.isEmpty()
+            || !checkAddressRow(m_bleManager.discoveredScales(), QStringLiteral("address"), address)) {
             reject(QStringLiteral("deviceUnavailable")); return;
         }
-        m_bleManager->connectToScale(address);
+        m_bleManager.connectToScale(address);
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("connectRefractometer")) {
         const QString address = boundedText(arguments, QStringLiteral("address"));
-        if (!exactArguments(arguments, {QStringLiteral("address")}) || !m_bleManager || address.isEmpty()
-            || !checkAddressRow(m_bleManager->discoveredRefractometers(), QStringLiteral("address"), address)) {
+        if (!exactArguments(arguments, {QStringLiteral("address")}) || address.isEmpty()
+            || !checkAddressRow(m_bleManager.discoveredRefractometers(), QStringLiteral("address"), address)) {
             reject(QStringLiteral("deviceUnavailable")); return;
         }
-        m_bleManager->connectToRefractometer(address);
+        m_bleManager.connectToRefractometer(address);
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("connectPortal")) {
         const QString identifier = boundedText(arguments, QStringLiteral("identifier"));
-        if (!exactArguments(arguments, {QStringLiteral("identifier")}) || !m_portalDevice || identifier.isEmpty()
-            || !checkAddressRow(m_portalDevice->devices(), QStringLiteral("identifier"), identifier)
-            || m_portalDevice->active() || m_portalDevice->machineBusy()) {
+        if (!exactArguments(arguments, {QStringLiteral("identifier")}) || identifier.isEmpty()
+            || !checkAddressRow(m_portalDevice.devices(), QStringLiteral("identifier"), identifier)
+            || m_portalDevice.active() || m_portalDevice.machineBusy()) {
             reject(QStringLiteral("deviceUnavailable")); return;
         }
-        m_portalDevice->connectDevice(identifier);
+        m_portalDevice.connectDevice(identifier);
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("reconnectPortal")) {
-        if (!arguments.isEmpty() || !m_portalDevice || !m_portalDevice->owned()
-            || m_portalDevice->machineBusy() || m_portalDevice->state() == QLatin1String("disconnecting")) {
+        if (!arguments.isEmpty() || !m_portalDevice.owned()
+            || m_portalDevice.machineBusy() || m_portalDevice.state() == QLatin1String("disconnecting")) {
             reject(QStringLiteral("unavailable")); return;
         }
-        const bool dispatched = m_portalDevice->reconnect();
+        const bool dispatched = m_portalDevice.reconnect();
         if (!dispatched) { reject(QStringLiteral("unavailable")); return; }
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("disconnectPortal")) {
-        if (!arguments.isEmpty() || !m_portalDevice || !m_portalDevice->active()
-            || m_portalDevice->machineBusy() || m_portalDevice->state() == QLatin1String("disconnecting")) {
+        if (!arguments.isEmpty() || !m_portalDevice.active()
+            || m_portalDevice.machineBusy() || m_portalDevice.state() == QLatin1String("disconnecting")) {
             reject(QStringLiteral("unavailable")); return;
         }
-        m_portalDevice->disconnectDevice();
+        m_portalDevice.disconnectDevice();
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("forgetPortal")) {
-        if (!arguments.isEmpty() || !m_portalDevice || !m_portalDevice->owned()
-            || m_portalDevice->machineBusy() || m_portalDevice->state() == QLatin1String("disconnecting")) {
+        if (!arguments.isEmpty() || !m_portalDevice.owned()
+            || m_portalDevice.machineBusy() || m_portalDevice.state() == QLatin1String("disconnecting")) {
             reject(QStringLiteral("unavailable")); return;
         }
-        m_portalDevice->forgetDevice();
+        m_portalDevice.forgetDevice();
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("setPortalSyncDisplay")) {
         const QVariant enabled = arguments.value(QStringLiteral("enabled"));
         if (!exactArguments(arguments, {QStringLiteral("enabled")})
-            || enabled.metaType().id() != QMetaType::Bool || !m_portalDevice || m_portalDevice->machineBusy()) {
+            || enabled.metaType().id() != QMetaType::Bool || m_portalDevice.machineBusy()) {
             reject(QStringLiteral("invalidArguments")); return;
         }
-        m_portalDevice->setSyncDisplay(enabled.toBool());
+        m_portalDevice.setSyncDisplay(enabled.toBool());
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("setPortalMountingMode")) {
         const QString mode = boundedText(arguments, QStringLiteral("mode"), 32);
         if (!exactArguments(arguments, {QStringLiteral("mode")})
-            || PortalTailAnalyzer::mountingModeFromString(mode) == PortalTailAnalyzer::MountingMode::Unknown
-            || !m_settings || !m_settings->hardware()) {
+            || PortalTailAnalyzer::mountingModeFromString(mode) == PortalTailAnalyzer::MountingMode::Unknown) {
             reject(QStringLiteral("invalidArguments")); return;
         }
-        m_settings->hardware()->setPortalMountingMode(mode);
+        m_settings.hardware()->setPortalMountingMode(mode);
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("setPortalGraphView")) {
         const QVariant show = arguments.value(QStringLiteral("show"));
         if (!exactArguments(arguments, {QStringLiteral("show")})
-            || show.metaType().id() != QMetaType::Bool || !m_portalDevice
-            || !m_portalDevice->canControlDisplay() || m_portalDevice->machineBusy()) {
+            || show.metaType().id() != QMetaType::Bool
+            || !m_portalDevice.canControlDisplay() || m_portalDevice.machineBusy()) {
             reject(QStringLiteral("unavailable")); return;
         }
-        m_portalDevice->setGraphView(show.toBool());
+        m_portalDevice.setGraphView(show.toBool());
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("connectManualWifi")) {
@@ -613,7 +578,7 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
                 break;
             }
         }
-        if (!m_bleManager || arguments.isEmpty() || arguments.size() > 3 || !keysAreKnown
+        if (arguments.isEmpty() || arguments.size() > 3 || !keysAreKnown
             || !arguments.contains(QStringLiteral("hostname"))
             || (arguments.contains(QStringLiteral("resolvedIp"))
                 && arguments.value(QStringLiteral("resolvedIp")).metaType().id() != QMetaType::QString)
@@ -634,7 +599,7 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
         if (hasProbeId && (probeRequestId.isEmpty() || !continueOwnProbe)) {
             reject(QStringLiteral("staleProbe")); return;
         }
-        if (m_bleManager->isManualWifiConnect()
+        if (m_bleManager.isManualWifiConnect()
             || (!m_manualWifiProbeOwner.requestId().isEmpty() && !continueOwnProbe)
             || !m_manualWifiConnectOwner.requestId().isEmpty()) {
             reject(QStringLiteral("busy")); return;
@@ -649,7 +614,7 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
         }
         m_manualWifiError.clear();
         m_startingManualWifiConnect = true;
-        m_bleManager->connectToWifiScale(hostname, resolvedIp);
+        m_bleManager.connectToWifiScale(hostname, resolvedIp);
         m_startingManualWifiConnect = false;
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
@@ -659,11 +624,11 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
         if (!exactArguments(arguments, {QStringLiteral("address"), QStringLiteral("expectedRevision")})
             || !ServiceValue::boundedInteger(arguments.value(QStringLiteral("expectedRevision")), 0,
                                                std::numeric_limits<int>::max(), &expectedRevision)
-            || !m_settings || !m_bleManager || address.isEmpty()) {
+            || address.isEmpty()) {
             reject(QStringLiteral("invalidArguments")); return;
         }
         if (expectedRevision != m_knownScalesRevision) { reject(QStringLiteral("staleScaleList")); return; }
-        const QVariantList rows = m_settings->knownScales();
+        const QVariantList rows = m_settings.knownScales();
         QVariantMap selected;
         for (const QVariant& value : rows) {
             const QVariantMap row = value.toMap();
@@ -672,10 +637,10 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
             }
         }
         if (selected.isEmpty()) { reject(QStringLiteral("staleScaleList")); return; }
-        m_settings->setPrimaryScale(address);
-        m_bleManager->setSavedScaleAddress(address,
+        m_settings.setPrimaryScale(address);
+        m_bleManager.setSavedScaleAddress(address,
             selected.value(QStringLiteral("type")).toString(), selected.value(QStringLiteral("name")).toString());
-        m_bleManager->connectToSavedScale();
+        m_bleManager.connectToSavedScale();
         refreshSnapshot();
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
@@ -685,12 +650,12 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
         if (!exactArguments(arguments, {QStringLiteral("address"), QStringLiteral("expectedRevision")})
             || !ServiceValue::boundedInteger(arguments.value(QStringLiteral("expectedRevision")), 0,
                                                std::numeric_limits<int>::max(), &expectedRevision)
-            || !m_settings || !m_bleManager || address.isEmpty()) {
+            || address.isEmpty()) {
             reject(QStringLiteral("invalidArguments")); return;
         }
         if (expectedRevision != m_knownScalesRevision) { reject(QStringLiteral("staleScaleList")); return; }
         QVariantMap removed;
-        for (const QVariant& value : m_settings->knownScales()) {
+        for (const QVariant& value : m_settings.knownScales()) {
             const QVariantMap row = value.toMap();
             if (row.value(QStringLiteral("address")).toString().compare(address, Qt::CaseInsensitive) == 0) {
                 removed = row; break;
@@ -699,15 +664,15 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
         if (removed.isEmpty()) { reject(QStringLiteral("staleScaleList")); return; }
         const bool wasPrimary = removed.value(QStringLiteral("isPrimary")).toBool();
         if (!wasPrimary) { reject(QStringLiteral("notPrimary")); return; }
-        if (wasPrimary) m_bleManager->clearSavedScale();
-        m_settings->removeKnownScale(address);
+        if (wasPrimary) m_bleManager.clearSavedScale();
+        m_settings.removeKnownScale(address);
         if (wasPrimary) {
-            for (const QVariant& value : m_settings->knownScales()) {
+            for (const QVariant& value : m_settings.knownScales()) {
                 const QVariantMap row = value.toMap();
                 if (!row.value(QStringLiteral("isPrimary")).toBool()) continue;
-                m_bleManager->setSavedScaleAddress(row.value(QStringLiteral("address")).toString(),
+                m_bleManager.setSavedScaleAddress(row.value(QStringLiteral("address")).toString(),
                     row.value(QStringLiteral("type")).toString(), row.value(QStringLiteral("name")).toString());
-                m_bleManager->connectToSavedScale();
+                m_bleManager.connectToSavedScale();
                 break;
             }
         }
@@ -718,12 +683,13 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
         int expectedRevision = 0;
         if (!exactArguments(arguments, {QStringLiteral("expectedRevision")})
             || !ServiceValue::boundedInteger(arguments.value(QStringLiteral("expectedRevision")), 0,
-                                               std::numeric_limits<int>::max(), &expectedRevision)
-            || !m_settings || !m_bleManager) { reject(QStringLiteral("invalidArguments")); return; }
+                                               std::numeric_limits<int>::max(), &expectedRevision)) {
+            reject(QStringLiteral("invalidArguments")); return;
+        }
         if (expectedRevision != m_refractometerRevision) { reject(QStringLiteral("staleRefractometer")); return; }
-        m_bleManager->clearSavedRefractometer();
-        m_settings->setSavedRefractometerAddress(QString());
-        m_settings->setSavedRefractometerName(QString());
+        m_bleManager.clearSavedRefractometer();
+        m_settings.setSavedRefractometerAddress(QString());
+        m_settings.setSavedRefractometerName(QString());
         refreshSnapshot();
         requested({{QStringLiteral("cleared"), true}}); return;
     }
@@ -737,19 +703,19 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
 #endif
     }
     if (operation == QLatin1String("tareScale")) {
-        if (!arguments.isEmpty() || !m_scaleDevice || !m_scaleDevice->connected() || !m_machineState) { reject(QStringLiteral("unavailable")); return; }
+        if (!arguments.isEmpty() || !m_scaleDevice.connected()) { reject(QStringLiteral("unavailable")); return; }
         // Through MachineState like every other tare, so weight capture follows it.
-        m_machineState->tareScale();
+        m_machineState.tareScale();
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("openBluetoothSettings")) {
-        if (!arguments.isEmpty() || !m_bleManager) { reject(QStringLiteral("unavailable")); return; }
-        m_bleManager->openBluetoothSettings();
+        if (!arguments.isEmpty()) { reject(QStringLiteral("unavailable")); return; }
+        m_bleManager.openBluetoothSettings();
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("probeManualWifi")) {
-        if (!arguments.isEmpty() || !m_bleManager) { reject(QStringLiteral("invalidArguments")); return; }
-        if (m_manualWifiProbeInProgress || m_bleManager->isManualWifiConnect()
+        if (!arguments.isEmpty()) { reject(QStringLiteral("invalidArguments")); return; }
+        if (m_manualWifiProbeInProgress || m_bleManager.isManualWifiConnect()
             || !m_manualWifiConnectOwner.requestId().isEmpty()
             || !m_manualWifiProbeOwner.acquire(requestId)) {
             reject(QStringLiteral("busy")); return;
@@ -757,21 +723,21 @@ void NativeSettingsConnectionsServiceSource::execute(QString requestId,
         m_manualWifiProbeInProgress = true;
         m_manualWifiHostname.clear();
         m_manualWifiIp.clear();
-        m_bleManager->probeMdnsForManualEntry();
+        m_bleManager.probeMdnsForManualEntry();
         refreshSnapshot();
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("loadHdsReleaseNotes")) {
-        if (!arguments.isEmpty() || !m_hdsFirmwareUpdate) { reject(QStringLiteral("unavailable")); return; }
-        m_hdsFirmwareUpdate->loadReleaseNotes();
+        if (!arguments.isEmpty()) { reject(QStringLiteral("unavailable")); return; }
+        m_hdsFirmwareUpdate.loadReleaseNotes();
         requested({{QStringLiteral("dispatched"), true}}); return;
     }
     if (operation == QLatin1String("startHdsFirmwareUpdate")) {
-        if (!arguments.isEmpty() || !m_hdsFirmwareUpdate || !m_scaleDevice
-            || !m_hdsFirmwareUpdate->updateAvailable() || !m_scaleDevice->connected()) {
+        if (!arguments.isEmpty()
+            || !m_hdsFirmwareUpdate.updateAvailable() || !m_scaleDevice.connected()) {
             reject(QStringLiteral("unavailable")); return;
         }
-        m_hdsFirmwareUpdate->startUpdate();
+        m_hdsFirmwareUpdate.startUpdate();
         requested({{QStringLiteral("dispatched"), true},
                    {QStringLiteral("confirmedAccepted"), false},
                    {QStringLiteral("progressAvailable"), false}});

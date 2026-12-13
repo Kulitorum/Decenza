@@ -380,7 +380,7 @@ private slots:
                          + QStringLiteral("/src/remote/steamservicesource.cpp"));
         QVERIFY(sourceFile.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString sourceText = QString::fromUtf8(sourceFile.readAll());
-        QVERIFY2(sourceText.contains(QStringLiteral("setSteamHeaterOn(m_controller->steamHeaterOn())")),
+        QVERIFY2(sourceText.contains(QStringLiteral("setSteamHeaterOn(m_controller.steamHeaterOn())")),
                  "SteamService must project the canonical MainController heater-policy flag");
     }
 

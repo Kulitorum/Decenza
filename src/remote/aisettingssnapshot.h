@@ -9,15 +9,12 @@
 // presence flags, never by their stored strings.
 namespace AISettingsSnapshot {
 
-inline QVariantMap fromSettings(const Settings* settings)
+inline QVariantMap fromSettings(const Settings& settings)
 {
     QVariantMap result;
-    if (!settings)
-        return result;
-
-    const auto* ai = settings->ai();
-    const auto* mcp = settings->mcp();
-    const auto* network = settings->network();
+    const auto* ai = settings.ai();
+    const auto* mcp = settings.mcp();
+    const auto* network = settings.network();
     result.insert(QStringLiteral("provider"), ai->aiProvider());
     result.insert(QStringLiteral("hasOpenaiApiKey"), !ai->openaiApiKey().isEmpty());
     result.insert(QStringLiteral("hasAnthropicApiKey"), !ai->anthropicApiKey().isEmpty());

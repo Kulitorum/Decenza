@@ -59,189 +59,156 @@ QString uploadResultCode(DecentShotUploader::Result result)
 }
 } // namespace
 
-NativeShotReviewActionSource::NativeShotReviewActionSource(MainController* controller, Settings* settings,
-                                                           BLEManager* bleManager,
-                                                           RefractometerProxy* refractometer,
+NativeShotReviewActionSource::NativeShotReviewActionSource(MainController& controller, Settings& settings,
+                                                           BLEManager& bleManager,
+                                                           RefractometerProxy& refractometer,
                                                            QObject* parent)
     : ShotReviewActionStateSimpleSource(parent), m_controller(controller), m_settings(settings),
       m_bleManager(bleManager), m_refractometer(refractometer)
 {
     setDecentUploadedResult(static_cast<int>(DecentShotUploader::Result::Uploaded));
-    if (settings) {
-        const auto setupChanged = [this] { invalidateCarryProposals(); };
-        auto* dye = settings->dye();
-        connect(dye, &SettingsDye::dyeBeanBrandChanged, this, setupChanged);
-        connect(dye, &SettingsDye::dyeBeanTypeChanged, this, setupChanged);
-        connect(dye, &SettingsDye::dyeRoastDateChanged, this, setupChanged);
-        connect(dye, &SettingsDye::dyeRoastLevelChanged, this, setupChanged);
-        connect(dye, &SettingsDye::dyeBeanBaseIdChanged, this, setupChanged);
-        connect(dye, &SettingsDye::dyeBeanBaseDataChanged, this, setupChanged);
-        connect(dye, &SettingsDye::dyeBeanWeightChanged, this, setupChanged);
-        connect(dye, &SettingsDye::dyeGrinderSettingChanged, this, setupChanged);
-        connect(dye, &SettingsDye::dyeGrinderRpmChanged, this, setupChanged);
-        connect(dye, &SettingsDye::dyeBaristaChanged, this, setupChanged);
-        connect(dye, &SettingsDye::activeBagIdChanged, this, setupChanged);
-        connect(dye, &SettingsDye::activeRecipeIdChanged, this, setupChanged);
-        connect(dye, &SettingsDye::activeEquipmentIdChanged, this, setupChanged);
-        connect(settings->brew(), &SettingsBrew::brewOverridesChanged, this, setupChanged);
-        connect(settings->brew(), &SettingsBrew::temperatureOverrideChanged, this, setupChanged);
-        connect(settings, &Settings::savedRefractometerChanged,
-                this, &NativeShotReviewActionSource::publishRefractometerState);
-        if (settings->visualizer())
-            connect(settings->visualizer(), &SettingsVisualizer::visualizerActiveChanged,
-                    this, &NativeShotReviewActionSource::publishState);
-        if (settings->decent())
-            connect(settings->decent(), &SettingsDecent::activeChanged,
-                    this, &NativeShotReviewActionSource::publishState);
-        if (settings->network()) {
-            connect(settings->network(), &SettingsNetwork::discussShotAppChanged,
-                    this, &NativeShotReviewActionSource::publishState);
-            connect(settings->network(), &SettingsNetwork::claudeRcSessionUrlChanged,
-                    this, &NativeShotReviewActionSource::publishState);
-            connect(settings->network(), &SettingsNetwork::shotServerEnabledChanged,
-                    this, &NativeShotReviewActionSource::publishState);
-        }
-        if (settings->mcp()) {
-            connect(settings->mcp(), &SettingsMcp::mcpEnabledChanged,
-                    this, &NativeShotReviewActionSource::publishState);
-        }
-    }
-    if (!controller) {
-        publishState();
-        publishRefractometerState();
-        return;
-    }
-    connect(controller, &MainController::lastSavedShotIdChanged, this,
+    const auto setupChanged = [this] { invalidateCarryProposals(); };
+    auto* dye = settings.dye();
+    connect(dye, &SettingsDye::dyeBeanBrandChanged, this, setupChanged);
+    connect(dye, &SettingsDye::dyeBeanTypeChanged, this, setupChanged);
+    connect(dye, &SettingsDye::dyeRoastDateChanged, this, setupChanged);
+    connect(dye, &SettingsDye::dyeRoastLevelChanged, this, setupChanged);
+    connect(dye, &SettingsDye::dyeBeanBaseIdChanged, this, setupChanged);
+    connect(dye, &SettingsDye::dyeBeanBaseDataChanged, this, setupChanged);
+    connect(dye, &SettingsDye::dyeBeanWeightChanged, this, setupChanged);
+    connect(dye, &SettingsDye::dyeGrinderSettingChanged, this, setupChanged);
+    connect(dye, &SettingsDye::dyeGrinderRpmChanged, this, setupChanged);
+    connect(dye, &SettingsDye::dyeBaristaChanged, this, setupChanged);
+    connect(dye, &SettingsDye::activeBagIdChanged, this, setupChanged);
+    connect(dye, &SettingsDye::activeRecipeIdChanged, this, setupChanged);
+    connect(dye, &SettingsDye::activeEquipmentIdChanged, this, setupChanged);
+    connect(settings.brew(), &SettingsBrew::brewOverridesChanged, this, setupChanged);
+    connect(settings.brew(), &SettingsBrew::temperatureOverrideChanged, this, setupChanged);
+    connect(&settings, &Settings::savedRefractometerChanged,
+            this, &NativeShotReviewActionSource::publishRefractometerState);
+    connect(settings.visualizer(), &SettingsVisualizer::visualizerActiveChanged,
+            this, &NativeShotReviewActionSource::publishState);
+    connect(settings.decent(), &SettingsDecent::activeChanged,
+            this, &NativeShotReviewActionSource::publishState);
+    connect(settings.network(), &SettingsNetwork::discussShotAppChanged,
+            this, &NativeShotReviewActionSource::publishState);
+    connect(settings.network(), &SettingsNetwork::claudeRcSessionUrlChanged,
+            this, &NativeShotReviewActionSource::publishState);
+    connect(settings.network(), &SettingsNetwork::shotServerEnabledChanged,
+            this, &NativeShotReviewActionSource::publishState);
+    connect(settings.mcp(), &SettingsMcp::mcpEnabledChanged,
+            this, &NativeShotReviewActionSource::publishState);
+    connect(&controller, &MainController::lastSavedShotIdChanged, this,
             [this] { invalidateCarryProposals(); });
-    connect(controller, &MainController::reviewOperationGenerationChanged, this,
+    connect(&controller, &MainController::reviewOperationGenerationChanged, this,
             [this] { invalidateCarryProposals(true); });
-    connect(controller, &MainController::activeRecipeChanged, this,
+    connect(&controller, &MainController::activeRecipeChanged, this,
             [this] { invalidateCarryProposals(true); });
-    if (controller->profileManager()) {
-        connect(controller->profileManager(), &ProfileManager::currentProfileChanged, this,
-                [this] { invalidateCarryProposals(); });
-        connect(controller->profileManager(), &ProfileManager::profileModifiedChanged, this,
-                [this] { invalidateCarryProposals(); });
-        connect(controller->profileManager(), &ProfileManager::targetWeightChanged, this,
-                [this] { invalidateCarryProposals(); });
-    }
-    if (controller->shotHistory()) {
-        connect(controller->shotHistory(), &ShotHistoryStorage::shotRequestReady,
-                this, &NativeShotReviewActionSource::finishCarryPreview);
-        connect(controller->shotHistory(), &ShotHistoryStorage::shotDeleted,
-                this, &NativeShotReviewActionSource::invalidateCarryForShot);
-        connect(controller->shotHistory(), &ShotHistoryStorage::shotMetadataUpdated,
-                this, [this](qint64 shotId, bool success) {
-            if (success) invalidateCarryForShot(shotId);
-        });
-        connect(controller->shotHistory(), &ShotHistoryStorage::shotMetadataUpdateRequestFinished,
-                this, [this](const QString& id, qint64 shotId, bool success, const QString& reason, bool refused) {
-            const auto it = m_pendingReviewShotWrites.find(id);
-            if (it == m_pendingReviewShotWrites.end() || it.value() != shotId) return;
-            m_pendingReviewShotWrites.erase(it);
-            finish(id, QStringLiteral("updateReviewShot"), success,
-                   {{QStringLiteral("shotId"), shotId}, {QStringLiteral("refused"), refused}}, reason);
-        });
-    }
-    if (controller->bagStorage()) {
-        connect(controller->bagStorage(), &CoffeeBagStorage::bagUpdateCommitted, this,
-                [this](qint64 id, const QVariantMap&) { invalidateCarryForRecord(QStringLiteral("bag"), id); });
-        connect(controller->bagStorage(), &CoffeeBagStorage::bagRemoved, this,
-                [this](qint64 id) { invalidateCarryForRecord(QStringLiteral("bag"), id); });
-    }
-    if (controller->recipeStorage()) {
-        connect(controller->recipeStorage(), &RecipeStorage::recipeChanged, this,
-                [this](qint64 id) { invalidateCarryForRecord(QStringLiteral("recipe"), id); });
-        connect(controller->recipeStorage(), &RecipeStorage::recipeRemoved, this,
-                [this](qint64 id) { invalidateCarryForRecord(QStringLiteral("recipe"), id); });
-    }
-    if (controller->equipmentStorage()) {
-        connect(controller->equipmentStorage(), &EquipmentStorage::packageUpdated, this,
-                [this](qint64 id, bool success) { if (success) invalidateCarryForRecord(QStringLiteral("equipment"), id); });
-    }
-    if (bleManager) {
-        connect(bleManager, &BLEManager::refractometerConnectedChanged,
-                this, &NativeShotReviewActionSource::publishRefractometerState);
-        connect(bleManager, &BLEManager::refractometerHuntChanged,
-                this, &NativeShotReviewActionSource::publishRefractometerState);
-    }
-    if (refractometer) {
-        connect(refractometer, &RefractometerProxy::measurementStarted, this, [this] {
+    connect(controller.profileManager(), &ProfileManager::currentProfileChanged, this,
+            [this] { invalidateCarryProposals(); });
+    connect(controller.profileManager(), &ProfileManager::profileModifiedChanged, this,
+            [this] { invalidateCarryProposals(); });
+    connect(controller.profileManager(), &ProfileManager::targetWeightChanged, this,
+            [this] { invalidateCarryProposals(); });
+    connect(controller.shotHistory(), &ShotHistoryStorage::shotRequestReady,
+            this, &NativeShotReviewActionSource::finishCarryPreview);
+    connect(controller.shotHistory(), &ShotHistoryStorage::shotDeleted,
+            this, &NativeShotReviewActionSource::invalidateCarryForShot);
+    connect(controller.shotHistory(), &ShotHistoryStorage::shotMetadataUpdated,
+            this, [this](qint64 shotId, bool success) {
+        if (success) invalidateCarryForShot(shotId);
+    });
+    connect(controller.shotHistory(), &ShotHistoryStorage::shotMetadataUpdateRequestFinished,
+            this, [this](const QString& id, qint64 shotId, bool success, const QString& reason, bool refused) {
+        const auto it = m_pendingReviewShotWrites.find(id);
+        if (it == m_pendingReviewShotWrites.end() || it.value() != shotId) return;
+        m_pendingReviewShotWrites.erase(it);
+        finish(id, QStringLiteral("updateReviewShot"), success,
+               {{QStringLiteral("shotId"), shotId}, {QStringLiteral("refused"), refused}}, reason);
+    });
+    connect(controller.bagStorage(), &CoffeeBagStorage::bagUpdateCommitted, this,
+            [this](qint64 id, const QVariantMap&) { invalidateCarryForRecord(QStringLiteral("bag"), id); });
+    connect(controller.bagStorage(), &CoffeeBagStorage::bagRemoved, this,
+            [this](qint64 id) { invalidateCarryForRecord(QStringLiteral("bag"), id); });
+    connect(controller.recipeStorage(), &RecipeStorage::recipeChanged, this,
+            [this](qint64 id) { invalidateCarryForRecord(QStringLiteral("recipe"), id); });
+    connect(controller.recipeStorage(), &RecipeStorage::recipeRemoved, this,
+            [this](qint64 id) { invalidateCarryForRecord(QStringLiteral("recipe"), id); });
+    connect(controller.equipmentStorage(), &EquipmentStorage::packageUpdated, this,
+            [this](qint64 id, bool success) { if (success) invalidateCarryForRecord(QStringLiteral("equipment"), id); });
+    connect(&bleManager, &BLEManager::refractometerConnectedChanged,
+            this, &NativeShotReviewActionSource::publishRefractometerState);
+    connect(&bleManager, &BLEManager::refractometerHuntChanged,
+            this, &NativeShotReviewActionSource::publishRefractometerState);
+    connect(&refractometer, &RefractometerProxy::measurementStarted, this, [this] {
+        ++m_measurementGeneration;
+        m_sessions.noteMeasurementStarted();
+        publishRefractometerState();
+    });
+    connect(&refractometer, &RefractometerProxy::measurementFinished,
+            this, &NativeShotReviewActionSource::completeMeasurement);
+    connect(&refractometer, &RefractometerProxy::connectedChanged,
+            this, &NativeShotReviewActionSource::publishRefractometerState);
+    connect(&refractometer, &RefractometerProxy::measuringChanged,
+            this, [this] {
+        if (m_refractometer.measuring()) {
             ++m_measurementGeneration;
             m_sessions.noteMeasurementStarted();
-            publishRefractometerState();
-        });
-        connect(refractometer, &RefractometerProxy::measurementFinished,
-                this, &NativeShotReviewActionSource::completeMeasurement);
-        connect(refractometer, &RefractometerProxy::connectedChanged,
-                this, &NativeShotReviewActionSource::publishRefractometerState);
-        connect(refractometer, &RefractometerProxy::measuringChanged,
-                this, [this] {
-            if (m_refractometer && m_refractometer->measuring()) {
-                ++m_measurementGeneration;
-                m_sessions.noteMeasurementStarted();
-            }
-            publishRefractometerState();
-            if (m_refractometer && !m_refractometer->measuring()) {
-                const quint64 generation = m_measurementGeneration;
-                QMetaObject::invokeMethod(this, [this, generation] {
-                    if (generation == m_measurementGeneration) completeMeasurement();
-                }, Qt::QueuedConnection);
-            }
-        });
-        connect(refractometer, &RefractometerProxy::tdsChanged,
-                this, &NativeShotReviewActionSource::publishRefractometerState);
-        connect(refractometer, &RefractometerProxy::measurementReading,
-                this, [this](double tds) {
-            m_sessions.noteMeasurementStarted();
-            publishRefractometerState();
-            emit refractometerReading(m_sessions.measurementOwner(), tds);
-        });
-        connect(refractometer, &RefractometerProxy::temperatureChanged,
-                this, &NativeShotReviewActionSource::publishRefractometerState);
-        connect(refractometer, &RefractometerProxy::batteryChanged,
-                this, &NativeShotReviewActionSource::publishRefractometerState);
-        connect(refractometer, &RefractometerProxy::nameChanged,
-                this, &NativeShotReviewActionSource::publishRefractometerState);
-        connect(refractometer, &RefractometerProxy::measurementComplete,
-                this, &NativeShotReviewActionSource::completeMeasurement);
-        connect(refractometer, &RefractometerProxy::averageProgress,
-                this, [this](int completed, int total) {
-            m_sessions.noteMeasurementStarted();
-            emit refractometerAverageProgress(m_sessions.measurementOwner(), completed, total);
-        });
-    }
+        }
+        publishRefractometerState();
+        if (!m_refractometer.measuring()) {
+            const quint64 generation = m_measurementGeneration;
+            QMetaObject::invokeMethod(this, [this, generation] {
+                if (generation == m_measurementGeneration) completeMeasurement();
+            }, Qt::QueuedConnection);
+        }
+    });
+    connect(&refractometer, &RefractometerProxy::tdsChanged,
+            this, &NativeShotReviewActionSource::publishRefractometerState);
+    connect(&refractometer, &RefractometerProxy::measurementReading,
+            this, [this](double tds) {
+        m_sessions.noteMeasurementStarted();
+        publishRefractometerState();
+        emit refractometerReading(m_sessions.measurementOwner(), tds);
+    });
+    connect(&refractometer, &RefractometerProxy::temperatureChanged,
+            this, &NativeShotReviewActionSource::publishRefractometerState);
+    connect(&refractometer, &RefractometerProxy::batteryChanged,
+            this, &NativeShotReviewActionSource::publishRefractometerState);
+    connect(&refractometer, &RefractometerProxy::nameChanged,
+            this, &NativeShotReviewActionSource::publishRefractometerState);
+    connect(&refractometer, &RefractometerProxy::measurementComplete,
+            this, &NativeShotReviewActionSource::completeMeasurement);
+    connect(&refractometer, &RefractometerProxy::averageProgress,
+            this, [this](int completed, int total) {
+        m_sessions.noteMeasurementStarted();
+        emit refractometerAverageProgress(m_sessions.measurementOwner(), completed, total);
+    });
     // Native shows these from BLEManager directly; a web client hears them only here.
-    if (m_bleManager) {
-        connect(m_bleManager, &BLEManager::refractometerErrorOccurred, this, [this](const QString& message) {
-            emit refractometerError(m_sessions.measurementOwner(), message);
-        });
-    }
-    if (controller->aiManager()) {
-        connect(controller->aiManager(), &AIManager::configurationChanged,
+    connect(&m_bleManager, &BLEManager::refractometerErrorOccurred, this, [this](const QString& message) {
+        emit refractometerError(m_sessions.measurementOwner(), message);
+    });
+    if (controller.aiManager()) {
+        connect(controller.aiManager(), &AIManager::configurationChanged,
                 this, &NativeShotReviewActionSource::publishState);
-        connect(controller->aiManager(), &AIManager::analyzingChanged,
+        connect(controller.aiManager(), &AIManager::analyzingChanged,
                 this, &NativeShotReviewActionSource::publishState);
     }
-    if (controller->visualizer()) {
-        connect(controller->visualizer(), &VisualizerUploader::uploadingChanged,
-                this, &NativeShotReviewActionSource::publishUploadState);
-        connect(controller->visualizer(), &VisualizerUploader::lastUploadStatusChanged,
-                this, &NativeShotReviewActionSource::publishUploadState);
-        connect(controller->visualizer(), &VisualizerUploader::uploadSucceededForShot,
-                this, &ShotReviewActionStateSource::visualizerUploadSucceeded);
-        connect(controller->visualizer(), &VisualizerUploader::savedShotFinished,
-                this, &ShotReviewActionStateSource::savedShotFinished);
-    }
-    if (controller->decentUploader()) {
-        connect(controller->decentUploader(), &DecentShotUploader::uploadingChanged,
-                this, &NativeShotReviewActionSource::publishUploadState);
-        connect(controller->decentUploader(), &DecentShotUploader::uploadFinished, this,
-                [this](qint64 shotId, DecentShotUploader::Result result) {
-                    emit decentUploadFinished(shotId, static_cast<int>(result));
-                    publishUploadState();
-                });
-    }
+    connect(controller.visualizer(), &VisualizerUploader::uploadingChanged,
+            this, &NativeShotReviewActionSource::publishUploadState);
+    connect(controller.visualizer(), &VisualizerUploader::lastUploadStatusChanged,
+            this, &NativeShotReviewActionSource::publishUploadState);
+    connect(controller.visualizer(), &VisualizerUploader::uploadSucceededForShot,
+            this, &ShotReviewActionStateSource::visualizerUploadSucceeded);
+    connect(controller.visualizer(), &VisualizerUploader::savedShotFinished,
+            this, &ShotReviewActionStateSource::savedShotFinished);
+    connect(controller.decentUploader(), &DecentShotUploader::uploadingChanged,
+            this, &NativeShotReviewActionSource::publishUploadState);
+    connect(controller.decentUploader(), &DecentShotUploader::uploadFinished, this,
+            [this](qint64 shotId, DecentShotUploader::Result result) {
+                emit decentUploadFinished(shotId, static_cast<int>(result));
+                publishUploadState();
+            });
     publishState();
     publishRefractometerState();
 }
@@ -293,13 +260,13 @@ void NativeShotReviewActionSource::invalidateCarryForRecord(const QString& kind,
 void NativeShotReviewActionSource::invalidateCarryProposals(bool recordChanged)
 {
     if (m_reviewProposals.isEmpty()) return;
-    const auto current = m_controller ? m_controller->currentShotReviewSetup() : std::nullopt;
+    const auto current = m_controller.currentShotReviewSetup();
     QStringList invalidated;
     for (auto it = m_reviewProposals.begin(); it != m_reviewProposals.end();) {
         const auto baseline = m_reviewBaselines.constFind(it.key());
-        if (recordChanged || !m_controller || !current || baseline == m_reviewBaselines.cend()
-            || baseline->shotId != m_controller->lastSavedShotId()
-            || baseline->operationGeneration != m_controller->reviewOperationGeneration()
+        if (recordChanged || !current || baseline == m_reviewBaselines.cend()
+            || baseline->shotId != m_controller.lastSavedShotId()
+            || baseline->operationGeneration != m_controller.reviewOperationGeneration()
             || !it->expected.matches(*current)) {
             const QString reviewId = it.key();
             it = m_reviewProposals.erase(it);
@@ -315,17 +282,16 @@ void NativeShotReviewActionSource::invalidateCarryProposals(bool recordChanged)
 void NativeShotReviewActionSource::publishRefractometerState()
 {
     setRefractometerOwnerReviewId(m_sessions.measurementOwner());
-    setRefractometerConfigured(m_settings && !m_settings->savedRefractometerAddress().isEmpty());
-    setRefractometerConnected(m_bleManager && m_bleManager->isRefractometerConnected());
-    setRefractometerMeasuring(m_sessions.measuring()
-        || (m_refractometer && m_refractometer->measuring()));
-    setRefractometerTds(m_refractometer ? m_refractometer->tds() : 0.0);
-    setRefractometerTemperature(m_refractometer ? m_refractometer->temperature() : 0.0);
-    setRefractometerBatteryLevel(m_refractometer ? m_refractometer->batteryLevel() : -1);
-    setRefractometerBatteryCharging(m_refractometer && m_refractometer->batteryCharging());
-    setRefractometerName(m_refractometer ? m_refractometer->name() : QString());
-    setSavedRefractometerAddress(m_settings ? m_settings->savedRefractometerAddress() : QString());
-    const QString savedName = m_settings ? m_settings->savedRefractometerName() : QString();
+    setRefractometerConfigured(!m_settings.savedRefractometerAddress().isEmpty());
+    setRefractometerConnected(m_bleManager.isRefractometerConnected());
+    setRefractometerMeasuring(m_sessions.measuring() || m_refractometer.measuring());
+    setRefractometerTds(m_refractometer.tds());
+    setRefractometerTemperature(m_refractometer.temperature());
+    setRefractometerBatteryLevel(m_refractometer.batteryLevel());
+    setRefractometerBatteryCharging(m_refractometer.batteryCharging());
+    setRefractometerName(m_refractometer.name());
+    setSavedRefractometerAddress(m_settings.savedRefractometerAddress());
+    const QString savedName = m_settings.savedRefractometerName();
     setSavedRefractometerName(savedName);
     setSavedRefractometerModel(refractometerModelId(refractometerModelForName(savedName)));
 }
@@ -344,7 +310,7 @@ void NativeShotReviewActionSource::prepareExport(const QString& requestId, const
                                                 const QString& reviewId, qint64 shotId, ShotFileExport::Format format)
 {
     const QString operation = QStringLiteral("prepareShotDownload");
-    auto* history = m_controller->shotHistory();
+    auto* history = m_controller.shotHistory();
     if (!history || !history->isReady() || !QCoreApplication::instance()) {
         finish(requestId, operation, false, {}, QStringLiteral("Shot history is unavailable."));
         return;
@@ -431,10 +397,8 @@ void NativeShotReviewActionSource::closeClient(const QString& clientId)
             clearExport(reviewId);
     }
     const auto released = m_sessions.closeClient(clientId);
-    if (m_controller && m_controller->shotUploads()) {
-        for (qint64 shotId : released)
-            m_controller->shotUploads()->releaseUpdates(shotId);
-    }
+    for (qint64 shotId : released)
+        m_controller.shotUploads()->releaseUpdates(shotId);
     synchronizeReviewSessions();
 }
 
@@ -448,19 +412,19 @@ void NativeShotReviewActionSource::finishCarryPreview(const QString& requestId,
     m_pendingCarryPreviews.erase(it);
     const QString operation = QStringLiteral("previewCarryForward");
     const auto baseline = m_reviewBaselines.constFind(request.reviewId);
-    const auto current = m_controller ? m_controller->currentShotReviewSetup() : std::nullopt;
+    const auto current = m_controller.currentShotReviewSetup();
     if (!reason.isEmpty()) {
         finish(requestId, operation, false, {{QStringLiteral("reviewId"), request.reviewId}}, reason);
         return;
     }
-    if (!m_controller || shotId != request.shotId || shot.isEmpty()
+    if (shotId != request.shotId || shot.isEmpty()
         || m_latestCarryPreview.value(request.reviewId) != requestId
-        || request.shotId != m_controller->lastSavedShotId()
+        || request.shotId != m_controller.lastSavedShotId()
         || !m_sessions.owns(request.clientId, request.reviewId, request.shotId)
         || baseline == m_reviewBaselines.cend() || !current
-        || m_controller->reviewOperationInProgress()
-        || m_controller->reviewHasNewerEspressoOperation()
-        || baseline->operationGeneration != m_controller->reviewOperationGeneration()
+        || m_controller.reviewOperationInProgress()
+        || m_controller.reviewHasNewerEspressoOperation()
+        || baseline->operationGeneration != m_controller.reviewOperationGeneration()
         || !baseline->setup.matches(*current)) {
         finish(requestId, operation, true, {{QStringLiteral("reviewId"), request.reviewId},
                                            {QStringLiteral("eligible"), false}});
@@ -521,10 +485,8 @@ void NativeShotReviewActionSource::finishCarryPreview(const QString& requestId,
         ? patch.value(QStringLiteral("bagId")).toLongLong() : current->brew.activeBagId;
     if (bagId <= 0) {
         requestCarryRecipe(requestId, proposed, *current, {});
-    } else if (!m_controller->bagStorage()) {
-        failCarryPreview(requestId, QStringLiteral("The selected bag is unavailable."));
     } else {
-        m_controller->bagStorage()->requestBagWithCompletion(bagId, this,
+        m_controller.bagStorage()->requestBagWithCompletion(bagId, this,
             [this, requestId, proposed, expected = *current](qint64, bool success,
                                                               const QVariantMap& bag, const QString& readReason) {
                 if (!m_pendingCarryPreviews.contains(requestId)) return;
@@ -556,10 +518,8 @@ void NativeShotReviewActionSource::requestCarryRecipe(const QString& requestId,
     const qint64 recipeId = expected.brew.activeRecipeId;
     if (recipeId <= 0) {
         requestCarryEquipment(requestId, proposed, expected, bag, {});
-    } else if (!m_controller || !m_controller->recipeStorage()) {
-        failCarryPreview(requestId, QStringLiteral("The active recipe is unavailable."));
     } else {
-        m_controller->recipeStorage()->requestRecipeWithCompletion(recipeId, this,
+        m_controller.recipeStorage()->requestRecipeWithCompletion(recipeId, this,
             [this, requestId, proposed, expected, bag](qint64, bool success,
                                                        const QVariantMap& recipe, const QString& reason) {
                 if (!m_pendingCarryPreviews.contains(requestId)) return;
@@ -583,10 +543,8 @@ void NativeShotReviewActionSource::requestCarryEquipment(const QString& requestI
     const qint64 equipmentId = patch.value(QStringLiteral("equipmentId"), expected.brew.activeEquipmentId).toLongLong();
     if (equipmentId <= 0 || (!patch.contains(QStringLiteral("grinderSetting")) && !patch.contains(QStringLiteral("rpm")))) {
         completeCarryPreview(requestId, proposed, expected, bag, recipe, {});
-    } else if (!m_controller || !m_controller->equipmentStorage()) {
-        failCarryPreview(requestId, QStringLiteral("The selected equipment is unavailable."));
     } else {
-        m_controller->equipmentStorage()->requestPackageWithCompletion(equipmentId, this,
+        m_controller.equipmentStorage()->requestPackageWithCompletion(equipmentId, this,
             [this, requestId, proposed, expected, bag, recipe](qint64, bool success,
                                                              const QVariantMap& equipment, const QString& reason) {
                 if (!m_pendingCarryPreviews.contains(requestId)) return;
@@ -611,14 +569,14 @@ void NativeShotReviewActionSource::completeCarryPreview(const QString& requestId
     const PendingCarryPreview request = it.value();
     m_pendingCarryPreviews.erase(it);
     const auto baseline = m_reviewBaselines.constFind(request.reviewId);
-    const auto current = m_controller ? m_controller->currentShotReviewSetup() : std::nullopt;
-    if (!m_controller || !current || m_latestCarryPreview.value(request.reviewId) != requestId
+    const auto current = m_controller.currentShotReviewSetup();
+    if (!current || m_latestCarryPreview.value(request.reviewId) != requestId
         || request.shotChanged || request.recordChanged
         || !m_sessions.owns(request.clientId, request.reviewId, request.shotId)
-        || request.shotId != m_controller->lastSavedShotId()
-        || baseline == m_reviewBaselines.cend() || m_controller->reviewOperationInProgress()
-        || m_controller->reviewHasNewerEspressoOperation()
-        || baseline->operationGeneration != m_controller->reviewOperationGeneration()
+        || request.shotId != m_controller.lastSavedShotId()
+        || baseline == m_reviewBaselines.cend() || m_controller.reviewOperationInProgress()
+        || m_controller.reviewHasNewerEspressoOperation()
+        || baseline->operationGeneration != m_controller.reviewOperationGeneration()
         || !baseline->setup.matches(*current) || !expected.matches(*current)) {
         finish(requestId, QStringLiteral("previewCarryForward"), true,
                {{QStringLiteral("reviewId"), request.reviewId}, {QStringLiteral("eligible"), false}});
@@ -651,10 +609,9 @@ void NativeShotReviewActionSource::completeCarryPreview(const QString& requestId
 
 void NativeShotReviewActionSource::synchronizeReviewSessions()
 {
-    if (m_bleManager)
-        m_bleManager->setRefractometerHunt(m_sessions.hasActiveReviews());
-    if (!m_sessions.hasActiveReviews() && !m_sessions.measuring() && m_refractometer)
-        m_refractometer->disconnectFromDevice();
+    m_bleManager.setRefractometerHunt(m_sessions.hasActiveReviews());
+    if (!m_sessions.hasActiveReviews() && !m_sessions.measuring())
+        m_refractometer.disconnectFromDevice();
     publishRefractometerState();
 }
 
@@ -662,13 +619,13 @@ bool NativeShotReviewActionSource::carryApplyCurrent(const QString& clientId, co
                                                      const QString& proposalId, qint64 shotId,
                                                      const ShotReviewSetup& expected, quint64 operation) const
 {
-    const auto current = m_controller ? m_controller->currentShotReviewSetup() : std::nullopt;
+    const auto current = m_controller.currentShotReviewSetup();
     const auto proposal = m_reviewProposals.constFind(reviewId);
     return proposal != m_reviewProposals.cend() && proposal->requestId == proposalId
-        && m_controller && current && m_sessions.owns(clientId, reviewId, shotId)
-        && m_controller->lastSavedShotId() == shotId && !m_controller->reviewOperationInProgress()
-        && !m_controller->reviewHasNewerEspressoOperation()
-        && m_controller->reviewOperationGeneration() == operation && expected.matches(*current);
+        && current && m_sessions.owns(clientId, reviewId, shotId)
+        && m_controller.lastSavedShotId() == shotId && !m_controller.reviewOperationInProgress()
+        && !m_controller.reviewHasNewerEspressoOperation()
+        && m_controller.reviewOperationGeneration() == operation && expected.matches(*current);
 }
 
 void NativeShotReviewActionSource::completeMeasurement()
@@ -689,30 +646,20 @@ bool NativeShotReviewActionSource::validRequestId(const QString& requestId) cons
 
 void NativeShotReviewActionSource::publishUploadState()
 {
-    if (!m_controller)
-        return;
-    const bool visualizer = m_controller->visualizer() && m_controller->visualizer()->isUploading();
-    const bool decent = m_controller->decentUploader() && m_controller->decentUploader()->uploading();
-    const QString status = m_controller->visualizer()
-        ? m_controller->visualizer()->lastUploadStatus() : QString();
+    const bool visualizer = m_controller.visualizer()->isUploading();
+    const bool decent = m_controller.decentUploader()->uploading();
+    const QString status = m_controller.visualizer()->lastUploadStatus();
     if (visualizerUploading() != visualizer) {
         setVisualizerUploading(visualizer);
     }
     if (decentUploading() != decent) {
         setDecentUploading(decent);
     }
-    if (m_controller->decentUploader()) {
-        const auto* uploader = m_controller->decentUploader();
-        setDecentLastShotId(uploader->lastShotId());
-        setDecentLastHttpStatus(uploader->lastHttpStatus());
-        setDecentLastSerial(uploader->lastSerial());
-        setDecentResultCode(uploadResultCode(uploader->lastResult()));
-    } else {
-        setDecentLastShotId(0);
-        setDecentLastHttpStatus(0);
-        setDecentLastSerial({});
-        setDecentResultCode(QStringLiteral("none"));
-    }
+    const auto* uploader = m_controller.decentUploader();
+    setDecentLastShotId(uploader->lastShotId());
+    setDecentLastHttpStatus(uploader->lastHttpStatus());
+    setDecentLastSerial(uploader->lastSerial());
+    setDecentResultCode(uploadResultCode(uploader->lastResult()));
     if (visualizerLastUploadStatus() != status) {
         setVisualizerLastUploadStatus(status);
     }
@@ -731,24 +678,20 @@ void NativeShotReviewActionSource::setRemoteAccess(RemoteAccess* remoteAccess)
 
 void NativeShotReviewActionSource::publishState()
 {
-    if (m_settings) {
-        setVisualizerActive(m_settings->visualizer() && m_settings->visualizer()->visualizerActive());
-        setDecentActive(m_settings->decent() && m_settings->decent()->active());
-        setDiscussShotUrl(m_settings->network() ? m_settings->network()->discussShotUrl() : QString());
-        const auto* network = m_settings->network();
-        setDiscussEnabled(network && network->discussShotApp() != network->discussAppNone());
-        setDiscussReady(network && (network->discussShotApp() != network->discussAppClaudeDesktop()
-            || !network->claudeRcSessionUrl().isEmpty()));
-        if (network && m_settings->mcp()) {
-            const bool localMcpServing = m_settings->mcp()->mcpEnabled() && network->shotServerEnabled();
-            const bool remoteConnectorLive = m_remoteAccess && !m_remoteAccess->connectorUrl().isEmpty();
-            setDiscussAppReadsShot(SettingsNetwork::discussAppReadsShot(
-                network->discussShotApp(), localMcpServing, remoteConnectorLive));
-        }
-    }
-    if (m_controller && m_controller->aiManager()) {
-        setAiConfigured(m_controller->aiManager()->isConfigured());
-        setAiAnalyzing(m_controller->aiManager()->isAnalyzing());
+    const auto* network = m_settings.network();
+    setVisualizerActive(m_settings.visualizer()->visualizerActive());
+    setDecentActive(m_settings.decent()->active());
+    setDiscussShotUrl(network->discussShotUrl());
+    setDiscussEnabled(network->discussShotApp() != network->discussAppNone());
+    setDiscussReady(network->discussShotApp() != network->discussAppClaudeDesktop()
+        || !network->claudeRcSessionUrl().isEmpty());
+    const bool localMcpServing = m_settings.mcp()->mcpEnabled() && network->shotServerEnabled();
+    const bool remoteConnectorLive = m_remoteAccess && !m_remoteAccess->connectorUrl().isEmpty();
+    setDiscussAppReadsShot(SettingsNetwork::discussAppReadsShot(
+        network->discussShotApp(), localMcpServing, remoteConnectorLive));
+    if (m_controller.aiManager()) {
+        setAiConfigured(m_controller.aiManager()->isConfigured());
+        setAiAnalyzing(m_controller.aiManager()->isAnalyzing());
     }
     publishUploadState();
     publishRefractometerState();
@@ -781,18 +724,10 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
                {{QStringLiteral("reviewId"), requestReviewId}}, reason);
     };
     const QString clientId = arguments.take(QStringLiteral("clientId")).toString();
-    if (!m_controller) {
-        fail(QStringLiteral("Review actions are unavailable."));
-        return;
-    }
 
     if (operation == QLatin1String("refractometerHunt")
         || operation == QLatin1String("scanForDevices")
         || operation == QLatin1String("requestRefractometerMeasurement")) {
-        if (!m_bleManager || !m_refractometer) {
-            fail(QStringLiteral("Refractometer controls are unavailable."));
-            return;
-        }
         const QString reviewId = arguments.take(QStringLiteral("reviewId")).toString();
         if (!m_sessions.owns(clientId, reviewId)) {
             fail(QStringLiteral("The shot review is no longer active."));
@@ -812,14 +747,14 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
                 return;
             }
             if (operation == QLatin1String("scanForDevices"))
-                m_bleManager->scanForDevices();
-            else if (m_sessions.measuring() || !m_refractometer->connected()
+                m_bleManager.scanForDevices();
+            else if (m_sessions.measuring() || !m_refractometer.connected()
                      || !m_sessions.beginMeasurement(clientId, reviewId)) {
                 fail(QStringLiteral("The refractometer is unavailable or another review is measuring."));
                 return;
             } else {
                 publishRefractometerState();
-                m_refractometer->requestMeasurement();
+                m_refractometer.requestMeasurement();
             }
         }
         publishRefractometerState();
@@ -883,11 +818,11 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
     }
     if (operation == QLatin1String("hold") || operation == QLatin1String("release")) {
         const QString reviewId = arguments.take(QStringLiteral("reviewId")).toString();
-        if (arguments.size() != 1 || !readShotId(&shotId) || !m_controller->shotUploads()) {
+        if (arguments.size() != 1 || !readShotId(&shotId)) {
             fail(QStringLiteral("Invalid review lease."));
             return;
         }
-        auto* uploads = m_controller->shotUploads();
+        auto* uploads = m_controller.shotUploads();
         if (operation == QLatin1String("hold")) {
             const auto held = m_sessions.hold(clientId, reviewId, shotId);
             if (held == ShotReviewSessions::Hold::Rejected) {
@@ -897,9 +832,9 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
             if (held != ShotReviewSessions::Hold::Existing) {
                 // The fallback is captured once per review, not on each later
                 // eligibility check, so edits made while the page is open count.
-                if (const auto baseline = m_controller->shotReviewBaseline(shotId))
+                if (const auto baseline = m_controller.shotReviewBaseline(shotId))
                     m_reviewBaselines.insert(reviewId, {clientId, shotId, *baseline,
-                                                       m_controller->reviewOperationGeneration()});
+                                                       m_controller.reviewOperationGeneration()});
             }
             if (held == ShotReviewSessions::Hold::FirstForShot) uploads->holdUpdates(shotId);
         } else {
@@ -932,7 +867,7 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
         const ReviewProposal proposal = proposalIt.value();
         const qint64 reviewedShot = baselineIt->shotId;
         const quint64 generation = baselineIt->operationGeneration;
-        const QString path = m_controller->shotHistory()->databasePath();
+        const QString path = m_controller.shotHistory()->databasePath();
         // Keep the token until completion so record-change events can cancel
         // an apply even after its database transaction has committed.
         m_carryApplyBusy = true;
@@ -954,7 +889,7 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
                             if (self) QMetaObject::invokeMethod(self, [&] {
                                 published = self && self->carryApplyCurrent(clientId, reviewId, proposal.requestId, reviewedShot,
                                                                            proposal.expected, generation)
-                                    && self->m_controller->publishShotReviewPatch(proposal.patch, bag, recipe);
+                                    && self->m_controller.publishShotReviewPatch(proposal.patch, bag, recipe);
                             }, Qt::BlockingQueuedConnection);
                             return published;
                         });
@@ -972,14 +907,14 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
                         const QVariantMap& plan = proposal.persistentPlan;
                         const bool beanCarried = plan.value(QStringLiteral("beanFromShot")).toBool();
                         if (beanCarried || !plan.value(QStringLiteral("bagPatch")).toMap().isEmpty())
-                            emit self->m_controller->bagStorage()->bagsChanged();
+                            emit self->m_controller.bagStorage()->bagsChanged();
                         if (beanCarried)
-                            emit self->m_controller->bagStorage()->bagVisualizerFieldsChanged(
+                            emit self->m_controller.bagStorage()->bagVisualizerFieldsChanged(
                                 plan.value(QStringLiteral("bagId")).toLongLong());
                         if (!proposal.persistentPlan.value(QStringLiteral("recipePatch")).toMap().isEmpty())
-                            emit self->m_controller->recipeStorage()->recipesChanged();
+                            emit self->m_controller.recipeStorage()->recipesChanged();
                         if (!proposal.persistentPlan.value(QStringLiteral("equipmentPatch")).toMap().isEmpty())
-                            self->m_controller->equipmentStorage()->notifyPackagesChangedExternally();
+                            self->m_controller.equipmentStorage()->notifyPackagesChangedExternally();
                     }
                     self->finish(requestId, QStringLiteral("applyCarryForward"), error.isEmpty(),
                                  {{QStringLiteral("reviewId"), reviewId}}, error);
@@ -996,14 +931,13 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
                 QStringLiteral("shotId"), QStringLiteral("metadata")})
             || !shotOk || requestedShot <= 0 || !m_sessions.owns(clientId, reviewId, requestedShot)
             || !ShotHistoryStorage::validateShotMetadataRequest(metadata)
-            || !m_controller->shotHistory() || !m_controller->shotHistory()->isReady()
-            || !m_controller->shotUploads()) {
+            || !m_controller.shotHistory()->isReady()) {
             fail(QStringLiteral("The shot update is unavailable."));
             return;
         }
         m_pendingReviewShotWrites.insert(requestId, requestedShot);
-        m_controller->shotUploads()->expectHeldEdit(requestedShot, requestId);
-        m_controller->shotHistory()->requestUpdateShotMetadataForRequest(requestId, requestedShot, metadata);
+        m_controller.shotUploads()->expectHeldEdit(requestedShot, requestId);
+        m_controller.shotHistory()->requestUpdateShotMetadataForRequest(requestId, requestedShot, metadata);
         return;
     }
     if (operation == QLatin1String("previewCarryForward")) {
@@ -1017,7 +951,7 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
             return;
         }
         m_reviewProposals.remove(reviewId);
-        if (!m_controller->shotHistory() || !m_controller->shotHistory()->isReady()) {
+        if (!m_controller.shotHistory()->isReady()) {
             fail(QStringLiteral("Shot history is unavailable."));
             return;
         }
@@ -1025,7 +959,7 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
             arguments.value(QStringLiteral("opening")).toMap(),
             arguments.value(QStringLiteral("saved")).toMap(), false, false});
         m_latestCarryPreview.insert(reviewId, requestId);
-        m_controller->shotHistory()->requestShotForRequest(requestId, requestedShot);
+        m_controller.shotHistory()->requestShotForRequest(requestId, requestedShot);
         return;
     }
     if (operation == QLatin1String("upload")
@@ -1035,18 +969,9 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
             return;
         }
         if (operation == QLatin1String("refreshVisualizer")) {
-            if (!m_controller->visualizerSync()) {
-                fail(QStringLiteral("Visualizer sync is unavailable."));
-                return;
-            }
-            m_controller->visualizerSync()->refreshShot(shotId);
+            m_controller.visualizerSync()->refreshShot(shotId);
         } else {
-            auto* uploads = m_controller->shotUploads();
-            if (!uploads) {
-                fail(QStringLiteral("Shot uploads are unavailable."));
-                return;
-            }
-            uploads->uploadNow(shotId);
+            m_controller.shotUploads()->uploadNow(shotId);
         }
         finish(requestId, operation, true);
         return;
@@ -1058,7 +983,7 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
             fail(QStringLiteral("Invalid shot analysis request."));
             return;
         }
-        auto* ai = m_controller->aiManager();
+        auto* ai = m_controller.aiManager();
         if (!ai) {
             fail(QStringLiteral("Shot analysis is unavailable."));
             return;

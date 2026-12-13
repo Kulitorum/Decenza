@@ -42,7 +42,7 @@ private slots:
         settings.ai()->setOpenaiApiKey(QStringLiteral("fixture-openai-secret"));
         settings.mcp()->setRemoteMcpEnabled(true);
 
-        const QVariantMap snapshot = AISettingsSnapshot::fromSettings(&settings);
+        const QVariantMap snapshot = AISettingsSnapshot::fromSettings(settings);
         settings.ai()->setOpenaiApiKey(oldOpenAI);
         settings.mcp()->setRemoteMcpEnabled(oldRemoteEnabled);
         QVERIFY(snapshot.value(QStringLiteral("hasOpenaiApiKey")).toBool());

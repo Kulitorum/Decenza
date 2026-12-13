@@ -14,7 +14,7 @@ class NativeLiveShotGraphSource final : public LiveShotGraphStateSimpleSource
 {
     Q_OBJECT
 public:
-    NativeLiveShotGraphSource(ShotDataModel* model, ProfileManager* profiles,
+    NativeLiveShotGraphSource(ShotDataModel& model, ProfileManager* profiles,
                               MachineState* machineState, QObject* parent = nullptr);
 
     void setIdentity(const QString& packageId, const QString& hostId);
@@ -27,7 +27,7 @@ private:
     void publishModelChanges();
     bool payloadWithinLimit(const QVariantMap& payload) const;
 
-    QPointer<ShotDataModel> m_model;
+    ShotDataModel& m_model;
     QPointer<ProfileManager> m_profiles;
     QPointer<MachineState> m_machineState;
     QVariantMap m_lastMetadata;

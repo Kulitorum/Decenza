@@ -203,7 +203,7 @@ private slots:
         storage.initialize(databasePath);
         SettingsDye dye;
         dye.setBagStorage(&storage);
-        NativeBagServiceSource source(&storage, &dye);
+        NativeBagServiceSource source(storage, dye);
 
         QRemoteObjectHost host;
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
@@ -308,7 +308,7 @@ private slots:
         storage.initialize(databasePath);
         SettingsDye dye;
         dye.setBagStorage(&storage);
-        NativeBagServiceSource source(&storage, &dye);
+        NativeBagServiceSource source(storage, dye);
         QRemoteObjectHost host;
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<BagStateSourceAPI>(&source));
@@ -473,7 +473,7 @@ private slots:
         storage.initialize(databasePath);
         SettingsDye dye;
         dye.setBagStorage(&storage);
-        NativeBagServiceSource source(&storage, &dye);
+        NativeBagServiceSource source(storage, dye);
 
         QRemoteObjectHost host;
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));

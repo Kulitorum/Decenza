@@ -216,7 +216,7 @@ private slots:
     {
         Settings settings;
         WidgetLibrary library(&settings);
-        NativeLibraryServiceSource source(&library, &settings);
+        NativeLibraryServiceSource source(library, settings);
         QSignalSpy completed(&source, &NativeLibraryServiceSource::operationCompleted);
         QVERIFY(completed.isValid());
 

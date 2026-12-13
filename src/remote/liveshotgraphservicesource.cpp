@@ -33,59 +33,59 @@ QVariantList pointList(const QVector<QPointF>& points)
     return values;
 }
 
-QVariantMap goals(const ShotDataModel* model)
+QVariantMap goals(const ShotDataModel& model)
 {
     QVariantList pressure;
-    for (const auto& segment : model->pressureGoalSegmentsData())
+    for (const auto& segment : model.pressureGoalSegmentsData())
         pressure.append(QVariant::fromValue(pointList(segment)));
     QVariantList flow;
-    for (const auto& segment : model->flowGoalSegmentsData())
+    for (const auto& segment : model.flowGoalSegmentsData())
         flow.append(QVariant::fromValue(pointList(segment)));
     return {
         {QStringLiteral("pressureGoalPoints"), pressure},
         {QStringLiteral("flowGoalPoints"), flow},
-        {QStringLiteral("temperatureGoalPoints"), pointList(model->temperatureGoalData())},
-        {QStringLiteral("temperatureMixGoalPoints"), pointList(model->temperatureMixGoalData())}
+        {QStringLiteral("temperatureGoalPoints"), pointList(model.temperatureGoalData())},
+        {QStringLiteral("temperatureMixGoalPoints"), pointList(model.temperatureMixGoalData())}
     };
 }
 
-bool goalsWithinLimit(const ShotDataModel* model)
+bool goalsWithinLimit(const ShotDataModel& model)
 {
     qsizetype pressureCount = 0;
-    for (const auto& segment : model->pressureGoalSegmentsData())
+    for (const auto& segment : model.pressureGoalSegmentsData())
         pressureCount += segment.size();
     qsizetype flowCount = 0;
-    for (const auto& segment : model->flowGoalSegmentsData())
+    for (const auto& segment : model.flowGoalSegmentsData())
         flowCount += segment.size();
     return pressureCount <= FastLineRenderer::MAX_POINTS
         && flowCount <= FastLineRenderer::MAX_POINTS
-        && model->temperatureGoalData().size() <= FastLineRenderer::MAX_POINTS
-        && model->temperatureMixGoalData().size() <= FastLineRenderer::MAX_POINTS;
+        && model.temperatureGoalData().size() <= FastLineRenderer::MAX_POINTS
+        && model.temperatureMixGoalData().size() <= FastLineRenderer::MAX_POINTS;
 }
 
-QVariantList markers(const ShotDataModel* model)
+QVariantList markers(const ShotDataModel& model)
 {
-    return model->phaseMarkersVariant();
+    return model.phaseMarkersVariant();
 }
 
-QVariantMap metadata(const ShotDataModel* model, const ProfileManager* profiles,
+QVariantMap metadata(const ShotDataModel& model, const ProfileManager* profiles,
                      const MachineState* machineState)
 {
     return {
-        {QStringLiteral("rawTime"), model->rawTime()},
-        {QStringLiteral("maxTime"), model->maxTime()},
-        {QStringLiteral("stopTime"), model->stopTime()},
-        {QStringLiteral("weightAtStop"), model->weightAtStop()},
-        {QStringLiteral("finalWeight"), model->finalWeight()},
+        {QStringLiteral("rawTime"), model.rawTime()},
+        {QStringLiteral("maxTime"), model.maxTime()},
+        {QStringLiteral("stopTime"), model.stopTime()},
+        {QStringLiteral("weightAtStop"), model.weightAtStop()},
+        {QStringLiteral("finalWeight"), model.finalWeight()},
         {QStringLiteral("profileTargetWeight"), profiles ? profiles->targetWeight() : 0.0},
         {QStringLiteral("machineTargetWeight"), machineState ? machineState->targetWeight() : 0.0},
-        {QStringLiteral("portalEcMin"), model->portalEcMin()},
-        {QStringLiteral("portalEcMax"), model->portalEcMax()}
+        {QStringLiteral("portalEcMin"), model.portalEcMin()},
+        {QStringLiteral("portalEcMax"), model.portalEcMax()}
     };
 }
 } // namespace
 
-NativeLiveShotGraphSource::NativeLiveShotGraphSource(ShotDataModel* model,
+NativeLiveShotGraphSource::NativeLiveShotGraphSource(ShotDataModel& model,
                                                      ProfileManager* profiles,
                                                      MachineState* machineState,
                                                      QObject* parent)
@@ -94,31 +94,29 @@ NativeLiveShotGraphSource::NativeLiveShotGraphSource(ShotDataModel* model,
     , m_profiles(profiles)
     , m_machineState(machineState)
 {
-    if (m_model) {
-        m_pressureGoalCursors.fill(0, m_model->pressureGoalSegmentsData().size());
-        m_flowGoalCursors.fill(0, m_model->flowGoalSegmentsData().size());
-        m_lastMarkers = markers(m_model);
-        m_lastMetadata = metadata(m_model, m_profiles, m_machineState);
-        m_lastPortalCount = m_model->portalSampleCount();
-        connect(m_model, &ShotDataModel::flushed,
-                this, &NativeLiveShotGraphSource::publishModelChanges);
-        connect(m_model, &ShotDataModel::cleared,
-                this, &NativeLiveShotGraphSource::resetEpoch);
-        connect(m_model, &ShotDataModel::weightDataCleared,
-                this, &NativeLiveShotGraphSource::resetEpoch);
-        connect(m_model, &ShotDataModel::graphCorrectionFinished,
-                this, &NativeLiveShotGraphSource::resetEpoch);
-        connect(m_model, &ShotDataModel::phaseMarkersChanged,
-                this, [this] { publishModelChanges(); });
-        connect(m_model, &ShotDataModel::stopTimeChanged,
-                this, [this] { publishModelChanges(); });
-        connect(m_model, &ShotDataModel::weightAtStopChanged,
-                this, [this] { publishModelChanges(); });
-        connect(m_model, &ShotDataModel::finalWeightChanged,
-                this, [this] { publishModelChanges(); });
-        connect(m_model, &ShotDataModel::portalSampleAdded,
-                this, [this] { publishModelChanges(); });
-    }
+    m_pressureGoalCursors.fill(0, m_model.pressureGoalSegmentsData().size());
+    m_flowGoalCursors.fill(0, m_model.flowGoalSegmentsData().size());
+    m_lastMarkers = markers(m_model);
+    m_lastMetadata = metadata(m_model, m_profiles, m_machineState);
+    m_lastPortalCount = m_model.portalSampleCount();
+    connect(&m_model, &ShotDataModel::flushed,
+            this, &NativeLiveShotGraphSource::publishModelChanges);
+    connect(&m_model, &ShotDataModel::cleared,
+            this, &NativeLiveShotGraphSource::resetEpoch);
+    connect(&m_model, &ShotDataModel::weightDataCleared,
+            this, &NativeLiveShotGraphSource::resetEpoch);
+    connect(&m_model, &ShotDataModel::graphCorrectionFinished,
+            this, &NativeLiveShotGraphSource::resetEpoch);
+    connect(&m_model, &ShotDataModel::phaseMarkersChanged,
+            this, [this] { publishModelChanges(); });
+    connect(&m_model, &ShotDataModel::stopTimeChanged,
+            this, [this] { publishModelChanges(); });
+    connect(&m_model, &ShotDataModel::weightAtStopChanged,
+            this, [this] { publishModelChanges(); });
+    connect(&m_model, &ShotDataModel::finalWeightChanged,
+            this, [this] { publishModelChanges(); });
+    connect(&m_model, &ShotDataModel::portalSampleAdded,
+            this, [this] { publishModelChanges(); });
     if (m_profiles)
         connect(m_profiles, &ProfileManager::targetWeightChanged,
                 this, [this] { publishModelChanges(); });
@@ -126,17 +124,15 @@ NativeLiveShotGraphSource::NativeLiveShotGraphSource(ShotDataModel* model,
         connect(m_machineState, &MachineState::targetWeightChanged,
                 this, [this] { publishModelChanges(); });
 
-    if (m_model) {
-        m_lastPressure = m_model->pressureData().size();
-        m_lastFlow = m_model->flowData().size();
-        m_lastTemperature = m_model->temperatureData().size();
-        m_lastTemperatureMix = m_model->temperatureMixData().size();
-        m_lastWeight = m_model->weightData().size();
-        m_lastWeightFlow = m_model->weightFlowRateData().size();
-        m_lastResistance = m_model->resistanceData().size();
-        m_lastConductance = m_model->conductanceData().size();
-        m_lastDarcyResistance = m_model->darcyResistanceData().size();
-    }
+    m_lastPressure = m_model.pressureData().size();
+    m_lastFlow = m_model.flowData().size();
+    m_lastTemperature = m_model.temperatureData().size();
+    m_lastTemperatureMix = m_model.temperatureMixData().size();
+    m_lastWeight = m_model.weightData().size();
+    m_lastWeightFlow = m_model.weightFlowRateData().size();
+    m_lastResistance = m_model.resistanceData().size();
+    m_lastConductance = m_model.conductanceData().size();
+    m_lastDarcyResistance = m_model.darcyResistanceData().size();
 }
 
 void NativeLiveShotGraphSource::setIdentity(const QString& packageId, const QString& hostId)
@@ -145,7 +141,7 @@ void NativeLiveShotGraphSource::setIdentity(const QString& packageId, const QStr
         return;
     setPackageId(packageId);
     setHostId(hostId);
-    setReady(!packageId.isEmpty() && !hostId.isEmpty() && m_model);
+    setReady(!packageId.isEmpty() && !hostId.isEmpty());
     resetEpoch();
 }
 
@@ -170,30 +166,30 @@ void NativeLiveShotGraphSource::requestSnapshot(QString requestId)
 
 QVariantMap NativeLiveShotGraphSource::captureSnapshot(QString* error) const
 {
-    if (!m_model || !ready()) {
+    if (!ready()) {
         if (error) *error = QStringLiteral("Live graph is not ready.");
         return {};
     }
     const auto withinSeriesLimit = [](qsizetype count) {
         return count >= 0 && count <= FastLineRenderer::MAX_POINTS;
     };
-    if (!withinSeriesLimit(m_model->pressureData().size())
-        || !withinSeriesLimit(m_model->flowData().size())
-        || !withinSeriesLimit(m_model->temperatureData().size())
-        || !withinSeriesLimit(m_model->temperatureMixData().size())
-        || !withinSeriesLimit(m_model->weightData().size())
-        || !withinSeriesLimit(m_model->weightFlowRateData().size())
-        || !withinSeriesLimit(m_model->resistanceData().size())
-        || !withinSeriesLimit(m_model->conductanceData().size())
-        || !withinSeriesLimit(m_model->darcyResistanceData().size())
-        || !withinSeriesLimit(m_model->portalSampleCount())
-        || m_model->phaseMarkersList().size() > 512
+    if (!withinSeriesLimit(m_model.pressureData().size())
+        || !withinSeriesLimit(m_model.flowData().size())
+        || !withinSeriesLimit(m_model.temperatureData().size())
+        || !withinSeriesLimit(m_model.temperatureMixData().size())
+        || !withinSeriesLimit(m_model.weightData().size())
+        || !withinSeriesLimit(m_model.weightFlowRateData().size())
+        || !withinSeriesLimit(m_model.resistanceData().size())
+        || !withinSeriesLimit(m_model.conductanceData().size())
+        || !withinSeriesLimit(m_model.darcyResistanceData().size())
+        || !withinSeriesLimit(m_model.portalSampleCount())
+        || m_model.phaseMarkersList().size() > 512
         || !goalsWithinLimit(m_model)) {
         if (error) *error = QStringLiteral("Live graph exceeds its point or marker limit.");
         return {};
     }
     double previousPortalTime = -1.0;
-    for (const PortalSample& sample : m_model->portalSamples()) {
+    for (const PortalSample& sample : m_model.portalSamples()) {
         if (!PortalSamples::valid(sample.time, sample.ecRaw, sample.temperatureC,
                                   previousPortalTime)) {
             if (error) *error = QStringLiteral("Live graph contains invalid portal samples.");
@@ -203,28 +199,28 @@ QVariantMap NativeLiveShotGraphSource::captureSnapshot(QString* error) const
     }
 
     QVariantMap series{
-        {QStringLiteral("pressure"), pointList(m_model->pressureData())},
-        {QStringLiteral("flow"), pointList(m_model->flowData())},
-        {QStringLiteral("temperature"), pointList(m_model->temperatureData())},
-        {QStringLiteral("temperatureMix"), pointList(m_model->temperatureMixData())},
-        {QStringLiteral("weight"), pointList(m_model->weightData())},
-        {QStringLiteral("weightFlow"), pointList(m_model->weightFlowRateData())},
-        {QStringLiteral("resistance"), pointList(m_model->resistanceData())},
-        {QStringLiteral("conductance"), pointList(m_model->conductanceData())},
-        {QStringLiteral("darcyResistance"), pointList(m_model->darcyResistanceData())}
+        {QStringLiteral("pressure"), pointList(m_model.pressureData())},
+        {QStringLiteral("flow"), pointList(m_model.flowData())},
+        {QStringLiteral("temperature"), pointList(m_model.temperatureData())},
+        {QStringLiteral("temperatureMix"), pointList(m_model.temperatureMixData())},
+        {QStringLiteral("weight"), pointList(m_model.weightData())},
+        {QStringLiteral("weightFlow"), pointList(m_model.weightFlowRateData())},
+        {QStringLiteral("resistance"), pointList(m_model.resistanceData())},
+        {QStringLiteral("conductance"), pointList(m_model.conductanceData())},
+        {QStringLiteral("darcyResistance"), pointList(m_model.darcyResistanceData())}
     };
     QVariantMap snapshot{
         {QStringLiteral("series"), series},
-        {QStringLiteral("rawTime"), m_model->rawTime()},
-        {QStringLiteral("maxTime"), m_model->maxTime()},
-        {QStringLiteral("stopTime"), m_model->stopTime()},
-        {QStringLiteral("weightAtStop"), m_model->weightAtStop()},
-        {QStringLiteral("finalWeight"), m_model->finalWeight()},
+        {QStringLiteral("rawTime"), m_model.rawTime()},
+        {QStringLiteral("maxTime"), m_model.maxTime()},
+        {QStringLiteral("stopTime"), m_model.stopTime()},
+        {QStringLiteral("weightAtStop"), m_model.weightAtStop()},
+        {QStringLiteral("finalWeight"), m_model.finalWeight()},
         {QStringLiteral("phaseMarkers"), markers(m_model)},
-        {QStringLiteral("portalSamples"), m_model->portalSamplesVariant()},
-        {QStringLiteral("portalSampleCount"), m_model->portalSampleCount()},
-        {QStringLiteral("portalEcMin"), m_model->portalEcMin()},
-        {QStringLiteral("portalEcMax"), m_model->portalEcMax()},
+        {QStringLiteral("portalSamples"), m_model.portalSamplesVariant()},
+        {QStringLiteral("portalSampleCount"), m_model.portalSampleCount()},
+        {QStringLiteral("portalEcMin"), m_model.portalEcMin()},
+        {QStringLiteral("portalEcMax"), m_model.portalEcMax()},
         {QStringLiteral("profileTargetWeight"), m_profiles ? m_profiles->targetWeight() : 0.0},
         {QStringLiteral("machineTargetWeight"), m_machineState ? m_machineState->targetWeight() : 0.0}
     };
@@ -260,30 +256,28 @@ void NativeLiveShotGraphSource::resetEpoch()
         }
         setEpoch(epoch() + 1);
         setSequence(0);
-        if (m_model) {
-            m_lastPressure = m_model->pressureData().size();
-            m_lastFlow = m_model->flowData().size();
-            m_lastTemperature = m_model->temperatureData().size();
-            m_lastTemperatureMix = m_model->temperatureMixData().size();
-            m_lastWeight = m_model->weightData().size();
-            m_lastWeightFlow = m_model->weightFlowRateData().size();
-            m_lastResistance = m_model->resistanceData().size();
-            m_lastConductance = m_model->conductanceData().size();
-            m_lastDarcyResistance = m_model->darcyResistanceData().size();
-            m_lastPortalCount = m_model->portalSampleCount();
-            m_pressureGoalCursors.fill(0, m_model->pressureGoalSegmentsData().size());
-            const auto& pressureSegments = m_model->pressureGoalSegmentsData();
-            for (qsizetype i = 0; i < pressureSegments.size(); ++i)
-                m_pressureGoalCursors[i] = pressureSegments.at(i).size();
-            m_flowGoalCursors.fill(0, m_model->flowGoalSegmentsData().size());
-            const auto& flowSegments = m_model->flowGoalSegmentsData();
-            for (qsizetype i = 0; i < flowSegments.size(); ++i)
-                m_flowGoalCursors[i] = flowSegments.at(i).size();
-            m_temperatureGoalCursor = m_model->temperatureGoalData().size();
-            m_temperatureMixGoalCursor = m_model->temperatureMixGoalData().size();
-            m_lastMarkers = markers(m_model);
-            m_lastMetadata = metadata(m_model, m_profiles, m_machineState);
-        }
+        m_lastPressure = m_model.pressureData().size();
+        m_lastFlow = m_model.flowData().size();
+        m_lastTemperature = m_model.temperatureData().size();
+        m_lastTemperatureMix = m_model.temperatureMixData().size();
+        m_lastWeight = m_model.weightData().size();
+        m_lastWeightFlow = m_model.weightFlowRateData().size();
+        m_lastResistance = m_model.resistanceData().size();
+        m_lastConductance = m_model.conductanceData().size();
+        m_lastDarcyResistance = m_model.darcyResistanceData().size();
+        m_lastPortalCount = m_model.portalSampleCount();
+        m_pressureGoalCursors.fill(0, m_model.pressureGoalSegmentsData().size());
+        const auto& pressureSegments = m_model.pressureGoalSegmentsData();
+        for (qsizetype i = 0; i < pressureSegments.size(); ++i)
+            m_pressureGoalCursors[i] = pressureSegments.at(i).size();
+        m_flowGoalCursors.fill(0, m_model.flowGoalSegmentsData().size());
+        const auto& flowSegments = m_model.flowGoalSegmentsData();
+        for (qsizetype i = 0; i < flowSegments.size(); ++i)
+            m_flowGoalCursors[i] = flowSegments.at(i).size();
+        m_temperatureGoalCursor = m_model.temperatureGoalData().size();
+        m_temperatureMixGoalCursor = m_model.temperatureMixGoalData().size();
+        m_lastMarkers = markers(m_model);
+        m_lastMetadata = metadata(m_model, m_profiles, m_machineState);
         QString error;
         const QVariantMap snapshot = captureSnapshot(&error);
         QVariantMap delta{
@@ -329,7 +323,7 @@ void NativeLiveShotGraphSource::publishDelta(QVariantMap fields)
 
 void NativeLiveShotGraphSource::publishModelChanges()
 {
-    if (!m_model || !ready())
+    if (!ready())
         return;
 
     const auto append = [](const QVector<QPointF>& points, qsizetype* cursor,
@@ -349,15 +343,15 @@ void NativeLiveShotGraphSource::publishModelChanges()
 
     QVariantMap fields;
     QVariantMap added;
-    if (!append(m_model->pressureData(), &m_lastPressure, &added, QStringLiteral("pressure"))
-        || !append(m_model->flowData(), &m_lastFlow, &added, QStringLiteral("flow"))
-        || !append(m_model->temperatureData(), &m_lastTemperature, &added, QStringLiteral("temperature"))
-        || !append(m_model->temperatureMixData(), &m_lastTemperatureMix, &added, QStringLiteral("temperatureMix"))
-        || !append(m_model->weightData(), &m_lastWeight, &added, QStringLiteral("weight"))
-        || !append(m_model->weightFlowRateData(), &m_lastWeightFlow, &added, QStringLiteral("weightFlow"))
-        || !append(m_model->resistanceData(), &m_lastResistance, &added, QStringLiteral("resistance"))
-        || !append(m_model->conductanceData(), &m_lastConductance, &added, QStringLiteral("conductance"))
-        || !append(m_model->darcyResistanceData(), &m_lastDarcyResistance, &added, QStringLiteral("darcyResistance"))) {
+    if (!append(m_model.pressureData(), &m_lastPressure, &added, QStringLiteral("pressure"))
+        || !append(m_model.flowData(), &m_lastFlow, &added, QStringLiteral("flow"))
+        || !append(m_model.temperatureData(), &m_lastTemperature, &added, QStringLiteral("temperature"))
+        || !append(m_model.temperatureMixData(), &m_lastTemperatureMix, &added, QStringLiteral("temperatureMix"))
+        || !append(m_model.weightData(), &m_lastWeight, &added, QStringLiteral("weight"))
+        || !append(m_model.weightFlowRateData(), &m_lastWeightFlow, &added, QStringLiteral("weightFlow"))
+        || !append(m_model.resistanceData(), &m_lastResistance, &added, QStringLiteral("resistance"))
+        || !append(m_model.conductanceData(), &m_lastConductance, &added, QStringLiteral("conductance"))
+        || !append(m_model.darcyResistanceData(), &m_lastDarcyResistance, &added, QStringLiteral("darcyResistance"))) {
         resetEpoch();
         return;
     }
@@ -398,9 +392,9 @@ void NativeLiveShotGraphSource::publishModelChanges()
     };
     QVariantList pressureSuffix;
     QVariantList flowSuffix;
-    if (!appendSegments(m_model->pressureGoalSegmentsData(), &m_pressureGoalCursors,
+    if (!appendSegments(m_model.pressureGoalSegmentsData(), &m_pressureGoalCursors,
                         &pressureSuffix)
-        || !appendSegments(m_model->flowGoalSegmentsData(), &m_flowGoalCursors,
+        || !appendSegments(m_model.flowGoalSegmentsData(), &m_flowGoalCursors,
                            &flowSuffix)) {
         resetEpoch();
         return;
@@ -421,9 +415,9 @@ void NativeLiveShotGraphSource::publishModelChanges()
         *cursor = points.size();
         return true;
     };
-    if (!appendLinearGoal(m_model->temperatureGoalData(), &m_temperatureGoalCursor,
+    if (!appendLinearGoal(m_model.temperatureGoalData(), &m_temperatureGoalCursor,
                           &goalAppend, QStringLiteral("temperature"))
-        || !appendLinearGoal(m_model->temperatureMixGoalData(), &m_temperatureMixGoalCursor,
+        || !appendLinearGoal(m_model.temperatureMixGoalData(), &m_temperatureMixGoalCursor,
                              &goalAppend, QStringLiteral("temperatureMix"))) {
         resetEpoch();
         return;
@@ -441,7 +435,7 @@ void NativeLiveShotGraphSource::publishModelChanges()
         m_lastMarkers = currentMarkers;
     }
 
-    const QVector<PortalSample>& currentPortal = m_model->portalSamples();
+    const QVector<PortalSample>& currentPortal = m_model.portalSamples();
     if (currentPortal.size() < m_lastPortalCount
         || currentPortal.size() > FastLineRenderer::MAX_POINTS) {
         resetEpoch();
@@ -461,8 +455,8 @@ void NativeLiveShotGraphSource::publishModelChanges()
         }
         fields.insert(QStringLiteral("portalAppend"), additions);
         fields.insert(QStringLiteral("portalSampleCount"), currentPortal.size());
-        fields.insert(QStringLiteral("portalEcMin"), m_model->portalEcMin());
-        fields.insert(QStringLiteral("portalEcMax"), m_model->portalEcMax());
+        fields.insert(QStringLiteral("portalEcMin"), m_model.portalEcMin());
+        fields.insert(QStringLiteral("portalEcMax"), m_model.portalEcMax());
         m_lastPortalCount = currentPortal.size();
     }
 

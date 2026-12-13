@@ -14,7 +14,7 @@ class NativeComparisonServiceSource final : public ComparisonStateSimpleSource
 {
     Q_OBJECT
 public:
-    explicit NativeComparisonServiceSource(ShotHistoryStorage* storage, QObject* parent = nullptr);
+    explicit NativeComparisonServiceSource(ShotHistoryStorage& storage, QObject* parent = nullptr);
     void query(QString requestId, QVariantList shotIds, qint64 baseShotId, int windowStart) override;
     static QVariantList nestedSamples(const QList<QVariantList>& perShot);
 
@@ -23,7 +23,7 @@ private:
     void finishError(const QString& requestId, const QString& reason);
     QVariantMap snapshot(const ShotComparisonModel* model) const;
 
-    QPointer<ShotHistoryStorage> m_storage;
+    ShotHistoryStorage& m_storage;
     ServiceRequestIds m_requests;
     QHash<QString, QPointer<ShotComparisonModel>> m_models;
     static constexpr int MaximumSelection = 500;

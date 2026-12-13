@@ -203,7 +203,7 @@ private slots:
         FlowCalibrationModel model;
         model.setStorage(&storage);
         model.setSettings(settings.calibration());
-        NativeFlowCalibrationSource source(&model, settings.calibration());
+        NativeFlowCalibrationSource source(model, *settings.calibration());
         QSignalSpy completed(&source, &FlowCalibrationStateSimpleSource::operationCompleted);
         QVERIFY(completed.isValid());
 
@@ -246,7 +246,7 @@ private slots:
         FlowCalibrationModel model;
         model.setStorage(&storage);
         model.setSettings(settings.calibration());
-        NativeFlowCalibrationSource source(&model, settings.calibration());
+        NativeFlowCalibrationSource source(model, *settings.calibration());
         QSignalSpy completed(&source, &FlowCalibrationStateSimpleSource::operationCompleted);
         QVERIFY(completed.isValid());
 

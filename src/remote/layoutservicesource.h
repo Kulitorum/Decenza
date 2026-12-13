@@ -3,15 +3,13 @@
 #include "rep_layoutservice_source.h"
 #include "serviceoperation.h"
 
-#include <QPointer>
-
 class SettingsNetwork;
 
 class NativeLayoutServiceSource final : public LayoutStateSimpleSource
 {
     Q_OBJECT
 public:
-    explicit NativeLayoutServiceSource(SettingsNetwork* settings,
+    explicit NativeLayoutServiceSource(SettingsNetwork& settings,
                                        QObject* parent = nullptr);
 
     void execute(QString requestId, qint64 expectedRevision,
@@ -22,7 +20,7 @@ private:
     void complete(const QString& requestId, const QString& operation,
                   bool success, const QString& reason = {});
 
-    QPointer<SettingsNetwork> m_settings;
+    SettingsNetwork& m_settings;
     ServiceRequestIds m_requests;
     qint64 m_revision = 0;
 };

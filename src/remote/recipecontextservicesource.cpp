@@ -130,79 +130,77 @@ bool parseSortPreference(const QVariant& value, const QSet<QString>& allowedFiel
 }
 } // namespace
 
-NativeRecipeContextSource::NativeRecipeContextSource(Settings* settings,
+NativeRecipeContextSource::NativeRecipeContextSource(Settings& settings,
                                                      ShotHistoryStorage* history,
                                                      QObject* parent)
     : RecipeContextStateSimpleSource(parent)
     , m_settings(settings)
     , m_history(history)
 {
-    if (m_settings) {
-        const auto changed = [this] {
-            if (!m_suppressPreferenceRefresh)
-                refresh();
-        };
-        auto* app = m_settings->app();
-        auto* brew = m_settings->brew();
-        auto* dye = m_settings->dye();
-        auto* network = m_settings->network();
-        auto* graph = m_settings->graph();
-        connect(m_settings, &Settings::valueChanged, this,
-                [changed](const QString& key) {
-            if (key == QLatin1String("shotReview/phaseSummaryExpanded"))
-                changed();
-            else if (key == QLatin1String("comparison/graphHeight"))
-                changed();
-            else if (key == QLatin1String("espresso/extractionView")
-                     || key == QLatin1String("espresso/showPhaseIndicator")
-                     || key == QLatin1String("espresso/showStats"))
-                changed();
-        });
-        connect(app, &SettingsApp::autoLoadRevertMinutesChanged, this, changed);
-        connect(brew, &SettingsBrew::lastUsedRatioChanged, this, changed);
-        connect(brew, &SettingsBrew::ratioPreset1Changed, this, changed);
-        connect(brew, &SettingsBrew::ratioPreset2Changed, this, changed);
-        connect(brew, &SettingsBrew::ratioPreset3Changed, this, changed);
-        connect(brew, &SettingsBrew::waterVesselPresetsChanged, this, changed);
-        connect(brew, &SettingsBrew::selectedWaterVesselChanged, this, changed);
-        connect(brew, &SettingsBrew::waterTemperatureChanged, this, changed);
-        connect(brew, &SettingsBrew::waterVolumeChanged, this, changed);
-        connect(brew, &SettingsBrew::waterVolumeModeChanged, this, changed);
-        connect(brew, &SettingsBrew::flushPresetsChanged, this, changed);
-        connect(brew, &SettingsBrew::selectedFlushPresetChanged, this, changed);
-        connect(brew, &SettingsBrew::flushFlowChanged, this, changed);
-        connect(brew, &SettingsBrew::flushSecondsChanged, this, changed);
-        connect(brew, &SettingsBrew::doseCupTareWeightChanged, this, changed);
-        connect(brew, &SettingsBrew::doseCaptureSoundEnabledChanged, this, changed);
-        connect(dye, &SettingsDye::autoLoadRecipeIdChanged, this, changed);
-        connect(dye, &SettingsDye::dyeBeanBrandChanged, this, changed);
-        connect(dye, &SettingsDye::dyeBeanTypeChanged, this, changed);
-        connect(dye, &SettingsDye::dyeBeanWeightChanged, this, changed);
-        connect(dye, &SettingsDye::dyeRoastDateChanged, this, changed);
-        connect(dye, &SettingsDye::dyeRoastLevelChanged, this, changed);
-        connect(dye, &SettingsDye::dyeDrinkWeightChanged, this, changed);
-        connect(dye, &SettingsDye::dyeBaristaChanged, this, changed);
-        connect(dye, &SettingsDye::dyeBeanBaseIdChanged, this, changed);
-        connect(dye, &SettingsDye::dyeBeanBaseDataChanged, this, changed);
-        connect(dye, &SettingsDye::activeEquipmentIdChanged, this, changed);
-        connect(dye, &SettingsDye::dyeEquipmentNameChanged, this, changed);
-        connect(dye, &SettingsDye::activeBagChanged, this, changed);
-        // activeBagChanged waits for the bag to load; the id changes before that.
-        connect(dye, &SettingsDye::activeBagIdChanged, this, changed);
-        connect(dye, &SettingsDye::activeRecipeIdChanged, this, changed);
-        connect(dye, &SettingsDye::dyeGrinderBrandChanged, this, changed);
-        connect(dye, &SettingsDye::dyeGrinderModelChanged, this, changed);
-        connect(dye, &SettingsDye::dyeGrinderSettingChanged, this, changed);
-        connect(dye, &SettingsDye::dyeGrinderRpmChanged, this, changed);
-        connect(network, &SettingsNetwork::recipeSortFieldChanged, this, changed);
-        connect(network, &SettingsNetwork::recipeSortDirectionChanged, this, changed);
-        connect(network, &SettingsNetwork::bagSortFieldChanged, this, changed);
-        connect(network, &SettingsNetwork::bagSortDirectionChanged, this, changed);
-        connect(graph, &SettingsGraph::snapshotChanged, this, changed);
-        connect(brew, &SettingsBrew::brewOverridesChanged, this, changed);
-        connect(m_settings->hardware(), &SettingsHardware::hotWaterFlowRateChanged,
-                this, changed);
-    }
+    const auto changed = [this] {
+        if (!m_suppressPreferenceRefresh)
+            refresh();
+    };
+    auto* app = m_settings.app();
+    auto* brew = m_settings.brew();
+    auto* dye = m_settings.dye();
+    auto* network = m_settings.network();
+    auto* graph = m_settings.graph();
+    connect(&m_settings, &Settings::valueChanged, this,
+            [changed](const QString& key) {
+        if (key == QLatin1String("shotReview/phaseSummaryExpanded"))
+            changed();
+        else if (key == QLatin1String("comparison/graphHeight"))
+            changed();
+        else if (key == QLatin1String("espresso/extractionView")
+                 || key == QLatin1String("espresso/showPhaseIndicator")
+                 || key == QLatin1String("espresso/showStats"))
+            changed();
+    });
+    connect(app, &SettingsApp::autoLoadRevertMinutesChanged, this, changed);
+    connect(brew, &SettingsBrew::lastUsedRatioChanged, this, changed);
+    connect(brew, &SettingsBrew::ratioPreset1Changed, this, changed);
+    connect(brew, &SettingsBrew::ratioPreset2Changed, this, changed);
+    connect(brew, &SettingsBrew::ratioPreset3Changed, this, changed);
+    connect(brew, &SettingsBrew::waterVesselPresetsChanged, this, changed);
+    connect(brew, &SettingsBrew::selectedWaterVesselChanged, this, changed);
+    connect(brew, &SettingsBrew::waterTemperatureChanged, this, changed);
+    connect(brew, &SettingsBrew::waterVolumeChanged, this, changed);
+    connect(brew, &SettingsBrew::waterVolumeModeChanged, this, changed);
+    connect(brew, &SettingsBrew::flushPresetsChanged, this, changed);
+    connect(brew, &SettingsBrew::selectedFlushPresetChanged, this, changed);
+    connect(brew, &SettingsBrew::flushFlowChanged, this, changed);
+    connect(brew, &SettingsBrew::flushSecondsChanged, this, changed);
+    connect(brew, &SettingsBrew::doseCupTareWeightChanged, this, changed);
+    connect(brew, &SettingsBrew::doseCaptureSoundEnabledChanged, this, changed);
+    connect(dye, &SettingsDye::autoLoadRecipeIdChanged, this, changed);
+    connect(dye, &SettingsDye::dyeBeanBrandChanged, this, changed);
+    connect(dye, &SettingsDye::dyeBeanTypeChanged, this, changed);
+    connect(dye, &SettingsDye::dyeBeanWeightChanged, this, changed);
+    connect(dye, &SettingsDye::dyeRoastDateChanged, this, changed);
+    connect(dye, &SettingsDye::dyeRoastLevelChanged, this, changed);
+    connect(dye, &SettingsDye::dyeDrinkWeightChanged, this, changed);
+    connect(dye, &SettingsDye::dyeBaristaChanged, this, changed);
+    connect(dye, &SettingsDye::dyeBeanBaseIdChanged, this, changed);
+    connect(dye, &SettingsDye::dyeBeanBaseDataChanged, this, changed);
+    connect(dye, &SettingsDye::activeEquipmentIdChanged, this, changed);
+    connect(dye, &SettingsDye::dyeEquipmentNameChanged, this, changed);
+    connect(dye, &SettingsDye::activeBagChanged, this, changed);
+    // activeBagChanged waits for the bag to load; the id changes before that.
+    connect(dye, &SettingsDye::activeBagIdChanged, this, changed);
+    connect(dye, &SettingsDye::activeRecipeIdChanged, this, changed);
+    connect(dye, &SettingsDye::dyeGrinderBrandChanged, this, changed);
+    connect(dye, &SettingsDye::dyeGrinderModelChanged, this, changed);
+    connect(dye, &SettingsDye::dyeGrinderSettingChanged, this, changed);
+    connect(dye, &SettingsDye::dyeGrinderRpmChanged, this, changed);
+    connect(network, &SettingsNetwork::recipeSortFieldChanged, this, changed);
+    connect(network, &SettingsNetwork::recipeSortDirectionChanged, this, changed);
+    connect(network, &SettingsNetwork::bagSortFieldChanged, this, changed);
+    connect(network, &SettingsNetwork::bagSortDirectionChanged, this, changed);
+    connect(graph, &SettingsGraph::snapshotChanged, this, changed);
+    connect(brew, &SettingsBrew::brewOverridesChanged, this, changed);
+    connect(m_settings.hardware(), &SettingsHardware::hotWaterFlowRateChanged,
+            this, changed);
     if (m_history) {
         connect(m_history, &ShotHistoryStorage::readyChanged, this, [this] {
             setHistoryReady(m_history && m_history->isReady());
@@ -253,7 +251,7 @@ NativeRecipeContextSource::NativeRecipeContextSource(Settings* settings,
 
 void NativeRecipeContextSource::refresh()
 {
-    setReady(m_settings != nullptr);
+    setReady(true);
     const QVariantMap preferences = capturePreferences();
     const QVariantMap previous = this->preferences();
     if (previous == preferences)
@@ -278,12 +276,10 @@ void NativeRecipeContextSource::refresh()
 QVariantMap NativeRecipeContextSource::capturePreferences() const
 {
     QVariantMap values;
-    if (!m_settings)
-        return values;
-    const auto* app = m_settings->app();
-    const auto* brew = m_settings->brew();
-    const auto* dye = m_settings->dye();
-    const auto* network = m_settings->network();
+    const auto* app = m_settings.app();
+    const auto* brew = m_settings.brew();
+    const auto* dye = m_settings.dye();
+    const auto* network = m_settings.network();
     values.insert(QStringLiteral("recipeSortField"), network->recipeSortField());
     values.insert(QStringLiteral("recipeSortDirection"), network->recipeSortDirection());
     values.insert(QStringLiteral("bagSortField"), network->bagSortField());
@@ -326,32 +322,32 @@ QVariantMap NativeRecipeContextSource::capturePreferences() const
     values.insert(QStringLiteral("waterTemperature"), brew->waterTemperature());
     values.insert(QStringLiteral("waterVolume"), brew->waterVolume());
     values.insert(QStringLiteral("waterVolumeMode"), brew->waterVolumeMode());
-    values.insert(QStringLiteral("hotWaterFlowRate"), m_settings->hardware()->hotWaterFlowRate());
+    values.insert(QStringLiteral("hotWaterFlowRate"), m_settings.hardware()->hotWaterFlowRate());
     values.insert(QStringLiteral("flushPresets"), brew->flushPresets());
     values.insert(QStringLiteral("selectedFlushPreset"), brew->selectedFlushPreset());
     values.insert(QStringLiteral("flushFlow"), brew->flushFlow());
     values.insert(QStringLiteral("flushSeconds"), brew->flushSeconds());
     values.insert(QStringLiteral("doseCupTareWeight"), brew->doseCupTareWeight());
     values.insert(QStringLiteral("doseCaptureSoundEnabled"), brew->doseCaptureSoundEnabled());
-    values.insert(QStringLiteral("postShotReviewTimeout"), m_settings->value(QStringLiteral("postShotReviewTimeout"), 31));
+    values.insert(QStringLiteral("postShotReviewTimeout"), m_settings.value(QStringLiteral("postShotReviewTimeout"), 31));
     values.insert(QStringLiteral("espressoExtractionView"),
-                  m_settings->value(QStringLiteral("espresso/extractionView"), QStringLiteral("chart")));
+                  m_settings.value(QStringLiteral("espresso/extractionView"), QStringLiteral("chart")));
     values.insert(QStringLiteral("espressoShowPhaseIndicator"),
-                  m_settings->value(QStringLiteral("espresso/showPhaseIndicator"), true).toBool());
+                  m_settings.value(QStringLiteral("espresso/showPhaseIndicator"), true).toBool());
     values.insert(QStringLiteral("espressoShowStats"),
-                  m_settings->value(QStringLiteral("espresso/showStats"), true).toBool());
-    const QVariantMap graph = m_settings->graph()->snapshot();
+                  m_settings.value(QStringLiteral("espresso/showStats"), true).toBool());
+    const QVariantMap graph = m_settings.graph()->snapshot();
 #define CAPTURE_GRAPH_TRACE(Getter, Setter, Key, Default, Signal) \
     values.insert(QStringLiteral(#Getter), graph.value(QStringLiteral(#Getter), Default));
     DECENZA_GRAPH_TRACES(CAPTURE_GRAPH_TRACE)
 #undef CAPTURE_GRAPH_TRACE
     values.insert(QStringLiteral("rightAxisMode"), graph.value(QStringLiteral("rightAxisMode")));
     values.insert(QStringLiteral("phaseSummaryExpanded"),
-                  m_settings->value(QStringLiteral("shotReview/phaseSummaryExpanded"), false).toBool());
+                  m_settings.value(QStringLiteral("shotReview/phaseSummaryExpanded"), false).toBool());
     values.insert(QStringLiteral("comparisonGraphHeight"),
-                  m_settings->value(QStringLiteral("comparison/graphHeight"), 0.0));
-    values.insert(QStringLiteral("shotPage/graphHeight"), m_settings->value(QStringLiteral("shotPage/graphHeight"), 0.0));
-    values.insert(QStringLiteral("postShotReview/graphHeight"), m_settings->value(QStringLiteral("postShotReview/graphHeight"), 0.0));
+                  m_settings.value(QStringLiteral("comparison/graphHeight"), 0.0));
+    values.insert(QStringLiteral("shotPage/graphHeight"), m_settings.value(QStringLiteral("shotPage/graphHeight"), 0.0));
+    values.insert(QStringLiteral("postShotReview/graphHeight"), m_settings.value(QStringLiteral("postShotReview/graphHeight"), 0.0));
     return values;
 }
 
@@ -369,10 +365,6 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
     };
     if (!validRequestId(requestId)) {
         fail(QStringLiteral("invalidRequest"));
-        return;
-    }
-    if (!m_settings || !ready()) {
-        fail(QStringLiteral("unavailable"));
         return;
     }
     if (expectedRevision != revision()) {
@@ -398,11 +390,11 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
         if (parseSortPreference(value, recipeSort ? recipeFields : bagFields,
                                 &field, &direction)) {
             if (recipeSort) {
-                m_settings->network()->setRecipeSortField(field);
-                m_settings->network()->setRecipeSortDirection(direction);
+                m_settings.network()->setRecipeSortField(field);
+                m_settings.network()->setRecipeSortDirection(direction);
             } else {
-                m_settings->network()->setBagSortField(field);
-                m_settings->network()->setBagSortDirection(direction);
+                m_settings.network()->setBagSortField(field);
+                m_settings.network()->setBagSortDirection(direction);
             }
             accepted = true;
         }
@@ -412,28 +404,28 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
             QStringLiteral("dateUsed"), QStringLiteral("dateCreated"),
             QStringLiteral("coffee"), QStringLiteral("profile"), QStringLiteral("name")};
         if (boundedString(value, &field, 32) && fields.contains(field)) {
-            m_settings->network()->setRecipeSortField(field);
+            m_settings.network()->setRecipeSortField(field);
             accepted = true;
         }
     } else if (name == QLatin1String("recipeSortDirection")) {
         QString direction;
         if (boundedString(value, &direction, 4)
             && (direction == QLatin1String("ASC") || direction == QLatin1String("DESC"))) {
-            m_settings->network()->setRecipeSortDirection(direction);
+            m_settings.network()->setRecipeSortDirection(direction);
             accepted = true;
         }
     } else if (name == QLatin1String("autoLoadRevertMinutes")) {
         bool ok = false;
         const int minutes = value.toInt(&ok);
         if (ok && minutes >= 0 && minutes <= 60) {
-            m_settings->app()->setAutoLoadRevertMinutes(minutes);
+            m_settings.app()->setAutoLoadRevertMinutes(minutes);
             accepted = true;
         }
     } else if (name == QLatin1String("autoLoadRecipeId")) {
         bool ok = false;
         const qlonglong id = value.toLongLong(&ok);
         if (ok && id >= -1 && id <= std::numeric_limits<int>::max()) {
-            m_settings->dye()->setAutoLoadRecipeId(static_cast<int>(id));
+            m_settings.dye()->setAutoLoadRecipeId(static_cast<int>(id));
             accepted = true;
         }
     } else if (name == QLatin1String("dyeBeanBrand")
@@ -443,53 +435,53 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
                || name == QLatin1String("dyeBarista")) {
         QString text;
         if (boundedString(value, &text, 128)) {
-            if (name == QLatin1String("dyeBeanBrand")) m_settings->dye()->setDyeBeanBrand(text);
-            else if (name == QLatin1String("dyeBeanType")) m_settings->dye()->setDyeBeanType(text);
-            else if (name == QLatin1String("dyeRoastDate")) m_settings->dye()->setDyeRoastDate(text);
-            else if (name == QLatin1String("dyeRoastLevel")) m_settings->dye()->setDyeRoastLevel(text);
-            else m_settings->dye()->setDyeBarista(text);
+            if (name == QLatin1String("dyeBeanBrand")) m_settings.dye()->setDyeBeanBrand(text);
+            else if (name == QLatin1String("dyeBeanType")) m_settings.dye()->setDyeBeanType(text);
+            else if (name == QLatin1String("dyeRoastDate")) m_settings.dye()->setDyeRoastDate(text);
+            else if (name == QLatin1String("dyeRoastLevel")) m_settings.dye()->setDyeRoastLevel(text);
+            else m_settings.dye()->setDyeBarista(text);
             accepted = true;
         }
     } else if (name == QLatin1String("doseCupTareWeight")) {
         double weight = 0.0;
         if (finiteNumber(value, &weight) && weight >= 0.0 && weight <= 1000.0) {
-            m_settings->brew()->setDoseCupTareWeight(weight);
+            m_settings.brew()->setDoseCupTareWeight(weight);
             accepted = true;
         }
     } else if (name == QLatin1String("doseCaptureSoundEnabled")) {
         if (value.metaType().id() == QMetaType::Bool) {
-            m_settings->brew()->setDoseCaptureSoundEnabled(value.toBool());
+            m_settings.brew()->setDoseCaptureSoundEnabled(value.toBool());
             accepted = true;
         }
     } else if (name == QLatin1String("espressoExtractionView")) {
         QString mode;
         if (boundedString(value, &mode, 16)
             && (mode == QLatin1String("chart") || mode == QLatin1String("cupFill"))) {
-            m_settings->setValue(QStringLiteral("espresso/extractionView"), mode);
+            m_settings.setValue(QStringLiteral("espresso/extractionView"), mode);
             accepted = true;
         }
     } else if (name == QLatin1String("espressoShowPhaseIndicator")) {
         if (value.metaType().id() == QMetaType::Bool) {
-            m_settings->setValue(QStringLiteral("espresso/showPhaseIndicator"), value);
+            m_settings.setValue(QStringLiteral("espresso/showPhaseIndicator"), value);
             accepted = true;
         }
     } else if (name == QLatin1String("espressoShowStats")) {
         if (value.metaType().id() == QMetaType::Bool) {
-            m_settings->setValue(QStringLiteral("espresso/showStats"), value);
+            m_settings.setValue(QStringLiteral("espresso/showStats"), value);
             accepted = true;
         }
     } else if (name == QLatin1String("rightAxisMode")) {
         QString mode;
-        const QString current = m_settings->graph()->rightAxisMode();
+        const QString current = m_settings.graph()->rightAxisMode();
         if (boundedString(value, &mode, 16)
             && mode == SettingsGraph::nextRightAxisMode(current)) {
-            m_settings->graph()->setRightAxisMode(mode);
+            m_settings.graph()->setRightAxisMode(mode);
             accepted = true;
         }
 #define SET_GRAPH_TRACE(Getter, Setter, Key, Default, Signal) \
     } else if (name == QLatin1String(#Getter)) { \
         if (value.metaType().id() == QMetaType::Bool) { \
-            m_settings->graph()->Setter(value.toBool()); \
+            m_settings.graph()->Setter(value.toBool()); \
             accepted = true; \
         }
     DECENZA_GRAPH_TRACES(SET_GRAPH_TRACE)
@@ -497,26 +489,26 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
     } else if (name == QLatin1String("dyeBeanWeight")) {
         double weight = 0.0;
         if (finiteNumber(value, &weight) && weight >= 0.0 && weight <= 1000.0) {
-            m_settings->dye()->setDyeBeanWeight(weight);
+            m_settings.dye()->setDyeBeanWeight(weight);
             accepted = true;
         }
     } else if (name == QLatin1String("dyeDrinkWeight")) {
         double weight = 0.0;
         if (finiteNumber(value, &weight) && weight >= 0.0 && weight <= 5000.0) {
-            m_settings->dye()->setDyeDrinkWeight(weight);
+            m_settings.dye()->setDyeDrinkWeight(weight);
             accepted = true;
         }
     } else if (name == QLatin1String("dyeBeanBaseId")) {
         QString id;
         if (boundedString(value, &id, 128)) {
-            m_settings->dye()->setDyeBeanBaseId(id);
+            m_settings.dye()->setDyeBeanBaseId(id);
             accepted = true;
         }
     } else if (name == QLatin1String("dyeBeanBaseData")) {
         QString json;
         if (boundedString(value, &json, 64 * 1024)
             && (json.isEmpty() || QJsonDocument::fromJson(json.toUtf8()).isObject())) {
-            m_settings->dye()->setDyeBeanBaseData(json);
+            m_settings.dye()->setDyeBeanBaseData(json);
             accepted = true;
         }
     } else if (name == QLatin1String("grindDialIn")) {
@@ -532,7 +524,7 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
                 && (!hasRpm || grinderRpm(fields.value(QStringLiteral("dyeGrinderRpm")), &rpm))
                 && (hasSetting || hasRpm);
             if (valid) {
-                auto* dye = m_settings->dye();
+                auto* dye = m_settings.dye();
                 if (hasSetting)
                     dye->setDyeGrinderSetting(setting);
                 if (hasRpm)
@@ -543,13 +535,13 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
     } else if (name == QLatin1String("dyeGrinderSetting")) {
         QString text;
         if (grinderSetting(value, &text)) {
-            m_settings->dye()->setDyeGrinderSetting(text);
+            m_settings.dye()->setDyeGrinderSetting(text);
             accepted = true;
         }
     } else if (name == QLatin1String("dyeGrinderRpm")) {
         int rpm = 0;
         if (grinderRpm(value, &rpm)) {
-            m_settings->dye()->setDyeGrinderRpm(rpm);
+            m_settings.dye()->setDyeGrinderRpm(rpm);
             accepted = true;
         }
     } else if (name == QLatin1String("brewYieldAnchor")) {
@@ -563,7 +555,7 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
                     || mode == QLatin1String("ratio"))
                 && finiteNumber(anchor.value(QStringLiteral("value")), &amount)
                 && amount >= 0.0 && amount <= 500.0) {
-                m_settings->brew()->setBrewYieldAnchor(amount, mode);
+                m_settings.brew()->setBrewYieldAnchor(amount, mode);
                 accepted = true;
             }
         }
@@ -572,7 +564,7 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
                || name == QLatin1String("ratioPreset3")
                || name == QLatin1String("lastUsedRatio")) {
         double ratio = 0.0;
-        auto* brew = m_settings->brew();
+        auto* brew = m_settings.brew();
         if (finiteNumber(value, &ratio) && ratio >= brew->minRatio() && ratio <= brew->maxRatio()) {
             if (name == QLatin1String("ratioPreset1")) brew->setRatioPreset1(ratio);
             else if (name == QLatin1String("ratioPreset2")) brew->setRatioPreset2(ratio);
@@ -582,7 +574,7 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
         }
     } else if (name == QLatin1String("brewRatioAnchor")) {
         double ratio = 0.0;
-        auto* brew = m_settings->brew();
+        auto* brew = m_settings.brew();
         if (finiteNumber(value, &ratio) && ratio >= brew->minRatio() && ratio <= brew->maxRatio()) {
             brew->setLastUsedRatio(ratio);
             brew->setBrewRatioAnchor(ratio);
@@ -591,34 +583,34 @@ void NativeRecipeContextSource::setPreference(QString requestId, QString name,
     } else if (name == QLatin1String("selectedWaterVessel")) {
         bool ok = false;
         const int index = value.toInt(&ok);
-        const auto count = m_settings->brew()->waterVesselPresets().size();
+        const auto count = m_settings.brew()->waterVesselPresets().size();
         if (ok && index >= 0 && index < count) {
-            m_settings->brew()->setSelectedWaterCup(index);
+            m_settings.brew()->setSelectedWaterCup(index);
             accepted = true;
         }
     } else if (name == QLatin1String("postShotReviewTimeout")) {
         bool ok = false;
         const int seconds = value.toInt(&ok);
         if (ok && seconds >= 0 && seconds <= 3600) {
-            m_settings->setValue(name, seconds);
+            m_settings.setValue(name, seconds);
             accepted = true;
         }
     } else if (name == QLatin1String("phaseSummaryExpanded")) {
         if (value.metaType().id() == QMetaType::Bool) {
-            m_settings->setValue(QStringLiteral("shotReview/phaseSummaryExpanded"), value);
+            m_settings.setValue(QStringLiteral("shotReview/phaseSummaryExpanded"), value);
             accepted = true;
         }
     } else if (name == QLatin1String("comparisonGraphHeight")) {
         double height = 0.0;
         if (finiteNumber(value, &height) && height >= 40.0 && height <= 4000.0) {
-            m_settings->setValue(QStringLiteral("comparison/graphHeight"), height);
+            m_settings.setValue(QStringLiteral("comparison/graphHeight"), height);
             accepted = true;
         }
     } else if (name == QLatin1String("shotPage/graphHeight")
                || name == QLatin1String("postShotReview/graphHeight")) {
         double height = 0.0;
         if (finiteNumber(value, &height) && height >= 40.0 && height <= 4000.0) {
-            m_settings->setValue(name, height);
+            m_settings.setValue(name, height);
             accepted = true;
         }
     }
@@ -654,16 +646,12 @@ void NativeRecipeContextSource::executePresetEdit(QString requestId, QString dom
         if (success && savedIndex >= 0 && domain == QLatin1String("waterVessel"))
             values.insert(QStringLiteral("presetEditResult"), QVariantMap{
                 {QStringLiteral("index"), savedIndex},
-                {QStringLiteral("preset"), m_settings->brew()->getWaterVesselPreset(savedIndex)}});
+                {QStringLiteral("preset"), m_settings.brew()->getWaterVesselPreset(savedIndex)}});
         emit presetEditCompleted(requestId, domain, operation, success, revision(), values, reason);
     };
 
     if (!validRequestId(requestId)) {
         finish(false, QStringLiteral("invalidRequest"));
-        return;
-    }
-    if (!m_settings || !ready()) {
-        finish(false, QStringLiteral("unavailable"));
         return;
     }
     if (expectedRevision != revision()) {
@@ -672,7 +660,7 @@ void NativeRecipeContextSource::executePresetEdit(QString requestId, QString dom
         return;
     }
 
-    auto* brew = m_settings->brew();
+    auto* brew = m_settings.brew();
     QScopedValueRollback<bool> suppressRefresh(m_suppressPreferenceRefresh, true);
     bool accepted = false;
     if (domain == QLatin1String("waterVessel")) {
@@ -883,10 +871,6 @@ void NativeRecipeContextSource::applyShotBaseline(QString requestId, QVariantMap
         fail(QStringLiteral("invalidRequest"));
         return;
     }
-    if (!m_settings || !ready()) {
-        fail(QStringLiteral("unavailable"));
-        return;
-    }
     if (expectedRevision != revision()) {
         refresh();
         fail(QStringLiteral("stalePreferences"));
@@ -954,7 +938,7 @@ void NativeRecipeContextSource::applyShotBaseline(QString requestId, QVariantMap
 
     QScopedValueRollback<bool> suppressRefresh(m_suppressPreferenceRefresh, true);
     m_pendingRequestIds.insert(requestId, QStringLiteral("shotBaseline"));
-    auto* dye = m_settings->dye();
+    auto* dye = m_settings.dye();
     dye->setDyeBeanBrand(beanBrand);
     dye->setDyeBeanType(beanType);
     dye->setDyeRoastDate(roastDate);
@@ -992,8 +976,8 @@ void NativeRecipeContextSource::requestHistory(QString requestId, QString operat
         fail(QStringLiteral("invalidRequest"));
         return;
     }
-    if (!m_settings || (operation != QLatin1String("grindContext")
-                        && (!m_history || !m_history->isReady()))) {
+    if (operation != QLatin1String("grindContext")
+        && (!m_history || !m_history->isReady())) {
         fail(QStringLiteral("unavailable"));
         return;
     }
@@ -1014,7 +998,7 @@ void NativeRecipeContextSource::requestHistory(QString requestId, QString operat
         }
         m_pendingGrindFields.insert(requestId, fields);
         const QString historyModel = model.isEmpty()
-            ? m_settings->dye()->dyeGrinderModel() : model;
+            ? m_settings.dye()->dyeGrinderModel() : model;
         if (m_history && m_history->isReady()) {
             m_history->requestGrindContextForRequest(requestId, historyModel);
         } else {
@@ -1193,12 +1177,7 @@ void NativeRecipeContextSource::finishGrindContext(const QString& requestId,
         return;
     }
 
-    auto* dye = m_settings ? m_settings->dye() : nullptr;
-    if (!dye) {
-        emit historyCompleted(requestId, QStringLiteral("grindContext"), false, {},
-                              QStringLiteral("unavailable"));
-        return;
-    }
+    auto* dye = m_settings.dye();
 
     const double step = history.value(QStringLiteral("grindStep"), 1.0).toDouble();
     const double rpmStep = history.value(QStringLiteral("rpmStep"), 50.0).toDouble();

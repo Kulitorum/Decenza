@@ -26,18 +26,16 @@ constexpr qsizetype MaxTranscriptBytes = 1024 * 1024;
 constexpr qsizetype MaxStatePayloadBytes = 1536 * 1024;
 }
 
-ConversationSessionSource::ConversationSessionSource(AIManager* manager,
+ConversationSessionSource::ConversationSessionSource(AIManager& manager,
                                                    ShotHistoryStorage* shotHistory, QObject* parent)
     : ConversationSessionStateSimpleSource(parent), m_manager(manager), m_shotHistory(shotHistory)
 {
-    if (m_manager) {
-        connect(m_manager, &AIManager::conversationContextReady,
-                this, &ConversationSessionSource::contextReady);
-        connect(m_manager, &AIManager::configurationChanged, this, [this] {
-            for (auto it = m_sessions.cbegin(); it != m_sessions.cend(); ++it)
-                publishState(it.key());
-        });
-    }
+    connect(&m_manager, &AIManager::conversationContextReady,
+            this, &ConversationSessionSource::contextReady);
+    connect(&m_manager, &AIManager::configurationChanged, this, [this] {
+        for (auto it = m_sessions.cbegin(); it != m_sessions.cend(); ++it)
+            publishState(it.key());
+    });
     if (m_shotHistory) {
         connect(m_shotHistory, &ShotHistoryStorage::shotRequestReady,
                 this, &ConversationSessionSource::storedShotReady);
@@ -52,20 +50,20 @@ void ConversationSessionSource::openClient(const QString& clientId)
 
 void ConversationSessionSource::bindNativeSession(const QString& clientId)
 {
-    if (clientId.isEmpty() || !m_manager || !m_manager->conversation())
+    if (clientId.isEmpty() || !m_manager.conversation())
         return;
     if (!m_nativeSessionId.isEmpty() && m_nativeSessionId != clientId)
         m_sessions.remove(m_nativeSessionId);
     m_nativeSessionId = clientId;
     Session& session = m_sessions[clientId];
     session.native = true;
-    session.conversation = m_manager->conversation();
+    session.conversation = m_manager.conversation();
     attachConversation(clientId, session.conversation);
 }
 
 ConversationSessionSource::Session* ConversationSessionSource::ensureSession(const QString& clientId)
 {
-    if (clientId.isEmpty() || !m_manager
+    if (clientId.isEmpty()
         || (clientId != m_nativeSessionId && !m_openClients.contains(clientId)))
         return nullptr;
     auto it = m_sessions.find(clientId);
@@ -80,8 +78,8 @@ ConversationSessionSource::Session* ConversationSessionSource::ensureSession(con
         return nullptr;
 
     Session session;
-    session.conversation = new AIConversation(m_manager, this);
-    session.conversation->setTranslationManager(m_manager->translationManager());
+    session.conversation = new AIConversation(&m_manager, this);
+    session.conversation->setTranslationManager(m_manager.translationManager());
     it = m_sessions.insert(clientId, session);
     attachConversation(clientId, it->conversation);
     return &it.value();
@@ -129,7 +127,7 @@ QVariantMap ConversationSessionSource::stateFor(const Session& session) const
 {
     QVariantMap state;
     const AIConversation* conversation = session.conversation;
-    if (!conversation || !m_manager)
+    if (!conversation)
         return state;
     state.insert(QStringLiteral("busy"), conversation->isBusy());
     state.insert(QStringLiteral("hasHistory"), conversation->hasHistory());
@@ -158,7 +156,7 @@ QVariantMap ConversationSessionSource::stateFor(const Session& session) const
     state.insert(QStringLiteral("pendingShotSummary"), session.pendingShotSummary);
     state.insert(QStringLiteral("isMistakeShot"), session.isMistakeShot);
     state.insert(QStringLiteral("tasteIntakeEnabled"), session.tasteIntakeEnabled);
-    state.insert(QStringLiteral("aiConfigured"), m_manager->isConfigured());
+    state.insert(QStringLiteral("aiConfigured"), m_manager.isConfigured());
     if (!ServicePayload::fits(state, MaxStatePayloadBytes)) {
         state.insert(QStringLiteral("lastResponse"), QString());
         state.insert(QStringLiteral("transcript"), QString());
@@ -247,7 +245,7 @@ void ConversationSessionSource::loadMostRecent(QString clientId, QString request
     if (!beginRequest(clientId, requestId, operation))
         return;
     Session* session = ensureSession(clientId);
-    if (!session || !session->conversation || !m_manager) {
+    if (!session || !session->conversation) {
         fail(clientId, requestId, operation, QStringLiteral("unavailable"));
         return;
     }
@@ -274,7 +272,7 @@ void ConversationSessionSource::loadMostRecent(QString clientId, QString request
     const QPointer<ConversationSessionSource> guard(this);
     const QPointer<AIConversation> conversation = session->conversation;
     conversation->setShotIdForCurrentTurn(0);
-    const auto index = m_manager->conversationIndex();
+    const auto index = m_manager.conversationIndex();
     if (index.isEmpty()) {
         conversation->setStorageKey(QString());
         conversation->setContextLabel(QString());
@@ -320,7 +318,7 @@ void ConversationSessionSource::openShot(QString clientId, QString requestId,
         return;
     }
 
-    const bool tasteIntakeEnabled = m_manager->tasteIntakeOnAsk();
+    const bool tasteIntakeEnabled = m_manager.tasteIntakeOnAsk();
 
     if (shotId > 0) {
         if (!m_shotHistory || !ConversationSessionRequest::validStoredShotOverrides(shot)) {
@@ -357,7 +355,7 @@ void ConversationSessionSource::prepareShotConversation(const QString& clientId,
     QString beverageType = shot.value(QStringLiteral("beverageType")).toString();
     if (beverageType.isEmpty())
         beverageType = QStringLiteral("espresso");
-    if (!m_manager->isSupportedBeverageType(beverageType)) {
+    if (!m_manager.isSupportedBeverageType(beverageType)) {
         session.contextLoading = false;
         session.contextConversation = nullptr;
         session.contextRequestId.clear();
@@ -370,9 +368,9 @@ void ConversationSessionSource::prepareShotConversation(const QString& clientId,
     session.shotId = shotId;
     session.shotLabel = std::move(shotLabel);
     session.beverageType = beverageType;
-    session.isMistakeShot = m_manager->isMistakeShot(shot);
+    session.isMistakeShot = m_manager.isMistakeShot(shot);
     session.pendingShotSummary = session.isMistakeShot
-        ? QString() : m_manager->buildShotAnalysisProseForShot(shot);
+        ? QString() : m_manager.buildShotAnalysisProseForShot(shot);
     session.tasteIntakeEnabled = tasteIntakeEnabled && !session.isMistakeShot && shotId > 0
         && shot.value(QStringLiteral("tasteBalance")).toString().isEmpty()
         && shot.value(QStringLiteral("tasteBody")).toString().isEmpty()
@@ -384,10 +382,10 @@ void ConversationSessionSource::prepareShotConversation(const QString& clientId,
     session.contextRequestId = requestId;
     session.contextRequestOperation = QStringLiteral("openShot");
 
-    m_manager->switchConversationFor(session.conversation, shot);
+    m_manager.switchConversationFor(session.conversation, shot);
     publishState(clientId);
     if (shotId > 0) {
-        m_manager->requestRecentShotContext(session.conversation, shot, shotId);
+        m_manager.requestRecentShotContext(session.conversation, shot, shotId);
     } else {
         session.contextLoading = false;
         finish(clientId, requestId, QStringLiteral("openShot"), true);
@@ -399,7 +397,7 @@ void ConversationSessionSource::sendMessage(QString clientId, QString requestId,
     if (!beginRequest(clientId, requestId, QStringLiteral("sendMessage")))
         return;
     Session* session = ensureSession(clientId);
-    if (!session || !session->conversation || !m_manager) {
+    if (!session || !session->conversation) {
         fail(clientId, requestId, QStringLiteral("sendMessage"), QStringLiteral("unavailable"));
         return;
     }
@@ -411,16 +409,16 @@ void ConversationSessionSource::sendMessage(QString clientId, QString requestId,
         fail(clientId, requestId, QStringLiteral("sendMessage"), QStringLiteral("payloadTooLarge"));
         return;
     }
-    if (session->conversation->isBusy() || m_manager->isAnalyzing() || !m_manager->isConfigured()) {
+    if (session->conversation->isBusy() || m_manager.isAnalyzing() || !m_manager.isConfigured()) {
         fail(clientId, requestId, QStringLiteral("sendMessage"),
-             (session->conversation->isBusy() || m_manager->isAnalyzing())
+             (session->conversation->isBusy() || m_manager.isAnalyzing())
                  ? QStringLiteral("busy") : QStringLiteral("notConfigured"));
         return;
     }
 
     QString message = text;
     if (!session->pendingShotSummary.isEmpty()) {
-        message = m_manager->buildConversationUserPromptFor(session->conversation,
+        message = m_manager.buildConversationUserPromptFor(session->conversation,
             session->shot, text, session->shotLabel);
     }
     if (session->shotId > 0)
@@ -432,7 +430,7 @@ void ConversationSessionSource::sendMessage(QString clientId, QString requestId,
             fail(clientId, requestId, QStringLiteral("sendMessage"), QStringLiteral("noPriorConversation"));
             return;
         }
-        m_manager->switchConversationFor(session->conversation, session->shot);
+        m_manager.switchConversationFor(session->conversation, session->shot);
         const QString prompt = session->conversation->multiShotSystemPrompt(
             session->beverageType.toLower(), session->shot.value(QStringLiteral("profileName")).toString());
         session->conversation->ask(prompt, message);
@@ -457,7 +455,7 @@ void ConversationSessionSource::retry(QString clientId, QString requestId)
         fail(clientId, requestId, QStringLiteral("retry"), QStringLiteral("notRetryable"));
         return;
     }
-    if (m_manager && m_manager->isAnalyzing()) {
+    if (m_manager.isAnalyzing()) {
         fail(clientId, requestId, QStringLiteral("retry"), QStringLiteral("busy"));
         return;
     }
@@ -476,7 +474,7 @@ void ConversationSessionSource::clear(QString clientId, QString requestId)
         fail(clientId, requestId, QStringLiteral("clear"), QStringLiteral("busy"));
         return;
     }
-    m_manager->clearConversationFor(session->conversation);
+    m_manager.clearConversationFor(session->conversation);
     session->contextRequestId.clear();
     ++session->contextGeneration;
     if (session->shotId > 0) {
@@ -485,7 +483,7 @@ void ConversationSessionSource::clear(QString clientId, QString requestId)
         session->contextRequestId = requestId;
         session->contextRequestOperation = QStringLiteral("clear");
         publishState(clientId);
-        m_manager->requestRecentShotContext(session->conversation, session->shot, session->shotId);
+        m_manager.requestRecentShotContext(session->conversation, session->shot, session->shotId);
     } else {
         session->contextConversation = nullptr;
         finish(clientId, requestId, QStringLiteral("clear"), true);
@@ -522,13 +520,9 @@ void ConversationSessionSource::archive(QString clientId, QString requestId,
                                          QString operation, QVariantMap fields)
 {
     if (!beginRequest(clientId, requestId, operation)) return;
-    if (!m_manager) {
-        fail(clientId, requestId, operation, QStringLiteral("unavailable"));
-        return;
-    }
     if (operation == QLatin1String("listArchive")) {
         QVariantList entries;
-        for (const auto& entry : m_manager->conversationIndex())
+        for (const auto& entry : m_manager.conversationIndex())
             entries.append(QVariantMap{{QStringLiteral("key"), entry.key},
                 {QStringLiteral("label"), entry.label()}, {QStringLiteral("timestamp"), entry.timestamp}});
         finish(clientId, requestId, operation, true, {{QStringLiteral("entries"), entries}});
@@ -545,7 +539,7 @@ void ConversationSessionSource::archive(QString clientId, QString requestId,
         return;
     }
     const QString key = fields.value(QStringLiteral("key")).toString();
-    const auto entry = m_manager->conversationEntry(key);
+    const auto entry = m_manager.conversationEntry(key);
     const bool exporting = operation == QLatin1String("exportArchive");
     const QString format = fields.value(QStringLiteral("format")).toString();
     if ((operation != QLatin1String("readArchive") && !exporting) || key.isEmpty() || entry.key != key

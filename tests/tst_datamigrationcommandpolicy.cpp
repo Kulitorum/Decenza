@@ -96,7 +96,7 @@ struct MigrationServiceFixture final
 {
     QNetworkAccessManager network;
     DataMigrationClient client{&network};
-    NativeDataMigrationServiceSource source{&client};
+    NativeDataMigrationServiceSource source{client};
     QRemoteObjectHost host{QUrl(QStringLiteral("tcp://127.0.0.1:0"))};
     QRemoteObjectNode node;
     QQmlEngine engine;

@@ -194,7 +194,7 @@ private slots:
         McpTestFixture fixture;
         createSavedProfile(fixture, QStringLiteral("service_source"),
                            QStringLiteral("D-Flow / Service source"));
-        NativeProfileServiceSource source(&fixture.profileManager, fixture.settings.app());
+        NativeProfileServiceSource source(fixture.profileManager, *fixture.settings.app());
         QSignalSpy completed(&source, &ProfileStateSimpleSource::operationCompleted);
         QVERIFY(completed.isValid());
 
@@ -245,7 +245,7 @@ private slots:
         const QByteArray savedBytes = stored.readAll();
         stored.close();
 
-        NativeProfileServiceSource source(&fixture.profileManager, fixture.settings.app());
+        NativeProfileServiceSource source(fixture.profileManager, *fixture.settings.app());
         QRemoteObjectHost host;
         QRemoteObjectNode client;
         QQmlEngine engine;
@@ -291,7 +291,7 @@ private slots:
         McpTestFixture fixture;
         createSavedProfile(fixture, QStringLiteral("service_source"),
                            QStringLiteral("D-Flow / Source"));
-        NativeProfileServiceSource source(&fixture.profileManager, fixture.settings.app());
+        NativeProfileServiceSource source(fixture.profileManager, *fixture.settings.app());
         QSignalSpy completed(&source, &ProfileStateSimpleSource::operationCompleted);
         QVERIFY(completed.isValid());
 
@@ -364,7 +364,7 @@ private slots:
         McpTestFixture fixture;
         createSavedProfile(fixture, QStringLiteral("service_source"),
                            QStringLiteral("D-Flow / Try source"));
-        NativeProfileServiceSource source(&fixture.profileManager, fixture.settings.app());
+        NativeProfileServiceSource source(fixture.profileManager, *fixture.settings.app());
         QSignalSpy completed(&source, &ProfileStateSimpleSource::operationCompleted);
         QVERIFY(completed.isValid());
 

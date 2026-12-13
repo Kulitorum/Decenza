@@ -483,7 +483,7 @@ private slots:
     {
         ShotDataModel model;
         model.clear(); // Starts the same periodic flush used at native shot start.
-        NativeLiveShotGraphSource source(&model, nullptr, nullptr);
+        NativeLiveShotGraphSource source(model, nullptr, nullptr);
         source.setIdentity(QStringLiteral("package-native"), QStringLiteral("host-native"));
         QVERIFY(source.ready());
         QSignalSpy deltas(&source, &LiveShotGraphStateSource::graphDelta);
@@ -530,7 +530,7 @@ private slots:
     void unchangedFlushDoesNotEmitDuplicateDelta()
     {
         ShotDataModel model;
-        NativeLiveShotGraphSource source(&model, nullptr, nullptr);
+        NativeLiveShotGraphSource source(model, nullptr, nullptr);
         source.setIdentity(QStringLiteral("package-native"), QStringLiteral("host-native"));
         QSignalSpy deltas(&source, &LiveShotGraphStateSource::graphDelta);
         model.addSample(1.0, 2.0, 1.0, 90.0, 80.0, 3.0, 2.0, 92.0, 82.0);

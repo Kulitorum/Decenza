@@ -154,52 +154,46 @@ bool validJsonValue(const QVariant& value, int depth = 0)
 }
 }
 
-NativeBeanUiServiceSource::NativeBeanUiServiceSource(BeanBaseClient* beans, AIManager* ai,
-    Settings* settings, VisualizerShotSync* visualizer, CoffeeBagStorage* bags, QObject* parent)
+NativeBeanUiServiceSource::NativeBeanUiServiceSource(BeanBaseClient& beans, AIManager& ai,
+    Settings& settings, VisualizerShotSync* visualizer, CoffeeBagStorage* bags, QObject* parent)
     : BeanUiStateSimpleSource(parent), m_beans(beans), m_ai(ai), m_settings(settings), m_visualizer(visualizer)
 {
-    if (bags && beans && settings)
-        m_bagLinks = new BagLinkController(bags, beans, settings->dye(), visualizer, this);
+    if (bags)
+        m_bagLinks = new BagLinkController(bags, &beans, settings.dye(), visualizer, this);
     if (m_bagLinks) {
         connect(m_bagLinks, &BagLinkController::inspectionFinished, this,
             [this](const QString& id, bool success, const QString& reason) {
                 finish(id, {}, success ? QString() : reason);
             });
     }
-    if (beans) {
-        connect(beans, &BeanBaseClient::bagImageReady, this, [this](const QString& key,const QString& path) {
-            emit imageReady(key,QUrl::fromLocalFile(path).toString());
-        });
-        connect(beans, &BeanBaseClient::linkStateResolved,this,&BeanUiStateSource::linkResolved);
-        connect(beans, &BeanBaseClient::canonicalDetails,this,&BeanUiStateSource::canonicalReady);
-        connect(beans, &BeanBaseClient::pageTextReady,this,[this](const QString&,const QString& text,const QString& diagnostic) {
-            const auto id=m_diagnostics.key(diagnostic);
-            if (!id.isEmpty()) finish(id,{{"text",text}});
-        }, Qt::QueuedConnection);
-        connect(beans, &BeanBaseClient::pageTextFailed,this,[this](const QString&,const QString& error,const QString& diagnostic) {
-            const auto id=m_diagnostics.key(diagnostic);
-            if (!id.isEmpty()) finish(id,{},error);
-        }, Qt::QueuedConnection);
-    }
-    if (ai) {
-        connect(ai,&AIManager::configurationChanged,this,&NativeBeanUiServiceSource::publishCapabilities);
-        connect(ai,&AIManager::providerChanged,this,&NativeBeanUiServiceSource::publishCapabilities);
-        connect(ai,&AIManager::bagDetailsExtracted,this,[this](const QString& id,const QVariantMap& fields){finish(id,fields);});
-        connect(ai,&AIManager::bagDetailsExtractionFailed,this,[this](const QString& id,const QString& error){finish(id,{},error);});
-        connect(ai,&AIManager::productPageFound,this,[this](const QString& id,const QString& url){finish(id,{{"url",url}});});
-        connect(ai,&AIManager::productPageSearchFailed,this,[this](const QString& id,const QString& error){finish(id,{},error);});
-        connect(ai, &AIManager::beanResearchReady, this,
-            [this](const QString& id, const QString& advice) { finish(id, {{"advice", advice}}); });
-        connect(ai, &AIManager::beanResearchFailed, this,
-            [this](const QString& id, const QString& reason) { finish(id, {}, reason); });
-    }
-    if (settings) {
-        auto* visualizerSettings = settings->visualizer();
-        connect(visualizerSettings, &SettingsVisualizer::communityApiBaseUrlChanged,
-                this, &NativeBeanUiServiceSource::publishCapabilities);
-        connect(visualizerSettings, &SettingsVisualizer::communityMinEnjoymentChanged,
-                this, &NativeBeanUiServiceSource::publishCapabilities);
-    }
+    connect(&beans, &BeanBaseClient::bagImageReady, this, [this](const QString& key,const QString& path) {
+        emit imageReady(key,QUrl::fromLocalFile(path).toString());
+    });
+    connect(&beans, &BeanBaseClient::linkStateResolved,this,&BeanUiStateSource::linkResolved);
+    connect(&beans, &BeanBaseClient::canonicalDetails,this,&BeanUiStateSource::canonicalReady);
+    connect(&beans, &BeanBaseClient::pageTextReady,this,[this](const QString&,const QString& text,const QString& diagnostic) {
+        const auto id=m_diagnostics.key(diagnostic);
+        if (!id.isEmpty()) finish(id,{{"text",text}});
+    }, Qt::QueuedConnection);
+    connect(&beans, &BeanBaseClient::pageTextFailed,this,[this](const QString&,const QString& error,const QString& diagnostic) {
+        const auto id=m_diagnostics.key(diagnostic);
+        if (!id.isEmpty()) finish(id,{},error);
+    }, Qt::QueuedConnection);
+    connect(&ai,&AIManager::configurationChanged,this,&NativeBeanUiServiceSource::publishCapabilities);
+    connect(&ai,&AIManager::providerChanged,this,&NativeBeanUiServiceSource::publishCapabilities);
+    connect(&ai,&AIManager::bagDetailsExtracted,this,[this](const QString& id,const QVariantMap& fields){finish(id,fields);});
+    connect(&ai,&AIManager::bagDetailsExtractionFailed,this,[this](const QString& id,const QString& error){finish(id,{},error);});
+    connect(&ai,&AIManager::productPageFound,this,[this](const QString& id,const QString& url){finish(id,{{"url",url}});});
+    connect(&ai,&AIManager::productPageSearchFailed,this,[this](const QString& id,const QString& error){finish(id,{},error);});
+    connect(&ai, &AIManager::beanResearchReady, this,
+        [this](const QString& id, const QString& advice) { finish(id, {{"advice", advice}}); });
+    connect(&ai, &AIManager::beanResearchFailed, this,
+        [this](const QString& id, const QString& reason) { finish(id, {}, reason); });
+    auto* visualizerSettings = settings.visualizer();
+    connect(visualizerSettings, &SettingsVisualizer::communityApiBaseUrlChanged,
+            this, &NativeBeanUiServiceSource::publishCapabilities);
+    connect(visualizerSettings, &SettingsVisualizer::communityMinEnjoymentChanged,
+            this, &NativeBeanUiServiceSource::publishCapabilities);
     publishCapabilities();
 }
 
@@ -252,14 +246,14 @@ void NativeBeanUiServiceSource::completeCommunitySuggestion(
 }
 
 void NativeBeanUiServiceSource::publishCapabilities() {
-    setCapabilities({{"configured",m_ai && m_ai->isConfigured()},
-        {"provider",m_ai ? m_ai->selectedProvider() : QString()},
-        {"search",m_ai && m_ai->supportsProductPageSearch()},
-        {"extractUrl",m_ai && m_ai->supportsUrlExtraction()},
-        {"webSearch", m_ai && m_ai->currentProviderSupportsWebSearch()},
+    setCapabilities({{"configured",m_ai.isConfigured()},
+        {"provider",m_ai.selectedProvider()},
+        {"search",m_ai.supportsProductPageSearch()},
+        {"extractUrl",m_ai.supportsUrlExtraction()},
+        {"webSearch", m_ai.currentProviderSupportsWebSearch()},
         {"communityApiAvailable", m_community && m_community->apiAvailable()},
-        {"communityBaseUrl", m_settings ? m_settings->visualizer()->communityApiBaseUrl() : QString()},
-        {"communityMinEnjoyment", m_settings ? m_settings->visualizer()->communityMinEnjoyment() : 0}});
+        {"communityBaseUrl", m_settings.visualizer()->communityApiBaseUrl()},
+        {"communityMinEnjoyment", m_settings.visualizer()->communityMinEnjoyment()}});
 }
 void NativeBeanUiServiceSource::finish(const QString& id,const QVariantMap& values,const QString& reason) {
     if (!m_requests.finish(id)) return;
@@ -294,8 +288,8 @@ void NativeBeanUiServiceSource::cancel(QString id) {
     }
     const auto diagnostic=m_diagnostics.take(pageId);
     if (!diagnostic.isEmpty()) {
-        if (m_beans) m_beans->abandonPageOperation(diagnostic);
-        if (m_ai) m_ai->abandonDiagnosticOperation(diagnostic);
+        m_beans.abandonPageOperation(diagnostic);
+        m_ai.abandonDiagnosticOperation(diagnostic);
     }
 }
 void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
@@ -343,9 +337,8 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
         return;
     }
     if (op == QLatin1String("researchBean")) {
-        if (!m_ai) { finish(id, {}, QStringLiteral("notConfigured")); return; }
         if (m_diagnostics.size() >= 128) { finish(id, {}, QStringLiteral("tooManyDiagnostics")); return; }
-        const QString diagnostic = m_ai->researchBean(id, value("roaster"), value("coffee"), value("productUrl"));
+        const QString diagnostic = m_ai.researchBean(id, value("roaster"), value("coffee"), value("productUrl"));
         if (m_operations.contains(id)) {
             if (diagnostic.isEmpty()) { finish(id, {}, QStringLiteral("requestFailed")); return; }
             m_diagnostics.insert(id, diagnostic);
@@ -370,7 +363,6 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
             ? QString() : QStringLiteral("disconnected"));
         return;
     }
-    if (!m_beans) {finish(id,{},QStringLiteral("disconnected"));return;}
     if (op=="importImage") {
         // The ScreensaverService.importMedia path: the client uploaded the file
         // through ImportService, and this takes the completed transfer.
@@ -381,7 +373,7 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
         const QFileInfoList files = QDir(upload->path()).entryInfoList(QDir::Files | QDir::NoSymLinks);
         if (files.size() != 1) { finish(id,{},QStringLiteral("invalidImage")); return; }
         QPointer<NativeBeanUiServiceSource> guard(this);
-        m_beans->storeBagImageFile(value("key"), files.first().absoluteFilePath(), upload,
+        m_beans.storeBagImageFile(value("key"), files.first().absoluteFilePath(), upload,
             [guard, id](const QString& reason) {
                 if (guard && guard->m_operations.contains(id)) guard->finish(id, {}, reason);
             });
@@ -395,15 +387,15 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
         connect(client,&BeanBaseClient::searchFailed,this,[this,id](const QString&,const QString& error){finish(id,{},error);});
         client->search(value("query")); return;
     }
-    if (op=="canonical") m_beans->fetchCanonicalDetails(args.value("entry").toMap());
-    else if (op=="ensureImage") m_beans->ensureBagImage(value("key"),value("name"),value("url"));
-    else if (op=="lookupImage") m_beans->lookupBagImage(value("key"));
-    else if (op=="refreshImage") m_beans->refreshBagImage(value("key"),value("name"),value("url"));
-    else if (op=="replaceImage") m_beans->replaceBagImageFromUrl(value("key"),value("url"));
-    else if (op=="probeLink") m_beans->probeLinkState(value("url"));
+    if (op=="canonical") m_beans.fetchCanonicalDetails(args.value("entry").toMap());
+    else if (op=="ensureImage") m_beans.ensureBagImage(value("key"),value("name"),value("url"));
+    else if (op=="lookupImage") m_beans.lookupBagImage(value("key"));
+    else if (op=="refreshImage") m_beans.refreshBagImage(value("key"),value("name"),value("url"));
+    else if (op=="replaceImage") m_beans.replaceBagImageFromUrl(value("key"),value("url"));
+    else if (op=="probeLink") m_beans.probeLinkState(value("url"));
     else if (op=="page") {
         if (m_diagnostics.size()>=128) { finish(id,{},QStringLiteral("tooManyDiagnostics")); return; }
-        const auto diagnostic=m_beans->fetchPageText(value("url"),args.value("bagId").toLongLong());
+        const auto diagnostic=m_beans.fetchPageText(value("url"),args.value("bagId").toLongLong());
         if (m_operations.contains(id)) {
             if (diagnostic.isEmpty()) { finish(id,{},QStringLiteral("requestFailed")); return; }
             m_diagnostics.insert(id,diagnostic);
@@ -413,27 +405,26 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
         if (!m_visualizer) {finish(id,{},QStringLiteral("disconnected"));return;}
         m_visualizer->refreshBag(args.value("bagId").toLongLong());
     } else {
-        if (!m_ai) {finish(id,{},QStringLiteral("notConfigured"));return;}
         const auto pageId = value("operationId");
         const auto diagnostic=m_diagnostics.value(pageId);
         if (op=="extract") {
             if (!pageId.isEmpty()) m_extractionPages.insert(id, pageId);
-            m_ai->extractCoffeeBagDetails(id,value("text"),value("kind"),diagnostic);return;
+            m_ai.extractCoffeeBagDetails(id,value("text"),value("kind"),diagnostic);return;
         }
         if (op=="extractUrl") {
             if (!pageId.isEmpty()) m_extractionPages.insert(id, pageId);
-            m_ai->extractCoffeeBagDetailsFromUrl(id,value("url"),value("kind"),diagnostic);return;
+            m_ai.extractCoffeeBagDetailsFromUrl(id,value("url"),value("kind"),diagnostic);return;
         }
         if (op=="findPage") {
             if (m_diagnostics.size()>=128) { finish(id,{},QStringLiteral("tooManyDiagnostics")); return; }
-            const auto diagnosticId = m_ai->findProductPage(id,value("roaster"),value("coffee"),value("kind"),args.value("bagId").toLongLong());
+            const auto diagnosticId = m_ai.findProductPage(id,value("roaster"),value("coffee"),value("kind"),args.value("bagId").toLongLong());
             if (m_operations.contains(id)) {
                 if (diagnosticId.isEmpty()) { finish(id,{},QStringLiteral("requestFailed")); return; }
                 m_diagnostics.insert(id, diagnosticId);
             }
             return;
         }
-        if (op=="searchDeclined") m_ai->logProductPageSearchDeclined(value("reason"));
+        if (op=="searchDeclined") m_ai.logProductPageSearchDeclined(value("reason"));
     }
     finish(id);
 }

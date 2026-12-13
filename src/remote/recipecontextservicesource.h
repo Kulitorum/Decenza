@@ -11,7 +11,7 @@ class NativeRecipeContextSource final : public RecipeContextStateSimpleSource
 {
     Q_OBJECT
 public:
-    NativeRecipeContextSource(Settings* settings, ShotHistoryStorage* history,
+    NativeRecipeContextSource(Settings& settings, ShotHistoryStorage* history,
                               QObject* parent = nullptr);
 
     void refresh() override;
@@ -37,9 +37,8 @@ private:
     bool validRequestId(const QString& requestId) const;
     QVariantMap capturePreferences() const;
 
-    QPointer<Settings> m_settings;
+    Settings& m_settings;
     QPointer<ShotHistoryStorage> m_history;
-    quint64 m_revision = 0;
     bool m_suppressPreferenceRefresh = false;
     QHash<QString, QString> m_pendingRequestIds;
     QHash<QString, QVariantMap> m_pendingGrindFields;

@@ -22,25 +22,21 @@ bool variantMapWithinLimit(const QVariantMap& value)
 }
 }
 
-NativeProfileServiceSource::NativeProfileServiceSource(ProfileManager* profiles,
-                                                       SettingsApp* app,
+NativeProfileServiceSource::NativeProfileServiceSource(ProfileManager& profiles,
+                                                       SettingsApp& app,
                                                        SettingsCalibration* calibration,
                                                        QObject* parent)
     : ProfileStateSimpleSource(parent), m_profiles(profiles), m_app(app),
       m_calibration(calibration)
 {
-    if (m_profiles) {
-        connect(m_profiles, &ProfileManager::profilesChanged, this, [this] { publish(true, true); });
-        connect(m_profiles, &ProfileManager::profileUsageChanged, this, [this] { publish(); });
-        connect(m_profiles, &ProfileManager::currentProfileChanged, this, [this] { publish(); });
-        connect(m_profiles, &ProfileManager::profileModifiedChanged, this, [this] { publish(); });
-    }
-    if (m_app) {
-        connect(m_app, &SettingsApp::favoriteProfilesChanged, this, [this] { publish(true); });
-        connect(m_app, &SettingsApp::favoriteProfileOrderChanged, this, [this] { publish(true); });
-        connect(m_app, &SettingsApp::autoLoadProfileFilenameChanged, this, [this] { publish(); });
-        connect(m_app, &SettingsApp::autoLoadRevertMinutesChanged, this, [this] { publish(); });
-    }
+    connect(&m_profiles, &ProfileManager::profilesChanged, this, [this] { publish(true, true); });
+    connect(&m_profiles, &ProfileManager::profileUsageChanged, this, [this] { publish(); });
+    connect(&m_profiles, &ProfileManager::currentProfileChanged, this, [this] { publish(); });
+    connect(&m_profiles, &ProfileManager::profileModifiedChanged, this, [this] { publish(); });
+    connect(&m_app, &SettingsApp::favoriteProfilesChanged, this, [this] { publish(true); });
+    connect(&m_app, &SettingsApp::favoriteProfileOrderChanged, this, [this] { publish(true); });
+    connect(&m_app, &SettingsApp::autoLoadProfileFilenameChanged, this, [this] { publish(); });
+    connect(&m_app, &SettingsApp::autoLoadRevertMinutesChanged, this, [this] { publish(); });
     if (m_calibration) {
         connect(m_calibration, &SettingsCalibration::flowCalibrationMultiplierChanged,
                 this, [this] { publish(); });
@@ -60,10 +56,9 @@ void NativeProfileServiceSource::refresh()
 QVariantMap NativeProfileServiceSource::captureProfileSummaries() const
 {
     QVariantMap summaries;
-    if (!m_profiles) return summaries;
-    const auto numbers = m_profiles->recipeProfileDisplaySnapshot();
+    const auto numbers = m_profiles.recipeProfileDisplaySnapshot();
     QVariantMap metadataByTitle;
-    for (const QVariant& item : m_profiles->allProfilesList()) {
+    for (const QVariant& item : m_profiles.allProfilesList()) {
         const QVariantMap row = item.toMap();
         if (!metadataByTitle.contains(row.value(QStringLiteral("title")).toString()))
             metadataByTitle.insert(row.value(QStringLiteral("title")).toString(), row);
@@ -93,8 +88,8 @@ QVariantMap NativeProfileServiceSource::captureProfileSummaries() const
 QVariantMap NativeProfileServiceSource::captureFlowCalibration() const
 {
     QVariantMap profiles;
-    if (!m_calibration || !m_profiles) return profiles;
-    for (const QVariant& value : m_profiles->availableProfiles()) {
+    if (!m_calibration) return profiles;
+    for (const QVariant& value : m_profiles.availableProfiles()) {
         const QString filename = value.toMap().value(QStringLiteral("name")).toString();
         if (filename.isEmpty() || profiles.contains(filename)) continue;
         profiles.insert(filename, QVariantMap{
@@ -115,9 +110,8 @@ QVariantMap NativeProfileServiceSource::captureFlowCalibration() const
 QVariantMap NativeProfileServiceSource::captureRoastAffinities() const
 {
     QVariantMap result;
-    if (!m_profiles) return result;
     QSet<QString> seen;
-    for (const QVariant& value : m_profiles->allProfilesList()) {
+    for (const QVariant& value : m_profiles.allProfilesList()) {
         const QString title = value.toMap().value(QStringLiteral("title")).toString();
         if (seen.contains(title)) continue;
         seen.insert(title);
@@ -129,16 +123,15 @@ QVariantMap NativeProfileServiceSource::captureRoastAffinities() const
 QVariantMap NativeProfileServiceSource::captureGrindDirections() const
 {
     QVariantMap result;
-    if (!m_profiles) return result;
     QStringList titles;
     QSet<QString> seen;
-    for (const QVariant& value : m_profiles->allProfilesList()) {
+    for (const QVariant& value : m_profiles.allProfilesList()) {
         const QString title = value.toMap().value(QStringLiteral("title")).toString();
         if (!seen.contains(title)) { seen.insert(title); titles.append(title); }
     }
     // One catalog lookup per title, not per pair.
     QHash<QString, QString> kbIds;
-    for (const QString& title : titles) kbIds.insert(title, m_profiles->kbIdForTitle(title));
+    for (const QString& title : titles) kbIds.insert(title, m_profiles.kbIdForTitle(title));
     for (const QString& sourceTitle : titles) {
         QVariantMap targets;
         for (const QString& targetTitle : titles) {
@@ -154,45 +147,43 @@ QVariantMap NativeProfileServiceSource::captureGrindDirections() const
 void NativeProfileServiceSource::publish(bool revisionChanged, bool rebuildCatalog)
 {
     if (revisionChanged) ++m_catalogRevision;
-    if (rebuildCatalog && m_profiles) {
-        m_allProfiles = m_profiles->allProfilesList();
-        m_availableProfiles = m_profiles->availableProfiles();
-        m_installedTitles = m_profiles->installedProfileTitles();
+    if (rebuildCatalog) {
+        m_allProfiles = m_profiles.allProfilesList();
+        m_availableProfiles = m_profiles.availableProfiles();
+        m_installedTitles = m_profiles.installedProfileTitles();
         m_summaries = captureProfileSummaries();
         m_roastAffinities = captureRoastAffinities();
         m_grindDirections = captureGrindDirections();
     }
-    QVariantList favorites = m_app ? m_app->favoriteProfiles() : QVariantList();
-    QString favoriteOrder = m_app ? m_app->favoriteProfileOrder() : QStringLiteral("usage");
-    QVariantMap usage = m_profiles ? m_profiles->profileUsage() : QVariantMap();
-    QString baseName = m_profiles ? m_profiles->baseProfileName() : QString();
-    QString previousName = m_profiles ? m_profiles->previousProfileName() : QString();
-    const bool modified = m_profiles && m_profiles->isProfileModified();
-    const bool readOnly = m_profiles && m_profiles->isCurrentProfileReadOnly();
-    const QString autoLoad = m_app ? m_app->autoLoadProfileFilename() : QString();
-    const int autoLoadRevert = m_app ? m_app->autoLoadRevertMinutes() : 0;
+    QVariantList favorites = m_app.favoriteProfiles();
+    QString favoriteOrder = m_app.favoriteProfileOrder();
+    QVariantMap usage = m_profiles.profileUsage();
+    QString baseName = m_profiles.baseProfileName();
+    QString previousName = m_profiles.previousProfileName();
+    const bool modified = m_profiles.isProfileModified();
+    const bool readOnly = m_profiles.isCurrentProfileReadOnly();
+    const QString autoLoad = m_app.autoLoadProfileFilename();
+    const int autoLoadRevert = m_app.autoLoadRevertMinutes();
     const QVariantMap flowCalibration = captureFlowCalibration();
     setCatalogRevision(m_catalogRevision);
-    QVariantMap current;
-    if (m_profiles) {
-        QVariantList temperatures;
-        for (const auto& frame : m_profiles->currentProfile().steps())
-            temperatures.append(frame.temperature);
-        current = {{QStringLiteral("name"), m_profiles->currentProfileName()},
-                   {QStringLiteral("title"), m_profiles->currentProfileTitle()},
-                   {QStringLiteral("editorType"), m_profiles->currentEditorType()},
-                   {QStringLiteral("filename"), m_profiles->baseProfileName()},
-                   {QStringLiteral("beverageType"), m_profiles->currentProfileBeverageType()},
-                   {QStringLiteral("beverageGroup"), m_profiles->currentProfileBeverageGroup()},
-                   {QStringLiteral("hasRecommendedDose"), m_profiles->profileHasRecommendedDose()},
-                   {QStringLiteral("recommendedDose"), m_profiles->profileRecommendedDose()},
-                   {QStringLiteral("isMaintenance"), m_profiles->currentProfileIsMaintenance()},
-                   {QStringLiteral("stepTempsC"), temperatures},
-                   {QStringLiteral("espressoTemperatureC"), m_profiles->profileTargetTemperature()},
-                   {QStringLiteral("targetWeightG"), m_profiles->profileTargetWeight()}};
-    }
+    QVariantList temperatures;
+    for (const auto& frame : m_profiles.currentProfile().steps())
+        temperatures.append(frame.temperature);
+    const QVariantMap current{
+        {QStringLiteral("name"), m_profiles.currentProfileName()},
+        {QStringLiteral("title"), m_profiles.currentProfileTitle()},
+        {QStringLiteral("editorType"), m_profiles.currentEditorType()},
+        {QStringLiteral("filename"), m_profiles.baseProfileName()},
+        {QStringLiteral("beverageType"), m_profiles.currentProfileBeverageType()},
+        {QStringLiteral("beverageGroup"), m_profiles.currentProfileBeverageGroup()},
+        {QStringLiteral("hasRecommendedDose"), m_profiles.profileHasRecommendedDose()},
+        {QStringLiteral("recommendedDose"), m_profiles.profileRecommendedDose()},
+        {QStringLiteral("isMaintenance"), m_profiles.currentProfileIsMaintenance()},
+        {QStringLiteral("stepTempsC"), temperatures},
+        {QStringLiteral("espressoTemperatureC"), m_profiles.profileTargetTemperature()},
+        {QStringLiteral("targetWeightG"), m_profiles.profileTargetWeight()}};
     QVariantMap snapshot{
-        {QStringLiteral("ready"), m_profiles != nullptr},
+        {QStringLiteral("ready"), true},
         {QStringLiteral("loading"), false},
         {QStringLiteral("errorMessage"), QStringLiteral("Profile catalog exceeds the 1 MiB transport limit")},
         {QStringLiteral("catalogRevision"), m_catalogRevision},
@@ -215,11 +206,10 @@ void NativeProfileServiceSource::publish(bool revisionChanged, bool rebuildCatal
         {QStringLiteral("grindDirections"), m_grindDirections}
     };
     const bool oversized = !variantMapWithinLimit(snapshot);
-    setReady(m_profiles != nullptr && !oversized);
+    setReady(!oversized);
     setLoading(false);
-    setErrorMessage(!m_profiles ? QStringLiteral("Profile service is unavailable")
-                                : oversized ? QStringLiteral("Profile catalog exceeds the 1 MiB transport limit")
-                                            : QString());
+    setErrorMessage(oversized ? QStringLiteral("Profile catalog exceeds the 1 MiB transport limit")
+                              : QString());
     // Publish either the complete catalogue or a bounded empty error state.
     // Never truncate profile data or expose a partially updated snapshot.
     setAllProfilesList(oversized ? QVariantList{} : m_allProfiles);
@@ -243,11 +233,11 @@ void NativeProfileServiceSource::publish(bool revisionChanged, bool rebuildCatal
 
 bool NativeProfileServiceSource::knownFilename(const QString& filename) const
 {
-    if (!m_profiles || filename.isEmpty() || filename.size() > 256
+    if (filename.isEmpty() || filename.size() > 256
         || filename.contains(QLatin1Char('/')) || filename.contains(QLatin1Char('\\'))
         || filename == QLatin1String(".") || filename == QLatin1String(".."))
         return false;
-    for (const QVariant& row : m_profiles->availableProfiles())
+    for (const QVariant& row : m_profiles.availableProfiles())
         if (row.toMap().value(QStringLiteral("name")).toString() == filename)
             return true;
     return false;
@@ -262,13 +252,12 @@ void NativeProfileServiceSource::requestProfileDetail(QString requestId, QString
 {
     const auto start = m_reads.begin(requestId);
     if (start != ServiceRequestIds::Start::Accepted) return;
-    if (!m_profiles || (!filename.isEmpty() && !knownFilename(filename))) {
+    if (!filename.isEmpty() && !knownFilename(filename)) {
         finishRead(requestId);
-        emit profileDetailResult(requestId, filename, {}, m_profiles
-            ? QStringLiteral("profileNotFound") : QStringLiteral("disconnected"));
+        emit profileDetailResult(requestId, filename, {}, QStringLiteral("profileNotFound"));
         return;
     }
-    const QVariantMap detail = m_profiles->editorProfileDetail(filename);
+    const QVariantMap detail = m_profiles.editorProfileDetail(filename);
     finishRead(requestId);
     if (detail.isEmpty()) {
         emit profileDetailResult(requestId, filename, {}, QStringLiteral("profileNotFound"));
@@ -288,7 +277,7 @@ void NativeProfileServiceSource::requestKnowledge(QString requestId, QString tit
     const auto start = m_reads.begin(requestId);
     if (start != ServiceRequestIds::Start::Accepted) return;
     constexpr qsizetype kMaximumKnowledgeProfileChars = 256 * 1024;
-    if (!m_profiles || title.size() > 512 || profileJson.size() > kMaximumKnowledgeProfileChars) {
+    if (title.size() > 512 || profileJson.size() > kMaximumKnowledgeProfileChars) {
         finishRead(requestId);
         QVariantMap errorResponse{{QStringLiteral("requestId"), requestId},
                                   {QStringLiteral("title"), title},
@@ -301,19 +290,18 @@ void NativeProfileServiceSource::requestKnowledge(QString requestId, QString tit
             responseTitle.clear();
             responseJson.clear();
         }
-        emit knowledgeResult(requestId, responseTitle, responseJson, {}, m_profiles
-            ? QStringLiteral("invalidRequest") : QStringLiteral("disconnected"));
+        emit knowledgeResult(requestId, responseTitle, responseJson, {}, QStringLiteral("invalidRequest"));
         return;
     }
     QVariantMap payload;
-    const QString content = m_profiles->profileKnowledgeContent(title);
+    const QString content = m_profiles.profileKnowledgeContent(title);
     payload.insert(QStringLiteral("hasKnowledge"), !content.isEmpty());
     payload.insert(QStringLiteral("content"), content);
-    payload.insert(QStringLiteral("candidateNames"), m_profiles->profileKbCandidateNames(title));
-    payload.insert(QStringLiteral("derivedFrom"), m_profiles->profileKbDerivedFrom(title));
-    payload.insert(QStringLiteral("dialInDiff"), m_profiles->profileDialInDiff(title));
+    payload.insert(QStringLiteral("candidateNames"), m_profiles.profileKbCandidateNames(title));
+    payload.insert(QStringLiteral("derivedFrom"), m_profiles.profileKbDerivedFrom(title));
+    payload.insert(QStringLiteral("dialInDiff"), m_profiles.profileDialInDiff(title));
     payload.insert(QStringLiteral("dialInDiffForJson"), profileJson.isEmpty()
-        ? QVariantMap{} : m_profiles->profileDialInDiffForJson(profileJson));
+        ? QVariantMap{} : m_profiles.profileDialInDiffForJson(profileJson));
     finishRead(requestId);
     const QVariantMap response{{QStringLiteral("requestId"), requestId},
                                {QStringLiteral("title"), title},
@@ -351,11 +339,6 @@ void NativeProfileServiceSource::execute(QString requestId, QString operation,
 {
     const auto requestStart = m_operations.begin(requestId);
     if (requestStart != ServiceRequestIds::Start::Accepted) return;
-    if (!m_profiles || !m_app) {
-        finishOperation(requestId, operation, filename, false,
-                        QStringLiteral("disconnected"));
-        return;
-    }
     if (operation == QLatin1String("saveDraft") || operation == QLatin1String("tryDraft")) {
         const bool tryOnly = operation == QLatin1String("tryDraft");
         const QVariant draft = fields.value(QStringLiteral("draft"));
@@ -371,7 +354,7 @@ void NativeProfileServiceSource::execute(QString requestId, QString operation,
             return;
         }
         QString reason;
-        const QVariantMap result = m_profiles->commitEditorDraft(filename, draft.toMap(),
+        const QVariantMap result = m_profiles.commitEditorDraft(filename, draft.toMap(),
             revision.toString(), tryOnly ? QString() : title.toString(), tryOnly, &reason, overwrite.toString());
         const bool success = reason.isEmpty() && !result.isEmpty();
         if (success) publish(!tryOnly, !tryOnly);
@@ -398,7 +381,7 @@ void NativeProfileServiceSource::execute(QString requestId, QString operation,
             reason = QStringLiteral("invalidRequest");
         } else {
             QSet<QString> current;
-            for (const QVariant& value : m_app->favoriteProfiles())
+            for (const QVariant& value : m_app.favoriteProfiles())
                 current.insert(value.toMap().value(QStringLiteral("filename")).toString());
             QStringList keep;
             QSet<QString> seen;
@@ -412,13 +395,13 @@ void NativeProfileServiceSource::execute(QString requestId, QString operation,
             }
             if (!valid) reason = QStringLiteral("invalidRequest");
             else {
-                const QVariantList favorites = m_app->favoriteProfiles();
+                const QVariantList favorites = m_app.favoriteProfiles();
                 for (int i = static_cast<int>(favorites.size()) - 1; i >= 0; --i) {
                     if (!seen.contains(favorites.at(i).toMap().value(QStringLiteral("filename")).toString()))
-                        m_app->removeFavoriteProfile(i);
+                        m_app.removeFavoriteProfile(i);
                 }
-                m_app->setFavoriteProfileOrder(mode);
-                if (mode == QLatin1String("custom")) m_app->setFavoritesOrder(keep);
+                m_app.setFavoriteProfileOrder(mode);
+                if (mode == QLatin1String("custom")) m_app.setFavoritesOrder(keep);
                 success = true;
             }
         }
@@ -428,10 +411,10 @@ void NativeProfileServiceSource::execute(QString requestId, QString operation,
         bool valid = fields.size() == 1 && fields.contains(QStringLiteral("filename"))
             && filenameValue.metaType().id() == QMetaType::QString;
         if (!autoLoad.isEmpty()) {
-            valid = valid && knownFilename(autoLoad) && m_app->isFavoriteProfile(autoLoad);
+            valid = valid && knownFilename(autoLoad) && m_app.isFavoriteProfile(autoLoad);
         }
         if (!valid) reason = QStringLiteral("invalidRequest");
-        else { m_app->setAutoLoadProfileFilename(autoLoad); success = true; }
+        else { m_app.setAutoLoadProfileFilename(autoLoad); success = true; }
     } else if (operation == QLatin1String("setAutoLoadRevertMinutes")) {
         const QVariant value = fields.value(QStringLiteral("minutes"));
         bool ok = false;
@@ -442,14 +425,14 @@ void NativeProfileServiceSource::execute(QString requestId, QString operation,
         if (fields.size() != 1 || !numericType || !ok || !std::isfinite(number)
             || std::floor(number) != number || number < 0 || number > 60)
             reason = QStringLiteral("invalidRequest");
-        else { m_app->setAutoLoadRevertMinutes(static_cast<int>(number)); success = true; }
+        else { m_app.setAutoLoadRevertMinutes(static_cast<int>(number)); success = true; }
     } else if (!knownFilename(filename)) {
         reason = QStringLiteral("profileNotFound");
     } else if (operation == QLatin1String("load")) {
-        success = fields.isEmpty() && m_profiles->loadProfile(filename);
+        success = fields.isEmpty() && m_profiles.loadProfile(filename);
         if (!success) reason = QStringLiteral("loadFailed");
     } else if (operation == QLatin1String("delete")) {
-        success = fields.isEmpty() && m_profiles->deleteProfile(filename);
+        success = fields.isEmpty() && m_profiles.deleteProfile(filename);
         if (!success) reason = QStringLiteral("deleteFailed");
     } else if (operation == QLatin1String("duplicate")) {
         const QVariant titleValue = fields.value(QStringLiteral("title"));
@@ -458,7 +441,7 @@ void NativeProfileServiceSource::execute(QString requestId, QString operation,
             || titleValue.metaType().id() != QMetaType::QString)
             reason = QStringLiteral("invalidRequest");
         else {
-            success = m_profiles->duplicateProfile(filename, title);
+            success = m_profiles.duplicateProfile(filename, title);
             if (!success) reason = QStringLiteral("duplicateFailed");
         }
     } else if (operation == QLatin1String("rename")) {
@@ -468,15 +451,15 @@ void NativeProfileServiceSource::execute(QString requestId, QString operation,
             || titleValue.metaType().id() != QMetaType::QString)
             reason = QStringLiteral("invalidRequest");
         else {
-            success = m_profiles->renameProfile(filename, title);
+            success = m_profiles.renameProfile(filename, title);
             if (!success) reason = QStringLiteral("renameFailed");
         }
     } else if (operation == QLatin1String("toggleFavorite")) {
         if (!fields.isEmpty()) reason = QStringLiteral("invalidRequest");
         else {
-            const bool desired = !m_app->isFavoriteProfile(filename);
-            m_profiles->toggleFavoriteProfile(filename);
-            const bool actual = m_app->isFavoriteProfile(filename);
+            const bool desired = !m_app.isFavoriteProfile(filename);
+            m_profiles.toggleFavoriteProfile(filename);
+            const bool actual = m_app.isFavoriteProfile(filename);
             result.insert(QStringLiteral("favorite"), actual);
             success = actual == desired;
             if (!success) reason = QStringLiteral("operationFailed");

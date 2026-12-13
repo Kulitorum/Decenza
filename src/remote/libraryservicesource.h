@@ -3,7 +3,6 @@
 #include "rep_libraryservice_source.h"
 #include "serviceoperation.h"
 
-#include <QPointer>
 #include <QHash>
 
 class Settings;
@@ -13,7 +12,7 @@ class NativeLibraryServiceSource final : public LibraryStateSimpleSource
 {
     Q_OBJECT
 public:
-    NativeLibraryServiceSource(WidgetLibrary* library, Settings* settings,
+    NativeLibraryServiceSource(WidgetLibrary& library, Settings& settings,
                                QObject* parent = nullptr);
 
     void refresh() override;
@@ -26,8 +25,8 @@ private:
     bool validArguments(const QString& operation, const QVariantMap& arguments) const;
     bool expectedLayoutMatches(const QVariantMap& arguments) const;
 
-    QPointer<WidgetLibrary> m_library;
-    QPointer<Settings> m_settings;
+    WidgetLibrary& m_library;
+    Settings& m_settings;
     ServiceRequestIds m_requests;
     QHash<QString, QString> m_operations;
     quint64 m_revision = 0;

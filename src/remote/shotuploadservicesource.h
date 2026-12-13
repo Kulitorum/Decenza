@@ -4,7 +4,6 @@
 #include "serviceoperation.h"
 
 #include <QHash>
-#include <QPointer>
 #include <QQueue>
 
 class DecentAccount;
@@ -17,9 +16,9 @@ class NativeShotUploadServiceSource final : public ShotUploadStateSimpleSource
 {
     Q_OBJECT
 public:
-    NativeShotUploadServiceSource(Settings* settings, VisualizerUploader* visualizer,
-                                  DecentAccount* decent, VisualizerImporter* importer,
-                                  ShotUploads* uploads, QObject* parent = nullptr);
+    NativeShotUploadServiceSource(Settings& settings, VisualizerUploader& visualizer,
+                                  DecentAccount& decent, VisualizerImporter& importer,
+                                  ShotUploads& uploads, QObject* parent = nullptr);
     void refresh() override;
     void execute(QString requestId, QString operation, QVariantMap arguments) override;
     QVariantMap takePrivateResult(QString receipt) override;
@@ -29,11 +28,11 @@ private:
     void complete(const QString& requestId, const QString& operation, bool success,
                   const QVariantMap& result = {}, const QString& reason = {});
 
-    QPointer<Settings> m_settings;
-    QPointer<VisualizerUploader> m_visualizer;
-    QPointer<DecentAccount> m_decent;
-    QPointer<VisualizerImporter> m_importer;
-    QPointer<ShotUploads> m_uploads;
+    Settings& m_settings;
+    VisualizerUploader& m_visualizer;
+    DecentAccount& m_decent;
+    VisualizerImporter& m_importer;
+    ShotUploads& m_uploads;
     ServiceRequestIds m_requests;
     QString m_visualizerLinkId;
     QString m_decentLinkId;

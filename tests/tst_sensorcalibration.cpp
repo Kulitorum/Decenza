@@ -369,7 +369,7 @@ private slots:
     void staleValidatedCalibrationRevisionCannotOverwriteANewerWrite() {
         TestFixture f;
         f.loadProfile(QStringLiteral("test_pressure_calibration"), 9.0, 93.0);
-        NativeSensorCalibrationSource source(&f.controller, &f.device);
+        NativeSensorCalibrationSource source(f.controller, f.device);
         QSignalSpy completed(&source, &SensorCalibrationStateSimpleSource::operationCompleted);
         QVERIFY(completed.isValid());
 
@@ -411,7 +411,7 @@ private slots:
         const double storedBefore =
             f.device.storedCalibration(int(DE1::Calibration::Target::Pressure));
 
-        NativeSensorCalibrationSource source(&f.controller, &f.device);
+        NativeSensorCalibrationSource source(f.controller, f.device);
         const qint64 contextRevision =
             source.snapshot().value(QStringLiteral("contextRevision")).toLongLong();
         const qint64 calibrationRevision =

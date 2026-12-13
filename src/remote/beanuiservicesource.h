@@ -18,7 +18,7 @@ class QTemporaryDir;
 class NativeBeanUiServiceSource final : public BeanUiStateSimpleSource {
     Q_OBJECT
 public:
-    NativeBeanUiServiceSource(BeanBaseClient*, AIManager*, Settings*, VisualizerShotSync*,
+    NativeBeanUiServiceSource(BeanBaseClient&, AIManager&, Settings&, VisualizerShotSync*,
                               CoffeeBagStorage*, QObject* parent = nullptr);
     void invoke(QString requestId, QString operation, QVariantMap arguments) override;
     void setCommunitySettings(CommunitySettingsClient* client);
@@ -38,9 +38,9 @@ private:
     void removeDiagnostic(const QString& requestId);
     void finishCommunityRead(bool profile, const QString& key, const QVariantMap& values,
                               const QString& reason = {});
-    QPointer<BeanBaseClient> m_beans;
-    QPointer<AIManager> m_ai;
-    QPointer<Settings> m_settings;
+    BeanBaseClient& m_beans;
+    AIManager& m_ai;
+    Settings& m_settings;
     QPointer<VisualizerShotSync> m_visualizer;
     QPointer<BagLinkController> m_bagLinks;
     QPointer<CommunitySettingsClient> m_community;

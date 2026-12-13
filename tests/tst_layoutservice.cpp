@@ -101,7 +101,7 @@ private slots:
         SettingsNetwork settings;
         settings.setLayoutConfiguration(QStringLiteral(
             R"({"zones":{"topLeft":[{"type":"custom","id":"custom1"}]},"offsets":{},"scales":{},"zoneOptions":{}})"));
-        NativeLayoutServiceSource source(&settings);
+        NativeLayoutServiceSource source(settings);
         QVERIFY(source.ready());
         const qint64 initialRevision = source.revision();
         QSignalSpy completed(&source, &LayoutStateSource::operationCompleted);
@@ -187,7 +187,7 @@ private slots:
         settings.setLayoutConfiguration(QString::fromUtf8(QJsonDocument(layout).toJson(QJsonDocument::Compact)));
         const qsizetype beforeBytes = settings.layoutConfiguration().toUtf8().size();
         QVERIFY(beforeBytes > 256 * 1024 - 1024);
-        NativeLayoutServiceSource source(&settings);
+        NativeLayoutServiceSource source(settings);
         QVERIFY(source.ready());
         QSignalSpy completed(&source, &LayoutStateSource::operationCompleted);
         QSignalSpy changed(&settings, &SettingsNetwork::layoutConfigurationChanged);
@@ -210,7 +210,7 @@ private slots:
         const QJsonObject layout{{QStringLiteral("zones"), QJsonObject{
             {QStringLiteral("topLeft"), QJsonArray{item}}}}};
         settings.setLayoutConfiguration(QString::fromUtf8(QJsonDocument(layout).toJson(QJsonDocument::Compact)));
-        NativeLayoutServiceSource source(&settings);
+        NativeLayoutServiceSource source(settings);
         const QString before = settings.layoutConfiguration();
         const qint64 revision = source.revision();
         QSignalSpy completed(&source, &LayoutStateSource::operationCompleted);
@@ -234,7 +234,7 @@ private slots:
         SettingsNetwork settings;
         settings.setLayoutConfiguration(QStringLiteral(
             R"({"zones":{"topLeft":[{"type":"custom","id":"custom1"}]},"offsets":{},"scales":{},"zoneOptions":{}})"));
-        NativeLayoutServiceSource source(&settings);
+        NativeLayoutServiceSource source(settings);
         QSignalSpy completed(&source, &LayoutStateSource::operationCompleted);
         const QString before = settings.layoutConfiguration();
 
@@ -261,7 +261,7 @@ private slots:
         SettingsNetwork settings;
         settings.setLayoutConfiguration(QStringLiteral(
             R"({"zones":{"topLeft":[{"type":"custom","id":"custom1"}]},"offsets":{},"scales":{},"zoneOptions":{}})"));
-        NativeLayoutServiceSource source(&settings);
+        NativeLayoutServiceSource source(settings);
         QSignalSpy completed(&source, &LayoutStateSource::operationCompleted);
         const QString before = settings.layoutConfiguration();
 
@@ -306,7 +306,7 @@ private slots:
         SettingsNetwork settings;
         settings.setLayoutConfiguration(QStringLiteral(
             R"({"zones":{"topLeft":[{"type":"custom","id":"old"}],"bottomLeft":[{"type":"sleep","id":"keep"}]},"offsets":{},"scales":{},"zoneOptions":{"topLeft":{"alignment":"right","style":"surface"}}})"));
-        NativeLayoutServiceSource source(&settings);
+        NativeLayoutServiceSource source(settings);
         QSignalSpy completed(&source, &LayoutStateSource::operationCompleted);
         QSignalSpy layoutChanged(&settings, &SettingsNetwork::layoutConfigurationChanged);
         const qint64 revision = source.revision();
@@ -345,7 +345,7 @@ private slots:
         SettingsNetwork settings;
         settings.setLayoutConfiguration(QStringLiteral(
             R"({"zones":{"topLeft":[{"type":"custom","id":"old"}],"bottomLeft":[]},"offsets":{},"scales":{},"zoneOptions":{"topLeft":{"style":"surface"}}})"));
-        NativeLayoutServiceSource source(&settings);
+        NativeLayoutServiceSource source(settings);
         QSignalSpy completed(&source, &LayoutStateSource::operationCompleted);
         QSignalSpy layoutChanged(&settings, &SettingsNetwork::layoutConfigurationChanged);
         const QString before = settings.layoutConfiguration();
@@ -373,7 +373,7 @@ private slots:
         SettingsNetwork settings;
         settings.setLayoutConfiguration(QStringLiteral(
             R"({"zones":{"topLeft":[{"type":"custom","id":"custom1","content":"before"}]},"offsets":{},"scales":{},"zoneOptions":{}})"));
-        NativeLayoutServiceSource source(&settings);
+        NativeLayoutServiceSource source(settings);
         QSignalSpy completed(&source, &LayoutStateSource::operationCompleted);
         const QString before = settings.layoutConfiguration();
 
@@ -395,7 +395,7 @@ private slots:
         SettingsNetwork settings;
         settings.setLayoutConfiguration(QStringLiteral(
             R"({"zones":{"topLeft":[{"type":"custom","id":"custom1"}]},"offsets":{},"scales":{},"zoneOptions":{}})"));
-        NativeLayoutServiceSource source(&settings);
+        NativeLayoutServiceSource source(settings);
         QRemoteObjectHost host;
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<LayoutStateSourceAPI>(&source));

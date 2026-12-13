@@ -1987,9 +1987,7 @@ int main(int argc, char *argv[])
     // CrashReporter is wired separately below because it's declared later.
     auto quietNetworkForApkInstall = [&mainController, &sharedNetworkManager, &relayClient]() {
         DIAG_DEBUG(APP, "main") << "Quieting network services for APK install handover";
-        if (auto* server = mainController.shotServer()) {
-            server->stop();
-        }
+        mainController.shotServer()->stop();
         sharedNetworkManager.clearConnectionCache();
         relayClient.shutdown();
     };
@@ -2212,40 +2210,39 @@ int main(int argc, char *argv[])
     // over the same authenticated session socket.
     // Qt resolves a replica acquired from this host to its in-process source
     // (Qt 6.12 qremoteobjectnode.cpp:1525-1542).
-    NativeLiveShotGraphSource liveShotGraphSource(&shotDataModel, mainController.profileManager(), &machineState);
+    NativeLiveShotGraphSource liveShotGraphSource(shotDataModel, mainController.profileManager(), &machineState);
     // Native graph presentation works even before the optional web listener starts.
     liveShotGraphSource.setIdentity(QString::fromLatin1(decenzaPackageId()),
         QUuid::createUuid().toString(QUuid::WithoutBraces));
-    NativeSteamServiceSource steamServiceSource(&mainController, &settings,
-        &machineState, &de1Device, &scaleProxy);
+    NativeSteamServiceSource steamServiceSource(mainController, settings,
+        machineState, de1Device, scaleProxy);
     NativeHostStatusServiceSource hostStatusSource(&weatherManager, &batteryManager);
-    NativePreparationServiceSource preparationSource(mainController.preparation());
-    if (auto* server = mainController.shotServer()) {
-        QObject::connect(server, &ShotServer::remoteObjectClientOpened,
-                         &preparationSource, &NativePreparationServiceSource::openClient);
-        QObject::connect(server, &ShotServer::remoteObjectClientClosed,
-                         &preparationSource, &NativePreparationServiceSource::closeClient);
-    }
-    NativeHostSessionServiceSource hostSessionSource(&settings, &de1Device,
-        &machineState, &mainController, &scaleProxy, &bleManager,
+    NativePreparationServiceSource preparationSource(*mainController.preparation());
+    ShotServer* const server = mainController.shotServer();
+    QObject::connect(server, &ShotServer::remoteObjectClientOpened,
+                     &preparationSource, &NativePreparationServiceSource::openClient);
+    QObject::connect(server, &ShotServer::remoteObjectClientClosed,
+                     &preparationSource, &NativePreparationServiceSource::closeClient);
+    NativeHostSessionServiceSource hostSessionSource(settings, de1Device,
+        machineState, mainController, scaleProxy, bleManager,
 #ifndef Q_OS_IOS
         &usbScaleManager,
 #else
         nullptr,
 #endif
-        &belkaPortal, &accessibilityManager);
+        belkaPortal, accessibilityManager);
     NativeMachineControlServiceSource machineControlServiceSource(
-        &mainController, &settings, &machineState, &de1Device,
-        &bleManager, &batteryManager, &scaleProxy);
+        mainController, settings, machineState, de1Device,
+        bleManager, batteryManager, scaleProxy);
     machineControlServiceSource.setScreensaverManager(&screensaverManager);
     NativeEquipmentServiceSource equipmentServiceSource(
-        mainController.equipmentStorage(), settings.dye(), mainController.shotHistory());
+        *mainController.equipmentStorage(), *settings.dye(), mainController.shotHistory());
     equipmentServiceSource.setProfileKbResolver(
         [profiles = mainController.profileManager()](const QString& title) {
             return profiles->kbIdForTitle(title);
         });
     NativeRecipeServiceSource recipeServiceSource(
-        mainController.recipeStorage(), settings.dye(),
+        *mainController.recipeStorage(), *settings.dye(),
         [&mainController](qint64 id) { mainController.activateRecipe(id); },
         [&mainController] { mainController.deactivateRecipe(); });
     QObject::connect(&mainController, &MainController::recipeActivated,
@@ -2256,13 +2253,13 @@ int main(int argc, char *argv[])
                      &recipeServiceSource, [&recipeServiceSource](qint64 id, const QString&, const QString& title) {
         recipeServiceSource.completeActivation(id, false, title);
     });
-    NativeBagServiceSource bagServiceSource(mainController.bagStorage(), settings.dye());
-    NativeProfileServiceSource profileServiceSource(mainController.profileManager(), settings.app(),
+    NativeBagServiceSource bagServiceSource(*mainController.bagStorage(), *settings.dye());
+    NativeProfileServiceSource profileServiceSource(*mainController.profileManager(), *settings.app(),
                                                    settings.calibration());
-    NativeCalibrationSource calibrationServiceSource(&settings, mainController.profileManager(),
-        &machineState, &de1Device, &steamHealthTracker);
-    NativeFlowCalibrationSource flowCalibrationServiceSource(&flowCalibrationModel, settings.calibration());
-    NativeSensorCalibrationSource sensorCalibrationServiceSource(&sensorCalibration, &de1Device);
+    NativeCalibrationSource calibrationServiceSource(settings, *mainController.profileManager(),
+        machineState, de1Device, steamHealthTracker);
+    NativeFlowCalibrationSource flowCalibrationServiceSource(flowCalibrationModel, *settings.calibration());
+    NativeSensorCalibrationSource sensorCalibrationServiceSource(sensorCalibration, de1Device);
     NativeHistoryServiceSource historyServiceSource(
         mainController.shotHistory(), settings.network(),
         [&mainController](const QString& requestId, qint64 shotId) {
@@ -2273,53 +2270,47 @@ int main(int argc, char *argv[])
                      [&historyServiceSource](const QString& requestId, qint64 shotId, bool success) {
         historyServiceSource.completeShotLoad(requestId, shotId, success);
     });
-    NativeComparisonServiceSource comparisonServiceSource(mainController.shotHistory());
-    ConversationSessionSource conversationSessionSource(&aiManager, mainController.shotHistory());
+    NativeComparisonServiceSource comparisonServiceSource(*mainController.shotHistory());
+    ConversationSessionSource conversationSessionSource(aiManager, mainController.shotHistory());
     const QString nativeConversationId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     conversationSessionSource.bindNativeSession(nativeConversationId);
     ConversationSession::setNativeSessionId(nativeConversationId);
-    NativeShotReviewActionSource shotReviewActionSource(&mainController, &settings, &bleManager, &refractometerProxy);
+    NativeShotReviewActionSource shotReviewActionSource(mainController, settings, bleManager, refractometerProxy);
     shotReviewActionSource.setRemoteAccess(&remoteAccess);
     shotReviewActionSource.openClient(nativeConversationId, true);
     preparationSource.openClient(nativeConversationId);
-    if (auto* server = mainController.shotServer()) {
-        QObject::connect(server, &ShotServer::remoteObjectClientOpened,
-                         &conversationSessionSource, &ConversationSessionSource::openClient);
-        QObject::connect(server, &ShotServer::remoteObjectClientClosed,
-                         &conversationSessionSource, &ConversationSessionSource::closeClient);
-        QObject::connect(server, &ShotServer::remoteObjectClientOpened, &shotReviewActionSource,
-                         [&shotReviewActionSource](const QString& id) { shotReviewActionSource.openClient(id); });
-        QObject::connect(server, &ShotServer::remoteObjectClientClosed,
-                         &shotReviewActionSource, &NativeShotReviewActionSource::closeClient);
-    }
+    QObject::connect(server, &ShotServer::remoteObjectClientOpened,
+                     &conversationSessionSource, &ConversationSessionSource::openClient);
+    QObject::connect(server, &ShotServer::remoteObjectClientClosed,
+                     &conversationSessionSource, &ConversationSessionSource::closeClient);
+    QObject::connect(server, &ShotServer::remoteObjectClientOpened, &shotReviewActionSource,
+                     [&shotReviewActionSource](const QString& id) { shotReviewActionSource.openClient(id); });
+    QObject::connect(server, &ShotServer::remoteObjectClientClosed,
+                     &shotReviewActionSource, &NativeShotReviewActionSource::closeClient);
     NativeScreensaverServiceSource screensaverServiceSource(&screensaverManager);
     screensaverServiceSource.openClient(nativeConversationId);
-    if (auto* server = mainController.shotServer()) {
-        QObject::connect(server, &ShotServer::remoteObjectClientOpened,
-                         &screensaverServiceSource, &NativeScreensaverServiceSource::openClient);
-        QObject::connect(server, &ShotServer::remoteObjectClientClosed,
-                         &screensaverServiceSource, &NativeScreensaverServiceSource::closeClient);
-    }
-    NativeLayoutServiceSource layoutServiceSource(settings.network());
-    NativeLibraryServiceSource libraryServiceSource(&widgetLibrary, &settings);
+    QObject::connect(server, &ShotServer::remoteObjectClientOpened,
+                     &screensaverServiceSource, &NativeScreensaverServiceSource::openClient);
+    QObject::connect(server, &ShotServer::remoteObjectClientClosed,
+                     &screensaverServiceSource, &NativeScreensaverServiceSource::closeClient);
+    NativeLayoutServiceSource layoutServiceSource(*settings.network());
+    NativeLibraryServiceSource libraryServiceSource(widgetLibrary, settings);
     NativeThemeManagementSource themeManagementSource(&settings, &screensaverManager);
     themeManagementSource.openClient(nativeConversationId);
-    if (auto* server = mainController.shotServer()) {
-        QObject::connect(server, &ShotServer::remoteObjectClientOpened,
-                         &themeManagementSource, &NativeThemeManagementSource::openClient);
-        QObject::connect(server, &ShotServer::remoteObjectClientClosed,
-                         &themeManagementSource, &NativeThemeManagementSource::closeClient);
-    }
-    NativeSettingsPreferencesSource settingsPreferencesSource(&settings);
+    QObject::connect(server, &ShotServer::remoteObjectClientOpened,
+                     &themeManagementSource, &NativeThemeManagementSource::openClient);
+    QObject::connect(server, &ShotServer::remoteObjectClientClosed,
+                     &themeManagementSource, &NativeThemeManagementSource::closeClient);
+    NativeSettingsPreferencesSource settingsPreferencesSource(settings);
     settingsPreferencesSource.setAccessibilityManager(&accessibilityManager);
     NativeSettingsConnectionsServiceSource settingsConnectionsSource(
-        &settings, &bleManager, &de1Device, &scaleProxy, &machineState,
+        settings, bleManager, de1Device, scaleProxy, machineState,
 #ifndef Q_OS_IOS
         &usbManager, &usbScaleManager,
 #else
         nullptr, nullptr,
 #endif
-        &belkaPortal, mainController.hdsFirmwareUpdate());
+        belkaPortal, *mainController.hdsFirmwareUpdate());
     settingsConnectionsSource.setShotHistory(mainController.shotHistory());
     settingsConnectionsSource.setRefractometer(&refractometerProxy);
     mainController.difluidFirmwareUpdate()->setRefractometer(&refractometerProxy);
@@ -2329,7 +2320,7 @@ int main(int argc, char *argv[])
     settingsPreferencesSource.setShotReporter(mainController.shotReporter());
     QObject::connect(&settingsPreferencesSource, &NativeSettingsPreferencesSource::steamSettingsApplyRequested,
                      &mainController, &MainController::applySteamSettings);
-    NativeRecipeContextSource recipeContextSource(&settings, mainController.shotHistory());
+    NativeRecipeContextSource recipeContextSource(settings, mainController.shotHistory());
     QObject::connect(&recipeContextSource, &NativeRecipeContextSource::presetApplyRequested,
                      &mainController, [&mainController](const QString& domain) {
         if (domain == QLatin1String("waterVessel")) mainController.applySelectedWaterVessel();
@@ -2337,7 +2328,7 @@ int main(int argc, char *argv[])
     });
     NativeBeanSearchServiceSource beanSearchServiceSource(mainController.bagStorage(),
         mainController.shotHistory()->databasePath());
-    NativeBeanUiServiceSource beanUiServiceSource(mainController.beanbase(), &aiManager, &settings,
+    NativeBeanUiServiceSource beanUiServiceSource(*mainController.beanbase(), aiManager, settings,
         mainController.visualizerSync(), mainController.bagStorage());
     beanUiServiceSource.setCommunitySettings(mainController.communitySettings());
     beanUiServiceSource.setCommunityApply([&mainController](const QVariantMap& suggestion) {
@@ -2345,15 +2336,15 @@ int main(int argc, char *argv[])
     });
     QObject::connect(&mainController, &MainController::communitySuggestionApplied,
                      &beanUiServiceSource, &NativeBeanUiServiceSource::completeCommunitySuggestion);
-    NativeMaintenanceServiceSource maintenanceServiceSource(&mainController, &de1Device,
-        &machineState, mainController.profileManager());
-    NativeShotUploadServiceSource shotUploadServiceSource(&settings, mainController.visualizer(),
-        mainController.decentAccount(), mainController.visualizerImporter(), mainController.shotUploads());
-    NativeMqttServiceSource mqttServiceSource(&settings, mainController.mqttClient(), mainController.shotServer());
-    NativeUpdateServiceSource updateServiceSource(mainController.updateChecker(), mainController.firmwareUpdater(),
-        settings.app(), &de1Device, [&mainController] { mainController.checkForSoftwareUpdates(true); });
-    NativeGlobalSupportServiceSource globalSupportSource(&crashReporter, &mainController, mainController.profileManager(), &mcpServer);
-    NativeShotServerSettingsSource shotServerSettingsSource(&settings, mainController.shotServer(), &mainController, &remoteAccess);
+    NativeMaintenanceServiceSource maintenanceServiceSource(mainController, de1Device,
+        machineState, *mainController.profileManager());
+    NativeShotUploadServiceSource shotUploadServiceSource(settings, *mainController.visualizer(),
+        *mainController.decentAccount(), *mainController.visualizerImporter(), *mainController.shotUploads());
+    NativeMqttServiceSource mqttServiceSource(settings, *mainController.mqttClient(), *server);
+    NativeUpdateServiceSource updateServiceSource(mainController.updateChecker(), *mainController.firmwareUpdater(),
+        settings.app(), de1Device, [&mainController] { mainController.checkForSoftwareUpdates(true); });
+    NativeGlobalSupportServiceSource globalSupportSource(crashReporter, mainController, *mainController.profileManager(), mcpServer);
+    NativeShotServerSettingsSource shotServerSettingsSource(settings, *mainController.shotServer(), mainController, remoteAccess);
     NativeVisualizerProfileImportServiceSource visualizerProfileImportSource(mainController.visualizerImporter());
     NativeBackupServiceSource backupServiceSource(&backupManager, settings.app());
     FullBackupRestore fullBackupRestore(&settings, mainController.shotHistory(), &profileStorage,
@@ -2370,13 +2361,11 @@ int main(int argc, char *argv[])
                      &screensaverManager, &ScreensaverVideoManager::reloadPersonalMedia);
     backupServiceSource.setRestoreAllowed([&machineState] { return !machineState.isOperating(); });
     backupServiceSource.openClient(nativeConversationId);
-    if (auto* server = mainController.shotServer()) {
-        QObject::connect(server, &ShotServer::remoteObjectClientOpened,
-                         &backupServiceSource, &NativeBackupServiceSource::openClient);
-        QObject::connect(server, &ShotServer::remoteObjectClientClosed,
-                         &backupServiceSource, &NativeBackupServiceSource::closeClient);
-    }
-    NativeDataMigrationServiceSource dataMigrationServiceSource(mainController.dataMigration());
+    QObject::connect(server, &ShotServer::remoteObjectClientOpened,
+                     &backupServiceSource, &NativeBackupServiceSource::openClient);
+    QObject::connect(server, &ShotServer::remoteObjectClientClosed,
+                     &backupServiceSource, &NativeBackupServiceSource::closeClient);
+    NativeDataMigrationServiceSource dataMigrationServiceSource(*mainController.dataMigration());
     NativeImportServiceSource importServiceSource(mainController.shotImporter(), mainController.profileImporter(), mainController.shotHistory());
     screensaverServiceSource.setImportService(&importServiceSource);
     beanUiServiceSource.setTakeTransfer([imports = QPointer<NativeImportServiceSource>(&importServiceSource)](
@@ -2387,9 +2376,9 @@ int main(int argc, char *argv[])
     backupServiceSource.setImportService(&importServiceSource);
     updateServiceSource.setImportService(&importServiceSource);
     updateServiceSource.setInstallAllowed([&machineState] { return !machineState.isOperating(); });
-    NativeProfileImportServiceSource profileImportSource(mainController.profileImporter(), &importServiceSource);
-    NativeDebugConversionServiceSource debugConversionServiceSource(mainController.profileConverter(), &importServiceSource);
-    NativeAISettingsSource aiSettingsSource(&settings, &aiManager, &remoteAccess, &mcpServer, mainController.shotServer());
+    NativeProfileImportServiceSource profileImportSource(*mainController.profileImporter(), &importServiceSource);
+    NativeDebugConversionServiceSource debugConversionServiceSource(*mainController.profileConverter(), &importServiceSource);
+    NativeAISettingsSource aiSettingsSource(settings, aiManager, remoteAccess, mcpServer, *server);
     settingsPreferencesSource.setAIManager(&aiManager);
     NativeLanguageServiceSource languageServiceSource(&translationManager);
     languageServiceSource.setImportService(&importServiceSource);
@@ -2403,14 +2392,12 @@ int main(int argc, char *argv[])
         return snapshot;
     });
     systemLogServiceSource.openClient(nativeConversationId);
-    if (auto* server = mainController.shotServer()) {
-        QObject::connect(server, &ShotServer::remoteObjectClientOpened,
-                         &systemLogServiceSource, &NativeSystemLogServiceSource::openClient);
-        QObject::connect(server, &ShotServer::remoteObjectClientClosed,
-                         &systemLogServiceSource, &NativeSystemLogServiceSource::closeClient);
-    }
+    QObject::connect(server, &ShotServer::remoteObjectClientOpened,
+                     &systemLogServiceSource, &NativeSystemLogServiceSource::openClient);
+    QObject::connect(server, &ShotServer::remoteObjectClientClosed,
+                     &systemLogServiceSource, &NativeSystemLogServiceSource::closeClient);
 #ifdef DECENZA_SIMULATOR
-    NativeGHCSimulatorServiceSource ghcServiceSource(&de1Device, nullptr);
+    NativeGHCSimulatorServiceSource ghcServiceSource(de1Device, nullptr);
 #endif
     QRemoteObjectHost sharedServiceHost;
     sharedServiceHost.setProperty("decenzaClientId", nativeConversationId);
@@ -2476,18 +2463,16 @@ int main(int argc, char *argv[])
     };
     ScreensaverService::setLocalWakeScaleCallback(wakeScreensaverScale);
     LibraryService::setPublishedLocalLibrary(&widgetLibrary);
-    if (auto* server = mainController.shotServer()) {
-        server->setHostSessionSource(&hostSessionSource);
-        server->setRemoteObjectHost(&sharedServiceHost);
-        const auto updateServiceIdentity = [&steamServiceSource, &liveShotGraphSource, server] {
-            if (!server->sessionHostId().isEmpty())
-                liveShotGraphSource.setIdentity(QString::fromLatin1(decenzaPackageId()), server->sessionHostId());
-            steamServiceSource.setIdentity(QString::fromLatin1(decenzaPackageId()), server->sessionHostId());
-        };
-        QObject::connect(server, &ShotServer::runningChanged,
-                         &steamServiceSource, updateServiceIdentity);
-        updateServiceIdentity();
-    }
+    server->setHostSessionSource(&hostSessionSource);
+    server->setRemoteObjectHost(&sharedServiceHost);
+    const auto updateServiceIdentity = [&steamServiceSource, &liveShotGraphSource, server] {
+        if (!server->sessionHostId().isEmpty())
+            liveShotGraphSource.setIdentity(QString::fromLatin1(decenzaPackageId()), server->sessionHostId());
+        steamServiceSource.setIdentity(QString::fromLatin1(decenzaPackageId()), server->sessionHostId());
+    };
+    QObject::connect(server, &ShotServer::runningChanged,
+                     &steamServiceSource, updateServiceIdentity);
+    updateServiceIdentity();
 
 
     // Hoisted for the same rule, and note it was ALREADY exposed to QML from below the engine —
@@ -3428,9 +3413,7 @@ int main(int argc, char *argv[])
                 QObject::connect(physicalScale.get(), &ScaleDevice::weightSampleReceived,
                                  &weightProcessor, &WeightProcessor::processWeight);
                 // Notify MQTT
-                if (mainController.mqttClient()) {
-                    mainController.mqttClient()->onScaleConnectedChanged(true);
-                }
+                mainController.mqttClient()->onScaleConnectedChanged(true);
                 settings.setUseFlowScale(false);
                 DIAG_DEBUG(SCALE, "main") << "Scale connected - switched to physical scale, disabled FlowScale";
             } else if (physicalScale) {
@@ -3447,9 +3430,7 @@ int main(int argc, char *argv[])
                 QObject::connect(&flowScale, &ScaleDevice::weightSampleReceived,
                                  &weightProcessor, &WeightProcessor::processWeight);
                 // Notify MQTT
-                if (mainController.mqttClient()) {
-                    mainController.mqttClient()->onScaleConnectedChanged(false);
-                }
+                mainController.mqttClient()->onScaleConnectedChanged(false);
                 emit bleManager.scaleDisconnected();
                 DIAG_DEBUG(SCALE, "main") << "Scale disconnected - switched to FlowScale";
                 // Not while the DE1-sleep handler holds the reconnect (see
@@ -3574,9 +3555,7 @@ int main(int argc, char *argv[])
             QObject::connect(&flowScale, &ScaleDevice::weightSampleReceived,
                              &weightProcessor, &WeightProcessor::processWeight);
             // Notify MQTT that scale is disconnected
-            if (mainController.mqttClient()) {
-                mainController.mqttClient()->onScaleConnectedChanged(false);
-            }
+            mainController.mqttClient()->onScaleConnectedChanged(false);
             // Clear BLEManager's reference before deleting
             bleManager.setScaleDevice(nullptr);
             // Now reset the physical scale
@@ -3926,9 +3905,7 @@ int main(int argc, char *argv[])
         bleManager.setSavedScaleAddress(kUsbScaleAddress, kUsbScaleType, kUsbScaleName);
 
         // Notify MQTT
-        if (mainController.mqttClient()) {
-            mainController.mqttClient()->onScaleConnectedChanged(true);
-        }
+        mainController.mqttClient()->onScaleConnectedChanged(true);
 
         bleManager.scaleInfo(QStringLiteral("Switched to USB scale: %1").arg(usbScale->name()),
                              QStringLiteral("main"));
@@ -3973,9 +3950,7 @@ int main(int argc, char *argv[])
         }
 
         // Notify MQTT
-        if (mainController.mqttClient()) {
-            mainController.mqttClient()->onScaleConnectedChanged(false);
-        }
+        mainController.mqttClient()->onScaleConnectedChanged(false);
     });
 
     // USB scale presence (probe-confirmed, NOT connected): list it as a

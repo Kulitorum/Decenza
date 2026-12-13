@@ -4,7 +4,6 @@
 #include "globalsupportconfirmationstate_p.h"
 #include "serviceoperation.h"
 
-#include <QPointer>
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QVariantMap>
@@ -18,10 +17,10 @@ class NativeGlobalSupportServiceSource final : public GlobalSupportStateSimpleSo
 {
     Q_OBJECT
 public:
-    NativeGlobalSupportServiceSource(CrashReporter* crashReporter,
-                                     MainController* mainController,
-                                     ProfileManager* profileManager,
-                                     McpServer* mcpServer,
+    NativeGlobalSupportServiceSource(CrashReporter& crashReporter,
+                                     MainController& mainController,
+                                     ProfileManager& profileManager,
+                                     McpServer& mcpServer,
                                      QObject* parent = nullptr);
 
     void refresh() override;
@@ -39,10 +38,10 @@ private:
     void clearMcpConfirmation(const QString& confirmationId);
     void timeoutMcpConfirmation();
 
-    QPointer<CrashReporter> m_crashReporter;
-    QPointer<MainController> m_mainController;
-    QPointer<ProfileManager> m_profileManager;
-    QPointer<McpServer> m_mcpServer;
+    CrashReporter& m_crashReporter;
+    MainController& m_mainController;
+    ProfileManager& m_profileManager;
+    McpServer& m_mcpServer;
     ServiceRequestIds m_requests;
 
     bool m_crashAvailable = false;

@@ -11,62 +11,58 @@
 namespace { constexpr qint64 kMaxSafeRevision = 9007199254740991LL; }
 
 NativeMaintenanceServiceSource::NativeMaintenanceServiceSource(
-    MainController* controller, DE1Device* device, MachineState* machineState,
-    ProfileManager* profiles, QObject* parent)
+    MainController& controller, DE1Device& device, MachineState& machineState,
+    ProfileManager& profiles, QObject* parent)
     : MaintenanceStateSimpleSource(parent), m_controller(controller), m_device(device),
       m_machineState(machineState), m_profiles(profiles)
 {
-    if (m_device) {
-        connect(m_device, &DE1Device::connectedChanged, this, [this] { publish(true); });
-        connect(m_device, &DE1Device::stateChanged, this, [this] { publish(true); });
-        connect(m_device, &DE1Device::simulationModeChanged, this, [this] { publish(true); });
-        connect(m_device, &DE1Device::isHeadlessChanged, this, [this] { publish(true); });
-        connect(m_device, &DE1Device::descaleProgressChanged, this, [this] {
-            if (m_descaleWorkflowActive && m_machineState
-                && m_machineState->phase() == MachineState::Phase::Descaling) publish();
-        });
-        connect(m_device, &DE1Device::shotSampleReceived, this, [this] {
-            // Cooling is part of the workflow too: the shared page must see
-            // the boiler cross its start threshold before a cycle starts.
-            if (m_descaleWorkflowActive) publish();
-        });
-    }
-    if (m_machineState) {
-        m_lastObservedPhase = static_cast<int>(m_machineState->phase());
-        m_transportWorkflowActive = m_machineState->phase() == MachineState::Phase::Transport;
-        if (m_transportWorkflowActive)
+    connect(&m_device, &DE1Device::connectedChanged, this, [this] { publish(true); });
+    connect(&m_device, &DE1Device::stateChanged, this, [this] { publish(true); });
+    connect(&m_device, &DE1Device::simulationModeChanged, this, [this] { publish(true); });
+    connect(&m_device, &DE1Device::isHeadlessChanged, this, [this] { publish(true); });
+    connect(&m_device, &DE1Device::descaleProgressChanged, this, [this] {
+        if (m_descaleWorkflowActive
+            && m_machineState.phase() == MachineState::Phase::Descaling) publish();
+    });
+    connect(&m_device, &DE1Device::shotSampleReceived, this, [this] {
+        // Cooling is part of the workflow too: the shared page must see
+        // the boiler cross its start threshold before a cycle starts.
+        if (m_descaleWorkflowActive) publish();
+    });
+    m_lastObservedPhase = static_cast<int>(m_machineState.phase());
+    m_transportWorkflowActive = m_machineState.phase() == MachineState::Phase::Transport;
+    if (m_transportWorkflowActive)
+        m_transportCompletion.observe(true, false, false);
+    connect(&m_machineState, &MachineState::phaseChanged, this, [this] {
+        const auto phase = m_machineState.phase();
+        const int previousPhase = m_lastObservedPhase;
+        m_lastObservedPhase = static_cast<int>(phase);
+        if (m_descaleWorkflowActive && m_descaleStarted) {
+            m_descaleCompletion.observe(
+                phase == MachineState::Phase::Descaling,
+                phase == MachineState::Phase::Disconnected,
+                phase == MachineState::Phase::Idle || phase == MachineState::Phase::Ready);
+        }
+        if (!m_transportWorkflowActive && phase == MachineState::Phase::Transport
+            && previousPhase != static_cast<int>(MachineState::Phase::Transport)) {
+            // Also adopt a Transport phase started outside this facade (for
+            // example by a physical GHC), so every client sees one lifecycle.
+            m_transportWorkflowActive = true;
+            m_transportCompletion.reset();
             m_transportCompletion.observe(true, false, false);
-        connect(m_machineState, &MachineState::phaseChanged, this, [this] {
-            const auto phase = m_machineState->phase();
-            const int previousPhase = m_lastObservedPhase;
-            m_lastObservedPhase = static_cast<int>(phase);
-            if (m_descaleWorkflowActive && m_descaleStarted) {
-                m_descaleCompletion.observe(
-                    phase == MachineState::Phase::Descaling,
-                    phase == MachineState::Phase::Disconnected,
-                    phase == MachineState::Phase::Idle || phase == MachineState::Phase::Ready);
-            }
-            if (!m_transportWorkflowActive && phase == MachineState::Phase::Transport
-                && previousPhase != static_cast<int>(MachineState::Phase::Transport)) {
-                // Also adopt a Transport phase started outside this facade (for
-                // example by a physical GHC), so every client sees one lifecycle.
-                m_transportWorkflowActive = true;
-                m_transportCompletion.reset();
-                m_transportCompletion.observe(true, false, false);
-            } else if (m_transportWorkflowActive) {
-                m_transportCompletion.observe(
-                    phase == MachineState::Phase::Transport,
-                    phase == MachineState::Phase::Disconnected,
-                    phase == MachineState::Phase::Idle || phase == MachineState::Phase::Ready
-                        || phase == MachineState::Phase::Heating);
-            }
-            publish(true);
-        });
-        connect(m_machineState, &MachineState::shotTimeChanged, this, [this] {
-            if (m_descaleWorkflowActive && m_machineState->phase() == MachineState::Phase::Descaling)
-                publish();
-        });
-    }
+        } else if (m_transportWorkflowActive) {
+            m_transportCompletion.observe(
+                phase == MachineState::Phase::Transport,
+                phase == MachineState::Phase::Disconnected,
+                phase == MachineState::Phase::Idle || phase == MachineState::Phase::Ready
+                    || phase == MachineState::Phase::Heating);
+        }
+        publish(true);
+    });
+    connect(&m_machineState, &MachineState::shotTimeChanged, this, [this] {
+        if (m_descaleWorkflowActive && m_machineState.phase() == MachineState::Phase::Descaling)
+            publish();
+    });
     publish();
 }
 
@@ -74,32 +70,31 @@ void NativeMaintenanceServiceSource::refresh() { publish(); }
 
 QVariantMap NativeMaintenanceServiceSource::capture() const
 {
-    if (!m_device || !m_machineState || !m_controller || !m_profiles) return {};
-    const auto phase = m_machineState->phase();
+    const auto phase = m_machineState.phase();
     const bool canStartTransport = !m_transportWorkflowActive
         && MaintenanceOperationPolicy::startAllowed(
-            m_device->simulationMode(), m_device->isConnected(), static_cast<int>(phase),
+            m_device.simulationMode(), m_device.isConnected(), static_cast<int>(phase),
             static_cast<int>(MachineState::Phase::Idle),
             static_cast<int>(MachineState::Phase::Heating),
             static_cast<int>(MachineState::Phase::Ready));
     return {
-        {QStringLiteral("connected"), m_device->isConnected()},
-        {QStringLiteral("simulationMode"), m_device->simulationMode()},
-        {QStringLiteral("isHeadless"), m_device->isHeadless()},
-        {QStringLiteral("steamTemperature"), m_device->steamTemperature()},
-        {QStringLiteral("subState"), m_device->subStateInt()},
-        {QStringLiteral("descaleProgress"), m_device->descaleProgress()},
-        {QStringLiteral("descaleStepIndex"), m_device->descaleStepIndex()},
-        {QStringLiteral("descaleStepCount"), m_device->descaleStepCount()},
-        {QStringLiteral("descaleSecondsRemaining"), m_device->descaleSecondsRemaining()},
-        {QStringLiteral("descaleCycle"), m_device->descaleCycle()},
+        {QStringLiteral("connected"), m_device.isConnected()},
+        {QStringLiteral("simulationMode"), m_device.simulationMode()},
+        {QStringLiteral("isHeadless"), m_device.isHeadless()},
+        {QStringLiteral("steamTemperature"), m_device.steamTemperature()},
+        {QStringLiteral("subState"), m_device.subStateInt()},
+        {QStringLiteral("descaleProgress"), m_device.descaleProgress()},
+        {QStringLiteral("descaleStepIndex"), m_device.descaleStepIndex()},
+        {QStringLiteral("descaleStepCount"), m_device.descaleStepCount()},
+        {QStringLiteral("descaleSecondsRemaining"), m_device.descaleSecondsRemaining()},
+        {QStringLiteral("descaleCycle"), m_device.descaleCycle()},
         {QStringLiteral("phase"), static_cast<int>(phase)},
         {QStringLiteral("phaseIsIdle"), phase == MachineState::Phase::Idle},
         {QStringLiteral("phaseIsHeating"), phase == MachineState::Phase::Heating},
         {QStringLiteral("phaseIsReady"), phase == MachineState::Phase::Ready},
         {QStringLiteral("phaseIsDescaling"), phase == MachineState::Phase::Descaling},
         {QStringLiteral("phaseIsTransport"), phase == MachineState::Phase::Transport},
-        {QStringLiteral("shotTime"), m_machineState->shotTime()},
+        {QStringLiteral("shotTime"), m_machineState.shotTime()},
         {QStringLiteral("canStartTransport"), canStartTransport},
         {QStringLiteral("descaleWorkflowActive"), m_descaleWorkflowActive},
         {QStringLiteral("descaleStarted"), m_descaleStarted},
@@ -117,11 +112,9 @@ QVariantMap NativeMaintenanceServiceSource::capture() const
 void NativeMaintenanceServiceSource::publish(bool changed)
 {
     if (changed && m_revision < kMaxSafeRevision) ++m_revision;
-    const QVariantMap state = capture();
-    setSnapshot(state);
+    setSnapshot(capture());
     setRevision(m_revision);
-    setReady(!state.isEmpty());
-    setErrorMessage(state.isEmpty() ? QStringLiteral("Maintenance services are unavailable") : QString());
+    setReady(true);
 }
 
 void NativeMaintenanceServiceSource::finish(const QString& requestId, const QString& operation,
@@ -137,14 +130,14 @@ void NativeMaintenanceServiceSource::finishDescaleWorkflow(bool stopped)
     if (m_descaleWorkflowActive) {
         // The old-firmware cold-preparation path defers the actual Descale request.
         // Exiting while it cools must cancel that queued request before it can fire.
-        m_device->cancelPendingDescale();
-        if (m_machineState->phase() == MachineState::Phase::Descaling)
-            m_device->stopOperation();
-        m_controller->endDescaleHeaterHold();
+        m_device.cancelPendingDescale();
+        if (m_machineState.phase() == MachineState::Phase::Descaling)
+            m_device.stopOperation();
+        m_controller.endDescaleHeaterHold();
         // The native page restores the cold-maintenance profile on its explicit
         // cleanup path. Use the host's settled-phase restore so an explicit Stop
         // during a cycle defers the profile upload until the machine is safe.
-        m_profiles->restoreCurrentProfile();
+        m_profiles.restoreCurrentProfile();
         m_descaleWorkflowActive = false;
         m_descaleStarted = false;
     }
@@ -155,11 +148,11 @@ void NativeMaintenanceServiceSource::finishDescaleWorkflow(bool stopped)
 void NativeMaintenanceServiceSource::finishTransportWorkflow(bool stopped)
 {
     if (m_transportWorkflowActive) {
-        if (m_machineState->phase() == MachineState::Phase::Transport)
-            m_device->stopOperation();
+        if (m_machineState.phase() == MachineState::Phase::Transport)
+            m_device.stopOperation();
         else
-            m_device->cancelPendingAirPurge();
-        m_profiles->restoreCurrentProfile();
+            m_device.cancelPendingAirPurge();
+        m_profiles.restoreCurrentProfile();
         m_transportWorkflowActive = false;
     }
     m_transportCompletion.end(stopped);
@@ -181,10 +174,6 @@ void NativeMaintenanceServiceSource::execute(QString requestId, QString operatio
         finish(requestId, operation, false, {}, QStringLiteral("unsupportedOperation"));
         return;
     }
-    if (!m_device || !m_machineState || !m_controller || !m_profiles) {
-        finish(requestId, operation, false, {}, QStringLiteral("unavailable"));
-        return;
-    }
     const bool startOperation = operation == QLatin1String("startDescale")
         || operation == QLatin1String("startTransport");
     if (startOperation && !MaintenanceOperationPolicy::revisionMatches(expectedRevision, m_revision)) {
@@ -197,9 +186,9 @@ void NativeMaintenanceServiceSource::execute(QString requestId, QString operatio
             finish(requestId, operation, false, {}, QStringLiteral("invalidArguments"));
             return;
         }
-        m_device->setIsHeadless(value.toBool());
+        m_device.setIsHeadless(value.toBool());
         finish(requestId, operation, true,
-               {{QStringLiteral("isHeadless"), m_device->isHeadless()}});
+               {{QStringLiteral("isHeadless"), m_device.isHeadless()}});
         return;
     }
     if (!arguments.isEmpty() && operation != QLatin1String("startDescale")) {
@@ -207,16 +196,16 @@ void NativeMaintenanceServiceSource::execute(QString requestId, QString operatio
         return;
     }
 
-    const auto phase = m_machineState->phase();
+    const auto phase = m_machineState.phase();
     const bool canStart = MaintenanceOperationPolicy::startAllowed(
-        m_device->simulationMode(), m_device->isConnected(), static_cast<int>(phase),
+        m_device.simulationMode(), m_device.isConnected(), static_cast<int>(phase),
         static_cast<int>(MachineState::Phase::Idle),
         static_cast<int>(MachineState::Phase::Heating),
         static_cast<int>(MachineState::Phase::Ready));
     QVariantMap result;
     if (operation == QLatin1String("beginDescaleHold")) {
         if (!m_descaleWorkflowActive) {
-            m_controller->beginDescaleHeaterHold();
+            m_controller.beginDescaleHeaterHold();
             m_descaleWorkflowActive = true;
             m_descaleStarted = phase == MachineState::Phase::Descaling;
             m_descaleCompletion.reset();
@@ -233,10 +222,10 @@ void NativeMaintenanceServiceSource::execute(QString requestId, QString operatio
             finish(requestId, operation, false, {}, QStringLiteral("invalidArguments")); return;
         }
         if (!canStart) { finish(requestId, operation, false, {}, QStringLiteral("notReady")); return; }
-        if (!MaintenanceOperationPolicy::hotDescaleAllowed(m_device->steamTemperature(), allowHotValue.toBool())) {
+        if (!MaintenanceOperationPolicy::hotDescaleAllowed(m_device.steamTemperature(), allowHotValue.toBool())) {
             finish(requestId, operation, false, {}, QStringLiteral("steamTooHot")); return;
         }
-        m_device->startDescale();
+        m_device.startDescale();
         m_descaleStarted = true;
         m_descaleCompletion.reset();
         result.insert(QStringLiteral("submitted"), true);
@@ -253,7 +242,7 @@ void NativeMaintenanceServiceSource::execute(QString requestId, QString operatio
             m_transportCompletion.reset();
             if (phase == MachineState::Phase::Transport)
                 m_transportCompletion.observe(true, false, false);
-            m_device->startAirPurge();
+            m_device.startAirPurge();
             result.insert(QStringLiteral("submitted"), true);
         } else {
             result.insert(QStringLiteral("submitted"), false);

@@ -3,8 +3,6 @@
 #include "rep_flowcalibrationservice_source.h"
 #include "serviceoperation.h"
 
-#include <QPointer>
-
 class FlowCalibrationModel;
 class SettingsCalibration;
 
@@ -12,7 +10,7 @@ class NativeFlowCalibrationSource final : public FlowCalibrationStateSimpleSourc
 {
     Q_OBJECT
 public:
-    NativeFlowCalibrationSource(FlowCalibrationModel* model, SettingsCalibration* settings,
+    NativeFlowCalibrationSource(FlowCalibrationModel& model, SettingsCalibration& settings,
                                  QObject* parent = nullptr);
 
     void refresh() override;
@@ -27,11 +25,9 @@ private:
     void finish(const QString& requestId, const QString& operation, bool success,
                 const QVariantMap& result = {}, const QString& reason = {});
     QVariantMap currentShot() const;
-    void setFailure(const QString& requestId, const QString& operation,
-                    const QString& reason);
 
-    QPointer<FlowCalibrationModel> m_model;
-    QPointer<SettingsCalibration> m_settings;
+    FlowCalibrationModel& m_model;
+    SettingsCalibration& m_settings;
     ServiceRequestIds m_requests;
     QString m_loadingRequestId;
     QString m_loadingOperation;

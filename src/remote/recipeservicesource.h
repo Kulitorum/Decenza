@@ -4,7 +4,6 @@
 #include "serviceoperation.h"
 
 #include <QMetaObject>
-#include <QPointer>
 
 #include <functional>
 
@@ -18,7 +17,7 @@ public:
     using ActivateRecipe = std::function<void(qint64)>;
     using DeactivateRecipe = std::function<void()>;
 
-    NativeRecipeServiceSource(RecipeStorage* storage, SettingsDye* dye,
+    NativeRecipeServiceSource(RecipeStorage& storage, SettingsDye& dye,
                               ActivateRecipe activateRecipe,
                               DeactivateRecipe deactivateRecipe,
                               QObject* parent = nullptr);
@@ -46,8 +45,8 @@ private:
                          qint64 recipeId, const QString& reason);
     void onActiveRecipeChanged();
 
-    QPointer<RecipeStorage> m_storage;
-    QPointer<SettingsDye> m_dye;
+    RecipeStorage& m_storage;
+    SettingsDye& m_dye;
     ActivateRecipe m_activateRecipe;
     DeactivateRecipe m_deactivateRecipe;
     ServiceRequestIds m_requestIds;

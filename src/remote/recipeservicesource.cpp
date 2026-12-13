@@ -106,8 +106,8 @@ bool positiveInteger(const QVariant& value, qint64* result)
 }
 } // namespace
 
-NativeRecipeServiceSource::NativeRecipeServiceSource(RecipeStorage* storage,
-                                                     SettingsDye* dye,
+NativeRecipeServiceSource::NativeRecipeServiceSource(RecipeStorage& storage,
+                                                     SettingsDye& dye,
                                                      ActivateRecipe activateRecipe,
                                                      DeactivateRecipe deactivateRecipe,
                                                      QObject* parent)
@@ -117,21 +117,17 @@ NativeRecipeServiceSource::NativeRecipeServiceSource(RecipeStorage* storage,
     , m_activateRecipe(std::move(activateRecipe))
     , m_deactivateRecipe(std::move(deactivateRecipe))
 {
-    if (m_storage) {
-        connect(m_storage, &RecipeStorage::recipesChanged, this, [this] {
-            if (m_refreshQueued)
-                return;
-            m_refreshQueued = true;
-            QMetaObject::invokeMethod(this, [this] {
-                m_refreshQueued = false;
-                refresh();
-            }, Qt::QueuedConnection);
-        });
-    }
-    if (m_dye) {
-        connect(m_dye, &SettingsDye::activeRecipeIdChanged,
-                this, &NativeRecipeServiceSource::onActiveRecipeChanged);
-    }
+    connect(&m_storage, &RecipeStorage::recipesChanged, this, [this] {
+        if (m_refreshQueued)
+            return;
+        m_refreshQueued = true;
+        QMetaObject::invokeMethod(this, [this] {
+            m_refreshQueued = false;
+            refresh();
+        }, Qt::QueuedConnection);
+    });
+    connect(&m_dye, &SettingsDye::activeRecipeIdChanged,
+            this, &NativeRecipeServiceSource::onActiveRecipeChanged);
     onActiveRecipeChanged();
     refresh();
 }
@@ -142,14 +138,6 @@ void NativeRecipeServiceSource::refresh()
         m_inventoryDirty = true;
         return;
     }
-    if (!m_storage) {
-        setErrorMessage(QStringLiteral("Recipe storage is unavailable"));
-        setInventoryReady(false);
-        setLoading(false);
-        emit inventoryFailed(errorMessage());
-        return;
-    }
-
     setErrorMessage(QString());
     setLoading(true);
     m_inventoryReadInFlight = true;
@@ -161,11 +149,11 @@ void NativeRecipeServiceSource::refresh()
     m_inventoryReadsRemaining = 2;
     const quint64 generation = ++m_inventoryGeneration;
 
-    m_storage->requestInventoryWithCompletion(this,
+    m_storage.requestInventoryWithCompletion(this,
         [this, generation](bool success, const QVariantList& rows, const QString& reason) {
             finishInventoryRead(generation, false, success, rows, reason);
         }, false);
-    m_storage->requestInventoryWithCompletion(this,
+    m_storage.requestInventoryWithCompletion(this,
         [this, generation](bool success, const QVariantList& rows, const QString& reason) {
             finishInventoryRead(generation, true, success, rows, reason);
         }, true);
@@ -229,13 +217,12 @@ void NativeRecipeServiceSource::requestRecipe(QString requestId, qint64 recipeId
                           ? QStringLiteral("tooManyRequests") : QStringLiteral("invalidRequestId"));
         return;
     }
-    if (!m_storage || recipeId <= 0) {
+    if (recipeId <= 0) {
         if (m_requestIds.finish(requestId))
-            emit recipeResult(requestId, recipeId, {}, m_storage
-                ? QStringLiteral("invalidRecipeId") : QStringLiteral("disconnected"));
+            emit recipeResult(requestId, recipeId, {}, QStringLiteral("invalidRecipeId"));
         return;
     }
-    m_storage->requestRecipeWithCompletion(recipeId, this,
+    m_storage.requestRecipeWithCompletion(recipeId, this,
         [this, requestId](qint64 resultId, bool success, const QVariantMap& recipe,
                           const QString& reason) {
             if (!m_requestIds.finish(requestId))
@@ -259,10 +246,10 @@ void NativeRecipeServiceSource::requestLastEquipmentForDrinkType(QString request
                       drinkType);
         return;
     }
-    if (!m_storage || drinkType.trimmed().isEmpty()) {
+    if (drinkType.trimmed().isEmpty()) {
         m_requestIds.finish(requestId);
         emit lastEquipmentForDrinkTypeResult(requestId, drinkType, 0,
-            m_storage ? QStringLiteral("invalidDrinkType") : QStringLiteral("disconnected"));
+                                              QStringLiteral("invalidDrinkType"));
         return;
     }
     if (drinkType != drinkType.trimmed()) {
@@ -271,7 +258,7 @@ void NativeRecipeServiceSource::requestLastEquipmentForDrinkType(QString request
                                               QStringLiteral("invalidDrinkType"));
         return;
     }
-    m_storage->requestLastEquipmentForDrinkTypeWithCompletion(
+    m_storage.requestLastEquipmentForDrinkTypeWithCompletion(
         drinkType, this,
         [this, requestId](const QString& resultType, qint64 equipmentId,
                           bool success, const QString& reason) {
@@ -307,14 +294,7 @@ void NativeRecipeServiceSource::requestCountRecipesUsingProfile(QString requestI
                                              QStringLiteral("invalidProfileTitle"));
         return;
     }
-    if (!m_storage) {
-        m_requestIds.finish(requestId);
-        emit countRecipesUsingProfileResult(requestId, profileTitle,
-                                             kRecipeCountUnknown,
-                                             QStringLiteral("disconnected"));
-        return;
-    }
-    m_storage->requestCountRecipesUsingProfileWithCompletion(
+    m_storage.requestCountRecipesUsingProfileWithCompletion(
         profileTitle, this,
         [this, requestId, profileTitle](bool success, int count, const QString& reason) {
             if (!m_requestIds.finish(requestId))
@@ -339,11 +319,6 @@ void NativeRecipeServiceSource::execute(QString requestId, QString operation,
                             ? QStringLiteral("tooManyRequests") : QStringLiteral("invalidRequestId"));
         return;
     }
-    if (!m_storage) {
-        finishOperation(requestId, operation, false, recipeId, QStringLiteral("disconnected"));
-        return;
-    }
-
     // An older client naming a retired bean key, in its fields or a precondition
     // snapshot, gets told why on every operation, not a generic refusal.
     QString retired = RecipeEditFields::retiredBeanKeyError(fields);
@@ -365,7 +340,7 @@ void NativeRecipeServiceSource::execute(QString requestId, QString operation,
             finishOperation(requestId, operation, false, recipeId, QStringLiteral("invalidRequest"));
             return;
         }
-        m_storage->requestCreateRecipeWithCompletion(fields, this,
+        m_storage.requestCreateRecipeWithCompletion(fields, this,
             [this, requestId, operation](qint64 resultId, bool success,
                                          const QVariantMap& result, const QString& reason) {
                 finishOperation(requestId, operation, success, resultId,
@@ -382,7 +357,7 @@ void NativeRecipeServiceSource::execute(QString requestId, QString operation,
             finishOperation(requestId, operation, false, recipeId, QStringLiteral("invalidRequest"));
             return;
         }
-        m_storage->requestCloneRecipeWithCompletion(recipeId,
+        m_storage.requestCloneRecipeWithCompletion(recipeId,
             fields.value(QStringLiteral("name")).toString(), requestId, this,
             [this, requestId, operation](qint64 resultId, bool success,
                                          const QVariantMap& result, const QString& reason) {
@@ -439,17 +414,17 @@ void NativeRecipeServiceSource::execute(QString requestId, QString operation,
         }
         const bool deactivateActiveRecipeOnSuccess =
             operation == QLatin1String("archive")
-            && m_dye && m_dye->activeRecipeId() == recipeId;
+            && m_dye.activeRecipeId() == recipeId;
         if (deactivateActiveRecipeOnSuccess && !m_deactivateRecipe) {
             finishOperation(requestId, operation, false, recipeId,
                             QStringLiteral("disconnected"));
             return;
         }
-        m_storage->requestUpdateRecipeWithCompletion(recipeId, fields, this,
+        m_storage.requestUpdateRecipeWithCompletion(recipeId, fields, this,
             [this, requestId, operation, recipeId, deactivateActiveRecipeOnSuccess]
             (qint64 resultId, bool success, const QString& reason, const QString& currentName) {
-                if (success && deactivateActiveRecipeOnSuccess && m_dye
-                    && m_dye->activeRecipeId() == recipeId && m_deactivateRecipe)
+                if (success && deactivateActiveRecipeOnSuccess
+                    && m_dye.activeRecipeId() == recipeId && m_deactivateRecipe)
                     m_deactivateRecipe();
                 QVariantMap result;
                 if (!currentName.isNull())
@@ -466,17 +441,17 @@ void NativeRecipeServiceSource::execute(QString requestId, QString operation,
             return;
         }
         const bool deactivateActiveRecipeOnSuccess =
-            m_dye && m_dye->activeRecipeId() == recipeId;
+            m_dye.activeRecipeId() == recipeId;
         if (deactivateActiveRecipeOnSuccess && !m_deactivateRecipe) {
             finishOperation(requestId, operation, false, recipeId,
                             QStringLiteral("disconnected"));
             return;
         }
-        m_storage->requestDeleteRecipeWithCompletion(recipeId, this,
+        m_storage.requestDeleteRecipeWithCompletion(recipeId, this,
             [this, requestId, operation, recipeId, deactivateActiveRecipeOnSuccess]
             (qint64 resultId, bool success, const QString& reason) {
-                if (success && deactivateActiveRecipeOnSuccess && m_dye
-                    && m_dye->activeRecipeId() == recipeId && m_deactivateRecipe)
+                if (success && deactivateActiveRecipeOnSuccess
+                    && m_dye.activeRecipeId() == recipeId && m_deactivateRecipe)
                     m_deactivateRecipe();
                 finishOperation(requestId, operation, success, resultId,
                                 operationReason(reason));
@@ -547,7 +522,7 @@ void NativeRecipeServiceSource::rejectOperation(const QString& requestId,
 
 void NativeRecipeServiceSource::onActiveRecipeChanged()
 {
-    setActiveRecipeId(m_dye ? m_dye->activeRecipeId() : -1);
+    setActiveRecipeId(m_dye.activeRecipeId());
 }
 
 void NativeRecipeServiceSource::completeActivation(qint64 recipeId, bool success,
