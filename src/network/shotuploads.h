@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shotuploaddestination.h"
+#include "history/shotuploadchange.h"
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -57,13 +58,13 @@ public:
     QStringList activeDestinations() const;
     // Names of the destinations already holding the shot. Reads only `db`, so it
     // runs on a worker thread.
-    QStringList destinationsHolding(QSqlDatabase& db, qint64 shotId) const;
+    QStringList destinationsHolding(QSqlDatabase& db, qint64 shotId, ShotUploadChange change = ShotUploadChange::Both) const;
     // Of `holding`, those an edit is sent to now: none while automatic update is off.
     QStringList autoUpdateDestinations(const QStringList& holding) const;
 
     Q_INVOKABLE void holdUpdates(qint64 shotId);
     // The holding page is about to save the shot; that save waits for release.
-    Q_INVOKABLE void expectHeldEdit(qint64 shotId);
+    void expectHeldEdit(qint64 shotId, const QString& requestId);
     Q_INVOKABLE void releaseUpdates(qint64 shotId);
 
     // What a destination is missing (D14): edits it has not received, then shots
@@ -119,11 +120,13 @@ private:
         int attempt = 0;
         Attempt last;   // the attempt a retry waits after
         bool background = false;
+        bool superseded = false;
+        bool cancelled = false;
     };
 
-    void onShotEdited(qint64 shotId, bool success);
+    void onShotEdited(qint64 shotId, bool success, ShotUploadChange change, const QString& requestId);
     void onShotPulled(qint64 shotId, const QVariantMap& previous, const QVariantMap& written);
-    void noteEdited(qint64 shotId);
+    void dispatchEdit(qint64 shotId, ShotUploadChange change, bool defer);
     void enqueue(qint64 shotId, Send how);
     void enqueueTo(ShotUploadDestination* destination, qint64 shotId, Send how, bool background);
     void pump(ShotUploadDestination* destination);
@@ -155,6 +158,8 @@ private:
     ShotHistoryStorage* m_storage;
     QList<ShotUploadDestination*> m_destinations;
     QHash<ShotUploadDestination*, QList<Job>> m_queues;
+    void checkAccount(ShotUploadDestination* destination);
+    QHash<ShotUploadDestination*, QString> m_owners;
     QHash<ShotUploadDestination*, Current> m_current;
     QHash<ShotUploadDestination*, Job> m_pacing;   // a background send waiting for its pacer turn
     // The first retry waits this long, the second twice as long (Decaid: 2 s, 4 s).
@@ -187,9 +192,11 @@ private:
     // Decaid's cadence: a rate limit, so the timer is not a guard.
     int m_batchSpacingMs = 30000;
     struct Held {
-        bool edited = false;   // a page save to send on release
-        int pending = 0;       // page saves whose shotMetadataUpdated is still to come
-        int uploaded = 0;      // of those, how many an uploadNow already took
+        QHash<ShotUploadDestination*, QString> owners;
+        QSet<ShotUploadDestination*> edited;
+        bool released = false;
+        // Keyed by accepted review request. True if uploadNow already took it.
+        QHash<QString, bool> pending;
     };
     QHash<qint64, Held> m_held;
 

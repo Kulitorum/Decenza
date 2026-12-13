@@ -101,7 +101,12 @@ void DecentShotUploader::setUploading(bool uploading) {
     emit uploadingChanged();
 }
 
+QString DecentShotUploader::account() const {
+    return m_account->email();
+}
+
 void DecentShotUploader::attemptSavedShot(qint64 shotId, Send how) {
+    m_attemptAccount = account();
     // Each attempt reads the row again, so it carries every edit saved before it.
     m_editedInFlight = false;
     m_current = Prepared{};
@@ -123,8 +128,8 @@ void DecentShotUploader::attemptSavedShot(qint64 shotId, Send how) {
         p.error = Result::NotFound;
         p.failure = QStringLiteral("could not open the shot database");
         withTempDb(dbPath, "decent_upload", [&](QSqlDatabase& db) {
-            const ShotRecord record = ShotHistoryStorage::loadShotRecordStatic(db, shotId, nullptr, Q_FUNC_INFO, ShotHistoryStorage::PortalCalibration::Skip);
-            if (record.summary.id <= 0) { p.failure = QStringLiteral("no such shot"); return; }
+            const ShotProjection shot = ShotHistoryStorage::loadUploadShotStatic(db, shotId);
+            if (shot.id <= 0) { p.failure = QStringLiteral("no such shot"); return; }
             DecentUploadState state;
             if (!ShotHistoryStorage::loadDecentUploadStateStatic(db, shotId, &state)) {
                 p.failure = QStringLiteral("its Decent upload state could not be read");
@@ -135,7 +140,6 @@ void DecentShotUploader::attemptSavedShot(qint64 shotId, Send how) {
                 p.skip = true;
                 return;
             }
-            const ShotProjection shot = ShotHistoryStorage::convertShotRecord(record);
             switch (uploadIneligibility(shot, minDuration)) {
             case UploadIneligible::Maintenance: p.error = Result::Maintenance; return;
             case UploadIneligible::TooShort: p.error = Result::TooShort; return;
@@ -177,6 +181,7 @@ void DecentShotUploader::attemptSavedShot(qint64 shotId, Send how) {
 
 void DecentShotUploader::onPrepared(const Prepared& prepared) {
     m_current = prepared;
+    if (account() != m_attemptAccount) return endAttempt(Result::NotLinked);
     if (prepared.skip) {
         endAttempt(Result::None);
         return;
@@ -214,6 +219,7 @@ static QString bodyForLog(const QByteArray& body) {
 
 void DecentShotUploader::onReplyFinished(QNetworkReply* reply) {
     reply->deleteLater();
+    if (account() != m_attemptAccount) return endAttempt(Result::NotLinked);
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const bool transportError = reply->error() != QNetworkReply::NoError && status == 0;
     const QByteArray body = reply->readAll();

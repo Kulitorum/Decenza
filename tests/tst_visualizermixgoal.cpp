@@ -186,29 +186,24 @@ private slots:
                  RB::LinkBagToServerBag);
     }
 
-    // A bag whose Visualizer bag is gone links the one the upload was filed
-    // under in a single write, nothing of it seen, so a pull fills only the
-    // bag's blanks rather than taking that bag's values over the bag's own.
-    void refusedLinkRelinksUnseen() {
+    // A verified first link must preserve local fields on the first pull.
+    void firstLinkKeepsUnseenDetails() {
         namespace VS = VisualizerSync;
         QVariantMap bag{{"id", 7}, {"roasterName", "Onyx"}, {"coffeeName", "Peru Honey V2"},
                         {"roastDate", "2026-07-04"}, {"roastLevel", "Light"}, {"visualizerBagId", "viz-gone"},
                         {"visualizerSeen", R"({"roast_level":"Light"})"}};
-        const QVariantMap current{{"beanBrand", "Onyx"}, {"beanType", "Peru Honey V2"}, {"roastDate", "2026-07-04"}};
-        const auto plan = VisualizerUploader::planRefusedLink(bag, "viz-new", "roaster-1", current);
-        QVERIFY(plan.linkServerBag);
-        QCOMPARE(plan.bagWrite.value("visualizerBagId").toString(), QStringLiteral("viz-new"));
         QVariantMap relinked = bag;
-        relinked.insert(plan.bagWrite);
+        relinked.insert(VisualizerUploader::firstLinkFields(bag, "viz-new", "roaster-1"));
+        QCOMPARE(relinked.value("visualizerBagId").toString(), QStringLiteral("viz-new"));
         QVERIFY(!VS::bagFieldPullChanges(QJsonObject{{"roast_level", "Dark"}}, relinked).fields.contains("roastLevel"));
         // The name matched Visualizer's way, so it is not pushed as a rename.
         QVariantMap sent;
         QVERIFY(!VS::bagPushBody(relinked, &sent).contains("name"));
 
         const QVariantMap older{{"beanBrand", "Onyx"}, {"beanType", "Peru Honey"}, {"roastDate", "2026-07-04"}};
-        const auto unmatched = VisualizerUploader::planRefusedLink(bag, "viz-old", "roaster-1", older);
-        QVERIFY(!unmatched.linkServerBag);
-        QCOMPARE(unmatched.bagWrite.value("visualizerBagId").toString(), QString());
+        relinked["visualizerBagId"] = QString();
+        QCOMPARE(VisualizerUploader::decideReadBack(relinked, "viz-old", older),
+                 VisualizerUploader::ReadBack::FindOrCreateMatching);
     }
 
     // Creating and adopting a bag's Visualizer bag: the roast day as Visualizer

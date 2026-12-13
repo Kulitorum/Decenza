@@ -24,6 +24,7 @@ ShotUploads::ShotUploads(SettingsUpload* settings, ShotHistoryStorage* storage,
     , m_destinations(std::move(destinations))
 {
     for (ShotUploadDestination* destination : std::as_const(m_destinations)) {
+        m_owners.insert(destination, destination->account());
         // Queued: the attempt's own signals run before anything follows it.
         destination->setAttemptCallback([this, destination](Attempt attempt) {
             QMetaObject::invokeMethod(this, [this, destination, attempt]() { onAttempt(destination, attempt); },
@@ -37,7 +38,8 @@ ShotUploads::ShotUploads(SettingsUpload* settings, ShotHistoryStorage* storage,
         connect(storage, changed, this, &ShotUploads::refreshMissing);
     for (auto changed : {&ShotHistoryStorage::shotSaved, &ShotHistoryStorage::shotDeleted})
         connect(storage, changed, this, &ShotUploads::refreshMissing);
-    for (auto changed : {&ShotHistoryStorage::shotMetadataUpdated, &ShotHistoryStorage::visualizerInfoUpdated,
+    connect(storage, &ShotHistoryStorage::shotMetadataUpdated, this, &ShotUploads::refreshMissing);
+    for (auto changed : {&ShotHistoryStorage::visualizerInfoUpdated,
                          &ShotHistoryStorage::uploadOutcomeUpdated, &ShotHistoryStorage::decentUploadStateUpdated})
         connect(storage, changed, this, &ShotUploads::refreshMissing);
     connect(storage, &ShotHistoryStorage::shotsDeleted, this, &ShotUploads::refreshMissing);
@@ -58,8 +60,8 @@ void ShotUploads::uploadNow(qint64 shotId) {
     // upload: it reads the row after every queued write.
     const auto held = m_held.find(shotId);
     if (held != m_held.end()) {
-        held->edited = false;
-        held->uploaded = held->pending;
+        held->edited.clear();
+        for (auto& taken : held->pending) taken = true;
     }
     enqueue(shotId, Send::UploadOrUpdate);
 }
@@ -75,10 +77,15 @@ QStringList ShotUploads::activeDestinations() const {
     return names;
 }
 
-QStringList ShotUploads::destinationsHolding(QSqlDatabase& db, qint64 shotId) const {
+static bool affected(const ShotUploadDestination* destination, ShotUploadChange change) {
+    return change == ShotUploadChange::Both
+        || (change == ShotUploadChange::DecentOnly && destination->name() == QLatin1String("decent"));
+}
+
+QStringList ShotUploads::destinationsHolding(QSqlDatabase& db, qint64 shotId, ShotUploadChange change) const {
     QStringList names;
     for (const ShotUploadDestination* destination : m_destinations)
-        if (destination->holdsShot(db, shotId)) names << destination->name();
+        if (affected(destination, change) && destination->holdsShot(db, shotId)) names << destination->name();
     return names;
 }
 
@@ -91,61 +98,62 @@ QStringList ShotUploads::autoUpdateDestinations(const QStringList& holding) cons
 }
 
 void ShotUploads::holdUpdates(qint64 shotId) {
-    if (shotId > 0 && !m_held.contains(shotId)) m_held.insert(shotId, Held{});
+    if (shotId <= 0) return;
+    auto& held = m_held[shotId];
+    held.released = false;
+    if (!held.owners.isEmpty()) return;
+    for (auto* destination : std::as_const(m_destinations))
+        held.owners.insert(destination, destination->account());
 }
 
-void ShotUploads::expectHeldEdit(qint64 shotId) {
+void ShotUploads::expectHeldEdit(qint64 shotId, const QString& requestId) {
     const auto held = m_held.find(shotId);
-    if (held != m_held.end()) ++held->pending;
+    if (held != m_held.end() && !requestId.isEmpty()) held->pending.insert(requestId, false);
 }
 
 void ShotUploads::releaseUpdates(qint64 shotId) {
-    const auto it = m_held.constFind(shotId);
-    if (it == m_held.constEnd()) return;
-    const bool edited = it->edited;
-    m_held.erase(it);
-    if (edited && m_settings->autoUpdate()) enqueue(shotId, Send::UpdateOnly);
-}
-
-void ShotUploads::onShotEdited(qint64 shotId, bool success) {
-    if (shotId <= 0) return;
-    // A save the holding page announced waits for release, unless an upload
-    // already took it. Counted even when it failed, so the count stays matched.
-    const auto held = m_held.find(shotId);
-    const bool pageSave = held != m_held.end() && held->pending > 0;
-    bool takenByUpload = false;
-    if (pageSave) {
-        --held->pending;
-        if (held->uploaded > 0) {
-            --held->uploaded;
-            takenByUpload = true;
-        }
+    auto it = m_held.find(shotId);
+    if (it == m_held.end()) return;
+    if (!it->pending.isEmpty()) {
+        it->released = true;
+        return;
     }
-    if (!success || takenByUpload) return;
-    noteEdited(shotId);
-    if (pageSave)
-        held->edited = true;
-    else if (m_settings->autoUpdate())
-        enqueue(shotId, Send::UpdateOnly);
+    const Held held = m_held.take(shotId);
+    if (!m_settings->autoUpdate()) return;
+    for (auto* destination : held.edited)
+        if (destination->isActive() && held.owners.value(destination) == destination->account())
+            enqueueTo(destination, shotId, Send::UpdateOnly, false);
 }
 
-// An edit made on Visualizer reaches the other destinations as any edit does.
-// Visualizer itself is sent nothing: a pull leaves no field dirty.
-void ShotUploads::onShotPulled(qint64 shotId, const QVariantMap& previous, const QVariantMap& written) {
-    Q_UNUSED(previous);
-    if (shotId <= 0 || written.isEmpty()) return;
-    noteEdited(shotId);
+void ShotUploads::onShotEdited(qint64 shotId, bool success, ShotUploadChange change, const QString& requestId) {
+    if (shotId <= 0) return;
+    // A concurrent MCP edit must not consume a pending review save.
     const auto held = m_held.find(shotId);
-    if (held != m_held.end())
-        held->edited = true;
-    else if (m_settings->autoUpdate())
-        enqueue(shotId, Send::UpdateOnly);
+    const bool pageSave = held != m_held.end() && held->pending.contains(requestId);
+    const bool takenByUpload = pageSave && held->pending.take(requestId);
+    const bool release = pageSave && held->released && held->pending.isEmpty();
+    if (success && !takenByUpload) dispatchEdit(shotId, change, pageSave);
+    if (release) releaseUpdates(shotId);
 }
 
-void ShotUploads::noteEdited(qint64 shotId) {
-    m_storage->requestClearUploadRejections(shotId);
-    for (ShotUploadDestination* destination : std::as_const(m_destinations))
+void ShotUploads::onShotPulled(qint64 shotId, const QVariantMap&, const QVariantMap& written) {
+    if (shotId > 0 && !written.isEmpty())
+        dispatchEdit(shotId, ShotUploadChange::DecentOnly, m_held.contains(shotId));
+}
+
+// Storage has already cleared only the rejections affected by the edit.
+// A pull must never wake a pending Visualizer PATCH or supersede its receipt.
+void ShotUploads::dispatchEdit(qint64 shotId, ShotUploadChange change, bool defer) {
+    for (auto* destination : std::as_const(m_destinations)) {
+        if (!affected(destination, change)) continue;
+        auto current = m_current.find(destination);
+        if (current != m_current.end() && current->shotId == shotId) current->superseded = true;
+        m_storage->requestRecordUploadOutcome(shotId, destination->name(), ShotHistoryStorage::UploadOutcome::Edited);
         destination->noteEdited(shotId);
+        if (defer) m_held[shotId].edited.insert(destination);
+        else if (m_settings->autoUpdate() && destination->isActive())
+            enqueueTo(destination, shotId, Send::UpdateOnly, false);
+    }
 }
 
 void ShotUploads::enqueue(qint64 shotId, Send how) {
@@ -153,7 +161,21 @@ void ShotUploads::enqueue(qint64 shotId, Send how) {
         if (destination->isActive()) enqueueTo(destination, shotId, how, false);
 }
 
+// A queued upload belongs to the account that requested it. Keep an
+// in-flight attempt until its callback drains so it cannot finish a new job.
+void ShotUploads::checkAccount(ShotUploadDestination* destination) {
+    const auto account = destination->account();
+    if (m_owners.value(destination) == account) return;
+    m_owners.insert(destination, account);
+    auto current = m_current.find(destination);
+    if (current != m_current.end()) current->cancelled = true;
+    dropQueue(destination, QStringLiteral("account changed"));
+    if (m_settings->missingRunStartedAt(destination->name()))
+        m_settings->setMissingRunStartedAt(destination->name(), 0);
+}
+
 void ShotUploads::enqueueTo(ShotUploadDestination* destination, qint64 shotId, Send how, bool background) {
+    checkAccount(destination);
     QList<Job>& queue = m_queues[destination];
     auto queued = std::find_if(queue.begin(), queue.end(), [shotId](const Job& job) { return job.shotId == shotId; });
     const auto pacing = m_pacing.constFind(destination);
@@ -193,6 +215,7 @@ void ShotUploads::pump(ShotUploadDestination* destination) {
 }
 
 void ShotUploads::sendNext(ShotUploadDestination* destination) {
+    checkAccount(destination);
     if (m_current.value(destination).shotId != 0) return;
     if (!destination->isActive()) {
         dropQueue(destination, QStringLiteral("switched off or signed out"));
@@ -217,7 +240,9 @@ void ShotUploads::sendNext(ShotUploadDestination* destination) {
         return;
     }
     m_pacing.insert(destination, job);
-    destination->paceBackground(this, [this, destination, shotId = job.shotId]() {
+    destination->paceBackground(this, [this, destination, shotId = job.shotId, owner = destination->account()]() {
+        checkAccount(destination);
+        if (owner != destination->account()) return;
         const auto pacing = m_pacing.find(destination);
         if (pacing == m_pacing.end() || pacing->shotId != shotId) return;   // sent now, or dropped
         const Job turn = m_pacing.take(destination);
@@ -244,8 +269,10 @@ void ShotUploads::dropQueue(ShotUploadDestination* destination, const QString& w
 }
 
 void ShotUploads::onAttempt(ShotUploadDestination* destination, Attempt attempt) {
+    checkAccount(destination);
     const auto current = m_current.find(destination);
     if (current == m_current.end() || current->shotId == 0) return;
+    if (current->cancelled) return finishSend(destination, {Outcome::NothingToSend, 0});
     attempt.attempts = current->attempt;
     attempt.background = current->background;
     // A retry seconds later cannot get past a rate limit measured in minutes.
@@ -255,13 +282,17 @@ void ShotUploads::onAttempt(ShotUploadDestination* destination, Attempt attempt)
         ++current->attempt;
         current->last = attempt;
         QTimer::singleShot(delayMs, this, [this, destination]() {
+            checkAccount(destination);
             const Current retry = m_current.value(destination);
             if (retry.shotId == 0) return;
+            if (retry.cancelled) return finishSend(destination, {Outcome::NothingToSend, 0});
             // Switched off during the wait: the send ends on the attempt that failed.
             if (!destination->isActive())
                 finishSend(destination, retry.last);
-            else
+            else {
+                m_current[destination].superseded = false;
                 destination->attemptSavedShot(retry.shotId, retry.how);
+            }
         });
         return;
     }
@@ -269,7 +300,8 @@ void ShotUploads::onAttempt(ShotUploadDestination* destination, Attempt attempt)
 }
 
 void ShotUploads::finishSend(ShotUploadDestination* destination, Attempt last) {
-    const qint64 shotId = m_current.take(destination).shotId;
+    const auto completed = m_current.take(destination);
+    const qint64 shotId = completed.shotId;
     using Record = ShotHistoryStorage::UploadOutcome;
     switch (last.outcome) {
     case Outcome::Sent:
@@ -279,7 +311,8 @@ void ShotUploads::finishSend(ShotUploadDestination* destination, Attempt last) {
         m_storage->requestRecordUploadOutcome(shotId, destination->name(), Record::Failed, last.httpStatus);
         break;
     case Outcome::Rejected:
-        m_storage->requestRecordUploadOutcome(shotId, destination->name(), Record::Rejected, last.httpStatus);
+        if (!completed.superseded)
+            m_storage->requestRecordUploadOutcome(shotId, destination->name(), Record::Rejected, last.httpStatus);
         break;
     case Outcome::NothingToSend:
     case Outcome::AuthFailed:
@@ -292,7 +325,7 @@ void ShotUploads::finishSend(ShotUploadDestination* destination, Attempt last) {
         m_settings->noteRateLimited(destination->name());
     const bool refused = last.outcome == Outcome::AuthFailed || last.outcome == Outcome::AccountRefused;
     const auto run = m_runs.find(destination);
-    if (run != m_runs.end() && run->outstanding.remove(shotId)) {
+    if (!completed.cancelled && run != m_runs.end() && run->outstanding.remove(shotId)) {
         ++run->done;
         if (last.outcome == Outcome::Sent) ++run->sent;
         else if (last.outcome != Outcome::NothingToSend) ++run->failed;
@@ -315,7 +348,9 @@ ShotUploadDestination* ShotUploads::destinationNamed(const QString& name) const 
 
 bool ShotUploads::uploadMissing(const QString& name) {
     ShotUploadDestination* destination = destinationNamed(name);
-    if (!destination || !destination->isActive() || m_runs.contains(destination)) return false;
+    if (!destination) return false;
+    checkAccount(destination);
+    if (!destination->isActive() || m_runs.contains(destination)) return false;
     m_settings->setMissingRunStartedAt(name, QDateTime::currentSecsSinceEpoch());
     startRun(destination, 0);
     return true;
@@ -324,6 +359,7 @@ bool ShotUploads::uploadMissing(const QString& name) {
 void ShotUploads::resumeMissingRuns() {
     if (!m_storage->isReady()) return;   // MainController calls again on readyChanged
     for (ShotUploadDestination* destination : std::as_const(m_destinations)) {
+        checkAccount(destination);
         const qint64 startedAt = m_settings->missingRunStartedAt(destination->name());
         if (startedAt > 0 && destination->isActive() && !m_runs.contains(destination))
             startRun(destination, startedAt);
@@ -467,6 +503,7 @@ void ShotUploads::startRun(ShotUploadDestination* destination, qint64 skipFailed
         });
         QMetaObject::invokeMethod(qApp, [self, destination, missing, name, skipFailedSince, id]() {
             if (!self) return;
+            self->checkAccount(destination);
             const auto run = self->m_runs.find(destination);
             if (run == self->m_runs.end() || run->id != id) return;
             if (!missing.readable) {
@@ -487,6 +524,7 @@ void ShotUploads::startRun(ShotUploadDestination* destination, qint64 skipFailed
 
 void ShotUploads::finishSelection(ShotUploadDestination* destination, int id, bool resumed,
                                   const Missing& missing, std::optional<QSet<qint64>> skip) {
+    checkAccount(destination);
     const QString name = destination->name();
     auto current = m_runs.find(destination);
     if (current == m_runs.end() || current->id != id) return;
@@ -514,6 +552,7 @@ void ShotUploads::finishSelection(ShotUploadDestination* destination, int id, bo
 }
 
 void ShotUploads::nextBatch(ShotUploadDestination* destination) {
+    checkAccount(destination);
     const auto run = m_runs.find(destination);
     if (run == m_runs.end() || run->selecting || run->waiting || !run->outstanding.isEmpty()) return;
     if (!destination->isActive()) {
@@ -538,7 +577,8 @@ void ShotUploads::nextBatch(ShotUploadDestination* destination) {
     }
     run->paused = false;
     run->sinceBatch.start();
-    const qint64 sending = m_current.value(destination).shotId;
+    const auto current = m_current.value(destination);
+    const qint64 sending = current.cancelled ? 0 : current.shotId;
     const qint64 pacing = m_pacing.value(destination).shotId;
     for (int i = 0; i < kBatchSize && !run->pending.isEmpty(); ++i) {
         const qint64 shotId = run->pending.takeFirst();
@@ -651,6 +691,10 @@ ShotUploads::Missing ShotUploads::findMissingFor(QSqlDatabase& db, const QString
             }
             if (q.value(5).toBool()) ++missing.failed;
         }
+    }
+    if (q.lastError().isValid()) {
+        logUploads(name, QStringLiteral("missing shots could not be read - %1").arg(q.lastError().text()), true);
+        return {};
     }
     missing.readable = true;
     return missing;

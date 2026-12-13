@@ -1403,7 +1403,7 @@ add_decenza_test(tst_dbmigration
     tst_dbmigration.cpp
     ${CMAKE_BINARY_DIR}/version_code.cpp
 )
-target_link_libraries(tst_dbmigration PRIVATE decenza_shotlib)
+target_link_libraries(tst_dbmigration PRIVATE decenza_baglinktestlib decenza_communitysettingslib)
 target_include_directories(tst_dbmigration PRIVATE ${CMAKE_BINARY_DIR})
 
 # --- tst_equipment: equipment package storage statics — grind/rpm split,

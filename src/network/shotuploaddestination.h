@@ -58,6 +58,8 @@ public:
         return Outcome::Transient;
     }
 
+    // Stable account identity for queued work, independent of the enable switch.
+    virtual QString account() const = 0;
     // For MCP responses and the per-destination columns: "visualizer", "decent".
     virtual QString name() const = 0;
     // Switched on, with an account that can be used now.

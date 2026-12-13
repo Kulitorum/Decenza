@@ -733,14 +733,14 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     // auto-closed, or navigated away before the ~1s round-trip — see
     // OpenSpec change persist-visualizer-id-in-controller.)
     connect(m_visualizer, &VisualizerUploader::uploadSucceededForShot, this,
-            [this](qint64 dbShotId, const QString& visualizerId, const QString& url) {
+            [this](qint64 dbShotId, const QString& visualizerId, const QString& url, qint64 seq, qint64 valuesId) {
         if (dbShotId <= 0 || visualizerId.isEmpty()) {
             DIAG_WARN(VISUALIZER, "MainController") << "upload succeeded but no local shot id"
                           " to link (dbShotId=" << dbShotId << ")";
             return;
         }
         if (m_shotHistory && m_shotHistory->isReady())
-            m_shotHistory->requestUpdateVisualizerInfo(dbShotId, visualizerId, url);
+            m_shotHistory->requestUpdateVisualizerInfo(dbShotId, visualizerId, url, seq, valuesId);
     });
 
     // Edits made on visualizer.coffee come back: a pass now, every 30 minutes,

@@ -22,14 +22,6 @@ class QJsonArray;
 class QJsonObject;
 class SerialDbWorker;
 
-// Forward-declared rather than including beanbase_blob.h: this header reaches
-// maincontroller.h and from there most of the tree, and the two types are only
-// used here by reference/pointer.
-namespace BeanBaseBlob {
-struct BagIdentity;
-struct CanonicalLink;
-}
-
 // A coffee bag: the single bean concept that replaced bean presets
 // (openspec change bean-bag-inventory). A bag IS the active bean state —
 // shots link its current bean values at save time, edits write through to it, and
@@ -289,7 +281,9 @@ public:
     // bagPulledFromVisualizer and the inventory lifecycle signals — never
     // bagUpdated, whose listeners take it as the result of their own write, nor
     // bagVisualizerFieldsChanged, since pushing the values back would only echo.
-    void requestApplyVisualizerPull(qint64 bagId, std::function<VisualizerSync::BagPull(const QVariantMap&)> decide);
+    void requestApplyVisualizerPull(qint64 bagId, const QString& expectedId,
+                                    std::function<VisualizerSync::BagPull(const QVariantMap&)> decide,
+                                    std::function<void(VisualizerSync::BagPull::Result)> done = {});
     // Records remote values in coffee_bags.visualizer_seen, keyed by API name.
     static bool mergeVisualizerSeenStatic(QSqlDatabase& db, qint64 bagId, const QVariantMap& seen);
     // Stamp "the AI product-page search already ran for this bag" into the
@@ -325,7 +319,7 @@ public:
     // bags, then last_used (the recipe upgrade). With `roastDate`, only bags
     // whose roast date names the same day (RoastDate::dayKey). 0 when none, -1
     // when the query fails.
-    enum class SameBeanOrder { NewestFirst, OpenThenRecent };
+    enum class SameBeanOrder { NewestFirst, OpenThenRecent, VisualizerCollision };
     static qint64 findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag& probe, qint64 excludeId,
                                         bool openOnly, SameBeanOrder order,
                                         const std::optional<QString>& roastDate = std::nullopt);
@@ -379,6 +373,14 @@ public:
     // bag keys (roasterName, coffeeName, ...); keys with no bag value are dropped.
     static QVariantMap bagFieldsFromShotFields(const QVariantMap& shotFields);
 
+    // Empty fields probe the link. A second call after the network read
+    // checks again under the write lock before inserting a missing bag.
+    enum class LinkResult { Missing, Linked, Imported, Conflict, Failed };
+    static LinkResult resolveVisualizerBagStatic(QSqlDatabase& db, const QString& id, const QVariantMap& fields,
+                                                 qint64* linkedId = nullptr);
+    void requestResolveVisualizerBag(const QString& id, const QVariantMap& fields,
+                                     std::function<void(LinkResult, qint64)> done);
+
     // Inserts the bag and its current bean_values row (holding `beanNotes`).
     static qint64 insertBagStatic(QSqlDatabase& db, const CoffeeBag& bag, const QString& beanNotes = {});
     // A user's new bag (bag-inventory-view "A bag of an existing roast is reused"):
@@ -406,7 +408,7 @@ public:
     static bool updateBagFieldsStatic(QSqlDatabase& db, qint64 bagId, const QVariantMap& fields,
                                       QString* refusal = nullptr);
     static bool updateBagFieldsInTransaction(QSqlDatabase& db, qint64 bagId, const QVariantMap& fields,
-                                             QString* refusal = nullptr);
+                                             QString* refusal = nullptr, bool fromVisualizer = false);
     // The bag edit that gives the bag's current values the `bagKeys` of
     // `fromValuesId`, a row the bag owns, by the edit rule. Copied row to row,
     // so the bag's markers stay. False when the row is not the bag's.

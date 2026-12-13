@@ -881,8 +881,7 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
         }
         return;
     }
-    if (operation == QLatin1String("hold") || operation == QLatin1String("expectHeldEdit")
-        || operation == QLatin1String("release")) {
+    if (operation == QLatin1String("hold") || operation == QLatin1String("release")) {
         const QString reviewId = arguments.take(QStringLiteral("reviewId")).toString();
         if (arguments.size() != 1 || !readShotId(&shotId) || !m_controller->shotUploads()) {
             fail(QStringLiteral("Invalid review lease."));
@@ -908,15 +907,12 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
                 fail(QStringLiteral("The review lease has ended."));
                 return;
             }
-            if (operation == QLatin1String("expectHeldEdit")) uploads->expectHeldEdit(shotId);
-            else {
-                m_reviewProposals.remove(reviewId);
-                m_latestCarryPreview.remove(reviewId);
-                m_reviewBaselines.remove(reviewId);
-                clearExport(reviewId);
-                if (m_sessions.release(clientId, reviewId) > 0) uploads->releaseUpdates(shotId);
-                synchronizeReviewSessions();
-            }
+            m_reviewProposals.remove(reviewId);
+            m_latestCarryPreview.remove(reviewId);
+            m_reviewBaselines.remove(reviewId);
+            clearExport(reviewId);
+            if (m_sessions.release(clientId, reviewId) > 0) uploads->releaseUpdates(shotId);
+            synchronizeReviewSessions();
         }
         finish(requestId, operation, true, {{QStringLiteral("reviewId"), reviewId}});
         return;
@@ -1006,7 +1002,7 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
             return;
         }
         m_pendingReviewShotWrites.insert(requestId, requestedShot);
-        m_controller->shotUploads()->expectHeldEdit(requestedShot);
+        m_controller->shotUploads()->expectHeldEdit(requestedShot, requestId);
         m_controller->shotHistory()->requestUpdateShotMetadataForRequest(requestId, requestedShot, metadata);
         return;
     }

@@ -2,6 +2,7 @@
 
 #include "shothistory_types.h"
 #include "shotprojection.h"
+#include "shotuploadchange.h"
 #include "shotscope.h"
 #include "decentuploadstate.h"
 #include "upgradefloor.h"
@@ -19,6 +20,7 @@
 
 #include <QtQmlIntegration/qqmlintegration.h>
 
+namespace VisualizerSync { struct ShotLink; }
 class QSqlQuery;
 class QThread;
 class SerialDbWorker;
@@ -91,7 +93,8 @@ public:
     // Async: runs update on background thread, emits visualizerInfoUpdated()
     Q_INVOKABLE void requestUpdateVisualizerInfo(qint64 shotId,
                                                   const QString& visualizerId,
-                                                  const QString& visualizerUrl);
+                                                  const QString& visualizerUrl,
+                                                  qint64 sentSeq = -1, qint64 sentValuesId = -1);
 
     // Decent account upload state (add-decent-shot-upload). The writes emit
     // decentUploadStateUpdated, never shotMetadataUpdated, so recording an
@@ -112,12 +115,10 @@ public:
     // <destination>_failed_at and <destination>_rejected_at/_status. Column names
     // are built from ShotUploadDestination::name(), so only "decent" and
     // "visualizer" are accepted: a third destination needs the allow-list in
-    // requestRecordUploadOutcome, requestClearUploadRejections and a migration.
-    enum class UploadOutcome { Sent, Failed, Rejected };
+    // requestRecordUploadOutcome and a migration.
+    enum class UploadOutcome { Sent, Failed, Rejected, Edited };
     void requestRecordUploadOutcome(qint64 shotId, const QString& destination, UploadOutcome outcome,
                                     int httpStatus = 0);
-    // An edit may make a refused shot acceptable, so it clears every destination's rejection.
-    void requestClearUploadRejections(qint64 shotId);
     // Runs `task` on the serial DB worker, after every write already queued —
     // so a reader sees an edit the user just saved (the post-shot review page
     // saves, then uploads). The task opens its own connection with withTempDb.
@@ -261,10 +262,17 @@ public:
     // columns the analysis needs. nullopt when the shot does not exist.
     static std::optional<ShotAnalysis::DetectorResults> analyzeStoredShotStatic(QSqlDatabase& db,
                                                                                 qint64 shotId);
+    struct UploadSnapshot {
+        quint32 dirty = 0;
+        qint64 sequence = -1;
+        qint64 valuesId = -1;
+        QString remoteBag;
+    };
     static ShotRecord loadShotRecordStatic(QSqlDatabase& db, qint64 shotId,
                                             bool* outBadgesPersisted = nullptr,
                                             const char* requestedBy = "unspecified",
-                                            PortalCalibration portalCalibration = PortalCalibration::Include);
+                                            PortalCalibration portalCalibration = PortalCalibration::Include,
+                                            UploadSnapshot* upload = nullptr);
 
     // Compute resistance, conductance, Darcy resistance, and the conductance
     // derivative from a shot's own raw pressure/flow data. Called
@@ -314,6 +322,8 @@ public:
     // (id == 0, isValid() == false) when the record is empty. Replaces the
     // QVariantMap projection that lived here pre-#975 — see shotprojection.h.
     static ShotProjection convertShotRecord(const ShotRecord& record);
+    // Both destinations serialize the recorded snapshot, without portal calculations.
+    static ShotProjection loadUploadShotStatic(QSqlDatabase& db, qint64 shotId, UploadSnapshot* upload = nullptr);
     // A shot's time as a label, "Oct 6, 10:35 AM": the comparison headers, the shot
     // page's previous shot and the web pages.
     static QString shortDateTime(qint64 secsSinceEpoch);
@@ -341,10 +351,10 @@ public:
     // `refusal`, when given, receives why the write was refused (a bag id that
     // names no bag); "" for any other failure.
     static bool updateShotMetadataStatic(QSqlDatabase& db, qint64 shotId, const QVariantMap& metadata,
-                                         QString* refusal = nullptr);
+                                         QString* refusal = nullptr, ShotUploadChange* uploadChanged = nullptr);
     // Caller owns a DbWriteTxn spanning validation and this write (MCP shots_update).
     static bool updateShotMetadataInTransaction(QSqlDatabase& db, qint64 shotId, const QVariantMap& metadata,
-                                                QString* refusal = nullptr);
+                                                QString* refusal = nullptr, ShotUploadChange* uploadChanged = nullptr);
     // Strict input guard for requestShotMetadataUpdate transports. The legacy
     // static writer remains permissive for its established native callers.
     static bool validateShotMetadataRequest(const QVariantMap& metadata,
@@ -365,7 +375,9 @@ public:
     // updateShotMetadataStatic sets a VisualizerSync::Field bit in
     // shots.visualizer_dirty for each field it changes and bumps
     // visualizer_dirty_seq; a successful send clears what it carried.
+#ifdef DECENZA_TESTING
     static bool readVisualizerDirtyStatic(QSqlDatabase& db, qint64 shotId, quint32* dirty, qint64* seq);
+#endif
     // Clears `fields` only if no edit has landed since `seq` was read: that
     // edit's bits are not in the send being acknowledged.
     static bool clearVisualizerDirtyStatic(QSqlDatabase& db, qint64 shotId, quint32 fields, qint64 seq);
@@ -384,14 +396,18 @@ public:
     // `written` gets the metadata keys written and `previous` their old values;
     // a shot deleted here is a successful no-op. False on a database failure.
     static bool applyVisualizerPullStatic(QSqlDatabase& db, qint64 shotId, const QVariantMap& remote,
-                                          QVariantMap* written, QVariantMap* previous);
-    // As above on the DB worker, then done(ok) on the main thread. A shot that
+                                          QVariantMap* written, QVariantMap* previous,
+                                          const VisualizerSync::ShotLink* link = nullptr, QString* recipeMatch = nullptr);
+    // As above on the DB worker, then done(ok, moved, recipeMatch) on the main thread. A shot that
     // changed emits historyDataChanged and shotPulledFromVisualizer — never
     // shotMetadataUpdated, whose listeners take it as the result of their own write.
-    void requestApplyVisualizerPull(qint64 shotId, const QVariantMap& remote, std::function<void(bool ok)> done);
+    void requestApplyVisualizerPull(const VisualizerSync::ShotLink& link, const QVariantMap& remote,
+                                    std::function<void(bool ok, bool moved, const QString& recipeMatch)> done);
+    void requestConfirmVisualizerBag(qint64 shotId, const QString& remoteShot, const QString& remoteBag);
+    static bool visualizerShotLinkStatic(QSqlDatabase& db, qint64 shotId, VisualizerSync::ShotLink* link);
     // The local shot linked to each of `visualizerIds`, for those linked here.
     static bool shotIdsForVisualizerIdsStatic(QSqlDatabase& db, const QStringList& visualizerIds,
-                                              QHash<QString, qint64>* out);
+                                              QHash<QString, VisualizerSync::ShotLink>* out);
 
     // Async: fetch most recent shot ID on background thread, emits mostRecentShotIdReady()
     Q_INVOKABLE void requestMostRecentShotId();
@@ -667,7 +683,8 @@ signals:
     void importDatabaseFinished(bool success);
     // Emitted on the owning thread after an imported database commits.
     void importedDatabaseChanged();
-    void shotMetadataUpdated(qint64 shotId, bool success);
+    void shotMetadataUpdated(qint64 shotId, bool success, ShotUploadChange change = ShotUploadChange::Both,
+                             const QString& requestId = {});
     void shotWaterResultUpdated(qint64 shotId, const QVariantMap& result);
     // `refused`: the bean the update named fails the bag rules, and `reason` says
     // why (CoffeeBag::writeError); sending it again cannot succeed.
@@ -779,6 +796,7 @@ private:
 public:
     static QString grinderModelMatchSql(const QString& placeholder);
 private:
+    QHash<QPair<qint64, QString>, int> m_pendingRejections;
 
     static bool refreshPortalEligibilityInTransaction(QSqlDatabase& db, qint64 shotId);
 

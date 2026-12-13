@@ -1262,6 +1262,7 @@ set(HEADERS
     src/history/shotcomparison.h
     src/history/shotcomparisontext.h
     src/history/decentuploadstate.h
+    src/history/shotuploadchange.h
     src/history/shotscope.h
     src/history/shotdebuglogger.h
     src/history/shotfileparser.h
