@@ -74,7 +74,6 @@ ValidationResult validateBundledFirmwareFile(const QString& path,
 // the flash state machine.
 // -----------------------------------------------------------------------
 
-
 #ifdef DECENZA_TESTING
 class tst_FirmwareUpdater;
 #endif
