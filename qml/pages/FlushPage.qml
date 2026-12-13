@@ -45,14 +45,13 @@ T.Page {
     }
 
     function requestBack() {
-        if (pendingPageActionId || presetDraft.pending)
-            return
-        const stopping = isFlushing
-        if (AppShell.debugLiveView && MachineState.phase !== MachineState.Phase.Flushing) {
-            AppShell.dismissRequested()
+        if (isFlushing) {
+            requestStop()
             return
         }
-        if (!stopping && presetDraft.dirty) {
+        if (pendingPageActionId || presetDraft.pending)
+            return
+        if (presetDraft.dirty) {
             if (presetDraft.stale) {
                 pendingBackAfterDraft = true
                 staleDraftDialog.open()
@@ -62,12 +61,8 @@ T.Page {
             presetDraft.commit()
             return
         }
-        if (stopping)
-            AppShell.userExitedFlush = true
-        pendingPageActionId = stopping
-                ? MachineControlService.stopFlush(SteamService.state.controlContextId)
-                : MachineControlService.applyFlushSettings(SteamService.state.controlContextId)
-        pendingPageAction = stopping ? "stop" : "back"
+        pendingPageActionId = MachineControlService.applyFlushSettings(SteamService.state.controlContextId)
+        pendingPageAction = "back"
     }
 
     function adjustTime(delta) {
@@ -79,7 +74,7 @@ T.Page {
     }
 
     function requestStop() {
-        if (pendingPageActionId)
+        if (pendingPageActionId && pendingPageAction !== "adjust-time")
             return
         if (AppShell.debugLiveView && MachineState.phase !== MachineState.Phase.Flushing) {
             AppShell.dismissRequested()

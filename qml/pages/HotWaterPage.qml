@@ -65,13 +65,13 @@ T.Page {
     }
 
     function requestBack() {
-        if (pendingPageActionId)
-            return
-        if (AppShell.debugLiveView && MachineState.phase !== MachineState.Phase.HotWater) {
-            AppShell.dismissRequested()
+        if (isDispensing) {
+            requestStop()
             return
         }
-        if (!isDispensing && presetDraft.dirty) {
+        if (pendingPageActionId)
+            return
+        if (presetDraft.dirty) {
             if (presetDraft.stale) {
                 pendingBackAfterDraft = true
                 staleDraftDialog.open()
@@ -81,11 +81,8 @@ T.Page {
             presetDraft.commit()
             return
         }
-        const id = isDispensing
-                ? MachineControlService.stopHotWater(SteamService.state.controlContextId)
-                : MachineControlService.applyHotWaterSettings(SteamService.state.controlContextId)
-        pendingPageActionId = id
-        pendingPageAction = isDispensing ? "stop" : "back"
+        pendingPageActionId = MachineControlService.applyHotWaterSettings(SteamService.state.controlContextId)
+        pendingPageAction = "back"
     }
 
     function adjustTarget(delta) {
@@ -121,7 +118,8 @@ T.Page {
     }
 
     function requestStop() {
-        if (pendingPageActionId)
+        // The new request ID makes a late adjustment reply irrelevant.
+        if (pendingPageActionId && pendingPageAction !== "adjust-target" && pendingPageAction !== "flow")
             return
         if (AppShell.debugLiveView && MachineState.phase !== MachineState.Phase.HotWater) {
             AppShell.dismissRequested()

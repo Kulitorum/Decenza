@@ -108,8 +108,11 @@ T.Page {
         : TranslationManager.translate("espresso.accessible.stopShot", "Stop espresso shot")
 
     function stopAndGoBack() {
-        if (Object.keys(pendingMachineActions).length > 0)
-            return
+        // A target change can still be awaiting its remote reply when Stop is tapped.
+        for (const id of Object.keys(pendingMachineActions)) {
+            if (pendingMachineActions[id].operation !== "bump-target-weight")
+                return
+        }
         // A drink's hot water shown in the cup: Stop stops the water. Checked
         // first because Skip clears the cup-view flag while the water still runs.
         // A successful stop needs no navigation here: the hot water ending does it.

@@ -78,6 +78,66 @@ private slots:
     }
     void cleanup() { MachineControlService::setPublishedNode(nullptr); }
 
+    void stopDuringAdjustment_data()
+    {
+        QTest::addColumn<QString>("pageName");
+        QTest::addColumn<QString>("adjust");
+        QTest::newRow("espresso") << QString("Espresso") << QString("requestMachineAction('bump-target-weight', 5)");
+        QTest::newRow("water") << QString("HotWater") << QString("adjustTarget(10)");
+        QTest::newRow("flush") << QString("Flush") << QString("adjustTime(5)");
+    }
+
+    void stopDuringAdjustment()
+    {
+        QFETCH(QString, pageName);
+        QFETCH(QString, adjust);
+        QFile file(QFINDTESTDATA("../qml/pages/" + pageName + "Page.qml"));
+        QVERIFY(file.open(QFile::ReadOnly));
+        const QString page = QString::fromUtf8(file.readAll());
+        const bool espresso = pageName == "Espresso";
+        const QString stop = espresso ? "stopAndGoBack" : "requestStop";
+        QJSEngine engine;
+        // Exercise the page handlers with the adjustment reply still outstanding.
+        const auto setup = engine.evaluate(QStringLiteral(R"(
+            var pendingMachineActions={}, pendingPageActionId="", pendingPageAction="", isFlushing=true, isDispensing=true;
+            var espressoPage=this, page=this, flushPage=this;
+            var MachineState={phase:1,Phase:{HotWater:2},controlContextId:"ctx"};
+            var SteamService={state:MachineState}, AppShell={debugLiveView:false,dismissRequested:function(){}};
+            var NavigationPolicy={machineOperationPage:function(){return "espressoPage";}};
+            var stops=0;
+            function bump(){return "adjustment";}
+            function halt(){++stops;return "stopping";}
+            var MachineControlService={bumpTargetWeight:bump,bumpHotWaterTarget:bump,bumpFlushSeconds:bump,
+                                       stopEspresso:halt,stopHotWater:halt,stopFlush:halt};
+        )"));
+        QVERIFY2(!setup.isError(), qPrintable(setup.toString()));
+        QStringList handlers{adjust.section('(', 0, 0), stop, "onCompleted"};
+        if (!espresso)
+            handlers.append("requestBack");
+        for (const auto& name : handlers) {
+            const QString indent = name == "onCompleted" ? "        " : "    ";
+            const qsizetype start = page.indexOf(indent + "function " + name + "(");
+            QVERIFY(start >= 0);
+            const qsizetype end = page.indexOf("\n" + indent + "}", start);
+            QVERIFY(end > start);
+            const auto loaded = engine.evaluate(page.mid(start, end + indent.size() + 2 - start));
+            QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
+        }
+        const auto checkStops = [&engine](const QString& script, int expected) {
+            const auto result = engine.evaluate(script + "; stops");
+            QVERIFY2(!result.isError(), qPrintable(result.toString()));
+            QCOMPARE(result.toInt(), expected);
+        };
+        checkStops(adjust + "; " + stop + "()", 1);
+        checkStops("onCompleted('adjustment','adjust',true,'',{}); " + stop + "()", 1);
+        if (!espresso) {
+            checkStops("onCompleted('stopping','stop',true,'',{}); " + adjust + "; requestBack()", 2);
+            if (pageName == "HotWater")
+                checkStops("onCompleted('stopping','stop',true,'',{}); pendingPageActionId='rate'; "
+                           "pendingPageAction='flow'; requestStop()", 3);
+        }
+    }
+
     void notReadyFailureIsQueued();
     void completionIsCorrelatedAndQueued();
     void disconnectFailsPendingWithoutReplay();
