@@ -16,7 +16,7 @@ class Settings;
 
 // Auto flow calibration + SAW (stop-at-weight) learning. Split from Settings as
 // part of the Tier 3 domain decomposition (issue #860). Holds a non-owning
-// pointer to Settings so sawLearnedLag() / getExpectedDrip() can read the current
+// pointer to Settings so sawLearnedLag() / getExpectedDripFor() can read the current
 // scaleType() without a public-API change. TWO read-only lookups reach through it now:
 // scaleType(), and dye()'s cached basket identity via currentBasketKey(). Nothing else.
 //
@@ -142,7 +142,6 @@ public:
 
     // SAW (Stop-at-Weight) learning
     double sawLearnedLag() const;  // Average lag for display in QML (calculated from drip/flow)
-    double getExpectedDrip(double currentFlowRate) const;  // Predicts drip based on flow and history
 
     // Per-(profile, scale, basket) variant of sawLearnedLag — falls back to global
     // bootstrap / per-scale data when the triple has not yet graduated. Pass empty profile

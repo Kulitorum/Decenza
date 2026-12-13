@@ -74,8 +74,6 @@ private:
     void failPending(const QString& reason);
     void failPreferencePending(const QString& reason);
     void failPresetEditPending(const QString& reason);
-    void finishHistory(const QString& requestId, const QString& operation,
-                       bool success, const QVariantMap& result, const QString& reason);
 
     QPointer<QRemoteObjectNode> m_node;
     QPointer<RecipeContextStateReplica> m_state;

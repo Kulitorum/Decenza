@@ -872,8 +872,6 @@ set(SOURCES
     src/network/machineuisnapshot.h
     src/network/steamhealthsnapshot.cpp
     src/network/steamhealthsnapshot.h
-    src/network/steamuistate.cpp
-    src/network/steamuistate.h
     src/network/steameditrequest.cpp
     src/network/steameditrequest.h
     src/core/steamgraphvalidation.h

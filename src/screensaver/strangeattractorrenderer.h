@@ -87,9 +87,6 @@ private:
     void stepRossler(double& x, double& y, double& z, double dt);
     void stepSprott(double& x, double& y, double& z, double dt);
 
-    // Project 3D point to 2D screen coordinates
-    QPointF project(double x, double y, double z);
-
 private:
     bool m_running = false;
     int m_pointsPerFrame = 500;

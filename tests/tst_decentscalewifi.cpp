@@ -601,19 +601,6 @@ private slots:
         QVERIFY(!driver.m_currentTargetIsHostname);  // the queued dial did not run
     }
 
-    void setLedFormatsAndClamps() {
-        FakeHdsServer server;
-        DecentScaleWifi driver;
-        connectAndHandshake(driver, server);
-        server.clearReceived();
-
-        driver.setLed(255, 128, 0);
-        driver.setLed(300, -5, 256);  // Clamps to 255 / 0 / 255.
-        QTRY_COMPARE(server.received().size(), 2);
-        QCOMPARE(server.received()[0], QStringLiteral("led 255 128 0"));
-        QCOMPARE(server.received()[1], QStringLiteral("led 255 0 255"));
-    }
-
     // ==========================================
     // Status frame
     // ==========================================

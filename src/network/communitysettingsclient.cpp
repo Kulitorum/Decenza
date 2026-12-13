@@ -91,15 +91,7 @@ QString CommunitySettingsClient::searchKey(const QString& roaster, const QString
 
 QString CommunitySettingsClient::resolvedBaseUrl() const
 {
-    if (!m_baseUrlOverride.isEmpty())
-        return m_baseUrlOverride.toString();
     return m_settings->visualizer()->communityApiBaseUrl();
-}
-
-void CommunitySettingsClient::setBaseUrl(const QUrl& url)
-{
-    m_baseUrlOverride = url;
-    resetForNewServer();        // per-server state must not survive a base change
 }
 
 QUrl CommunitySettingsClient::endpointUrl(const QString& roaster, const QString& coffee,

@@ -456,69 +456,6 @@ bool SettingsCalibration::isSawConverged(QString scaleType) const {
     return converged;
 }
 
-double SettingsCalibration::getExpectedDrip(double currentFlowRate) const {
-    ensureSawCacheLoaded();
-
-    // Read scale type once — consistent across all fallback paths.
-    const QString currentScale = currentScaleType();
-
-    const QJsonArray& arr = m_sawHistoryCache;
-    if (arr.isEmpty()) {
-        // No history at all — use scale-specific sensor lag as first-shot default.
-        // Formula: flow × (sensor_lag + 0.1s DE1 machine lag), capped at 8g.
-        // Matches de1app's first-shot behaviour (lag_time_estimation=0 before learning).
-        return qMin(currentFlowRate * (sensorLag(currentScale) + 0.1), 8.0);
-    }
-
-    // Check convergence state to determine adaptive parameters
-    bool converged = isSawConverged(currentScale);
-    qsizetype maxEntries = converged ? 12 : 8;
-    double recencyMax = 10.0;
-    double recencyMin = converged ? 3.0 : 1.0;  // Steeper recency = faster adaptation
-
-    // Filter to current scale type and collect recent entries
-    struct Entry { double drip; double flow; };
-    QVector<Entry> entries;
-
-    for (qsizetype i = arr.size() - 1; i >= 0 && entries.size() < maxEntries; --i) {
-        QJsonObject obj = arr[i].toObject();
-        if (obj["scale"].toString() == currentScale) {
-            // Support both old format (lag) and new format (drip, flow)
-            if (obj.contains("drip")) {
-                entries.append({obj["drip"].toDouble(), obj["flow"].toDouble()});
-            } else if (obj.contains("lag")) {
-                // Convert old lag format: drip = lag * flow (approximate)
-                double lag = obj["lag"].toDouble();
-                double flow = 4.0;  // Assume average flow for old entries
-                entries.append({lag * flow, flow});
-            }
-        }
-    }
-
-    if (entries.isEmpty()) {
-        return qMin(currentFlowRate * (sensorLag(currentScale) + 0.1), 8.0);  // No entries for this scale type
-    }
-
-    // Math is shared with WeightProcessor and getExpectedDripFor via
-    // SawPrediction::weightedDripPrediction so σ stays in lockstep.
-    QVector<double> drips, flows;
-    drips.reserve(entries.size());
-    flows.reserve(entries.size());
-    for (const Entry& e : std::as_const(entries)) {
-        drips.append(e.drip);
-        flows.append(e.flow);
-    }
-
-    const double prediction = SawPrediction::weightedDripPrediction(
-        drips, flows, currentFlowRate, recencyMax, recencyMin);
-
-    if (qIsNaN(prediction)) {
-        // All entries have very different flow rates — fall back to sensor-lag default.
-        return qMin(currentFlowRate * (sensorLag(currentScale) + 0.1), 8.0);
-    }
-    return prediction;
-}
-
 QList<QPair<double, double>> SettingsCalibration::sawLearningEntries(QString scaleType, int maxEntries) const {
     scaleType = ScaleTypeIds::normalizeScaleTypeId(scaleType);
     ensureSawCacheLoaded();
@@ -1036,8 +973,7 @@ double SettingsCalibration::getExpectedDripFor(const QString& profileFilename,
     const QString scale = resolveScaleKey(scaleType);
     const QJsonArray pairHistory = graduatedPairHistory(profileFilename, scale, basketKey);
     if (!pairHistory.isEmpty()) {
-        // Same flow-similarity kernel as the global getExpectedDrip(), but
-        // recencyMin is fixed at 3.0 — per-pair history only kicks in after
+        // Flow-similarity kernel with recencyMin fixed at 3.0 — per-pair history only kicks in after
         // graduation (≥ kSawMinMediansForGraduation committed medians).
         // Reads at most 3 recent entries, matching the per-pair read window.
         struct Entry { double drip; double flow; };

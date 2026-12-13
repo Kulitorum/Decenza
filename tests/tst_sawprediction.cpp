@@ -7,8 +7,8 @@
 // Direct unit tests for SawPrediction::weightedDripPrediction.
 //
 // The σ flow-similarity constant lives in this header and is consumed by
-// three sites: WeightProcessor::getExpectedDrip (live SAW threshold) and
-// Settings::getExpectedDrip[For] (post-shot learning feedback). Those sites
+// two sites: WeightProcessor::getExpectedDrip (live SAW threshold) and
+// SettingsCalibration::getExpectedDripFor (post-shot learning feedback). Those sites
 // are exercised through their own integration tests, but the math itself
 // has no direct test — issue #873 flagged the WeightProcessor copy as a
 // hand-carried snapshot of the σ math with no σ-specific signal. These
