@@ -3749,8 +3749,9 @@ static bool readPulledBean(QSqlDatabase& db, qint64 valuesId, QVariantMap* value
 
 bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shotId, const QVariantMap& remote,
                                                    QVariantMap* written, QVariantMap* previous,
-                                                   const VisualizerSync::ShotLink* link)
+                                                   const VisualizerSync::ShotLink* link, QString* recipeMatch)
 {
+    if (recipeMatch) recipeMatch->clear();
     written->clear();
     previous->clear();
     QStringList columns;
@@ -3768,10 +3769,15 @@ bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shot
     quint32 dirty = 0;
     QVariant tdsTempC;
     qint64 sourceValues = 0;
+    QString recipe, liveBrand, liveType;
     {
         QSqlQuery q(db);
-        if (!q.prepare(QString("SELECT %1, s.visualizer_dirty, s.drink_tds_temp_c, s.visualizer_id, s.bean_values_id FROM shots s %2 WHERE s.id = :id")
-                           .arg(columns.join(", "), BagJoin::joins()))) {
+        if (!q.prepare(QString("SELECT %1, s.visualizer_dirty, s.drink_tds_temp_c, s.visualizer_id, s.bean_values_id, "
+                               "r.name, live.roaster_name, live.coffee_name FROM shots s %2 "
+                               "LEFT JOIN recipes r ON r.id = s.recipe_id "
+                               "LEFT JOIN coffee_bags bag ON bag.id = %3 "
+                               "LEFT JOIN bean_values live ON live.id = bag.current_values_id WHERE s.id = :id")
+                           .arg(columns.join(", "), BagJoin::joins(), BagJoin::col(BagJoin::Field::BagId)))) {
             DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Visualizer pull read failed:" << q.lastError().text();
             return false;
         }
@@ -3789,6 +3795,11 @@ bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shot
         if (link && (link->shotId != shotId || link->visualizerId != q.value(int(columns.size()) + 2).toString()))
             return txn.commit(); // replaced or re-uploaded while the request was in flight
         sourceValues = q.value(int(columns.size()) + 3).toLongLong();
+        if (recipeMatch) {
+            recipe = VisualizerSync::visualizerNameKey(q.value(int(columns.size()) + 4).toString());
+            liveBrand = q.value(int(columns.size()) + 5).toString();
+            liveType = q.value(int(columns.size()) + 6).toString();
+        }
     }
 
     const QVariantMap changes = VisualizerSync::shotPullChanges(remote, local, dirty);
@@ -3817,6 +3828,26 @@ bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shot
             return false;
         if (targetValues && (!readPulledBean(db, sourceValues, &local) || !readPulledBean(db, targetValues, &bean)))
             return false;
+    }
+    // #2417: distinguish an existing snapshot from the shot API's display
+    // label and a newly assigned bag. A match alone never authorizes a repair.
+    if (link && recipeMatch && !recipe.isEmpty()) {
+        auto matches = [&](const QString& brand, const QString& type) {
+            return !type.trimmed().isEmpty() && (VisualizerSync::visualizerNameKey(type) == recipe
+                || VisualizerSync::visualizerNameKey(brand + " " + type) == recipe);
+        };
+        auto recorded = [&](const QVariantMap& row) {
+            return matches(row.value("beanBrand").toString(), row.value("beanType").toString());
+        };
+        const bool before = recorded(local);
+        const bool after = targetValues ? recorded(bean) : before;
+        const bool incoming = matches(link->remoteBrand, link->remoteType);
+        const bool live = matches(liveBrand, liveType);
+        if (before != incoming || after != before || (before && !live))
+            *recipeMatch = QStringLiteral("before=%1 shotApi=%2 after=%3 sourceBag=%4 values=%5->%6 beanDirty=%7")
+                .arg(before).arg(link->remoteType.trimmed().isEmpty() ? QStringLiteral("absent") : QString::number(incoming))
+                .arg(after).arg(live).arg(sourceValues).arg(targetValues ? targetValues : sourceValues)
+                .arg(dirty & VisualizerSync::kBeanFields);
     }
     if (changes.isEmpty() && !targetValues)
         return txn.commit();
@@ -3867,7 +3898,7 @@ bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shot
 }
 
 void ShotHistoryStorage::requestApplyVisualizerPull(const VisualizerSync::ShotLink& link, const QVariantMap& remote,
-                                                    std::function<void(bool, bool)> done)
+                                                    std::function<void(bool, bool, const QString&)> done)
 {
     const qint64 shotId = link.shotId;
     const QString dbPath = m_dbPath;
@@ -3876,11 +3907,12 @@ void ShotHistoryStorage::requestApplyVisualizerPull(const VisualizerSync::ShotLi
         bool ok = false;
         QVariantMap written;
         QVariantMap previous;
+        QString recipeMatch;
         withTempDb(dbPath, "shs_vizpull", [&](QSqlDatabase& db) {
-            ok = applyVisualizerPullStatic(db, shotId, remote, &written, &previous, &link);
+            ok = applyVisualizerPullStatic(db, shotId, remote, &written, &previous, &link, &recipeMatch);
         });
         if (*destroyed) return;
-        QMetaObject::invokeMethod(this, [this, shotId, ok, written, previous, destroyed, ownedDone]() {
+        QMetaObject::invokeMethod(this, [this, shotId, ok, written, previous, recipeMatch, destroyed, ownedDone]() {
             if (*destroyed) return;
             if (ok && !written.isEmpty()) {
                 if (!written.contains(QStringLiteral("bagId")))
@@ -3890,7 +3922,7 @@ void ShotHistoryStorage::requestApplyVisualizerPull(const VisualizerSync::ShotLi
                 emit shotPulledFromVisualizer(shotId, previous, written);
             }
             if (ownedDone)
-                ownedDone(ok, written.contains(QStringLiteral("bagId")));
+                ownedDone(ok, written.contains(QStringLiteral("bagId")), recipeMatch);
         }, Qt::QueuedConnection);
     });
 }

@@ -92,6 +92,11 @@ shots — come back to Decenza. `src/network/visualizershotsync.{h,cpp}`, rules 
   snapshot, including after a bag rename. Recipe names never supply bean names.
 - **Diagnostics**: a pass with imports, renames, moves or conflicts emits one debug summary with counts
   and at most one example. An on-demand assignment outside a pass logs at most once per minute.
+  Search INFO for `recipe name match` when investigating #2417. The flags compare the live
+  recipe name with the original snapshot (`before`), Visualizer shot label (`shotApi`),
+  resulting snapshot (`after`) and current source bag (`sourceBag`). A match includes
+  roaster plus coffee or the coffee alone. Disagreements involving the shot log at most
+  one example per pass and per minute, without names. They do not establish corruption.
 - **Pull signals**: a pulled shot emits `ShotHistoryStorage::shotPulledFromVisualizer(id, previous,
   written)`, a pulled bag `CoffeeBagStorage::bagPulledFromVisualizer(id)` — never
   `shotMetadataUpdated`/`bagUpdated`, which the MCP and web handlers, AIManager, SettingsDye's

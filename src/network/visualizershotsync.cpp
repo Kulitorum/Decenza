@@ -291,6 +291,8 @@ void VisualizerShotSync::applyShot(ShotToRead shot, const QJsonObject& remote, c
         done(QString(), false);
         return;
     }
+    shot.remoteBrand = remote.value("bean_brand").toString();
+    shot.remoteType = remote.value("bean_type").toString();
     const QString id = VisualizerSync::remoteId(remote.value("coffee_bag_id"));
     if (m_bags && m_uploader->bagPullAllowed() && !VisualizerSync::remoteId(shot.fromBag).isEmpty() && id != shot.fromBag)
         shot.toBag = id;
@@ -306,8 +308,21 @@ void VisualizerShotSync::applyShot(ShotToRead shot, const QJsonObject& remote, c
         ShotToRead link = shot;
         if (result != Resolution::Ready || !self->m_uploader->bagPullAllowed())
             link.toBag.clear();
-        self->m_shots->requestApplyVisualizerPull(link, values, [self, shot, result, ownedDone](bool ok, bool moved) {
+        self->m_shots->requestApplyVisualizerPull(link, values,
+            [self, shot, result, ownedDone](bool ok, bool moved, const QString& recipeMatch) {
             if (!self) return;
+            // Keep one example independent of routine assignment summaries.
+            if (ok && !recipeMatch.isEmpty() && !self->m_reportedRecipeMatch
+                && (!self->m_recipeMatchLog.isValid() || self->m_recipeMatchLog.elapsed() >= 60000)) {
+                const QString example = QStringLiteral("shot=%1 source=%2 requested=%3 %4")
+                    .arg(shot.shotId).arg(DecenzaLog::field(shot.fromBag), DecenzaLog::field(shot.toBag), recipeMatch);
+                if (example != self->m_lastRecipeMatch) {
+                    self->m_lastRecipeMatch = example;
+                    self->m_reportedRecipeMatch = self->m_running;
+                    self->m_recipeMatchLog.start();
+                    DIAG_INFO(VISUALIZER, "VisualizerShotSync") << "recipe name match" << example;
+                }
+            }
             if (ok && !shot.toBag.isEmpty()) {
                 const QString example = QStringLiteral("shot=%1 from=%2 to=%3 %4")
                     .arg(DecenzaLog::field(shot.visualizerId), DecenzaLog::field(shot.fromBag),
@@ -872,6 +887,7 @@ void VisualizerShotSync::endPass()
             << "renamed" << m_renamed << "reassigned" << m_moved << "skipped" << m_skipped << m_example;
     m_renamed = m_imported = m_moved = m_skipped = 0;
     m_example.clear();
+    m_reportedRecipeMatch = false;
     m_resolvedThisPass.clear();
     m_running = false;
     // A bag edit parked by an earlier failure goes out now, rather than waiting

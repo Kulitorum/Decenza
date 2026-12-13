@@ -64,6 +64,9 @@ struct ShotLink {
     qint64 valuesId = 0;
     QString fromBag;
     QString toBag;
+    // Comparison only. These derived labels never supply a bean field.
+    QString remoteBrand = {};
+    QString remoteType = {};
 };
 
 // What a full update sends. Not CoffeeBag: a link change goes only after a re-point.

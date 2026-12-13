@@ -92,6 +92,9 @@ private:
     int m_imported = 0;
     QElapsedTimer m_lastAssignmentLog;
     QString m_example;
+    QString m_lastRecipeMatch;
+    bool m_reportedRecipeMatch = false;
+    QElapsedTimer m_recipeMatchLog;
     struct BagToRead {
         qint64 bagId;
         QString visualizerBagId;

@@ -1010,6 +1010,35 @@ private slots:
                 QVERIFY(q.exec("UPDATE coffee_bags SET visualizer_bag_id = NULL WHERE id = " + QString::number(extra)));
             }
 
+            // A name match is evidence only. Distinguish an incoming label,
+            // a historical snapshot and a change introduced by reassignment.
+            auto check = [&](const QString& title, const QString& label, const QString& destination,
+                             const QString& expected) {
+                QVERIFY(q.prepare("UPDATE recipes SET name = ? WHERE id = ?"));
+                q.addBindValue(title);
+                q.addBindValue(recipeId);
+                QVERIFY(q.exec());
+                link.remoteType = label;
+                link.toBag = destination;
+                QVariantMap changed, old;
+                QString evidence;
+                QVERIFY(ShotHistoryStorage::applyVisualizerPullStatic(db, shotId, {}, &changed, &old, &link, &evidence));
+                if (expected.isEmpty()) QVERIFY(evidence.isEmpty());
+                else QVERIFY2(evidence.startsWith(expected), qPrintable(evidence));
+                QVERIFY(!evidence.contains(title));
+                QVERIFY(!evidence.contains("Coffee"));
+                QCOMPARE(changed.contains("bagId"), destination == b.visualizerBagId);
+            };
+            check("Evening", "Coffee A", {}, {});
+            check("Evening", " EVENING ", {}, "before=0 shotApi=1 after=0 sourceBag=0");
+            check("Roaster Coffee A", "Later label", {}, "before=1 shotApi=0 after=1 sourceBag=0");
+            check("Coffee A", "Coffee A", {}, "before=1 shotApi=1 after=1 sourceBag=0");
+            check("Coffee B", {}, b.visualizerBagId, "before=0 shotApi=absent after=1 sourceBag=0");
+            QVERIFY(q.prepare("UPDATE shots SET bean_values_id = ? WHERE id = ?"));
+            q.addBindValue(snapshot);
+            q.addBindValue(shotId);
+            QVERIFY(q.exec());
+
             // A late answer for the old upload must not even change the rating.
             QVERIFY(q.exec("UPDATE shots SET visualizer_id = 'replacement', enjoyment = 65"));
             QVariantMap written, before;
