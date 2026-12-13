@@ -15,7 +15,7 @@ Every pull request below is one lens on one subsystem, and is verified by a Qt C
 
 Each task: trim to design.md decision 4; verify the comment-stripped diff is empty and every source and measurement survives.
 
-- [ ] 2.1 Logging headers: one explanation of tiers and suffixes in `logtags.h`, each `*logging.h` keeps only why its marker is separate; also verify `scripts/check_log_markers.py` passes
+- [x] 2.1 Logging headers: one explanation of tiers and suffixes in `logtags.h`, each `*logging.h` keeps only why its marker is separate; also verify `scripts/check_log_markers.py` passes
 - [ ] 2.2 `src/main.cpp`
 - [ ] 2.3 `src/ble`
 - [ ] 2.4 `src/controllers`

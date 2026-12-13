@@ -4,66 +4,47 @@
 #include <QList>
 #include <QString>
 
-// =========================================================================
-// The registry of log subsystem markers — the single source of truth.
-// =========================================================================
+// The registry of log subsystem markers.
 //
-// Every log line in a registered subsystem starts with that subsystem's
-// marker, then optionally names its own source:
+// Every line in a registered subsystem starts with its marker, then a tag naming
+// its source, so one search on the marker returns the subsystem's story from a
+// submitted log:
 //
 //     [Scale][BLE AcaiaScale] tare sent
 //     [DE1][USB] Probing cu.usbmodem1234
 //
-// So ONE search on the marker returns the whole subsystem's narrative from a
-// log a user sent in. That is the point: this subsystem class is diagnosed
-// after the fact from submitted logs, and a reader must not have to know four
-// prefixes and then notice which one they forgot. Before the markers existed,
-// the scale story needed five different patterns and one of them
-// ("[DecentScaleWifi]") matched nothing anyone would think to try.
+// Adding a subsystem is two edits, both here: a DECENZA_LOG_MARKER_<NAME> literal
+// and a DECENZA_LOG_SUBSYSTEMS row. The MCP debug_get_log description is built from
+// that table, so never restate the list elsewhere. scripts/check_log_markers.py
+// parses these literals and runs per PR. A marker is a published name: renaming
+// one breaks every saved query and filter built on it.
 //
-// ---- Adding a subsystem -------------------------------------------------
+// ---- Tiers -----------------------------------------------------------------
 //
-// Two edits, both here: a DECENZA_LOG_MARKER_<NAME> literal, and a row in
-// DECENZA_LOG_SUBSYSTEMS. Everything else derives from those — the MCP
-// debug_get_log description is built from the table below. Do NOT restate the
-// marker list anywhere else; a copy is free to drift, and a marker the
-// description does not mention is invisible to the assistant that would have
-// used it.
+// Pick a tier by WHO needs the line, not by how important it feels:
 //
-// This IS machine-checked: `scripts/check_log_markers.py` parses the literals below
-// and runs on every PR touching src/** (.github/workflows/text-invariants.yml). It
-// fails on a bare qDebug in a covered file, on a registered marker typed into a
-// message, and on a helper header applying a marker this registry does not declare.
+//   DEBUG  developer detail: protocol frames, per-poll state, parse internals
+//   INFO   what a USER may need: lifecycle, discovery, connect/disconnect,
+//          transport choice and fallback, scheduling, the outcome of a decision
+//   WARN+  problems: failures, timeouts, unreachable peers, rejected data
 //
-// (An earlier version of this comment claimed the same thing while no such script
-// existed. It was corrected to say so, because a stated check that does not exist is
-// worse than none — the next editor trusts it. Now it does exist.)
+// The connections views (SubsystemLogView.qml) and debug_get_log at minLevel INFO
+// show INFO and above. Both mistakes are silent: a user-facing line left at DEBUG
+// vanishes from its view, and chatter promoted to INFO buries it. A helper family
+// missing a tier makes that choice for its callers, so add the tier instead.
 //
-// A marker is a published name. Renaming one breaks every saved query, filter
-// and habit built on it, so treat it as API, not an implementation detail.
+// ---- Suffixes in the per-subsystem headers ---------------------------------
 //
-// ---- Severity carries audience ------------------------------------------
+//   _TAGGED   writes the line and emits logMessage(QString), which must be in scope
+//   _STDERR   writes the line only: free functions, static helpers, worker threads,
+//             JNI shims, and const members (our logMessage signals are non-const)
+//   _DYN      the tag is a runtime QString (see DECENZA_SUBSYS_LOG_STDERR_DYN)
+//   _STREAM   a stream, for sites that interleave several values
 //
-// Pick a tier by WHO needs the line, not by how important it feels. This is
-// what lets a subsystem's user-facing narrative be addressed as
-// "marker + minLevel INFO" with no second token, and it is the same query the
-// connections-page views run and the MCP tools expose:
-//
-//   DEBUG  developer detail — protocol frames, per-poll state, parse internals
-//   INFO   the narrative a USER may need: lifecycle, discovery outcomes,
-//          connect/disconnect, transport choice and fallback, scheduling
-//   WARN+  problems — failures, timeouts, unreachable peers, rejected data
-//
-// Audience, not authorship: a low-level driver logs INFO when its event is
-// part of the user-facing story, and a high-level manager logs DEBUG when the
-// detail only serves a developer. Both directions of mistake are SILENT — a
-// user-facing line left at DEBUG vanishes from its view, and driver chatter
-// promoted to INFO puts the firehose back on screen.
-//
-// Apply markers and tiers only inside a logging helper, never at a call site.
-// See src/ble/scales/scalelogging.h for the canonical helper set (and
-// refractometerlogging.h for a second subsystem built on the same base), and
-// docs/CLAUDE_MD/LOGGING.md for the full guide.
+// Every form reaches the log views, which read the system log by marker. Apply
+// markers and tiers only inside a helper, and alias a helper per file rather than
+// copying its body: #define ACAIA_LOG(msg) SCALE_LOG("AcaiaScale", msg).
+// docs/CLAUDE_MD/LOGGING.md has the full guide.
 
 // Marker literals. Usable inside string-literal concatenation, which is how
 // the logging macros stamp them, so the token itself lives here exactly once.
@@ -241,34 +222,20 @@
 
 // ---- The one place a log line's shape is built -------------------------
 //
-// Per-subsystem headers (scalelogging.h, refractometerlogging.h, the DE1 set)
-// define their tiers in terms of these two, so the "[marker][tag] " shape and
-// the write-then-emit pairing exist once. Do not copy a body to specialize it;
-// alias these. `marker` and `tag` are string LITERALS; `qFn` is qDebug, qInfo
-// or qWarning.
-//
-// DECENZA_SUBSYS_LOG writes stderr AND emits for recording from one call, so a
-// call site cannot describe its own event two different ways — the drift that
-// hit 21 USB sites. It requires `emit logMessage(QString)` in scope.
+// Per-subsystem headers alias these. `marker` and `tag` are string LITERALS; `qFn`
+// is qDebug, qInfo or qWarning. One call writes and emits, so a site cannot
+// describe its event two ways (usbscalemanager.cpp drifted at 21 of 73 sites).
 #define DECENZA_SUBSYS_LOG(marker, tag, msg, qFn) do { \
     QString _msg = DecenzaLog::prefix(QLatin1String(marker), QLatin1String(tag)) + QLatin1Char(' ') + (msg); \
     qFn().noquote() << _msg; \
     emit logMessage(_msg); \
 } while(0)
 
-// For code with no logMessage signal to emit — free functions, static helpers,
-// JNI shims. Same marker, so the line is still found by the one search.
 #define DECENZA_SUBSYS_LOG_STDERR(marker, tag, msg, qFn) \
     qFn().noquote() << (DecenzaLog::prefix(QLatin1String(marker), QLatin1String(tag)) + QLatin1Char(' ') + (msg))
 
-// Stream form, for files whose sites interleave several values apiece and would
-// only be made harder to read by composing a QString at each one (mdnsresolver's
-// per-packet traces are the case). Same "[marker][tag] " shape, defined here so
-// it is not re-typed per file — the reason this block exists.
-//
-// It writes stderr only, like DECENZA_SUBSYS_LOG_STDERR: a streamed line has no
-// single QString to hand to logMessage, so a site needing the in-app view wants
-// the statement forms above instead.
+// Stream form, for sites that interleave several values apiece (mdnsresolver's
+// per-packet traces). It cannot emit: a stream has no single QString to hand on.
 #define DECENZA_SUBSYS_STREAM(marker, tag, qFn) \
     (qFn().noquote() << DecenzaLog::prefix(QLatin1String(marker), QLatin1String(tag)))
 
@@ -278,30 +245,18 @@
 #define DECENZA_SUBSYS_VALUE_STREAM(marker, tag, qFn) \
     (qFn().noquote() << DecenzaLog::prefix((marker), QLatin1String(tag)))
 
-// As above, but `tag` is a runtime QString instead of a literal. Only for a
-// helper that logs on behalf of SEVERAL sources — one whose own class name would
-// be the wrong answer. BLEManager's refractometer tiers are the case: main.cpp
-// owns the Refractometer instance, so a shared forwarder hard-coding
-// "BLEManager" would stamp main.cpp's lifecycle lines with a source that never
-// wrote them, and a log reader has no way to tell.
-//
-// Prefer the literal form everywhere else: it costs no runtime concatenation and
-// a literal cannot be handed the wrong value by a caller.
+// As DECENZA_SUBSYS_LOG_STDERR, but `tag` is a runtime QString. Only for a helper
+// logging on behalf of SEVERAL sources: BLEManager's forwarders carry main.cpp's
+// reconnect-ladder lines, and a hard-coded "BLEManager" tag would misattribute
+// them. Prefer the literal form everywhere else.
 #define DECENZA_SUBSYS_LOG_STDERR_DYN(marker, tag, msg, qFn) \
     qFn().noquote() << (DecenzaLog::prefix(QLatin1String(marker), (tag)) + QLatin1Char(' ') + (msg))
 
 // ---- Canonical wording for the shared BLE device lifecycle ------------
 //
-// Thirteen scale drivers and two refractometers report the SAME handful of
-// events, so they must report them in the same words — otherwise comparing two
-// models' logs means first working
-// out whether "First weight received, marking as connected" and "Scale
-// confirmed working, reporting connected" are the same thing (they were), and
-// whether a model that says neither is broken or just worded differently.
-//
-// Use these instead of typing the message. Anything genuinely model-specific
-// (which characteristic, which extra notification) stays a literal at the call
-// site — this is for the events every driver has.
+// Every scale and refractometer driver reports these events in the same words, so
+// comparing two models' logs does not start with deciding whether two sentences
+// mean the same thing. Anything model-specific stays a literal at the call site.
 #define DECENZA_BLE_MSG_TRANSPORT_CONNECTED \
     QStringLiteral("Transport connected, starting service discovery")
 #define DECENZA_BLE_MSG_TRANSPORT_DISCONNECTED \
@@ -318,16 +273,9 @@
     QStringLiteral("Reporting connected (%1)").arg(trigger)
 #define DECENZA_BLE_MSG_NOTIFY_SCHEDULED(ms) \
     QStringLiteral("Scheduling notification enable in %1 ms").arg(ms)
-// Suffix for a disconnect/error callback that fires on BOTH a link that worked
-// and then dropped AND a connect attempt that never got as far as usable. The
-// canonical wording above cannot tell them apart and they are different
-// diagnoses; append this when `ready` is false, and nothing when it is true, so
-// a normal disconnect stays the plain canonical line.
-//
-// Centralized because it is emitted from the disconnect and error callbacks of
-// every refractometer driver, and the whole reason those drivers share DECENZA_BLE_MSG_* is that a
-// reader comparing two devices' logs must not have to first decide whether two
-// different sentences mean the same thing.
+// For a disconnect/error callback that fires both on a link that worked and then
+// dropped and on a connect attempt that never became usable: two diagnoses the
+// canonical line cannot tell apart. Appends only when `ready` is false.
 #define DECENZA_BLE_MSG_INCOMPLETE_SUFFIX(ready) \
     ((ready) ? QString() : QStringLiteral(" (connect attempt never reached ready)"))
 

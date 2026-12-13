@@ -463,14 +463,7 @@ void DE1Device::onTransportWriteComplete(const QBluetoothUuid& uuid, const QByte
 
     // SAW stop latency instrumentation (worker trigger -> urgent write -> BLE ack).
     // Carries [SAW], not [DE1]: it measures stop-at-weight, which is shot logic
-    // rather than the machine. SAW is now a registered subsystem — the open
-    // decision this site used to point at (task 2b.9 of the
-    // replace-scale-log-with-system-log-filter change) was resolved in favour of
-    // registering it, so the exemption that stood here is gone and the line goes
-    // through the helper like any other.
-    //
-    // STDERR form on purpose: this class's logMessage feeds the DE1 connections
-    // view, and a SAW line does not belong there.
+    // rather than the machine.
     if (m_sawStopWritePending
         && uuid == DE1::Characteristic::REQUESTED_STATE
         && data.size() == 1
