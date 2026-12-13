@@ -42,7 +42,6 @@ class TranslationManager : public QObject {
     Q_PROPERTY(bool downloading READ isDownloading NOTIFY downloadingChanged)
     Q_PROPERTY(bool uploading READ isUploading NOTIFY uploadingChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
-    Q_PROPERTY(QString retryStatus READ retryStatus NOTIFY retryStatusChanged)
 
     // String scanning status
     Q_PROPERTY(bool scanning READ isScanning NOTIFY scanningChanged)
@@ -97,7 +96,6 @@ public:
     bool isDownloading() const;
     bool isUploading() const;
     QString lastError() const;
-    QString retryStatus() const { return m_retryStatus; }
     bool isScanning() const;
     int scanProgress() const;
     int scanTotal() const;
@@ -329,7 +327,6 @@ signals:
     void downloadingChanged();
     void uploadingChanged();
     void lastErrorChanged();
-    void retryStatusChanged();
     void translationSubmitted(bool success, const QString& message);
     void scanningChanged();
     void scanProgressChanged();
@@ -460,12 +457,10 @@ private:
     // on it while it is alive, so a scan can never outlive the object it posts its results to.
     QPointer<QThread> m_scanThread;
     QString m_lastError;
-    QString m_retryStatus;
     QByteArray m_pendingUploadData;
 
-    // The language m_pendingUploadData was built for. These two must travel together: the 429
-    // retry used to re-derive the language from m_currentLanguage at fire time, so switching
-    // language during the wait published one language's strings under another's name.
+    // The language m_pendingUploadData was built for. The user can switch language while the
+    // upload is in flight, so nothing after submit may re-derive it from m_currentLanguage.
     QString m_uploadingLangCode;
     // Strings the pending upload left out because translationDefect refused them; the server
     // copy loses them, so the success message says how many.
@@ -558,22 +553,6 @@ private:
     QStringList m_batchFailedUploads;
     QString m_batchCurrentProvider;  // Bypasses QSettings cache during batch ops
     bool m_batchProcessing = false;
-
-    // Retry state (for 429 rate limiting)
-    int m_uploadRetryCount = 0;
-    int m_downloadRetryCount = 0;
-    // Retries exist for a burst that clears in seconds, not for an exhausted quota.
-    //
-    // This was 100 retries at 10s — about 17 minutes of hammering a server we do not own,
-    // against a limit whose window is a FULL HOUR (the backend allows 10 translation
-    // upload-url requests per IP per hour). It could not succeed by construction: the window
-    // cannot reset inside the retry span, so every one of those 100 requests was guaranteed to
-    // fail. Worse, 429 was the ONLY status it retried — the one case where retrying is futile.
-    //
-    // Three quick attempts covers a genuine burst; past that the honest answer is that the
-    // quota is spent and the user should come back later, which retryStatus now says.
-    static constexpr int MAX_RETRIES = 3;
-    static constexpr int RETRY_DELAY_MS = 10000;  // 10 seconds
 
     // The backend's window for translation endpoints, used only to tell the user roughly how
     // long to wait. Mirrors RATE_LIMIT_WINDOW_SECONDS in the shotmap backend.

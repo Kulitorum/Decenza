@@ -238,8 +238,9 @@ public:
     // wall-clock time it was set, from which the MCP derives "elapsed since
     // app start when latched".
     //
-    // The three correlated fields are one value type with the enforced
-    // invariant "triggerKind non-empty AND setTime valid IFF latched": they
+    // The three correlated fields are one value type with the invariant
+    // "triggerKind non-empty AND setTime valid IFF latched" (set()'s callers
+    // all pass a non-empty literal): they
     // are mutated ONLY via set()/clear()/rehydrate(), so the correlation
     // cannot drift (D7) — including across the persistence trust boundary
     // (rehydrate() sanitizes possibly-malformed persisted input). m_appStartTime
@@ -250,9 +251,7 @@ public:
         QDateTime setTime;       // valid    iff latched
         void set(const QString& kind) {
             latched = true;
-            // Belt-and-suspenders: the public API mandates a kind (no
-            // default), so an empty kind here would be an internal bug.
-            triggerKind = kind.isEmpty() ? QStringLiteral("unknown") : kind;
+            triggerKind = kind;
             setTime = QDateTime::currentDateTime();
         }
         // Rehydrate from a persisted record. UNLIKE set(), preserves the

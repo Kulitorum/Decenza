@@ -589,8 +589,6 @@ void UpdateChecker::downloadAndInstall()
 
     m_downloading = true;
     m_downloadProgress = 0;
-    m_contentLengthRetries = 0;
-    m_contentLengthConfirmed = false;
     m_errorMessage.clear();
     emit downloadingChanged();
     emit downloadProgressChanged();
@@ -658,37 +656,6 @@ void UpdateChecker::startDownload()
     connect(m_currentReply, &QNetworkReply::downloadProgress, this, &UpdateChecker::onDownloadProgress);
     connect(m_currentReply, &QNetworkReply::readyRead, this, [this]() {
         if (!m_currentReply || !m_downloadFile) return;
-
-        // On the first chunk of every attempt, verify GitHub returned Content-Length
-        // so the progress bar works. If not, abort and retry — GitHub's CDN sometimes
-        // omits it but will include it on a subsequent connection. After kMaxRetries
-        // attempts we give up and proceed without progress tracking.
-        if (!m_contentLengthConfirmed) {
-            constexpr int kMaxRetries = 10;
-            const qint64 contentLength =
-                m_currentReply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
-            if (contentLength <= 0 && m_contentLengthRetries < kMaxRetries) {
-                m_contentLengthRetries++;
-                APP_DBG_STREAM("Update") << "no Content-Length on attempt" << m_contentLengthRetries
-                         << "/" << kMaxRetries << "- retrying";
-                disconnect(m_currentReply, &QNetworkReply::finished,
-                           this, &UpdateChecker::onDownloadFinished);
-                disconnect(m_currentReply, &QNetworkReply::errorOccurred, this, nullptr);
-                m_currentReply->abort();
-                m_currentReply->deleteLater();
-                m_currentReply = nullptr;
-                m_downloadFile->close();
-                delete m_downloadFile;
-                m_downloadFile = nullptr;
-                QMetaObject::invokeMethod(this, &UpdateChecker::startDownload, Qt::QueuedConnection);
-                return;
-            }
-            if (contentLength <= 0) {
-                APP_DBG_STREAM("Update") << "no Content-Length after" << kMaxRetries
-                         << "retries, proceeding without progress tracking";
-            }
-            m_contentLengthConfirmed = true;
-        }
 
         QByteArray chunk = m_currentReply->readAll();
         if (m_downloadFile->write(chunk) != chunk.size()) {

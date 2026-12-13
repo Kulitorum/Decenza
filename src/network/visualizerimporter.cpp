@@ -811,8 +811,8 @@ void VisualizerImporter::recoverFetchListPage(int page)
     // (see visualizershotlist.h): it parses the response, filters each entry's
     // `clock` against the window, and returns a verdict (keep paging / done /
     // fail). The same helper drives the uploader's back-sync, so the paging /
-    // early-stop / ceiling policy lives in exactly one place.
-    constexpr int kMaxPages = 50;      // 50 * 100 = 5000 shots hard cap
+    // early-stop policy lives in exactly one place. No page ceiling here: the
+    // window's early stop bounds the walk.
     constexpr int kItemsPerPage = 100;
 
     QUrl url(QString::fromLatin1(VISUALIZER_SHOTS_LIST_API));
@@ -842,7 +842,7 @@ void VisualizerImporter::recoverFetchListPage(int page)
         }
 
         using namespace VisualizerShotList;
-        const PageResult pr = processPage(reply->readAll(), page, kMaxPages,
+        const PageResult pr = processPage(reply->readAll(), page, std::numeric_limits<int>::max(),
                                           m_recoverFromEpoch, m_recoverToEpoch);
         switch (pr.reason) {
         case FailReason::ParseError:
@@ -853,11 +853,6 @@ void VisualizerImporter::recoverFetchListPage(int page)
                 "Unexpected response from Visualizer (check your credentials)."));
             return;
         case FailReason::PageCeiling:
-            fail(tr_("visualizer.error.tooMany",
-                "Too many shots to search through (over %1). "
-                "Pick a more recent date range.")
-                .arg(kMaxPages * kItemsPerPage));
-            return;
         case FailReason::None:
             break;
         }

@@ -104,7 +104,6 @@ int LanguageService::scanTotal() const { return snapshot().value(QStringLiteral(
 bool LanguageService::autoTranslating() const { return snapshot().value(QStringLiteral("autoTranslating")).toBool(); }
 int LanguageService::autoTranslateProgress() const { return snapshot().value(QStringLiteral("autoTranslateProgress")).toInt(); }
 int LanguageService::autoTranslateTotal() const { return snapshot().value(QStringLiteral("autoTranslateTotal")).toInt(); }
-QString LanguageService::retryStatus() const { return snapshot().value(QStringLiteral("retryStatus")).toString(); }
 QString LanguageService::lastTranslatedText() const { return snapshot().value(QStringLiteral("lastTranslatedText")).toString(); }
 int LanguageService::untranslatedCount() const { return snapshot().value(QStringLiteral("untranslatedCount")).toInt(); }
 int LanguageService::totalStringCount() const { return snapshot().value(QStringLiteral("totalStringCount")).toInt(); }

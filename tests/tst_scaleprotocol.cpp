@@ -354,26 +354,6 @@ private slots:
         scale.onCharacteristicChanged(Scale::Decent::READ, pkt);
     }
 
-    void decentFirmwareVersionChangeWarns() {
-        // A subsequent LED response carrying a different version is itself
-        // diagnostic (shouldn't happen on real hardware) — warn-log the
-        // transition rather than silently overwriting.
-        DecentScale scale(nullptr);
-        auto pkt1 = buildDecentLedResponse(50, 3, 0, 9);
-        auto pkt2 = buildDecentLedResponse(50, 3, 1, 0);
-
-        QTest::ignoreMessage(QtDebugMsg, QRegularExpression(".*Battery byte d\\[4\\]=.*"));
-        QTest::ignoreMessage(QtDebugMsg,
-            QRegularExpression(".*Firmware version: 3\\.0\\.9.*"));
-        scale.onCharacteristicChanged(Scale::Decent::READ, pkt1);
-
-        // pkt2 has the same battery byte (50) so no battery log on the
-        // second packet — only the firmware-version warn fires.
-        QTest::ignoreMessage(QtWarningMsg,
-            QRegularExpression(".*Firmware version changed mid-connect.*3\\.0\\.9.*3\\.1\\.0.*"));
-        scale.onCharacteristicChanged(Scale::Decent::READ, pkt2);
-    }
-
     void hdsBluetoothFirmwareVersionAndUpdateCommand() {
         auto* transport = new MockScaleBleTransport;
         DecentScale scale(transport);

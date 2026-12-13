@@ -255,13 +255,6 @@ T.ApplicationWindow {
                 firmwareRebootRequiredDialog.close()
             }
         }
-        function onStateChanged() {
-            // Belt-and-suspenders: if we leave AwaitingReboot for any reason,
-            // close the dialog so it doesn't linger on Succeeded/Failed.
-            if (!MainController.firmwareUpdater.needsManualReboot) {
-                firmwareRebootRequiredDialog.close()
-            }
-        }
     }
 
     DecenzaDialog {

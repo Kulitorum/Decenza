@@ -217,8 +217,6 @@ private:
     bool m_installInFlight = false;  // True between installApk() dispatch and terminal PackageInstaller status
     std::shared_ptr<QTemporaryDir> m_localApkUpload;
     std::function<bool()> m_installAllowed;
-    int m_contentLengthRetries = 0;  // Attempts so far waiting for a response with Content-Length
-    bool m_contentLengthConfirmed = false;  // True once a response with Content-Length has been seen
 
     // Auto-relaunch state.
     // m_currentLaunchWasAutoRelaunch: set once in the constructor from the

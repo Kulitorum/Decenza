@@ -249,7 +249,7 @@ void ComparisonService::requestSnapshot()
             return;
     }
     QMetaObject::invokeMethod(guard.data(), [guard, requestedState, generation, requestId] {
-        if (!guard || guard->m_generation != generation
+        if (guard->m_generation != generation
             || guard->m_activeRequestId != requestId
             || !requestedState || requestedState != guard->m_state || !guard->connected())
             return;

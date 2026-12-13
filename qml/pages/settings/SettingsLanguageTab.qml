@@ -1024,49 +1024,6 @@ Item {
         }
     }
 
-    // Retry status popup - shows when server is busy and retrying
-    Popup {
-        id: retryStatusPopup
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(parent.width * 0.85, Theme.scaled(320))
-        modal: false
-        dim: false
-        padding: Theme.spacingMedium
-        closePolicy: Popup.NoAutoClose
-
-        // Auto-show/hide based on retryStatus
-        visible: LanguageService.retryStatus !== ""
-
-        background: Rectangle {
-            color: Theme.surfaceColor
-            radius: Theme.cardRadius
-            border.width: 2
-            border.color: Theme.warningColor
-        }
-
-        contentItem: Column {
-            spacing: Theme.spacingSmall
-
-            Text {
-                width: parent.width
-                text: LanguageService.retryStatus
-                font: Theme.bodyFont
-                color: Theme.textColor
-                wrapMode: Text.WordWrap
-                horizontalAlignment: Text.AlignHCenter
-            }
-
-            Text {
-                width: parent.width
-                text: TranslationManager.translate("common.pleaseWait", "Please wait...")
-                font: Theme.captionFont
-                color: Theme.textSecondaryColor
-                horizontalAlignment: Text.AlignHCenter
-            }
-        }
-    }
-
     // --- Offer AI translation when a language has gaps -------------------------
     //
     // Missing strings are NOT translated on the fly: autoTranslate() is user-initiated

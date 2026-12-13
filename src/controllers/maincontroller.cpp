@@ -2772,9 +2772,8 @@ void MainController::onShotSettingsReported(double deviceSteamTargetC, int devic
                                              double deviceGroupTargetC) {
     // A drift episode that ends by the link going away must still produce a
     // terminal line, or the reader gets the mismatch and its resends and then
-    // nothing — the failure half of a narrative. This is the disconnect path
-    // that actually runs; the isConnected() re-check further down cannot fire,
-    // because nothing between it and here pumps the event loop.
+    // nothing — the failure half of a narrative. Nothing below pumps the event
+    // loop, so this is the only connected check the resend needs.
     if (!m_device || !m_device->isConnected() || !m_settings) {
         if (m_shotSettingsDriftResendCount > 0) {
             logDriftEnd(m_driftGiveUpLog, QStringLiteral(
@@ -2946,19 +2945,6 @@ void MainController::onShotSettingsReported(double deviceSteamTargetC, int devic
                                        QDateTime::currentMSecsSinceEpoch(), &collapsed)) {
             DRIFT_WARN(text + LogCollapse::suffix(collapsed));
         }
-        return;
-    }
-
-    // Belt-and-braces only. The comment here used to say "signals emitted above
-    // could have flipped state" — that stopped being true once these lines
-    // became stderr-only macros, which emit nothing and pump no event loop, so
-    // isConnected() cannot change between the WARN above and this line. The
-    // disconnect that really happens is caught at the top of this function,
-    // where the ladder is abandoned with a terminal INFO. Kept because a cheap
-    // guard immediately before a device write is worth having anyway.
-    if (!m_device->isConnected()) {
-        logDriftEnd(m_driftGiveUpLog,
-                    QStringLiteral("device disconnected during drift handling — skipping resend"));
         return;
     }
 

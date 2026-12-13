@@ -486,6 +486,82 @@ Each sends a command again on a timer in case the first was dropped. None cites 
 | `decentscale.cpp:250` | LCD wake again at 500 ms |
 | `acaiascale.cpp:557` and `:562` | Tare sent three times |
 
+### Caller reads (task 5.1, 2026-12-13)
+
+| Row | Read | Result |
+|---|---|---|
+| Empty `kind` in `ScaleSkipHighLatch::set` (`blemanager.h:255`) | All three callers pass non-empty literals: `"seed:sdk<N>"` (`blemanager.cpp:696`), `"de1-fault-cluster"` and `"scale-feed-stall"` (`qtscalebletransport.cpp:580`, `:619`). `rehydrate()` keeps its own fallback, which guards persisted input. | Unreachable |
+| DE1 service-discovery retry (`bletransport.cpp:111-136`, `:714-736`) | Reachable: an Android GATT cache can return a service list without the DE1 service. The reconnect ladder above it retries the same failure 5 s later (task 5.5). | Improbable, and redundant with the ladder |
+| Acaia ident retry (`acaiascale.cpp:230-284`) | This loop is the handshake itself: ident is resent until the scale answers, as de1app does. | Keep. Not a defensive retry |
+| Deferred wake (`de1device.cpp:1806-1829`) | Reached whenever a wake arrives while the DE1 is disconnected: auto-wake, MQTT, REST and a screensaver tap. | Keep. A live path |
+
+### Stacked retries (task 5.5, 2026-12-13)
+
+- DE1 connect: the service-discovery retry is redundant with the reconnect ladder, so it joins the 5.2 list. The connect watchdog, zombie check, wedge recovery and binder-death recovery are each specified.
+- DE1 write path: no layer is redundant. The GATT retry covers a dropped write. The MMR read retry, upload retry, drift resend and charger resend each cover a write that landed with no effect, which the GATT layer cannot see.
+- AI provider: the user's retry does not make the automatic one redundant. Rate-limit and overloaded replies are routine, and without the automatic retry each one becomes an error the user has to tap through.
+- SQLite: `busy_timeout` absorbs ordinary contention, so the extra attempts in `DbWriteTxn::begin`, the shot-save commit and the reopen only matter for a writer held past 5 s. Kept anyway: the shot-save path's failure loses a shot.
+
+### Improbable list for approval (task 5.2, 2026-12-13)
+
+Recommended for removal, about 340 lines:
+
+| # | Item | Lines | What removing it changes |
+|---|---|---|---|
+| 1 | `de1device.cpp:526` simulator guard on a non-simulator build | 7 | Nothing reachable; three callers above it already refuse |
+| 2 | `blemanager.h:255` empty-kind fallback in `set()` | 1 | Nothing reachable |
+| 3 | DE1 service-discovery retry | 40 | A missing DE1 service ends the attempt and the ladder retries 5 s later, instead of an inner retry 2 s later |
+| 4 | Translation 429 retries, three copies | 131 | A rate-limited translation request fails at once and the user retries |
+| 5 | Update download Content-Length refetch | 41 | When the CDN omits the header, the download runs with an indeterminate progress bar instead of refetching up to 10 times |
+| 6 | Visualizer 5,000-shot page ceiling | 20 | A larger window keeps paging instead of failing with a message |
+| 7 | `translationmanager.cpp:3150` re-entrant cancel branch | 10 | A cancel from inside a progress handler would report the wrong outcome |
+| 8 | `profilesavehelper.cpp:373` null controller | 9 | Nothing reachable; both callers pass a live controller |
+| 9 | `databasebackupmanager.cpp:546` worker finished without a result | 7 | A worker that threw would leave the backup flag set until restart |
+| 10 | `shotserver.cpp:578` socket closed while Connected | 7 | A Qt read warning if it ever happens; #1295 looked and did not see it |
+| 11 | `main.qml:258` reboot dialog close on state change | 6 | Nothing: every writer of the flag already emits its change |
+| 12 | `maincontroller.cpp:3011` connected check before resend | 5 | A resend to a disconnected DE1 is dropped by the transport instead |
+| 13 | `decentscale.cpp:476` firmware changes mid-connect | 5 | One warning line that cannot occur on a live scale |
+| 14 | `shotserver.cpp:441` leftover map clears | 4 | Stale entries only if a socket skipped retirement |
+| 15 | Bookoo notify re-enable at 500 ms | 6 | One enable at connect, as de1app and Decaid do |
+| 16 | `QPointer<Self>` re-checks with nothing between that could re-enter (guards.md, part 3) | ~30 | Nothing; each repeats a check the line above made |
+| 17 | `firmwareflashsimulator.h` generation counter | 8 | Simulator only |
+
+Recommended to keep:
+
+| Item | Lines | Why |
+|---|---|---|
+| Relay WebSocket reconnect | 93 | A dropped connection is routine; without it remote access is dead until restart |
+| Remote access listener rebind | 39 | Same: tablets change networks |
+| AI provider HTTP retry | 46 | Rate-limit and overloaded replies are routine |
+| Visualizer 404 relink | 42 | Users delete shots on Visualizer |
+| Post-shot-review metadata resave | 67 | Protects the user's edits after a failed save |
+| SQLite lock retries | 88 | A failure loses a shot |
+| Acaia ident retry, Acaia triple tare | 54, 10 | The handshake; the triple tare fixed a reported Lunar tare (`e0b338e8a`) |
+| Decent Scale LCD resend | 6 | de1app sends it twice |
+| Eclair and Varia Aku watchdogs | 100 | The Decent Scale's identical watchdog fixed a field report (#1519); fold the three into one in 4.9 |
+| Visualizer import download retry | 33 | Fold into the shared upload retry in 4.9 |
+| `qtscalebletransport` `isLinkReady()` | 35 | The crash class it guards was seen on iOS |
+| `machinestate.cpp:900`, `firmwareupdater.cpp:362` | 16 | Machine-facing |
+| `updatechecker.cpp` stale-APK blocks | 24 | Without them a pulled release could still be offered for install; deduplicated in 4.10 |
+| `mcptools_scale.cpp:36` null scale, `usbscalemanager.h:166` fallback poll | 8 | A crash on null; OEM Android drops hotplug broadcasts |
+| Improbable generation guards | 245 | 4.8 replaces the hand-written counters with one token, keeping behaviour |
+
+Declined as not worth a change: the 20 sites of 1 to 3 lines in `survey/findings/defensive-sites.md`. Together they are about 20 lines; each still needs its own reading and review.
+
+Answers (maintainer, 2026-12-13): approved as recommended. All 17 removals, every keep and the decline.
+
+### Removal (task 5.3, 2026-12-13)
+
+Done in one pull request: the approved items fit one review, so 4.9 stays a pull request of its own.
+
+- Removed as listed: items 1 to 5, 7, 8, 10 to 15. Item 4 also took `retryStatus` and the language page's "retrying" popup, which only that retry wrote.
+- Item 6 was smaller than surveyed: `processPage()`'s ceiling also bounds the uploader's upload-history walk, and the shot sync keeps its own page cap. Only the importer's use was removed, about 8 lines.
+- Item 9 was already gone: the backup result callback owns its flag. The restore counterpart (`databasebackupmanager.cpp:1016`) was not on the list and stays.
+- Item 16 held only where nothing between the checks can run user code: `equipmentservicesource.cpp`'s null `m_operations`, and the inner `!guard` in the `comparisonservice`, `calibrationservice` and `maintenanceservice` lambdas, whose context object already drops the call (`qobject.cpp:213`, `qmetaobject.cpp:1727` in Qt's source). The `steamservice` and `beansearchservice` re-checks follow setters that emit to QML, so they stay. `decentscalewifi.cpp:391` is a cross-thread post and stays.
+- Item 17 did not hold: the generation stops an acknowledgement still pending after a cancel from landing, so the simulated flash would otherwise append and complete a chunk the updater dropped. Kept.
+- Tests: removed the two that asserted removed behaviour (`emptyKindIsSalvagedToUnknownNotBlank`, `decentFirmwareVersionChangeWarns`).
+- Net: `src` and `qml` +38/−467, `tests` +2/−35. Build clean; full suite 202/202.
+
 ## Totals and order (task 1.6)
 
 What the survey found, against 380,272 lines in `src/` and `qml/`:

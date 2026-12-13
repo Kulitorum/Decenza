@@ -40,16 +40,6 @@ private slots:
         QVERIFY(l.setTime >= before);  // stamped at set() time
     }
 
-    void emptyKindIsSalvagedToUnknownNotBlank() {
-        // Belt-and-suspenders: the public BLEManager API mandates a kind, but
-        // the value type must never record a latched-but-blank state.
-        BLEManager::ScaleSkipHighLatch l;
-        l.set(QString());
-        QVERIFY(l.latched);
-        QCOMPARE(l.triggerKind, QStringLiteral("unknown"));
-        QVERIFY(l.setTime.isValid());
-    }
-
     void clearRestoresUnlatchedInvariant() {
         BLEManager::ScaleSkipHighLatch l;
         l.set(QStringLiteral("de1-fault-cluster"));
