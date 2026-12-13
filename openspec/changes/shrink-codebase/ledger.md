@@ -583,6 +583,26 @@ Done in one pull request: the approved items fit one review, so 4.9 stays a pull
   - Transient objects: network replies, per-search clients, the per-conversation entries, the worker thread.
 - The survey estimated about 680 check lines. The net is −646 in `src` (66 files); the tests change line for line (call sites, and one source-text expectation in `tst_steamheaterpolicy`). Build clean; full suite 202/202 under the Debug sanitizers.
 
+### Update checker cleanup (tasks 4.8 and 4.10, 2026-12-13)
+
+- The survey's 13 `capturedGen` blocks were 9 by now. They are one function, `removeDownloadFileLater()`, which keeps the generation check. It now logs a failed remove at every site, where only the dismiss path did.
+- 4.10: the two stale-APK blocks are `discardStaleApk()`. Two more copies in the same file went with them: dropping the cached APK path, written four times (three without removing the file), is `forgetDownloadedApk()` and `discardDownloadedApk()`. The download's four failure exits, which repeated the same seven-line teardown, are `abandonDownload()`.
+- The rest of 4.8, measured: the other counters sit in about 35 files, 450 lines of bump, capture and compare. A shared token type changes each of those lines and removes none: `++m_generation`, `gen != m_generation` and the `quint64` member each become a method call or a type of the same length. Not done (maintainer, 2026-12-13).
+- The survey's halving assumed one snapshot of self, replica and generation together. That triple is written out in full only in `steamservice.cpp`, about 20 checks; it is now its `Binding`, with `current()`. `liveshotgraphservice`'s three sites each check a different subset with extra terms, and everywhere else the guard is the self pointer alone, so a shared type would not shorten them.
+- Net: `src` +114/−220. Build clean; full suite 202/202.
+
+#### Re-entrancy re-checks, for approval
+
+What is left of the generation and `QPointer<Self>` guards in the client services is one mechanism: after an `emit` or a setter that emits, re-check that the service still exists, is bound to the same replica and has not been reset, and return if not. It is about 390 lines (`const QPointer<X> guard(this);`, the `if (!guard) return;` after each emit, and the generation and replica terms beside them), in about 40 files under `src/remote` plus `steamdatamodel.cpp`, `fullbackuprestore.cpp` and `datamigrationclient.cpp`. The most are in `steamservice` 24, `languageservice` 24, `beansearchservice` 21, `steamdatamodel` 20.
+
+- What it guards: a QML handler connected to the signal that deletes the service synchronously, or makes the connection rebind it, before the emit returns. The services are deleted with `deleteLater`, which cannot run inside the emit, and no handler found rebinds the connection. No issue, log or crash report is cited at any of them (`git log` and the guard sites searched).
+- What drives it: only synthetic tests, which delete or rebind from inside a handler: `tst_steamservice` (`liveDetachRejectsAReentrantSteamRequest`, `reentrantBindingKeepsTheNewHostsGraphAndConnections`), `tst_beansearchservice` (`liveDetachCancelsOldSearchBeforeReentrantRefresh`), `tst_conversationsession` (`disconnectCompletesAllRetiredRequestsAfterReentrantRebind`), `tst_equipmentservice` (`commonOperationTrackerRejectsLateRepliesAndReentrantDisconnect`, the re-entrant half), `tst_liveshotgraphservice` (`reentrantSnapshotRequestSupersedesPreNotificationAdmission`), `tst_remotesessionbackend` (`reentrantDisconnectCannotRestoreFreshState`), `tst_settingspreferencesservice` (`reentrantBindingChangesWinWithoutRetainingReplicas`).
+- What removing it changes: if a handler ever did delete or rebind a service inside an emit, the rest of the method would run on a deleted object or a stale replica.
+- Not part of it, and kept: checks in queued callbacks, network and remote-call replies, and worker-thread posts. Those are late replies after a rebind or cancel, which ordinary use produces, and tests drive them through the public API.
+- 5.2 kept the generation guards on the premise that 4.8 would rewrite them as one token; that premise no longer holds.
+
+Answer: pending (task 5.6).
+
 ## Totals and order (task 1.6)
 
 What the survey found, against 380,272 lines in `src/` and `qml/`:

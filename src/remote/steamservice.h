@@ -86,6 +86,19 @@ private:
     QString m_pendingOperation;
     quint64 m_generation = 0;
     quint64 m_requestGeneration = 0;
+
+    // Taken before a call that can reach QML; current() is false if the service
+    // was destroyed, rebound or lost its session meanwhile.
+    struct Binding {
+        QPointer<SteamService> service;
+        QPointer<SteamStateReplica> state;
+        quint64 generation;
+        bool current() const
+        {
+            return service && state == service->m_state && generation == service->m_generation;
+        }
+    };
+    Binding binding() { return {this, m_state, m_generation}; }
     bool m_graphInitialized = false;
     QString m_graphHostId;
     QString m_graphRequestId;

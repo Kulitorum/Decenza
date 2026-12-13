@@ -38,13 +38,22 @@
 
 const QString UpdateChecker::GITHUB_REPO = "Kulitorum/Decenza";
 
-// File-scope so background QFile::remove threads can read it without capturing
-// `this`. Bumped by startDownload() after a successful QFile::open() — any
-// pending cleanup lambda for the now-superseded file sees an advanced generation
-// and skips the delete. Every background QFile::remove in this file follows the
-// pattern: capture the current generation on the main thread before spawning
-// the thread, then compare against the current value inside the lambda.
+// Bumped by startDownload() once a new file is open. File scope so the remove
+// threads read it without capturing `this`.
 static QAtomicInt s_downloadGeneration{0};
+
+// Removes a download file on a worker thread, unless a newer download has opened
+// one since: it can reuse the same name.
+static void removeDownloadFileLater(const QString& path)
+{
+    const int generation = s_downloadGeneration.loadAcquire();
+    QThread* t = QThread::create([path, generation]() {
+        if (s_downloadGeneration.loadAcquire() == generation && !QFile::remove(path))
+            APP_WARN_STREAM("Update") << "Failed to remove download file:" << path;
+    });
+    QObject::connect(t, &QThread::finished, t, &QThread::deleteLater);
+    t->start();
+}
 
 #ifdef Q_OS_ANDROID
 namespace {
@@ -369,14 +378,7 @@ void UpdateChecker::parseReleaseInfo(const QByteArray& data)
     // multiple builds under the same vX.Y.Z tag).
     if (m_releaseTag != tagName || m_latestBuildNumber != newBuildNumber) {
         m_updatePromptShown = false;
-        // Invalidate cached APK from previous version. Don't delete the file —
-        // a PackageInstaller session may still be streaming from it. The cache
-        // directory is cleaned up by the OS.
-        if (!m_downloadedApkPath.isEmpty()) {
-            m_downloadedApkPath.clear();
-            m_expectedDownloadSize = 0;
-            emit downloadReadyChanged();
-        }
+        forgetDownloadedApk(); // the previous version's APK
     }
     m_releaseTag = tagName;
     m_latestVersion = tagName.startsWith("v") ? tagName.mid(1) : tagName;
@@ -462,19 +464,10 @@ void UpdateChecker::parseReleaseInfo(const QByteArray& data)
         emit updateAvailableChanged();
     }
 
-    // Clear any cached APK whenever no update is available and no operation is
-    // in flight, so a stale path can't be installed accidentally. Runs
-    // unconditionally (not only on transition) to cover the case where the path
-    // was set before a re-check that finds the running version already current.
-    // The file is left on disk for OS cleanup — a PackageInstaller session may
-    // still hold it open. (dismissUpdate() also clears the path but additionally
-    // removes the file; onInstallStatus() mirrors that behaviour. All three sites
-    // clear m_downloadedApkPath and emit downloadReadyChanged — keep in sync.)
-    if (!m_updateAvailable && !m_downloading && !m_installInFlight && !m_downloadedApkPath.isEmpty()) {
-        m_downloadedApkPath.clear();
-        m_expectedDownloadSize = 0;
-        emit downloadReadyChanged();
-    }
+    // Not only on a transition: the path may predate a re-check that finds the
+    // running version already current.
+    if (!m_updateAvailable && !m_downloading && !m_installInFlight)
+        forgetDownloadedApk();
     // canDownloadUpdate is derived from m_downloadUrl on desktop; fire when it
     // changes so QML re-evaluates the download-button visibility binding. On
     // Android/iOS the return value is platform-constant (always true / always
@@ -583,9 +576,7 @@ void UpdateChecker::downloadAndInstall()
         emit errorMessageChanged();
     }
 
-    m_downloadedApkPath.clear();
-    m_expectedDownloadSize = 0;
-    emit downloadReadyChanged();
+    forgetDownloadedApk();
 
     m_downloading = true;
     m_downloadProgress = 0;
@@ -734,21 +725,7 @@ void UpdateChecker::onDownloadFinished()
             APP_WARN_STREAM("Update") << "Final write failed:" << m_downloadFile->errorString();
             m_errorMessage = tr_("update.error.writeFile", "Download failed: could not write file (%1)").arg(m_downloadFile->errorString());
             emit errorMessageChanged();
-            const QString fileToRemove = m_downloadFile->fileName();
-            const int capturedGen = s_downloadGeneration.loadAcquire();
-            m_downloadFile->close();
-            QThread* t = QThread::create([fileToRemove, capturedGen]() {
-                if (s_downloadGeneration.loadAcquire() == capturedGen)
-                    QFile::remove(fileToRemove);
-            });
-            connect(t, &QThread::finished, t, &QThread::deleteLater);
-            t->start();
-            delete m_downloadFile;
-            m_downloadFile = nullptr;
-            m_currentReply->deleteLater();
-            m_currentReply = nullptr;
-            m_downloading = false;
-            emit downloadingChanged();
+            abandonDownload();
             return;
         }
     }
@@ -792,21 +769,7 @@ void UpdateChecker::onDownloadFinished()
                 : tr_("update.error.downloadFailed", "Download failed: %1").arg(m_currentReply->errorString());
         }
         emit errorMessageChanged();
-        {
-            const int capturedGen = s_downloadGeneration.loadAcquire();
-            QThread* t = QThread::create([filePath, capturedGen]() {
-                if (s_downloadGeneration.loadAcquire() == capturedGen)
-                    QFile::remove(filePath);
-            });
-            connect(t, &QThread::finished, t, &QThread::deleteLater);
-            t->start();
-        }
-        delete m_downloadFile;
-        m_downloadFile = nullptr;
-        m_currentReply->deleteLater();
-        m_currentReply = nullptr;
-        m_downloading = false;
-        emit downloadingChanged();
+        abandonDownload();
         return;
     }
 
@@ -818,21 +781,7 @@ void UpdateChecker::onDownloadFinished()
                              .arg(actualSize).arg(expectedSize);
         APP_WARN_STREAM("Update") << m_errorMessage;
         emit errorMessageChanged();
-        {
-            const int capturedGen = s_downloadGeneration.loadAcquire();
-            QThread* t = QThread::create([filePath, capturedGen]() {
-                if (s_downloadGeneration.loadAcquire() == capturedGen)
-                    QFile::remove(filePath);
-            });
-            connect(t, &QThread::finished, t, &QThread::deleteLater);
-            t->start();
-        }
-        delete m_downloadFile;
-        m_downloadFile = nullptr;
-        m_currentReply->deleteLater();
-        m_currentReply = nullptr;
-        m_downloading = false;
-        emit downloadingChanged();
+        abandonDownload();
         return;
     }
 
@@ -844,21 +793,7 @@ void UpdateChecker::onDownloadFinished()
                              .arg(actualSize);
         APP_WARN_STREAM("Update") << m_errorMessage;
         emit errorMessageChanged();
-        {
-            const int capturedGen = s_downloadGeneration.loadAcquire();
-            QThread* t = QThread::create([filePath, capturedGen]() {
-                if (s_downloadGeneration.loadAcquire() == capturedGen)
-                    QFile::remove(filePath);
-            });
-            connect(t, &QThread::finished, t, &QThread::deleteLater);
-            t->start();
-        }
-        delete m_downloadFile;
-        m_downloadFile = nullptr;
-        m_currentReply->deleteLater();
-        m_currentReply = nullptr;
-        m_downloading = false;
-        emit downloadingChanged();
+        abandonDownload();
         return;
     }
 
@@ -888,6 +823,41 @@ void UpdateChecker::onDownloadFinished()
 
     // Install the APK
     installApk(filePath);
+}
+
+void UpdateChecker::abandonDownload()
+{
+    m_downloadFile->close();
+    removeDownloadFileLater(m_downloadFile->fileName());
+    delete m_downloadFile;
+    m_downloadFile = nullptr;
+    m_currentReply->deleteLater();
+    m_currentReply = nullptr;
+    m_downloading = false;
+    emit downloadingChanged();
+}
+
+// Leaves the file on disk: a PackageInstaller session may still be reading it.
+void UpdateChecker::forgetDownloadedApk()
+{
+    if (m_downloadedApkPath.isEmpty()) return;
+    m_downloadedApkPath.clear();
+    m_expectedDownloadSize = 0;
+    emit downloadReadyChanged();
+}
+
+void UpdateChecker::discardDownloadedApk()
+{
+    if (!m_downloadedApkPath.isEmpty())
+        removeDownloadFileLater(m_downloadedApkPath);
+    forgetDownloadedApk();
+}
+
+// A later check that found no update leaves the previous version's APK behind;
+// without this a pulled release could still be installed from it.
+void UpdateChecker::discardStaleApk()
+{
+    if (!m_updateAvailable) discardDownloadedApk();
 }
 
 void UpdateChecker::dismissUpdate()
@@ -923,18 +893,8 @@ void UpdateChecker::dismissUpdate()
                 delete m_downloadFile;
                 m_downloadFile = nullptr;
             }
-            if (!partialPath.isEmpty()) {
-                // Generation guard: if a new startDownload() (programmatic or via a
-                // subsequent user action) reuses the same filename before this thread
-                // runs, we must not delete the new download's freshly-opened file.
-                const int capturedGen = s_downloadGeneration.loadAcquire();
-                QThread* t = QThread::create([partialPath, capturedGen]() {
-                    if (s_downloadGeneration.loadAcquire() == capturedGen)
-                        QFile::remove(partialPath);
-                });
-                connect(t, &QThread::finished, t, &QThread::deleteLater);
-                t->start();
-            }
+            if (!partialPath.isEmpty())
+                removeDownloadFileLater(partialPath);
         }
         m_downloading = false;
         emit downloadingChanged();
@@ -950,19 +910,7 @@ void UpdateChecker::dismissUpdate()
     // FileInputStream is safe — POSIX semantics keep the fd (and the file data)
     // valid until the last descriptor closes, so an in-flight session-write
     // completes even though the path has been removed from the cache directory.
-    if (!m_downloadedApkPath.isEmpty()) {
-        QString path = m_downloadedApkPath;
-        const int capturedGen = s_downloadGeneration.loadAcquire();
-        QThread* t = QThread::create([path, capturedGen]() {
-            if (s_downloadGeneration.loadAcquire() == capturedGen && !QFile::remove(path))
-                APP_WARN_STREAM("Update") << "Failed to remove cached APK:" << path;
-        });
-        connect(t, &QThread::finished, t, &QThread::deleteLater);
-        t->start();
-        m_downloadedApkPath.clear();
-        m_expectedDownloadSize = 0;
-        emit downloadReadyChanged();
-    }
+    discardDownloadedApk();
 
     // Always clear the installing flag on explicit dismiss. Some OEM ROMs skip
     // STATUS_FAILURE_ABORTED when the user back-dismisses the confirmation dialog,
@@ -1164,19 +1112,7 @@ void UpdateChecker::onInstallStatus(int status, const QString& message)
         case 0:  // STATUS_SUCCESS — app is typically being killed for the upgrade.
             m_installInFlight = false;
             emit installingChanged();
-            if (!m_downloadedApkPath.isEmpty()) {
-                QString path = m_downloadedApkPath;
-                m_downloadedApkPath.clear();
-                m_expectedDownloadSize = 0;
-                emit downloadReadyChanged();
-                const int capturedGen = s_downloadGeneration.loadAcquire();
-                QThread* t = QThread::create([path, capturedGen]() {
-                    if (s_downloadGeneration.loadAcquire() == capturedGen)
-                        QFile::remove(path);
-                });
-                connect(t, &QThread::finished, t, &QThread::deleteLater);
-                t->start();
-            }
+            discardDownloadedApk();
             return;
         case 3:  // STATUS_FAILURE_ABORTED — user cancelled the confirmation.
             m_installInFlight = false;
@@ -1187,26 +1123,7 @@ void UpdateChecker::onInstallStatus(int status, const QString& message)
                 m_errorMessage.clear();
                 emit errorMessageChanged();
             }
-            // Safety net. After dismissUpdate() this block is unreachable:
-            // dismissUpdate clears m_installInFlight (so we early-returned at
-            // the top) and also clears m_downloadedApkPath (so the condition
-            // below is false). The block is still reachable today via
-            // parseReleaseInfo (called from onReleaseInfoReceived or onPeriodicCheck) setting m_updateAvailable
-            // back to false when a later check finds no update, while the
-            // previous version's m_downloadedApkPath is still set.
-            if (!m_updateAvailable && !m_downloadedApkPath.isEmpty()) {
-                QString path = m_downloadedApkPath;
-                const int capturedGen = s_downloadGeneration.loadAcquire();
-                QThread* t = QThread::create([path, capturedGen]() {
-                    if (s_downloadGeneration.loadAcquire() == capturedGen)
-                        QFile::remove(path);
-                });
-                connect(t, &QThread::finished, t, &QThread::deleteLater);
-                t->start();
-                m_downloadedApkPath.clear();
-                m_expectedDownloadSize = 0;
-                emit downloadReadyChanged();
-            }
+            discardStaleApk();
             return;
         case 2:  // STATUS_FAILURE_BLOCKED
             userMessage = tr_("update.install.blocked", "Install blocked by device policy.");
@@ -1247,25 +1164,7 @@ void UpdateChecker::onInstallStatus(int status, const QString& message)
 
     m_installInFlight = false;
     emit installingChanged();
-    // Safety net. After dismissUpdate() this block is unreachable (dismiss
-    // clears both m_installInFlight and m_downloadedApkPath). It can still
-    // be reached today via parseReleaseInfo (called from onReleaseInfoReceived
-    // or onPeriodicCheck) setting m_updateAvailable back to false when a later
-    // check finds no update, while the previous version's m_downloadedApkPath
-    // is still set.
-    if (!m_updateAvailable && !m_downloadedApkPath.isEmpty()) {
-        QString path = m_downloadedApkPath;
-        const int capturedGen = s_downloadGeneration.loadAcquire();
-        QThread* t = QThread::create([path, capturedGen]() {
-            if (s_downloadGeneration.loadAcquire() == capturedGen)
-                QFile::remove(path);
-        });
-        connect(t, &QThread::finished, t, &QThread::deleteLater);
-        t->start();
-        m_downloadedApkPath.clear();
-        m_expectedDownloadSize = 0;
-        emit downloadReadyChanged();
-    }
+    discardStaleApk();
     m_errorMessage = userMessage;
     emit errorMessageChanged();
 }
