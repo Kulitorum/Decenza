@@ -18,6 +18,7 @@
 
 #include <cmath>
 #include <functional>
+#include <optional>
 
 // Two-way sync of shots and coffee bags with visualizer.coffee. Pure: no I/O,
 // so the rules that decide what is written to either side are unit-tested
@@ -65,6 +66,8 @@ struct ShotLink {
     qint64 valuesId = 0;
     QString fromBag;
     QString toBag;
+    qint64 dirtySeq = -1;
+    bool confirmed = false;
     // Comparison only. These derived labels never supply a bean field.
     QString remoteBrand = {};
     QString remoteType = {};
@@ -268,7 +271,7 @@ inline constexpr BagBlobField kBagBlobFields[] = {
 // What a pull writes to a bag: CoffeeBag fields, and the remote values to
 // record in visualizer_seen (merged into it, never written over it).
 struct BagPull {
-    enum class Result { Applied, Renamed, NeedRoaster, Conflict, Failed };
+    enum class Result { Applied, Renamed, Conflict, Failed };
     Result result = Result::Applied;
     QVariantMap fields;
     QVariantMap seen;
@@ -451,32 +454,47 @@ inline BagPull bagFieldPullChanges(const QJsonObject& remoteBag, const QVariantM
     return pull;
 }
 
-// Apply a name and roaster as a pair. A pending edit on an older row
-// without a roaster baseline could itself be a roaster change.
+// Unknown archive state is distinct from an explicit null (active).
+inline std::optional<QString> archivedAt(const QJsonObject& bag)
+{
+    const auto value = bag.value("archived_at");
+    if (value.isNull()) return QString();
+    if (QDateTime::fromString(value.toString(), Qt::ISODate).isValid()) return value.toString();
+    return std::nullopt;
+}
+
+inline bool roasterEdited(const QVariantMap& bag, const QVariantMap& seen)
+{
+    return seen.contains("roasterName")
+        ? visualizerNameKey(seen.value("roasterName").toString()) != visualizerNameKey(bag.value("roasterName").toString())
+        : bag.value("visualizerSyncPending").toBool();
+}
+
 inline BagPull linkedBagPull(const QJsonObject& detail, const QVariantMap& current,
                              const QString& roasterId, const QString& brand, bool withArchive)
 {
     auto pull = bagFieldPullChanges(detail, current);
     const auto seen = bagSeen(current);
-    const bool rebrand = current.value("visualizerRoasterId") != roasterId;
+    const bool newId = current.value("visualizerRoasterId") != roasterId;
     const bool rename = pull.fields.contains("coffeeName");
-    const bool localRoasterEdit = seen.contains("roasterName")
-        ? seen.value("roasterName") != current.value("roasterName")
-        : current.value("visualizerSyncPending").toBool();
-    if ((rebrand || rename) && localRoasterEdit)
+    const bool localEdit = roasterEdited(current, seen);
+    // A roaster can be renamed without changing its ID. Resolve both names
+    // together while preserving local display spelling for equivalent names.
+    const bool newBrand = visualizerNameKey(brand) != visualizerNameKey(current.value("roasterName").toString());
+    if (localEdit && (newId || rename || (newBrand && seen.contains("roasterName")
+        && visualizerNameKey(brand) != visualizerNameKey(seen.value("roasterName").toString()))))
         return {BagPull::Result::Conflict, {}, {}};
-    if (rebrand) {
-        if (!rename && current.value("coffeeName") != detail.value("name").toString())
+    if (!localEdit) {
+        if ((newId || newBrand) && !rename && current.value("coffeeName") != detail.value("name").toString())
             return {BagPull::Result::Conflict, {}, {}};
-        if (brand.isEmpty())
-            return {BagPull::Result::NeedRoaster, {}, {}};
-        pull.fields.insert("visualizerRoasterId", roasterId);
-        pull.fields.insert("roasterName", brand);
-        pull.seen.insert("roasterName", brand);
+        if (newId) pull.fields.insert("visualizerRoasterId", roasterId);
+        if (newBrand) pull.fields.insert("roasterName", brand);
+        if (seen.value("roasterName") != brand) pull.seen.insert("roasterName", brand);
     }
-    const auto archive = detail.value("archived_at");
-    if (withArchive && (archive.isNull() || QDateTime::fromString(archive.toString(), Qt::ISODate).isValid()))
-        pull.add(bagArchivePullChanges(archive.toString(), current));
+    if (withArchive) {
+        if (const auto at = archivedAt(detail))
+            pull.add(bagArchivePullChanges(*at, current));
+    }
     return pull;
 }
 
@@ -487,14 +505,14 @@ inline QVariantMap importedBag(const QJsonObject& detail, const QJsonObject& roa
     const QString id = remoteId(detail.value("id"));
     const QString roasterId = remoteId(detail.value("roaster_id"));
     const QString brand = roaster.value("name").toString().trimmed();
-    const auto archive = detail.value("archived_at");
+    const auto archive = archivedAt(detail);
     if (id.isEmpty() || roasterId.isEmpty() || remoteId(roaster.value("id")) != roasterId
         || brand.isEmpty() || detail.value("name").toString().trimmed().isEmpty()
-        || (!archive.isNull() && !QDateTime::fromString(archive.toString(), Qt::ISODate).isValid()))
+        || !archive)
         return {};
     BagPull pull = bagFieldPullChanges(detail, {});
-    pull.seen.insert(QStringLiteral("archived_at"), archive.toString());
-    pull.fields.insert(QStringLiteral("inInventory"), archive.isNull());
+    pull.seen.insert(QStringLiteral("archived_at"), *archive);
+    pull.fields.insert(QStringLiteral("inInventory"), archive->isEmpty());
     pull.seen.insert(QStringLiteral("roasterName"), brand);
     pull.fields.insert(QStringLiteral("roasterName"), brand);
     pull.fields.insert(QStringLiteral("visualizerBagId"), id);

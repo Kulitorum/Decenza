@@ -3821,7 +3821,9 @@ private slots:
         bag.insert("beanBaseId", "canon-123");
         bag.insert("notes", "my notes");
 
-        QJsonObject remote;                              // server bag, mostly bare
+        QJsonObject remote;
+        for (auto key : {"processing", "tasting_notes", "elevation", "notes", "canonical_coffee_bag_id"})
+            remote.insert(key, QJsonValue::Null);
         remote.insert("country", "Peru");                // already set by user
         remote.insert("region", QJsonValue(QJsonValue::Null));
         remote.insert("farmer", "");                     // empty string == blank
@@ -3869,7 +3871,11 @@ private slots:
         bag.insert("beanBaseData", QStringLiteral(
             "{\"farm\":\"Gora Kone\",\"qualityScore\":\"88\",\"placeOfPurchase\":\"Local cafe\","
             "\"link\":\"https://roaster.example/bag\"}"));
-        const QJsonObject body = VisualizerUploader::buildBagEnrichBody(QJsonObject(), bag);
+        QVERIFY(VisualizerUploader::buildBagEnrichBody({}, bag).isEmpty());
+        QJsonObject remote;
+        for (auto key : {"farm", "quality_score", "place_of_purchase", "url"})
+            remote.insert(key, QJsonValue::Null);
+        const QJsonObject body = VisualizerUploader::buildBagEnrichBody(remote, bag);
         QCOMPARE(body.value("farm").toString(), QStringLiteral("Gora Kone"));
         QCOMPARE(body.value("quality_score").toString(), QStringLiteral("88"));
         QCOMPARE(body.value("place_of_purchase").toString(), QStringLiteral("Local cafe"));

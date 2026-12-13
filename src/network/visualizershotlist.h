@@ -11,44 +11,12 @@
 #include <QJsonValue>
 #include <limits>
 
-// Shared page processing for the paginated GET /api/shots list on
-// visualizer.coffee. Both the uploader back-sync (VisualizerUploader) and the
-// recovery importer (VisualizerImporter) page the same endpoint with the same
-// { data:[{id, clock, updated_at}], paging:{pages,...} } schema and the same
-// window / early-stop / ceiling policy — this is the one implementation of that
-// decision logic so the two callers can't drift.
-//
-// Pure and dependency-free (no networking, no state): each caller keeps its own
-// transport (request building, recursion, signal/state wiring) and hands each
-// page's raw body to processPage(). That also makes the boundary logic — the
-// bit most prone to off-by-one / silent-drop bugs — unit-testable without a
-// live network (tests/tst_visualizershotlist.cpp).
-//
-// Early termination (see wholePageOlder below) relies on the endpoint's default
-// sort being newest-first by start time. Confirmed against the visualizer.coffee
-// source (app/controllers/api/shots_controller.rb + app/models/shot.rb):
-//   - default order is `scope :by_start_time, -> { order(start_time: :desc) }`;
-//   - the `clock` field this filters on is `start_time.to_i` — i.e. the exact
-//     value the window is expressed in;
-//   - the only other ordering is the opt-in `?sort=updated_at`, which only
-//     VisualizerShotSync sends — with fromEpoch 0, so the early stop never fires
-//     and it pages to the end.
-// So a whole page older than the window start guarantees every later page is
-// older too. As a belt-and-braces backstop regardless, the kMaxPages ceiling
-// bounds the loop and turns an over-long run into a loud PageCeiling failure
-// rather than a silent partial result.
+// Recovery and duplicate checks use start-time summaries. Edit sync requests
+// full=1, sorted by updated_at, with no clock or chart data. Only the page
+// envelope is common to both response shapes.
 namespace VisualizerShotList {
 
-// One shot from the list: its Visualizer id and start time (Unix seconds).
-//
-// Deliberately NOT the bean fields, and they cannot be added: this endpoint is
-// a sync cursor. Api::ShotsController#index selects only id/start_time/user_id/
-// updated_at and renders `{clock, id, updated_at}`, so bean_brand/bean_type are
-// ABSENT, not blank. (Shot::LIST_ATTRIBUTES does carry them and is easy to
-// mistake for this endpoint's field set — it is used only by Shot.for_list, for
-// the HTML views.) A bean-repair pass built on this list read the missing keys
-// back as empty QStrings, took that for "disagrees", and queued all 349 shots
-// on a live account. Anything needing a shot's bean identity must GET the shot.
+// Summary rows omit coffee fields. Never interpret those omissions as edits.
 struct Entry {
     QString visualizerId;
     qint64 clockEpoch = 0;
@@ -80,18 +48,18 @@ struct PageResult {
     int pageNumber = -1;
     int rows = -1;
     QString account;
+    bool completeFor(int page, int limit) const {
+        const qint64 remaining = count - (page - 1LL) * limit;
+        return reason == FailReason::None && !account.isEmpty() && pageNumber == page
+            && count >= 0 && (page == 1 || remaining > 0)
+            && totalPages == (qint64(count) + limit - 1) / limit
+            && rows == qMin<qint64>(limit, remaining);
+    }
+
     QVector<Entry> inWindow;    // this page's entries with clock ∈ [fromEpoch, toEpoch]
 };
 
-// Process one page of GET /api/shots?page=N.
-//   body               raw response bytes
-//   page               1-based page number just fetched
-//   maxPages           defensive page ceiling (hitting it before totalPages => PageCeiling)
-//   fromEpoch/toEpoch  inclusive selection window in Unix seconds; pass
-//                      toEpoch == std::numeric_limits<qint64>::max() for a
-//                      lower-bound-only window (the uploader's back-sync case).
-inline PageResult processPage(const QByteArray& body, int page, int maxPages,
-                              qint64 fromEpoch, qint64 toEpoch)
+inline PageResult parseEnvelope(const QByteArray& body, QJsonArray& data)
 {
     PageResult result;
 
@@ -122,8 +90,26 @@ inline PageResult processPage(const QByteArray& body, int page, int maxPages,
     result.count = pagingVal.toObject().value("count").toInt(-1);
     result.pageNumber = pagingVal.toObject().value("page").toInt(-1);
     result.account = root.value("user_id").toString();
-    const QJsonArray data = root.value("data").toArray();
+    data = root.value("data").toArray();
     if (root.value("data").isArray()) result.rows = int(data.size());
+    result.verdict = Verdict::Done;
+    return result;
+}
+
+// Process one page of GET /api/shots?page=N.
+//   body               raw response bytes
+//   page               1-based page number just fetched
+//   maxPages           defensive page ceiling (hitting it before totalPages => PageCeiling)
+//   fromEpoch/toEpoch  inclusive selection window in Unix seconds; pass
+//                      toEpoch == std::numeric_limits<qint64>::max() for a
+//                      lower-bound-only window (the uploader's back-sync case).
+inline PageResult processPage(const QByteArray& body, int page, int maxPages,
+                              qint64 fromEpoch, qint64 toEpoch)
+{
+    QJsonArray data;
+    auto result = parseEnvelope(body, data);
+    if (result.reason != FailReason::None) return result;
+    result.verdict = Verdict::Fail;
     qint64 minClockThisPage = std::numeric_limits<qint64>::max();
     for (const QJsonValue& v : data) {
         const QJsonObject s = v.toObject();
@@ -167,10 +153,8 @@ struct UploadHistory {
 
     Verdict add(const QByteArray& body, int page, int maxPages, qint64 now) {
         const auto list = processPage(body, page, maxPages, 0, std::numeric_limits<qint64>::max());
-        if (list.verdict == Verdict::Fail || list.pageNumber != page || list.account.isEmpty()
-            || list.count < 0 || list.rows != list.inWindow.size()
-            || list.totalPages != (qint64(list.count) + pageSize - 1) / pageSize
-            || list.rows != qMin(pageSize, list.count - int(ids.size())))
+        if (list.verdict == Verdict::Fail || !list.completeFor(page, pageSize)
+            || list.rows != list.inWindow.size() || ids.size() != (page - 1LL) * pageSize)
             return Verdict::Fail;
         if (page == 1) {
             count = list.count;

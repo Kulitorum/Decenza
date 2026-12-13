@@ -10,6 +10,7 @@
 #include <QHash>
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "../history/shotprojection.h"
 #include "../history/shothistory_types.h"
@@ -143,6 +144,7 @@ public:
 
     // An authenticated JSON request to the Visualizer API path (shared with
     // VisualizerShotSync, which pulls through the same account).
+    QNetworkRequest shotMetadataRequest(const QString& id) const;
     QNetworkRequest makeApiJsonRequest(const QString& path) const;
     // The user-facing message for a failed API reply: the server's own `error`
     // text when it sent one, which is how a disabled account (403) or the rate
@@ -172,6 +174,7 @@ public:
     // Counts the pushes started for a shot or bag. A pull compares it from
     // before its read to just before applying: a push in between makes the
     // read possibly older than Visualizer, so the pull skips that item.
+    quint64 lastShotPush() const { return m_lastShotPush; }
     quint64 shotPushGeneration(qint64 shotId) const { return m_shotPushGeneration.value(shotId); }
     quint64 bagPushGeneration(qint64 bagId) const { return m_bagPushGeneration.value(bagId); }
 
@@ -425,17 +428,10 @@ private:
     bool m_beanRepairRunning = false;
 
     // --- Coffee Management sync (bean-bag-inventory) ---
-    // Entry point, called after a successful upload POST. Loads the shot's bag
-    // from the local DB on a background thread, then reconciles it. No-op for
-    // CM-off accounts (cached per session).
-    void syncCoffeeBagAfterUpload(qint64 dbShotId, const QString& visualizerShotId);
-    // Read the shot back to learn the coffee_bag the SERVER linked (its upload
-    // parser find-or-creates one from bean_brand/bean_type/roast_date). An
-    // empty coffee_bag_id leaves Coffee Management unknown (it may only not be
-    // visible yet). Otherwise decideReadBack picks what the bag and shot do.
-    // `dbShotId` is the local shot, whose link stays unsent if linking it fails.
+    static bool confirmsShotBag(const QByteArray& body, const QString& shotId, const QString& expected);
+    void syncCoffeeBagAfterUpload(const ShotProjection& sent, const QString& visualizerShotId, qint64 seq);
     void reconcileShotBag(qint64 dbShotId, const QString& visualizerShotId, const QVariantMap& bag,
-                          const QVariantMap& uploaded);
+                          const QVariantMap& uploaded, const QJsonObject& shot);
     // The read-back filed the shot under the server bag, but the bag has its own
     // Visualizer bag: link the shot to that one. A refused link (that bag is
     // gone) drops the bag's link and links it afresh.
@@ -476,14 +472,11 @@ private:
     // mode: attaches a known coffee to a shot with no personal bag.
     void linkShotCanonical(qint64 dbShotId, qint64 localBagId, const QString& visualizerShotId,
                            const QString& canonicalId);
-    // Find-or-create a Visualizer roaster by name; calls onResolved(roasterId)
-    // on success (not called on empty name or HTTP/parse failure). Creates only
-    // while CM is Active; otherwise an unmatched name resolves to "". Carries the
-    // canonical roaster UUID onto a freshly-created roaster for the verified
-    // badge. A 403 on create caches NoCoffeeManagement (CRUD is premium-gated).
-    // Used by the bag-edit path (updateBagOnVisualizer).
+    // nullopt means a failed lookup. Empty success leaves the roaster alone
+    // when Coffee Management has not been confirmed.
+    using RoasterResult = std::optional<QString>;
     void resolveRoasterId(const QString& roasterName, const QString& canonicalRoasterId,
-                          std::function<void(const QString& roasterId)> onResolved);
+                          std::function<void(RoasterResult)> onResolved, int page = 1);
     // PATCH /api/coffee_bags/:visualizerBagId with the descriptive fields, plus
     // roaster_id when `roasterId` differs from the bag's stored one (rename).
     // Persists the new visualizerRoasterId on a roaster change. 403 → not premium
@@ -523,11 +516,6 @@ private:
     bool m_uploading = false;
     bool m_connecting = false;
     QString m_lastUploadStatus;
-    // The local shots.id the in-flight upload is for; emitted with
-    // uploadSucceededForShot. ShotUploads sends one shot at a time.
-    qint64 m_uploadingDbShotId = 0;
-    QString m_uploadingShotTimestamp;
-
     // Coffee Management sync state (see CmState above).
     CmState m_cmState = CmState::Unknown;
     QString m_localDbPath;
@@ -539,6 +527,7 @@ private:
     QString m_jobSkipReason;
     // The visualizer id that job is PATCHing.
     QString m_jobVisualizerId;
+    quint64 m_lastShotPush = 0;
     QHash<qint64, quint64> m_shotPushGeneration;
     QHash<qint64, quint64> m_bagPushGeneration;
     QElapsedTimer m_apiPaceClock;
@@ -549,8 +538,7 @@ private:
     qint64 m_jobDirtySeq = -1;
     // The send already re-uploaded after a PATCH 404 (at most once).
     bool m_jobRelinked = false;
-    // The shot that job PATCHes, and the coffee_bag_id it sent ("" = none or
-    // null), for the unlinked resend after Visualizer refuses the link.
+    // Snapshot sent by POST or PATCH, retained for read-back and link repair.
     ShotProjection m_jobShot;
     QString m_jobSentBagLink;
 

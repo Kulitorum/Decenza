@@ -3343,8 +3343,11 @@ std::optional<qint64> correctedBeanRow(QSqlDatabase& db, qint64 shotId, const QV
 // dispatcher sees the signal must not hide the edit from Upload missing shots.
 QString decentPendingAssignment(const QString& changed = QStringLiteral("1"))
 {
-    return QStringLiteral("decent_replace_pending = CASE WHEN decent_uploaded_at IS NOT NULL AND (%1) != 0 "
-                          "THEN 1 ELSE decent_replace_pending END").arg(changed);
+    return QStringLiteral(
+        "(decent_replace_pending, decent_rejected_at, decent_rejected_status) = "
+        "(SELECT CASE WHEN changed AND decent_uploaded_at IS NOT NULL THEN 1 ELSE decent_replace_pending END, "
+        "CASE WHEN NOT changed THEN decent_rejected_at END, CASE WHEN NOT changed THEN decent_rejected_status END "
+        "FROM (SELECT (%1) != 0 AS changed))").arg(changed);
 }
 } // namespace
 
@@ -3526,9 +3529,16 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
                          .arg(prefix).arg(VisualizerSync::kBeanFields);
         return terms.join(" | ");
     };
+    // Decent also exports finalBeverageType, which has no Visualizer PATCH bit.
+    QString decentTerms = changedFields(QStringLiteral("p_"));
+    if (metadata.contains(QStringLiteral("beverageType"))) {
+        if (!decentTerms.isEmpty()) decentTerms += QStringLiteral(" | ");
+        decentTerms += QStringLiteral("(IFNULL(beverage_type, '') IS NOT IFNULL(:p_beverage_type, ''))");
+    }
+    if (!decentTerms.isEmpty())
+        setClauses << decentPendingAssignment(decentTerms);
     const QString dirtyTerms = changedFields(QStringLiteral("d_"));
     if (!dirtyTerms.isEmpty()) {
-        setClauses << decentPendingAssignment(changedFields(QStringLiteral("p_")));
         setClauses << QString("visualizer_dirty = visualizer_dirty | %1").arg(dirtyTerms);
         setClauses << QString("visualizer_dirty_seq = visualizer_dirty_seq + (CASE WHEN (%1) != 0 THEN 1 ELSE 0 END)")
                           .arg(changedFields(QStringLiteral("s_")));
@@ -3563,6 +3573,8 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
             query.bindValue(QString(":p_%1").arg(dbCol), v);
         }
     }
+    if (metadata.contains(QStringLiteral("beverageType")))
+        query.bindValue(":p_beverage_type", metadata.value(QStringLiteral("beverageType")));
     if (tdsWithoutTemp)
         query.bindValue(":t_drink_tds", metadata.value(QStringLiteral("drinkTds")));
     if (beanValuesId) {
@@ -3764,6 +3776,29 @@ static bool readPulledBean(QSqlDatabase& db, qint64 valuesId, QVariantMap* value
     return true;
 }
 
+// A read can confirm an earlier upload, but cannot acknowledge a newer edit.
+static bool confirmVisualizerBag(QSqlDatabase& db, qint64 shotId, const QString& remoteShot,
+                                 const QString& remoteBag, qint64 seq, qint64 valuesId)
+{
+    QSqlQuery q(db);
+    if (!q.prepare("UPDATE shots SET visualizer_dirty = visualizer_dirty & ~? "
+                   "WHERE id = ? AND visualizer_id = ? AND (? < 0 OR visualizer_dirty_seq = ?) "
+                   "AND (? = 0 OR bean_values_id = ?) AND bean_values_id IN "
+                   "(SELECT v.id FROM bean_values v JOIN coffee_bags b ON b.id = v.bag_id "
+                   "WHERE b.visualizer_bag_id = ? AND b.kind = 'coffee' AND NOT EXISTS "
+                   "(SELECT 1 FROM coffee_bags other WHERE other.visualizer_bag_id = b.visualizer_bag_id AND other.id <> b.id))"))
+        return false;
+    q.addBindValue(quint32(VisualizerSync::CoffeeBag));
+    q.addBindValue(shotId);
+    q.addBindValue(remoteShot);
+    q.addBindValue(seq);
+    q.addBindValue(seq);
+    q.addBindValue(valuesId);
+    q.addBindValue(valuesId);
+    q.addBindValue(remoteBag);
+    return q.exec();
+}
+
 bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shotId, const QVariantMap& remote,
                                                    QVariantMap* written, QVariantMap* previous,
                                                    const VisualizerSync::ShotLink* link, QString* recipeMatch)
@@ -3819,6 +3854,9 @@ bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shot
         }
     }
 
+    if (link && link->confirmed && (dirty & VisualizerSync::CoffeeBag)
+        && !confirmVisualizerBag(db, shotId, link->visualizerId, link->fromBag, link->dirtySeq, link->valuesId))
+        return false;
     const QVariantMap changes = VisualizerSync::shotPullChanges(remote, local, dirty);
     qint64 targetValues = 0;
     QVariantMap bean;
@@ -3932,9 +3970,6 @@ void ShotHistoryStorage::requestApplyVisualizerPull(const VisualizerSync::ShotLi
         QMetaObject::invokeMethod(this, [this, shotId, ok, written, previous, recipeMatch, destroyed, ownedDone]() {
             if (*destroyed) return;
             if (ok && !written.isEmpty()) {
-                if (!written.contains(QStringLiteral("bagId")))
-                    DIAG_INFO(VISUALIZER, "ShotHistoryStorage") << "shot" << shotId << "updated from Visualizer:"
-                                                                << written.keys().join(QStringLiteral(", "));
                 emit historyDataChanged();
                 emit shotPulledFromVisualizer(shotId, previous, written);
             }
@@ -3949,29 +3984,20 @@ void ShotHistoryStorage::requestConfirmVisualizerBag(qint64 shotId, const QStrin
     const QString path = m_dbPath;
     runOnDbThread([path, shotId, remoteShot, remoteBag] {
         withTempDb(path, "viz_bag_ack", [&](QSqlDatabase& db) {
-            QSqlQuery q(db);
-            q.prepare("UPDATE shots SET visualizer_dirty = visualizer_dirty & ~? "
-                      "WHERE id = ? AND visualizer_id = ? AND bean_values_id IN "
-                      "(SELECT v.id FROM bean_values v JOIN coffee_bags b ON b.id = v.bag_id "
-                      "WHERE b.visualizer_bag_id = ?)");
-            q.addBindValue(quint32(VisualizerSync::CoffeeBag));
-            q.addBindValue(shotId);
-            q.addBindValue(remoteShot);
-            q.addBindValue(remoteBag);
-            if (!q.exec())
+            if (!confirmVisualizerBag(db, shotId, remoteShot, remoteBag, -1, 0))
                 DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Could not confirm Visualizer bag for shot" << shotId;
         });
     });
 }
 
 static const QString kShotLinkSelect = QStringLiteral(
-    "SELECT s.visualizer_id, s.id, s.bean_values_id, b.visualizer_bag_id "
+    "SELECT s.visualizer_id, s.id, s.bean_values_id, b.visualizer_bag_id, s.visualizer_dirty_seq "
     "FROM shots s LEFT JOIN bean_values v ON v.id = s.bean_values_id "
     "LEFT JOIN coffee_bags b ON b.id = v.bag_id WHERE ");
 
 static VisualizerSync::ShotLink readShotLink(const QSqlQuery& q)
 {
-    return {q.value(0).toString(), q.value(1).toLongLong(), q.value(2).toLongLong(), q.value(3).toString(), {}};
+    return {q.value(0).toString(), q.value(1).toLongLong(), q.value(2).toLongLong(), q.value(3).toString(), {}, q.value(4).toLongLong()};
 }
 
 bool ShotHistoryStorage::visualizerShotLinkStatic(QSqlDatabase& db, qint64 shotId, VisualizerSync::ShotLink* link)

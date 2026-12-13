@@ -65,17 +65,18 @@ shots — come back to Decenza. `src/network/visualizershotsync.{h,cpp}`, rules 
 - **Runs** at startup, every 30 min and on account connect, only while Visualizer is on and
   **automatic update** is on (the same switch that sends edits). Requests are paced by
   `VisualizerUploader::kApiRequestIntervalMs` (the rate-limit budget is shared with uploads).
-- **Shots**: `GET /api/shots?updated_after=<cursor>&sort=updated_at`, then
-  `GET /api/shots/:id?essentials=1` for each one linked to a local shot. The cursor
-  (`visualizer/pullCursorWithBags`, per account) advances only over a complete pass. The first
-  pass and the upgrade from `visualizer/pullCursor` look back 14 days by update time, or
-  further when an older cursor for the same account still has outstanding updates. Our own uploads and PATCHes come back too and write nothing. The
-  list is paged by offset over a moving sort: a list that shrinks mid-pass (a shot deleted there)
-  could hide a row, so the pass ends without advancing the cursor. Past 50 pages the cursor
-  re-baselines to the 14-day window rather than failing forever. A shot that will not read is
-  skipped with a WARN; an account-wide failure (offline, 401/403/429/5xx) or a pulled write
-  that did not save ends the pass, so the cursor stays. A pass that outlives its account (signed
-  in elsewhere meanwhile) drops its cursor.
+- Scheduled sync reads up to 100 shots at once with
+  `GET /api/shots?full=1&updated_after=<cursor>&sort=updated_at&items=100&page=<page>`.
+  [Visualizer's full list](https://github.com/miharekar/visualizer/blob/94685d6e/openapi.yaml#L116-L128)
+  includes metadata without charts. Each page uses one local lookup for linked IDs.
+  The client observes the additional limits of 10 full reads per minute and 50 per
+  ten minutes. Review, upload verification and shot PATCHes use `?essentials=1`.
+- The per-account cursor (`visualizer/pullCursorWithBags`) advances only after a
+  complete pass. The first pass looks back 14 days, or further if the previous
+  `visualizer/pullCursor` still has outstanding updates. Rechecking the cursor
+  second handles ties. Inconsistent ownership, short pages, a shrinking result
+  set, incomplete records and failed writes leave the cursor in place for retry.
+  A push after the page request invalidates only that shot in the response.
 - **What a pull writes** (`shotPullChanges`): a field whose remote value differs from local, unless
   it is dirty here. A missing or null remote value never clears a local one (CVA needs Premium;
   barista never reached Visualizer before the `my_name` fix). Grinder identity and the canonical
@@ -90,7 +91,8 @@ shots — come back to Decenza. `src/network/visualizershotsync.{h,cpp}`, rules 
   a known CM-off account or an unsent bean edit leaves the snapshot alone. A transient
   lookup failure leaves the cursor in place for retry. The same bag ID always keeps the shot's
   snapshot, including after a bag rename. Recipe names never supply bean names.
-  A changed roaster ID requires a verified account roaster before applying the pair.
+  Verify each roaster once per pass, including unchanged IDs. A roaster can rename
+  in place. Compare against the last verified name to protect a pending local rename.
   All bag pulls check for a unique link inside the write transaction. Inventory reuses
   details read for reassignment in the same pass. A rename invalidates queued photo keys.
 - **Diagnostics**: a pass with imports, renames, moves or conflicts emits one debug summary with counts
@@ -115,7 +117,9 @@ shots — come back to Decenza. `src/network/visualizershotsync.{h,cpp}`, rules 
   only if the seq is unchanged — an edit that landed while the request was out keeps its bits. A
   pull does not mark Visualizer edits. Both columns travel with backups.
   A known assignment stays pending after upload until read-back or a repair confirms it.
-  A PATCH must return the shot ID and expected bag ID (explicit null for a detach).
+  A PATCH must return the shot ID and expected bag ID. Detach sends explicit
+  null. Visualizer can omit the cleared ID in a complete shot response. A later
+  matching read can also confirm the assignment if the local revision still matches.
   A mismatch keeps the bag pending even if the server accepted other fields.
 - **Coffee bags**:
   - **Discovery**: the account list supplies active personal bags even without a local shot.
@@ -179,7 +183,8 @@ each sync pass.
 A bag keeps one Visualizer bag (`coffee_bags.visualizer_bag_id`), pushed from its current values,
 so older shots there take its latest name. The upload read-back (`reconcileShotBag`) re-links a
 shot the parser filed under another Visualizer bag to the bag's own and never moves the bag's link.
-A bag with none links only to a Visualizer bag matching its current roaster, name and roast date:
+The upload keeps the sent shot snapshot. A delayed reply cannot assign its bag ID
+to a different bag selected during upload. A bag with no link attaches only to a Visualizer bag matching its current roaster, name and roast date:
 the upload's, else one found (`GET /api/coffee_bags?roaster_id=`) or created (`POST`); a
 mismatched one is left alone. A re-pointed shot PATCHes `coffee_bag_id` to its new bag's Visualizer
 bag, or `null`, always with its own bean fields and canonical id (`buildShotUpdateBody`), whatever the

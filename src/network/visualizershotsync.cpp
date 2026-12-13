@@ -28,7 +28,6 @@
 #include <QPointer>
 #include <QSqlQuery>
 
-#include <limits>
 
 namespace {
 // Replay the normal first-pass window once on upgrade, including corrections
@@ -49,6 +48,7 @@ VisualizerShotSync::VisualizerShotSync(VisualizerUploader* uploader, ShotHistory
     , m_networkManager(networkManager)
     , m_settings(settings)
 {
+    m_listClock.start();
     m_timer.setInterval(kPassIntervalMs);
     connect(&m_timer, &QTimer::timeout, this, &VisualizerShotSync::start);
     m_timer.start();
@@ -92,13 +92,6 @@ void VisualizerShotSync::paced(std::function<void()> send)
     m_uploader->paceApiRequest(this, std::move(send));
 }
 
-bool VisualizerShotSync::isAccountWideFailure(int status)
-{
-    // No other item would fare better: offline, signed out, refused, rate
-    // limited, or the server failing.
-    return status == 0 || status == 401 || status == 403 || status == 429 || status >= 500;
-}
-
 void VisualizerShotSync::start()
 {
     if (m_running || !enabled() || !m_shots || !m_shots->isReady())
@@ -109,7 +102,9 @@ void VisualizerShotSync::start()
     m_cursor = loadCursor();
     m_newestChange = m_cursor;
     m_listCount = -1;
+    m_incompleteShots = false;
     m_changedIds.clear();
+    m_listOwner.clear();
     m_recheckedCount = 0;
     m_shotQueue.clear();
     m_bagQueue.clear();
@@ -119,10 +114,24 @@ void VisualizerShotSync::start()
 
 void VisualizerShotSync::fetchListPage(int page)
 {
-    // updated_after is strict (shots_controller.rb: `updated_at > ?`) and the
-    // server compares sub-second times against whole seconds, so a shot changed
-    // later in the cursor's own second is still returned next pass.
-    const QString path = QStringLiteral("/api/shots?updated_after=%1&sort=updated_at&items=100&page=%2")
+    if (!current(m_passAccount)) return endPass();
+    // Full lists have additional rolling limits per IP (10/min, 50/10 min).
+    // Do not reserve the shared upload pacer while waiting for this budget.
+    const auto now = m_listClock.elapsed();
+    while (!m_fullRequests.isEmpty() && now - m_fullRequests.first() >= 600000)
+        m_fullRequests.removeFirst();
+    qint64 wait = m_uploader->rateLimitWait();
+    if (m_fullRequests.size() >= 10)
+        wait = qMax(wait, m_fullRequests.at(m_fullRequests.size() - 10) + 60000 - now);
+    if (m_fullRequests.size() >= 50)
+        wait = qMax(wait, m_fullRequests.first() + 600000 - now);
+    if (wait > 0) {
+        QTimer::singleShot(int(wait), this, [this, page] { paced([this, page] { fetchListPage(page); }); });
+        return;
+    }
+    m_fullRequests.append(now);
+    m_pageGeneration = m_uploader->lastShotPush();
+    const QString path = QStringLiteral("/api/shots?full=1&updated_after=%1&sort=updated_at&items=100&page=%2")
                              .arg(m_cursor).arg(page);
     QNetworkReply* reply = m_networkManager->get(m_uploader->makeApiJsonRequest(path));
     connect(reply, &QNetworkReply::finished, this, [this, reply, page]() {
@@ -134,28 +143,15 @@ void VisualizerShotSync::fetchListPage(int page)
                                    .arg(m_uploader->apiErrorMessage(status, body, reply->errorString())));
             return;
         }
-        using namespace VisualizerShotList;
-        const PageResult result = processPage(body, page, VisualizerUploader::kMaxListPages, 0, std::numeric_limits<qint64>::max());
-        switch (result.reason) {
-        case FailReason::None:
-            break;
-        case FailReason::ParseError:
-            finishShots(false, QStringLiteral("changed-shot list unreadable: %1").arg(result.parseError));
-            return;
-        case FailReason::MissingPaging:
-            finishShots(false, QStringLiteral("changed-shot list came back without paging (an error page?)"));
-            return;
-        case FailReason::PageCeiling:
-            // Newest first, so the cursor cannot advance part-way: past the
-            // ceiling a pass would read 50 pages and fail, forever. Start the
-            // account over at the first-pass window instead.
-            DIAG_WARN(VISUALIZER, "VisualizerShotSync") << "over" << VisualizerUploader::kMaxListPages * 100
-                << "shots changed on Visualizer since the last pass - pulling only the last"
-                << kFirstPassWindowSecs / 86400 << "days";
-            saveCursor(QDateTime::currentSecsSinceEpoch() - kFirstPassWindowSecs);
-            endPass();
+        if (!current(m_passAccount)) return endPass();
+        QJsonArray rows;
+        const auto result = VisualizerShotList::parseEnvelope(body, rows);
+        if (!result.completeFor(page, 100)
+            || (page > 1 && m_listOwner != result.account)) {
+            finishShots(false, QStringLiteral("changed-shot list unreadable"));
             return;
         }
+        if (page == 1) m_listOwner = result.account;
         // Pages are offsets into a list that moves while it is read. A row
         // added (a shot changed meanwhile) only repeats one; a row deleted there
         // shifts one past unseen, behind a cursor that would then skip it — so a
@@ -163,33 +159,40 @@ void VisualizerShotSync::fetchListPage(int page)
         const qint64 count = result.count;
         if (page == 1)
             m_listCount = count;
-        else if (count >= 0 && count < m_listCount) {
+        else if (count < m_listCount) {
             DIAG_DEBUG(VISUALIZER, "VisualizerShotSync") << "changed-shot list shrank mid-pass - reread next pass";
             finishShots(false, QString());
             return;
         }
-        for (const Entry& e : result.inWindow) {
-            m_changedIds << e.visualizerId;
-            m_newestChange = qMax(m_newestChange, e.updatedAtEpoch);
-            if (e.updatedAtEpoch <= m_cursor)
-                ++m_recheckedCount;
+        m_pageShots.clear();
+        for (const auto& item : rows) {
+            const auto shot = item.toObject();
+            const QString id = shot.value("id").toString();
+            const auto updated = shot.value("updated_at").toInteger();
+            if (shot.value("user_id").toString() != result.account) {
+                finishShots(false, QStringLiteral("changed-shot list has inconsistent ownership"));
+                return;
+            }
+            if (id.isEmpty() || updated <= 0 || !shot.contains("bean_type") || !shot.contains("bean_brand")) {
+                m_incompleteShots = true;
+                continue;
+            }
+            if (m_changedIds.contains(id)) continue;
+            m_changedIds.insert(id);
+            m_pageShots.insert(id, shot);
+            m_newestChange = qMax(m_newestChange, updated);
+            if (updated <= m_cursor) ++m_recheckedCount;
         }
-        if (result.verdict == Verdict::Done)
-            lookUpLinkedShots();
-        else
-            paced([this, page]() { fetchListPage(page + 1); });
+        m_nextPage = page < result.totalPages ? page + 1 : 0;
+        lookUpLinkedShots();
     });
 }
 
 void VisualizerShotSync::lookUpLinkedShots()
 {
-    m_changedIds.removeDuplicates();
-    if (m_changedIds.isEmpty()) {
-        finishShots(true, QString());
-        return;
-    }
+    if (m_pageShots.isEmpty()) return applyNextShot();
     const QString dbPath = m_shots->databasePath();
-    const QStringList ids = m_changedIds;
+    const QStringList ids = m_pageShots.keys();
     QPointer<VisualizerShotSync> self(this);
     m_shots->runAfterQueuedWrites([self, dbPath, ids]() {
         QHash<QString, ShotToRead> linked;
@@ -208,65 +211,66 @@ void VisualizerShotSync::lookUpLinkedShots()
             for (const QString& id : ids)
                 if (linked.contains(id))
                     self->m_shotQueue.append(linked.value(id));
-            self->readNextShot();
+            self->applyNextShot();
         }, Qt::QueuedConnection);
     });
 }
 
-void VisualizerShotSync::readNextShot()
+// One page of metadata at a time. A later push invalidates only its shot.
+void VisualizerShotSync::applyNextShot()
 {
-    if (!current(m_passAccount)) {
-        endPass();
-        return;
-    }
-    if (m_shotQueue.isEmpty()) {
-        finishShots(true, QString());
-        return;
-    }
-    readShot(m_shotQueue.takeFirst(), [this](const QString& failure, bool accountWide) {
-        if (!failure.isEmpty() && accountWide) {
-            finishShots(false, failure);
-            return;
-        }
-        if (!failure.isEmpty())
-            DIAG_WARN(VISUALIZER, "VisualizerShotSync") << "pull skipped a shot -" << failure;
-        else
+    if (!current(m_passAccount)) return endPass();
+    while (!m_shotQueue.isEmpty()) {
+        const auto link = m_shotQueue.takeFirst();
+        const auto generation = m_uploader->shotPushGeneration(link.shotId);
+        if (generation > m_pageGeneration) continue;
+        applyShot(link, m_pageShots.take(link.visualizerId), m_passAccount, generation,
+                  [this](const QString& failure) {
+            if (!failure.isEmpty()) return finishShots(false, failure);
             ++m_shotsRead;
-        readNextShot();
-    });
+            applyNextShot();
+        });
+        return;
+    }
+    m_pageShots.clear();
+    if (m_nextPage)
+        paced([this] { fetchListPage(m_nextPage); });
+    else if (m_incompleteShots)
+        finishShots(false, QStringLiteral("changed-shot list has incomplete shot data"));
+    else
+        finishShots(true, {});
 }
 
-void VisualizerShotSync::readShot(const ShotToRead& shot, std::function<void(const QString&, bool)> done)
+void VisualizerShotSync::readShot(const ShotToRead& shot, Completion done)
 {
     const QString user = account();
     paced([this, shot, user, ownedDone = std::move(done)]() {
         if (!current(user)) {
-            ownedDone(QStringLiteral("shot sync stopped"), true);
+            ownedDone(QStringLiteral("shot sync stopped"));
             return;
         }
         const quint64 generation = m_uploader->shotPushGeneration(shot.shotId);
-        // essentials drops the chart data (shots_controller.rb, include_information).
+        // essentials drops the chart data (shots_controller.rb, with_data).
         QNetworkReply* reply = m_networkManager->get(
-            m_uploader->makeApiJsonRequest(QStringLiteral("/api/shots/%1?essentials=1").arg(shot.visualizerId)));
+            m_uploader->shotMetadataRequest(shot.visualizerId));
         connect(reply, &QNetworkReply::finished, this, [this, reply, shot, user, ownedDone, generation]() {
             reply->deleteLater();
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             const QByteArray body = reply->readAll();
             if (status == 404) {
                 DIAG_DEBUG(VISUALIZER, "VisualizerShotSync") << "shot" << shot.shotId << "is gone from Visualizer";
-                ownedDone(QString(), false);
+                ownedDone(QString());
                 return;
             }
             if (reply->error() != QNetworkReply::NoError) {
                 ownedDone(QStringLiteral("shot %1: %2").arg(DecenzaLog::field(shot.visualizerId),
-                     m_uploader->apiErrorMessage(status, body, reply->errorString())),
-                     isAccountWideFailure(status));
+                     m_uploader->apiErrorMessage(status, body, reply->errorString())));
                 return;
             }
             QJsonParseError parseError{};
             const QJsonObject remote = QJsonDocument::fromJson(body, &parseError).object();
             if (parseError.error != QJsonParseError::NoError || remote.value("id").toString() != shot.visualizerId) {
-                ownedDone(QStringLiteral("shot %1 unreadable").arg(DecenzaLog::field(shot.visualizerId)), false);
+                ownedDone(QStringLiteral("shot %1 unreadable").arg(DecenzaLog::field(shot.visualizerId)));
                 return;
             }
             applyShot(shot, remote, user, generation, ownedDone);
@@ -288,21 +292,23 @@ void VisualizerShotSync::applyShot(ShotToRead shot, const QJsonObject& remote, c
                                    quint64 generation, Completion done)
 {
     if (!current(user) || m_uploader->shotPushGeneration(shot.shotId) != generation) {
-        done(QString(), false);
+        done(QString());
         return;
     }
     shot.remoteBrand = remote.value("bean_brand").toString();
     shot.remoteType = remote.value("bean_type").toString();
     const QString id = VisualizerSync::remoteId(remote.value("coffee_bag_id"));
-    if (m_bags && m_uploader->bagPullAllowed() && !VisualizerSync::remoteId(shot.fromBag).isEmpty() && id != shot.fromBag)
-        shot.toBag = id;
+    if (m_bags && m_uploader->bagPullAllowed() && !id.isEmpty() && !VisualizerSync::remoteId(shot.fromBag).isEmpty()) {
+        shot.confirmed = id == shot.fromBag;
+        if (!shot.confirmed) shot.toBag = id;
+    }
 
     QPointer<VisualizerShotSync> self(this);
     auto apply = [self, shot, user, generation, values = VisualizerSync::remoteShotValues(remote),
                   ownedDone = std::move(done)](Resolution result) {
         if (!self) return;
         if (!self->current(user) || self->m_uploader->shotPushGeneration(shot.shotId) != generation) {
-            ownedDone(QString(), false);
+            ownedDone(QString());
             return;
         }
         ShotToRead link = shot;
@@ -337,9 +343,9 @@ void VisualizerShotSync::applyShot(ShotToRead shot, const QJsonObject& remote, c
                 self->noteIdentity(example);
             }
             if (!ok || result == Resolution::Retry)
-                ownedDone(QStringLiteral("shot or bag could not be synchronized"), true);
+                ownedDone(QStringLiteral("shot or bag could not be synchronized"));
             else
-                ownedDone(QString(), false);
+                ownedDone(QString());
         });
     };
     if (shot.toBag.isEmpty())
@@ -370,7 +376,7 @@ void VisualizerShotSync::refreshShot(qint64 shotId)
             }
             if (shot.visualizerId.isEmpty())
                 return;
-            self->readShot(shot, [self](const QString& failure, bool) {
+            self->readShot(shot, [self](const QString& failure) {
                 if (self && !failure.isEmpty())
                     self->noteFailure(&self->m_shotFailure, failure);
             });
@@ -493,9 +499,9 @@ void VisualizerShotSync::fetchBagListPage(int page)
                 const QJsonObject bag = v.toObject();
                 // A list entry without archived_at says nothing about the archive.
                 const QString id = VisualizerSync::remoteId(bag.value("id"));
-                const auto archived = bag.value("archived_at");
-                if (!id.isEmpty() && (archived.isNull() || QDateTime::fromString(archived.toString(), Qt::ISODate).isValid()))
-                    m_remoteArchivedAt.insert(id, archived.toString());
+                const auto archived = VisualizerSync::archivedAt(bag);
+                if (!id.isEmpty() && archived)
+                    m_remoteArchivedAt.insert(id, *archived);
             }
             const int pages = root.value("paging").toObject().value("pages").toInt(page);
             if (page < pages && page < VisualizerUploader::kMaxListPages)
@@ -561,7 +567,8 @@ void VisualizerShotSync::fetchIdentity(const QString& path, const QString& id, c
                 return;
             }
             if (reply->error() != QNetworkReply::NoError) {
-                ownedDone({}, status == 408 || isAccountWideFailure(status));
+                ownedDone({}, status == 0 || status == 401 || status == 403 || status == 408
+                                  || status == 429 || status >= 500);
                 return;
             }
             const auto document = QJsonDocument::fromJson(reply->readAll());
@@ -575,54 +582,53 @@ void VisualizerShotSync::fetchIdentity(const QString& path, const QString& id, c
     });
 }
 
-// Inventory, Review and shot reassignment all commit the same verified identity.
-// Ask for the roaster only when its ID changed, then recheck the row under lock.
+// Visualizer renames roasters in place. A cached ID alone cannot prove a
+// display name, but one account read serves every bag of that roaster in a pass.
+void VisualizerShotSync::fetchRoaster(const QString& id, const QString& user,
+                                      std::function<void(const QJsonObject&, bool)> done)
+{
+    if (m_running && current(user) && m_roasters.contains(id))
+        return done(m_roasters.value(id), false);
+    fetchIdentity(QStringLiteral("/api/roasters/"), id, user, [this, id, user, done](const QJsonObject& obj, bool retry) {
+        if (m_running && current(user) && !obj.isEmpty()) m_roasters.insert(id, obj);
+        done(obj, retry);
+    });
+}
+
 void VisualizerShotSync::applyBagDetail(qint64 localId, const QJsonObject& detail, bool withArchive,
-                                        quint64 generation, Resolved done, const QString& brand)
+                                        quint64 generation, Resolved done)
 {
     using Result = VisualizerSync::BagPull::Result;
     const QString user = account();
     const QString id = detail.value("id").toString();
     const QString roaster = VisualizerSync::remoteId(detail.value("roaster_id"));
-    if (m_uploader->bagPushGeneration(localId) != generation) {
-        done(Resolution::Retry);
-        return;
-    }
-    if (roaster.isEmpty() || detail.value("name").toString().trimmed().isEmpty()) {
-        done(Resolution::Conflict);
-        return;
-    }
-    auto decide = [detail, roaster, brand, withArchive](const QVariantMap& current) {
-        return VisualizerSync::linkedBagPull(detail, current, roaster, brand, withArchive);
-    };
+    if (roaster.isEmpty() || detail.value("name").toString().trimmed().isEmpty())
+        return done(Resolution::Conflict);
     QPointer<VisualizerShotSync> self(this);
-    m_bags->requestApplyVisualizerPull(localId, id, decide,
-        [self, user, localId, id, detail, withArchive, generation, roaster, done](Result result) {
-            if (!self) return;
-            if (!self->current(user) || !self->m_uploader->bagPullAllowed()
-                || self->m_uploader->bagPushGeneration(localId) != generation || result == Result::Failed) {
-                done(Resolution::Retry);
-                return;
-            }
-            if (result == Result::NeedRoaster) {
-                self->fetchIdentity(QStringLiteral("/api/roasters/"), roaster, user,
-                    [self, localId, detail, withArchive, generation, done](const QJsonObject& obj, bool retry) {
-                        if (!self) return;
-                        const QString name = obj.value("name").toString().trimmed();
-                        if (name.isEmpty())
-                            done(retry ? Resolution::Retry : Resolution::Conflict);
-                        else
-                            self->applyBagDetail(localId, detail, withArchive, generation, done, name);
-                    });
-                return;
-            }
-            if (result == Result::Renamed) {
-                if (self->m_running) ++self->m_renamed;
-                self->noteIdentity(QStringLiteral("renamed bag=%1").arg(DecenzaLog::field(id)));
-            }
-            done(result == Result::Conflict ? Resolution::Conflict :
-                 result == Result::Renamed ? Resolution::Renamed : Resolution::Ready);
-        });
+    fetchRoaster(roaster, user, [self, user, localId, id, detail, withArchive, generation, roaster, done]
+                 (const QJsonObject& obj, bool retry) {
+        if (!self) return;
+        const auto brand = obj.value("name").toString().trimmed();
+        if (retry || !self->current(user) || self->m_uploader->bagPushGeneration(localId) != generation)
+            return done(Resolution::Retry);
+        if (brand.isEmpty()) return done(Resolution::Conflict);
+        auto decide = [detail, roaster, brand, withArchive](const QVariantMap& current) {
+            return VisualizerSync::linkedBagPull(detail, current, roaster, brand, withArchive);
+        };
+        self->m_bags->requestApplyVisualizerPull(localId, id, decide,
+            [self, user, localId, id, generation, done](Result result) {
+                if (!self) return;
+                if (!self->current(user) || !self->m_uploader->bagPullAllowed()
+                    || self->m_uploader->bagPushGeneration(localId) != generation || result == Result::Failed)
+                    return done(Resolution::Retry);
+                if (result == Result::Renamed) {
+                    if (self->m_running) ++self->m_renamed;
+                    self->noteIdentity(QStringLiteral("renamed bag=%1").arg(DecenzaLog::field(id)));
+                }
+                done(result == Result::Conflict ? Resolution::Conflict :
+                     result == Result::Renamed ? Resolution::Renamed : Resolution::Ready);
+            });
+    });
 }
 
 void VisualizerShotSync::ensureBag(const QString& id, Resolved done)
@@ -689,7 +695,7 @@ void VisualizerShotSync::ensureBag(const QString& id, Resolved done)
                     finish(retry ? Resolution::Retry : Resolution::Conflict);
                     return;
                 }
-                self->fetchIdentity(QStringLiteral("/api/roasters/"), roaster, user,
+                self->fetchRoaster(roaster, user,
                     [self, id, detail, finish, resolved, remember](const QJsonObject& brand, bool retryBrand) {
                         if (!self) return;
                         const QVariantMap fields = VisualizerSync::importedBag(detail, brand);
@@ -741,14 +747,12 @@ void VisualizerShotSync::readNextBag()
         endPass();
         return;
     }
-    readBag(m_bagQueue.takeFirst(), false, [this](const QString& failure, bool accountWide) {
-        if (!failure.isEmpty() && accountWide) {
+    readBag(m_bagQueue.takeFirst(), false, [this](const QString& failure) {
+        if (!failure.isEmpty()) {
             noteFailure(&m_bagFailure, failure);
             endPass();
             return;
         }
-        if (!failure.isEmpty())
-            DIAG_WARN(VISUALIZER, "VisualizerShotSync") << "pull skipped a bag -" << failure;
         readNextBag();
     });
 }
@@ -781,7 +785,7 @@ void VisualizerShotSync::refreshBag(qint64 bagId)
             }
             if (bag.visualizerBagId.isEmpty())
                 return;
-            self->readBag(bag, true, [self](const QString& failure, bool) {
+            self->readBag(bag, true, [self](const QString& failure) {
                 if (self && !failure.isEmpty())
                     self->noteFailure(&self->m_bagFailure, failure);
             });
@@ -790,7 +794,7 @@ void VisualizerShotSync::refreshBag(qint64 bagId)
 }
 
 void VisualizerShotSync::readBag(const BagToRead& bag, bool withArchive,
-                                 std::function<void(const QString&, bool)> done)
+                                 Completion done)
 {
     const QString user = account();
     const quint64 generation = m_uploader->bagPushGeneration(bag.bagId);
@@ -799,7 +803,7 @@ void VisualizerShotSync::readBag(const BagToRead& bag, bool withArchive,
         && cached->generation == generation && current(m_passAccount)) {
         // Inventory was loaded after the assignment, including the fresh photo key.
         syncBagPhoto(bag, cached->imageUrl, [this, done] {
-            QTimer::singleShot(0, this, [done] { done({}, false); });
+            QTimer::singleShot(0, this, [done] { done({}); });
         });
         return;
     }
@@ -808,7 +812,7 @@ void VisualizerShotSync::readBag(const BagToRead& bag, bool withArchive,
         [self, bag, withArchive, generation, done](const QJsonObject& detail, bool retry) {
             if (!self) return;
             if (detail.isEmpty()) {
-                done(retry ? QStringLiteral("bag detail unavailable") : QString(), retry);
+                done(retry ? QStringLiteral("bag detail unavailable") : QString());
                 return;
             }
             self->applyBagDetail(bag.bagId, detail, withArchive, generation,
@@ -816,11 +820,11 @@ void VisualizerShotSync::readBag(const BagToRead& bag, bool withArchive,
                     if (!self) return;
                     // A rename can detach the canonical photo key in the queued snapshot.
                     if (result == Resolution::Ready)
-                        self->syncBagPhoto(bag, detail.value("image_url").toString(), [done] { done({}, false); });
+                        self->syncBagPhoto(bag, detail.value("image_url").toString(), [done] { done({}); });
                     else if (result == Resolution::Retry)
-                        done(QStringLiteral("bag sync interrupted"), true);
+                        done(QStringLiteral("bag sync interrupted"));
                     else
-                        done({}, false);
+                        done({});
                 });
         });
 }
@@ -911,6 +915,9 @@ void VisualizerShotSync::endPass()
     m_reportedRecipeMatch = false;
     m_resolvedThisPass.clear();
     m_readDetails.clear();
+    m_roasters.clear();
+    m_pageShots.clear();
+    m_changedIds.clear();
     m_running = false;
     // A bag edit parked by an earlier failure goes out now, rather than waiting
     // for a shot upload that a desktop install may never make.
