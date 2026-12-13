@@ -1087,7 +1087,7 @@ private slots:
         tc.setScale(&scale);
 
         tc.startShot();
-        tc.onSawTriggered(36.0, 2.0, 36.5);
+        tc.onSawTriggered(36.0, 2.0, 36.5, 0.67);
         tc.endShot();
         feedPlateauUntilCaptured(tc, 36.8, 0.2);
 
@@ -1102,6 +1102,7 @@ private slots:
         QVERIFY2(savedG > 36.6 && savedG < 37.0,
                  qPrintable(QString("Expected ~36.8 g, saved %1 g").arg(savedG, 0, 'f', 2)));
         QCOMPARE(learnSpy.count(), 1);
+        QCOMPARE(learnSpy.first().at(3).toDouble(), 0.67);
     }
 
     void hotWaterBeforeTheWeightSettlesSavesTheLastReading() {

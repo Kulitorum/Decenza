@@ -780,7 +780,7 @@ void WeightProcessor::processWeight(double weight)
                           .arg(weight, 0, 'f', 2).arg(stopThreshold, 0, 'f', 2)
                           .arg(flowRateShort, 0, 'f', 2).arg(expectedDrip, 0, 'f', 2)
                           .arg(m_targetWeight, 0, 'f', 2));
-            emit sawTriggered(weight, flowRateShort, m_targetWeight);
+            emit sawTriggered(weight, flowRateShort, m_targetWeight, expectedDrip);
             emit stopNow(triggerMs);
         }
     }

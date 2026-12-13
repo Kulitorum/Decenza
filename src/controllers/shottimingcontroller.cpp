@@ -160,6 +160,7 @@ void ShotTimingController::startShot()
     m_flowRateAtStop = 0.0;
     m_weightAtStop = 0.0;
     m_targetWeightAtStop = 0.0;
+    m_expectedDripAtStop = 0.0;
     m_lastStableWeight = 0.0;
     m_lastWeightChangeTime = 0;
     m_settlingPeakWeight = 0.0;
@@ -642,7 +643,8 @@ void ShotTimingController::onDisplayTimerTick()
     }
 }
 
-void ShotTimingController::onSawTriggered(double weightAtStop, double flowRateAtStop, double targetWeight)
+void ShotTimingController::onSawTriggered(double weightAtStop, double flowRateAtStop, double targetWeight,
+                                          double expectedDrip)
 {
     // Called on main thread (via QueuedConnection) when WeightProcessor detects SAW.
     // Captures state for SAW learning — settling will run after the shot ends.
@@ -651,12 +653,8 @@ void ShotTimingController::onSawTriggered(double weightAtStop, double flowRateAt
     m_flowRateAtStop = flowRateAtStop;
     m_weightAtStop = weightAtStop;
     m_targetWeightAtStop = targetWeight;
-    // DEBUG, and deliberately so: [SAW][Worker] already reports this stop at INFO
-    // with MORE of the decision on it (threshold and expectedDrip, which this
-    // call site does not receive). Logging it again here at INFO would put the
-    // same event on two lines 5 ms apart in different words — the drift pair this
-    // subsystem's logging was cleaned up to remove. This line records only that
-    // the controller took delivery of the decision, which is developer detail.
+    m_expectedDripAtStop = expectedDrip;
+    // The worker already logs the stop decision at INFO. Only trace delivery here.
     SAWT_LOG(QStringLiteral("Recorded stop from worker: weight=%1 g flow=%2 g/s target=%3 g")
                  .arg(weightAtStop, 0, 'f', 2).arg(flowRateAtStop, 0, 'f', 2)
                  .arg(targetWeight, 0, 'f', 2));
@@ -898,5 +896,5 @@ void ShotTimingController::onSettlingComplete()
                 .arg(overshoot, 0, 'f', 2));
 
     // Emit signal for main.cpp to handle persistence (drip and flow, not lag)
-    emit sawLearningComplete(drip, m_flowRateAtStop, overshoot);
+    emit sawLearningComplete(drip, m_flowRateAtStop, overshoot, m_expectedDripAtStop);
 }
