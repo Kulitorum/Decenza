@@ -2179,28 +2179,28 @@ private slots:
 
         f.settings.calibration()->setFlowCalibrationMultiplier(1.35);
         f.profileManager.latchForShot();
-        QCOMPARE(f.profileManager.latchedFlowCalibration(), 1.35);
+        QCOMPARE(f.profileManager.m_latchedFlowCalibration, 1.35);
 
         // What auto calibration does at shot end, before the save.
         f.settings.calibration()->setFlowCalibrationMultiplier(1.22);
-        QCOMPARE(f.profileManager.latchedFlowCalibration(), 1.35);
+        QCOMPARE(f.profileManager.m_latchedFlowCalibration, 1.35);
 
         // Consuming it is what makes the value belong to exactly one shot: a
         // later shot that never latched (a missed espressoCycleStarted, e.g.
         // the "machine skipped preheating" case machinestate.cpp guards) must
         // read 0 and record NULL rather than inheriting this shot's 1.35.
         QCOMPARE(f.profileManager.takeFlowCalibrationLatch(), 1.35);
-        QCOMPARE(f.profileManager.latchedFlowCalibration(), 0.0);
+        QCOMPARE(f.profileManager.m_latchedFlowCalibration, 0.0);
 
         // The NEXT shot re-resolves — the latch freezes one shot, not forever.
         // Compared against effectiveFlowCalibration() rather than a literal so
         // the assertion holds whichever key wins for this fixture's profile
         // (per-profile when one is stored and auto-cal is on, else global).
         f.profileManager.latchForShot();
-        QCOMPARE(f.profileManager.latchedFlowCalibration(),
+        QCOMPARE(f.profileManager.m_latchedFlowCalibration,
                  f.settings.calibration()->effectiveFlowCalibration(
                      f.profileManager.baseProfileName()));
-        QCOMPARE(f.profileManager.latchedFlowCalibration(), 1.22);
+        QCOMPARE(f.profileManager.m_latchedFlowCalibration, 1.22);
     }
 
     void shotLatchFreezesTargetAgainstEveryLateWrite() {
@@ -4312,7 +4312,7 @@ private slots:
         f.profileManager.setProfileUsage(usage);
 
         const int newIndex = f.settings.app()->selectedFavoriteProfile();
-        QCOMPARE(f.settings.app()->getFavoriteProfile(newIndex)["filename"].toString(), QString("sel_fav_b"));
+        QCOMPARE(f.settings.app()->favoriteProfiles().value(newIndex).toMap().value("filename").toString(), QString("sel_fav_b"));
 
         removeFavoriteIfPresent(f, "sel_fav_a");
         removeFavoriteIfPresent(f, "sel_fav_b");

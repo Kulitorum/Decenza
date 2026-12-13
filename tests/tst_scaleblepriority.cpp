@@ -20,11 +20,11 @@ private slots:
         // One below threshold: no backoff yet.
         for (int i = 0; i < BlePriorityDetector::kDe1FaultThreshold - 1; ++i)
             QVERIFY(!d.onDe1Fault(1100));
-        QVERIFY(!d.backoffTriggered());
+        QVERIFY(!d.m_backoffTriggered);
         QVERIFY(!d.skipHighPriority());
         // Crossing the threshold (still inside the window) fires exactly once.
         QVERIFY(d.onDe1Fault(1200));
-        QVERIFY(d.backoffTriggered());
+        QVERIFY(d.m_backoffTriggered);
         QVERIFY(d.skipHighPriority());
         QVERIFY(!d.armed());
         // Latched: never fires again.
@@ -40,10 +40,10 @@ private slots:
         d.armWindow(1000);
         for (int i = 0; i < BlePriorityDetector::kDe1FaultThreshold; ++i)
             d.onDe1Fault(1100);
-        QVERIFY(d.backoffTriggered());
+        QVERIFY(d.m_backoffTriggered);
 
         d.setSkipHighPriority(false);
-        QVERIFY(!d.backoffTriggered());
+        QVERIFY(!d.m_backoffTriggered);
         d.armWindow(1200);
         QVERIFY(d.armed());
         for (int i = 0; i < BlePriorityDetector::kDe1FaultThreshold - 1; ++i)
@@ -56,7 +56,7 @@ private slots:
         h.armWindow(0);
         QVERIFY(!h.onDe1Fault(100));
         h.setSkipHighPriority(false);
-        QCOMPARE(h.de1FaultCount(), 1);
+        QCOMPARE(h.m_de1FaultCount, 1);
     }
 
     void isolatedFaultsFarApartNeverTrigger() {
@@ -67,10 +67,10 @@ private slots:
         const int64_t w = BlePriorityDetector::kDe1FaultWindowMs;
         for (int i = 0; i < 6; ++i) {
             QVERIFY(!d.onDe1Fault(i * (w + 1)));  // each > window past the last
-            QVERIFY(!d.backoffTriggered());
+            QVERIFY(!d.m_backoffTriggered);
         }
         QVERIFY(d.armed());  // still watching — a real cluster could still trip
-        QCOMPARE(d.de1FaultCount(), 1);
+        QCOMPARE(d.m_de1FaultCount, 1);
         QVERIFY(!d.skipHighPriority());
     }
 
@@ -85,7 +85,7 @@ private slots:
         const int64_t t = 12345;
         QVERIFY(!d.onDe1Fault(t));   // first: anchors window, count=1
         QVERIFY(d.onDe1Fault(t));    // second at same instant: count=2, fires
-        QVERIFY(d.backoffTriggered());
+        QVERIFY(d.m_backoffTriggered);
         QVERIFY(d.skipHighPriority());
     }
 
@@ -99,7 +99,7 @@ private slots:
         d.armWindow(0);
         QVERIFY(!d.onDe1Fault(10571649));   // fault 1: write-failed
         QVERIFY(d.onDe1Fault(10591683));    // fault 2: controller-error, Δ=20.034 s
-        QVERIFY(d.backoffTriggered());
+        QVERIFY(d.m_backoffTriggered);
         QVERIFY(d.skipHighPriority());
     }
 
@@ -113,7 +113,7 @@ private slots:
         QVERIFY(!d.onDe1Fault(100));        // fault 1 (windowStart=100)
         d.armWindow(0);                     // reconnect — must not reset count
         QVERIFY(d.onDe1Fault(5000));        // fault 2, within window → fires
-        QVERIFY(d.backoffTriggered());
+        QVERIFY(d.m_backoffTriggered);
         QVERIFY(d.skipHighPriority());
     }
 
@@ -121,7 +121,7 @@ private slots:
         BlePriorityDetector d;
         d.armWindow(5000);
         QVERIFY(d.onScaleStall());  // backstop fires immediately while armed
-        QVERIFY(d.backoffTriggered());
+        QVERIFY(d.m_backoffTriggered);
         QVERIFY(d.skipHighPriority());
     }
 
@@ -131,7 +131,7 @@ private slots:
         for (int i = 0; i < BlePriorityDetector::kDe1FaultThreshold + 3; ++i)
             QVERIFY(!d.onDe1Fault(100));
         QVERIFY(!d.onScaleStall());
-        QVERIFY(!d.backoffTriggered());
+        QVERIFY(!d.m_backoffTriggered);
         QVERIFY(!d.skipHighPriority());
     }
 
@@ -143,7 +143,7 @@ private slots:
         for (int i = 0; i < 5; ++i)
             QVERIFY(!d.onDe1Fault(1100));
         QVERIFY(!d.onScaleStall());
-        QCOMPARE(d.de1FaultCount(), 0);
+        QCOMPARE(d.m_de1FaultCount, 0);
         QVERIFY(d.skipHighPriority());
     }
 
@@ -153,7 +153,7 @@ private slots:
         d.disarm();  // e.g. scale started at BALANCED
         QVERIFY(!d.onDe1Fault(10));
         QVERIFY(!d.onScaleStall());
-        QVERIFY(!d.backoffTriggered());
+        QVERIFY(!d.m_backoffTriggered);
     }
 
     // --- observe mode (observe-mode change) ---
@@ -166,7 +166,7 @@ private slots:
         QVERIFY(d.observing());
         for (int i = 0; i < 5; ++i) {
             QVERIFY(d.onScaleStall());          // would-fire, every time
-            QVERIFY(!d.backoffTriggered());     // never latches
+            QVERIFY(!d.m_backoffTriggered);     // never latches
             QVERIFY(!d.skipHighPriority());     // never sets skip-HIGH
             QVERIFY(d.armed());                 // stays armed
         }
@@ -179,13 +179,13 @@ private slots:
         d.armWindow(0, /*observe=*/true);
         QVERIFY(!d.onDe1Fault(100));            // fault 1 (anchors window)
         QVERIFY(d.onDe1Fault(200));             // fault 2 → would-fire
-        QVERIFY(!d.backoffTriggered());
+        QVERIFY(!d.m_backoffTriggered);
         QVERIFY(!d.skipHighPriority());
         QVERIFY(d.armed());
         // Cluster window was reset by wouldFire → a fresh cluster fires again.
         QVERIFY(!d.onDe1Fault(300));            // fault 1 of next cluster
         QVERIFY(d.onDe1Fault(400));             // fault 2 → would-fire again
-        QVERIFY(!d.backoffTriggered());
+        QVERIFY(!d.m_backoffTriggered);
     }
 
     // Identical trigger point: the same input sequence reaches the trigger in
@@ -196,8 +196,8 @@ private slots:
         ob.armWindow(0, /*observe=*/true);
         QCOMPARE(en.onDe1Fault(100), false);  QCOMPARE(ob.onDe1Fault(100), false);
         QCOMPARE(en.onDe1Fault(200), true);   QCOMPARE(ob.onDe1Fault(200), true);
-        QVERIFY(en.backoffTriggered());        // enforce latched
-        QVERIFY(!ob.backoffTriggered());       // observe did not
+        QVERIFY(en.m_backoffTriggered);        // enforce latched
+        QVERIFY(!ob.m_backoffTriggered);       // observe did not
     }
 
     // Observe ignores a pre-existing skip-HIGH latch (observe forces HIGH at
@@ -208,7 +208,7 @@ private slots:
         d.armWindow(0, /*observe=*/true);
         QVERIFY(d.armed());                    // armed despite skip-high
         QVERIFY(d.onScaleStall());             // and detecting
-        QVERIFY(!d.backoffTriggered());
+        QVERIFY(!d.m_backoffTriggered);
     }
 
     // The one-shot "cluster subsided without escalation" notice fires in
@@ -232,7 +232,7 @@ private slots:
         const int64_t t = 5000;
         QVERIFY(!d.onDe1Fault(t));          // first: anchors window
         QVERIFY(d.onDe1Fault(t));           // second at same instant: wouldFire
-        QVERIFY(!d.backoffTriggered());     // observe: never latches
+        QVERIFY(!d.m_backoffTriggered);     // observe: never latches
         QVERIFY(!d.skipHighPriority());     // observe: never sets skip-HIGH
         QVERIFY(d.armed());                 // observe: stays armed
         QVERIFY(!d.takeObserveClusterSubsided()); // escalated, not subsided
@@ -245,7 +245,7 @@ private slots:
         d.armWindow(0);
         QVERIFY(!d.observing());
         QVERIFY(d.onScaleStall());
-        QVERIFY(d.backoffTriggered());
+        QVERIFY(d.m_backoffTriggered);
         QVERIFY(d.skipHighPriority());
         QVERIFY(!d.takeObserveClusterSubsided());  // never set in enforce
     }

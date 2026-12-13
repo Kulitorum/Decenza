@@ -7,6 +7,7 @@
 #include "core/settings.h"
 #include "core/settings_calibration.h"
 #include "core/translationmanager.h"
+#include "translationtestaccess.h"
 #include "ai/conversationkey.h"
 #include <QJsonArray>
 #include "remote/datamigrationservice.h"
@@ -261,7 +262,7 @@ private slots:
         manager.registerString(QStringLiteral("fixture.pitcher"), QStringLiteral("Milk pitcher"));
         manager.registerString(QStringLiteral("fixture.local"), QStringLiteral("Local"));
         manager.setCurrentLanguage(language);
-        manager.setTranslation(QStringLiteral("fixture.local"), QStringLiteral("Keep me"));
+        TranslationTestAccess::setTranslation(manager, QStringLiteral("fixture.local"), QStringLiteral("Keep me"));
         manager.setCurrentLanguage(QStringLiteral("en"));
 
         MigrationHttpFixture peer;

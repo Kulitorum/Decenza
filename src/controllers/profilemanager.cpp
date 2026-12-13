@@ -504,7 +504,7 @@ void ProfileManager::latchForShot() {
         // same reason as the target above: auto flow calibration updates the
         // per-profile value at shot END, before the save, so reading it later
         // would record the value the shot PRODUCED rather than the one it ran
-        // at. See latchedFlowCalibration().
+        // at. See takeFlowCalibrationLatch().
         m_latchedFlowCalibration =
             m_settings->calibration()->effectiveFlowCalibration(m_baseProfileName);
     }

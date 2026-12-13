@@ -517,14 +517,14 @@ private slots:
                                          {QStringLiteral("steps"), QVariantList{1, 2, 3}}});
         QTRY_COMPARE(detailReady.count(), 2);
         QCOMPARE(detailReady.last().at(0).toString(), requestId);
-        QCOMPARE(f.service->cachedProfileByFilename(QStringLiteral("a.json"))
+        QCOMPARE(f.service->m_detailCache.value(QStringLiteral("a.json"))
                      .value(QStringLiteral("steps")).toList().size(), 3);
-        QCOMPARE(f.service->cachedProfileByFilename(QStringLiteral("b.json"))
+        QCOMPARE(f.service->m_detailCache.value(QStringLiteral("b.json"))
                      .value(QStringLiteral("steps")).toList().size(), 2);
 
         f.source.setCatalogRevision(2);
-        QTRY_VERIFY(f.service->cachedProfileByFilename(QStringLiteral("a.json")).isEmpty());
-        QTRY_VERIFY(f.service->cachedProfileByFilename(QStringLiteral("b.json")).isEmpty());
+        QTRY_VERIFY(f.service->m_detailCache.value(QStringLiteral("a.json")).isEmpty());
+        QTRY_VERIFY(f.service->m_detailCache.value(QStringLiteral("b.json")).isEmpty());
 
         QSignalSpy knowledgeReady(f.service, &ProfileService::knowledgeReady);
         const QString knowledgeId = f.service->requestKnowledge(

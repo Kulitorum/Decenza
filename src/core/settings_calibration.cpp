@@ -830,7 +830,7 @@ void SettingsCalibration::resetSawLearningForProfile(const QString& profileFilen
 QString SettingsCalibration::sawLegacyPairKey(const QString& profileFilename, const QString& scaleType) {
     // Key on the canonical type-id so per-(profile, scale) reads/writes stay in sync
     // regardless of whether the caller passed an id or a legacy display name. This is
-    // the single choke point for perProfileSawHistory / sawPendingBatch /
+    // the single choke point for perProfileSawHistory / the pending batch /
     // resetSawLearningForProfile / addSawPerPairEntry.
     return profileFilename + QStringLiteral("::") + ScaleTypeIds::normalizeScaleTypeId(scaleType);
 }
@@ -942,18 +942,6 @@ QJsonArray SettingsCalibration::perProfileSawHistory(const QString& profileFilen
                                                      const QString& scaleType,
                                                      const QString& basketKey) const {
     return loadPerProfileSawHistoryMap()
-        .value(sawPairKey(profileFilename, resolveScaleKey(scaleType), resolveBasketKey(basketKey)))
-        .toArray();
-}
-
-QJsonObject SettingsCalibration::allPerProfileSawHistory() const {
-    return loadPerProfileSawHistoryMap();
-}
-
-QJsonArray SettingsCalibration::sawPendingBatch(const QString& profileFilename,
-                                                const QString& scaleType,
-                                                const QString& basketKey) const {
-    return loadPerProfileSawBatchMap()
         .value(sawPairKey(profileFilename, resolveScaleKey(scaleType), resolveBasketKey(basketKey)))
         .toArray();
 }

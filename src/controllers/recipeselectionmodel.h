@@ -34,7 +34,6 @@ public:
     };
 
     qint64 selected() const { return m_selected; }
-    qint64 pendingStart() const { return m_pendingStart; }
 
     // A host context change invalidates any queued start. The caller owns the
     // correlated result; this clears only the state-machine latch.
@@ -91,6 +90,9 @@ public:
     }
 
 private:
+#ifdef DECENZA_TESTING
+    friend class tst_RecipeSelectionModel;
+#endif
     static qint64 norm(qint64 id) { return id > 0 ? id : -1; }
     bool setSelected(qint64 id) {
         if (m_selected == id)

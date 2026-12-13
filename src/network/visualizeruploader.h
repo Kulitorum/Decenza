@@ -83,7 +83,7 @@ struct ShotMetadata {
     double yieldAnchorValue = 0;   // grams (absolute) or dose multiplier (ratio)
 
     // The effective flow calibration multiplier in force while the shot was
-    // pulled, latched at shot start (ProfileManager::latchedFlowCalibration()).
+    // pulled, latched at shot start (ProfileManager::takeFlowCalibrationLatch()).
     // Local history only — never part of the Visualizer upload payload, which
     // has no such field. 0 = not recorded; 1.0 is a real multiplier and must
     // not stand in for unknown.

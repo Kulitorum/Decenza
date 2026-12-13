@@ -518,7 +518,6 @@ void ShotDataModel::trimSettlingData() {
 
     // Do NOT trim cumulative weight data (m_weightPoints, m_cumulativeWeightPoints) —
     // weight continues to change during settling and the settled final weight is accurate.
-    emit graphDataCorrected();
 }
 
 void ShotDataModel::addPhaseMarker(double time, const QString& label, int frameNumber, bool isFlowMode, const QString& transitionReason) {

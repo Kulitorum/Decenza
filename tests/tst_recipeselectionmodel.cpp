@@ -48,7 +48,7 @@ private slots:
     void defaultsToNone() {
         RecipeSelectionModel m;
         QCOMPARE(m.selected(), qint64(-1));
-        QCOMPARE(m.pendingStart(), qint64(-1));
+        QCOMPARE(m.m_pendingStart, qint64(-1));
     }
 
     void resetNormalizesNonPositive() {
@@ -119,14 +119,14 @@ private slots:
         m.onActivate(7);
         m.onActiveRecipeChanged(7);            // applied
         QCOMPARE(m.requestStart(/*activeId=*/7), SD::StartNow);
-        QCOMPARE(m.pendingStart(), qint64(-1)); // no defer armed
+        QCOMPARE(m.m_pendingStart, qint64(-1)); // no defer armed
     }
 
     void startDefersWhilePending() {
         RecipeSelectionModel m;
         m.onActivate(5);                       // activeId still not 5
         QCOMPARE(m.requestStart(/*activeId=*/-1), SD::Deferred);
-        QCOMPARE(m.pendingStart(), qint64(5));
+        QCOMPARE(m.m_pendingStart, qint64(5));
     }
 
     void deferredStartFiresOnApply() {
@@ -137,7 +137,7 @@ private slots:
         const auto o = m.onActivationResult(5, /*success=*/true, /*activeId=*/5);
         QVERIFY(o.fireStart);
         QVERIFY(!o.startDropped);
-        QCOMPARE(m.pendingStart(), qint64(-1)); // consumed one-shot
+        QCOMPARE(m.m_pendingStart, qint64(-1)); // consumed one-shot
     }
 
     void deferredStartDroppedOnFailure() {
@@ -147,16 +147,16 @@ private slots:
         const auto o = m.onActivationResult(5, /*success=*/false, /*activeId=*/-1);
         QVERIFY(!o.fireStart);
         QVERIFY(o.startDropped);
-        QCOMPARE(m.pendingStart(), qint64(-1));
+        QCOMPARE(m.m_pendingStart, qint64(-1));
     }
 
     void reselectCancelsArmedStart() {
         RecipeSelectionModel m;
         m.onActivate(3);
         m.requestStart(-1);                    // armed for 3
-        QCOMPARE(m.pendingStart(), qint64(3));
+        QCOMPARE(m.m_pendingStart, qint64(3));
         m.onActivate(9);                       // user picks a different recipe
-        QCOMPARE(m.pendingStart(), qint64(-1)); // armed start cancelled
+        QCOMPARE(m.m_pendingStart, qint64(-1)); // armed start cancelled
         // 3's late completion must NOT start a shot.
         const auto o = m.onActivationResult(3, /*success=*/true, /*activeId=*/3);
         QVERIFY(!o.fireStart);
@@ -166,7 +166,7 @@ private slots:
     void requestStartNoneWhenNothingSelected() {
         RecipeSelectionModel m;
         QCOMPARE(m.requestStart(-1), SD::None);
-        QCOMPARE(m.pendingStart(), qint64(-1));
+        QCOMPARE(m.m_pendingStart, qint64(-1));
     }
 };
 

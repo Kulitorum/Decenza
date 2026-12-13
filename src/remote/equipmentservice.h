@@ -73,7 +73,6 @@ signals:
     // `replacePair` and `expectedPackageId` echo the request this result answers.
     void grindAnchorMarked(qint64 shotId, const QString& side, const QString& error,
                            bool replacePair, qint64 expectedPackageId);
-    void grindAnchorCleared(qint64 packageId, const QString& side, bool ok);
     void grindCalibrationChanged(qint64 packageId);
     void packageReady(qint64 packageId, const QVariantMap& package);
     void packageFailed(qint64 packageId, const QString& reason);

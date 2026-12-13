@@ -595,21 +595,6 @@ bool SettingsNetwork::itemIsConfigured(const QString& itemId) const {
     return LayoutSnapshot(getLayoutObject()).itemIsConfigured(itemId);
 }
 
-bool SettingsNetwork::hasItemType(const QString& type) const {
-    QJsonObject layout = getLayoutObject();
-    QJsonObject zones = layout["zones"].toObject();
-
-    for (const QString& zoneName : zones.keys()) {
-        QJsonArray items = zones[zoneName].toArray();
-        for (const QJsonValue& val : items) {
-            if (val.toObject()["type"].toString() == type) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 int SettingsNetwork::getZoneYOffset(const QString& zoneName) const {
     return LayoutSnapshot(getLayoutObject()).zoneYOffset(zoneName);
 }

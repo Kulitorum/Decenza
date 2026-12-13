@@ -1,11 +1,11 @@
 #include <QtTest>
-#include <QSignalSpy>
 
 #include "machine/machinestate.h"
 #include "ble/de1device.h"
 #include "core/settings.h"
 #include "core/settings_brew.h"
 #include "mocks/MockScaleDevice.h"
+#include "mocks/MockTransport.h"
 
 // Test SAV (stop-at-volume) logic across all 4 profile types.
 // Uses DECENZA_TESTING friend access to manipulate private state directly.
@@ -17,12 +17,14 @@ private:
     // Helper: set up a MachineState ready for SAV testing.
     // Returns the MachineState with espresso-like state configured.
     struct TestFixture {
+        MockTransport transport;
         DE1Device device;
         Settings settings;
         MockScaleDevice scale;
         MachineState state{&device};
 
         TestFixture() {
+            device.setTransport(&transport);
             state.setSettings(&settings);
             state.setScale(&scale);
         }
@@ -85,11 +87,10 @@ private slots:
         // No scale configured — SAV should fire for all profile types
         f.settings.setScaleAddress("");
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.addPourVolume(36.0);
         f.state.checkStopAtVolume();
 
-        QCOMPARE(spy.count(), 1);
+        QVERIFY(f.state.wasVolumeStopped());
     }
 
     // ===== SAV disabled when targetVolume == 0 =====
@@ -107,11 +108,10 @@ private slots:
         TestFixture f;
         f.prepareForSAV(profileType, 0.0);
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.addPourVolume(100.0);
         f.state.checkStopAtVolume();
 
-        QCOMPARE(spy.count(), 0);
+        QVERIFY(!f.state.wasVolumeStopped());
     }
 
     // ===== SAV disabled before tare completes =====
@@ -122,11 +122,10 @@ private slots:
         f.state.m_tareCompleted = false;  // Tare not done yet
         f.settings.setScaleAddress("");
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.addPourVolume(40.0);
         f.state.checkStopAtVolume();
 
-        QCOMPARE(spy.count(), 0);
+        QVERIFY(!f.state.wasVolumeStopped());
     }
 
     // ===== SAV fires only once =====
@@ -136,12 +135,13 @@ private slots:
         f.prepareForSAV("settings_2c", 36.0);
         f.settings.setScaleAddress("");
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.addPourVolume(40.0);
         f.state.checkStopAtVolume();
+        QVERIFY(f.state.wasVolumeStopped());
+        const qsizetype stopWrites = f.transport.writes.size();
+        QVERIFY(stopWrites > 0);
         f.state.checkStopAtVolume();  // Second call — should not fire again
-
-        QCOMPARE(spy.count(), 1);
+        QCOMPARE(f.transport.writes.size(), stopWrites);
     }
 
     // ===== SAV uses raw comparison, no lag compensation =====
@@ -151,18 +151,17 @@ private slots:
         f.prepareForSAV("settings_2c", 36.0);
         f.settings.setScaleAddress("");
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         // Just below target — should NOT fire (no lag compensation to trigger early)
         f.addPourVolume(35.9);
         f.state.checkStopAtVolume();
 
-        QCOMPARE(spy.count(), 0);
+        QVERIFY(!f.state.wasVolumeStopped());
 
         // At target — should fire
         f.addPourVolume(36.0);
         f.state.checkStopAtVolume();
 
-        QCOMPARE(spy.count(), 1);
+        QVERIFY(f.state.wasVolumeStopped());
     }
 
     // ===== Basic profiles: SAV skipped when scale configured =====
@@ -179,11 +178,10 @@ private slots:
         f.prepareForSAV(profileType, 36.0);
         f.settings.setScaleAddress("AA:BB:CC:DD:EE:FF");
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.addPourVolume(40.0);
         f.state.checkStopAtVolume();
 
-        QCOMPARE(spy.count(), 0);  // Skipped for basic profile + scale
+        QVERIFY(!f.state.wasVolumeStopped());  // Skipped for basic profile + scale
     }
 
     // ===== Basic profiles: SAV active when no scale configured =====
@@ -200,11 +198,10 @@ private slots:
         f.prepareForSAV(profileType, 36.0);
         f.settings.setScaleAddress("");
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.addPourVolume(40.0);
         f.state.checkStopAtVolume();
 
-        QCOMPARE(spy.count(), 1);  // Active — no scale to rely on
+        QVERIFY(f.state.wasVolumeStopped());  // Active — no scale to rely on
     }
 
     // ===== Advanced profiles: SAV active even with scale (unless ignoreVolumeWithScale) =====
@@ -222,11 +219,10 @@ private slots:
         f.settings.setScaleAddress("AA:BB:CC:DD:EE:FF");
         f.settings.brew()->setIgnoreVolumeWithScale(false);
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.addPourVolume(40.0);
         f.state.checkStopAtVolume();
 
-        QCOMPARE(spy.count(), 1);  // Advanced profiles: SAV active with scale
+        QVERIFY(f.state.wasVolumeStopped());  // Advanced profiles: SAV active with scale
     }
 
     // ===== ignoreVolumeWithScale: SAV skipped across all profile types =====
@@ -246,11 +242,10 @@ private slots:
         f.settings.setScaleAddress("AA:BB:CC:DD:EE:FF");
         f.settings.brew()->setIgnoreVolumeWithScale(true);
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.addPourVolume(40.0);
         f.state.checkStopAtVolume();
 
-        QCOMPARE(spy.count(), 0);  // User opted out of SAV for all profile types
+        QVERIFY(!f.state.wasVolumeStopped());  // User opted out of SAV for all profile types
     }
 
     // ===== ignoreVolumeWithScale: SAV active when ON but no scale configured =====
@@ -270,11 +265,10 @@ private slots:
         f.settings.setScaleAddress("");
         f.settings.brew()->setIgnoreVolumeWithScale(true);
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.addPourVolume(40.0);
         f.state.checkStopAtVolume();
 
-        QCOMPARE(spy.count(), 1);  // No scale configured — ignoreVolume has no effect
+        QVERIFY(f.state.wasVolumeStopped());  // No scale configured — ignoreVolume has no effect
     }
 
     // ===== ignoreVolumeWithScale: SAV active when OFF + scale configured =====
@@ -294,11 +288,10 @@ private slots:
         f.settings.setScaleAddress("AA:BB:CC:DD:EE:FF");
         f.settings.brew()->setIgnoreVolumeWithScale(false);
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.addPourVolume(40.0);
         f.state.checkStopAtVolume();
 
-        QCOMPARE(spy.count(), 1);  // Setting OFF — SAV still active for advanced profiles
+        QVERIFY(f.state.wasVolumeStopped());  // Setting OFF — SAV still active for advanced profiles
     }
 
     // ===== ignoreVolumeWithScale does NOT affect hot water SAV =====
@@ -310,12 +303,11 @@ private slots:
         f.settings.brew()->setWaterVolume(200);
         f.settings.brew()->setIgnoreVolumeWithScale(true);  // ON — but hot water should still work
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         // Safety net = max(200+50, 250) = 250
         f.addPourVolume(250.0);
         f.state.checkStopAtVolumeHotWater();
 
-        QCOMPARE(spy.count(), 1);  // Hot water SAV ignores the setting — safety net fires
+        QVERIFY(f.state.wasVolumeStopped());  // Hot water SAV ignores the setting — safety net fires
     }
 
     // ===== Hot Water SAV: safety net with scale (default volume) =====
@@ -327,17 +319,16 @@ private slots:
         f.settings.brew()->setWaterVolume(200);
         // Safety net = max(200+50, 250) = 250
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
 
         // Below 250 ml — should NOT fire
         f.addPourVolume(249.0);
         f.state.checkStopAtVolumeHotWater();
-        QCOMPARE(spy.count(), 0);
+        QVERIFY(!f.state.wasVolumeStopped());
 
         // At 250 ml — should fire
         f.addPourVolume(250.0);
         f.state.checkStopAtVolumeHotWater();
-        QCOMPARE(spy.count(), 1);
+        QVERIFY(f.state.wasVolumeStopped());
     }
 
     // ===== Hot Water SAV: safety net scales with large water volume =====
@@ -349,17 +340,16 @@ private slots:
         f.settings.brew()->setWaterVolume(300);
         // Safety net = max(300+50, 250) = 350
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
 
         // At 300 ml — should NOT fire (safety net is 350, not 250)
         f.addPourVolume(300.0);
         f.state.checkStopAtVolumeHotWater();
-        QCOMPARE(spy.count(), 0);
+        QVERIFY(!f.state.wasVolumeStopped());
 
         // At 350 ml — should fire
         f.addPourVolume(350.0);
         f.state.checkStopAtVolumeHotWater();
-        QCOMPARE(spy.count(), 1);
+        QVERIFY(f.state.wasVolumeStopped());
     }
 
     // ===== Hot Water SAV: waterVolume target without scale =====
@@ -370,15 +360,14 @@ private slots:
         f.settings.setScaleAddress("");
         f.settings.brew()->setWaterVolume(200);
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
 
         f.addPourVolume(199.0);
         f.state.checkStopAtVolumeHotWater();
-        QCOMPARE(spy.count(), 0);
+        QVERIFY(!f.state.wasVolumeStopped());
 
         f.addPourVolume(200.0);
         f.state.checkStopAtVolumeHotWater();
-        QCOMPARE(spy.count(), 1);
+        QVERIFY(f.state.wasVolumeStopped());
     }
 
     // ===== Hot Water SAV: tare guard =====
@@ -390,11 +379,10 @@ private slots:
         f.settings.setScaleAddress("");
         f.settings.brew()->setWaterVolume(200);
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.addPourVolume(300.0);
         f.state.checkStopAtVolumeHotWater();
 
-        QCOMPARE(spy.count(), 0);
+        QVERIFY(!f.state.wasVolumeStopped());
     }
 
     // ===== Hot Water SAV fires only once =====
@@ -405,13 +393,14 @@ private slots:
         f.settings.setScaleAddress("");
         f.settings.brew()->setWaterVolume(200);
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.addPourVolume(200.0);
         f.state.checkStopAtVolumeHotWater();
+        QVERIFY(f.state.wasVolumeStopped());
+        const qsizetype stopWrites = f.transport.writes.size();
+        QVERIFY(stopWrites > 0);
         f.addPourVolume(210.0);
         f.state.checkStopAtVolumeHotWater();
-
-        QCOMPARE(spy.count(), 1);
+        QCOMPARE(f.transport.writes.size(), stopWrites);
     }
 
     // ===== Hot Water SAV disabled when waterVolume == 0 =====
@@ -422,11 +411,10 @@ private slots:
         f.settings.setScaleAddress("");
         f.settings.brew()->setWaterVolume(0);
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.addPourVolume(500.0);
         f.state.checkStopAtVolumeHotWater();
 
-        QCOMPARE(spy.count(), 0);
+        QVERIFY(!f.state.wasVolumeStopped());
     }
 
     // ===== Hot Water volume routing: flow goes to pourVolume via onFlowSample =====
@@ -458,14 +446,13 @@ private slots:
         f.settings.setScaleAddress("");
         f.settings.brew()->setWaterVolume(100);
 
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
 
         // Feed flow samples that accumulate to 100 ml
         for (int i = 0; i < 20; i++) {
             f.state.onFlowSample(5.0, 1.0);  // 5 ml per sample
         }
 
-        QCOMPARE(spy.count(), 1);  // Should fire when pourVolume reaches 100 ml
+        QVERIFY(f.state.wasVolumeStopped());  // Should fire when pourVolume reaches 100 ml
         QVERIFY(f.state.m_pourVolume >= 100.0);
     }
 
@@ -537,11 +524,10 @@ private slots:
         QVERIFY(!f.state.m_stopAtVolumeTriggered);
 
         // Second shot: SAV should fire again at target
-        QSignalSpy spy(&f.state, &MachineState::targetVolumeReached);
         f.state.m_tareCompleted = true;
         f.addPourVolume(36.0);
         f.state.checkStopAtVolume();
-        QCOMPARE(spy.count(), 1);  // SAV fires on the second shot too
+        QVERIFY(f.state.wasVolumeStopped());  // SAV fires on the second shot too
     }
 
     // ===== Volume bucketing: preinfusion → pouring transition =====

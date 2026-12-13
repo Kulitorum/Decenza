@@ -152,7 +152,6 @@ public:
     Q_INVOKABLE void removeItem(const QString& itemId, const QString& zone);
     Q_INVOKABLE void reorderItem(const QString& zoneName, int fromIndex, int toIndex);
     Q_INVOKABLE void resetLayoutToDefault();
-    Q_INVOKABLE bool hasItemType(const QString& type) const;
     Q_INVOKABLE int getZoneYOffset(const QString& zoneName) const;
     Q_INVOKABLE void setZoneYOffset(const QString& zoneName, int offset);
     Q_INVOKABLE double getZoneScale(const QString& zoneName) const;

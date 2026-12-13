@@ -577,9 +577,9 @@ private slots:
             {"espressoDeclineTime",           p.espressoDeclineTime()},
             {"pressureEnd",                   p.pressureEnd()},
             {"flowProfileHold",               p.flowProfileHold()},
-            {"flowProfileHoldTime",           p.flowProfileHoldTime()},
+            {"flowProfileHoldTime",           p.m_flowProfileHoldTime},
             {"flowProfileDecline",            p.flowProfileDecline()},
-            {"flowProfileDeclineTime",        p.flowProfileDeclineTime()},
+            {"flowProfileDeclineTime",        p.m_flowProfileDeclineTime},
             {"minimumPressure",               p.minimumPressure()},
             {"targetWeight",                  p.targetWeight()},
             {"targetVolume",                  p.targetVolume()},
@@ -814,10 +814,10 @@ private slots:
         // how the five A-Flow built-ins came to carry byte-identical 88 °C / 25 s /
         // 4 g blocks matching none of their own frames.
         //
-        // Conditional on hasProfileParams(), never unconditional. An unconditional
+        // Conditional on m_hasProfileParams, never unconditional. An unconditional
         // exemption for `recipe` is exactly the blind spot this corpus exists to
         // close — it would stay green through a change that dropped a REAL block.
-        if (!tcl.hasProfileParams())
+        if (!tcl.m_hasProfileParams)
             lost.removeAll(QStringLiteral("recipe"));
 
         QVERIFY2(lost.isEmpty(),

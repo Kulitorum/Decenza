@@ -1302,7 +1302,6 @@ void MachineState::checkStopAtVolume() {
     // from the flow sensor, and de1app uses a raw comparison intentionally.
     if (m_pourVolume >= target) {
         m_stopAtVolumeTriggered = true;
-        emit targetVolumeReached();
 
         DIAG_DEBUG(SHOT, "MachineState") << "Target pour volume reached -" << m_pourVolume
                  << "ml (preinfusion:" << m_preinfusionVolume << "ml, total:" << m_cumulativeVolume << "ml) /" << target << "ml";
@@ -1338,7 +1337,6 @@ void MachineState::checkStopAtVolumeHotWater() {
 
     if (m_pourVolume >= target) {
         m_stopAtVolumeTriggered = true;
-        emit targetVolumeReached();
 
         DIAG_DEBUG(DE1, "MachineState") << "Hot water volume stop -" << m_pourVolume
                  << "ml /" << target << "ml"

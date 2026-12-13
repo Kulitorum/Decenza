@@ -12,7 +12,7 @@ Settings (C++)                    IdlePage (QML)
   addItem() / removeItem()       ├── centerStatusItems
   moveItem() / reorderItem()     ├── centerTopItems
   resetLayoutToDefault()         ├── centerMiddleItems
-  hasItemType()                  ├── bottomLeftItems
+                                  ├── bottomLeftItems
                                   └── bottomRightItems
                                         │
                                         ▼
@@ -97,7 +97,6 @@ Each item has a `type` (widget type string) and `id` (unique instance identifier
 | `moveItem(itemId, fromZone, toZone, toIndex)` | Moves item between zones |
 | `reorderItem(zoneName, fromIndex, toIndex)` | Swaps item position within a zone |
 | `resetLayoutToDefault()` | Clears stored layout (reverts to `defaultLayoutJson()`) |
-| `hasItemType(type)` | Returns true if any zone contains an item of this type |
 | `generateItemId(type)` | Creates unique ID like `"steam2"` by finding max existing number |
 
 All mutating methods call `saveLayoutObject()` which persists to QSettings and emits `layoutConfigurationChanged`.
@@ -322,5 +321,4 @@ All layout-related logging is tagged with `[IdlePage]` for easy filtering. Loggi
 ## Pending Work
 
 - **StatusBar customization**: The plan includes making the StatusBar show custom content on IdlePage (replacing default left/right with `topLeft`/`topRight` zone items). Currently the top zones render inside IdlePage itself, not in the system StatusBar.
-- **Visibility toggle replacement**: `Settings.showHistoryButton` and `Settings.autoFavoritesEnabled` should be replaced with `Settings.hasItemType("history")` and `Settings.hasItemType("autofavorites")` respectively.
 - **Debug logging cleanup**: `[IdlePage]` logging in LayoutItemDelegate, LayoutBarZone, LayoutCenterZone, and IdlePage should be removed once the system is stable.

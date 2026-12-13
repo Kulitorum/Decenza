@@ -200,10 +200,8 @@ void EquipmentService::requestSetGrindAnchor(qint64 shotId, const QString& side,
 
 void EquipmentService::requestClearGrindAnchor(qint64 packageId, const QString& side)
 {
-    const QString requestId = newRequestId();
-    m_grindWrites.insert(requestId, {side});
     send(QStringLiteral("clearGrindAnchor"), packageId, {{QStringLiteral("side"), side}},
-         {}, false, requestId);
+         {}, false, {});
 }
 
 void EquipmentService::createPackage(const QVariantMap& fields, bool apply, const QString& requestId)
@@ -243,10 +241,7 @@ void EquipmentService::report(const QString& requestId, const QString& operation
         const GrindWrite write = m_grindWrites.take(requestId);
         emit grindAnchorMarked(id, write.side, success ? QString() : reason,
                                write.replacePair, write.expectedPackageId);
-        return;
     }
-    if (operation == QStringLiteral("clearGrindAnchor"))
-        emit grindAnchorCleared(id, m_grindWrites.take(requestId).side, success);
 }
 void EquipmentService::failPending()
 {

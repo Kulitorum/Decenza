@@ -169,17 +169,6 @@ void SettingsApp::removeFavoriteProfile(int index) {
     }
 }
 
-QVariantMap SettingsApp::getFavoriteProfile(int index) const {
-    QByteArray data = m_settings.value("profile/favorites").toByteArray();
-    QJsonDocument doc = QJsonDocument::fromJson(data);
-    QJsonArray arr = doc.array();
-
-    if (index >= 0 && index < arr.size()) {
-        return arr[index].toObject().toVariantMap();
-    }
-    return QVariantMap();
-}
-
 bool SettingsApp::isFavoriteProfile(const QString& filename) const {
     QByteArray data = m_settings.value("profile/favorites").toByteArray();
     QJsonDocument doc = QJsonDocument::fromJson(data);
