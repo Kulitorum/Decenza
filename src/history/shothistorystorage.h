@@ -19,6 +19,7 @@
 
 #include <QtQmlIntegration/qqmlintegration.h>
 
+namespace VisualizerSync { struct ShotLink; }
 class QSqlQuery;
 class QThread;
 class SerialDbWorker;
@@ -384,14 +385,16 @@ public:
     // `written` gets the metadata keys written and `previous` their old values;
     // a shot deleted here is a successful no-op. False on a database failure.
     static bool applyVisualizerPullStatic(QSqlDatabase& db, qint64 shotId, const QVariantMap& remote,
-                                          QVariantMap* written, QVariantMap* previous);
-    // As above on the DB worker, then done(ok) on the main thread. A shot that
+                                          QVariantMap* written, QVariantMap* previous,
+                                          const VisualizerSync::ShotLink* link = nullptr);
+    // As above on the DB worker, then done(ok, moved) on the main thread. A shot that
     // changed emits historyDataChanged and shotPulledFromVisualizer — never
     // shotMetadataUpdated, whose listeners take it as the result of their own write.
-    void requestApplyVisualizerPull(qint64 shotId, const QVariantMap& remote, std::function<void(bool ok)> done);
+    void requestApplyVisualizerPull(const VisualizerSync::ShotLink& link, const QVariantMap& remote,
+                                    std::function<void(bool ok, bool moved)> done);
     // The local shot linked to each of `visualizerIds`, for those linked here.
     static bool shotIdsForVisualizerIdsStatic(QSqlDatabase& db, const QStringList& visualizerIds,
-                                              QHash<QString, qint64>* out);
+                                              QHash<QString, VisualizerSync::ShotLink>* out);
 
     // Async: fetch most recent shot ID on background thread, emits mostRecentShotIdReady()
     Q_INVOKABLE void requestMostRecentShotId();

@@ -15,6 +15,11 @@
 
 #include "history/shothistorystorage.h"
 #include "network/visualizersync.h"
+#include "network/visualizershotsync.h"
+#include "network/visualizeruploader.h"
+#include "core/settings_visualizer.h"
+#include "core/settings_upload.h"
+#include "mocks/ScriptedNetworkAccessManager.h"
 #include "history/shotwaterresult.h"
 #include "history/coffeebagstorage.h"
 #include "history/recipestorage.h"
@@ -784,6 +789,321 @@ private slots:
             QVERIFY(q.next());
             QCOMPARE(q.value(0).toString(), QStringLiteral("sour"));  // unchanged
             QCOMPARE(q.value(1).toInt(), 80);                          // written
+        });
+    }
+
+    void visualizerBag_scheduledAndReview()
+    {
+        const QString path = freshDbPath();
+        ShotHistoryStorage shots;
+        QVERIFY(shots.initialize(path));
+        CoffeeBagStorage bags;
+        bags.initialize(path);
+        Settings settings;
+        settings.visualizer()->setVisualizerUsername("fixture");
+        settings.visualizer()->setVisualizerPassword("fixture");
+        settings.visualizer()->setVisualizerEnabled(true);
+        settings.upload()->setAutoUpdate(true);
+        ScriptedNam network;
+        VisualizerUploader uploader(&network, &settings);
+        VisualizerShotSync sync(&uploader, &shots, &bags, nullptr, &network, &settings);
+        // Let each scripted response immediately release the next request.
+        connect(&network, &QNetworkAccessManager::finished, &uploader, [&](QNetworkReply*) {
+            uploader.m_nextApiSlotMs = 0;
+        });
+        const QString a = "aa000000-0000-4000-8000-000000000001";
+        const QString b = "bb000000-0000-4000-8000-000000000002";
+        const QString r = "cc000000-0000-4000-8000-000000000003";
+        auto json = [](const QJsonObject& obj) { return QJsonDocument(obj).toJson(QJsonDocument::Compact); };
+        auto page = [&](const QJsonArray& rows) {
+            return json({{"paging", QJsonObject{{"pages", 1}}}, {"data", rows}});
+        };
+        QJsonObject original{{"id", a}, {"roaster_id", r}, {"name", "Old"}, {"archived_at", QJsonValue::Null}};
+        QJsonObject target{{"id", b}, {"roaster_id", r}, {"name", "B"}, {"archived_at", QJsonValue::Null}};
+        const QByteArray brand = json({{"id", r}, {"name", "Roaster"}});
+        const QByteArray shot = json({{"id", "s1"}, {"coffee_bag_id", b}, {"bean_type", "Recipe title"}});
+        network.responses = {{page({original})}, {json(original)}, {brand}};
+        sync.refreshBags();
+        QTRY_VERIFY(!sync.m_running);
+        QCOMPARE(network.requests.size(), 3);
+        QCOMPARE(network.requests.last().url().path(), "/api/roasters/" + r);
+        qint64 shotId = 0;
+        withRawDb(path, "viz_inventory", [&](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            for (int i = 1; i <= 4; ++i) {
+                QVERIFY(q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, visualizer_id, bean_values_id) "
+                                  "SELECT ?, ?, 'Recipe title', 25, ?, current_values_id FROM coffee_bags"));
+                q.addBindValue(QString("fixture-%1").arg(i));
+                q.addBindValue(1000 + i);
+                q.addBindValue(QString("s%1").arg(i));
+                QVERIFY(q.exec());
+                QCOMPARE(q.numRowsAffected(), 1);
+                if (i == 1) shotId = q.lastInsertId().toLongLong();
+            }
+        });
+        QVERIFY(shotId > 0);
+        QSignalSpy pulled(&shots, &ShotHistoryStorage::shotPulledFromVisualizer);
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        QJsonArray rows;
+        for (int i = 1; i <= 4; ++i)
+            rows.append(QJsonObject{{"id", QString("s%1").arg(i)}, {"clock", 1000 + i}, {"updated_at", now}});
+        const QByteArray changed = page(rows);
+        network.responses = {{changed}, {shot}, {{}, QNetworkReply::ConnectionRefusedError}};
+        AppSettings store;
+        store.remove("visualizer/pullCursorWithBags");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(".*Visualizer sync failed.*"));
+        sync.start();
+        QTRY_VERIFY(!sync.m_running);
+        QVERIFY(!store.contains("visualizer/pullCursorWithBags"));
+        QCOMPARE(pulled.size(), 0);
+        // One detail and roaster lookup for the whole reassignment. Record the
+        // counters at the inventory list request, before endPass resets them.
+        QStringList examples;
+        QList<int> moves;
+        connect(&network, &QNetworkAccessManager::finished, &sync, [&](QNetworkReply* reply) {
+            if (reply->url().path() == "/api/coffee_bags") {
+                examples << sync.m_example;
+                moves << sync.m_moved;
+            }
+        });
+        auto pass = [&](bool first) {
+            network.responses = {{changed}, {shot}};
+            if (first) {
+                network.responses.append({json(target)});
+                network.responses.append({brand});
+            }
+            for (int i = 2; i <= 4; ++i)
+                network.responses.append({json({{"id", QString("s%1").arg(i)}, {"coffee_bag_id", b}})});
+            network.responses.append({page({original, target})});
+            network.responses.append({json(original)});
+            network.responses.append({json(target)});
+            sync.start();
+            QTRY_VERIFY(!sync.m_running);
+            QVERIFY(network.responses.isEmpty());
+            QCOMPARE(pulled.size(), 4);
+            QCOMPARE(pulled.last()[2].toMap().value("beanType").toString(), QString("B"));
+            QCOMPARE(store.value("visualizer/pullCursorWithBags").toLongLong(), now);
+        };
+        pass(true);
+        pass(false);
+        QCOMPARE(moves, QList<int>({4, 0}));
+        QCOMPARE(examples.first().count("shot="), 1);
+        QVERIFY(examples.last().isEmpty());
+
+        // Review follows a reassignment outside the list window. The label
+        // changed on the destination before the next inventory pass.
+        original["name"] = "Latest";
+        const QByteArray back = json({{"id", "s1"}, {"coffee_bag_id", a}});
+        network.responses = {{back}, {json(original)}};
+        sync.refreshShot(shotId);
+        QTRY_COMPARE(pulled.size(), 5);
+        QCOMPARE(pulled.last()[2].toMap().value("beanType").toString(), QString("Latest"));
+        QCOMPARE(store.value("visualizer/pullCursorWithBags").toLongLong(), now);
+
+        // A stale reply or a disabled account must not start a bag lookup.
+        for (int condition = 0; condition < 3; ++condition) {
+            const auto count = network.requests.size();
+            network.responses = {{shot, QNetworkReply::NoError, 150}};
+            if (condition == 2) uploader.m_cmState = VisualizerUploader::CmState::PremiumNoCm;
+            sync.refreshShot(shotId);
+            QTRY_COMPARE(network.requests.size(), count + 1);
+            if (condition == 0) ++uploader.m_shotPushGeneration[shotId];
+            if (condition == 1) settings.visualizer()->setVisualizerUsername("another");
+            QTRY_VERIFY(network.findChildren<QNetworkReply*>().isEmpty());
+            settings.visualizer()->setVisualizerUsername("fixture");
+            QCOMPARE(network.requests.size(), count + 1);
+            QCOMPARE(pulled.size(), 5);
+        }
+        QTRY_VERIFY(shots.isDbWorkIdle() && bags.isDbWorkIdle());
+        for (const auto& body : network.requestBodies)
+            QVERIFY(body.isEmpty());
+    }
+
+    // Cross every local bean edit with independent rating and note edits.
+    // Use a real recipe foreign key so a live recipe rename is visible separately
+    // from both the label supplied by the shot API and the recorded coffee.
+    void visualizerBag_mixedEdits()
+    {
+        namespace V = VisualizerSync;
+        const QString path = freshDbPath();
+        { ShotHistoryStorage s; initAndClose(path, s); }
+        withRawDb(path, "viz_mixed", [&](QSqlDatabase& db) {
+            CoffeeBag a;
+            a.roasterName = "Roaster";
+            a.coffeeName = "Coffee A";
+            a.visualizerBagId = "aa000000-0000-4000-8000-000000000001";
+            CoffeeBag b = a;
+            b.coffeeName = "Coffee B";
+            b.visualizerBagId = "bb000000-0000-4000-8000-000000000002";
+            const auto aId = CoffeeBagStorage::insertBagStatic(db, a);
+            const auto bId = CoffeeBagStorage::insertBagStatic(db, b);
+            QVERIFY(aId > 0 && bId > 0);
+            const auto snapshot = CoffeeBagStorage::currentValuesIdStatic(db, aId);
+            QSqlQuery q(db);
+            QVERIFY(q.exec("INSERT INTO recipes (name, profile_title, drink_type, archived) "
+                           "VALUES ('Morning', 'P', 'espresso', 0)"));
+            const auto recipeId = q.lastInsertId();
+            QVERIFY(q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, visualizer_id, "
+                              "bean_values_id, recipe_id, enjoyment, espresso_notes) "
+                              "VALUES ('mixed', 1000, 'P', 25, 'remote', ?, ?, 65, 'Local')"));
+            q.addBindValue(snapshot);
+            q.addBindValue(recipeId);
+            QVERIFY(q.exec());
+            const auto shotId = q.lastInsertId().toLongLong();
+            QHash<QString, V::ShotLink> links;
+            QVERIFY(ShotHistoryStorage::shotIdsForVisualizerIdsStatic(db, {"remote"}, &links));
+            auto link = links.value("remote");
+            QCOMPARE(link.shotId, shotId);
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, aId, {{"coffeeName", "Later label"}}));
+            QVERIFY(q.prepare("UPDATE recipes SET name = 'Evening' WHERE id = ?"));
+            q.addBindValue(recipeId);
+            QVERIFY(q.exec());
+
+            const QList<quint32> beans{0, V::BeanBrand, V::BeanType, V::RoastDate, V::RoastLevel,
+                                       V::CanonicalBean, V::CoffeeBag};
+            const QList<quint32> scalars{0, V::Enjoyment, V::EspressoNotes, V::Enjoyment | V::EspressoNotes};
+            for (const auto& destination : {QString(), a.visualizerBagId, b.visualizerBagId}) {
+                link.toBag = destination;
+                const auto remote = V::remoteShotValues({{"coffee_bag_id", destination}, {"bean_type", "Morning"},
+                                                         {"bean_brand", "Wrong"}, {"espresso_enjoyment", 90},
+                                                         {"espresso_notes", "<p>Remote</p>"}});
+                for (auto bean : beans) {
+                    for (auto scalar : scalars) {
+                        QVERIFY(q.prepare("UPDATE shots SET bean_values_id = ?, visualizer_dirty = ?, "
+                                          "enjoyment = 65, espresso_notes = 'Local' WHERE id = ?"));
+                        q.addBindValue(snapshot);
+                        q.addBindValue(bean | scalar);
+                        q.addBindValue(shotId);
+                        QVERIFY(q.exec());
+                        QVariantMap written, before;
+                        QVERIFY(ShotHistoryStorage::applyVisualizerPullStatic(db, shotId, remote, &written, &before, &link));
+                        const bool moves = !bean && destination == b.visualizerBagId;
+                        QCOMPARE(written.contains("bagId"), moves);
+                        QVERIFY(q.exec("SELECT v.coffee_name, v.roaster_name, r.name, s.enjoyment, s.espresso_notes, "
+                                       "s.visualizer_dirty FROM shots s JOIN bean_values v ON v.id = s.bean_values_id "
+                                       "JOIN recipes r ON r.id = s.recipe_id WHERE s.visualizer_id = 'remote'"));
+                        QVERIFY(q.next());
+                        QCOMPARE(q.value(0).toString(), moves ? b.coffeeName : a.coffeeName);
+                        QCOMPARE(q.value(1).toString(), a.roasterName);
+                        QCOMPARE(q.value(2).toString(), QString("Evening"));
+                        QCOMPARE(q.value(3).toInt(), scalar & V::Enjoyment ? 65 : 90);
+                        QCOMPARE(q.value(4).toString(), scalar & V::EspressoNotes ? QString("Local") : QString("Remote"));
+                        QCOMPARE(q.value(5).toUInt(), bean | scalar);
+                        q.finish();
+                    }
+                }
+            }
+            // A duplicate link appearing between the network lookup and the
+            // write makes either end ambiguous. Still take the unrelated score.
+            QVERIFY(q.prepare("UPDATE shots SET bean_values_id = ?, visualizer_dirty = 0 WHERE id = ?"));
+            q.addBindValue(snapshot);
+            q.addBindValue(shotId);
+            QVERIFY(q.exec());
+            for (const auto& duplicate : {a, b}) {
+                const auto extra = CoffeeBagStorage::insertBagStatic(db, duplicate);
+                QVERIFY(extra > 0);
+                QVERIFY(q.exec("UPDATE shots SET enjoyment = 65"));
+                link.toBag = b.visualizerBagId;
+                QVariantMap written, before;
+                QVERIFY(ShotHistoryStorage::applyVisualizerPullStatic(db, shotId, {{"enjoyment", 90}}, &written, &before, &link));
+                QCOMPARE(written.keys(), QStringList{"enjoyment"});
+                QVERIFY(q.exec("UPDATE coffee_bags SET visualizer_bag_id = NULL WHERE id = " + QString::number(extra)));
+            }
+
+            // A late answer for the old upload must not even change the rating.
+            QVERIFY(q.exec("UPDATE shots SET visualizer_id = 'replacement', enjoyment = 65"));
+            QVariantMap written, before;
+            QVERIFY(ShotHistoryStorage::applyVisualizerPullStatic(db, shotId, {{"enjoyment", 90}}, &written, &before, &link));
+            QVERIFY(written.isEmpty());
+            QVERIFY(q.exec("SELECT enjoyment, bean_values_id FROM shots WHERE visualizer_id = 'replacement'"));
+            QVERIFY(q.next());
+            QCOMPARE(q.value(0).toInt(), 65);
+            QCOMPARE(q.value(1).toLongLong(), snapshot);
+            q.finish();
+        });
+    }
+
+    void visualizerBag_movesOnlyCorrectedShots()
+    {
+        const QString path = freshDbPath();
+        { ShotHistoryStorage s; initAndClose(path, s); }
+        withRawDb(path, "viz_assignment", [&](QSqlDatabase& db) {
+            using Result = CoffeeBagStorage::LinkResult;
+            CoffeeBag source;
+            source.roasterName = "Roaster";
+            source.coffeeName = "Original";
+            source.visualizerBagId = "aa000000-0000-4000-8000-000000000001";
+            const qint64 sourceId = CoffeeBagStorage::insertBagStatic(db, source);
+            QVERIFY(sourceId > 0);
+            const qint64 original = CoffeeBagStorage::currentValuesIdStatic(db, sourceId);
+            const QString target = "bb000000-0000-4000-8000-000000000002";
+            const QString brand = "cc000000-0000-4000-8000-000000000003";
+            QJsonObject detail{{"id", target}, {"roaster_id", brand}, {"name", "Original"},
+                               {"archived_at", "2026-08-10T12:00:00Z"}};
+            const QJsonObject roaster{{"id", brand}, {"name", "Roaster"}};
+            auto resolve = [&] {
+                return CoffeeBagStorage::resolveVisualizerBagStatic(db, target, VisualizerSync::importedBag(detail, roaster));
+            };
+            QCOMPARE(resolve(), Result::Conflict);
+            detail["name"] = "Corrected";
+            QCOMPARE(resolve(), Result::Imported);
+            QCOMPARE(resolve(), Result::Linked);
+            QSqlQuery q(db);
+            QVERIFY(q.exec("SELECT id, current_values_id, in_inventory FROM coffee_bags WHERE id <> " + QString::number(sourceId)));
+            QVERIFY(q.next());
+            const qint64 targetId = q.value(0).toLongLong();
+            const qint64 corrected = q.value(1).toLongLong();
+            QVERIFY(!q.value(2).toBool());
+            QVERIFY(!q.next());
+
+            QStringList ids;
+            for (int i = 0; i < 6; ++i) {
+                ids << QString("shot-%1").arg(i);
+                QVERIFY(q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
+                                  "visualizer_id, bean_values_id) VALUES (?, ?, 'Recipe title', 25, ?, ?)"));
+                q.addBindValue(ids.last());
+                q.addBindValue(2000 + i);
+                q.addBindValue(ids.last());
+                q.addBindValue(original);
+                QVERIFY(q.exec());
+            }
+            QHash<QString, VisualizerSync::ShotLink> links;
+            QVERIFY(ShotHistoryStorage::shotIdsForVisualizerIdsStatic(db, ids, &links));
+            QCOMPARE(links.size(), 6);
+            QVariantMap written, previous;
+            for (int i = 0; i < 5; ++i) {
+                auto link = links.value(ids[i]);
+                QCOMPARE(link.fromBag, source.visualizerBagId);
+                link.toBag = target;
+                if (i == 4)
+                    QVERIFY(ShotHistoryStorage::markVisualizerDirtyStatic(db, link.shotId, VisualizerSync::CoffeeBag));
+                QVERIFY(ShotHistoryStorage::applyVisualizerPullStatic(db, link.shotId, {{"enjoyment", 75}},
+                                                                      &written, &previous, &link));
+                QCOMPARE(written.value("enjoyment").toInt(), 75);
+                if (i == 4) {
+                    QVERIFY(!written.contains("bagId"));
+                    continue;
+                }
+                QCOMPARE(previous.value("beanType").toString(), QString("Original"));
+                QCOMPARE(written.value("beanType").toString(), QString("Corrected"));
+                QCOMPARE(written.value("bagId").toLongLong(), targetId);
+                QVERIFY(ShotHistoryStorage::applyVisualizerPullStatic(db, link.shotId, {}, &written, &previous, &link));
+                QVERIFY(written.isEmpty());
+            }
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, targetId, {{"coffeeName", "New label"}}));
+            QVERIFY(CoffeeBagStorage::currentValuesIdStatic(db, targetId) != corrected);
+            QVERIFY(ShotHistoryStorage::shotIdsForVisualizerIdsStatic(db, ids, &links));
+            auto same = links.value(ids.first());
+            same.toBag = target;
+            QVERIFY(ShotHistoryStorage::applyVisualizerPullStatic(db, same.shotId, {}, &written, &previous, &same));
+            QVERIFY(written.isEmpty());
+            QVERIFY(q.exec("SELECT bean_values_id, visualizer_dirty, profile_name FROM shots ORDER BY timestamp"));
+            for (int i = 0; i < 6; ++i) {
+                QVERIFY(q.next());
+                QCOMPARE(q.value(0).toLongLong(), i < 4 ? corrected : original);
+                QCOMPARE(q.value(1).toUInt(), i == 4 ? quint32(VisualizerSync::CoffeeBag) : 0u);
+                QCOMPARE(q.value(2).toString(), QString("Recipe title"));
+            }
         });
     }
 

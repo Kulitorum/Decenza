@@ -289,7 +289,8 @@ public:
     // bagPulledFromVisualizer and the inventory lifecycle signals — never
     // bagUpdated, whose listeners take it as the result of their own write, nor
     // bagVisualizerFieldsChanged, since pushing the values back would only echo.
-    void requestApplyVisualizerPull(qint64 bagId, std::function<VisualizerSync::BagPull(const QVariantMap&)> decide);
+    void requestApplyVisualizerPull(qint64 bagId, std::function<VisualizerSync::BagPull(const QVariantMap&)> decide,
+                                    std::function<void(bool ok, bool renamed)> done = {});
     // Records remote values in coffee_bags.visualizer_seen, keyed by API name.
     static bool mergeVisualizerSeenStatic(QSqlDatabase& db, qint64 bagId, const QVariantMap& seen);
     // Stamp "the AI product-page search already ran for this bag" into the
@@ -379,6 +380,14 @@ public:
     // bag keys (roasterName, coffeeName, ...); keys with no bag value are dropped.
     static QVariantMap bagFieldsFromShotFields(const QVariantMap& shotFields);
 
+    // Empty fields probe the link. A second call after the network read
+    // checks again under the write lock before inserting a missing bag.
+    enum class LinkResult { Missing, Linked, Imported, Conflict, Failed };
+    static LinkResult resolveVisualizerBagStatic(QSqlDatabase& db, const QString& id, const QVariantMap& fields,
+                                                 qint64* linkedId = nullptr);
+    void requestResolveVisualizerBag(const QString& id, const QVariantMap& fields,
+                                     std::function<void(LinkResult, qint64)> done);
+
     // Inserts the bag and its current bean_values row (holding `beanNotes`).
     static qint64 insertBagStatic(QSqlDatabase& db, const CoffeeBag& bag, const QString& beanNotes = {});
     // A user's new bag (bag-inventory-view "A bag of an existing roast is reused"):
@@ -406,7 +415,7 @@ public:
     static bool updateBagFieldsStatic(QSqlDatabase& db, qint64 bagId, const QVariantMap& fields,
                                       QString* refusal = nullptr);
     static bool updateBagFieldsInTransaction(QSqlDatabase& db, qint64 bagId, const QVariantMap& fields,
-                                             QString* refusal = nullptr);
+                                             QString* refusal = nullptr, bool fromVisualizer = false);
     // The bag edit that gives the bag's current values the `bagKeys` of
     // `fromValuesId`, a row the bag owns, by the edit rule. Copied row to row,
     // so the bag's markers stay. False when the row is not the bag's.

@@ -197,6 +197,7 @@ public:
     {
         return state != CmState::NoCoffeeManagement && state != CmState::PremiumNoCm;
     }
+    bool bagPullAllowed() const { return bagEditPushAllowed(m_cmState); }
     // Shot history DB path — needed to read the uploaded shot's bag row and
     // persist visualizerBagId/visualizerRoasterId back. Set by MainController.
     void setLocalDbPath(const QString& dbPath) { m_localDbPath = dbPath; }
@@ -273,6 +274,9 @@ private slots:
     void onUpdateFinished(QNetworkReply* reply, const QString& visualizerId);
 
 private:
+#ifdef DECENZA_TESTING
+    friend class tst_DbMigration;
+#endif
     // PATCH `fields` (VisualizerSync::Field bits) of an already-uploaded shot;
     // false if nothing was sent.
     bool updateShotOnVisualizer(const QString& visualizerId, const ShotProjection& shotData, quint32 fields,

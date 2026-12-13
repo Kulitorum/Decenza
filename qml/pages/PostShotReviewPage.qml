@@ -1471,9 +1471,35 @@ T.Page {
         var state = captureEditState()
         var nb = clonePersistedShot(editShotData)
         var shownChanged = false
+        // A reassignment replaces one complete bean snapshot. Never combine a
+        // locally edited name with the other bag's dates or canonical link.
+        const moved = written.bagId !== undefined
+        const matchesBean = function(frame) {
+            return _fieldSpecs.every(function(field) {
+                return !field.bean || frame[field.state] === _asField(field, previous[field.meta])
+            })
+        }
+        const takeBean = moved && matchesBean(state)
+        const advanceOpening = takeBean && matchesBean(_reviewOpeningValues)
+        const frames = _undoStack.concat([_committedState])
+        const beanFrames = moved ? frames.filter(matchesBean) : []
+        if (moved) {
+            _bagRefreshRequestId = ""
+            nb.bagId = written.bagId
+            nb.beanBaseId = written.beanBaseId || ""
+            nb.beanNotes = written.beanNotes || ""
+            nb.frozenDate = written.frozenDate || ""
+            nb.defrostDate = written.defrostDate || ""
+            nb.openedDate = written.openedDate || ""
+            nb.storageHint = written.storageHint || ""
+            if (advanceOpening) {
+                _reviewOpeningValues.bagId = written.bagId
+                _reviewOpeningValues.beanBaseId = written.beanBaseId || ""
+            }
+        }
         for (let i = 0; i < _fieldSpecs.length; ++i) {
             let spec = _fieldSpecs[i]
-            if (!spec.pulled || written[spec.meta] === undefined) continue
+            if (!(spec.pulled || (moved && spec.bean)) || written[spec.meta] === undefined) continue
             let before = _asField(spec, previous[spec.meta])
             let after = _asField(spec, written[spec.meta])
             let baseline = _stored(spec, editShotData)
@@ -1481,17 +1507,17 @@ T.Page {
             let shown = (spec.meta === "doseWeight" && !(baseline > 0))
                 ? Number(RecipeContext.preferences.dyeBeanWeight || 0) : baseline
             nb[spec.shot] = written[spec.meta]
-            if (state[spec.state] === shown) {
+            if (spec.bean ? takeBean : state[spec.state] === shown) {
                 // A pull is not a correction made in this review. Advance the
                 // opening value only while the user has left that field alone.
-                if (_reviewOpeningValues[spec.state] === shown)
+                if (spec.bean ? advanceOpening : _reviewOpeningValues[spec.state] === shown)
                     _reviewOpeningValues[spec.state] = after
                 state[spec.state] = after
                 shownChanged = true
             }
-            let frames = _undoStack.concat([_committedState])
-            for (let f = 0; f < frames.length; ++f)
-                if (frames[f][spec.state] === before) frames[f][spec.state] = after
+            const targets = spec.bean ? beanFrames : frames
+            for (let f = 0; f < targets.length; ++f)
+                if (targets[f][spec.state] === before) targets[f][spec.state] = after
         }
         editShotData = nb
         if (!shownChanged) return

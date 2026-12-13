@@ -275,6 +275,85 @@ private slots:
         QVERIFY(!VisualizerSync::bagArchiveForPush(bag(true, neverSeen), now, &sent));
     }
 
+    void bag_nameAndDateRoundTrip()
+    {
+        using namespace VisualizerSync;
+        const QString original = "Original";
+        const QString shared = "Both";
+        const QString day = "2026-07-01";
+        const QString editedDay = "2026-07-02";
+        const QList<QJsonValue> names{QJsonValue::Undefined, QJsonValue::Null, " ", original, shared};
+        for (const auto& localName : {original, shared, QString("Local")}) {
+            for (const auto& name : names) {
+                for (bool localDate : {false, true}) {
+                    for (bool remoteDate : {false, true}) {
+                        QVariantMap seen{{"name", original}, {"roast_date", day}};
+                        QVariantMap bag{{"coffeeName", localName}, {"roastDate", localDate ? editedDay : day}};
+                        auto saveSeen = [&] {
+                            bag["visualizerSeen"] = QString::fromUtf8(
+                                QJsonDocument(QJsonObject::fromVariantMap(seen)).toJson(QJsonDocument::Compact));
+                        };
+                        saveSeen();
+                        QJsonObject remote{{"name", name}, {"roast_date", remoteDate ? editedDay : day}};
+                        const auto pull = bagFieldPullChanges(remote, bag);
+                        bag.insert(pull.fields);
+                        seen.insert(pull.seen);
+                        saveSeen();
+                        const bool renamed = name.toString() == shared;
+                        QCOMPARE(bag.value("coffeeName").toString(), localName == original && renamed ? shared : localName);
+                        QCOMPARE(bag.value("roastDate").toString(), localDate || remoteDate ? editedDay : day);
+                        QVariantMap sent;
+                        const auto push = bagPushBody(bag, &sent);
+                        const bool pushName = localName != original && !(renamed && localName == shared);
+                        QCOMPARE(push.contains("name"), pushName);
+                        if (pushName) QCOMPARE(push.value("name").toString(), localName);
+                        QCOMPARE(push.contains("roast_date"), localDate && !remoteDate);
+                        // After a successful PATCH, another round trip must be quiet.
+                        for (auto it = push.begin(); it != push.end(); ++it)
+                            remote.insert(it.key(), it.value());
+                        seen.insert(sent);
+                        saveSeen();
+                        QVERIFY(bagFieldPullChanges(remote, bag).isEmpty());
+                        QVERIFY(bagPushBody(bag, &sent).isEmpty());
+                    }
+                }
+            }
+        }
+    }
+
+    void bag_identity_from_account_detail()
+    {
+        using namespace VisualizerSync;
+        const QString bagId = "aa000000-0000-4000-8000-000000000001";
+        const QString roasterId = "bb000000-0000-4000-8000-000000000002";
+        QJsonObject shot{{"coffee_bag_id", bagId}, {"bean_type", "Recipe title"}};
+        QCOMPARE(remoteId(shot.value("coffee_bag_id")), bagId);
+        QVERIFY(!remoteShotValues(shot).contains("beanType"));
+        QVERIFY(remoteId(shot.value("missing")).isEmpty());
+        QVERIFY(remoteId(QJsonValue::Null).isEmpty());
+        QVERIFY(remoteId(bagId + "/other").isEmpty());
+        QJsonObject detail{{"id", bagId}, {"roaster_id", roasterId}, {"name", "Original"},
+                           {"archived_at", QJsonValue::Null}, {"roast_date", "2026-07-02"}};
+        QJsonObject brand{{"id", roasterId}, {"name", "Roaster"}};
+        QVERIFY(importedBag(detail, detail).isEmpty());
+        const auto bag = importedBag(detail, brand);
+        QVERIFY(bag.value("inInventory").toBool());
+        QCOMPARE(bag.value("roasterName").toString(), QString("Roaster"));
+        QCOMPARE(bagSeen(bag).value("name").toString(), QString("Original"));
+        QVERIFY(bagFieldPullChanges(detail, bag).isEmpty());
+        detail["name"] = "Renamed";
+        QCOMPARE(bagFieldPullChanges(detail, bag).fields.value("coffeeName").toString(), QString("Renamed"));
+        auto edited = bag;
+        edited["coffeeName"] = "Local edit";
+        QVERIFY(!bagFieldPullChanges(detail, edited).fields.contains("coffeeName"));
+        detail["name"] = " ";
+        QVERIFY(bagFieldPullChanges(detail, bag).isEmpty());
+        QVERIFY(importedBag(detail, brand).isEmpty());
+        detail["name"] = "Original";
+        detail.remove("archived_at");
+        QVERIFY(importedBag(detail, brand).isEmpty());
+    }
+
     // Bag fields sync off what Visualizer was last seen to hold: a change there
     // is taken when the field is unchanged here, a local edit (a clear included)
     // is never undone by Visualizer's older value, and a field never seen only

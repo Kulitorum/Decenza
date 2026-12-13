@@ -24,6 +24,12 @@ through the list), the last-shot widget or the layout action. Advanced mode
 width, graph full width (side by side made the plot too small, as on the compare
 page). The web `/shot/<id>` page mirrors it, beside-the-graph from 1300 px.
 
+When automatic updates are enabled, opening Review refreshes the linked Visualizer shot,
+including corrections older than the scheduled sync window. A verified move to another bag
+replaces the bean fields together. Review advances untouched undo and carry-forward values
+so closing the page does not apply the remote change to the next brew. A rename of the
+same bag leaves the shot's original bean values intact.
+
 ### Basic mode (default)
 
 - Graph: pressure, flow, temperature, weight, weight flow rate.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "visualizersync.h"
+
 #include <QHash>
 #include <QList>
 #include <QObject>
@@ -65,10 +67,31 @@ public:
     static constexpr qint64 kBagRefreshMinIntervalMs = 3 * 60 * 1000;
 
 private:
-    struct ShotToRead {
-        QString visualizerId;
-        qint64 shotId;
-    };
+#ifdef DECENZA_TESTING
+    friend class tst_DbMigration;
+#endif
+    using ShotToRead = VisualizerSync::ShotLink;
+    using Completion = std::function<void(const QString&, bool)>;
+    enum class Resolution { Ready, Conflict, Retry };
+    using Resolved = std::function<void(Resolution)>;
+    QString account() const;
+    bool current(const QString& user) const;
+    void ensureBag(const QString& id, Resolved done);
+    void fetchIdentity(const QString& path, const QString& id, const QString& user,
+                       std::function<void(const QJsonObject&, bool)> done);
+    void importNextBag();
+    void applyShot(ShotToRead shot, const QJsonObject& remote, const QString& user,
+                   quint64 generation, Completion done);
+    QHash<QPair<QString, QString>, QList<Resolved>> m_resolving;
+    QHash<QString, Resolution> m_resolvedThisPass;
+    QStringList m_importQueue;
+    void noteIdentity(const QString& example);
+    int m_renamed = 0;
+    int m_moved = 0;
+    int m_skipped = 0;
+    int m_imported = 0;
+    QElapsedTimer m_lastAssignmentLog;
+    QString m_example;
     struct BagToRead {
         qint64 bagId;
         QString visualizerBagId;

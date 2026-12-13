@@ -13,6 +13,7 @@
 #include <QMap>
 #include <QRegularExpression>
 #include <QVariantMap>
+#include <QUuid>
 
 #include <cmath>
 #include <functional>
@@ -45,6 +46,26 @@ enum Field : quint32 {
     ProfileTitle  = 1u << 15,  // no local edit path; sent only in a full update
     CoffeeBag     = 1u << 16,  // the shot was re-pointed: its coffee_bag_id follows its bag
 };
+constexpr quint32 kBeanFields = BeanBrand | BeanType | RoastDate | RoastLevel | CanonicalBean | CoffeeBag;
+
+// IDs are also URL path components. Never interpret an absent, malformed or
+// null ID as a request to detach the local bag.
+inline QString remoteId(const QJsonValue& value)
+{
+    const QString id = value.toString();
+    const QUuid uuid(id);
+    return !uuid.isNull() && uuid.toString(QUuid::WithoutBraces) == id ? id : QString();
+}
+
+// Captured before the GET. The DB worker verifies the link again at commit.
+struct ShotLink {
+    QString visualizerId;
+    qint64 shotId = 0;
+    qint64 valuesId = 0;
+    QString fromBag;
+    QString toBag;
+};
+
 // What a full update sends. Not CoffeeBag: a link change goes only after a re-point.
 constexpr quint32 kAllFields = (ProfileTitle << 1) - 1;
 
@@ -302,8 +323,7 @@ inline bool bagArchiveForPush(const QVariantMap& bag, const QDateTime& now, QJso
 
 // The bag attributes synced both ways, as plain text keyed by API name ("" =
 // unset). Notes are plain here; each route converts them (visualizernotes.h).
-// Name and the canonical link are pushed but never pulled: locally they are the
-// bag's identity and carry the borrowed-record rules in BeanBaseBlob. The roast
+// A rename is a bag edit. The canonical link is push-only. The roast
 // date is its ISO day: Visualizer casts a legacy display string to nil, which
 // clears it on every linked shot (coffee_bag.rb:27).
 inline QMap<QString, QString> bagLocalValues(const QVariantMap& bag)
@@ -404,6 +424,12 @@ inline BagPull bagFieldPullChanges(const QJsonObject& remoteBag, const QVariantM
                 apply(r);
         }
     };
+    // A missing or blank name cannot identify a coffee. The storage rename
+    // guard also detaches a canonical link that names a different coffee.
+    if (!remoteBag.value("name").toString().trimmed().isEmpty())
+        consider(QStringLiteral("name"), [&pull](const QString& name) {
+            pull.fields.insert(QStringLiteral("coffeeName"), name);
+        });
     for (const auto& field : kPulled) {
         const QString localKey = field.second;
         consider(field.first, [&pull, localKey](const QString& r) { pull.fields.insert(localKey, r); });
@@ -422,6 +448,29 @@ inline BagPull bagFieldPullChanges(const QJsonObject& remoteBag, const QVariantM
         pull.fields.insert(QStringLiteral("beanBaseData"),
                            QString::fromUtf8(QJsonDocument(blob).toJson(QJsonDocument::Compact)));
     return pull;
+}
+
+// Account bag detail carries only roaster_id. Resolve its name from the
+// account's roaster, never from the formatted or stale fields on a shot.
+inline QVariantMap importedBag(const QJsonObject& detail, const QJsonObject& roaster)
+{
+    const QString id = remoteId(detail.value("id"));
+    const QString roasterId = remoteId(detail.value("roaster_id"));
+    const QString brand = roaster.value("name").toString().trimmed();
+    const auto archive = detail.value("archived_at");
+    if (id.isEmpty() || roasterId.isEmpty() || remoteId(roaster.value("id")) != roasterId
+        || brand.isEmpty() || detail.value("name").toString().trimmed().isEmpty()
+        || (!archive.isNull() && !QDateTime::fromString(archive.toString(), Qt::ISODate).isValid()))
+        return {};
+    BagPull pull = bagFieldPullChanges(detail, {});
+    pull.seen.insert(QStringLiteral("archived_at"), archive.toString());
+    pull.fields.insert(QStringLiteral("inInventory"), archive.isNull());
+    pull.fields.insert(QStringLiteral("roasterName"), brand);
+    pull.fields.insert(QStringLiteral("visualizerBagId"), id);
+    pull.fields.insert(QStringLiteral("visualizerRoasterId"), roasterId);
+    pull.fields.insert(QStringLiteral("visualizerSeen"), QString::fromUtf8(
+        QJsonDocument(QJsonObject::fromVariantMap(pull.seen)).toJson(QJsonDocument::Compact)));
+    return pull.fields;
 }
 
 } // namespace VisualizerSync
