@@ -24,7 +24,7 @@ class Settings;
 //
 // The per-(profile, scale, basket) reads take an OPTIONAL scaleType AND an optional
 // basketKey: sawLearnedLagFor, getExpectedDripFor, sawLearningEntriesFor,
-// sawModelSource, perProfileSawHistory and sawPendingBatch. Leave either empty and the
+// sawModelSource and perProfileSawHistory. Leave either empty and the
 // class resolves it — scaleType via currentScaleType(), basketKey via
 // currentBasketKey(); that is the correct answer and the one every other consumer gets.
 //
@@ -207,14 +207,6 @@ public:
     QJsonArray perProfileSawHistory(const QString& profileFilename,
                                     const QString& scaleType = QString(),
                                     const QString& basketKey = QString()) const;
-    QJsonObject allPerProfileSawHistory() const;
-
-
-
-    // Per-pair pending batch accumulator (kBatchSize entries — 3 — before the batch median).
-    QJsonArray sawPendingBatch(const QString& profileFilename,
-                               const QString& scaleType = QString(),
-                               const QString& basketKey = QString()) const;
 
     // Basket identity as a SAW key segment: brand + model lowercased with every run of
     // non-alphanumerics collapsed to '-'. Both empty yields kNoBasketKey, which a real
@@ -280,6 +272,9 @@ signals:
     void sawLearningResetRequested();
 
 private:
+#ifdef DECENZA_TESTING
+    friend class tst_SawSettings;
+#endif
     void ensureSawCacheLoaded() const;
     void savePerProfileFlowCalMap(const QJsonObject& map);
 

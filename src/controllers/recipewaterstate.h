@@ -47,7 +47,6 @@ public:
         m_applicationError = applied ? QString()
             : QStringLiteral("Could not apply the water vessel. Check its settings and try again.");
     }
-    bool drinking() const { return m_drinking; }
     bool waterCaptured() const { return m_drinking && m_drink.capture.has_value(); }
     qint64 drinkOperation() const { return m_drinking ? m_drink.espressoOperation : 0; }
     qint64 setupRecipeId() const { return m_recipeId; }

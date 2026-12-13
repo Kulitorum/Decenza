@@ -13,7 +13,6 @@ public:
     };
 
     bool softStopped() const { return m_softStopped; }
-    bool purgeRequested() const { return m_purgeRequested; }
 
     // The DE1 keeps its raw Steam state through heating, Puffing and Ending.
     // Reset only when that raw operation has ended or the transport is gone.
@@ -46,6 +45,9 @@ public:
     }
 
 private:
+#ifdef DECENZA_TESTING
+    friend class tst_SteamStopState;
+#endif
     bool m_softStopped = false;
     bool m_purgeRequested = false;
 };

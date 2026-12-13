@@ -121,11 +121,12 @@ public:
     }
 
     bool skipHighPriority() const { return m_skipHighPriority; }
-    bool backoffTriggered() const { return m_backoffTriggered; }
     bool armed() const { return m_armed; }
-    int de1FaultCount() const { return m_de1FaultCount; }
 
 private:
+#ifdef DECENZA_TESTING
+    friend class tst_ScaleBlePriority;
+#endif
     bool fire() {
         m_backoffTriggered = true;
         m_skipHighPriority = true;  // next (re)connect skips HIGH ⇒ BALANCED

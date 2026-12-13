@@ -21,6 +21,16 @@ class tst_SawSettings : public QObject {
 private:
     Settings m_settings;
 
+    // The pending batch (3 entries before the batch median) for one (profile, scale, basket).
+    static QJsonArray pendingBatch(const SettingsCalibration* cal, const QString& profile,
+                                   const QString& scale = {}, const QString& basket = {})
+    {
+        return cal->loadPerProfileSawBatchMap()
+            .value(SettingsCalibration::sawPairKey(profile, cal->resolveScaleKey(scale),
+                                                   cal->resolveBasketKey(basket)))
+            .toArray();
+    }
+
     static constexpr const char* kScale = "Decent Scale";
     static constexpr const char* kProfileA = "profile_a";
     static constexpr const char* kProfileB = "profile_b";
@@ -142,8 +152,8 @@ private slots:
         QCOMPARE(cal->sawModelSource(kProfileA), cal->sawModelSource(kProfileA, kServing));
         QCOMPARE(cal->perProfileSawHistory(kProfileA).size(),
                  cal->perProfileSawHistory(kProfileA, kServing).size());
-        QCOMPARE(cal->sawPendingBatch(kProfileA).size(),
-                 cal->sawPendingBatch(kProfileA, kServing).size());
+        QCOMPARE(pendingBatch(cal, kProfileA).size(),
+                 pendingBatch(cal, kProfileA, kServing).size());
 
         // Differ-from-the-saved-primary is asserted on the DIRECT pool reads only.
         // sawLearnedLagFor/sawModelSource deliberately fall back (per-pair → global
@@ -251,13 +261,13 @@ private slots:
         // Before 3 shots: pending batch grows, no committed history.
         for (int i = 0; i < 2; ++i) {
             m_settings.calibration()->addSawLearningPoint(1.0, 2.0, kScale, 0.0, kProfileA);
-            QCOMPARE(m_settings.calibration()->sawPendingBatch(kProfileA, kScale).size(), i + 1);
+            QCOMPARE(pendingBatch(m_settings.calibration(), kProfileA, kScale).size(), i + 1);
             QCOMPARE(m_settings.calibration()->perProfileSawHistory(kProfileA, kScale).size(), 0);
         }
 
         // 3rd shot triggers commit: pending cleared, history gains one median.
         m_settings.calibration()->addSawLearningPoint(1.0, 2.0, kScale, 0.0, kProfileA);
-        QCOMPARE(m_settings.calibration()->sawPendingBatch(kProfileA, kScale).size(), 0);
+        QCOMPARE(pendingBatch(m_settings.calibration(), kProfileA, kScale).size(), 0);
         QCOMPARE(m_settings.calibration()->perProfileSawHistory(kProfileA, kScale).size(), 1);
     }
 
@@ -322,7 +332,7 @@ private slots:
 
         QCOMPARE(m_settings.calibration()->perProfileSawHistory(kProfileA, kScale).size(),
                  qsizetype(0));
-        QCOMPARE(m_settings.calibration()->sawPendingBatch(kProfileA, kScale).size(),
+        QCOMPARE(pendingBatch(m_settings.calibration(), kProfileA, kScale).size(),
                  qsizetype(0));
     }
 
@@ -460,8 +470,8 @@ private slots:
 
         // No commit anywhere: neither batch reached three, and the switch did not tip the
         // first over by donating the second basket's shot.
-        QCOMPARE(m_settings.calibration()->sawPendingBatch(kProfileA, kScale, kBasketOne).size(), 2);
-        QCOMPARE(m_settings.calibration()->sawPendingBatch(kProfileA, kScale, kBasketTwo).size(), 1);
+        QCOMPARE(pendingBatch(m_settings.calibration(), kProfileA, kScale, kBasketOne).size(), 2);
+        QCOMPARE(pendingBatch(m_settings.calibration(), kProfileA, kScale, kBasketTwo).size(), 1);
         QCOMPARE(m_settings.calibration()->perProfileSawHistory(kProfileA, kScale, kBasketOne).size(), 0);
         QCOMPARE(m_settings.calibration()->perProfileSawHistory(kProfileA, kScale, kBasketTwo).size(), 0);
     }
@@ -492,7 +502,7 @@ private slots:
         // Committed medians AND a part-filled batch in another basket both go: a reset that
         // left the pending entries would commit them into the "cleared" profile three shots later.
         QCOMPARE(m_settings.calibration()->perProfileSawHistory(kProfileA, kScale, kBasketOne).size(), 0);
-        QCOMPARE(m_settings.calibration()->sawPendingBatch(kProfileA, kScale, kBasketTwo).size(), 0);
+        QCOMPARE(pendingBatch(m_settings.calibration(), kProfileA, kScale, kBasketTwo).size(), 0);
     }
 
     void hasSawLearningForProfileSpansBasketsAndIgnoresPrefixSiblings() {
@@ -553,7 +563,7 @@ private slots:
 
         QTest::ignoreMessage(QtWarningMsg,
             QRegularExpression(R"(\[SAW\]\[Learning\] Corrupt saw/perProfileHistory JSON: .* quarantined)"));
-        QCOMPARE(m_settings.calibration()->allPerProfileSawHistory().size(), 0);   // triggers the read
+        QCOMPARE(m_settings.calibration()->loadPerProfileSawHistoryMap().size(), 0);   // triggers the read
 
         // The raw bytes survive for recovery, with a timestamp.
         QSettings probe(Settings::testQSettingsPath(), QSettings::IniFormat);
@@ -592,7 +602,7 @@ private slots:
         m_settings.calibration()->resetSawLearningForProfile(kProfileA, QStringLiteral("decent"));
 
         // The BLE scale's legacy bucket is gone...
-        QVERIFY(!m_settings.calibration()->allPerProfileSawHistory().contains("profile_a::decent"));
+        QVERIFY(!m_settings.calibration()->loadPerProfileSawHistoryMap().contains("profile_a::decent"));
         QCOMPARE(m_settings.calibration()->hasSawLearningForProfile(kProfileA, QStringLiteral("decent")), false);
         // ...and the WiFi scale is untouched.
         QCOMPARE(m_settings.calibration()->perProfileSawHistory(kProfileA, QStringLiteral("decent-wifi"),
@@ -614,7 +624,7 @@ private slots:
         m_settings.calibration()->addSawLearningPoint(3.75, 1.5, kScale, 0.0, kProfileA);  // lag 2.50 → reject
 
         // Batch dropped → pending cleared, no commit, no history.
-        QCOMPARE(m_settings.calibration()->sawPendingBatch(kProfileA, kScale).size(), 0);
+        QCOMPARE(pendingBatch(m_settings.calibration(), kProfileA, kScale).size(), 0);
         QCOMPARE(m_settings.calibration()->perProfileSawHistory(kProfileA, kScale).size(), 0);
     }
 
@@ -682,11 +692,11 @@ private slots:
     void resetForProfileClearsPendingBatch() {
         m_settings.calibration()->addSawLearningPoint(1.0, 2.0, kScale, 0.0, kProfileA);
         m_settings.calibration()->addSawLearningPoint(1.0, 2.0, kScale, 0.0, kProfileA);
-        QCOMPARE(m_settings.calibration()->sawPendingBatch(kProfileA, kScale).size(), 2);
+        QCOMPARE(pendingBatch(m_settings.calibration(), kProfileA, kScale).size(), 2);
 
         m_settings.calibration()->resetSawLearningForProfile(kProfileA, kScale);
 
-        QCOMPARE(m_settings.calibration()->sawPendingBatch(kProfileA, kScale).size(), 0);
+        QCOMPARE(pendingBatch(m_settings.calibration(), kProfileA, kScale).size(), 0);
     }
 
     // ===== getExpectedDripFor returns per-pair after graduation =====

@@ -1,6 +1,7 @@
 #include "core/settings.h"
 #include "core/settings_ai.h"
 #include "core/translationmanager.h"
+#include "translationtestaccess.h"
 #include "core/translationcatalog.h"
 #include "remote/servicepayload.h"
 #include <QJsonObject>
@@ -243,9 +244,9 @@ private slots:
         QCOMPARE(manager.getLanguageDisplayName(QStringLiteral("en-GB")), QStringLiteral("English (UK)"));
         QVERIFY(!manager.deleteLanguage(QStringLiteral("en-GB")));
         manager.registerString(QStringLiteral("test.pitcher"), QStringLiteral("Milk pitcher"));
-        manager.setTranslation(QStringLiteral("test.pitcher"), QStringLiteral("My pitcher"));
+        TranslationTestAccess::setTranslation(manager, QStringLiteral("test.pitcher"), QStringLiteral("My pitcher"));
         manager.setCurrentLanguage(QStringLiteral("en-GB"));
-        manager.setTranslation(QStringLiteral("test.pitcher"), QStringLiteral("Milk jug"));
+        TranslationTestAccess::setTranslation(manager, QStringLiteral("test.pitcher"), QStringLiteral("Milk jug"));
         manager.setCurrentLanguage(QStringLiteral("en"));
         QCOMPARE(manager.exportTranslationCatalog().value(QStringLiteral("entries")).toObject()
                      .value(QStringLiteral("test.pitcher")).toObject()
@@ -405,7 +406,7 @@ private slots:
         }
         QVariantMap draft = stringArguments(source, {{QStringLiteral("fallback"), QStringLiteral("Context fallback")},
                                                       {QStringLiteral("translation"), QStringLiteral("Draft")}});
-        manager.setTranslation(QStringLiteral("context.key"), QStringLiteral("Another client"));
+        TranslationTestAccess::setTranslation(manager, QStringLiteral("context.key"), QStringLiteral("Another client"));
         source.execute(QStringLiteral("stale-edit"), QStringLiteral("setGroupTranslation"), draft);
         QCOMPARE(completed.takeFirst().at(4).toString(), QStringLiteral("staleContext"));
         QCOMPARE(manager.translateString(QStringLiteral("context.key"), QStringLiteral("Context fallback")), QStringLiteral("Another client"));
@@ -496,7 +497,7 @@ private slots:
         PausedLanguageNetwork network;
         TranslationManager manager(&network, &settings);
         manager.registerString(QStringLiteral("refresh.existing"), QStringLiteral("A manual entry"));
-        manager.setTranslation(QStringLiteral("refresh.existing"), QStringLiteral("Alter Text"));
+        TranslationTestAccess::setTranslation(manager, QStringLiteral("refresh.existing"), QStringLiteral("Alter Text"));
         NativeLanguageServiceSource source(&manager);
         QSignalSpy completed(&source, &LanguageStateSimpleSource::operationCompleted);
         const int requests = network.requests;
@@ -634,7 +635,7 @@ private slots:
         Settings settings;
         TranslationManager manager(&m_network, &settings);
         for (int i = 0; i < 6; ++i)
-            manager.setTranslation(QStringLiteral("export.%1").arg(i), QString(12000, QLatin1Char('t')));
+            TranslationTestAccess::setTranslation(manager, QStringLiteral("export.%1").arg(i), QString(12000, QLatin1Char('t')));
         NativeLanguageServiceSource source(&manager);
         bool fileAllowed = false;
         source.setFileOperationAllowed([&fileAllowed] { return fileAllowed; });
@@ -705,7 +706,7 @@ private slots:
         };
         QVERIFY(start(QStringLiteral("changing-import")));
         QVERIFY(completed.isEmpty());
-        manager.setTranslation(QStringLiteral("async.key"), QStringLiteral("Newer"));
+        TranslationTestAccess::setTranslation(manager, QStringLiteral("async.key"), QStringLiteral("Newer"));
         QTRY_COMPARE(completed.size(), 1);
         QCOMPARE(completed.takeFirst().at(4).toString(), QStringLiteral("staleContext"));
         QCOMPARE(manager.translateString(QStringLiteral("async.key"), QStringLiteral("Async fallback")), QStringLiteral("Newer"));
@@ -957,10 +958,10 @@ private slots:
                  manager.uniqueStringCount());
         QCOMPARE(source.snapshot().value(QStringLiteral("uniqueUntranslatedCount")).toInt(),
                  manager.uniqueUntranslatedCount());
-        manager.setTranslation(QStringLiteral("cache.a"), QStringLiteral("Übersetzung"));
+        TranslationTestAccess::setTranslation(manager, QStringLiteral("cache.a"), QStringLiteral("Übersetzung"));
         QCOMPARE(source.snapshot().value(QStringLiteral("uniqueUntranslatedCount")).toInt(),
                  manager.uniqueUntranslatedCount());
-        manager.setTranslation(QStringLiteral("cache.b"), QStringLiteral("Übersetzung"));
+        TranslationTestAccess::setTranslation(manager, QStringLiteral("cache.b"), QStringLiteral("Übersetzung"));
         QCOMPARE(source.snapshot().value(QStringLiteral("uniqueUntranslatedCount")).toInt(),
                  manager.uniqueUntranslatedCount());
         const QVariantList rows = source.snapshot().value(QStringLiteral("languages")).toList();

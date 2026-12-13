@@ -101,10 +101,10 @@ private slots:
         QTRY_COMPARE(fixture.source.calls.size(), 1);
         fixture.source.complete(0, fixture.source.result(0, {row(QStringLiteral("greeting"), QStringLiteral("Bonjour"))}, 2));
         QTRY_COMPARE(fixture.source.calls.size(), 2);
-        QVERIFY(!fixture.manager->catalogReady());
+        QVERIFY(!fixture.manager->m_catalogReady);
         QCOMPARE(root->property("label").toString(), QStringLiteral("Hello"));
         fixture.source.complete(1, fixture.source.result(1, {row(QStringLiteral("empty"), {})}, 2));
-        QTRY_VERIFY(fixture.manager->catalogReady());
+        QTRY_VERIFY(fixture.manager->m_catalogReady);
         QTRY_COMPARE(root->property("label").toString(), QStringLiteral("Bonjour"));
         QCOMPARE(fixture.manager->currentLanguage(), QStringLiteral("fr"));
         const QString escapedFallback = QStringLiteral("Literal \\n <br> & 'quoted'");
@@ -113,7 +113,7 @@ private slots:
 
         fixture.source.publish(2, QStringLiteral("de"));
         QTRY_COMPARE(fixture.source.calls.size(), 3);
-        QVERIFY(!fixture.manager->catalogReady());
+        QVERIFY(!fixture.manager->m_catalogReady);
         fixture.source.complete(2, fixture.source.result(2, {row(QStringLiteral("greeting"), QStringLiteral("Hallo"))}, 1));
         QTRY_COMPARE(root->property("label").toString(), QStringLiteral("Hallo"));
         QCOMPARE(fixture.manager->currentLanguage(), QStringLiteral("de"));
@@ -132,7 +132,7 @@ private slots:
         emit fixture.source.operationCompleted(QStringLiteral("another-client"), QStringLiteral("requestCatalogPage"),
                                                true, fixture.source.result(1, {}, 0), {});
         fixture.source.complete(1, fixture.source.result(1, {row(QStringLiteral("greeting"), QStringLiteral("New"))}, 1));
-        QTRY_VERIFY(fixture.manager->catalogReady());
+        QTRY_VERIFY(fixture.manager->m_catalogReady);
         QCOMPARE(fixture.manager->translateString(QStringLiteral("greeting"), QStringLiteral("Hello")), QStringLiteral("New"));
         fixture.source.complete(0, fixture.source.result(0, {}, 0));
         QCoreApplication::processEvents();
@@ -182,8 +182,7 @@ private slots:
             page.insert(QStringLiteral("rows"), rows);
         }
         fixture.source.complete(index, page);
-        QTRY_COMPARE(fixture.manager->catalogStatus(), QStringLiteral("incompatible"));
-        QVERIFY(!fixture.manager->catalogReady());
+        QTRY_VERIFY(!fixture.manager->m_catalogReady);
         QCOMPARE(fixture.manager->translateString(QStringLiteral("greeting"), QStringLiteral("Hello")), QStringLiteral("Hello"));
     }
 
@@ -193,9 +192,9 @@ private slots:
         QVERIFY(fixture.start());
         QTRY_COMPARE(fixture.source.calls.size(), 1);
         fixture.source.complete(0, fixture.source.result(0, {row(QStringLiteral("greeting"), QStringLiteral("Bonjour"))}, 1));
-        QTRY_VERIFY(fixture.manager->catalogReady());
+        QTRY_VERIFY(fixture.manager->m_catalogReady);
         fixture.service->setNode(nullptr);
-        QVERIFY(!fixture.manager->catalogReady());
+        QVERIFY(!fixture.manager->m_catalogReady);
         QCOMPARE(fixture.manager->translateString(QStringLiteral("greeting"), QStringLiteral("Hello")), QStringLiteral("Hello"));
         fixture.service->setNode(&fixture.node);
         QTRY_COMPARE(fixture.source.calls.size(), 2);
@@ -204,11 +203,10 @@ private slots:
         QTRY_COMPARE(fixture.source.calls.size(), 3);
         fixture.source.complete(1, fixture.source.result(1, {row(QStringLiteral("greeting"), QStringLiteral("Old"))}, 1));
         fixture.source.complete(2, fixture.source.result(2, {row(QStringLiteral("greeting"), QStringLiteral("New"))}, 1));
-        QTRY_VERIFY(fixture.manager->catalogReady());
+        QTRY_VERIFY(fixture.manager->m_catalogReady);
         QCOMPARE(fixture.manager->translateString(QStringLiteral("greeting"), QStringLiteral("Hello")), QStringLiteral("New"));
         delete replacement;
-        QCOMPARE(fixture.manager->catalogStatus(), QStringLiteral("disconnected"));
-        QVERIFY(!fixture.manager->catalogReady());
+        QVERIFY(!fixture.manager->m_catalogReady);
     }
 };
 

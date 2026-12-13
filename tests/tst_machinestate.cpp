@@ -308,7 +308,7 @@ private slots:
         QCOMPARE(f.settings.brew()->waterVolume(), 100);
         f.notify(DE1::State::Idle, DE1::SubState::Ready);
         QCOMPARE(f.settings.brew()->waterVolume(), 180);
-        QVERIFY(!f.water->state().drinking());
+        QCOMPARE(f.water->state().drinkOperation(), qint64(0));
     }
 
     void skippedWaterRetainsLatestPlannedTarget() {

@@ -194,9 +194,6 @@ QString ProfileService::requestKnowledge(const QString& title, const QString& pr
     return id;
 }
 
-QVariantMap ProfileService::cachedProfileByFilename(const QString& filename) const
-{ return m_detailCache.value(filename); }
-
 QString ProfileService::findProfileByTitle(const QString& title) const
 {
     for (const QVariant& value : allProfilesList()) {

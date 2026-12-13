@@ -175,29 +175,29 @@ private slots:
         // drift check can ignore pre-commanded indications (DE1's power-on
         // state isn't something we should "fix").
         TestFixture f;
-        QCOMPARE(f.device.commandedSteamTargetC(), -1.0);
-        QCOMPARE(f.device.commandedSteamDurationSec(), -1);
-        QCOMPARE(f.device.commandedHotWaterTempC(), -1.0);
-        QCOMPARE(f.device.commandedHotWaterVolMl(), -1);
-        QCOMPARE(f.device.commandedGroupTargetC(), -1.0);
+        QCOMPARE(f.device.m_commandedSteamTargetC, -1.0);
+        QCOMPARE(f.device.m_commandedSteamDurationSec, -1);
+        QCOMPARE(f.device.m_commandedHotWaterTempC, -1.0);
+        QCOMPARE(f.device.m_commandedHotWaterVolMl, -1);
+        QCOMPARE(f.device.m_commandedGroupTargetC, -1.0);
     }
 
     void commandedValuesTrackedOnWrite() {
         TestFixture f;
         f.device.setShotSettings(160, 120, 80, 200, 93.0);
-        QCOMPARE(f.device.commandedSteamTargetC(), 160.0);
-        QCOMPARE(f.device.commandedSteamDurationSec(), 120);
-        QCOMPARE(f.device.commandedHotWaterTempC(), 80.0);
-        QCOMPARE(f.device.commandedHotWaterVolMl(), 200);
-        QCOMPARE(f.device.commandedGroupTargetC(), 93.0);
+        QCOMPARE(f.device.m_commandedSteamTargetC, 160.0);
+        QCOMPARE(f.device.m_commandedSteamDurationSec, 120);
+        QCOMPARE(f.device.m_commandedHotWaterTempC, 80.0);
+        QCOMPARE(f.device.m_commandedHotWaterVolMl, 200);
+        QCOMPARE(f.device.m_commandedGroupTargetC, 93.0);
 
         // Subsequent write overwrites — latest command wins.
         f.device.setShotSettings(0, 60, 90, 150, 88.0);
-        QCOMPARE(f.device.commandedSteamTargetC(), 0.0);
-        QCOMPARE(f.device.commandedSteamDurationSec(), 60);
-        QCOMPARE(f.device.commandedHotWaterTempC(), 90.0);
-        QCOMPARE(f.device.commandedHotWaterVolMl(), 150);
-        QCOMPARE(f.device.commandedGroupTargetC(), 88.0);
+        QCOMPARE(f.device.m_commandedSteamTargetC, 0.0);
+        QCOMPARE(f.device.m_commandedSteamDurationSec, 60);
+        QCOMPARE(f.device.m_commandedHotWaterTempC, 90.0);
+        QCOMPARE(f.device.m_commandedHotWaterVolMl, 150);
+        QCOMPARE(f.device.m_commandedGroupTargetC, 88.0);
     }
 
     // ===== ShotSettings indication parsing (verifies DE1's reported state) =====
@@ -284,15 +284,15 @@ private slots:
         // commanded value (which would log a spurious drift).
         TestFixture f;
         f.device.setShotSettings(160, 120, 80, 200, 93.0);
-        QVERIFY(f.device.commandedSteamTargetC() > 0);
+        QVERIFY(f.device.m_commandedSteamTargetC > 0);
 
         f.transport.setConnectedSim(false);
 
-        QCOMPARE(f.device.commandedSteamTargetC(), -1.0);
-        QCOMPARE(f.device.commandedSteamDurationSec(), -1);
-        QCOMPARE(f.device.commandedHotWaterTempC(), -1.0);
-        QCOMPARE(f.device.commandedHotWaterVolMl(), -1);
-        QCOMPARE(f.device.commandedGroupTargetC(), -1.0);
+        QCOMPARE(f.device.m_commandedSteamTargetC, -1.0);
+        QCOMPARE(f.device.m_commandedSteamDurationSec, -1);
+        QCOMPARE(f.device.m_commandedHotWaterTempC, -1.0);
+        QCOMPARE(f.device.m_commandedHotWaterVolMl, -1);
+        QCOMPARE(f.device.m_commandedGroupTargetC, -1.0);
         QCOMPARE(f.device.deviceSteamTargetC(), -1.0);
         QCOMPARE(f.device.deviceSteamDurationSec(), -1);
         QCOMPARE(f.device.deviceHotWaterTempC(), -1.0);
@@ -400,7 +400,7 @@ private slots:
         f.device.setShotSettings(160, 43, 76, 0, 88.0);   // write 1
         f.device.setShotSettings(0, 43, 76, 0, 88.0);     // write 2
         f.device.setShotSettings(0, 43, 72, 0, 88.0);     // write 3
-        QCOMPARE(f.device.pendingShotSettingsWrites(), qsizetype(3));
+        QCOMPARE(f.device.m_pendingShotSettings.size(), qsizetype(3));
         // Each write queues its own read-back; that is what produces one
         // answer per write on BLE.
         QCOMPARE(f.transport.reads.size(), 3);
@@ -419,7 +419,7 @@ private slots:
         QCOMPARE(f.device.expectedSteamDurationSec(), 43);
         QCOMPARE(f.device.expectedHotWaterVolMl(), 0);
         QCOMPARE(f.device.expectedGroupTargetC(), 88.0);
-        QCOMPARE(f.device.pendingShotSettingsWrites(), qsizetype(0));
+        QCOMPARE(f.device.m_pendingShotSettings.size(), qsizetype(0));
     }
 
     void dedupedWriteQueuesNothing() {
@@ -428,7 +428,7 @@ private slots:
         TestFixture f;
         f.device.setShotSettings(160, 120, 80, 200, 93.0);
         f.device.setShotSettings(160, 120, 80, 200, 93.0);  // identical, elided
-        QCOMPARE(f.device.pendingShotSettingsWrites(), qsizetype(1));
+        QCOMPARE(f.device.m_pendingShotSettings.size(), qsizetype(1));
         QCOMPARE(f.transport.reads.size(), 1);
     }
 
@@ -453,7 +453,7 @@ private slots:
         f.device.setShotSettings(0, 43, 72, 0, 88.0);
 
         f.report(0, 43, 72, 0, 88.0);                     // answers write 3
-        QCOMPARE(f.device.pendingShotSettingsWrites(), qsizetype(0));
+        QCOMPARE(f.device.m_pendingShotSettings.size(), qsizetype(0));
 
         f.report(160, 43, 76, 0, 88.0);                   // write 1's value, stale
         QCOMPARE(f.device.expectedHotWaterTempC(), 72.0);  // scored as drift
@@ -483,7 +483,7 @@ private slots:
 
         QCOMPARE(f.transport.reads.size(), 1);
         QCOMPARE(f.transport.reads.first(), DE1::Characteristic::SHOT_SETTINGS);
-        QCOMPARE(f.device.pendingShotSettingsWrites(), qsizetype(1));
+        QCOMPARE(f.device.m_pendingShotSettings.size(), qsizetype(1));
     }
 
     void unansweredWritesAreBounded() {
@@ -494,7 +494,7 @@ private slots:
         for (int i = 0; i < 20; ++i) {
             f.device.setShotSettings(160, 20 + i, 76, 0, 88.0);
         }
-        QVERIFY(f.device.pendingShotSettingsWrites() <= qsizetype(8));
+        QVERIFY(f.device.m_pendingShotSettings.size() <= qsizetype(8));
         // The newest write survives the trim — it is the one a report is most
         // likely to be answering.
         f.report(160, 39, 76, 0, 88.0);
@@ -512,7 +512,7 @@ private slots:
 
         f.device.clearCommandQueue();
 
-        QCOMPARE(f.device.pendingShotSettingsWrites(), qsizetype(0));
+        QCOMPARE(f.device.m_pendingShotSettings.size(), qsizetype(0));
     }
 
     void droppedHeaterWriteCanBeRetried_data() {
@@ -535,18 +535,18 @@ private slots:
         QVERIFY(f.device.shotSettingsNeedRetry());
         QCOMPARE(f.callAndCapture(160, 43, 76, 0, 88.0), payload);
         QVERIFY(!f.device.shotSettingsNeedRetry());
-        QCOMPARE(f.device.pendingShotSettingsWrites(), qsizetype(1));
+        QCOMPARE(f.device.m_pendingShotSettings.size(), qsizetype(1));
     }
 
     void disconnectClearsUnconfirmedWrites() {
         // Reads for the old connection will never arrive.
         TestFixture f;
         f.device.setShotSettings(160, 120, 80, 200, 93.0);
-        QCOMPARE(f.device.pendingShotSettingsWrites(), qsizetype(1));
+        QCOMPARE(f.device.m_pendingShotSettings.size(), qsizetype(1));
 
         f.transport.setConnectedSim(false);
 
-        QCOMPARE(f.device.pendingShotSettingsWrites(), qsizetype(0));
+        QCOMPARE(f.device.m_pendingShotSettings.size(), qsizetype(0));
         QCOMPARE(f.device.expectedSteamTargetC(), -1.0);
         QCOMPARE(f.device.expectedSteamDurationSec(), -1);
         QCOMPARE(f.device.expectedHotWaterTempC(), -1.0);

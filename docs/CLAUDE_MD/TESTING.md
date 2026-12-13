@@ -162,7 +162,7 @@ Test executables compile with `-DDECENZA_TESTING` (set in `tests/CMakeLists.txt`
 Use `QSignalSpy` to verify signal emissions:
 
 ```cpp
-QSignalSpy spy(&machineState, &MachineState::targetVolumeReached);
+QSignalSpy spy(&machineState, &MachineState::targetWeightReached);
 // ... trigger the condition ...
 QCOMPARE(spy.count(), 1);
 ```

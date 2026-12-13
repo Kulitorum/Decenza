@@ -223,11 +223,9 @@ public:
     void setPressureEnd(double p) { m_pressureEnd = p; }
     double flowProfileHold() const { return m_flowProfileHold; }
     void setFlowProfileHold(double f) { m_flowProfileHold = f; }
-    double flowProfileHoldTime() const { return m_flowProfileHoldTime; }
     void setFlowProfileHoldTime(double t) { m_flowProfileHoldTime = t; }
     double flowProfileDecline() const { return m_flowProfileDecline; }
     void setFlowProfileDecline(double f) { m_flowProfileDecline = f; }
-    double flowProfileDeclineTime() const { return m_flowProfileDeclineTime; }
     void setFlowProfileDeclineTime(double t) { m_flowProfileDeclineTime = t; }
     double maximumFlowRangeDefault() const { return m_maximumFlowRangeDefault; }
     void setMaximumFlowRangeDefault(double r) { m_maximumFlowRangeDefault = r; }
@@ -319,33 +317,10 @@ public:
         m_hasProfileParams = true;
     }
 
-    // Have this profile's profile parameters been ESTABLISHED — derived from its
-    // frames, read from a stored recipe block, or set by a D-Flow/A-Flow edit —
-    // as opposed to being the member initialisers of a default-constructed
-    // ProfileParams?
-    //
-    // NOT set by editing a pressure/flow (settings_2a/2b) profile:
-    // uploadProfileFromParams routes those through applyParamsToScalarFields, which
-    // writes the profile's own scalar fields and never touches m_profileParams.
-    // That is harmless — those parameters round-trip through the scalars
-    // independently of any recipe block — but it means this flag answers
-    // "does a recipe BLOCK belong on this profile", not "has anyone edited it".
-    //
-    // This is not a nicety. ProfileParams' defaults are live values, not sentinels
-    // (targetWeight 36.0, fillTemperature 88.0), so "did anyone set these?" cannot
-    // be answered by inspecting them: a fresh struct is indistinguishable from a
-    // deliberate 88 °C. Writing a recipe block for a profile that merely has a
-    // D-Flow/A-Flow-shaped TITLE is what fabricated the five identical blocks in the
-    // A-Flow built-ins, none of which matches its own frames — and what made
-    // editing any one parameter reset the fill temperature to 88 °C
-    // (finding REC-1). The plugins have no such notion: both reconstruct their
-    // editor state from the frames on every load. A stored block is a cache.
     // True when the profile was loaded from a source that still carried a `recipe`
     // block. See ProfileManager::loadProfile, which persists the stripped form once.
     bool recipeBlockStripped() const { return m_recipeBlockStripped; }
     void clearRecipeBlockStripped() { m_recipeBlockStripped = false; }
-
-    bool hasProfileParams() const { return m_hasProfileParams; }
 
     // Regenerate frames from stored profile parameters
     void regenerateFromParams();
@@ -600,6 +575,9 @@ public:
     static QString titleToFilename(const QString& title);
 
 private:
+#ifdef DECENZA_TESTING
+    friend class tst_TclImport;
+#endif
     // Frames for serialization, materializing simple (settings_2a/2b) profiles
     // that carry their frames implicitly. const-safe (no mutation of m_steps).
     QVector<ProfileFrame> materializedSteps() const;
@@ -692,7 +670,13 @@ private:
     QStringList m_malformedValues;
 
     ProfileParams m_profileParams;
-    bool m_hasProfileParams = false;  // see hasProfileParams()
+    // Set only through setProfileParams() (the D-Flow/A-Flow editor and the
+    // generator). ProfileParams' defaults are live values, not sentinels
+    // (targetWeight 36.0, fillTemperature 88.0), so without this flag a
+    // default-constructed struct is indistinguishable from a deliberate choice,
+    // and regenerateFromParams() would brew it (finding REC-1). Editing a
+    // settings_2a/2b profile does not set it: those edits write the scalar fields.
+    bool m_hasProfileParams = false;
 
     // Read-only flag (de1app compatibility: 0=editable, 1=read-only, 2=reset)
     int m_readOnly = 0;

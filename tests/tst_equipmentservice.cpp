@@ -961,7 +961,8 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(marked.size(), 2, 5000);
         QCOMPARE(marked.last().at(3).toBool(), true);
 
-        QSignalSpy cleared(first, &EquipmentService::grindAnchorCleared);
+        QSignalSpy failed(first, &EquipmentService::operationFailed);
+        QSignalSpy completed(first, &EquipmentService::operationCompleted);
         QSignalSpy archivedFailures(first, &EquipmentService::archivedFailed);
         first->requestClearGrindAnchor(7, QStringLiteral("coarse"));
         first->requestArchived();
@@ -971,9 +972,9 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(source.grindReads.size(), 3, 5000);
         const QString pendingWrite = source.lastRequestId;
         first->setNode(nullptr);
-        QTRY_COMPARE_WITH_TIMEOUT(cleared.size(), 1, 5000);
-        QVERIFY(!cleared.first().at(2).toBool());
-        QCOMPARE(cleared.first().at(1).toString(), QStringLiteral("coarse"));
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 5000);
+        QCOMPARE(failed.first().at(0).toLongLong(), 7);
+        QCOMPARE(failed.first().at(1).toString(), QStringLiteral("clearGrindAnchor"));
         QTRY_COMPARE_WITH_TIMEOUT(archivedFailures.size(), 1, 5000);
         QTRY_COMPARE_WITH_TIMEOUT(calibration.size(), 2, 5000);
         QCOMPARE(calibration.last().at(1).toMap().value(QStringLiteral("error")).toString(),
@@ -987,7 +988,8 @@ private slots:
         QCOMPARE(source.calls, 3);
         QCOMPARE(source.grindReads.size(), 3);
         QCOMPARE(source.archivedReads.size(), 1);
-        QCOMPARE(cleared.size(), 1);
+        QCOMPARE(failed.size(), 1);
+        QCOMPARE(completed.size(), 1);
         QCOMPARE(calibration.size(), 2);
     }
 

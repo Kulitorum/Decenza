@@ -132,9 +132,6 @@ public:
 
     QJSValue translateFn();
 
-    // Translation editing
-    Q_INVOKABLE void setTranslation(const QString& key, const QString& translation);
-
     // Language management
     Q_INVOKABLE bool addLanguage(const QString& langCode, const QString& displayName, const QString& nativeName = QString());
     Q_INVOKABLE bool deleteLanguage(const QString& langCode);
@@ -291,7 +288,6 @@ public:
     Q_INVOKABLE void submitTranslation();
 
     // Utility
-    Q_INVOKABLE QVariantList getAllStrings() const;
     QVariantList getGroupedStringsPage(int offset, int limit) const;
     int groupedStringCount() const;
     Q_INVOKABLE QStringList getKeysForFallback(const QString& fallback) const;
@@ -316,7 +312,6 @@ public:
     bool isBatchTranslateUploadActive() const { return m_batchProcessing || m_batchAwaitingScan; }
 
     // AI translation tracking
-    Q_INVOKABLE QString getAiTranslation(const QString& fallback) const;  // Get AI translation for fallback text
     Q_INVOKABLE bool isAiGenerated(const QString& key) const;  // Check if translation is unmodified AI output
     Q_INVOKABLE bool copyAiToFinal(const QString& fallback);  // Copy AI translation to final for all keys
     Q_INVOKABLE bool clearAiTranslation(const QString& fallback);  // Clear AI translation for a string
@@ -632,6 +627,7 @@ private:
     // between m_scanCompleted and scanFinished() is what stops the parked bulk translator from
     // re-parking forever; nothing enforces it but a test that reads both from inside the signal.
     friend class TestTranslationScan;
+    friend struct TranslationTestAccess;
 #endif
 };
 

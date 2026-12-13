@@ -425,45 +425,6 @@ bool TranslationManager::hasTranslation(const QString& key) const
     return m_translations.contains(key) && !m_translations.value(key).isEmpty();
 }
 
-// --- Translation editing ---
-
-void TranslationManager::setTranslation(const QString& key, const QString& translation)
-{
-    // Same rollback contract as setGroupTranslation: an edit that cannot be persisted must not
-    // be left on screen looking applied. Note m_userOverrides in particular — recording a key as
-    // "user customised" while the text it refers to was never written is worse than doing
-    // nothing, because the override then protects a string that does not exist.
-    const bool hadPrevious = m_translations.contains(key);
-    const QString previous = m_translations.value(key);
-    const bool wasAiGenerated = m_aiGenerated.contains(key);
-    const bool wasOverride = m_userOverrides.contains(key);
-
-    m_translations[key] = translation;
-    m_aiGenerated.remove(key);  // User edited, no longer AI-generated
-    m_userOverrides.insert(key);  // Track as user override (preserved during updates)
-
-    if (!saveTranslations()) {
-        if (hadPrevious) m_translations[key] = previous; else m_translations.remove(key);
-        if (wasAiGenerated) m_aiGenerated.insert(key);
-        if (!wasOverride) m_userOverrides.remove(key);
-        DIAG_WARN(APP, "TranslationManager") << "Edit of" << key << "was NOT saved and has been rolled back";
-        emit translationsChanged();
-        return;
-    }
-
-    // The override marker matters as much as the text: it is the only thing stopping the next
-    // community update from overwriting this edit. Persisting the translation but not the marker
-    // means the edit silently reverts on the next Update — the exact failure m_userOverrides
-    // exists to prevent, arrived at from the success path.
-    if (!saveUserOverrides()) {
-        DIAG_WARN(APP, "TranslationManager") << "Translation for" << key << "was saved but its user-override marker was"
-                   << "NOT — a community update could overwrite this edit";
-    }
-    recalculateUntranslatedCount();
-    m_translationVersion++;
-    emit translationsChanged();
-}
-
 // --- Language management ---
 
 bool TranslationManager::addLanguage(const QString& langCode, const QString& displayName, const QString& nativeName)
@@ -1978,30 +1939,6 @@ void TranslationManager::onTranslationUploaded(QNetworkReply* reply)
 
 // --- Utility ---
 
-QVariantList TranslationManager::getAllStrings() const
-{
-    QVariantList result;
-
-    for (auto it = m_stringRegistry.constBegin(); it != m_stringRegistry.constEnd(); ++it) {
-        QString fallback = it.value();
-        QString translation = m_translations.value(it.key());
-        QString aiTranslation = m_aiTranslations.value(fallback);
-        bool isTranslated = !translation.isEmpty();
-        bool isAiGen = m_aiGenerated.contains(it.key());
-
-        result.append(QVariantMap{
-            {"key", it.key()},
-            {"fallback", fallback},
-            {"translation", translation},
-            {"isTranslated", isTranslated},
-            {"aiTranslation", aiTranslation},
-            {"isAiGenerated", isAiGen}
-        });
-    }
-
-    return result;
-}
-
 bool TranslationManager::isRtlLanguage(const QString& langCode) const
 {
     if (m_languageMetadata.contains(langCode)) {
@@ -3221,11 +3158,6 @@ bool TranslationManager::parseAutoTranslateResponse(const QByteArray& data, cons
 }
 
 // --- AI Translation Management ---
-
-QString TranslationManager::getAiTranslation(const QString& fallback) const
-{
-    return m_aiTranslations.value(fallback);
-}
 
 bool TranslationManager::isAiGenerated(const QString& key) const
 {

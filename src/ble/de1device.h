@@ -144,12 +144,6 @@ public:
     double deviceHotWaterTempC() const { return m_deviceHotWaterTempC; }
     int deviceHotWaterVolMl() const { return m_deviceHotWaterVolMl; }
     double deviceGroupTargetC() const { return m_deviceGroupTargetC; }
-    // Last ShotSettings values we actually wrote over BLE (-1 if none yet).
-    double commandedSteamTargetC() const { return m_commandedSteamTargetC; }
-    int commandedSteamDurationSec() const { return m_commandedSteamDurationSec; }
-    double commandedHotWaterTempC() const { return m_commandedHotWaterTempC; }
-    int commandedHotWaterVolMl() const { return m_commandedHotWaterVolMl; }
-    double commandedGroupTargetC() const { return m_commandedGroupTargetC; }
 
     // The five ShotSettings values the drift check compares. All -1 means
     // "nothing to compare against"; entries in m_pendingShotSettings always
@@ -172,7 +166,6 @@ public:
     int expectedHotWaterVolMl() const { return m_expectedShotSettings.hotWaterVolMl; }
     double expectedGroupTargetC() const { return m_expectedShotSettings.groupTargetC; }
     bool shotSettingsNeedRetry() const { return m_shotSettingsNeedRetry; }
-    qsizetype pendingShotSettingsWrites() const { return m_pendingShotSettings.size(); }
 
     // Temperatures round-trip through u8p0 / u16p8, so 0.5C absorbs the encoding
     // quantum and FP noise. One definition: the drift check in MainController
@@ -943,5 +936,6 @@ private:
     friend class tst_DE1DeviceMMRReads;
     friend class tst_SensorCalibration;
     friend class tst_DE1DeviceHeadless;
+    friend class tst_ShotSettings;
 #endif
 };

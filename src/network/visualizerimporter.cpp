@@ -651,7 +651,7 @@ Profile VisualizerImporter::parseVisualizerProfile(const QJsonObject& json) {
     // finding REC-1 — it produced a complete default 88 °C / 20 s / 4 g profile from
     // a broken download. Second, a stored block is no longer read into ProfileParams
     // at all, so regenerateFromParams() would refuse regardless: it is guarded on
-    // hasProfileParams(), which nothing sets from JSON any more.
+    // m_hasProfileParams, which nothing sets from JSON any more.
     //
     // A payload with no steps is simply broken, and is rejected by the
     // isValid()/steps().isEmpty() checks in both callers of this function.

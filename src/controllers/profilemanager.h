@@ -380,8 +380,6 @@ public:
     //
     // 0.0 therefore means "not recorded" for this shot, and 1.0 is a real
     // multiplier that must never stand in for it.
-    double latchedFlowCalibration() const { return m_latchedFlowCalibration; }
-
     // Read AND clear in one operation. Two calls left the invariant above to a
     // comment — a later edit could keep the read and drop the clear, and nothing
     // would fail. Returning-and-zeroing makes it a property of the type.
@@ -901,7 +899,7 @@ private:
     bool m_maintenanceSinceBrewLoad = false;  // the last load was cleaning/descale/calibrate
     QString m_latchedYieldMode = QStringLiteral("none");
     double m_latchedYieldAnchorValue = 0.0;
-    // See latchedFlowCalibration(). 0.0 = not recorded, never "1.0".
+    // See takeFlowCalibrationLatch(). 0.0 = not recorded, never "1.0".
     double m_latchedFlowCalibration = 0.0;
 
     // Auto-retry state for failed profile uploads. A failure with a retryable

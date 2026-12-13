@@ -43,7 +43,7 @@ void RemoteTranslationManager::setLanguageService(LanguageService* service)
     m_languageService = service;
     m_requestedRevision = -1;
     m_pendingRequestId.clear();
-    clearCatalog(service ? QStringLiteral("waiting") : QStringLiteral("disconnected"));
+    clearCatalog();
     if (service) {
         connect(service, &LanguageService::stateChanged, this, &RemoteTranslationManager::updateForService);
         connect(service, &LanguageService::operationCompleted, this, &RemoteTranslationManager::completePage);
@@ -51,7 +51,7 @@ void RemoteTranslationManager::setLanguageService(LanguageService* service)
             m_languageService = nullptr;
             m_requestedRevision = -1;
             m_pendingRequestId.clear();
-            clearCatalog(QStringLiteral("disconnected"));
+            clearCatalog();
             emit languageServiceChanged();
         });
     }
@@ -64,7 +64,7 @@ void RemoteTranslationManager::updateForService()
     if (!m_languageService || !m_languageService->ready()) {
         m_requestedRevision = -1;
         m_pendingRequestId.clear();
-        clearCatalog(m_languageService ? QStringLiteral("waiting") : QStringLiteral("disconnected"));
+        clearCatalog();
         return;
     }
     const QVariantMap snapshot = m_languageService->snapshot();
@@ -74,7 +74,7 @@ void RemoteTranslationManager::updateForService()
         || language.isEmpty() || language.size() > TranslationCatalog::MaximumLanguageLength) {
         m_requestedRevision = -1;
         m_pendingRequestId.clear();
-        clearCatalog(QStringLiteral("incompatible"));
+        clearCatalog();
         return;
     }
     if (m_requestedRevision == revision && m_requestedLanguage == language)
@@ -82,7 +82,7 @@ void RemoteTranslationManager::updateForService()
     m_requestedRevision = revision;
     m_requestedLanguage = language;
     m_pendingRequestId.clear();
-    clearCatalog(QStringLiteral("loading"));
+    clearCatalog();
     requestPage();
 }
 
@@ -150,14 +150,13 @@ bool RemoteTranslationManager::appendPage(const QVariantMap& result)
 }
 
 void RemoteTranslationManager::completePage(const QString& requestId, const QString& operation,
-                                           bool success, const QVariantMap& result,
-                                           const QString& reason)
+                                           bool success, const QVariantMap& result)
 {
     if (requestId != m_pendingRequestId || operation != QLatin1String("requestCatalogPage"))
         return;
     m_pendingRequestId.clear();
     if (!success || !appendPage(result)) {
-        clearCatalog(success ? QStringLiteral("incompatible") : reason);
+        clearCatalog();
         return;
     }
     if (m_pendingTranslations.size() < m_expectedTotal) {
@@ -169,14 +168,13 @@ void RemoteTranslationManager::completePage(const QString& requestId, const QStr
     const auto catalog = TranslationCatalog::exportSnapshot(m_requestedLanguage, m_requestedRevision,
                                                             m_pendingFallbacks, m_pendingTranslations);
     if (!catalog.isValid()) {
-        clearCatalog(catalog.error);
+        clearCatalog();
         return;
     }
     m_translations = std::move(m_pendingTranslations);
     m_pendingFallbacks.clear();
     m_language = m_requestedLanguage;
     m_catalogReady = true;
-    setCatalogStatus(QStringLiteral("ready"));
     bumpTranslationVersion();
     emit translationsChanged();
 }
@@ -200,7 +198,7 @@ QJSValue RemoteTranslationManager::translateFn()
     return m_translateFn;
 }
 
-void RemoteTranslationManager::clearCatalog(const QString& status)
+void RemoteTranslationManager::clearCatalog()
 {
     const bool hadCatalog = m_catalogReady || !m_translations.isEmpty() || !m_language.isEmpty();
     m_translations.clear();
@@ -212,17 +210,8 @@ void RemoteTranslationManager::clearCatalog(const QString& status)
     m_catalogReady = false;
     if (hadCatalog)
         bumpTranslationVersion();
-    setCatalogStatus(status);
     if (hadCatalog)
         emit translationsChanged();
-}
-
-void RemoteTranslationManager::setCatalogStatus(const QString& status)
-{
-    if (m_catalogStatus == status)
-        return;
-    m_catalogStatus = status;
-    emit catalogStatusChanged();
 }
 
 void RemoteTranslationManager::bumpTranslationVersion()

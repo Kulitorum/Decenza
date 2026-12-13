@@ -76,7 +76,6 @@ public:
     Q_INVOKABLE QString tryDraft(const QString& filename, const QVariantMap& editedMap,
                                  const QString& expectedSourceRevision);
     Q_INVOKABLE QString requestKnowledge(const QString& title, const QString& profileJson = {});
-    Q_INVOKABLE QVariantMap cachedProfileByFilename(const QString& filename) const;
     Q_INVOKABLE QString findProfileByTitle(const QString& title) const;
     Q_INVOKABLE QVariantMap profileCatalogInfoForTitle(const QString& title) const;
     Q_INVOKABLE QString beverageBucketForTitle(const QString& title) const;
@@ -121,6 +120,9 @@ signals:
 
 private:
     friend struct ProfileServiceForeign;
+#ifdef DECENZA_TESTING
+    friend class ProfileServiceTest;
+#endif
     explicit ProfileService(QRemoteObjectNode* node, QObject* parent);
     static QRemoteObjectNode* publishedNode();
     bool connected() const;

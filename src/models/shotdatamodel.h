@@ -135,7 +135,6 @@ signals:
     void weightAtStopChanged();
     void finalWeightChanged();
     void weightDataCleared();
-    void graphDataCorrected();
     // Emitted after all post-shot in-place graph changes (trim + smoothing) finish.
     // Remote live graphs use this as the atomic replacement boundary.
     void graphCorrectionFinished();

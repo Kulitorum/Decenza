@@ -16,7 +16,7 @@ private slots:
 
         QCOMPARE(state.request(true, true, true, false), SteamStopState::Decision::SoftStop);
         QVERIFY(state.softStopped());
-        QVERIFY(!state.purgeRequested());
+        QVERIFY(!state.m_purgeRequested);
 
         // A second client holding the pre-stop snapshot cannot turn its stale
         // first-tap request into the purge action.
@@ -25,7 +25,7 @@ private slots:
 
         QCOMPARE(state.request(true, true, true, true), SteamStopState::Decision::Purge);
         QVERIFY(state.softStopped());
-        QVERIFY(state.purgeRequested());
+        QVERIFY(state.m_purgeRequested);
 
         // A queued duplicate second tap cannot dispatch another purge.
         QCOMPARE(state.request(true, true, true, true), SteamStopState::Decision::Rejected);
@@ -44,7 +44,7 @@ private slots:
 
         state.observeMachine(true, false);
         QVERIFY(!state.softStopped());
-        QVERIFY(!state.purgeRequested());
+        QVERIFY(!state.m_purgeRequested);
 
         // The next raw Steam entry starts as a fresh first tap.
         state.observeMachine(true, true);
@@ -57,11 +57,11 @@ private slots:
         state.observeMachine(true, true);
         QCOMPARE(state.request(true, true, true, false), SteamStopState::Decision::SoftStop);
         QCOMPARE(state.request(true, true, true, true), SteamStopState::Decision::Purge);
-        QVERIFY(state.purgeRequested());
+        QVERIFY(state.m_purgeRequested);
 
         state.observeMachine(false, true);
         QVERIFY(!state.softStopped());
-        QVERIFY(!state.purgeRequested());
+        QVERIFY(!state.m_purgeRequested);
         QCOMPARE(state.request(false, true, true, true), SteamStopState::Decision::Rejected);
 
         // Reconnection to a fresh Steam cycle must reject an old true snapshot
@@ -78,7 +78,7 @@ private slots:
 
         QCOMPARE(state.request(true, true, false, false), SteamStopState::Decision::Purge);
         QVERIFY(!state.softStopped());
-        QVERIFY(state.purgeRequested());
+        QVERIFY(state.m_purgeRequested);
     }
 };
 
