@@ -1332,7 +1332,9 @@ T.Page {
         var newFrame = (!lifecycle && key !== _lastEditKey)
                        || (lifecycle && _lastEditKey === "")
         if (newFrame) {
-            _undoStack.push(_committedState)
+            // The edit controls omit storage dates. Keep those with the bean
+            // being left, so Undo cannot pick them up from a later assignment.
+            _undoStack.push(Object.assign({}, _committedState, {details: beanDetails(editShotData)}))
             // Cap depth but never drop index 0 — that is the loaded-record
             // baseline that makes Undo "repeatable down to the loaded record".
             if (_undoStack.length > kMaxUndoDepth) _undoStack.splice(1, 1)
@@ -1359,7 +1361,9 @@ T.Page {
     function undoLastChange() {
         if (_undoStack.length === 0) return
         Keyboard.commit()
-        applyEditState(_undoStack.pop())
+        const frame = _undoStack.pop()
+        _draftDetails = frame.details
+        applyEditState(frame)
         _undoDepth = _undoStack.length
         // Force the next edit (even to the same control) to open a fresh
         // undo frame relative to this restored state.
@@ -1465,7 +1469,9 @@ T.Page {
             nb.bagId = written.bagId
             nb.beanBaseId = written.beanBaseId || ""
             nb.beanNotes = written.beanNotes || ""
-            Object.assign(nb, beanDetails(written))
+            const details = beanDetails(written)
+            Object.assign(nb, details)
+            for (const frame of beanFrames) frame.details = details
             if (advanceOpening) {
                 _reviewOpeningValues.bagId = written.bagId
                 _reviewOpeningValues.beanBaseId = written.beanBaseId || ""

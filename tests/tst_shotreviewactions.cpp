@@ -95,7 +95,7 @@ private slots:
         const auto source = QString::fromUtf8(file.readAll());
         QJSEngine engine;
         for (const auto& name : {"clonePersistedShot", "refreshShotOutcome", "completeShotOutcome", "onShotWaterResultUpdated",
-                                 "onShotPulledFromVisualizer", "mergePulledChanges", "beanDetails", "saveEditedShot", "_asField", "_stored"}) {
+                                 "onShotPulledFromVisualizer", "mergePulledChanges", "beanDetails", "saveEditedShot", "undoLastChange", "_asField", "_stored"}) {
             const auto loaded = engine.evaluate(sourceFunction(source, QLatin1String(name)));
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
         }
@@ -144,7 +144,8 @@ private slots:
             var BeanUiService={beanValuesOnly:function(v){return v.replace(',"linkDead":true','');}};
             var Keyboard={commit:function(){}}, _saveFailed=false, beanBaseLinked=false, sent;
             function _sendShotMetadata(metadata) { sent=metadata; return false; }
-            function exerciseMove(draft, markers) {
+            Object.defineProperty(this, "_shownBeanDetails", {get:function(){return _draftDetails || editShotData;}});
+            function exerciseMove(draft, markers, undo) {
                 var old={bagId:1,frozenDate:"2025-01-03",defrostDate:"",openedDate:"",storageHint:"freezer",beanBrand:"One",beanType:"A",roastDate:"",roastLevel:"",
                          beanBaseJson:'{"id":"old"}',beanBaseId:"old"};
                 var next={bagId:2,frozenDate:"2026-05-03",defrostDate:"",openedDate:"",storageHint:"",beanBrand:"Two",beanType:"B",roastDate:"2026-05-01",roastLevel:"light",
@@ -154,14 +155,22 @@ private slots:
                 if (markers) editShotData.beanBaseJson='{"id":"old","linkDead":true}';
                 _reviewOpeningValues=Object.assign({},editShotData);
                 _committedState=Object.assign({},editShotData);
-                _undoStack=[Object.assign({},editShotData)];
+                _undoStack=[Object.assign({details:beanDetails(old)},editShotData)];
+                if (undo) _undoStack.unshift({beanBrand:"Earlier",beanType:"Original",roastDate:"",roastLevel:"",
+                    beanBaseJson:"",details:beanDetails({frozenDate:"2024-06-01",storageHint:"old freezer"})});
                 var state=Object.assign({},editShotData);
                 if (draft) state.beanType="Unsaved";
                 captureEditState=function(){return Object.assign({},state);};
                 applyEditState=function(s){state=s;};
                 mergePulledChanges(old,next);
+                if (undo) {
+                    if (_undoStack.pop().details.frozenDate!==next.frozenDate) throw new Error("stale move");
+                    undoLastChange();
+                    if (sent.beanType!=="Original" || sent.frozenDate!=="2024-06-01" || sent.storageHint!=="old freezer")
+                        throw new Error(JSON.stringify(sent));
+                    return;
+                }
                 if (draft) {
-                    _shownBeanDetails=_draftDetails || editShotData;
                     saveEditedShot();
                     if (sent.beanType!=="Unsaved" || sent.beanBrand!=="One"
                         || sent.frozenDate!==old.frozenDate || sent.storageHint!=="freezer")
@@ -170,6 +179,7 @@ private slots:
                 return [state.beanType,state.beanBrand,_undoStack[0].beanType,
                         _reviewOpeningValues.bagId,editShotData.bagId,(_draftDetails || editShotData).frozenDate];
             }
+            exerciseMove(false,false,true);
             JSON.stringify([exerciseMove(false,false),exerciseMove(true,false),exerciseMove(false,true)]);
         )JS"));
         QVERIFY2(!beans.isError(), qPrintable(beans.toString()));
