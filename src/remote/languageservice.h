@@ -33,7 +33,6 @@ class LanguageService final : public RemoteService
     Q_PROPERTY(bool autoTranslating READ autoTranslating NOTIFY stateChanged FINAL)
     Q_PROPERTY(int autoTranslateProgress READ autoTranslateProgress NOTIFY stateChanged FINAL)
     Q_PROPERTY(int autoTranslateTotal READ autoTranslateTotal NOTIFY stateChanged FINAL)
-    Q_PROPERTY(QString retryStatus READ retryStatus NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString lastTranslatedText READ lastTranslatedText NOTIFY stateChanged FINAL)
     Q_PROPERTY(QVariantList strings READ strings NOTIFY stringsChanged FINAL)
     Q_PROPERTY(QVariantMap stringsContext READ stringsContext NOTIFY stringsChanged FINAL)
@@ -61,7 +60,6 @@ public:
     bool autoTranslating() const;
     int autoTranslateProgress() const;
     int autoTranslateTotal() const;
-    QString retryStatus() const;
     QString lastTranslatedText() const;
     QVariantList strings() const { return m_strings; }
     QVariantMap stringsContext() const { return m_stringsContext; }

@@ -386,9 +386,8 @@ void DE1Device::onTransportDisconnected() {
         emit subStateChanged();
     }
 
-    // Both teardown paths clear the held sleep, not just disconnect():
-    // BleTransport retries on the same object (bletransport.cpp:113-137), so a
-    // failed attempt reaches here and nowhere else. Left set, it would suppress
+    // Both teardown paths clear the held sleep, not just disconnect(): a failed
+    // attempt reaches here without passing through disconnect(). Left set, it would suppress
     // the NEXT connect's wake on behalf of a connection that is already dead.
     // m_wakeOwed deliberately survives: a wake asked for while the link was down
     // is owed to whichever attempt finally connects.
@@ -498,21 +497,6 @@ bool DE1Device::isConnecting() const {
 // -- Simulation mode --
 
 void DE1Device::setSimulationMode(bool enabled) {
-#ifndef DECENZA_SIMULATOR
-    // Belt and braces. Today no caller can get here with `true` on a build
-    // without a simulator — main.cpp passes the hard-false settings getter and
-    // the Ctrl+D shortcut is disabled — but this is a public Q_PROPERTY WRITE
-    // that compiles identically in both configurations, so a future QML or C++
-    // writer would reopen the bug with no compile-time signal. Enabling here
-    // fabricates a connected machine (synthetic firmware string, water level,
-    // head temp) and makes isConnected() true, which is exactly the dead
-    // "simulating with no engine" UI this build is meant to be free of.
-    if (enabled) {
-        DEVICE_WARN(QStringLiteral("Simulation mode requested, but no simulator is compiled "
-                                   "into this build — ignoring"));
-        return;
-    }
-#endif
     if (m_simulationMode == enabled) {
         return;
     }

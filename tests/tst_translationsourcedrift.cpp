@@ -1185,11 +1185,8 @@ private slots:
 
     // The payload and the language it was built for must travel together.
     //
-    // The 429 retry re-derived the language from m_currentLanguage at fire time while
-    // m_pendingUploadData still held the original payload, so uploading French, hitting the
-    // rate limit, and switching to German published the French strings AS the German community
-    // copy — then reported it as a successful German contribution. The blast radius is every
-    // user of that language, not one local file.
+    // A language switch while the upload is in flight must not relabel the payload: French
+    // strings published as the German community copy would reach every German user.
     void auploadPayloadStaysPairedWithItsLanguage()
     {
         Settings settings;

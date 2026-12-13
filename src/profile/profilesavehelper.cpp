@@ -4,7 +4,6 @@
 #include "../core/profilestorage.h"
 #include <QDir>
 #include <QFile>
-#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QDebug>
 
@@ -362,16 +361,5 @@ QString ProfileSaveHelper::downloadedProfilesPath()
 
 QString ProfileSaveHelper::titleToFilename(const QString& title) const
 {
-    if (m_controller) {
-        return m_controller->profileManager()->titleToFilename(title);
-    }
-    DIAG_WARN(PROFILES, "ProfileSaveHelper") << "titleToFilename: m_controller is null, falling back to simple sanitization for" << title;
-    // Fallback: simple sanitization (shouldn't happen in practice)
-    QString filename = title.toLower();
-    filename.replace(QRegularExpression("[^a-z0-9]+"), "_");
-    filename.replace(QRegularExpression("^_+|_+$"), "");
-    filename.replace(QRegularExpression("_+"), "_");
-    if (filename.length() > 50) filename = filename.left(50);
-    if (filename.isEmpty()) filename = "profile";
-    return filename;
+    return m_controller->profileManager()->titleToFilename(title);
 }

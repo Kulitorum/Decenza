@@ -459,21 +459,13 @@ bool DecentScale::parseWeightData(const QByteArray& data) {
         // byte [6] is (minor << 4) | patch. A patch above 15 corrupts the
         // minor nibble (3.1.17 reads as 3.1.1); HdsFirmwareUpdateController
         // resolves that against the catalog. Source `FW: 3.0.9` → 0x03 0x09.
-        // Log the parsed triple plus raw bytes for unambiguous triage.
-        // Log once per connect; a subsequent packet reporting a different
-        // value warn-logs the transition (shouldn't happen on a live
-        // scale — a change would itself be diagnostic).
+        // Logged once per connect, with the raw bytes for triage.
         const QString version = DecentScaleProtocol::decodeHdsFirmwareVersion(d[5], d[6]);
         if (m_firmwareVersion != version) {
-            if (m_firmwareVersion.isEmpty()) {
-                DECENT_LOG(QString("Firmware version: %1 (raw 0x%2 0x%3)")
-                               .arg(version)
-                               .arg(d[5], 2, 16, QLatin1Char('0'))
-                               .arg(d[6], 2, 16, QLatin1Char('0')));
-            } else {
-                DECENT_WARN(QString("Firmware version changed mid-connect: %1 -> %2")
-                            .arg(m_firmwareVersion, version));
-            }
+            DECENT_LOG(QString("Firmware version: %1 (raw 0x%2 0x%3)")
+                           .arg(version)
+                           .arg(d[5], 2, 16, QLatin1Char('0'))
+                           .arg(d[6], 2, 16, QLatin1Char('0')));
             m_firmwareVersion = version;
             emit firmwareVersionChanged();
         }

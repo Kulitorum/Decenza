@@ -380,13 +380,6 @@ private:
     // be false.
     void forgetWriteFailureState();
 
-    // Service discovery retry logic
-    QBluetoothDeviceInfo m_pendingDevice;
-    QTimer m_retryTimer;
-    int m_retryCount = 0;
-    static constexpr int MAX_RETRIES = 3;
-    static constexpr int RETRY_DELAY_MS = 2000;
-
     // Connect watchdog: on Android the GATT stack can leave a connect attempt
     // wedged in Connecting forever — no Connected, no error — so neither Qt's
     // stateChanged→Unconnected synthesis nor the error path ever fires, and the

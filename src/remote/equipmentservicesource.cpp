@@ -251,10 +251,6 @@ void NativeEquipmentServiceSource::execute(QString requestId, QString operation,
         reject(packageId, QStringLiteral("inventoryUnavailable"));
         return;
     }
-    if (!m_operations) {
-        reject(packageId, QStringLiteral("unavailable"));
-        return;
-    }
 
     const bool noExpected = expectedEditable.isEmpty();
     if (operation == QLatin1String("create")) {

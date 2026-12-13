@@ -108,36 +108,6 @@ BleTransport::BleTransport(QObject* parent, BleGattQueue* queue)
         m_gattQueue->noteFailed(this);
     });
 
-    // Retry timer for failed service discovery
-    m_retryTimer.setSingleShot(true);
-    m_retryTimer.setInterval(RETRY_DELAY_MS);
-    connect(&m_retryTimer, &QTimer::timeout, this, [this]() {
-        if (m_pendingDevice.isValid()) {
-            log(QString("Service discovery retry %1/%2").arg(m_retryCount).arg(MAX_RETRIES));
-            // Clean up before retry
-            if (m_controller) {
-                m_controller->disconnectFromDevice();
-                delete m_controller;
-                m_controller = nullptr;
-            }
-            if (!setupController(m_pendingDevice)) {
-                warn("Retry abandoned - failed to create BLE controller");
-                m_pendingDevice = QBluetoothDeviceInfo();
-                return;
-            }
-            // Re-arm the disconnected-synthesis flag for the fresh attempt.
-            // The previous attempt's onControllerDisconnected (or the
-            // stateChanged synthesizer) already set it to true; without this
-            // reset, if the retry also fails Connecting->Unconnected the
-            // synthesizer would be skipped and DE1Device::m_connecting would
-            // stick at true — exactly the bug the outer connectToDevice()
-            // reset protects against.
-            m_disconnectedEmittedForAttempt = false;
-            m_linkEstablishedForAttempt = false;
-            m_controller->connectToDevice();
-        }
-    });
-
     // Connect watchdog: fires only if a connect attempt is still wedged in
     // Connecting at the deadline (see header). Aborts the hung controller and
     // synthesizes disconnected() so the normal retry path recreates it (#1303).
@@ -276,11 +246,7 @@ void BleTransport::disconnect() {
     m_notificationLiveness.invalidate();
     m_livenessTeardownStarted = false;
 
-    // Stop any pending retries
-    m_retryTimer.stop();
     m_connectWatchdogTimer.stop();
-    m_pendingDevice = QBluetoothDeviceInfo();
-    m_retryCount = 0;
 
     if (m_service) {
         delete m_service;
@@ -380,10 +346,6 @@ void BleTransport::connectToDevice(const QBluetoothDeviceInfo& device) {
         emit de1LinkFault(QStringLiteral("zombie-link"));
     }
 
-    // Store device for potential retries and reset counter
-    m_pendingDevice = device;
-    m_retryCount = 0;
-    m_retryTimer.stop();
     m_disconnectedEmittedForAttempt = false;
     m_linkEstablishedForAttempt = false;
 
@@ -400,10 +362,8 @@ void BleTransport::connectToDevice(const QBluetoothDeviceInfo& device) {
     // one layer every caller passes through.
     log(QStringLiteral("Connecting to DE1 at %1").arg(deviceId));
 
-    if (!setupController(device)) {
-        m_pendingDevice = QBluetoothDeviceInfo();
+    if (!setupController(device))
         return;
-    }
 
     m_controller->connectToDevice();
 }
@@ -713,25 +673,13 @@ void BleTransport::onServiceDiscovered(const QBluetoothUuid& uuid) {
 
 void BleTransport::onServiceDiscoveryFinished() {
     if (!m_service) {
-        // Retry logic - Android sometimes returns wrong/cached services
-        m_retryCount++;
-        if (m_retryCount <= MAX_RETRIES && m_pendingDevice.isValid()) {
-            log(QString("DE1 service not found after discovery, scheduling retry %1/%2").arg(m_retryCount).arg(MAX_RETRIES));
-            if (m_controller) {
-                m_controller->disconnectFromDevice();
-            }
-            m_retryTimer.start();
-        } else {
-            warn(QStringLiteral("DE1 service not found after all retries"));
-            emit errorOccurred("DE1 service not found after " + QString::number(MAX_RETRIES) + " retries. Try toggling Bluetooth off/on.");
-            m_pendingDevice = QBluetoothDeviceInfo();
-            disconnect();
-        }
+        // Android can return a stale cached service list. The reconnect ladder
+        // retries the whole connect.
+        warn(QStringLiteral("DE1 service not found after discovery"));
+        emit errorOccurred(QStringLiteral("DE1 service not found. Try toggling Bluetooth off/on."));
+        disconnect();
     } else {
         info(QStringLiteral("Service discovery complete — DE1 service found"));
-        // Success - clear pending device
-        m_pendingDevice = QBluetoothDeviceInfo();
-        m_retryCount = 0;
     }
 }
 
@@ -1362,9 +1310,7 @@ void BleTransport::submitDiscovery() {
     }, BleGatt::DISCOVERY_TIMEOUT_MS);
     op.onAbandoned = [this]() {
         m_operationTimeoutTimer.stop();
-        // Not a de1LinkFault: nothing was written and nothing was lost. The
-        // service-discovery retry path (onServiceDiscoveryFinished) owns what
-        // happens next, and it already tears the attempt down after MAX_RETRIES.
+        // Not a de1LinkFault: nothing was written and nothing was lost.
         warn(QStringLiteral("Characteristic discovery did not complete — the "
                             "connection attempt will be retried"));
         emitQueueDrainedIfIdle();

@@ -145,7 +145,7 @@ QString CalibrationService::execute(const QString& operation, const QVariantMap&
         || !requestedState || !guard->connected())
         return id;
     QMetaObject::invokeMethod(guard.data(), [guard, requestedState, id, operation, arguments, expectedRevision] {
-        if (!guard || guard->m_pending.value(id) != operation) return;
+        if (guard->m_pending.value(id) != operation) return;
         if (!requestedState || requestedState != guard->m_state || !guard->connected()) {
             guard->m_pending.remove(id);
             guard->m_error = QStringLiteral("disconnected");

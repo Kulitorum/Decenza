@@ -964,9 +964,6 @@ void TranslationManager::downloadLanguageList()
         return;
     }
 
-    // Reset retry counter for new download
-    m_downloadRetryCount = 0;
-
     m_downloading = true;
     emit downloadingChanged();
 
@@ -986,9 +983,6 @@ void TranslationManager::downloadLanguage(const QString& langCode)
     if (m_downloading || langCode == "en") {
         return;
     }
-
-    // Reset retry counter for new download
-    m_downloadRetryCount = 0;
 
     m_downloading = true;
     m_downloadingLangCode = langCode;
@@ -1010,36 +1004,7 @@ void TranslationManager::onLanguageListFetched(QNetworkReply* reply)
     reply->deleteLater();
 
     if (reply->error() != QNetworkReply::NoError) {
-        // Check for 429 Too Many Requests - retry after delay
-        int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (statusCode == 429 && m_downloadRetryCount < MAX_RETRIES) {
-            m_downloadRetryCount++;
-            DIAG_DEBUG(APP, "TranslationManager") << "Language list rate limited (429), retrying in" << (RETRY_DELAY_MS / 1000)
-                     << "seconds... (attempt" << m_downloadRetryCount << "of" << MAX_RETRIES << ")";
-
-            // Show retry status to user
-            m_retryStatus = QString("Server busy, retrying download %1/%2...").arg(m_downloadRetryCount).arg(MAX_RETRIES);
-            emit retryStatusChanged();
-
-            // Schedule retry after delay
-            QTimer::singleShot(RETRY_DELAY_MS, this, [this]() {
-                QString url = QString("%1/v1/translations/languages").arg(TRANSLATION_API_BASE);
-                DIAG_DEBUG(APP, "TranslationManager") << "Retrying language list from:" << url;
-
-                QNetworkRequest request{QUrl(url)};
-                QNetworkReply* retryReply = m_networkManager->get(request);
-
-                connect(retryReply, &QNetworkReply::finished, this, [this, retryReply]() {
-                    onLanguageListFetched(retryReply);
-                });
-            });
-            return;
-        }
-
         m_downloading = false;
-        m_downloadRetryCount = 0;
-        m_retryStatus.clear();
-        emit retryStatusChanged();
         emit downloadingChanged();
 
         m_lastError = QString("Failed to fetch language list: %1").arg(reply->errorString());
@@ -1049,13 +1014,7 @@ void TranslationManager::onLanguageListFetched(QNetworkReply* reply)
         return;
     }
 
-    // Success - reset state
     m_downloading = false;
-    m_downloadRetryCount = 0;
-    if (!m_retryStatus.isEmpty()) {
-        m_retryStatus.clear();
-        emit retryStatusChanged();
-    }
     emit downloadingChanged();
 
     QByteArray data = reply->readAll();
@@ -1304,37 +1263,8 @@ void TranslationManager::onLanguageFileFetched(QNetworkReply* reply)
     QString langCode = m_downloadingLangCode;
 
     if (reply->error() != QNetworkReply::NoError) {
-        // Check for 429 Too Many Requests - retry after delay
-        int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (statusCode == 429 && m_downloadRetryCount < MAX_RETRIES) {
-            m_downloadRetryCount++;
-            DIAG_DEBUG(APP, "TranslationManager") << "Download rate limited (429), retrying in" << (RETRY_DELAY_MS / 1000)
-                     << "seconds... (attempt" << m_downloadRetryCount << "of" << MAX_RETRIES << ")";
-
-            // Show retry status to user
-            m_retryStatus = QString("Server busy, retrying download %1/%2...").arg(m_downloadRetryCount).arg(MAX_RETRIES);
-            emit retryStatusChanged();
-
-            // Schedule retry after delay (keep m_downloading true and m_downloadingLangCode set)
-            QTimer::singleShot(RETRY_DELAY_MS, this, [this, langCode]() {
-                QString url = QString("%1/v1/translations/languages/%2").arg(TRANSLATION_API_BASE, langCode);
-                DIAG_DEBUG(APP, "TranslationManager") << "Retrying download from:" << url;
-
-                QNetworkRequest request{QUrl(url)};
-                QNetworkReply* retryReply = m_networkManager->get(request);
-
-                connect(retryReply, &QNetworkReply::finished, this, [this, retryReply]() {
-                    onLanguageFileFetched(retryReply);
-                });
-            });
-            return;
-        }
-
         m_downloading = false;
         m_downloadingLangCode.clear();
-        m_downloadRetryCount = 0;
-        m_retryStatus.clear();
-        emit retryStatusChanged();
         emit downloadingChanged();
 
         m_lastError = QString("Failed to download %1: %2").arg(langCode, reply->errorString());
@@ -1344,14 +1274,8 @@ void TranslationManager::onLanguageFileFetched(QNetworkReply* reply)
         return;
     }
 
-    // Success - reset state
     m_downloading = false;
     m_downloadingLangCode.clear();
-    m_downloadRetryCount = 0;
-    if (!m_retryStatus.isEmpty()) {
-        m_retryStatus.clear();
-        emit retryStatusChanged();
-    }
     emit downloadingChanged();
 
     QByteArray data = reply->readAll();
@@ -1736,9 +1660,6 @@ void TranslationManager::submitTranslation()
         return;
     }
 
-    // Reset retry counter for new upload
-    m_uploadRetryCount = 0;
-
     if (m_currentLanguage == "en") {
         m_lastError = "Cannot submit English - it's the base language";
         emit lastErrorChanged();
@@ -1776,7 +1697,7 @@ void TranslationManager::submitTranslation()
 
     // Store the data for upload after we get the pre-signed URL
     m_pendingUploadData = QJsonDocument(root).toJson();
-    m_uploadingLangCode = m_currentLanguage;   // pin: the retry must not re-derive this later
+    m_uploadingLangCode = m_currentLanguage;
 
     m_uploading = true;
     emit uploadingChanged();
@@ -1798,60 +1719,7 @@ void TranslationManager::onUploadUrlReceived(QNetworkReply* reply)
     reply->deleteLater();
 
     if (reply->error() != QNetworkReply::NoError) {
-        // Check for 429 Too Many Requests - retry after delay
-        int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (statusCode == 429 && m_uploadRetryCount < MAX_RETRIES) {
-            m_uploadRetryCount++;
-            DIAG_DEBUG(APP, "TranslationManager") << "Upload rate limited (429), retrying in" << (RETRY_DELAY_MS / 1000)
-                     << "seconds... (attempt" << m_uploadRetryCount << "of" << MAX_RETRIES << ")";
-
-            // Show retry status to user
-            m_retryStatus = QString("Upload rate limited, retrying %1/%2...")
-                                .arg(m_uploadRetryCount).arg(MAX_RETRIES);
-            emit retryStatusChanged();
-
-            // Schedule retry after delay.
-            //
-            // Capture the language this upload is FOR. Reading m_currentLanguage inside the
-            // lambda meant the retry asked for an upload URL for whatever language was selected
-            // 30 seconds later, while m_pendingUploadData still held the payload captured for
-            // the original one. Nothing stops the user switching language while a rate-limited
-            // upload waits — m_uploading gates submitTranslation(), not setCurrentLanguage() —
-            // so uploading French, hitting 429, and switching to German published the French
-            // strings as the German community copy, then reported "Translation for German
-            // submitted successfully! Thank you for contributing."
-            //
-            // Up to MAX_RETRIES chances per upload, on the status this file documents as the
-            // ordinary one. The blast radius is every user of that language, not this machine.
-            const QString uploadLang = m_uploadingLangCode.isEmpty() ? m_currentLanguage
-                                                                     : m_uploadingLangCode;
-            QTimer::singleShot(RETRY_DELAY_MS, this, [this, uploadLang]() {
-                if (uploadLang != m_uploadingLangCode) {
-                    DIAG_WARN(APP, "TranslationManager") << "Abandoning upload retry for" << uploadLang
-                               << "- the pending upload is now for" << m_uploadingLangCode;
-                    return;
-                }
-                // Re-request the upload URL
-                QString uploadUrlEndpoint = QString("%1/v1/translations/upload-url?lang=%2")
-                    .arg(TRANSLATION_API_BASE)
-                    .arg(uploadLang);
-
-                QNetworkRequest request{QUrl(uploadUrlEndpoint)};
-                QNetworkReply* retryReply = m_networkManager->get(request);
-
-                connect(retryReply, &QNetworkReply::finished, this, [this, retryReply]() {
-                    onUploadUrlReceived(retryReply);
-                });
-
-                DIAG_DEBUG(APP, "TranslationManager") << "Retrying upload URL request...";
-            });
-            return;
-        }
-
         m_uploading = false;
-        m_uploadRetryCount = 0;  // Reset for next upload
-        m_retryStatus.clear();
-        emit retryStatusChanged();
         const int statusCodeFinal = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         m_lastError = statusCodeFinal == 429
             ? QString("Upload limit reached. The server allows a limited number of translation "
@@ -1863,13 +1731,6 @@ void TranslationManager::onUploadUrlReceived(QNetworkReply* reply)
         emit translationSubmitted(false, m_lastError);
         DIAG_WARN(APP, "TranslationManager") << m_lastError;
         return;
-    }
-
-    // Success - reset retry counter and clear status
-    m_uploadRetryCount = 0;
-    if (!m_retryStatus.isEmpty()) {
-        m_retryStatus.clear();
-        emit retryStatusChanged();
     }
 
     QByteArray data = reply->readAll();
@@ -1924,10 +1785,7 @@ void TranslationManager::onTranslationUploaded(QNetworkReply* reply)
         return;
     }
 
-    // Name the language that was actually uploaded. The retry fix pinned the URL to
-    // m_uploadingLangCode but left this reading m_currentLanguage, so a rate-limited French
-    // upload completing after a switch to German still announced a successful GERMAN
-    // contribution — the exact wrong report the fix's own comment quotes.
+    // Name the language that was uploaded, not the one selected now.
     QString message = tr("Translation for %1 submitted successfully! Thank you for contributing.")
                           .arg(getLanguageDisplayName(m_uploadingLangCode.isEmpty() ? m_currentLanguage : m_uploadingLangCode));
     if (m_uploadWithheld > 0)
@@ -2955,14 +2813,8 @@ void TranslationManager::onAutoTranslateBatchReply(QNetworkReply* reply, const Q
         // success is what triggers submitTranslation(), publishing an untranslated file over
         // the community copy. A paid run reported complete, having translated nothing and
         // uploaded damage. Same "credit for work not done" shape as the upload accounting.
-        //
-        // m_autoTranslateCancelled is belt-and-braces, NOT a fixed defect. The commit that added
-        // it claimed the cancelled drain reported success; that was wrong — the drain above
-        // already emits autoTranslateFinished(false, ...) and always did. The only way to arrive
-        // here with the flag set is a QML handler calling cancelAutoTranslate() re-entrantly
-        // from a progress signal emitted inside the parser. Kept for that narrow case, and
-        // labelled honestly because a false claim of a fixed bug is exactly what this branch
-        // keeps having to correct.
+        // A cancel cannot arrive here: it reaches cancelAutoTranslate() through a queued
+        // LanguageService call, never from inside the parser.
         if (!saved) {
             m_autoTranslateFatal = true;   // disk/state problem — every remaining language hits it too
             // m_lastError is already set by saveTranslations().
@@ -2979,14 +2831,6 @@ void TranslationManager::onAutoTranslateBatchReply(QNetworkReply* reply, const Q
             emit lastErrorChanged();
             DIAG_WARN(APP, "TranslationManager").noquote() << "AI translation:" << m_lastError;
             emit autoTranslateFinished(false, m_lastError);
-        } else if (m_autoTranslateCancelled) {
-            QString finishMessage = m_lastError;
-            if (finishMessage.isEmpty()) {
-                finishMessage = tr("Translation stopped early; %1 strings were translated. "
-                                   "Nothing was uploaded.").arg(m_autoTranslateProgress);
-            }
-            DIAG_WARN(APP, "TranslationManager").noquote() << "AI translation:" << finishMessage;
-            emit autoTranslateFinished(false, finishMessage);
         } else {
             QString okMsg = tr("Translated %1 strings").arg(m_autoTranslateProgress);
             if (m_autoTranslateRejected > 0) {

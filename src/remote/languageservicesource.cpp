@@ -108,7 +108,6 @@ NativeLanguageServiceSource::NativeLanguageServiceSource(TranslationManager* man
     });
     connect(manager, &TranslationManager::downloadingChanged, this, [this] { publishSnapshot(); });
     connect(manager, &TranslationManager::uploadingChanged, this, [this] { publishSnapshot(); });
-    connect(manager, &TranslationManager::retryStatusChanged, this, [this] { publishSnapshot(); });
     connect(manager, &TranslationManager::scanningChanged, this, [this] { publishSnapshot(); });
     connect(manager, &TranslationManager::scanProgressChanged, this, [this] {
         queueSnapshotPublication();
@@ -215,7 +214,6 @@ void NativeLanguageServiceSource::publishSnapshot()
         {QStringLiteral("uniqueUntranslatedCount"), m_uniqueUntranslatedCount},
         {QStringLiteral("downloading"), manager->isDownloading()},
         {QStringLiteral("uploading"), manager->isUploading()},
-        {QStringLiteral("retryStatus"), manager->retryStatus()},
         {QStringLiteral("scanning"), manager->isScanning()},
         {QStringLiteral("scanProgress"), manager->scanProgress()},
         {QStringLiteral("scanTotal"), manager->scanTotal()},

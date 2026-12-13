@@ -105,21 +105,10 @@ void BookooScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& servi
     m_characteristicsReady = true;
     setConnected(true);
 
-    // Enable notifications with retry pattern (like DecentScale)
-    // iOS CoreBluetooth needs more time for CCCD operations
-    BOOKOO_LOG("Scheduling notification enable at 300ms and 500ms (iOS reliability)");
-
-    // First attempt at 300ms
+    // iOS CoreBluetooth needs time after discovery before a CCCD write.
     QTimer::singleShot(300, this, [this]() {
         if (!m_transport || !m_characteristicsReady) return;
-        BOOKOO_LOG("Enabling notifications (300ms - first attempt)");
-        m_transport->enableNotifications(Scale::Bookoo::SERVICE, Scale::Bookoo::STATUS);
-    });
-
-    // Retry at 500ms for reliability (matches DecentScale pattern)
-    QTimer::singleShot(500, this, [this]() {
-        if (!m_transport || !m_characteristicsReady) return;
-        BOOKOO_LOG("Enabling notifications (500ms - retry)");
+        BOOKOO_LOG("Enabling notifications");
         m_transport->enableNotifications(Scale::Bookoo::SERVICE, Scale::Bookoo::STATUS);
     });
 }

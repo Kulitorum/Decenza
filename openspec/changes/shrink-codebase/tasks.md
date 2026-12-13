@@ -13,7 +13,7 @@ Each pull request pays a fixed cost: a build and the full suite, a gate audit, C
    - 4.8 with 4.10: both in `updatechecker.cpp`.
    - 4.1 with 4.2: both QML, opened in one running-app check.
    - 4.3, then 4.4, each taking any 4.6 cluster in the same files.
-   - 5.3 removals in two or three pull requests by area rather than one per subsystem, each carrying the 4.9 extraction for the retries that survive in its files.
+   - 5.3 removals (done in one pull request); 4.9 is its own pull request.
 4. Comments in five pull requests of about 2,500 to 3,500 lines each, by area: `src/ble`, `src/usb` and `src/simulator`; `src/core`, `src/screensaver` and `src/models`; `src/ai` and `src/mcp`; `src/controllers`, `src/history`, `src/network`, `src/remote`, `src/profile`, `src/machine` and `src/main.cpp`; `qml/`. A comment-only pull request is verified by the comment-stripped diff (no code differences) and `text-invariants`, with no Qt Creator build or suite run, since the stripped diff proves the compiled code is unchanged.
 5. 3.7 with 4.5: one pull request held for one Android and iOS build.
 6. Close-out: 6.1, 7.1 and 7.2 with the archive.
@@ -71,16 +71,16 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 - [ ] 4.6 Any further cluster the ledger lists above 40 shared lines; verify the re-run clone count for those files drops to zero
 - [ ] 4.7 `src/remote`: one shared published-node slot in place of the `s_publishedNode` static, setter and getter copied into 30 service files; verify the service tests pass
 - [ ] 4.8 One shared generation token in place of the hand-written counters in about 24 classes (the ledger's stale-guard inventory), starting with the 13 identical `capturedGen` blocks in `updatechecker.cpp`; verify the tests that drive each guard still pass
-- [ ] 4.9 The repeated retry shapes in the ledger: the three reconnect ladders in `main.cpp`, the four capped backoffs, the four notify-enable watchdogs, the three 429 retries in `translationmanager.cpp`, the upload retry copied into `visualizerimporter`, and the three SQLite lock retries; size each first and record the count, then extract the ones that come out clearer than the copies
+- [ ] 4.9 The repeated retry shapes in the ledger: the three reconnect ladders in `main.cpp`, the four capped backoffs, the four notify-enable watchdogs (the three scale watchdogs fold into one, per the 5.2 answers), the upload retry copied into `visualizerimporter`, and the three SQLite lock retries; size each first and record the count, then extract the ones that come out clearer than the copies
 - [ ] 4.10 The two identical stale-APK cleanup blocks at `updatechecker.cpp:1230` and `:1289` into one function
 
 ## 5. Improbable edge cases
 
 - [ ] 5.1 Remove the branches classed unreachable, grouped by area as the delivery plan says; verify each pull request lists every caller that was read. Before removing, read every caller for the rows the ledger marks unverified: the scale-latch empty-`kind` fallback (`blemanager.h:253`), and the three mechanisms named as candidates (the DE1 service-discovery retry, the Acaia ident retry, the deferred wake), and record each as unreachable or improbable
-- [ ] 5.2 Present the improbable list for approval, one named item each with what it guards and what removing it changes: the 35 self-declared defensive sites, the 14 improbable retry mechanisms, the improbable generation guards, the `QPointer<Self>` re-entrancy guards in `src/remote`, and the redundant timed re-sends; done when each item has a recorded yes or no in the ledger
-- [ ] 5.3 Remove the approved items; any that alters a spec requirement is moved to its own change with a delta instead
+- [x] 5.2 Present the improbable list for approval, one named item each with what it guards and what removing it changes: the 35 self-declared defensive sites, the 14 improbable retry mechanisms, the improbable generation guards, the `QPointer<Self>` re-entrancy guards in `src/remote`, and the redundant timed re-sends; done when each item has a recorded yes or no in the ledger
+- [x] 5.3 Remove the approved items; any that alters a spec requirement is moved to its own change with a delta instead
 - [ ] 5.4 `src/remote` host sources: replace the 159 `QPointer<Domain>` members and their null checks with references, keeping `NativeImportServiceSource`'s holders as they are, and rework the 44 test sites that pass `nullptr`; verify the service tests pass
-- [ ] 5.5 For each stack of retries in the ledger (DE1 connect, the DE1 write path, AI provider under user retry, SQLite lock retries on a 5 s `busy_timeout`), read whether the lower layer makes an upper one redundant and record the answer; redundant layers join the 5.2 list
+- [x] 5.5 For each stack of retries in the ledger (DE1 connect, the DE1 write path, AI provider under user retry, SQLite lock retries on a 5 s `busy_timeout`), read whether the lower layer makes an upper one redundant and record the answer; redundant layers join the 5.2 list
 
 ## 6. HTTP server spike
 
