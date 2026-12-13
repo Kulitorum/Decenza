@@ -35,6 +35,8 @@
 #include "network/shotpayloadhelpers.h"
 #include "network/shotuploads.h"
 #include "network/visualizeruploader.h"
+#include "network/visualizersync.h"
+#include "history/coffeebagstorage.h"
 
 namespace {
 
@@ -293,6 +295,49 @@ private slots:
         // A 429's wait is stored, so one left by an earlier test would hold this one's queue.
         SettingsUpload upload;
         for (const char* destination : {"decent", "visualizer"}) upload.setRateLimitedUntilMs(QString::fromLatin1(destination), 0);
+    }
+
+    void visualizerMoveReplacesDecentSnapshotOnce()
+    {
+        Rig rig(m_dir.filePath("bag-move.db"));
+        rig.nam.replies = {{200, R"({"ok":true,"stored":true,"id":"srv-1"})"}};
+        QCOMPARE(rig.send(), DecentShotUploader::Result::Uploaded);
+        QVERIFY(rig.state().uploaded());
+        rig.upload.setAutoUpdate(true);
+        QVariantMap written, previous;
+        withTempDb(rig.storage.databasePath(), "paired_move", [&](QSqlDatabase& db) {
+            CoffeeBag bag;
+            bag.roasterName = "Roaster";
+            bag.coffeeName = "First";
+            bag.visualizerBagId = "aa000000-0000-4000-8000-000000000001";
+            const auto first = CoffeeBagStorage::insertBagStatic(db, bag);
+            bag.coffeeName = "Second";
+            bag.visualizerBagId = "bb000000-0000-4000-8000-000000000002";
+            const auto second = CoffeeBagStorage::insertBagStatic(db, bag);
+            QVERIFY(first > 0 && second > 0);
+            QSqlQuery q(db);
+            QVERIFY(q.prepare("UPDATE shots SET visualizer_id='linked', bean_values_id=? WHERE id=?"));
+            q.addBindValue(CoffeeBagStorage::currentValuesIdStatic(db, first));
+            q.addBindValue(rig.shotId);
+            QVERIFY(q.exec());
+            QHash<QString, VisualizerSync::ShotLink> links;
+            QVERIFY(ShotHistoryStorage::shotIdsForVisualizerIdsStatic(db, {"linked"}, &links));
+            auto link = links.value("linked");
+            link.toBag = bag.visualizerBagId;
+            QVERIFY(ShotHistoryStorage::applyVisualizerPullStatic(db, rig.shotId, {}, &written, &previous, &link));
+            QCOMPARE(written.value("bagId").toLongLong(), second);
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, second, {{"coffeeName", "Later"}}));
+        });
+        rig.nam.replies = {{200, R"({"ok":true,"stored":true,"replaced":true,"id":"srv-1"})"}};
+        QSignalSpy done(&rig.uploader, &DecentShotUploader::uploadFinished);
+        emit rig.storage.shotPulledFromVisualizer(rig.shotId, previous, written);
+        QTRY_COMPARE(done.size(), 1);
+        QVERIFY(!rig.state().replacePending);
+        QCOMPARE(rig.nam.requests.size(), 2);
+        QCOMPARE(rig.nam.requests.last().url().query(), QString("replace=1"));
+        const auto context = rig.sentDocument(1)["workflow"].toObject()["context"].toObject();
+        QCOMPARE(context["coffeeName"].toString(), QString("Second"));
+        QCOMPARE(context["coffeeRoaster"].toString(), QString("Roaster"));
     }
 
     void payloadKeepsTextAndAlignsSeries() {

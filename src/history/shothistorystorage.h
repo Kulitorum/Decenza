@@ -315,6 +315,8 @@ public:
     // (id == 0, isValid() == false) when the record is empty. Replaces the
     // QVariantMap projection that lived here pre-#975 — see shotprojection.h.
     static ShotProjection convertShotRecord(const ShotRecord& record);
+    // Both destinations serialize the recorded snapshot, without portal calculations.
+    static ShotProjection loadUploadShotStatic(QSqlDatabase& db, qint64 shotId);
     // A shot's time as a label, "Oct 6, 10:35 AM": the comparison headers, the shot
     // page's previous shot and the web pages.
     static QString shortDateTime(qint64 secsSinceEpoch);

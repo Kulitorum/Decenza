@@ -2,8 +2,12 @@
 
 Uploads shots to the owner's account at decentespresso.com, as de1app (`plugins/shot_upload`) and
 Decaid (`decentespresso/shot-upload`) do. The OpenSpec change is `add-decent-shot-upload`, rolled out in
-three stages: manual upload (PR Kulitorum/Decenza#1988), automatic upload (PR Kulitorum/Decenza#1990), then Upload missing shots. API reference:
-https://decentespresso.com/support/api/
+three stages: manual upload (PR Kulitorum/Decenza#1988), automatic upload (PR Kulitorum/Decenza#1990), then Upload missing shots.
+
+The [Decent Shots API](https://decentespresso.com/support/api/#shots) lists coffee name, roaster,
+roast date and roast level per shot. Its coffee counts do not identify physical bags. Use the
+shot's recorded bean values for both destinations. A corrected shot can update Decent, while
+renaming a bag alone preserves past shots. The API documents no bag inventory or assignment ID.
 
 ## Pieces
 
@@ -49,10 +53,11 @@ linked before the list existed has none, so the remedy for a stuck upload is to 
 - 403 → the serial is not in the account.
 - Other 4xx → rejected and recorded (`decent_rejected_*`, written by `ShotUploads`); an edit clears it.
 - A replace answered `"duplicate":true` → `NotReplaced`, and the shot is marked replace-pending: the server kept its earlier
-  copy. As of 2026-10-04 decentespresso.com answers every `?replace=1` this way; reported to Decent.
+  copy. This happened in testing on 2026-10-04. The API documents `stored=true` and
+  `replaced=true` for a successful replacement.
 - Cleaning/descaling records and shots under the shared minimum length are not sent (`uploadIneligibility()`).
 
-**One path.** `ShotUploads` decides when for both destinations (D13 in the change's design): the shot saved after an extraction, any edit to the shot (a bag edit changes no shot, so sends none), and the Upload button, layout action and MCP `shots_upload`. `DecentShotUploader` is a `ShotUploadDestination`; it is handed one shot at a time and never decides on its own. `ShotUploads` makes every attempt and records failures and rejections the same way for both destinations (D15). An edit marks an uploaded shot replace-pending (`noteEdited`) even when nothing is sent, for Upload missing shots.
+**One path.** `ShotUploads` decides when for both destinations (D13 in the change's design): the shot saved after an extraction, any edit to the shot (a bag edit changes no shot, so sends none), and the Upload button, layout action and MCP `shots_upload`. `DecentShotUploader` is a `ShotUploadDestination`; it is handed one shot at a time and never decides on its own. `ShotUploads` makes every attempt and records failures and rejections the same way for both destinations (D15). Local edits and Visualizer pulls mark uploaded shots replace-pending in the same database transaction. `noteEdited` also protects edits made during an upload.
 
 **Ordering.** The upload is prepared on the storage's serial DB worker (`runAfterQueuedWrites`), so it reads an edit the
 review page saved a moment earlier.
@@ -69,8 +74,9 @@ Nothing retries a failed upload on its own after its 3 attempts. Each destinatio
 **Upload missing shots** while that destination lacks something (D14):
 
 - **What:** `ShotUploads::findMissing`, one selection over each destination's `heldCondition`/`unsentEditCondition`.
-  Edits it never received come first (`decent_replace_pending`, `visualizer_dirty` on a held shot), sent as updates
-  so only their edited fields go; then shots it does not hold, newest first. Rejected shots and those `uploadIneligibility` excludes are never offered.
+  Edits it never received come first (`decent_replace_pending`, `visualizer_dirty` on a held shot).
+  Decent receives a full replacement document. Visualizer receives the edited fields in a PATCH.
+  New shots follow, newest first. Rejected shots and those `uploadIneligibility` excludes are never offered.
 - **Duplicate checks** run again on restart. Both destinations skip first uploads when several local rows share the same start second. The dispatcher marks the rest `CreateOnly` so a link recorded while waiting prevents a replacement. Decent sends the saved UUID and accepts a duplicate response. Visualizer also [checks remote history](VISUALIZER.md#shot-upload-visualizeruploader) before the first batch.
 - **How:** 5 at a time through the destination's queue, batches at least 30 s apart, no send while
   `MachineState::isOperating()` (sends the user asks for still go). Each send takes a turn from the destination's background pacer
@@ -86,8 +92,8 @@ Nothing retries a failed upload on its own after its 3 attempts. Each destinatio
 
 ## Cleaning up test uploads
 
-Re-uploading the same shot replaces it once Decent applies `?replace=1` (it does not as of 2026-10-04). Until then a wrong
-document can only be trashed, which stays recoverable until a purge. Shot ids and serials come from the local database:
+Check the response to `?replace=1` before assuming the stored copy changed. Trashed shots
+stay recoverable until a purge. Shot ids and serials come from the local database:
 
 ```bash
 sqlite3 shots.db "SELECT id, decent_shot_id, decent_serial FROM shots WHERE decent_uploaded_at IS NOT NULL"

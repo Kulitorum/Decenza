@@ -1949,6 +1949,11 @@ void ShotHistoryStorage::requestClearUploadRejections(qint64 shotId)
     });
 }
 
+ShotProjection ShotHistoryStorage::loadUploadShotStatic(QSqlDatabase& db, qint64 shotId)
+{
+    return convertShotRecord(loadShotRecordStatic(db, shotId, nullptr, Q_FUNC_INFO, PortalCalibration::Skip));
+}
+
 void ShotHistoryStorage::requestRecordDecentUpload(qint64 shotId, const QString& serverShotId, const QString& serial,
                                                    bool stillPending)
 {
@@ -3328,10 +3333,13 @@ std::optional<qint64> correctedBeanRow(QSqlDatabase& db, qint64 shotId, const QV
     return CoffeeBagStorage::placeBeanStatic(db, CoffeeBag::fromVariantMap(stored), notes, ownBag);
 }
 
-// A re-point marks the bean fields and the shot's Visualizer coffee bag link.
-constexpr quint32 kBeanVisualizerFields = VisualizerSync::BeanBrand | VisualizerSync::BeanType
-    | VisualizerSync::RoastDate | VisualizerSync::RoastLevel | VisualizerSync::CanonicalBean
-    | VisualizerSync::CoffeeBag;
+// Commit the pending replacement with the edit. A crash before the upload
+// dispatcher sees the signal must not hide the edit from Upload missing shots.
+QString decentPendingAssignment(const QString& changed = QStringLiteral("1"))
+{
+    return QStringLiteral("decent_replace_pending = CASE WHEN decent_uploaded_at IS NOT NULL AND (%1) != 0 "
+                          "THEN 1 ELSE decent_replace_pending END").arg(changed);
+}
 } // namespace
 
 bool ShotHistoryStorage::validateShotMetadataRequest(const QVariantMap& metadata,
@@ -3492,7 +3500,7 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
     // marks only what moved, without a read before the write. The seq moves only
     // when something did, so a no-op re-save during a send does not stop that
     // send clearing what it carried. Each comparison binds its own copies
-    // (:d_/:s_<col>) rather than reusing :<col>, which would lean on
+    // (:d_/:s_/:p_<col>) rather than reusing :<col>, which would lean on
     // QSQLiteResult's duplicate-placeholder pruning (qsql_sqlite.cpp:465-499).
     auto changedFields = [&](const QString& prefix) {
         QStringList terms;
@@ -3509,11 +3517,12 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
         }
         if (beanValuesId)
             terms << QString("(CASE WHEN bean_values_id IS NOT :%1bean_values_id THEN %2 ELSE 0 END)")
-                         .arg(prefix).arg(kBeanVisualizerFields);
+                         .arg(prefix).arg(VisualizerSync::kBeanFields);
         return terms.join(" | ");
     };
     const QString dirtyTerms = changedFields(QStringLiteral("d_"));
     if (!dirtyTerms.isEmpty()) {
+        setClauses << decentPendingAssignment(changedFields(QStringLiteral("p_")));
         setClauses << QString("visualizer_dirty = visualizer_dirty | %1").arg(dirtyTerms);
         setClauses << QString("visualizer_dirty_seq = visualizer_dirty_seq + (CASE WHEN (%1) != 0 THEN 1 ELSE 0 END)")
                           .arg(changedFields(QStringLiteral("s_")));
@@ -3545,6 +3554,7 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
         if (VisualizerSync::columnNamed(dbCol)) {
             query.bindValue(QString(":d_%1").arg(dbCol), v);
             query.bindValue(QString(":s_%1").arg(dbCol), v);
+            query.bindValue(QString(":p_%1").arg(dbCol), v);
         }
     }
     if (tdsWithoutTemp)
@@ -3553,6 +3563,7 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
         query.bindValue(":bean_values_id", *beanValuesId);
         query.bindValue(":d_bean_values_id", *beanValuesId);
         query.bindValue(":s_bean_values_id", *beanValuesId);
+        query.bindValue(":p_bean_values_id", *beanValuesId);
     }
     query.bindValue(":id", shotId);
 
@@ -3853,7 +3864,7 @@ bool ShotHistoryStorage::applyVisualizerPullStatic(QSqlDatabase& db, qint64 shot
         return txn.commit();
 
     const bool refreshPortal = changesPortalEligibility(changes);
-    QStringList sets;
+    QStringList sets{decentPendingAssignment()};
     if (targetValues)
         sets << "bean_values_id = :targetValues" << "bean_repair_pending = 0";
     if (refreshPortal)
