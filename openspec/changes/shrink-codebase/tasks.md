@@ -15,7 +15,7 @@ Every pull request below is one lens on one subsystem, and is verified by a Qt C
 
 Each task: trim to design.md decision 4; verify the comment-stripped diff is empty and every source and measurement survives.
 
-- [ ] 2.1 Logging headers: one explanation of tiers and suffixes in `logtags.h`, each `*logging.h` keeps only why its marker is separate; also verify `scripts/check_log_markers.py` passes
+- [x] 2.1 Logging headers: one explanation of tiers and suffixes in `logtags.h`, each `*logging.h` keeps only why its marker is separate; also verify `scripts/check_log_markers.py` passes
 - [ ] 2.2 `src/main.cpp`
 - [ ] 2.3 `src/ble`
 - [ ] 2.4 `src/controllers`
@@ -41,6 +41,7 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 - [ ] 3.9 After pull request 2338 merges, on the next launch of a build from `main`, read the log for QML errors after opening the widget library, the recipe wizard and a shot plan; record the result in the ledger
 - [ ] 3.10 On the next release's iOS and Android builds, confirm both compile with `SettingsNetwork::openDiscussUrl` and `ShotHistoryStorage::performDatabaseCopy` gone, and record the result in the ledger
 - [x] 3.11 Remove `MainController::m_beanSearch` and the instance half of `UnifiedBeanSearchModel` (model roles, `setQuery`, `rebuild`, its QML registration), keeping the statics the live search uses; name the behaviour change in the pull request (bag changes stop triggering an inventory read and link checks; their answers reached only the MCP `bean_search` tool and the suggested-page check, never the Change Beans list, which builds its own client per search); verify the bean search tests pass and Change Beans search still orders by link state
+- [ ] 3.12 Remove `logMessage`, which nothing in the app consumes (ledger, task 2.1): the emit in `DECENZA_SUBSYS_LOG`, the signal on its 10 classes and their forwarding connections, then fold each `_TAGGED` family into its `_STDERR` twin. First move the four tests that spy on it (`tst_scaleprotocol`, `tst_difluidr1`, `tst_difluidr2`, `tst_wifiscalediscovery`) to one shared helper that captures the message handler's output; verify each moved assertion goes red when its log line is removed
 
 ## 4. Duplication clusters
 

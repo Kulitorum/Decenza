@@ -79,6 +79,21 @@ How the estimates were made:
 
 One cluster stands apart: the 20 logging helper headers (`*logging.h` and `logtags.h`) hold 945 comment lines in 1,541, each repeating the tier and suffix explanation.
 
+### Trim (task 2.1)
+
+Done on branch `shrink-comments-logging`, 2026-12-13. `logtags.h` now explains tiers and suffixes once, and each `*logging.h` keeps its examples, why its marker is separate, and any fact the code cannot state. Comment lines in the 20 headers went from 945 to 277. Cut: drafting history, the per-header copies of the tier table, and the suffix rationale.
+
+Corrected rather than cut:
+
+- Ten headers said `_TAGGED` "reaches the in-app view, `_STDERR` does not". Neither is true: the connections views read the system log by marker (`SubsystemLogView.qml`), and nothing in the app connects to `logMessage`. `de1device.cpp` said the same, and was fixed too.
+- Examples that no longer match a format string were replaced or dropped: `[Equipment][Migration]` (migration 35 is below the floor), `(#1309)` on the Bluetooth line, and the Storage export wording.
+- `networklogging.h` said the marker covered reachability only; it now covers the servers, relays and tunnel as well. `fontlogging.h` described `[FontProbe]`, which no longer exists. `calibrationlogging.h` listed three check regimes; `MARKER_ONLY_GLOBS` is empty.
+- The `logMessage` line citations drifted to `de1device.h:504` and `de1transport.h:191`, also in `LOGGING.md`.
+
+Comment-stripped diff: 19 source files, 0 with code differences. `check_log_markers.py` passes. Qt Creator build clean, 202 of 202 tests.
+
+Task 3.12, not done: the emit inside `DECENZA_SUBSYS_LOG`, the `logMessage` signals on 10 classes and their forwarding connections have no consumer in the app. Four test files spy on `logMessage` (`tst_scaleprotocol`, `tst_difluidr1`, `tst_difluidr2`, `tst_wifiscalediscovery`), so removing it means moving those tests to a message handler first.
+
 ## Dead code (task 1.3)
 
 Four inventories by Sonnet readers on 2026-12-10, kept whole in `survey/findings/dead-*.md`. Every C++ row was then re-checked here with `git grep -w` for the name (plus `set<Name>`, `<name>Changed` and `on<Name>` where they apply) over `src`, `qml`, `tests`, `tools`, `android`, `ios`, `resources`, `macos` and `scripts`, discounting comments and the declaring class's own files. Line counts are floors: members, includes and attached comments that would also go are mostly not counted.

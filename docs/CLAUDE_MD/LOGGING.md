@@ -90,10 +90,9 @@ found and applied in three places, and the two copies were identical only by luc
 - **`*_STDERR_TAGGED`** — for code with no `logMessage` signal in scope: free
   functions, static helpers, JNI shims, simulators. Also for a `const` member
   function: `DECENZA_SUBSYS_LOG` emits as well as writing, and our `logMessage`
-  signals are declared non-const (`de1device.h:361`), so `emit` will not compile
+  signals are declared non-const (`de1device.h:504`), so `emit` will not compile
   there. (moc itself is fine with a const signal — it const_casts `this`,
-  `qtbase/src/tools/moc/generator.cpp:1297-1300` — so the limit is our declaration.
-  This note previously blamed moc, uncited and wrongly.)
+  `qtbase/src/tools/moc/generator.cpp:1297-1300` — so the limit is our declaration.)
 - **`*_STDERR_DYN(tag, msg)`** — only when one helper logs on behalf of several
   sources, so a hard-coded tag would name the wrong one. `BLEManager`'s scale and
   refractometer tiers use it because `main.cpp` drives the reconnect ladders and its
