@@ -16,6 +16,6 @@ public:
     static ProfileService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<ProfileService>);
-        return new ProfileService(ProfileService::publishedNode(), engine);
+        return new ProfileService(RemoteService::publishedNode(), engine);
     }
 };

@@ -17,7 +17,7 @@ public:
     {
         static_assert(!std::is_default_constructible_v<SettingsConnectionsService>);
         return new SettingsConnectionsService(
-            SettingsConnectionsService::publishedNode(), engine);
+            RemoteService::publishedNode(), engine);
     }
 };
 

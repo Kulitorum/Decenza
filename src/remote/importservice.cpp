@@ -5,11 +5,10 @@
 #include <QRemoteObjectNode>
 #include <QQmlEngine>
 
-namespace { QPointer<QRemoteObjectNode> s_publishedNode; }
 
 ImportService* ImportService::create(QQmlEngine* engine)
 {
-    auto* service = new ImportService(s_publishedNode, engine);
+    auto* service = new ImportService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -22,8 +21,6 @@ ImportService::~ImportService()
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
 
-void ImportService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* ImportService::publishedNode() { return s_publishedNode; }
 
 bool ImportService::connected() const
 {

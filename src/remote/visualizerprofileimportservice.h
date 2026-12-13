@@ -35,7 +35,6 @@ public:
     bool sharedShotsTruncated() const;
 
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
 
     Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE QString execute(const QString& operation,
@@ -69,7 +68,6 @@ private:
     friend struct VisualizerProfileImportServiceForeign;
     explicit VisualizerProfileImportService(QRemoteObjectNode* node, QObject* parent);
 
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     void changed();
     void failPending();

@@ -65,7 +65,7 @@ private slots:
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
         QQmlEngine engine;
-        ShotUploadService::setPublishedNode(&host);
+        RemoteService::setPublishedNode(&host);
         auto* service = ShotUploadService::create(&engine, nullptr);
         service->setNode(&node);
         QTRY_VERIFY(service->ready());
@@ -90,7 +90,7 @@ private slots:
         service->setNode(&node);
         QTRY_VERIFY(service->ready());
         QCOMPARE(source.lastId, oldId);
-        ShotUploadService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
     }
 
     void facadeCorrelatesPendingOperationAndDoesNotReplayAfterDisconnect()
@@ -102,7 +102,7 @@ private slots:
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
         QQmlEngine engine;
-        ShotUploadService::setPublishedNode(&host);
+        RemoteService::setPublishedNode(&host);
         ShotUploadService* service = ShotUploadService::create(&engine, nullptr);
         QVERIFY(service);
         service->setNode(&node); // Exercise the browser requester, not native root-modal ownership.
@@ -162,9 +162,9 @@ private slots:
         QVERIFY(secondNode.connectToNode(host.hostUrl()));
         QQmlEngine firstEngine;
         QQmlEngine secondEngine;
-        ShotUploadService::setPublishedNode(&firstNode);
+        RemoteService::setPublishedNode(&firstNode);
         auto* first = ShotUploadService::create(&firstEngine, nullptr);
-        ShotUploadService::setPublishedNode(&secondNode);
+        RemoteService::setPublishedNode(&secondNode);
         auto* second = ShotUploadService::create(&secondEngine, nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(first->ready() && second->ready(), 5000);
 

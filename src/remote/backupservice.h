@@ -20,7 +20,6 @@ class BackupService final : public RemoteService
 public:
     ~BackupService() override;
     static BackupService* create(QQmlEngine* engine, QJSEngine* jsEngine);
-    static void setPublishedNode(QRemoteObjectNode* node);
     QVariantMap snapshot() const;
     bool ready() const;
     bool busy() const { return !m_pending.isEmpty(); }
@@ -36,7 +35,6 @@ signals:
 private:
     friend struct BackupServiceForeign;
     explicit BackupService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     void changed();
     void failPending(const QString& reason);

@@ -271,8 +271,8 @@ private slots:
         QVERIFY(host.enableRemoting<UpdateStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        UpdateService::setPublishedNode(&node);
-        const auto clearNode = qScopeGuard([] { UpdateService::setPublishedNode(nullptr); });
+        RemoteService::setPublishedNode(&node);
+        const auto clearNode = qScopeGuard([] { RemoteService::setPublishedNode(nullptr); });
         QQmlEngine engine;
         std::unique_ptr<UpdateService> service(UpdateServiceForeign::create(&engine, &engine));
         QTRY_VERIFY(service->ready());

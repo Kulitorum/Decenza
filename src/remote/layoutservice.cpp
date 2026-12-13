@@ -7,7 +7,6 @@
 #include <QMetaObject>
 #include <utility>
 
-namespace { QPointer<QRemoteObjectNode> s_publishedNode; }
 
 LayoutService::LayoutService(QRemoteObjectNode* node, QObject* parent)
     : RemoteService(parent)
@@ -20,12 +19,10 @@ LayoutService::~LayoutService()
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
 
-void LayoutService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* LayoutService::publishedNode() { return s_publishedNode; }
 
 bool LayoutService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 bool LayoutService::ready() const { return connected() && m_ready; }

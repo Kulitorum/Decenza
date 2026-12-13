@@ -16,6 +16,6 @@ public:
     static LayoutService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<LayoutService>);
-        return new LayoutService(LayoutService::publishedNode(), engine);
+        return new LayoutService(RemoteService::publishedNode(), engine);
     }
 };

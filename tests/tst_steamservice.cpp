@@ -66,8 +66,8 @@ class tst_SteamService : public QObject
 {
     Q_OBJECT
 private slots:
-    void init() { QTest::failOnWarning(); SteamService::setPublishedNode(nullptr); }
-    void cleanup() { SteamService::setPublishedNode(nullptr); }
+    void init() { QTest::failOnWarning(); RemoteService::setPublishedNode(nullptr); }
+    void cleanup() { RemoteService::setPublishedNode(nullptr); }
 
     void liveDetachRejectsAReentrantSteamRequest()
     {
@@ -78,7 +78,7 @@ private slots:
         QVERIFY(host.enableRemoting<SteamStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        SteamService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* service = SteamServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -124,7 +124,7 @@ private slots:
         QVERIFY(host.enableRemoting<SteamStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        SteamService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         QPointer<SteamService> service = SteamServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -156,7 +156,7 @@ private slots:
         QVERIFY(host.enableRemoting<SteamStateSourceAPI>(&source));
         QRemoteObjectNode clientNode;
         QVERIFY(clientNode.connectToNode(host.hostUrl()));
-        SteamService::setPublishedNode(&clientNode);
+        RemoteService::setPublishedNode(&clientNode);
         QQmlEngine engine;
         SteamService* service = SteamServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -243,7 +243,7 @@ private slots:
         QCOMPARE(plan->property("_duration").toInt(), 0);
         QCOMPARE(plan->property("milkG").toDouble(), 0.0);
         QCOMPARE(plan->property("readoutText").toString(), QString(QChar(0x2014)));
-        SteamService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         service->setNode(&node);
         QTRY_VERIFY(service->ready());
         QTRY_COMPARE(plan->property("_pitcherName").toString(), QStringLiteral("Small pitcher"));
@@ -335,7 +335,7 @@ private slots:
         QVERIFY(host.enableRemoting<SteamStateSourceAPI>(&source));
         QRemoteObjectNode clientNode;
         QVERIFY(clientNode.connectToNode(host.hostUrl()));
-        SteamService::setPublishedNode(&clientNode);
+        RemoteService::setPublishedNode(&clientNode);
         QQmlEngine engine;
         SteamService* service = SteamServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -393,7 +393,7 @@ private slots:
         QVERIFY(nextHost.enableRemoting<SteamStateSourceAPI>(&nextSource));
         QRemoteObjectNode oldNode;
         QVERIFY(oldNode.connectToNode(oldHost.hostUrl()));
-        SteamService::setPublishedNode(&oldNode);
+        RemoteService::setPublishedNode(&oldNode);
         QQmlEngine engine;
         auto* service = SteamServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -401,7 +401,7 @@ private slots:
         const auto rebind = [&] {
             if (rebound) return;
             rebound = true;
-            SteamService::setPublishedNode(&nextHost);
+            RemoteService::setPublishedNode(&nextHost);
             service->setNode(&nextHost);
         };
         QSignalSpy completed(service, &SteamService::completed);
@@ -480,7 +480,7 @@ private slots:
                                    QRemoteObjectHost::AllowExternalRegistration));
         QVERIFY(oldHost.enableRemoting<SteamStateSourceAPI>(&oldSource));
         QVERIFY(nextHost.enableRemoting<SteamStateSourceAPI>(&nextSource));
-        SteamService::setPublishedNode(&oldHost);
+        RemoteService::setPublishedNode(&oldHost);
         QQmlEngine engine;
         auto* service = SteamServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -490,7 +490,7 @@ private slots:
         const auto rebind = [&] {
             if (rebound) return;
             rebound = true;
-            SteamService::setPublishedNode(&nextHost);
+            RemoteService::setPublishedNode(&nextHost);
             service->setNode(&nextHost);
         };
         if (fromMissedEvents)
@@ -529,7 +529,7 @@ private slots:
         QVERIFY(host.enableRemoting<SteamStateSourceAPI>(&source));
         auto clientNode = std::make_unique<QRemoteObjectNode>();
         QVERIFY(clientNode->connectToNode(host.hostUrl()));
-        SteamService::setPublishedNode(clientNode.get());
+        RemoteService::setPublishedNode(clientNode.get());
         QQmlEngine engine;
         SteamService* service = SteamServiceForeign::create(&engine, &engine);
         QSignalSpy pressure(service, &SteamService::pressureTooHigh);
@@ -592,7 +592,7 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("steam-test:///service")),
                                 QRemoteObjectHost::AllowExternalRegistration));
         QVERIFY(host.enableRemoting<SteamStateSourceAPI>(&source));
-        SteamService::setPublishedNode(&host);
+        RemoteService::setPublishedNode(&host);
         QQmlEngine engine;
         SteamService* service = SteamServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -633,7 +633,7 @@ private slots:
         QVERIFY(host.enableRemoting<SteamStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        SteamService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* service = SteamServiceForeign::create(&engine, &engine);
         QTRY_COMPARE(service->graph()->sampleCount(), 2);
@@ -704,7 +704,7 @@ private slots:
         QVERIFY(host->setHostUrl(QUrl(QStringLiteral("steam-test:///service")),
                                  QRemoteObjectHost::AllowExternalRegistration));
         QVERIFY(host->enableRemoting<SteamStateSourceAPI>(&source));
-        SteamService::setPublishedNode(host.get());
+        RemoteService::setPublishedNode(host.get());
         QQmlEngine engine;
         SteamService* service = SteamServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -738,7 +738,7 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("steam-test:///service")),
                                 QRemoteObjectHost::AllowExternalRegistration));
         QVERIFY(host.enableRemoting<SteamStateSourceAPI>(&source));
-        SteamService::setPublishedNode(&host);
+        RemoteService::setPublishedNode(&host);
         QQmlEngine engine;
         SteamService* service = SteamServiceForeign::create(&engine, &engine);
         QSignalSpy pressure(service, &SteamService::pressureTooHigh);

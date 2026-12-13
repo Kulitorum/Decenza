@@ -36,7 +36,6 @@ public:
     bool hasHardwareVideoDecoder() const;
 
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
     static void setLocalManager(ScreensaverVideoManager* manager);
     static void setLocalMemoryMonitor(MemoryMonitor* monitor);
     static void setLocalWakeScaleCallback(std::function<void()> wakeScale);
@@ -75,7 +74,6 @@ signals:
 private:
     friend struct ScreensaverServiceForeign;
     explicit ScreensaverService(QRemoteObjectNode* node, QObject* parent = nullptr);
-    static QRemoteObjectNode* publishedNode();
     static ScreensaverVideoManager* localManager();
     QString execute(const QString& operation, const QString& ticket = {});
     void finish(const QString& requestId, const QString& operation, bool success,

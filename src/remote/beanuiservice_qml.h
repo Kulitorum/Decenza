@@ -10,6 +10,6 @@ struct BeanUiServiceForeign {
 public:
     static BeanUiService* create(QQmlEngine* engine, QJSEngine*) {
         static_assert(!std::is_default_constructible_v<BeanUiService>);
-        return new BeanUiService(BeanUiService::publishedNode(), engine);
+        return new BeanUiService(RemoteService::publishedNode(), engine);
     }
 };

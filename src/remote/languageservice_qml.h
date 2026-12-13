@@ -16,7 +16,7 @@ public:
     static LanguageService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<LanguageService>);
-        return new LanguageService(LanguageService::publishedNode(), engine);
+        return new LanguageService(RemoteService::publishedNode(), engine);
     }
 };
 

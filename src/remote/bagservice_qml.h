@@ -16,6 +16,6 @@ public:
     static BagService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<BagService>);
-        return new BagService(BagService::publishedNode(), engine);
+        return new BagService(RemoteService::publishedNode(), engine);
     }
 };

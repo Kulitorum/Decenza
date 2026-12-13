@@ -16,7 +16,7 @@ public:
     static GlobalSupportService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<GlobalSupportService>);
-        return new GlobalSupportService(GlobalSupportService::publishedNode(), engine);
+        return new GlobalSupportService(RemoteService::publishedNode(), engine);
     }
 };
 

@@ -16,7 +16,7 @@ public:
     static SystemLogService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<SystemLogService>);
-        return new SystemLogService(SystemLogService::publishedNode(), engine);
+        return new SystemLogService(RemoteService::publishedNode(), engine);
     }
 };
 

@@ -22,7 +22,6 @@ class ShotUploadService final : public RemoteService
 public:
     ~ShotUploadService() override;
     static ShotUploadService* create(QQmlEngine* engine, QJSEngine* jsEngine);
-    static void setPublishedNode(QRemoteObjectNode* node);
     QVariantMap snapshot() const;
     bool ready() const;
     bool busy() const { return !m_pending.isEmpty(); }
@@ -42,7 +41,6 @@ signals:
 private:
     friend struct ShotUploadServiceForeign;
     explicit ShotUploadService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     void changed();
     void failPending(const QString& reason);

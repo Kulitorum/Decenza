@@ -64,7 +64,6 @@ public:
     QString operationError() const { return m_operation.error(); }
 
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
 
     Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE void refresh();
@@ -124,7 +123,6 @@ private:
     friend class ProfileServiceTest;
 #endif
     explicit ProfileService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     void changed();
     QString send(const QString& operation, const QString& filename,

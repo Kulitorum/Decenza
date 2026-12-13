@@ -52,14 +52,14 @@ private:
                 qFatal("Could not publish maintenance fixture");
             if (!clientNode.connectToNode(host.hostUrl()))
                 qFatal("Could not connect maintenance test node");
-            MaintenanceService::setPublishedNode(&clientNode);
+            RemoteService::setPublishedNode(&clientNode);
             service = MaintenanceService::create(&engine);
             QTRY_VERIFY(service->ready());
         }
 
         ~Fixture()
         {
-            MaintenanceService::setPublishedNode(nullptr);
+            RemoteService::setPublishedNode(nullptr);
         }
     };
 

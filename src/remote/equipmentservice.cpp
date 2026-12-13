@@ -2,10 +2,6 @@
 #include <QRemoteObjectNode>
 #include <utility>
 
-namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
-}
-
 EquipmentService::EquipmentService(QRemoteObjectNode* node, QObject* parent) : RemoteService(parent)
 {
     connect(&m_operation, &ServiceOperation::busyChanged, this, &EquipmentService::busyChanged);
@@ -21,12 +17,10 @@ EquipmentService::~EquipmentService()
 {
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
-void EquipmentService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* EquipmentService::publishedNode() { return s_publishedNode; }
 
 bool EquipmentService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 bool EquipmentService::ready() const { return connected() && m_state->inventoryReady(); }
 bool EquipmentService::loading() const { return connected() && m_state->loading(); }

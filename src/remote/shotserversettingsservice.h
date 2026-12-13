@@ -22,7 +22,6 @@ class ShotServerSettingsService final : public RemoteService
 public:
     ~ShotServerSettingsService() override;
     static ShotServerSettingsService* create(QQmlEngine* engine, QJSEngine* jsEngine);
-    static void setPublishedNode(QRemoteObjectNode* node);
     QVariantMap snapshot() const;
     bool ready() const;
     bool busy() const { return !m_pending.isEmpty(); }

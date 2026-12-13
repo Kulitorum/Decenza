@@ -10,13 +10,9 @@
 
 #include <utility>
 
-namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
-}
-
 SettingsPreferencesService* SettingsPreferencesService::create(QQmlEngine* engine, QJSEngine*)
 {
-    auto* service = new SettingsPreferencesService(s_publishedNode, engine);
+    auto* service = new SettingsPreferencesService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -27,15 +23,7 @@ SettingsPreferencesService::SettingsPreferencesService(QRemoteObjectNode* node, 
     setNode(node);
 }
 
-void SettingsPreferencesService::setPublishedNode(QRemoteObjectNode* node)
-{
-    s_publishedNode = node;
-}
 
-QRemoteObjectNode* SettingsPreferencesService::publishedNode()
-{
-    return s_publishedNode;
-}
 
 void SettingsPreferencesService::setNode(QRemoteObjectNode* node)
 {

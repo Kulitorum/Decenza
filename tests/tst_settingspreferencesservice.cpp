@@ -234,12 +234,12 @@ private:
                 || !host.enableRemoting<SettingsPreferencesStateSourceAPI>(&source)
                 || !client.connectToNode(host.hostUrl()))
                 qFatal("Could not connect pending preferences fixture");
-            SettingsPreferencesService::setPublishedNode(&client);
+            RemoteService::setPublishedNode(&client);
             service = SettingsPreferencesServiceForeign::create(&engine, &engine);
             QTRY_VERIFY(service->ready());
         }
 
-        ~PendingFixture() { SettingsPreferencesService::setPublishedNode(nullptr); }
+        ~PendingFixture() { RemoteService::setPublishedNode(nullptr); }
     };
 
     struct Fixture final
@@ -294,14 +294,14 @@ private:
                 qFatal("Could not publish the settings-preferences test source");
             if (!client.connectToNode(host.hostUrl()))
                 qFatal("Could not connect the settings-preferences test replica");
-            SettingsPreferencesService::setPublishedNode(&client);
+            RemoteService::setPublishedNode(&client);
             service = SettingsPreferencesServiceForeign::create(&engine, &engine);
             if (!service)
                 qFatal("Could not create the settings-preferences test facade");
             QTRY_VERIFY(service->ready());
         }
 
-        ~Fixture() { SettingsPreferencesService::setPublishedNode(nullptr); }
+        ~Fixture() { RemoteService::setPublishedNode(nullptr); }
     };
 
 private slots:
@@ -473,7 +473,7 @@ private slots:
         auto firstNode = std::make_unique<QRemoteObjectNode>();
         QVERIFY(firstNode->connectToNode(host.hostUrl()));
         QQmlEngine engine;
-        SettingsPreferencesService::setPublishedNode(firstNode.get());
+        RemoteService::setPublishedNode(firstNode.get());
         auto* service = SettingsPreferencesServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
         QSignalSpy completed(service, &SettingsPreferencesService::preferenceCompleted);
@@ -533,7 +533,7 @@ private slots:
         QCOMPARE(completed.last().at(0).toString(), reentrantId);
         QVERIFY(completed.last().at(3).toBool());
         QVERIFY(!service->busy());
-        SettingsPreferencesService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
     }
 
     void debugSimulationSwitchesUseTheCanonicalAppDomain()
@@ -683,7 +683,7 @@ private slots:
         QVERIFY(observerClient.connectToNode(f.host.hostUrl()));
         // Each facade owns a replica acquired from a different valid TCP node. The
         // published-node pointer is only the local initialized-replica fallback.
-        SettingsPreferencesService::setPublishedNode(&observerClient);
+        RemoteService::setPublishedNode(&observerClient);
         QQmlEngine observerEngine;
         SettingsPreferencesService* observer =
             SettingsPreferencesServiceForeign::create(&observerEngine, &observerEngine);

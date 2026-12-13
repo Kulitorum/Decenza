@@ -55,7 +55,7 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<ProfileImportStateSourceAPI>(&source));
         QVERIFY(node.connectToNode(host.hostUrl()));
-        ProfileImportService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         auto* service = ProfileImportServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(!service->ready());
         QVERIFY(service->execute(QStringLiteral("scanProfiles")).isEmpty());
@@ -65,7 +65,7 @@ private slots:
         const QString id = service->execute(QStringLiteral("scanProfiles"));
         QVERIFY(!id.isEmpty());
         QTRY_COMPARE(source.calls, 1);
-        ProfileImportService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
     }
 
     void cancelDuplicateCompletesOriginalRequestAndClearsOwner()

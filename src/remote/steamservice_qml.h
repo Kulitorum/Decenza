@@ -21,7 +21,7 @@ public:
     {
         static_assert(!std::is_default_constructible_v<SteamService>,
                       "The QML factory must create the engine-owned service instance.");
-        return new SteamService(SteamService::publishedNode(), engine);
+        return new SteamService(RemoteService::publishedNode(), engine);
     }
 };
 

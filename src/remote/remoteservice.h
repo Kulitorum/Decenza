@@ -67,10 +67,15 @@ class RemoteService : public QObject
 public:
     using QObject::QObject;
     virtual void setNode(QRemoteObjectNode* node) = 0;
+    // The in-process node main() publishes the host sources on. Native QML
+    // singletons attach to it at creation; the browser connector calls setNode().
+    static void setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
+    static QRemoteObjectNode* publishedNode() { return s_publishedNode; }
     // The transport supplies its already validated same-origin asset base.
     void setResourceOrigin(const QUrl& origin) { m_resourceOrigin = origin; }
 protected:
     QUrl resourceOrigin() const { return m_resourceOrigin; }
 private:
     QUrl m_resourceOrigin;
+    inline static QPointer<QRemoteObjectNode> s_publishedNode;
 };

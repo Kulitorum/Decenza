@@ -7,13 +7,12 @@
 #include <QUuid>
 
 namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
 constexpr qsizetype MaxPendingRequests = 8;
 }
 
 DebugConversionService* DebugConversionService::create(QQmlEngine* engine, QJSEngine*)
 {
-    auto* service = new DebugConversionService(s_publishedNode, engine);
+    auto* service = new DebugConversionService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -29,8 +28,6 @@ DebugConversionService::~DebugConversionService()
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
 
-void DebugConversionService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* DebugConversionService::publishedNode() { return s_publishedNode; }
 
 void DebugConversionService::setNode(QRemoteObjectNode* node)
 {

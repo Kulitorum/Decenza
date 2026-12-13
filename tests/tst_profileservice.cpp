@@ -167,12 +167,12 @@ private:
             QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
             QVERIFY(host.enableRemoting<ProfileStateSourceAPI>(&source));
             QVERIFY(client.connectToNode(host.hostUrl()));
-            ProfileService::setPublishedNode(&client);
+            RemoteService::setPublishedNode(&client);
             service = ProfileServiceForeign::create(&engine, &engine);
             QTRY_VERIFY(service->ready());
         }
 
-        ~Fixture() { ProfileService::setPublishedNode(nullptr); }
+        ~Fixture() { RemoteService::setPublishedNode(nullptr); }
     };
 
 private slots:
@@ -252,8 +252,8 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<ProfileStateSourceAPI>(&source));
         QVERIFY(client.connectToNode(host.hostUrl()));
-        ProfileService::setPublishedNode(&client);
-        struct ResetNode { ~ResetNode() { ProfileService::setPublishedNode(nullptr); } } resetNode;
+        RemoteService::setPublishedNode(&client);
+        struct ResetNode { ~ResetNode() { RemoteService::setPublishedNode(nullptr); } } resetNode;
         auto* service = ProfileServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
         QTRY_COMPARE(service->currentProfileSummary().value(QStringLiteral("filename")).toString(), filename);

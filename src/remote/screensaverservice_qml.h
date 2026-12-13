@@ -17,7 +17,7 @@ public:
     static ScreensaverService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<ScreensaverService>);
-        return new ScreensaverService(ScreensaverService::publishedNode(), engine);
+        return new ScreensaverService(RemoteService::publishedNode(), engine);
     }
 };
 

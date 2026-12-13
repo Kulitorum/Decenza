@@ -6,13 +6,9 @@
 #include <QRemoteObjectNode>
 #include <QQmlEngine>
 
-namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
-}
-
 SettingsConnectionsService* SettingsConnectionsService::create(QQmlEngine* engine, QJSEngine*)
 {
-    auto* service = new SettingsConnectionsService(s_publishedNode, engine);
+    auto* service = new SettingsConnectionsService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -29,15 +25,7 @@ SettingsConnectionsService::~SettingsConnectionsService()
         disconnect(m_state, nullptr, this, nullptr);
 }
 
-void SettingsConnectionsService::setPublishedNode(QRemoteObjectNode* node)
-{
-    s_publishedNode = node;
-}
 
-QRemoteObjectNode* SettingsConnectionsService::publishedNode()
-{
-    return s_publishedNode;
-}
 
 bool SettingsConnectionsService::connected() const
 {

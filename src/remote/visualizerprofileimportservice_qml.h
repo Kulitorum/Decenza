@@ -19,6 +19,6 @@ public:
         static_assert(!std::is_default_constructible_v<VisualizerProfileImportService>,
                       "The QML factory must create the engine-owned service instance.");
         return new VisualizerProfileImportService(
-            VisualizerProfileImportService::publishedNode(), engine);
+            RemoteService::publishedNode(), engine);
     }
 };

@@ -1227,8 +1227,8 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<ShotReviewActionStateSourceAPI>(&source));
         QVERIFY(client.connectToNode(host.hostUrl()));
-        ShotReviewActions::setPublishedNode(&client);
-        struct ResetNode { ~ResetNode() { ShotReviewActions::setPublishedNode(nullptr); } } resetNode;
+        RemoteService::setPublishedNode(&client);
+        struct ResetNode { ~ResetNode() { RemoteService::setPublishedNode(nullptr); } } resetNode;
         auto* actions = ShotReviewActionsForeign::create(&engine, &engine);
         QSignalSpy completed(actions, &ShotReviewActions::actionCompleted);
         QTRY_VERIFY(actions->ready());
@@ -1261,8 +1261,8 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<ShotReviewActionStateSourceAPI>(&source));
         QVERIFY(client.connectToNode(host.hostUrl()));
-        ShotReviewActions::setPublishedNode(&client);
-        struct ResetNode { ~ResetNode() { ShotReviewActions::setPublishedNode(nullptr); } } resetNode;
+        RemoteService::setPublishedNode(&client);
+        struct ResetNode { ~ResetNode() { RemoteService::setPublishedNode(nullptr); } } resetNode;
         auto* actions = ShotReviewActionsForeign::create(&engine, &engine);
         QSignalSpy completed(actions, &ShotReviewActions::actionCompleted);
         QSignalSpy stateChanges(actions, &ShotReviewActions::stateChanged);
@@ -1345,8 +1345,8 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<ShotReviewActionStateSourceAPI>(&source));
         QVERIFY(client.connectToNode(host.hostUrl()));
-        ShotReviewActions::setPublishedNode(&client);
-        struct ResetNode { ~ResetNode() { ShotReviewActions::setPublishedNode(nullptr); } } resetNode;
+        RemoteService::setPublishedNode(&client);
+        struct ResetNode { ~ResetNode() { RemoteService::setPublishedNode(nullptr); } } resetNode;
         auto* actions = ShotReviewActionsForeign::create(&engine, &engine);
         QSignalSpy completed(actions, &ShotReviewActions::actionCompleted);
         QTRY_VERIFY(actions->ready());
@@ -1375,8 +1375,8 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<ShotReviewActionStateSourceAPI>(&source));
         QVERIFY(client.connectToNode(host.hostUrl()));
-        ShotReviewActions::setPublishedNode(&client);
-        struct ResetNode { ~ResetNode() { ShotReviewActions::setPublishedNode(nullptr); } } resetNode;
+        RemoteService::setPublishedNode(&client);
+        struct ResetNode { ~ResetNode() { RemoteService::setPublishedNode(nullptr); } } resetNode;
         auto* actions = ShotReviewActionsForeign::create(&engine, &engine);
         QTRY_VERIFY(actions->ready());
 

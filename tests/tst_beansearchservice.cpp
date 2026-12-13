@@ -80,7 +80,7 @@ class tst_BeanSearchService final : public QObject
     Q_OBJECT
 private slots:
     void init() { QTest::failOnWarning(); }
-    void cleanup() { BeanSearchService::setPublishedNode(nullptr); }
+    void cleanup() { RemoteService::setPublishedNode(nullptr); }
 
     void liveDetachCancelsOldSearchBeforeReentrantRefresh()
     {
@@ -91,7 +91,7 @@ private slots:
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
         QQmlEngine engine;
-        BeanSearchService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         auto* service = BeanSearchServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
         service->setBagKind(QStringLiteral("tea"));
@@ -135,7 +135,7 @@ private slots:
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
         QQmlEngine engine;
-        BeanSearchService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QPointer<BeanSearchService> service = BeanSearchServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
         service->setBagKind(QStringLiteral("tea"));
@@ -289,7 +289,7 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("bean-search-test:///native")),
                                QRemoteObjectHost::AllowExternalRegistration));
         QVERIFY(host.enableRemoting<BeanSearchStateSourceAPI>(&source));
-        BeanSearchService::setPublishedNode(&host);
+        RemoteService::setPublishedNode(&host);
 
         QQmlEngine engine;
         auto* service = BeanSearchServiceForeign::create(&engine, &engine);

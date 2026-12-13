@@ -31,7 +31,6 @@ class ComparisonService final : public RemoteService
 public:
     ~ComparisonService() override;
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
 
     QVariantList selectedShotIds() const { return m_selectedShotIds; }
     int shotCount() const;
@@ -78,7 +77,6 @@ signals:
 private:
     friend struct ComparisonServiceForeign;
     explicit ComparisonService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     void requestSnapshot();
     QVariantList seriesAt(const QString& name, int index) const;

@@ -6,11 +6,10 @@
 #include <QRemoteObjectNode>
 #include <QQmlEngine>
 
-namespace { QPointer<QRemoteObjectNode> s_publishedNode; }
 
 DataMigrationService* DataMigrationService::create(QQmlEngine* engine, QJSEngine*)
 {
-    auto* service = new DataMigrationService(s_publishedNode, engine);
+    auto* service = new DataMigrationService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -23,8 +22,6 @@ DataMigrationService::~DataMigrationService()
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
 
-void DataMigrationService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* DataMigrationService::publishedNode() { return s_publishedNode; }
 
 bool DataMigrationService::connected() const
 {

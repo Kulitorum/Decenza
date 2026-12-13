@@ -10,7 +10,6 @@
 #include <utility>
 
 namespace {
-QPointer<QRemoteObjectNode> s_node;
 std::function<void(const QVariantMap&)> s_appearancePublisher;
 
 bool validate(const QVariantMap& values, qint64 appearanceBytes,
@@ -62,19 +61,18 @@ HostSessionService::HostSessionService(QRemoteObjectNode* node, QObject* parent)
 
 HostSessionService* HostSessionService::create(QQmlEngine* engine, QJSEngine*)
 {
-    auto* service = new HostSessionService(s_node, engine);
+    auto* service = new HostSessionService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
 
-void HostSessionService::setPublishedNode(QRemoteObjectNode* node) { s_node = node; }
 
 void HostSessionService::setAppearancePublisher(std::function<void(const QVariantMap&)> publisher)
 { s_appearancePublisher = std::move(publisher); }
 
 void HostSessionService::publishAppearance(const QVariantMap& appearance)
 {
-    if (s_node && m_node == s_node && s_appearancePublisher)
+    if (publishedNode() && m_node == publishedNode() && s_appearancePublisher)
         s_appearancePublisher(appearance);
 }
 
@@ -105,7 +103,7 @@ void HostSessionService::update()
 {
     m_error.clear();
     const QVariantMap values = m_state ? m_state->snapshot() : QVariantMap();
-    const bool published = RemoteServiceReplica::isReady(m_node, m_state, s_node) && m_state->ready();
+    const bool published = RemoteServiceReplica::isReady(m_node, m_state, publishedNode()) && m_state->ready();
     const QString host = values.value(QStringLiteral("hostId")).toString();
     if (published && (m_appearanceBytes < 0 || host != m_appearanceHostId)) {
         const auto appearance = m_state->appearanceSnapshot();

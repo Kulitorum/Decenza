@@ -93,7 +93,7 @@ private slots:
         AppSettings settings;
         settings.clear();
     }
-    void cleanup() { EquipmentService::setPublishedNode(nullptr); RecipeService::setPublishedNode(nullptr); }
+    void cleanup() { RemoteService::setPublishedNode(nullptr); }
 
     void inventoryAndOptionsUseNativeProjection()
     {
@@ -244,8 +244,7 @@ private slots:
                                 QRemoteObjectHost::AllowExternalRegistration));
         QVERIFY(host.enableRemoting<EquipmentStateSourceAPI>(&source));
         QVERIFY(host.enableRemoting<RecipeStateSourceAPI>(&recipeSource));
-        EquipmentService::setPublishedNode(&host);
-        RecipeService::setPublishedNode(&host);
+        RemoteService::setPublishedNode(&host);
         QQmlEngine engine;
         EquipmentService* service = EquipmentServiceForeign::create(&engine, &engine);
         QTRY_VERIFY_WITH_TIMEOUT(service->ready(), 15000);

@@ -16,6 +16,6 @@ public:
     static BeanSearchService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<BeanSearchService>);
-        return new BeanSearchService(BeanSearchService::publishedNode(), engine);
+        return new BeanSearchService(RemoteService::publishedNode(), engine);
     }
 };

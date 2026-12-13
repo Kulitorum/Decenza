@@ -79,7 +79,6 @@ public:
     bool busy() const { return !m_pending.isEmpty(); }
 
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
     static ThemeManagementService* create(QQmlEngine* engine);
 
     Q_INVOKABLE QString newRequestId() const;
@@ -105,7 +104,6 @@ signals:
 private:
     friend struct ThemeManagementServiceForeign;
     explicit ThemeManagementService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     void changed();
     void updateObservation();

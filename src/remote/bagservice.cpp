@@ -7,10 +7,6 @@
 #include <QRemoteObjectNode>
 #include <utility>
 
-namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
-}
-
 BagService::BagService(QRemoteObjectNode* node, QObject* parent)
     : RemoteService(parent)
 {
@@ -31,12 +27,10 @@ BagService::~BagService()
         disconnect(m_state, nullptr, this, nullptr);
 }
 
-void BagService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* BagService::publishedNode() { return s_publishedNode; }
 
 bool BagService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 QVariantList BagService::bags() const { return connected() ? m_state->inventory() : QVariantList(); }

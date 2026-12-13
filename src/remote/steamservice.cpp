@@ -19,7 +19,6 @@
 #include <utility>
 
 namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
 
 bool readNumber(const QVariant& value, double* output)
 {
@@ -87,15 +86,7 @@ SteamService::~SteamService()
         disconnect(m_state, nullptr, this, nullptr);
 }
 
-void SteamService::setPublishedNode(QRemoteObjectNode* node)
-{
-    s_publishedNode = node;
-}
 
-QRemoteObjectNode* SteamService::publishedNode()
-{
-    return s_publishedNode;
-}
 
 void SteamService::setNode(QRemoteObjectNode* node)
 {
@@ -153,7 +144,7 @@ SteamStateReplica* SteamService::state() const
 
 bool SteamService::ready() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 QString SteamService::editorRevision() const

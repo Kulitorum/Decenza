@@ -33,7 +33,6 @@ public:
     PreparationState* state() { return &m_view; }
     bool ready() const { return m_view.available(); }
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
 
 signals:
     void readyChanged();
@@ -44,7 +43,6 @@ private:
     friend class PreparationServiceView;
     friend struct PreparationServiceForeign;
     explicit PreparationService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     void refresh();
     bool send(const QString& action, const QString& owner = QString());
     bool sendMilk(const QString& action, const QString& surface);

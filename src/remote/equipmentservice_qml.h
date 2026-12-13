@@ -14,6 +14,6 @@ public:
     static EquipmentService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<EquipmentService>);
-        return new EquipmentService(EquipmentService::publishedNode(), engine);
+        return new EquipmentService(RemoteService::publishedNode(), engine);
     }
 };

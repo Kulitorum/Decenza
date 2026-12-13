@@ -103,7 +103,7 @@ struct MigrationServiceFixture final
     DataMigrationService* service = nullptr;
     bool initialize()
     {
-        DataMigrationService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
         if (!host.enableRemoting(&source) || !node.connectToNode(host.hostUrl())) return false;
         service = DataMigrationService::create(&engine, nullptr);
         service->setNode(&node);

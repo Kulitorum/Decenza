@@ -15,7 +15,7 @@ public:
     static HostStatusService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<HostStatusService>);
-        return new HostStatusService(HostStatusService::publishedNode(), engine);
+        return new HostStatusService(RemoteService::publishedNode(), engine);
     }
 };
 

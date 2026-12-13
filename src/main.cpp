@@ -2461,24 +2461,11 @@ int main(int argc, char *argv[])
         || !sharedServiceHost.enableRemoting<BeanSearchStateSourceAPI>(&beanSearchServiceSource)
         || !sharedServiceHost.enableRemoting<BeanUiStateSourceAPI>(&beanUiServiceSource))
         return 1;
-    HostStatusService::setPublishedNode(&sharedServiceHost);
-    PreparationService::setPublishedNode(&sharedServiceHost);
-    HostSessionService::setPublishedNode(&sharedServiceHost);
+    RemoteService::setPublishedNode(&sharedServiceHost);
     HostSessionService::setAppearancePublisher(
         [source = QPointer<NativeHostSessionServiceSource>(&hostSessionSource)](const QVariantMap& appearance) {
             if (source) source->setAppearance(appearance);
         });
-    MachineControlService::setPublishedNode(&sharedServiceHost);
-    SteamService::setPublishedNode(&sharedServiceHost);
-    LiveShotGraphService::setPublishedNode(&sharedServiceHost);
-    EquipmentService::setPublishedNode(&sharedServiceHost);
-    RecipeService::setPublishedNode(&sharedServiceHost);
-    BagService::setPublishedNode(&sharedServiceHost);
-    ProfileService::setPublishedNode(&sharedServiceHost);
-    CalibrationService::setPublishedNode(&sharedServiceHost);
-    FlowCalibrationService::setPublishedNode(&sharedServiceHost);
-    SensorCalibrationService::setPublishedNode(&sharedServiceHost);
-    HistoryService::setPublishedNode(&sharedServiceHost);
     ScreensaverService::setLocalManager(&screensaverManager);
     ScreensaverService::setLocalMemoryMonitor(&memoryMonitor);
     const auto wakeScreensaverScale = [&physicalScale, &bleManager]() {
@@ -2488,37 +2475,7 @@ int main(int argc, char *argv[])
             bleManager.tryDirectConnectToScale();
     };
     ScreensaverService::setLocalWakeScaleCallback(wakeScreensaverScale);
-    ScreensaverService::setPublishedNode(&sharedServiceHost);
-    LayoutService::setPublishedNode(&sharedServiceHost);
     LibraryService::setPublishedLocalLibrary(&widgetLibrary);
-    LibraryService::setPublishedNode(&sharedServiceHost);
-    ThemeManagementService::setPublishedNode(&sharedServiceHost);
-    SettingsPreferencesService::setPublishedNode(&sharedServiceHost);
-    MaintenanceService::setPublishedNode(&sharedServiceHost);
-    ShotUploadService::setPublishedNode(&sharedServiceHost);
-    MqttService::setPublishedNode(&sharedServiceHost);
-    BackupService::setPublishedNode(&sharedServiceHost);
-    DataMigrationService::setPublishedNode(&sharedServiceHost);
-    ImportService::setPublishedNode(&sharedServiceHost);
-    DebugConversionService::setPublishedNode(&sharedServiceHost);
-    GlobalSupportService::setPublishedNode(&sharedServiceHost);
-#ifdef DECENZA_SIMULATOR
-    GHCSimulatorService::setPublishedNode(&sharedServiceHost);
-#endif
-    ShotServerSettingsService::setPublishedNode(&sharedServiceHost);
-    ProfileImportService::setPublishedNode(&sharedServiceHost);
-    VisualizerProfileImportService::setPublishedNode(&sharedServiceHost);
-    AISettingsService::setPublishedNode(&sharedServiceHost);
-    UpdateService::setPublishedNode(&sharedServiceHost);
-    LanguageService::setPublishedNode(&sharedServiceHost);
-    SystemLogService::setPublishedNode(&sharedServiceHost);
-    SettingsConnectionsService::setPublishedNode(&sharedServiceHost);
-    ComparisonService::setPublishedNode(&sharedServiceHost);
-    ConversationSession::setPublishedNode(&sharedServiceHost);
-    ShotReviewActions::setPublishedNode(&sharedServiceHost);
-    RecipeContextService::setPublishedNode(&sharedServiceHost);
-    BeanSearchService::setPublishedNode(&sharedServiceHost);
-    BeanUiService::setPublishedNode(&sharedServiceHost);
     if (auto* server = mainController.shotServer()) {
         server->setHostSessionSource(&hostSessionSource);
         server->setRemoteObjectHost(&sharedServiceHost);

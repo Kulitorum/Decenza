@@ -7,13 +7,9 @@
 #include <QRemoteObjectNode>
 #include <QUuid>
 
-namespace {
-QPointer<QRemoteObjectNode> s_historyNode;
-}
-
 HistoryService* HistoryService::create(QQmlEngine* engine, QJSEngine*)
 {
-    auto* service = new HistoryService(s_historyNode, engine);
+    auto* service = new HistoryService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -24,10 +20,6 @@ HistoryService::HistoryService(QRemoteObjectNode* node, QObject* parent)
     setNode(node);
 }
 
-void HistoryService::setPublishedNode(QRemoteObjectNode* node)
-{
-    s_historyNode = node;
-}
 
 void HistoryService::setNode(QRemoteObjectNode* node)
 {
@@ -87,7 +79,7 @@ void HistoryService::setNode(QRemoteObjectNode* node)
 
 bool HistoryService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_historyNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 bool HistoryService::ready() const

@@ -8,13 +8,9 @@
 
 #include <utility>
 
-namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
-}
-
 LanguageService* LanguageService::create(QQmlEngine* engine, QJSEngine*)
 {
-    auto* service = new LanguageService(s_publishedNode, engine);
+    auto* service = new LanguageService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -31,15 +27,7 @@ LanguageService::~LanguageService()
         disconnect(m_state, nullptr, this, nullptr);
 }
 
-void LanguageService::setPublishedNode(QRemoteObjectNode* node)
-{
-    s_publishedNode = node;
-}
 
-QRemoteObjectNode* LanguageService::publishedNode()
-{
-    return s_publishedNode;
-}
 
 void LanguageService::setNode(QRemoteObjectNode* node)
 {

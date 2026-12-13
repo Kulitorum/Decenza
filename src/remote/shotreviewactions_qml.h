@@ -18,7 +18,7 @@ public:
     static ShotReviewActions* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<ShotReviewActions>);
-        return new ShotReviewActions(ShotReviewActions::publishedNode(), engine);
+        return new ShotReviewActions(RemoteService::publishedNode(), engine);
     }
 };
 

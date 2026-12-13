@@ -10,7 +10,6 @@
 #include <QUrlQuery>
 
 namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
 QPointer<WidgetLibrary> s_publishedLocalLibrary;
 }
 
@@ -25,9 +24,7 @@ LibraryService::~LibraryService()
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
 
-void LibraryService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
 void LibraryService::setPublishedLocalLibrary(WidgetLibrary* library) { s_publishedLocalLibrary = library; }
-QRemoteObjectNode* LibraryService::publishedNode() { return s_publishedNode; }
 
 LibraryService* LibraryService::create(QQmlEngine* engine)
 {
@@ -36,7 +33,7 @@ LibraryService* LibraryService::create(QQmlEngine* engine)
 
 bool LibraryService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 QVariantList LibraryService::localEntries() const

@@ -15,7 +15,7 @@ public:
     static UpdateService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<UpdateService>);
-        return new UpdateService(UpdateService::publishedNode(), engine);
+        return new UpdateService(RemoteService::publishedNode(), engine);
     }
 };
 

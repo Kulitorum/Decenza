@@ -22,7 +22,6 @@ class RecipeContextService final : public RemoteService
 
 public:
     static RecipeContextService* create(QQmlEngine* engine, QJSEngine* jsEngine);
-    static void setPublishedNode(QRemoteObjectNode* node);
 
     QVariantMap preferences() const;
     quint64 revision() const;

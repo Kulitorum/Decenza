@@ -70,13 +70,13 @@ struct CatalogFixture
             || !host.enableRemoting<LanguageStateSourceAPI>(&source)
             || !node.connectToNode(host.hostUrl()))
             return false;
-        LanguageService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         service = LanguageService::create(&engine, &engine);
         manager = RemoteTranslationManager::create(&engine, &engine);
         manager->setLanguageService(service);
         return true;
     }
-    ~CatalogFixture() { LanguageService::setPublishedNode(nullptr); }
+    ~CatalogFixture() { RemoteService::setPublishedNode(nullptr); }
 };
 
 class tst_RemoteTranslationManager final : public QObject

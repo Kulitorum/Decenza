@@ -5,10 +5,6 @@
 #include <QUuid>
 #include <utility>
 
-namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
-}
-
 ProfileImportService::ProfileImportService(QRemoteObjectNode* node, QObject* parent)
     : RemoteService(parent)
 {
@@ -21,19 +17,11 @@ ProfileImportService::~ProfileImportService()
         disconnect(m_state, nullptr, this, nullptr);
 }
 
-void ProfileImportService::setPublishedNode(QRemoteObjectNode* node)
-{
-    s_publishedNode = node;
-}
 
-QRemoteObjectNode* ProfileImportService::publishedNode()
-{
-    return s_publishedNode;
-}
 
 bool ProfileImportService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 bool ProfileImportService::ready() const

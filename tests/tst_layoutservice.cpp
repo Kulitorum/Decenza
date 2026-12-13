@@ -56,12 +56,12 @@ private slots:
     void init()
     {
         QTest::failOnWarning();
-        LayoutService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
         AppSettings settings;
         settings.clear();
     }
 
-    void cleanup() { LayoutService::setPublishedNode(nullptr); }
+    void cleanup() { RemoteService::setPublishedNode(nullptr); }
 
     void snapshotHelpersMatchSettingsNetwork()
     {
@@ -401,7 +401,7 @@ private slots:
         QVERIFY(host.enableRemoting<LayoutStateSourceAPI>(&source));
         QRemoteObjectNode clientNode;
         QVERIFY(clientNode.connectToNode(host.hostUrl()));
-        LayoutService::setPublishedNode(&clientNode);
+        RemoteService::setPublishedNode(&clientNode);
         QQmlEngine engine;
         auto* service = LayoutServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -430,7 +430,7 @@ private slots:
         QVERIFY(host.enableRemoting<LayoutStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        LayoutService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto owner = std::unique_ptr<LayoutService>(LayoutServiceForeign::create(&engine, &engine));
         QPointer<LayoutService> service = owner.get();
@@ -458,7 +458,7 @@ private slots:
         QVERIFY(host.enableRemoting<LayoutStateSourceAPI>(&source));
         QRemoteObjectNode clientNode;
         QVERIFY(clientNode.connectToNode(host.hostUrl()));
-        LayoutService::setPublishedNode(&clientNode);
+        RemoteService::setPublishedNode(&clientNode);
         QQmlEngine engine;
         auto* service = LayoutServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());

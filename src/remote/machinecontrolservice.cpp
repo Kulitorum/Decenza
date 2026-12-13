@@ -9,7 +9,6 @@
 #include <utility>
 
 namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
 constexpr qint64 MaxSafeEventSequence = 9007199254740991LL;
 }
 
@@ -25,15 +24,7 @@ MachineControlService::~MachineControlService()
         disconnect(m_state, nullptr, this, nullptr);
 }
 
-void MachineControlService::setPublishedNode(QRemoteObjectNode* node)
-{
-    s_publishedNode = node;
-}
 
-QRemoteObjectNode* MachineControlService::publishedNode()
-{
-    return s_publishedNode;
-}
 
 void MachineControlService::setNode(QRemoteObjectNode* node)
 {
@@ -94,7 +85,7 @@ qint64 MachineControlService::espressoOperationId() const
 
 bool MachineControlService::ready() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 int MachineControlService::phase() const
