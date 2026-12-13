@@ -80,11 +80,6 @@ public:
     // maps to a "parse" failure, never an empty result).
     static QVariantList parseCommunityShots(const QByteArray& json, bool* ok = nullptr);
 
-    // Test seam: redirect requests at a local fake server. When set (non-empty),
-    // overrides communityApiBaseUrl. Resets the availability latch and clears the
-    // session cache (cached results are per-server). Production never calls this.
-    void setBaseUrl(const QUrl& url);
-
 signals:
     // key is echoed so the card can discard a reply for a bean it no longer shows.
     void resultsReady(const QString& key, const QVariantMap& summary);
@@ -131,7 +126,6 @@ private:
 
     QNetworkAccessManager* m_networkManager = nullptr;  // Non-owning
     Settings* m_settings = nullptr;                     // Non-owning
-    QUrl m_baseUrlOverride;                              // test seam
     bool m_apiAvailable = true;
 
     ActiveSearch m_active;

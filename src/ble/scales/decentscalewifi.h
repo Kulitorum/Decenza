@@ -158,7 +158,6 @@ public slots:
     void startFirmwareUpdate(const QString& targetVersion) override;
     void sendKeepAlive() override;
     void disconnectFromScale() override;
-    void setLed(int r, int g, int b);
 
 private slots:
     void onConnected();

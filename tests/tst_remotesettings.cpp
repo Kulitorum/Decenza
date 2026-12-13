@@ -284,12 +284,12 @@ private slots:
 
     void accessibilitySettingsFollowFreshHostSnapshots()
     {
-        SteamUiState initialAccessibility;
+        HostSessionTest::Announcements initialAccessibility;
         initialAccessibility.extractionAnnouncementsEnabled = false;
         initialAccessibility.extractionAnnouncementInterval = 10;
         initialAccessibility.extractionAnnouncementMode = QStringLiteral("milestones_only");
         SessionFixture server;
-        server.setSteamUi(initialAccessibility);
+        server.setAnnouncements(initialAccessibility);
         server.send(HostSessionTest::appearance(QString(), false, 0), 0);
         QQmlEngine engine;
         auto* settings = RemoteSettings::create(&engine, nullptr);
@@ -309,11 +309,11 @@ private slots:
         QCOMPARE(accessibility->extractionAnnouncementInterval(), 10);
         QCOMPARE(accessibility->extractionAnnouncementMode(), QStringLiteral("milestones_only"));
 
-        SteamUiState updatedAccessibility;
+        HostSessionTest::Announcements updatedAccessibility;
         updatedAccessibility.extractionAnnouncementsEnabled = true;
         updatedAccessibility.extractionAnnouncementInterval = 5;
         updatedAccessibility.extractionAnnouncementMode = QStringLiteral("both");
-        server.setSteamUi(updatedAccessibility);
+        server.setAnnouncements(updatedAccessibility);
         server.send(HostSessionTest::appearance(QString(), false, 0), 2);
         QTRY_VERIFY_WITH_TIMEOUT(accessibility->extractionAnnouncementsEnabled(), 2000);
         QCOMPARE(accessibility->extractionAnnouncementInterval(), 5);

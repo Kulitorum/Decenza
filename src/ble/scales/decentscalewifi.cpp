@@ -1204,13 +1204,6 @@ void DecentScaleWifi::sleep() {
     emit sleepCompleted();
 }
 
-void DecentScaleWifi::setLed(int r, int g, int b) {
-    const int rc = std::clamp(r, 0, 255);
-    const int gc = std::clamp(g, 0, 255);
-    const int bc = std::clamp(b, 0, 255);
-    send(QStringLiteral("led %1 %2 %3").arg(rc).arg(gc).arg(bc));
-}
-
 void DecentScaleWifi::sendKeepAlive() {
     // Liveness itself is covered by TCP keepalive; this hook exists so the
     // base-class keep-alive timer (30 s) can drive a periodic `status` request,

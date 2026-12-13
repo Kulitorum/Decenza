@@ -812,11 +812,3 @@ void DecentScale::stopHeartbeat() {
     }
 }
 
-void DecentScale::setLed(int r, int g, int b) {
-    QByteArray cmd(5, 0);
-    cmd[0] = 0x0A;
-    cmd[1] = static_cast<char>(r);
-    cmd[2] = static_cast<char>(g);
-    cmd[3] = static_cast<char>(b);
-    sendCommand(cmd);
-}

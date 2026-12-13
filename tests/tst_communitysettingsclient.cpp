@@ -1,7 +1,7 @@
 // Tests for CommunitySettingsClient (src/network/communitysettingsclient.{h,cpp}) —
 // Bean Search Phase 4, the community-shots network client. A fake QTcpServer stands
 // in for the Visualizer GET /api/shots?community=1&full=1 search; the client is pointed at
-// it via setBaseUrl(). Routing is by request line: the bean-filter leg carries
+// it through the communityApiBaseUrl setting. Routing is by request line: the bean-filter leg carries
 // "bean_brand", the canonical leg carries "canonical_coffee_bag_id".
 //
 // NOTE: no raw string literals anywhere in this file — moc miscounts the braces
@@ -152,13 +152,17 @@ class TstCommunitySettingsClient : public QObject
     Settings m_settings;
     QNetworkAccessManager m_nam;
 
+    // The client reads its server from this setting and resets on a change.
+    void pointAt(const QUrl& url) { m_settings.visualizer()->setCommunityApiBaseUrl(url.toString()); }
+
 private slots:
     void init() { QTest::failOnWarning(); }
+    void cleanup() { m_settings.visualizer()->setCommunityApiBaseUrl(QStringLiteral("https://visualizer.coffee")); }
 
     void happyPath_bothLegsMergedAndSummarised();
     void singleLeg_whenNoCanonicalId();
     void sessionCache_secondSearchNoServerHit();
-    void notFound_latchesUnsupported_thenResetsOnBaseUrl();
+    void notFound_latchesUnsupported();
     void settingsBaseUrlChange_resetsLatch();
     void serverError_mapsToNetwork_data();
     void serverError_mapsToNetwork();
@@ -185,7 +189,7 @@ void TstCommunitySettingsClient::happyPath_bothLegsMergedAndSummarised()
     server.respondForPath(QStringLiteral("canonical_coffee_bag_id"),
                           shotsBody({shotRow("s2", "u2", 85), shotRow("s3", "u3", 85)}));
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy ready(&client, &CommunitySettingsClient::resultsReady);
     client.search(QStringLiteral("Ritual"), QStringLiteral("Ethiopia"), QStringLiteral("bag-uuid"));
@@ -204,7 +208,7 @@ void TstCommunitySettingsClient::singleLeg_whenNoCanonicalId()
     FakeCommunityServer server;
     server.respondForPath(QStringLiteral("bean_brand"), shotsBody({shotRow("s1", "u1", 85)}));
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy ready(&client, &CommunitySettingsClient::resultsReady);
     client.search(QStringLiteral("Ritual"), QStringLiteral("Ethiopia"), QString());
@@ -224,7 +228,7 @@ void TstCommunitySettingsClient::sessionCache_secondSearchNoServerHit()
     FakeCommunityServer server;
     server.respondForPath(QStringLiteral("bean_brand"), shotsBody({shotRow("s1", "u1", 85)}));
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy ready(&client, &CommunitySettingsClient::resultsReady);
     client.search(QStringLiteral("Ritual"), QStringLiteral("Ethiopia"), QString());
@@ -237,12 +241,12 @@ void TstCommunitySettingsClient::sessionCache_secondSearchNoServerHit()
     QCOMPARE(server.requestCount(), hits); // no new server hit
 }
 
-void TstCommunitySettingsClient::notFound_latchesUnsupported_thenResetsOnBaseUrl()
+void TstCommunitySettingsClient::notFound_latchesUnsupported()
 {
     FakeCommunityServer server;
     server.respondWith("404 Not Found", "{}");
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy failed(&client, &CommunitySettingsClient::searchFailed);
     QSignalSpy avail(&client, &CommunitySettingsClient::apiAvailableChanged);
@@ -259,19 +263,13 @@ void TstCommunitySettingsClient::notFound_latchesUnsupported_thenResetsOnBaseUrl
     QVERIFY(failed.wait());
     QCOMPARE(failed.last().at(1).toString(), QStringLiteral("unsupported"));
     QCOMPARE(server.requestCount(), hits); // no new request
-
-    // setBaseUrl resets the latch and clears the cache.
-    client.setBaseUrl(server.baseUrl());
-    QCOMPARE(client.apiAvailable(), true);
 }
 
 void TstCommunitySettingsClient::settingsBaseUrlChange_resetsLatch()
 {
-    // Drive the base URL through the SETTING (not setBaseUrl) so the ctor's
-    // communityApiBaseUrlChanged connection is what resets the latch.
     FakeCommunityServer server;
     server.respondWith("404 Not Found", "{}");
-    m_settings.visualizer()->setCommunityApiBaseUrl(server.baseUrl().toString());
+    pointAt(server.baseUrl());
     CommunitySettingsClient client(&m_nam, &m_settings);
 
     QSignalSpy failed(&client, &CommunitySettingsClient::searchFailed);
@@ -280,12 +278,10 @@ void TstCommunitySettingsClient::settingsBaseUrlChange_resetsLatch()
     QVERIFY(failed.wait());
     QCOMPARE(client.apiAvailable(), false);
 
-    // A base change points at a different server → latch resets (no setBaseUrl call).
+    // A base change points at a different server → latch resets.
     m_settings.visualizer()->setCommunityApiBaseUrl(QStringLiteral("http://127.0.0.1:1"));
     QCOMPARE(client.apiAvailable(), true);
     QVERIFY(avail.count() >= 2);   // false, then true
-
-    m_settings.visualizer()->setCommunityApiBaseUrl(QStringLiteral("https://visualizer.coffee")); // restore default
 }
 
 void TstCommunitySettingsClient::serverError_mapsToNetwork_data()
@@ -301,7 +297,7 @@ void TstCommunitySettingsClient::serverError_mapsToNetwork()
     FakeCommunityServer server;
     server.respondWith(statusLine, "{}");
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy failed(&client, &CommunitySettingsClient::searchFailed);
     client.search(QStringLiteral("Ritual"), QStringLiteral("Ethiopia"), QString());
@@ -315,7 +311,7 @@ void TstCommunitySettingsClient::malformedJson_mapsToParse_notCached()
     FakeCommunityServer server;
     server.respondForPath(QStringLiteral("bean_brand"), "not json at all");
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy failed(&client, &CommunitySettingsClient::searchFailed);
     client.search(QStringLiteral("Ritual"), QStringLiteral("Ethiopia"), QString());
@@ -334,7 +330,7 @@ void TstCommunitySettingsClient::latestWins_firstSuperseded()
     FakeCommunityServer server;
     server.hangWithoutResponding(); // keep the first search's legs in flight
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy failed(&client, &CommunitySettingsClient::searchFailed);
     client.search(QStringLiteral("AAA"), QStringLiteral("One"), QString());
@@ -357,7 +353,7 @@ void TstCommunitySettingsClient::degrade_canonicalFailsBeanSucceeds_notCached()
     server.respondForPath(QStringLiteral("bean_brand"), shotsBody({shotRow("s1", "u1", 85)}));
     server.respondForPath(QStringLiteral("canonical_coffee_bag_id"), "{}", "500 Internal Server Error");
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy ready(&client, &CommunitySettingsClient::resultsReady);
     client.search(QStringLiteral("Ritual"), QStringLiteral("Ethiopia"), QStringLiteral("bag-uuid"));
@@ -380,7 +376,7 @@ void TstCommunitySettingsClient::authHeader_absentWhenDisconnected_presentWhenCo
         FakeCommunityServer server;
         server.respondForPath(QStringLiteral("bean_brand"), shotsBody({}));
         CommunitySettingsClient client(&m_nam, &m_settings);
-        client.setBaseUrl(server.baseUrl());
+        pointAt(server.baseUrl());
         QSignalSpy ready(&client, &CommunitySettingsClient::resultsReady);
         client.search(QStringLiteral("Ritual"), QStringLiteral("Ethiopia"), QString());
         QVERIFY(ready.wait());
@@ -394,7 +390,7 @@ void TstCommunitySettingsClient::authHeader_absentWhenDisconnected_presentWhenCo
         FakeCommunityServer server;
         server.respondForPath(QStringLiteral("bean_brand"), shotsBody({}));
         CommunitySettingsClient client(&m_nam, &m_settings);
-        client.setBaseUrl(server.baseUrl());
+        pointAt(server.baseUrl());
         QSignalSpy ready(&client, &CommunitySettingsClient::resultsReady);
         client.search(QStringLiteral("Ritual"), QStringLiteral("Ethiopia"), QString());
         QVERIFY(ready.wait());
@@ -423,7 +419,7 @@ void TstCommunitySettingsClient::communityPageUrl_encodesAndCarriesFloor()
 {
     m_settings.visualizer()->setCommunityMinEnjoyment(80);
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(QUrl(QStringLiteral("http://localhost:3000")));
+    pointAt(QUrl(QStringLiteral("http://localhost:3000")));
     const QUrl url = client.communityPageUrl(QStringLiteral("Ritual & Co"), QStringLiteral("Ethiopia"));
     const QString s = url.toString();
     QVERIFY(s.startsWith(QStringLiteral("http://localhost:3000/community")));
@@ -440,7 +436,7 @@ void TstCommunitySettingsClient::fetchShotProfile_successParsesTempTitleAndAuth(
     FakeCommunityServer server;
     server.respondForPath(QStringLiteral("/profile"), profileBody(91.5, QStringLiteral("Test Profile")));
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy ready(&client, &CommunitySettingsClient::shotProfileReady);
     client.fetchShotProfile(QStringLiteral("s9"));
@@ -458,7 +454,7 @@ void TstCommunitySettingsClient::fetchShotProfile_successParsesTempTitleAndAuth(
     FakeCommunityServer server2;
     server2.respondForPath(QStringLiteral("/profile"), profileBody(90.0, QStringLiteral("P")));
     CommunitySettingsClient client2(&m_nam, &m_settings);
-    client2.setBaseUrl(server2.baseUrl());
+    pointAt(server2.baseUrl());
     QSignalSpy ready2(&client2, &CommunitySettingsClient::shotProfileReady);
     client2.fetchShotProfile(QStringLiteral("s1"));
     QVERIFY(ready2.wait());
@@ -472,7 +468,7 @@ void TstCommunitySettingsClient::fetchShotProfile_notFoundMapsToNetwork()
     FakeCommunityServer server;
     server.respondWith("404 Not Found", "{}");
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy failed(&client, &CommunitySettingsClient::shotProfileFailed);
     client.fetchShotProfile(QStringLiteral("s9"));
@@ -487,7 +483,7 @@ void TstCommunitySettingsClient::fetchShotProfile_unrunnableProfileMapsToParse()
     FakeCommunityServer server;
     server.respondForPath(QStringLiteral("/profile"), profileBody(92.0, QStringLiteral("P"), false));
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy failed(&client, &CommunitySettingsClient::shotProfileFailed);
     client.fetchShotProfile(QStringLiteral("s9"));
@@ -500,7 +496,7 @@ void TstCommunitySettingsClient::fetchShotProfile_latestWinsSuperseded()
     FakeCommunityServer server;
     server.hangWithoutResponding();
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy failed(&client, &CommunitySettingsClient::shotProfileFailed);
     client.fetchShotProfile(QStringLiteral("a"));
@@ -516,7 +512,7 @@ void TstCommunitySettingsClient::fetchShotProfile_cachedSecondFetchNoServerHit()
     FakeCommunityServer server;
     server.respondForPath(QStringLiteral("/profile"), profileBody(92.0, QStringLiteral("P")));
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy ready(&client, &CommunitySettingsClient::shotProfileReady);
     client.fetchShotProfile(QStringLiteral("s1"));
@@ -533,7 +529,7 @@ void TstCommunitySettingsClient::sameKeyInFlightCoalesces_newWaiterNotSuperseded
     FakeCommunityServer server;
     server.hangWithoutResponding(); // keep the first search's legs in flight
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy failed(&client, &CommunitySettingsClient::searchFailed);
     client.search(QStringLiteral("AAA"), QStringLiteral("One"), QString());
@@ -565,7 +561,7 @@ void TstCommunitySettingsClient::credentialChange_clearsCacheAndRefetches()
     FakeCommunityServer server;
     server.respondForPath(QStringLiteral("bean_brand"), shotsBody({shotRow("s1", "u1", 85)}));
     CommunitySettingsClient client(&m_nam, &m_settings);
-    client.setBaseUrl(server.baseUrl());
+    pointAt(server.baseUrl());
 
     QSignalSpy ready(&client, &CommunitySettingsClient::resultsReady);
     client.search(QStringLiteral("Ritual"), QStringLiteral("Ethiopia"), QString());

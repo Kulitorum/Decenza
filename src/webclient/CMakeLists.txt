@@ -347,8 +347,6 @@ qt_add_qml_module(decenza-web
         ../core/steamcalculations.h
         ../network/steamhealthsnapshot.h
         ../network/steamhealthsnapshot.cpp
-        ../network/steamuistate.h
-        ../network/steamuistate.cpp
         ../core/emojiassets.h
         ../core/emojiassets.cpp
         ../core/mapassets.h

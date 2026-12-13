@@ -1249,7 +1249,7 @@ void WeightProcessor::resetForRetare()
 double WeightProcessor::getExpectedDrip(double currentFlowRate) const
 {
     // Uses snapshot of SAW learning data taken at configure() time.
-    // Math is shared with Settings::getExpectedDrip[For] via SawPrediction::
+    // Math is shared with SettingsCalibration::getExpectedDripFor via SawPrediction::
     // weightedDripPrediction so σ and the kernel stay in lockstep.
     if (m_learningDrips.isEmpty()) {
         // No learning data — use scale-specific sensor lag as first-shot default.

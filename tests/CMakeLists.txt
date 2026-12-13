@@ -233,7 +233,6 @@ set(CODEC_SOURCES
 # ---------------------------------------------------------------------------
 add_library(decenza_testlib STATIC
     ${CMAKE_SOURCE_DIR}/src/network/steamhealthsnapshot.cpp
-    ${CMAKE_SOURCE_DIR}/src/network/steamuistate.cpp
     ${MACHINE_SOURCES}
     ${BLE_SOURCES}
     ${PROFILE_SOURCES}
@@ -2434,8 +2433,6 @@ qt6_add_repc_replicas(decenza_webclienttestlib ${CMAKE_SOURCE_DIR}/src/remote/sh
 qt6_add_repc_replicas(decenza_webclienttestlib ${CMAKE_SOURCE_DIR}/src/remote/beansearchservice.rep)
 
 
-add_decenza_test(tst_steamuistate tst_steamuistate.cpp)
-target_link_libraries(tst_steamuistate PRIVATE decenza_webclienttestlib)
 add_decenza_test(tst_preparationstate tst_preparationstate.cpp)
 target_link_libraries(tst_preparationstate PRIVATE decenza_webclienttestlib)
 add_decenza_test(tst_machineuisnapshot tst_machineuisnapshot.cpp)

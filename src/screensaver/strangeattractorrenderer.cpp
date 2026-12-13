@@ -765,27 +765,6 @@ void StrangeAttractorRenderer::resizeBuffer() {
     m_frameCount = 0;
 }
 
-QPointF StrangeAttractorRenderer::project(double x, double y, double z) {
-    // Apply rotation
-    double cosX = qCos(m_rotateX);
-    double sinX = qSin(m_rotateX);
-    double cosY = qCos(m_rotateY);
-    double sinY = qSin(m_rotateY);
-
-    // Rotate around X axis
-    double y1 = y * cosX - z * sinX;
-    double z1 = y * sinX + z * cosX;
-
-    // Rotate around Y axis
-    double x2 = x * cosY + z1 * sinY;
-
-    // Orthographic projection using dynamic center
-    double screenX = (x2 - m_centerX) * m_scale + m_bufferWidth / 2.0;
-    double screenY = (y1 - m_centerY) * m_scale + m_bufferHeight / 2.0;
-
-    return QPointF(screenX, screenY);
-}
-
 void StrangeAttractorRenderer::onRenderTick() {
     if (m_bufferWidth <= 0 || m_bufferHeight <= 0) return;
 

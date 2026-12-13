@@ -125,7 +125,7 @@ Not yet settled (tasks 3.6 and 3.8):
 
 - The 45 unused `*_TAGGED` and `*_STDERR` log macros look like deliberately symmetric families. Check `scripts/check_log_markers.py` before removing any.
 - Seven unused `Theme.qml` properties: `Theme[name]` lookups exist (`main.qml:1167`, `SettingsThemesTab.qml:280`), so a colour reached by string would not show in a search.
-- 2,079 declarations share a name across classes (mostly `src/remote` and `src/webclient` mirrors) and 224 have names of five letters or fewer. Neither group was searched, so this section undercounts.
+- 2,079 declarations share a name across classes (mostly `src/remote` and `src/webclient` mirrors) and 224 have names of five letters or fewer. Neither group was searched here; task 3.8 did, see "Removal (task 3.8)".
 - Platform-guarded code was skipped, per the non-goals.
 
 ### Removal (tasks 3.1 and 3.2)
@@ -295,6 +295,32 @@ One listener goes with them. `NativeShotReviewActionSource` connected `packageDe
 The tests now read through the completion paths. The open-failure test checks that `packageReady` stays silent when the database fails to open, and it went red when the guard was removed.
 
 Not in this group: the 154 lines that `tools/profile_sync.cpp` calls. A built developer tool is a real caller.
+
+### Removal (task 3.8)
+
+Done on branch `shrink-shared-names`, 2026-12-13. A script parsed every class-scoped declaration in `src/*.h` and kept those whose name is declared in more than one class or has five letters or fewer: 2,815 declarations over 838 names, more than the survey's 2,303 because it also counts signals and slots. An occurrence counted as a use only where the class is visible: its own files, any file that includes its header directly or through other headers, and QML or JS for signals, slots and properties. That left 21 declarations. Each was read, and the ones removed were confirmed with Qt Creator's reference search.
+
+Removed:
+
+- `DecentScale::setLed` and `DecentScaleWifi::setLed`. Nothing sets the scale's LED; the Wi-Fi one's test goes with it.
+- `SettingsCalibration::getExpectedDrip`. The live threshold is `WeightProcessor::getExpectedDrip` and learning feedback uses `getExpectedDripFor`; the three comments that named it now name those.
+- `StrangeAttractorRenderer::project`. The render tick does its own projection inline.
+- `RecipeContextService::finishHistory`, declared and never defined.
+- `SteamUiState`, both files, with `tst_steamuistate`. Neither the app nor the web client used it. `hostsessiontestfixture.h` borrowed three of its fields for the session snapshot and now declares those three itself.
+- `CommunitySettingsClient::setBaseUrl` and its override member, used only by tests. The tests set `communityApiBaseUrl`, which the client already reads and resets on.
+
+Kept, with the reason:
+
+| Code | Why |
+|---|---|
+| `publishedNode()` on `AISettingsService`, `FlowCalibrationService`, `GHCSimulatorService`, `SensorCalibrationService` | Uncalled, but task 4.7 replaces every service's slot, setter and getter with one shared slot. |
+| `logMessage` on `USBManager`, `UsbScaleManager` and `WifiScaleDiscovery` | `DECENZA_SUBSYS_LOG` (`logtags.h`) emits it, with nothing connected. Dropping it means moving those classes to the stderr-only macros, which is a logging change. |
+| `setClockForTesting`, `evaluateForTesting` on `PreparationController` and `SteamAutoFlushController` | Compiled only under `DECENZA_TESTING`. |
+| The static `create()` on QML singleton wrappers, `DeferralState::record`, `DE1Simulator::startClean`, the web-client mirror signals | Called by the QML engine, by the arbiter, by `DE1Device`, and by `remotemachineuisource.cpp`'s generic notify emit. |
+
+460 lines deleted and 47 added across 23 files. Qt Creator build clean, 202 of 202 tests.
+
+Not covered: the visibility rule counts any occurrence of a name in a file that can see the class. A dead member whose name is also called on another class in that same file is not found. Closing that would take a reference search for each of the 2,815 declarations, which was not done.
 
 ### Possibly a lost hookup, not dead code
 
