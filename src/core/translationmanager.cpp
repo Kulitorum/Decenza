@@ -2095,6 +2095,7 @@ bool TranslationManager::setGroupTranslation(const QString& fallback, const QStr
     // close the app, and it is gone — with nothing having said so at any point.
     QMap<QString, QString> previous;
     QSet<QString> previouslyAiGenerated;
+    const QSet<QString> previousOverrides = m_userOverrides;
     for (const QString& key : keys) {
         if (m_translations.contains(key))
             previous[key] = m_translations.value(key);
@@ -2102,11 +2103,15 @@ bool TranslationManager::setGroupTranslation(const QString& fallback, const QStr
             previouslyAiGenerated.insert(key);
     }
 
+    // An override is what stops the startup language update from replacing the edit.
+    // Clearing a translation gives the key back to the community file.
     for (const QString& key : keys) {
         if (translation.isEmpty()) {
             m_translations.remove(key);
+            m_userOverrides.remove(key);
         } else {
             m_translations[key] = translation;
+            m_userOverrides.insert(key);
         }
         m_aiGenerated.remove(key);  // User edited, no longer AI-generated
     }
@@ -2121,9 +2126,14 @@ bool TranslationManager::setGroupTranslation(const QString& fallback, const QStr
             if (previouslyAiGenerated.contains(key))
                 m_aiGenerated.insert(key);
         }
+        m_userOverrides = previousOverrides;
         DIAG_WARN(APP, "TranslationManager") << "Edit of" << fallback.left(40) << "was NOT saved and has been rolled back";
         emit translationsChanged();   // repaint the reverted state, not the phantom edit
         return false;
+    }
+    if (!saveUserOverrides()) {
+        DIAG_WARN(APP, "TranslationManager") << "Edit of" << fallback.left(40) << "was saved but its user-override marker was"
+                   << "NOT; a language update could overwrite it";
     }
 
     // Clear the AI translation here rather than leaving it to the caller.

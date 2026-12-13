@@ -391,10 +391,17 @@ private slots:
         tm.setCurrentLanguage(QStringLiteral("de"));
         QCOMPARE(tm.translateString(localOnly, QStringLiteral("Local only")), QStringLiteral("Nur lokal"));
 
+        // An edit made in the String Browser, which the download also carries.
+        const QString edited = QStringLiteral("test.merge.edited");
+        tm.registerString(edited, QStringLiteral("Edited text"));
+        QVERIFY(tm.setGroupTranslation(QStringLiteral("Edited text"), QStringLiteral("Meine Fassung")));
+
         // What a download carries: an update for the shared key, and nothing for the local one.
         QJsonObject incoming;
         incoming[shared] = QStringLiteral("Neu");
+        incoming[edited] = QStringLiteral("Gemeinschaft");
         QVERIFY2(tm.mergeLanguageUpdate(incoming), "a healthy merge must not refuse");
+        QCOMPARE(tm.translateString(edited, QStringLiteral("Edited text")), QStringLiteral("Meine Fassung"));
 
         QCOMPARE(tm.translateString(shared, QStringLiteral("Shared")), QStringLiteral("Neu"));
         QVERIFY2(tm.hasTranslation(localOnly),
@@ -676,9 +683,12 @@ private slots:
         // The edit must be rolled back, not merely unsaved. Leaving it in the in-memory map is
         // how the user ends up looking at an edit that no longer exists after a restart — the
         // live run of this exact scenario showed the String Browser reporting the edit applied
-        // while the refusal had already blocked the write.
+        // while the refusal had already blocked the write. And the override must not survive
+        // either: it would protect a string that was never written.
         QVERIFY2(!tm.hasTranslation(QStringLiteral("some.key")),
                  "a refused save must roll the edit back, not display it as applied");
+        QVERIFY2(!tm.m_userOverrides.contains(QStringLiteral("some.key")),
+                 "a refused save must not leave the key marked as a user override");
 
         const QByteArray after = [&]() -> QByteArray {
             QFile f(path);
