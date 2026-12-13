@@ -242,7 +242,7 @@ class tst_DecentShotUpload : public QObject
             settings.setAccount(QStringLiteral("owner@example.com"), QStringLiteral("token"));
             settings.setEnabled(true);
             upload.setAutoUpdate(false);
-            uploads.setRetryDelayMs(0);
+            uploads.m_retryDelayMs = 0;
             uploader.setMachineIdentityProvider([this]() {
                 DecentMachineIdentity id{serial, QStringLiteral("1352"), QStringLiteral("DE1PRO")};
                 id.serialUnreported = serialUnreported;
@@ -971,7 +971,7 @@ private slots:
         VisualizerUploader visualizer(&visualizerNam, &settings);
         visualizer.setStorage(&storage);
         ShotUploads uploads(settings.upload(), &storage, {&decent, &visualizer});
-        uploads.setRetryDelayMs(0);
+        uploads.m_retryDelayMs = 0;
 
         // An edit to a shot neither holds sends nothing, and each destination's queue moves on.
         if (!held) {
@@ -1121,7 +1121,7 @@ private slots:
         VisualizerUploader visualizer(&nam, &settings);
         visualizer.setStorage(&storage);
         ShotUploads uploads(settings.upload(), &storage, {&visualizer});
-        uploads.setRetryDelayMs(0);
+        uploads.m_retryDelayMs = 0;
         QSignalSpy finished(&visualizer, &VisualizerUploader::savedShotFinished);
         QSignalSpy linked(&visualizer, &VisualizerUploader::uploadSucceededForShot);
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Update failed: remoteShotId=.* httpStatus=404"));
@@ -1205,7 +1205,8 @@ private slots:
             set(markHeld, held);
             set(QStringLiteral("%1_rejected_at = 1, %1_rejected_status = 400").arg(destination), rejected);
             set(markHeld + QStringLiteral(", ") + markUnsent, unsent);
-            missing = ShotUploads::findMissing(db, target, 6.0);
+            missing = ShotUploads::findMissingFor(db, target.name(), target.heldCondition(),
+                                                  target.unsentEditCondition(), 6.0, 0);
         });
 
         // Unsent edits first, then the missing shots newest first; held, rejected,
@@ -1234,8 +1235,8 @@ private slots:
         FakeDestination decent(QStringLiteral("decent"));
         decent.holding = true;
         ShotUploads uploads(&upload, &storage, {&decent});
-        uploads.setRetryDelayMs(0);
-        uploads.setBatchSpacingMs(0);
+        uploads.m_retryDelayMs = 0;
+        uploads.m_batchSpacingMs = 0;
         upload.setMissingRunStartedAt(QStringLiteral("decent"), 0);
         const auto sentIds = [&decent]() {
             QList<qint64> ids;
@@ -1263,7 +1264,7 @@ private slots:
         step();
         QCOMPARE(decent.sent.size(), 5);
         QCOMPARE(uploads.missing().value(QStringLiteral("decent")).toMap().value("done").toInt(), 5);
-        uploads.setBatchSpacingMs(30);
+        uploads.m_batchSpacingMs = 30;
         uploads.setMachineOperating(false);
         QTRY_COMPARE(sentIds().last(), newestFirst.at(5));
 
@@ -1283,7 +1284,7 @@ private slots:
         QTRY_COMPARE(uploads.missing().value(QStringLiteral("decent")).toMap().value("failed").toInt(), 1);
         QCOMPARE(uploads.missing().value(QStringLiteral("decent")).toMap().value("status").toString(),
                  QStringLiteral("failedBefore"));
-        uploads.setBatchSpacingMs(0);
+        uploads.m_batchSpacingMs = 0;
 
         // After a restart a run resumes, leaving out what already failed in it.
         (void)QTest::qWaitFor([&storage]() { return storage.isDbWorkIdle(); }, 5000);
@@ -1344,8 +1345,8 @@ private slots:
         const auto heldUntil = [&upload]() { return upload.rateLimitedUntilMs(QStringLiteral("decent")); };
         {
             ShotUploads uploads(&upload, &storage, {&decent});
-            uploads.setRetryDelayMs(0);
-            uploads.setBatchSpacingMs(0);
+            uploads.m_retryDelayMs = 0;
+            uploads.m_batchSpacingMs = 0;
             const auto entry = [&uploads]() { return uploads.missing().value(QStringLiteral("decent")).toMap(); };
 
             QTRY_COMPARE(entry().value("count").toInt(), 7);
@@ -1421,7 +1422,7 @@ private slots:
         decent.holding = true;
         upload.setMissingRunStartedAt(QStringLiteral("decent"), 0);
         ShotUploads uploads(&upload, &storage, {&decent});
-        uploads.setBatchSpacingMs(0);
+        uploads.m_batchSpacingMs = 0;
         const auto sentIds = [&decent]() {
             QList<qint64> ids;
             for (const auto& sent : std::as_const(decent.sent)) ids.append(sent.first);
@@ -1466,7 +1467,7 @@ private slots:
         decent.holdTurns = true;
         upload.setMissingRunStartedAt(QStringLiteral("decent"), 0);
         ShotUploads uploads(&upload, &storage, {&decent});
-        uploads.setBatchSpacingMs(0);
+        uploads.m_batchSpacingMs = 0;
         const auto sentIds = [&decent]() {
             QList<qint64> ids;
             for (const auto& sent : std::as_const(decent.sent)) ids.append(sent.first);
@@ -1523,7 +1524,7 @@ private slots:
         decent.ready = false;   // no first uploads; updates still go
         upload.setMissingRunStartedAt(QStringLiteral("decent"), 0);
         ShotUploads uploads(&upload, &storage, {&decent});
-        uploads.setBatchSpacingMs(0);
+        uploads.m_batchSpacingMs = 0;
         const auto entry = [&uploads]() { return uploads.missing().value(QStringLiteral("decent")).toMap(); };
         // What the app's card shows: missing() as of the last missingChanged().
         QString shownStatus;
@@ -1624,7 +1625,7 @@ private slots:
         decent.unsent = QStringLiteral("decent_replace_pending = 1");
         decent.holding = true;
         ShotUploads uploads(&upload, &storage, {&decent});
-        uploads.setBatchSpacingMs(0);
+        uploads.m_batchSpacingMs = 0;
         const auto running = [&uploads]() {
             return uploads.missing().value(QStringLiteral("decent")).toMap().value("running").toBool();
         };

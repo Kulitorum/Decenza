@@ -133,7 +133,6 @@ public:
     // the MCP tools and the in-app overlay — which SHARE one conversation —
     // cannot drift into writing to different threads. QVariant for the same
     // reason as isMistakeShot below.
-    Q_INVOKABLE QString switchConversation(const QVariant& shotData);
     QString switchConversationFor(AIConversation* conversation, const QVariant& shotData);
     Q_INVOKABLE void loadMostRecentConversation();
     void clearConversationFor(AIConversation* conversation);

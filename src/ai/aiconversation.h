@@ -102,7 +102,7 @@ public:
 
     /**
      * Clear in-memory state without touching QSettings.
-     * Used by switchConversation() to reset before loading a different conversation.
+     * Used by AIManager::switchConversationFor() to reset before loading a different conversation.
      */
     void resetInMemory();
 
@@ -168,12 +168,6 @@ public:
     std::optional<QJsonObject> structuredNextForTurn(qsizetype index) const;
 
     /**
-     * Convenience accessor: structured block on the most recent assistant
-     * turn, or std::nullopt when none exists.
-     */
-    std::optional<QJsonObject> structuredNextForLastAssistantTurn() const;
-
-    /**
      * Bind the resolved shot id to the current user/assistant turn pair.
      * Call once the resolved shot for the current turn is known and
      * BEFORE the assistant message is appended; the
@@ -186,13 +180,6 @@ public:
      * follow-up shot lookup has no anchor.
      */
     Q_INVOKABLE void setShotIdForCurrentTurn(qint64 shotId);
-
-    /**
-     * Return the shotId stored on the turn at `index`, or 0 when the
-     * turn has no recorded shot (legacy conversation, free-form
-     * follow-up, or out-of-bounds index).
-     */
-    qint64 shotIdForTurn(qsizetype index) const;
 
     /**
      * Compact view of one historical assistant turn for the recentAdvice

@@ -197,6 +197,21 @@ class tst_AIManager : public QObject {
     Q_OBJECT
 
 private:
+    static qint64 shotIdAt(const AIConversation& conv, qsizetype index)
+    {
+        if (index < 0 || index >= conv.m_messages.size()) return 0;
+        return static_cast<qint64>(conv.m_messages.at(index).toObject().value("shotId").toDouble());
+    }
+
+    static std::optional<QJsonObject> lastStructuredNext(const AIConversation& conv)
+    {
+        for (qsizetype i = conv.m_messages.size() - 1; i >= 0; --i) {
+            if (conv.m_messages.at(i).toObject().value("role").toString() == QStringLiteral("assistant"))
+                return conv.structuredNextForTurn(i);
+        }
+        return std::nullopt;
+    }
+
     // `ai_conversations` dispatches on `action`, and a merged tool always goes
     // through the async path even when the verb it selects is synchronous.
     static QJsonObject callConversations(McpToolRegistry& registry, const QJsonObject& args,
@@ -457,8 +472,8 @@ private slots:
         const qsizetype nextTurn = session->conversation->messageCount();
         session->conversation->addUserMessage(QStringLiteral("Free follow-up"));
         session->conversation->addAssistantMessage(QStringLiteral("Free answer"), std::nullopt);
-        QCOMPARE(session->conversation->shotIdForTurn(nextTurn), qint64(0));
-        QCOMPARE(session->conversation->shotIdForTurn(nextTurn + 1), qint64(0));
+        QCOMPARE(shotIdAt(*session->conversation, nextTurn), qint64(0));
+        QCOMPARE(shotIdAt(*session->conversation, nextTurn + 1), qint64(0));
         QVERIFY(!manager.isAnalyzing());
         other.clearHistory();
         session->conversation->setStorageKey(firstKey);
@@ -2228,7 +2243,7 @@ private slots:
         conv.addAssistantMessage(message, parsed);
 
         // Reader returns the parsed object on the latest assistant turn.
-        const auto retrieved = conv.structuredNextForLastAssistantTurn();
+        const auto retrieved = lastStructuredNext(conv);
         QVERIFY(retrieved.has_value());
         QCOMPARE(retrieved->value("grinderSetting").toString(), QStringLiteral("4.75"));
 
@@ -2238,7 +2253,7 @@ private slots:
         AIConversation conv2(&mgr);
         conv2.setStorageKey("test_structurednext_persist");
         conv2.loadFromStorage();
-        const auto reloaded = conv2.structuredNextForLastAssistantTurn();
+        const auto reloaded = lastStructuredNext(conv2);
         QVERIFY2(reloaded.has_value(),
                  "structuredNext must round-trip through QSettings save/load");
         QCOMPARE(reloaded->value("grinderSetting").toString(), QStringLiteral("4.75"));
@@ -2263,7 +2278,7 @@ private slots:
         conv.addAssistantMessage(QStringLiteral("clarifying question, no recommendation"));
 
         // No `structuredNext` key SHALL be written when the parser returns nullopt.
-        QVERIFY(!conv.structuredNextForLastAssistantTurn().has_value());
+        QVERIFY(!lastStructuredNext(conv).has_value());
 
         conv.saveToStorage();
         const QByteArray raw = AppSettings().value(
@@ -2295,7 +2310,7 @@ private slots:
         conv.setStorageKey("test_structurednext_legacy");
         conv.loadFromStorage();
 
-        QVERIFY2(!conv.structuredNextForLastAssistantTurn().has_value(),
+        QVERIFY2(!lastStructuredNext(conv).has_value(),
                  "legacy assistant turns must read as no-structuredNext, not as malformed");
 
         settings.clear();
@@ -2347,7 +2362,7 @@ private slots:
                  "the externally-appended turn must survive conv's later save, not be clobbered");
         QVERIFY2(text.contains("u2"),
                  "conv's own new turn must also survive the reconciliation");
-        QCOMPARE(conv2.shotIdForTurn(2), qint64(999));  // external user turn retains its shotId
+        QCOMPARE(shotIdAt(conv2, 2), qint64(999));  // external user turn retains its shotId
 
         settings.clear();
     }
@@ -2356,7 +2371,7 @@ private slots:
     // loadFromStorage() at all (m_unsyncedMessages empty for the "never
     // synced" reason, not the "intentionally discarded" reason) must still
     // reconcile rather than blindly overwrite. This is the exact shape of
-    // the bug found in manual verification — AIManager::switchConversation
+    // the bug found in manual verification — AIManager::switchConversationFor
     // used to skip loadFromStorage() for a key not yet in its own in-app
     // index, even though the MCP path had already written real turns there.
     void aiConversation_saveToStorage_reconcilesEvenWhenNeverLoaded()
@@ -2380,7 +2395,7 @@ private slots:
         conv.m_systemPrompt = QStringLiteral("system");
         // Deliberately no loadFromStorage() call — conv has no idea the key
         // already has 2 messages on disk, exactly like a freshly-constructed
-        // conversation switched to via the pre-fix switchConversation().
+        // conversation switched to via the pre-fix switchConversationFor().
 
         conv.addUserMessage(QStringLiteral("fresh user"));
         conv.addAssistantMessage(QStringLiteral("fresh assistant"));
@@ -2400,7 +2415,7 @@ private slots:
         settings.clear();
     }
 
-    // Root-cause fix: AIManager::switchConversation must load real disk
+    // Root-cause fix: AIManager::switchConversationFor must load real disk
     // content for a key even when that key was never added to
     // m_conversationIndex (i.e. only ever written by the MCP
     // ai_advisor_invoke path's AIConversation::appendAssistantTurnForKey,
@@ -2426,10 +2441,10 @@ private slots:
             key, 222, QStringLiteral("mcp-only user"), QStringLiteral("mcp-only assistant"), std::nullopt);
 
         // This AIManager's index has never heard of this key.
-        mgr.switchConversation(QVariant::fromValue(keyShot));
+        mgr.switchConversationFor(mgr.conversation(), QVariant::fromValue(keyShot));
 
         QVERIFY2(mgr.conversation()->hasHistory(),
-                 "switchConversation must load real disk content even for a key absent from m_conversationIndex");
+                 "switchConversationFor must load real disk content even for a key absent from m_conversationIndex");
         QCOMPARE(mgr.conversation()->messageCount(), 2);
 
         settings.clear();
@@ -2459,10 +2474,10 @@ private slots:
                 "\"successCondition\":\"OK\","
                 "\"reasoning\":\"r\"}\n```")));
 
-        QCOMPARE(conv.shotIdForTurn(0), 0);  // legacy turn
-        QCOMPARE(conv.shotIdForTurn(1), 0);
-        QCOMPARE(conv.shotIdForTurn(2), 8473);  // user turn of pair 2
-        QCOMPARE(conv.shotIdForTurn(3), 8473);  // assistant turn of pair 2
+        QCOMPARE(shotIdAt(conv, 0), 0);  // legacy turn
+        QCOMPARE(shotIdAt(conv, 1), 0);
+        QCOMPARE(shotIdAt(conv, 2), 8473);  // user turn of pair 2
+        QCOMPARE(shotIdAt(conv, 3), 8473);  // assistant turn of pair 2
     }
 
     // fix-multishot-advice-tracking, task 5.1: pins the exact sequence
@@ -2487,8 +2502,8 @@ private slots:
             conv.setShotIdForCurrentTurn(overlayShotId1);
         conv.addUserMessage("first message");
         conv.addAssistantMessage("first reply");
-        QCOMPARE(conv.shotIdForTurn(0), overlayShotId1);
-        QCOMPARE(conv.shotIdForTurn(1), overlayShotId1);
+        QCOMPARE(shotIdAt(conv, 0), overlayShotId1);
+        QCOMPARE(shotIdAt(conv, 1), overlayShotId1);
 
         // followUp() branch: existing conversation, a later shot resolved.
         const qint64 overlayShotId2 = 556;
@@ -2496,8 +2511,8 @@ private slots:
             conv.setShotIdForCurrentTurn(overlayShotId2);
         conv.addUserMessage("second message");
         conv.addAssistantMessage("second reply");
-        QCOMPARE(conv.shotIdForTurn(2), overlayShotId2);
-        QCOMPARE(conv.shotIdForTurn(3), overlayShotId2);
+        QCOMPARE(shotIdAt(conv, 2), overlayShotId2);
+        QCOMPARE(shotIdAt(conv, 3), overlayShotId2);
     }
 
     // The QML guard (`if (overlay.shotId > 0)`) must skip the stamp for a
@@ -2518,8 +2533,8 @@ private slots:
         conv.addUserMessage("general question");
         conv.addAssistantMessage("general reply");
 
-        QCOMPARE(conv.shotIdForTurn(0), qint64(0));
-        QCOMPARE(conv.shotIdForTurn(1), qint64(0));
+        QCOMPARE(shotIdAt(conv, 0), qint64(0));
+        QCOMPARE(shotIdAt(conv, 1), qint64(0));
     }
 
     void aiConversation_recentAssistantTurns_skipsLegacyAndQuestionTurns()
@@ -3266,8 +3281,8 @@ private slots:
         conv.setStorageKey(key);
         conv.loadFromStorage();
 
-        QCOMPARE(conv.shotIdForTurn(0), 0);
-        QCOMPARE(conv.shotIdForTurn(1), 0);
+        QCOMPARE(shotIdAt(conv, 0), 0);
+        QCOMPARE(shotIdAt(conv, 1), 0);
         QVERIFY(conv.recentAssistantTurns(3).isEmpty());
 
         s.clear();
@@ -3407,7 +3422,7 @@ private slots:
         sw.beanBrand = QStringLiteral("Rogue Wave");
         sw.beanType = QStringLiteral("Ethiopia Yirgacheffe");
         sw.profileName = QStringLiteral("D-Flow");
-        const QString key = mgr.switchConversation(QVariant::fromValue(sw));
+        const QString key = mgr.switchConversationFor(mgr.conversation(), QVariant::fromValue(sw));
         AIConversation* conv = mgr.conversation();
         conv->m_systemPrompt = QStringLiteral("system prompt");
         conv->addUserMessage(QStringLiteral("Shot pulled at 19g/1:2"));
@@ -3484,8 +3499,8 @@ private slots:
         sw.beanBrand = QStringLiteral("Brand");
         sw.beanType = QStringLiteral("Type");
         sw.profileName = QStringLiteral("Profile");
-        const QString key = mgr.switchConversation(QVariant::fromValue(sw));
-        // The index entry exists (switchConversation added it) but the
+        const QString key = mgr.switchConversationFor(mgr.conversation(), QVariant::fromValue(sw));
+        // The index entry exists (switchConversationFor added it) but the
         // messages blob itself is garbage — simulating an interrupted write.
         settings.setValue(QStringLiteral("ai/conversations/") + key + "/messages",
                            QByteArrayLiteral("{not valid json"));

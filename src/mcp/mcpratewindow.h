@@ -79,12 +79,10 @@ public:
     // attempt. That property was lost in the migration and is restored here.
     void pruneNow() { pruneStaleWindows(QDateTime::currentDateTimeUtc()); }
 
-    // How many keys are currently tracked. Asserted by the test that pins
-    // pruneNow(), so it is a real observation rather than the unused "test seam"
-    // it was first introduced as.
-    int trackedKeyCount() const { return static_cast<int>(m_windows.size()); }
-
 private:
+#ifdef DECENZA_TESTING
+    friend class tst_McpServerProtocol;
+#endif
     struct Window {
         int count = 0;
         bool suppressionLogged = false;

@@ -271,7 +271,7 @@ The same limitation covers **which values reach the Home Screen widget's last-sh
 
 ### ShotHistoryStorage async methods
 
-`tst_dbmigration` exercises schema migration and some query paths, but does not cover all async methods. `requestShotsFiltered()` had a missing destroyed-flag guard (use-after-free risk) that was only found by code review, not tests.
+`tst_dbmigration` exercises schema migration and some query paths, but does not cover all async methods. `requestShotsFilteredForRequest()` had a missing destroyed-flag guard (use-after-free risk) that was only found by code review, not tests.
 
 ### Flow calibration delegation
 

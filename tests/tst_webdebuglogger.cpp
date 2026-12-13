@@ -70,6 +70,12 @@ class tst_WebDebugLogger : public QObject {
 
     QString logPath() const { return m_dir.filePath("debug.log"); }
 
+    static QStringList bufferedLines(const WebDebugLogger& logger)
+    {
+        QMutexLocker locker(&logger.m_mutex);
+        return logger.m_lines;
+    }
+
     static void writeFile(const QString& path, const QString& content)
     {
         QFile f(path);
@@ -776,7 +782,7 @@ private slots:
         QVERIFY(lines[1].contains("2099-01-01"));
         QVERIFY(lines[2].contains("last detail"));
         QCOMPARE(logger.sessionIndex().size(), 1);
-        QCOMPARE(logger.getAllLines(), lines);
+        QCOMPARE(bufferedLines(logger), lines);
     }
 
     void unattributedContextIsPreservedWithoutInventingAnOwner()
@@ -784,7 +790,7 @@ private slots:
         WebDebugLogger logger(logPath());
         const QMessageLogContext context(nullptr, 0, nullptr, "qt.network.ssl");
         logger.handleMessage(QtWarningMsg, "QIODevice::read: device not open", context);
-        const auto line = logger.getAllLines().last();
+        const auto line = bufferedLines(logger).last();
         QVERIFY(line.contains("[Runtime][Unattributed] QIODevice::read: device not open"));
         QVERIFY(line.contains("category=qt.network.ssl"));
         QVERIFY(!line.contains("source="));
@@ -792,7 +798,7 @@ private slots:
         QVERIFY(!McpLogFilter::lineMatches(line, {"[Network]"}, "WARN"));
         QVERIFY(McpLogFilter::lineMatches(line, {"[Runtime]"}, "WARN"));
         logger.handleMessage(QtDebugMsg, "[Memory][Sample] detail", context);
-        QVERIFY(!logger.getAllLines().last().contains("category="));
+        QVERIFY(!bufferedLines(logger).last().contains("category="));
     }
 
     void functionIsRetainedWhenSourceLocationIsUnavailable()
@@ -800,7 +806,7 @@ private slots:
         WebDebugLogger logger(logPath());
         const QMessageLogContext context(nullptr, 0, "readResponse", "qt.network.ssl");
         logger.handleMessage(QtWarningMsg, "device not open", context);
-        const auto line = logger.getAllLines().last();
+        const auto line = bufferedLines(logger).last();
         QVERIFY(line.contains("function=readResponse"));
         QVERIFY(!line.contains("source="));
     }
@@ -1360,7 +1366,7 @@ private slots:
             QCoreApplication::sendPostedEvents(&logger);
         QCOMPARE(calls, 1);
         // ...and the nested line is still in the buffer, both lines present.
-        const QStringList all = logger.getAllLines();
+        const QStringList all = bufferedLines(logger);
         QCOMPARE(all.size(), 2);
         QVERIFY(all[0].contains(QStringLiteral("first")));
         QVERIFY(all[1].contains(QStringLiteral("from the slot")));

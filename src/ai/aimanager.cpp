@@ -1824,11 +1824,6 @@ void AIManager::evictOldestConversation()
     saveConversationIndex();
 }
 
-QString AIManager::switchConversation(const QVariant& shotData)
-{
-    return switchConversationFor(m_conversation, shotData);
-}
-
 QString AIManager::switchConversationFor(AIConversation* conversation, const QVariant& shotData)
 {
     if (!conversation)

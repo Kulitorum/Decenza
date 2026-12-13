@@ -64,7 +64,8 @@ public:
 /** True while the Android lock is actually held. Always false off Android. */
 bool isHeld();
 
-/** How many Holders exist. For diagnostics and tests. */
+#ifdef DECENZA_TESTING
 int holderCount();
+#endif
 
 }  // namespace MulticastLock

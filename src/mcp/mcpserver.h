@@ -225,9 +225,7 @@ public:
     void registerAllResources();
     void connectSseNotifications();
 
-    // Registries (accessible for tool/resource registration in later phases)
     McpToolRegistry* toolRegistry() const { return m_toolRegistry; }
-    McpResourceRegistry* resourceRegistry() const { return m_resourceRegistry; }
 
     // Control/settings calls allowed per session per minute. Public because it is a
     // policy a test asserts against: the per-action rate limiting added with merged
@@ -279,6 +277,9 @@ public slots:
     void confirmationResolved(const QString& confirmationId, bool accepted, bool timedOut = false);
 
 private:
+#ifdef DECENZA_TESTING
+    friend class tst_McpServerProtocol;
+#endif
     // Whether this POST body is a MODERN-era request.
     //
     // The discriminator is `_meta["io.modelcontextprotocol/protocolVersion"]`,

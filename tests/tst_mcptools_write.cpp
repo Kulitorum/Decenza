@@ -1058,7 +1058,7 @@ private slots:
         ScriptedNam nam;
         BeanBaseClient beanbase(&nam);
         QTemporaryDir imageDir;
-        beanbase.setImageCacheDir(imageDir.path());
+        beanbase.m_imageCacheDir = imageDir.path();
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &beanbase, nullptr);
 

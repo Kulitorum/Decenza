@@ -3,6 +3,7 @@
 #include <QQmlEngine>
 #include <QMetaProperty>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QHostAddress>
 #include <utility>
 #include <QRemoteObjectHost>
@@ -60,7 +61,6 @@ public:
         auto* service = HostSessionService::create(engine, engine);
         backend->setService(service);
         backend->setApiOrigin(origin());
-        backend->setBootstrapIdentity(QString::fromLatin1(decenzaPackageId()), HostSessionTest::hostId());
         return service;
     }
     HostSessionTest::Source source;
@@ -81,6 +81,7 @@ class tst_RemoteSessionBackend final : public QObject
 {
     Q_OBJECT
 private slots:
+    void initTestCase() { HostSessionTest::exportIdentity(); }
     void init() { QTest::failOnWarning(); }
 
     void appearanceUpdatesWithoutAdvancingTelemetry()
@@ -285,15 +286,15 @@ private slots:
     void missingOrMismatchedBootstrapCannotOpenTheTransport()
     {
         SocketFixture server;
-        QQmlEngine engine;
-        RemoteSessionBackend backend;
-        auto* service = HostSessionService::create(&engine, &engine);
-        backend.setService(service);
-        backend.setApiOrigin(server.origin());
-        RemoteObjectConnection connection;
-        connection.setSession(&backend);
-        for (const auto& package : {QString(), QString(64, QLatin1Char('f'))}) {
-            backend.setBootstrapIdentity(package, HostSessionTest::hostId());
+        const auto restore = qScopeGuard([] { HostSessionTest::exportIdentity(); });
+        for (const QByteArray& package : {QByteArray(), QByteArray(64, 'f')}) {
+            qputenv("DECENZA_SESSION_PACKAGE", package);
+            QQmlEngine engine;
+            RemoteSessionBackend backend;
+            backend.setService(HostSessionService::create(&engine, &engine));
+            backend.setApiOrigin(server.origin());
+            RemoteObjectConnection connection;
+            connection.setSession(&backend);
             backend.connectToHost();
             QVERIFY(backend.reloadRequired());
             QVERIFY(!backend.connectionWanted());

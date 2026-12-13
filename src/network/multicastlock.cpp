@@ -157,10 +157,12 @@ bool isHeld()
 #endif
 }
 
+#ifdef DECENZA_TESTING
 int holderCount()
 {
     QMutexLocker lock(&g_mutex);
     return g_holders;
 }
+#endif
 
 }  // namespace MulticastLock

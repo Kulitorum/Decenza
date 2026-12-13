@@ -1124,7 +1124,7 @@ private slots:
             "shots_get_detail", "Test tool",
             QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
             [](const QJsonObject&) -> QJsonObject { return QJsonObject{}; }, "read");
-        server.resourceRegistry()->registerResource(
+        server.m_resourceRegistry->registerResource(
             "decenza://shots/42", "Shot 42", "A test shot", "application/json",
             []() -> QJsonObject { return QJsonObject{{"id", 42}}; });
 
@@ -1174,7 +1174,7 @@ private slots:
             "decenza://tools/steam", "decenza://beans/current", "decenza://water/vessel",
             "decenza://equipment/grinder", "decenza://ai/knowledge"};
         for (const QString& uri : uris) {
-            server.resourceRegistry()->registerResource(
+            server.m_resourceRegistry->registerResource(
                 uri, "N", "D", "application/json",
                 []() -> QJsonObject { return QJsonObject{}; });
         }
@@ -1290,7 +1290,7 @@ private slots:
     void modernReadResultIsNotCacheable()
     {
         McpServer server;
-        server.resourceRegistry()->registerResource(
+        server.m_resourceRegistry->registerResource(
             "decenza://shots/42", "Shot 42", "A test shot", "application/json",
             []() -> QJsonObject { return QJsonObject{{"id", 42}}; });
 
@@ -1668,7 +1668,7 @@ private slots:
     void subscriptionsListenDeliversOnlyOptedInResources()
     {
         McpServer server;
-        server.resourceRegistry()->registerResource(
+        server.m_resourceRegistry->registerResource(
             "decenza://machine/state", "State", "d", "application/json",
             []() -> QJsonObject { return QJsonObject{}; });
 
@@ -1896,12 +1896,12 @@ private slots:
         McpRateWindow window;
         QVERIFY(!window.recordAndCheckOverLimit(QStringLiteral("10.0.0.1"), 5));
         QVERIFY(!window.recordAndCheckOverLimit(QStringLiteral("10.0.0.2"), 5));
-        QCOMPARE(window.trackedKeyCount(), 2);
+        QCOMPARE(window.m_windows.size(), qsizetype(2));
 
         // Nothing is stale yet, so a prune must not discard live budgets —
         // otherwise a caller could reset its own limit by going quiet briefly.
         window.pruneNow();
-        QCOMPARE(window.trackedKeyCount(), 2);
+        QCOMPARE(window.m_windows.size(), qsizetype(2));
 
         // And the budget still applies: six events against a limit of five.
         for (int i = 0; i < 4; ++i)
@@ -1958,7 +1958,7 @@ private slots:
     void resourcesListAtFloorRevisionOmitsNewerSpecFields()
     {
         McpServer server;
-        server.resourceRegistry()->registerResource(
+        server.m_resourceRegistry->registerResource(
             "decenza://shots/42", "Shot 42", "A test shot", "application/json",
             []() -> QJsonObject { return QJsonObject{{"id", 42}}; });
 
@@ -2020,7 +2020,7 @@ private slots:
     void resourcesListAt2025_11_25EmitsTitleAndIcons()
     {
         McpServer server;
-        server.resourceRegistry()->registerResource(
+        server.m_resourceRegistry->registerResource(
             "decenza://shots/recent", "Recent Shots", "Test resource",
             "application/json", []() -> QJsonObject { return QJsonObject{}; });
 
@@ -2062,7 +2062,7 @@ private slots:
                  "this test needs a different iconless URI, not deleting");
 
         McpServer server;
-        server.resourceRegistry()->registerResource(
+        server.m_resourceRegistry->registerResource(
             "decenza://tools/debug_get_log", "debug_get_log documentation",
             "Long-form documentation for the debug_get_log MCP tool",
             "application/json", []() -> QJsonObject { return QJsonObject{}; });
@@ -2094,7 +2094,7 @@ private slots:
         QFETCH(QString, version);
 
         McpServer server;
-        server.resourceRegistry()->registerResource(
+        server.m_resourceRegistry->registerResource(
             "decenza://shots/42", "Shot 42", "A test shot", "application/json",
             []() -> QJsonObject { return QJsonObject{{"id", 42}, {"label", "ok"}}; });
 

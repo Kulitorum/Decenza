@@ -33,13 +33,13 @@ The main database interface, registered as a QML singleton. **Async-first**: mos
 
 Primary APIs (see the header for the full surface):
 
-- **Reads** — `requestShotsFiltered(filter, offset, limit)` → `shotsFilteredReady`, `requestShot(shotId)` → `shotReady`, `requestMostRecentShotId()` → `mostRecentShotIdReady`.
+- **Reads** — `requestShotsFilteredForRequest(requestId, filter, offset, limit)` → `shotsFilteredRequestReady`, `requestShot(shotId)` → `shotReady`, `requestMostRecentShotId()` → `mostRecentShotIdReady`.
 - **Writes** — `requestUpdateShotMetadata(shotId, metadata)`, `requestUpdateVisualizerInfo(shotId, id, url)`, `requestDeleteShot(shotId)`, `deleteShots(ids)`.
 - **Distinct value getters** (synchronous, live query) — e.g. `getDistinctGrinderBrands()`. Each runs a `SELECT DISTINCT` on the calling thread through `queryDistinctList()` and returns the answer — 0.36–1.9 ms on a real 18.5 MB database. There is no cache: the one that used to back these was invalidated on every shot save, delete and metadata edit, more often than it was read, and its invalidation dropped composite keys it never refilled. **Do not call one from a QML binding that depends on text the user is typing** — hoist it to a property refreshed on load and on `historyDataChanged()`.
-- **Grouped reads for auto-favorites** — `requestAutoFavorites(groupBy, maxItems)`, `requestAutoFavoriteGroupDetails(groupBy, groupValue)`.
+- **Grouped reads for auto-favorites** — `requestAutoFavorites(groupBy, maxItems, requestId)`, `requestAutoFavoriteGroupDetails(groupBy, groupValue, requestId)`.
 - **Import** — `requestImportDatabase(filePath, merge)`. See `docs/CLAUDE_MD/DATA_MIGRATION.md` for the device-to-device transfer story.
 
-Filter keys for `requestShotsFiltered` span exact-match text fields (profile, bean, grinder brand/model/burrs/setting, roast level), numeric ranges (enjoyment, dose, yield, duration, TDS, EY), a date window (`dateFrom`/`dateTo`), the `onlyWithVisualizer` toggle, quality-badge filters (channeling, temperature instability, grind issue, skip-first-frame), and `sortField`/`sortDirection`. `searchText` hits the FTS5 index. The authoritative list lives in `parseFilter` in `src/history/shothistorystorage.cpp` (around line 1333).
+Filter keys for `requestShotsFilteredForRequest` span exact-match text fields (profile, bean, grinder brand/model/burrs/setting, roast level), numeric ranges (enjoyment, dose, yield, duration, TDS, EY), a date window (`dateFrom`/`dateTo`), the `onlyWithVisualizer` toggle, quality-badge filters (channeling, temperature instability, grind issue, skip-first-frame), and `sortField`/`sortDirection`. `searchText` hits the FTS5 index. The authoritative list lives in `parseFilterMap` in `src/history/shothistorystorage_queries.cpp`.
 
 ### `ShotHistoryExporter` (`src/history/shothistoryexporter.*`)
 

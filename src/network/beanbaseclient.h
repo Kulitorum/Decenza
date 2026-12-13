@@ -191,12 +191,8 @@ public:
     static QString archiveAssetForm(const QString& snapshotUrl, const QString& assetUrl,
                                     const QString& host = archiveSnapshotHost());
 
-    // The Wayback host snapshot URLs live on. A test seam only: it is a
-    // process-wide default rather than per-instance because the three helpers
-    // above are static, and they are static because they are pure string
-    // rewrites the tests exercise directly.
+    // The Wayback host snapshot URLs live on.
     static QString archiveSnapshotHost();
-    static void setArchiveSnapshotHost(const QString& host);
 
     // --- Blob edit helpers (add-bag-detail-editing) ---
     // Thin QML bridges over the header-only BeanBaseBlob helpers so the bag
@@ -271,15 +267,6 @@ public:
                            std::shared_ptr<void> keepAlive,
                            std::function<void(const QString&)> done);
 
-    // Test seam: redirect requests at a local fake server. Production code
-    // never calls this; the default is the live service.
-    void setVisualizerBaseUrl(const QString& baseUrl) { m_visualizerBaseUrl = baseUrl; }
-    // Test seam: the Internet Archive availability API's host.
-    void setArchiveBaseUrl(const QString& baseUrl) { m_archiveBaseUrl = baseUrl; }
-    // Test seam: cache directory override (default: CacheLocation/bagimages);
-    // added photos then go to its "kept" subfolder.
-    void setImageCacheDir(const QString& dir) { m_imageCacheDir = dir; }
-
     // Parses the /api/canonical_coffee_bags JSON ({data:[…]}) into entries:
     // {id, visualizerCanonicalId, source:"visualizer", roasterName (from
     // canonical_roaster_name), roastName (from name), canonicalRoasterId} plus
@@ -339,7 +326,13 @@ signals:
 private:
 #ifdef DECENZA_TESTING
     friend class tst_BeanSearchService;
+    friend class tst_BeanBaseClient;
+    friend class tst_McpToolsWrite;
+    friend struct ArchiveStub;
 #endif
+    // Tests, as friends, point these at local servers and a temporary cache.
+    // Process-wide because the archive helpers above are static.
+    static QString s_archiveSnapshotHost;
     void doSendCanonicalSearch(const QString& query);
     // Shared body of ensureBagImage/refreshBagImage. force=true skips the
     // cached-file short-circuit and the once-per-session attempt guard, so a

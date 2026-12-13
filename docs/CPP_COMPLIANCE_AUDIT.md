@@ -86,7 +86,7 @@ These use timers because Android/iOS BLE stacks provide no "ready after wake/res
 
 CLAUDE.md: "Never run database or disk I/O on the main thread. Use `QThread::create()` with a `QMetaObject::invokeMethod(..., Qt::QueuedConnection)` callback."
 
-Many async equivalents already exist (`requestShotsFiltered()`, `requestShot()`, etc.) but the synchronous versions are still called from the main thread.
+Many async equivalents already exist (`requestShotsFilteredForRequest()`, `requestShot()`, etc.) but the synchronous versions are still called from the main thread.
 
 ### 3a. ShotHistoryStorage synchronous Q_INVOKABLE methods
 

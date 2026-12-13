@@ -150,10 +150,8 @@ public:
     // that shot again on the next boot.
     Q_INVOKABLE void clearBeanRepairPending(qint64 shotId);
 
-    // Async: runs SQL on a background thread and emits shotsFilteredReady()
-    Q_INVOKABLE void requestShotsFiltered(const QVariantMap& filter, int offset = 0, int limit = 50);
-    // Correlated form for shared clients. Unlike the legacy view-wide serial,
-    // each response is returned to its caller and cannot cancel another client.
+    // Runs SQL on a background thread and answers with shotsFilteredRequestReady.
+    // Each response goes to its own caller and cannot cancel another client's.
     void requestShotsFilteredForRequest(const QString& requestId, const QVariantMap& filter,
                                         int offset, int limit);
 
@@ -636,7 +634,6 @@ signals:
     void shotDeleteRequestFinished(const QString& requestId, qint64 shotId,
                                    bool success, const QString& reason);
     void errorOccurred(const QString& message);
-    void shotsFilteredReady(const QVariantList& results, bool isAppend, int totalCount);
     void shotsFilteredRequestReady(const QString& requestId, int offset,
                                    const QVariantList& results, int totalCount,
                                    const QString& reason);
@@ -672,7 +669,6 @@ signals:
     void importedDatabaseChanged();
     void shotMetadataUpdated(qint64 shotId, bool success);
     void shotWaterResultUpdated(qint64 shotId, const QVariantMap& result);
-    void shotWaterResultUpdateFinished(qint64 shotId, bool success);
     // `refused`: the bean the update named fails the bag rules, and `reason` says
     // why (CoffeeBag::writeError); sending it again cannot succeed.
     void shotMetadataUpdateRequestFinished(const QString& requestId, qint64 shotId,
@@ -714,8 +710,6 @@ private:
     // (backup/import) deliberately stay on their own threads.
     void runOnDbThread(std::function<void()> task);
     void requestMostRecentShotIdImpl(const QString& requestId);
-    void requestShotsFilteredImpl(const QString& requestId, const QVariantMap& filter,
-                                  int offset, int limit);
     void deleteShotsImpl(const QString& requestId, const QVariantList& shotIds);
     void requestShotOutcomeImpl(const QString& requestId, qint64 shotId);
     void requestDecentUploadStateImpl(const QString& requestId, qint64 shotId);
@@ -823,9 +817,6 @@ private:
     qint64 m_lastSavedShotId = 0;
     std::atomic<bool> m_importInProgress{false};   // Prevent concurrent import/restore operations (thread-safe)
 
-
-    // Async filter support
-    int m_filterSerial = 0;
 
     // Shared flag for destructor safety in background thread lambdas.
     // Atomic because the flag is written on the main thread (destructor) and

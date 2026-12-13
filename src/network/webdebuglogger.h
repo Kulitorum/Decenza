@@ -57,8 +57,6 @@ public:
     // destroyed logger — see the comment on create().
     ~WebDebugLogger() override;
 
-    // Get all lines in buffer
-    QStringList getAllLines() const;
 
     // Get persisted log from file (survives crashes)
     QString getPersistedLog() const;
