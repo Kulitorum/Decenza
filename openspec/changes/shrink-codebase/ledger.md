@@ -92,7 +92,7 @@ Corrected rather than cut:
 
 Comment-stripped diff: 19 source files, 0 with code differences. `check_log_markers.py` passes. Qt Creator build clean, 202 of 202 tests.
 
-Candidate, not done: the emit inside `DECENZA_SUBSYS_LOG`, the `logMessage` signals on 10 classes and their forwarding connections have no consumer in the app. Four test files spy on `logMessage` (`tst_scaleprotocol`, `tst_difluidr1`, `tst_difluidr2`, `tst_wifiscalediscovery`), so removing it means moving those tests to a message handler first.
+Task 3.12, not done: the emit inside `DECENZA_SUBSYS_LOG`, the `logMessage` signals on 10 classes and their forwarding connections have no consumer in the app. Four test files spy on `logMessage` (`tst_scaleprotocol`, `tst_difluidr1`, `tst_difluidr2`, `tst_wifiscalediscovery`), so removing it means moving those tests to a message handler first.
 
 ## Dead code (task 1.3)
 
