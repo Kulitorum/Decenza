@@ -650,25 +650,6 @@ private slots:
         QCOMPARE(finished.first().at(4).toInt(), 400);
         QCOMPARE(finished.first().at(2).toMap().value(QStringLiteral("settings")).toBool(), false);
         QVERIFY(!finished.first().at(3).toString().isEmpty());
-
-        const QString deletionPath = writeArchive(directory.filePath(QStringLiteral("delete-on-setting-signal.dcbackup")), {
-            {QByteArrayLiteral("settings.json"),
-             QByteArrayLiteral("{\"scale\":{\"address\":\"delete-coordinator\"}}")}});
-        QVERIFY(!deletionPath.isEmpty());
-        auto* deletionRestore = new FullBackupRestore(&settings, nullptr, &profiles, &media, nullptr, nullptr);
-        QPointer<FullBackupRestore> deletionGuard(deletionRestore);
-        connect(&settings, &Settings::scaleAddressChanged, &settings,
-                [&deletionRestore] {
-                    delete deletionRestore;
-                    deletionRestore = nullptr;
-                }, Qt::DirectConnection);
-        FullBackupRestore::Options settingsOnly;
-        settingsOnly.shots = false;
-        settingsOnly.profiles = false;
-        settingsOnly.media = false;
-        QVERIFY(deletionRestore->restoreFile(QStringLiteral("deleted-during-settings"),
-                                             deletionPath, settingsOnly));
-        QTRY_VERIFY_WITH_TIMEOUT(deletionGuard.isNull(), 5000);
     }
 
     void shotReplacementRequiresDatabaseBeforeApplyingOtherCategories()

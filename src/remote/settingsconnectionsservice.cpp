@@ -76,9 +76,7 @@ void SettingsConnectionsService::setNode(QRemoteObjectNode* node)
             if (!m_pending.contains(id) || m_pending.value(id) != operation)
                 return;
             m_pending.remove(id);
-            const QPointer<SettingsConnectionsService> completionGuard(this);
             emit busyChanged();
-            if (!completionGuard) return;
             emit operationCompleted(id, operation, success, result, reason);
         }, Qt::QueuedConnection);
         connect(m_state, &ConnectionsStateReplica::manualWifiMdnsDiscovered,
@@ -105,11 +103,10 @@ void SettingsConnectionsService::setNode(QRemoteObjectNode* node)
 
 void SettingsConnectionsService::changed()
 {
-    const QPointer<SettingsConnectionsService> guard(this);
     if (!connected())
         failPending(QStringLiteral("disconnected"));
-    if (guard) emit stateChanged();
-    if (guard) emit portalCalibrationChanged();
+    emit stateChanged();
+    emit portalCalibrationChanged();
 }
 
 void SettingsConnectionsService::failPending(const QString& reason)
@@ -118,12 +115,9 @@ void SettingsConnectionsService::failPending(const QString& reason)
         return;
     const auto pending = m_pending;
     m_pending.clear();
-    const QPointer<SettingsConnectionsService> guard(this);
     emit busyChanged();
-    if (!guard) return;
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
         emit operationCompleted(it.key(), it.value(), false, {}, reason);
-        if (!guard) return;
     }
 }
 
@@ -157,14 +151,9 @@ QString SettingsConnectionsService::execute(const QString& operation,
         return id;
     }
     const bool wasBusy = busy();
-    const QPointer<ConnectionsStateReplica> requested = m_state;
-    const QPointer<SettingsConnectionsService> guard(this);
     m_pending.insert(id, operation);
     if (!wasBusy)
         emit busyChanged();
-    if (!guard || requested != m_state || !m_pending.contains(id)
-        || m_pending.value(id) != operation) return id;
-    if (!ready()) { failPending(QStringLiteral("disconnected")); return id; }
-    requested->execute(id, operation, arguments);
+    m_state->execute(id, operation, arguments);
     return id;
 }

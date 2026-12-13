@@ -690,9 +690,7 @@ void DataMigrationClient::pumpFullBackupDownload()
     const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_fullRestoreInFlight = true;
     setCurrentOperation(tr("Restoring backup..."));
-    if (!guard || !m_fullRestore) return;
     emit isImportingChanged();
-    if (!guard || !m_fullRestore) return;
     const auto connection = std::make_shared<QMetaObject::Connection>();
     *connection = QObject::connect(m_fullRestore.data(), &FullBackupRestore::finished, this,
         [guard, requestId, connection](const QString& id, bool success, const QVariantMap& result,
@@ -704,12 +702,11 @@ void DataMigrationClient::pumpFullBackupDownload()
         client->m_fullRestoreInFlight = false;
         client->m_importing = false;
         client->setAiConversationNote(result.value(QStringLiteral("aiConversationsNote")).toString());
-        if (!guard) return;
-        if (!success) client->setError(result.value(QStringLiteral("error"), reason).toString());
-        else client->setProgress(1.0);
-        if (!guard) return;
+        if (success)
+            client->setProgress(1.0);
+        else
+            client->setError(result.value(QStringLiteral("error"), reason).toString());
         emit client->isImportingChanged();
-        if (!guard) return;
         if (!success) emit client->importFailed(client->m_errorMessage);
         else emit client->importComplete(result.value(QStringLiteral("settings")).toBool() ? 1 : 0,
             result.value(QStringLiteral("profilesImported")).toInt(),
@@ -1073,16 +1070,13 @@ void DataMigrationClient::onExtraSettingsReply()
                 if (hasLanguage) {
                     const bool imported = manager && manager->commitTranslationImport(prepared)
                         .value(QStringLiteral("success")).toBool();
-                    if (!guard) return;
                     if (imported && manager) manager->setCurrentLanguage(prepared.language);
-                    if (!guard) return;
                     if (!imported || !manager || manager->currentLanguage() != prepared.language
                         || !manager->applyTransferredOverrides(overrides))
                         guard->setErrorIfFirst(guard->tr("The language customizations could not be imported."));
                 }
             }
-            if (guard && !guard->m_cancelled && guard->m_importGeneration == generation)
-                guard->startNextImport();
+            guard->startNextImport();
         }, Qt::QueuedConnection);
     }));
 }
@@ -1395,9 +1389,8 @@ void DataMigrationClient::onShotsReply()
                 self->m_shotHistory->refreshTotalShots();
                 emit self->m_shotHistory->importedDatabaseChanged();
             }
-            if (!guard) return;
             emit self->isImportingChanged();
-            if (!guard || self->m_importGeneration != generation || self->m_cancelled) return;
+            if (self->m_importGeneration != generation || self->m_cancelled) return;
             self->m_shotImport = shotImport;
             // An unreported source whose database did not import was never
             // confirmed to be at the floor, so nothing else from it is applied.
@@ -1415,7 +1408,6 @@ void DataMigrationClient::onShotsReply()
             } else {
                 self->m_shotsImported = afterCount > beforeCount ? afterCount - beforeCount : 0;
             }
-            if (!guard || self->m_importGeneration != generation || self->m_cancelled) return;
             self->startNextImport();
         }, Qt::QueuedConnection);
     }));

@@ -992,7 +992,7 @@ private slots:
         QCOMPARE(calibration.size(), 2);
     }
 
-    void commonOperationTrackerRejectsLateRepliesAndReentrantDisconnect()
+    void commonOperationTrackerRejectsLateReplies()
     {
         ServiceOperation operation;
         QSignalSpy completed(&operation, &ServiceOperation::completed);
@@ -1009,56 +1009,6 @@ private slots:
         operation.finish(second, true, 2, {});
         QCOMPARE(completed.size(), 2);
         QVERIFY(!operation.busy());
-        const auto completedId = operation.begin(QStringLiteral("update"), 4, QStringLiteral("old"), true);
-        QString nextId;
-        const auto reentrant = connect(&operation, &ServiceOperation::busyChanged, &operation, [&] {
-            if (!operation.busy()) nextId = operation.begin(QStringLiteral("update"), 5, QStringLiteral("new"), true);
-        });
-        operation.finish(completedId, false, 4, QStringLiteral("old error"));
-        QVERIFY(!nextId.isEmpty());
-        QVERIFY(operation.error().isEmpty());
-        disconnect(reentrant);
-        operation.finish(nextId, true, 5, {});
-        completed.clear();
-        connect(&operation, &ServiceOperation::busyChanged, &operation, [&operation] {
-            if (operation.busy()) operation.disconnectPending();
-        });
-        QVERIFY(operation.begin(QStringLiteral("update"), 3, QStringLiteral("reentrant"), true).isEmpty());
-        QTRY_COMPARE(completed.size(), 1);
-        QVERIFY(!operation.busy());
-    }
-
-    void operationNotificationsMayDeleteOwner_data()
-    {
-        QTest::addColumn<QString>("stage");
-        for (const char* stage : {"beginBusy", "beginError", "finishBusy", "disconnectBusy", "reportError"})
-            QTest::newRow(stage) << QString::fromLatin1(stage);
-    }
-
-    void operationNotificationsMayDeleteOwner()
-    {
-        QFETCH(QString, stage);
-        auto owner = std::make_unique<QObject>();
-        QPointer<ServiceOperation> operation = new ServiceOperation(owner.get());
-        if (stage == QLatin1String("beginError")) {
-            const auto seed = operation->begin(QStringLiteral("update"), 1, QStringLiteral("seed"), true);
-            operation->finish(seed, false, 1, QStringLiteral("seed error"));
-        }
-        QString wire;
-        if (stage != QLatin1String("beginBusy") && stage != QLatin1String("beginError"))
-            wire = operation->begin(QStringLiteral("update"), 1, QStringLiteral("request"), true);
-        const bool onError = stage == QLatin1String("beginError") || stage == QLatin1String("reportError");
-        const auto signal = onError ? &ServiceOperation::errorChanged : &ServiceOperation::busyChanged;
-        connect(operation, signal, this, [&] { owner.reset(); });
-        if (stage.startsWith(QLatin1String("begin"))) {
-            QVERIFY(operation->begin(QStringLiteral("update"), 2, QStringLiteral("next"), true).isEmpty());
-        } else if (stage == QLatin1String("disconnectBusy")) {
-            operation->disconnectPending();
-        } else {
-            operation->finish(wire, false, 1, QStringLiteral("failed"));
-        }
-        QVERIFY(operation.isNull());
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
     }
 
     void concurrentRequestsMatchAndDetachBeforeFailure()

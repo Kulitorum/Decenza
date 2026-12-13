@@ -420,7 +420,6 @@ bool FullBackupRestore::restoreFile(const QString& requestId, const QString& pat
     m_active = std::move(active);
     const QPointer<FullBackupRestore> guard(this);
     emit busyChanged();
-    if (!guard || !m_active || m_active->requestId != requestId) return true;
     QThreadPool::globalInstance()->start(QRunnable::create(
         [guard, application, requestId, path, stageDirectory, inputLease] {
             Q_UNUSED(inputLease)
@@ -437,20 +436,17 @@ bool FullBackupRestore::restoreFile(const QString& requestId, const QString& pat
 void FullBackupRestore::applySettingsData(const std::shared_ptr<PreparedArchive>& archive,
                                           const Options& options)
 {
-    const QPointer<FullBackupRestore> guard(this);
     if (options.settings && !archive->settings.path.isEmpty() && m_settings) {
         const QJsonObject settingsJson = archive->settingsObject;
         if (!settingsJson.isEmpty()) {
             QStringList excluded = SettingsSerializer::sensitiveKeys();
             if (options.preserveFlowCalibration) excluded.append(QStringLiteral("flowCalibration"));
             const bool imported = SettingsSerializer::importFromJson(m_settings, settingsJson, excluded);
-            if (!guard) return;
             if (m_active) {
                 m_active->settingsRestored = imported;
                 m_active->settingsImportFailed = !imported;
             }
         }
-        if (!guard) return;
     }
     if (options.settings && !archive->extraSettings.path.isEmpty()) {
         const QJsonObject extra = archive->extraSettingsObject;
@@ -598,17 +594,15 @@ void FullBackupRestore::applyNonShotData(const std::shared_ptr<PreparedArchive>&
                 if (ready && hasLanguage) {
                     ready = translations && translations->commitTranslationImport(language)
                         .value(QStringLiteral("success")).toBool();
-                    if (!guard) return;
                     if (!translations) ready = false;
                     if (ready) {
                         translations->setCurrentLanguage(language.language);
-                        if (!guard) return;
                         ready = translations && translations->currentLanguage() == language.language
                             && translations->applyTransferredOverrides(overrides, !options.merge);
                     }
                 }
-                if (guard) guard->nonShotDataStaged(requestId, ready, archive, options,
-                                                    stagedProfiles, stagedMedia, completed);
+                guard->nonShotDataStaged(requestId, ready, archive, options,
+                                         stagedProfiles, stagedMedia, completed);
                 Q_UNUSED(cleanup)
             }, Qt::QueuedConnection);
         }));
@@ -628,9 +622,7 @@ void FullBackupRestore::nonShotDataStaged(
         if (completed) completed(false);
         return;
     }
-    const QPointer<FullBackupRestore> guard(this);
     applySettingsData(archive, options);
-    if (!guard || !m_active || m_active->requestId != requestId) return;
     if (options.profiles && m_profiles) {
         if (!options.merge) {
             QSet<QString> stagedPaths;
@@ -662,13 +654,11 @@ void FullBackupRestore::nonShotDataStaged(
     }
     if (options.media && m_media) {
         if (!options.merge) m_media->clearPersonalMedia();
-        if (!guard || !m_active || m_active->requestId != requestId) return;
         for (const StagedFile& file : *media) {
             const QJsonObject metadata = archive->mediaMetadata.value(file.source);
             const bool adopted = m_media->adoptPreparedPersonalMedia(file.temporary, file.displayName,
                 QDateTime::fromString(metadata.value(QStringLiteral("date")).toString(), Qt::ISODate),
                 metadata.value(QStringLiteral("duration_s")).toInt(-1));
-            if (!guard || !m_active || m_active->requestId != requestId) return;
             if (!adopted) {
                 if (completed) completed(false);
                 return;
@@ -747,10 +737,8 @@ void FullBackupRestore::archivePrepared(const QString& requestId,
                 if (tally.conversationsImported > 0 || !self->m_active->options.merge) {
                     settings.sync();
                     self->m_aiManager->reloadConversations();
-                    if (!guard || !guard->m_active || guard->m_active->requestId != requestId) return;
                 }
             }
-            if (!guard || !guard->m_active || guard->m_active->requestId != requestId) return;
             self->finishRestore(requestId, true, result);
         });
         return;
@@ -822,7 +810,6 @@ void FullBackupRestore::importShots(const QString& requestId)
                     self->m_storage->refreshTotalShots();
                     emit self->m_storage->importedDatabaseChanged();
                 }
-                if (!guard || !guard->m_active || guard->m_active->requestId != requestId) return;
                 self->m_active->shotsImported = success;
                 auto finishShotImport = [guard, requestId, success, shotImport] {
                     if (!guard || !guard->m_active || guard->m_active->requestId != requestId) return;
@@ -854,13 +841,11 @@ void FullBackupRestore::importShots(const QString& requestId)
                     if (tally.conversationsImported > 0 || !restore->m_active->options.merge) {
                         settings.sync();
                         restore->m_aiManager->reloadConversations();
-                        if (!guard || !guard->m_active || guard->m_active->requestId != requestId) return;
                     }
                     conversationNote = AIConversation::importRefusalNote(tally, restore->m_translations);
                     }
                     if (!conversationNote.isEmpty())
                         result.insert(QStringLiteral("aiConversationsNote"), conversationNote);
-                    if (!guard || !guard->m_active || guard->m_active->requestId != requestId) return;
                     QString error;
                     if (!shotImport.integrityFailure.isEmpty()) {
                     result.insert(QStringLiteral("shotsRefused"), shotImport.integrityFailure);
@@ -905,12 +890,8 @@ void FullBackupRestore::finishRestore(const QString& requestId, bool success,
     const bool mediaChanged = m_active->options.media
         && (m_active->mediaImported > 0 || !m_active->options.merge);
     m_active.reset();
-    const QPointer<FullBackupRestore> guard(this);
     emit busyChanged();
-    if (!guard) return;
     if (profilesChanged) emit profilesRestored();
-    if (!guard) return;
     if (mediaChanged) emit mediaRestored();
-    if (!guard) return;
     emit finished(requestId, success, result, reason, httpStatus);
 }

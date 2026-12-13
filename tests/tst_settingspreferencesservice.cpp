@@ -320,52 +320,6 @@ private slots:
         QCOMPARE(f.service->preferences().value(key).metaType(), QMetaType::fromType<bool>());
     }
 
-    void admissionNotificationCannotDispatchAfterItsBindingChanges_data()
-    {
-        QTest::addColumn<int>("change");
-        QTest::newRow("detach") << 0;
-        QTest::newRow("rebind") << 1;
-    }
-
-    void admissionNotificationCannotDispatchAfterItsBindingChanges()
-    {
-        QFETCH(int, change);
-        PendingFixture f;
-        QPointer<SettingsPreferencesService> service = f.service;
-        QSignalSpy completed(f.service, &SettingsPreferencesService::preferenceCompleted);
-        bool changed = false;
-        connect(f.service, &SettingsPreferencesService::stateChanged, f.service, [&] {
-            if (changed || !service || !service->busy()) return;
-            changed = true;
-            service->setNode(nullptr);
-            if (change == 1) service->setNode(&f.client);
-        });
-        const QString id = requestId();
-        f.service->setPreference(id, QStringLiteral("app"), QStringLiteral("launcherMode"), true, 1);
-        QVERIFY(changed);
-        QTRY_COMPARE(completed.size(), 1);
-        QCOMPARE(completed.first().at(0).toString(), id);
-        QVERIFY(!completed.first().at(3).toBool());
-        QVERIFY(!service->busy());
-        if (change == 1) QTRY_VERIFY(service->ready());
-        QCOMPARE(f.source.requests.size(), 0);
-    }
-
-    void failureNotificationCanDeleteItsFacade()
-    {
-        PendingFixture f;
-        QPointer<SettingsPreferencesService> service = f.service;
-        f.service->setPreference(requestId(), QStringLiteral("app"), QStringLiteral("launcherMode"), true, 1);
-        QTRY_COMPARE(f.source.requests.size(), 1);
-        connect(f.service, &SettingsPreferencesService::busyChanged, f.service, [&] {
-            if (service && !service->busy()) delete service.data();
-        });
-        f.service->setNode(nullptr);
-        QVERIFY(!service);
-        QCoreApplication::processEvents();
-        QCOMPARE(f.source.requests.size(), 1);
-    }
-
     void liveDetachRejectsAWriteFromItsFailureNotification()
     {
         PendingFixture f;
@@ -403,64 +357,6 @@ private slots:
         f.service->setNode(&f.client);
         QTRY_VERIFY(f.service->ready());
         QCOMPARE(f.source.requests.size(), 1);
-        QVERIFY(!f.service->busy());
-    }
-
-    void reentrantBindingChangesWinWithoutRetainingReplicas_data()
-    {
-        QTest::addColumn<int>("change");
-        QTest::newRow("detach") << 0;
-        QTest::newRow("rebind") << 1;
-        QTest::newRow("destination-destroyed") << 2;
-    }
-
-    void reentrantBindingChangesWinWithoutRetainingReplicas()
-    {
-        QFETCH(int, change);
-        PendingFixture f;
-        PendingPreferencesSource otherSource;
-        QRemoteObjectHost otherHost;
-        QVERIFY(otherHost.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
-        QVERIFY(otherHost.enableRemoting<SettingsPreferencesStateSourceAPI>(&otherSource));
-        auto destination = std::make_unique<QRemoteObjectNode>();
-        QVERIFY(destination->connectToNode(otherHost.hostUrl()));
-        QSignalSpy completed(f.service, &SettingsPreferencesService::preferenceCompleted);
-        f.service->setPreference(requestId(), QStringLiteral("app"), QStringLiteral("launcherMode"), true, 1);
-        QTRY_COMPARE(f.source.requests.size(), 1);
-        QPointer<SettingsPreferencesStateReplica> retired =
-            f.service->findChild<SettingsPreferencesStateReplica*>();
-        QVERIFY(retired);
-
-        bool changed = false;
-        connect(f.service, &SettingsPreferencesService::busyChanged, f.service, [&] {
-            if (changed || f.service->busy()) return;
-            changed = true;
-            if (change == 2)
-                destination.reset();
-            else
-                f.service->setNode(change == 0 ? nullptr : &f.client);
-        });
-        f.service->setNode(destination.get());
-        QVERIFY(changed);
-        QTRY_COMPARE(completed.size(), 1);
-        QVERIFY(!completed.first().at(3).toBool());
-        QTRY_VERIFY(retired.isNull());
-        QCOMPARE(f.service->findChildren<SettingsPreferencesStateReplica*>().size(), 1);
-
-        const QString nextId = requestId();
-        if (change == 1) {
-            QTRY_VERIFY(f.service->ready());
-            f.service->setPreference(nextId, QStringLiteral("app"), QStringLiteral("launcherMode"), false, 1);
-            QTRY_COMPARE(f.source.requests.size(), 2);
-            f.source.reply(f.source.requests.last());
-        } else {
-            QVERIFY(!f.service->ready());
-            f.service->setPreference(nextId, QStringLiteral("app"), QStringLiteral("launcherMode"), false, 1);
-        }
-        QTRY_COMPARE(completed.size(), 2);
-        QCOMPARE(completed.last().at(0).toString(), nextId);
-        QCOMPARE(completed.last().at(3).toBool(), change == 1);
-        QCOMPARE(otherSource.requests.size(), 0);
         QVERIFY(!f.service->busy());
     }
 

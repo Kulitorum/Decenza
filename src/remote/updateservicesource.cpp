@@ -140,9 +140,7 @@ QVariantMap NativeUpdateServiceSource::capture() const
 void NativeUpdateServiceSource::publish()
 {
     const bool available = m_appUpdater && m_settingsApp;
-    const QPointer<NativeUpdateServiceSource> guard(this);
     setSnapshot(capture());
-    if (!guard) return;
     setReady(available);
 }
 
@@ -153,15 +151,12 @@ void NativeUpdateServiceSource::finish(const QString& id, const QString& operati
                                        const QString& reason)
 {
     if (!m_requests.finish(id)) return;
-    const QPointer<NativeUpdateServiceSource> guard(this);
     publish();
-    if (!guard) return;
     emit operationCompleted(id, operation, success, result, reason);
 }
 
 void NativeUpdateServiceSource::execute(QString id, QString operation, QVariantMap args)
 {
-    const QPointer<NativeUpdateServiceSource> guard(this);
     const auto start = m_requests.begin(id);
     if (start == ServiceRequestIds::Start::DuplicateId) return;
     if (start != ServiceRequestIds::Start::Accepted) {
@@ -184,23 +179,19 @@ void NativeUpdateServiceSource::execute(QString id, QString operation, QVariantM
         }
         const auto allowed = m_installAllowed;
         const bool installAllowed = allowed && allowed();
-        if (!guard) return;
         if (!installAllowed) { finish(id, operation, false, {}, QStringLiteral("machineBusy")); return; }
         auto transfer = m_imports->takeCompletedTransfer(args.value(QStringLiteral("transferId")).toString(), QStringLiteral("apkFile"));
-        if (!guard) return;
         if (!transfer || !transfer->isValid()) { finish(id, operation, false, {}, QStringLiteral("invalidTransfer")); return; }
         auto upload = std::shared_ptr<QTemporaryDir>(std::move(transfer));
         auto path = std::make_shared<QString>();
         auto reason = std::make_shared<QString>();
         m_apkRequest = id;
         publish();
-        if (!guard) return;
         auto* worker = QThread::create([upload, path, reason] {
             *path = UpdateOperationPolicy::validatedLocalApkPath(upload->path(), reason.get());
         });
         connect(worker, &QThread::finished, this, [this, id, operation, upload, path, reason] {
             if (m_apkRequest != id) return;
-            const QPointer<NativeUpdateServiceSource> callbackGuard(this);
             QString failure = *reason;
             const QPointer<UpdateChecker> updater = m_appUpdater;
             if (failure.isEmpty() && (!updater || !updater->canInstallLocalApk())) failure = QStringLiteral("unavailable");
@@ -209,11 +200,9 @@ void NativeUpdateServiceSource::execute(QString id, QString operation, QVariantM
                 || m_firmwareUpdater.state() == FirmwareUpdater::State::Downloading)) failure = QStringLiteral("busy");
             const auto stillAllowed = m_installAllowed;
             if (failure.isEmpty() && (!stillAllowed || !stillAllowed())) failure = QStringLiteral("machineBusy");
-            if (!callbackGuard) return;
             if (failure.isEmpty() && !updater) failure = QStringLiteral("unavailable");
             if (failure.isEmpty() && !updater->installLocalApk(*path, upload))
                 failure = updater && !updater->errorMessage().isEmpty() ? updater->errorMessage() : QStringLiteral("installFailed");
-            if (!callbackGuard) return;
             m_apkRequest.clear();
             finish(id, operation, failure.isEmpty(), {{QStringLiteral("accepted"), failure.isEmpty()}}, failure);
         }, Qt::QueuedConnection);
@@ -237,7 +226,6 @@ void NativeUpdateServiceSource::execute(QString id, QString operation, QVariantM
         }
         const auto allowed = m_installAllowed;
         const bool installAllowed = allowed && allowed();
-        if (!guard) return;
         if (!installAllowed) { finish(id, operation, false, {}, QStringLiteral("machineBusy")); return; }
         m_appUpdater->downloadAndInstall();
     } else if (operation == QLatin1String("dismissAppUpdate")) {
@@ -273,7 +261,6 @@ void NativeUpdateServiceSource::execute(QString id, QString operation, QVariantM
     } else {
         finish(id, operation, false, {}, QStringLiteral("unsupportedOperation")); return;
     }
-    if (!guard) return;
     if ((operation == QLatin1String("startFirmware") || operation == QLatin1String("retryFirmware"))
         && m_firmwareUpdater.state() == FirmwareUpdater::State::Failed) {
         finish(id, operation, false, {}, m_firmwareUpdater.errorMessage());

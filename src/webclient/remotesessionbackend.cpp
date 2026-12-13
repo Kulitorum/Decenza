@@ -117,9 +117,7 @@ void RemoteSessionBackend::setPageVisible(bool visible)
 void RemoteSessionBackend::setService(HostSessionService* service)
 {
     if (m_service == service) return;
-    const quint64 generation = m_generation + 1;
     disconnectFromHost();
-    if (generation != m_generation) return;
     disconnect(m_serviceChanged);
     disconnect(m_serviceDestroyed);
     m_service = service;
@@ -139,9 +137,7 @@ void RemoteSessionBackend::setApiOrigin(const QString& origin)
     QString normalized;
     const bool valid = normalizeOrigin(origin, &normalized);
     if (valid && normalized == m_apiOrigin) return;
-    const quint64 generation = m_generation + 1;
     disconnectFromHost();
-    if (generation != m_generation) return;
     m_apiOrigin = valid ? normalized : origin;
     emit apiOriginChanged();
     if (!valid) { setError(QStringLiteral("Invalid API origin")); setStatus(QStringLiteral("error")); }
@@ -160,33 +156,24 @@ void RemoteSessionBackend::connectToHost()
         transportFailed(QStringLiteral("This page has no matching host identity. Reload the packaged interface."), true);
         return;
     }
-    const quint64 generation = ++m_generation;
+    ++m_generation;
     m_wanted = true;
     invalidate();
-    if (generation != m_generation) return;
     setError({});
-    if (generation != m_generation) return;
     setStatus(QStringLiteral("connecting"));
-    if (generation == m_generation) emit connectionRequested();
+    emit connectionRequested();
 }
 
 void RemoteSessionBackend::transportOpened()
 {
     if (!m_wanted) return;
-    const quint64 generation = m_generation;
     setStatus(QStringLiteral("synchronizing"));
-    if (generation != m_generation || !m_wanted) return;
     refresh();
 }
 
 void RemoteSessionBackend::refresh()
 {
     if (!m_wanted || !m_service) return;
-    const quint64 generation = m_generation;
-    const auto service = m_service;
-    const auto current = [this, generation, service] {
-        return generation == m_generation && m_wanted && service && service == m_service;
-    };
     if (!m_service->ready()) {
         if (m_connected || !m_service->errorMessage().isEmpty())
             transportFailed(m_service->errorMessage().isEmpty()
@@ -206,26 +193,20 @@ void RemoteSessionBackend::refresh()
     }
     m_sequence = sequence;
     if (!m_connected) { m_connected = true; emit connectedChanged(); }
-    if (!current()) return;
     if (m_stale) { m_stale = false; emit staleChanged(); }
-    if (!current()) return;
     const QVariantMap appearance = m_service->appearance();
     if (m_lastAppearance != appearance) { m_lastAppearance = appearance; emit appearanceChanged(); }
-    if (!current()) return;
     setStatus(QStringLiteral("connected"));
-    if (current() && telemetryChanged) emit snapshotChanged();
+    if (telemetryChanged) emit snapshotChanged();
 }
 
 void RemoteSessionBackend::invalidate()
 {
-    const quint64 generation = m_generation;
     m_sequence = -1;
     if (m_connected) { m_connected = false; emit connectedChanged(); }
-    if (generation != m_generation) return;
     if (!m_stale) { m_stale = true; emit staleChanged(); }
-    if (generation != m_generation) return;
     if (!m_lastAppearance.isEmpty()) { m_lastAppearance.clear(); emit appearanceChanged(); }
-    if (generation == m_generation) emit snapshotChanged();
+    emit snapshotChanged();
 }
 
 void RemoteSessionBackend::disconnectFromHost()
@@ -233,13 +214,11 @@ void RemoteSessionBackend::disconnectFromHost()
     m_resumeAfterLoss = false;
     m_returningFromBackground = false;
     m_wanted = false;
-    const quint64 generation = ++m_generation;
+    ++m_generation;
     invalidate();
-    if (generation != m_generation) return;
     emit connectionRequested();
-    if (generation != m_generation) return;
     setError({});
-    if (generation == m_generation) setStatus(QStringLiteral("disconnected"));
+    setStatus(QStringLiteral("disconnected"));
 }
 
 void RemoteSessionBackend::transportFailed(const QString& error, bool reloadRequired)
@@ -248,13 +227,9 @@ void RemoteSessionBackend::transportFailed(const QString& error, bool reloadRequ
     m_wanted = false;
     const quint64 generation = ++m_generation;
     invalidate();
-    if (generation != m_generation) return;
     emit connectionRequested();
-    if (generation != m_generation) return;
     setError(error);
-    if (generation == m_generation)
-        setStatus(reloadRequired ? QStringLiteral("reload-required") : QStringLiteral("disconnected"));
-    if (generation != m_generation) return;
+    setStatus(reloadRequired ? QStringLiteral("reload-required") : QStringLiteral("disconnected"));
     m_resumeAfterLoss = resume;
     if (resume && m_pageVisible) {
         QMetaObject::invokeMethod(this, [this, generation] {

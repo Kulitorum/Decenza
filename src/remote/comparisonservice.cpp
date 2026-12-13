@@ -127,15 +127,9 @@ void ComparisonService::restoreSelection(const QVariantList& shotIds, qint64 bas
     m_selectedShotIds = normalized;
     m_baseShotId = normalized.contains(baseShotId) ? baseShotId : 0;
     m_windowStart = qBound(0, windowStart, qMax(0, totalShots() - 1 - otherWindowSize()));
-    const QPointer<ComparisonService> guard(this);
-    const quint64 generation = m_generation;
     emit shotsChanged();
-    if (!guard || guard->m_generation != generation)
-        return;
     emit windowChanged();
-    if (!guard || guard->m_generation != generation)
-        return;
-    guard->requestSnapshot();
+    requestSnapshot();
 }
 
 void ComparisonService::addShots(const QVariantList& shotIds)
@@ -170,45 +164,27 @@ void ComparisonService::setBaseShot(qint64 shotId)
     if (shotId == m_baseShotId || !m_selectedShotIds.contains(shotId)) return;
     m_baseShotId = shotId;
     m_windowStart = 0;
-    const QPointer<ComparisonService> guard(this);
-    const quint64 generation = m_generation;
     emit shotsChanged();
-    if (!guard || guard->m_generation != generation)
-        return;
     emit windowChanged();
-    if (!guard || guard->m_generation != generation)
-        return;
-    guard->requestSnapshot();
+    requestSnapshot();
 }
 
 void ComparisonService::shiftWindowLeft()
 {
     if (!canShiftLeft()) return;
     --m_windowStart;
-    const QPointer<ComparisonService> guard(this);
-    const quint64 generation = m_generation;
     emit shotsChanged();
-    if (!guard || guard->m_generation != generation)
-        return;
     emit windowChanged();
-    if (!guard || guard->m_generation != generation)
-        return;
-    guard->requestSnapshot();
+    requestSnapshot();
 }
 
 void ComparisonService::shiftWindowRight()
 {
     if (!canShiftRight()) return;
     ++m_windowStart;
-    const QPointer<ComparisonService> guard(this);
-    const quint64 generation = m_generation;
     emit shotsChanged();
-    if (!guard || guard->m_generation != generation)
-        return;
     emit windowChanged();
-    if (!guard || guard->m_generation != generation)
-        return;
-    guard->requestSnapshot();
+    requestSnapshot();
 }
 
 void ComparisonService::requestSnapshot()
@@ -219,31 +195,20 @@ void ComparisonService::requestSnapshot()
     m_activeRequestId.clear();
     m_snapshot.clear();
     setError({});
-    if (!guard || guard->m_generation != generation)
-        return;
     emit shotsChanged();
-    if (!guard || guard->m_generation != generation)
-        return;
-    if (!requestedState || requestedState != guard->m_state || !guard->connected()) {
-        const bool wasLoading = guard->m_loading;
-        guard->m_loading = false;
-        if (wasLoading) {
-            emit guard->loadingChanged();
-            if (!guard || guard->m_generation != generation)
-                return;
-        }
-        guard->setError(tr("Shot comparison is disconnected. Reconnect to load the selected shots."));
+    if (!requestedState || !connected()) {
+        const bool wasLoading = m_loading;
+        m_loading = false;
+        if (wasLoading)
+            emit loadingChanged();
+        setError(tr("Shot comparison is disconnected. Reconnect to load the selected shots."));
         return;
     }
     const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    guard->m_activeRequestId = requestId;
-    if (!guard->m_loading) {
-        guard->m_loading = true;
-        emit guard->loadingChanged();
-        if (!guard || guard->m_generation != generation
-            || guard->m_activeRequestId != requestId
-            || requestedState != guard->m_state || !guard->connected())
-            return;
+    m_activeRequestId = requestId;
+    if (!m_loading) {
+        m_loading = true;
+        emit loadingChanged();
     }
     QMetaObject::invokeMethod(guard.data(), [guard, requestedState, generation, requestId] {
         if (guard->m_generation != generation

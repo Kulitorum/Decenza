@@ -1074,10 +1074,17 @@ private slots:
         }
         QTRY_VERIFY(f.network.requests.size() >= 2);
         QTRY_VERIFY(f.network.findChildren<QNetworkReply*>().isEmpty() && f.shots.isDbWorkIdle());
-        withRawDb(f.path, "viz_post", [&](QSqlDatabase& db) {
-            QVERIFY(CoffeeBagStorage::loadBagStatic(db, f.localB).visualizerBagId.isEmpty());
-            QCOMPARE(CoffeeBagStorage::loadBagStatic(db, f.localA).visualizerBagId, scenario == "rating" ? original : QString());
-        });
+        // The uploader checks the bag on its own thread, which isDbWorkIdle() does not
+        // count, so the idle wait above can return before the link is written.
+        const auto bagId = [&](qint64 localId) {
+            QString id;
+            withRawDb(f.path, "viz_post", [&](QSqlDatabase& db) {
+                id = CoffeeBagStorage::loadBagStatic(db, localId).visualizerBagId;
+            });
+            return id;
+        };
+        QTRY_COMPARE(bagId(f.localA), scenario == "rating" ? original : QString());
+        QVERIFY(bagId(f.localB).isEmpty());
         if (scenario == "move") QCOMPARE(f.network.requests.size(), 2);
         if (scenario == "move" || scenario == "rating") {
             QVERIFY(f.dirty() & (scenario == "rating" ? VisualizerSync::Enjoyment : VisualizerSync::CoffeeBag));

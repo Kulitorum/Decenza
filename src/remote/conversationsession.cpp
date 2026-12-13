@@ -86,15 +86,10 @@ void ConversationSession::setNode(QRemoteObjectNode* node)
             m_ready = false;
             m_state.clear();
             const auto lostRequests = std::exchange(m_pending, {});
-            const QPointer<ConversationSession> guard(this);
             for (auto it = lostRequests.cbegin(); it != lostRequests.cend(); ++it) {
                 if (it.value() != QStringLiteral("state"))
                     emit completed(it.key(), it.value(), false, {}, QStringLiteral("disconnected"));
-                if (!guard)
-                    return;
             }
-            if (origin != m_replica)
-                return;
             m_errorMessage = tr("AI conversation is disconnected.");
             emit stateChanged();
         }
@@ -118,18 +113,13 @@ void ConversationSession::setNode(QRemoteObjectNode* node)
                     receiveCompletion(clientId, requestId, operation, success, result, reason);
             }, Qt::QueuedConnection);
     if (connected()) refresh();
-    const QPointer<ConversationSession> guard(this);
     emit stateChanged();
-    if (!guard)
-        return;
 
     // Completion handlers may issue another request, so replace the replica
     // and update public state before reporting requests retired by the change.
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
         if (it.value() != QStringLiteral("state"))
             emit completed(it.key(), it.value(), false, {}, QStringLiteral("disconnected"));
-        if (!guard)
-            return;
     }
 }
 

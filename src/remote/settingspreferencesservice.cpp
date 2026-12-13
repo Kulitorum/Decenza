@@ -32,17 +32,14 @@ void SettingsPreferencesService::setNode(QRemoteObjectNode* node)
         return;
     if (m_state) {
         connect(m_state, &QRemoteObjectReplica::stateChanged, this, [this] {
-            const QPointer<SettingsPreferencesService> guard(this);
             if (!connected())
                 failPending(QStringLiteral("disconnected"));
-            if (!guard) return;
             emit preferencesChanged();
-            if (guard) emit stateChanged();
+            emit stateChanged();
         });
         connect(m_state, &QRemoteObjectReplica::notified, this, [this] {
-            const QPointer<SettingsPreferencesService> guard(this);
             emit preferencesChanged();
-            if (guard) emit stateChanged();
+            emit stateChanged();
         });
         connect(m_state, &SettingsPreferencesStateReplica::preferencesChanged,
                 this, &SettingsPreferencesService::preferencesChanged);
@@ -53,9 +50,8 @@ void SettingsPreferencesService::setNode(QRemoteObjectNode* node)
         connect(m_state, &SettingsPreferencesStateReplica::preferenceCompleted,
                 this, &SettingsPreferencesService::finishPending, Qt::QueuedConnection);
     }
-    const QPointer<SettingsPreferencesService> guard(this);
     emit preferencesChanged();
-    if (guard) emit stateChanged();
+    emit stateChanged();
 }
 
 bool SettingsPreferencesService::connected() const
@@ -124,23 +120,11 @@ void SettingsPreferencesService::setPreference(const QString& requestId,
         return;
     }
 
-    const QPointer<SettingsPreferencesStateReplica> requested = m_state;
-    const QPointer<SettingsPreferencesService> guard(this);
     m_pending.insert(requestId, {domain, name});
     m_errorMessage.clear();
     emit stateChanged();
-    if (!guard) return;
     emit busyChanged();
-    if (!guard) return;
-    const auto pending = m_pending.constFind(requestId);
-    if (requested != m_state || pending == m_pending.cend()
-        || pending->domain != domain || pending->name != name)
-        return;
-    if (!ready()) {
-        failPending(QStringLiteral("disconnected"));
-        return;
-    }
-    requested->setPreference(requestId, domain, name, QmlVariant::unwrap(value), expectedRevision);
+    m_state->setPreference(requestId, domain, name, QmlVariant::unwrap(value), expectedRevision);
 }
 
 void SettingsPreferencesService::finishPending(const QString& requestId,
@@ -156,11 +140,8 @@ void SettingsPreferencesService::finishPending(const QString& requestId,
     m_pending.remove(requestId);
     if (!success)
         m_errorMessage = reason;
-    const QPointer<SettingsPreferencesService> guard(this);
     emit busyChanged();
-    if (!guard) return;
     emit stateChanged();
-    if (!guard) return;
     emit preferenceCompleted(requestId, domain, name, success, revision, reason);
 }
 
@@ -170,11 +151,8 @@ void SettingsPreferencesService::failPending(const QString& reason)
     if (pending.isEmpty())
         return;
     m_errorMessage = reason;
-    const QPointer<SettingsPreferencesService> guard(this);
     emit busyChanged();
-    if (!guard) return;
     emit stateChanged();
-    if (!guard) return;
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
         const QString requestId = it.key();
         const QString domain = it->domain;

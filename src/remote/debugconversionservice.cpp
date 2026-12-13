@@ -58,9 +58,8 @@ bool DebugConversionService::ready() const
 
 void DebugConversionService::observeConnectionState()
 {
-    const QPointer<DebugConversionService> guard(this);
     emit stateChanged();
-    if (guard && !ready()) failPending(QStringLiteral("disconnected"));
+    if (!ready()) failPending(QStringLiteral("disconnected"));
 }
 
 QString DebugConversionService::execute(const QString& operation, const QVariantMap& arguments,

@@ -11,7 +11,7 @@ Each pull request pays a fixed cost: a build and the full suite, a gate audit, C
 3. Code before comments, so a comment is never trimmed on code that is about to change or go (the reason the ledger put dead code first):
    - 4.7, then 5.4 on its own (both done): 5.4 rewrites the host sources (`*servicesource`), not the service files 4.7 touched, so they do not share a pull request.
    - 4.8 with 4.10: both in `updatechecker.cpp` (done).
-   - 5.6, if approved: its own pull request, before the `src/remote` comment trims.
+   - 5.6: approved, done in the 4.8 pull request (done).
    - 4.1 with 4.2: both QML, opened in one running-app check.
    - 4.3, then 4.4, each taking any 4.6 cluster in the same files.
    - 5.3 removals (done in one pull request); 4.9 is its own pull request.
@@ -82,7 +82,7 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 - [x] 5.3 Remove the approved items; any that alters a spec requirement is moved to its own change with a delta instead
 - [x] 5.4 `src/remote` host sources: replace the never-null `QPointer<Domain>` members and their null checks with references, keeping `NativeImportServiceSource`'s holders as they are; verify the service tests pass. Done for 95; the members tests pass `nullptr` for, and the other kept pointers, are listed with their reasons in the ledger
 - [x] 5.5 For each stack of retries in the ledger (DE1 connect, the DE1 write path, AI provider under user retry, SQLite lock retries on a 5 s `busy_timeout`), read whether the lower layer makes an upper one redundant and record the answer; redundant layers join the 5.2 list
-- [ ] 5.6 The re-entrancy re-checks in the client services (ledger, "Re-entrancy re-checks, for approval"): record the maintainer's answer, and if approved remove them with their synthetic tests, keeping the guards on queued callbacks, replies and worker posts
+- [x] 5.6 The re-entrancy re-checks in the client services (ledger, "Re-entrancy re-checks, for approval"): record the maintainer's answer, and if approved remove them with their synthetic tests, keeping the guards on queued callbacks, replies and worker posts
 
 ## 6. HTTP server spike
 

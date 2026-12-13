@@ -67,9 +67,7 @@ void ShotUploadService::setNode(QRemoteObjectNode* node)
                 const QString receipt = m_privateReceipts.value(id);
                 if (receipt.isEmpty()) {
                     m_pending.remove(id);
-                    const QPointer<ShotUploadService> completionGuard(this);
                     emit busyChanged();
-                    if (!completionGuard) return;
                     emit operationCompleted(id, operation, false, {},
                                             QStringLiteral("privateResultUnavailable"));
                     return;
@@ -95,9 +93,7 @@ void ShotUploadService::setNode(QRemoteObjectNode* node)
                     } else {
                         failure = QStringLiteral("disconnected");
                     }
-                    const QPointer<ShotUploadService> completionGuard(this);
                     emit busyChanged();
-                    if (!completionGuard) return;
                     emit operationCompleted(id, operation, failure.isEmpty(), privateResult,
                                             failure);
                 });
@@ -110,9 +106,7 @@ void ShotUploadService::setNode(QRemoteObjectNode* node)
                 m_decentChoiceOwners.remove(id);
             if (operation == QLatin1String("unlinkDecent"))
                 m_decentChoiceOwners.clear();
-            const QPointer<ShotUploadService> completionGuard(this);
             emit busyChanged();
-            if (!completionGuard) return;
             emit operationCompleted(id, operation, success, result, reason);
         }, Qt::QueuedConnection);
         connect(m_state, &ShotUploadStateReplica::recoveryProgress,
@@ -133,10 +127,8 @@ void ShotUploadService::setNode(QRemoteObjectNode* node)
 
 void ShotUploadService::changed()
 {
-    const QPointer<ShotUploadService> guard(this);
     if (!connected()) {
         failPending(QStringLiteral("disconnected"));
-        if (!guard) return;
         m_decentChoiceOwners.clear();
     }
     emit stateChanged();
@@ -149,12 +141,9 @@ void ShotUploadService::failPending(const QString& reason)
     const auto pending = m_pending;
     m_pending.clear();
     m_privateReceipts.clear();
-    const QPointer<ShotUploadService> guard(this);
     emit busyChanged();
-    if (!guard) return;
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
         emit operationCompleted(it.key(), it.value(), false, {}, reason);
-        if (!guard) return;
     }
 }
 
@@ -197,13 +186,8 @@ QString ShotUploadService::execute(const QString& operation, const QVariantMap& 
         m_decentChoiceOwners.insert(id);
     else if (operation == QLatin1String("unlinkDecent"))
         m_decentChoiceOwners.clear();
-    const QPointer<ShotUploadStateReplica> requested = m_state;
-    const QPointer<ShotUploadService> guard(this);
     emit busyChanged();
-    if (!guard || requested != m_state || !m_pending.contains(id)
-        || m_pending.value(id) != operation) return id;
-    if (!ready()) { failPending(QStringLiteral("disconnected")); return id; }
-    requested->execute(id, operation, commandArguments);
+    m_state->execute(id, operation, commandArguments);
     return id;
 }
 

@@ -601,7 +601,11 @@ What is left of the generation and `QPointer<Self>` guards in the client service
 - Not part of it, and kept: checks in queued callbacks, network and remote-call replies, and worker-thread posts. Those are late replies after a rebind or cancel, which ordinary use produces, and tests drive them through the public API.
 - 5.2 kept the generation guards on the premise that 4.8 would rewrite them as one token; that premise no longer holds.
 
-Answer: pending (task 5.6).
+Answer (maintainer, 2026-12-13): approved, and done in the same pull request as 4.8 and 4.10, since it deletes most of the steam snapshot 4.8 had just added.
+
+Result: `src` +155/−775 across 47 files. Removed: every post-emit re-check, the `m_snapshotGeneration` (live shot graph), `m_nodeGeneration` (system log) and `m_generation` (remote machine UI) members that only fed them, and the guards inside `ServiceRequests::failAll` callbacks, which run synchronously. Kept: the opening checks of queued callbacks, replies and worker posts, and the generations those read (`m_epoch`, `comparisonservice`, `languageservice`, `remotesessionbackend`).
+
+Tests +14/−901 across 18 files. Removed with the checks: 21 test functions (with their `_data` tables) in 15 files that delete, detach or rebind the service from inside its own signal handler, plus the re-entrant halves of `tst_equipmentservice::commonOperationTrackerRejectsLateReplies` and of `tst_backupoperationpolicy::fullBackupRestoreStagesProfileMediaAndSettingsAfterValidation`. Two unrelated timing faults that failed on a loaded run were fixed: `tst_remotesessionserver` wrote before the client socket was connected, and `tst_dbmigration::visualizerUploadMovedDuringPost` read the bag link before the uploader's own worker had written it.
 
 ## Totals and order (task 1.6)
 

@@ -192,33 +192,6 @@ private slots:
         QTRY_VERIFY(service->ready());
         QTRY_VERIFY(!service->state()->screensaverActive());
     }
-    void admissionNotificationCanDetachFacade()
-    {
-        PendingScreensaverSource source;
-        QRemoteObjectHost host;
-        QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
-        QVERIFY(host.enableRemoting<ScreensaverStateSourceAPI>(&source));
-        QRemoteObjectNode node;
-        QVERIFY(node.connectToNode(host.hostUrl()));
-        RemoteService::setPublishedNode(&node);
-        QQmlEngine engine;
-        auto owner = std::unique_ptr<ScreensaverService>(ScreensaverServiceForeign::create(&engine, &engine));
-        QPointer<ScreensaverService> service = owner.get();
-        QTRY_VERIFY(service->ready());
-        QSignalSpy completed(service, &ScreensaverService::completed);
-        connect(service, &ScreensaverService::busyChanged, this, [&] {
-            if (!service || !service->busy()) return;
-            service->setNode(nullptr);
-        });
-        const QString id = service->nextMedia();
-        QVERIFY(!id.isEmpty());
-        QTRY_COMPARE(completed.size(), 1);
-        QCOMPARE(completed.first().at(0).toString(), id);
-        QVERIFY(!completed.first().at(2).toBool());
-        QVERIFY(!service->busy());
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
-        QCOMPARE(source.calls, 0);
-    }
     void sharedMediaImportUsesACompleteLeaseAndRejectsDuplicateOrInvalidContent();
     void mediaImportCancellationKeepsPhysicalAdmissionUntilCompletionDrains();
     void mediaImportDestructionRetiresStages_data();

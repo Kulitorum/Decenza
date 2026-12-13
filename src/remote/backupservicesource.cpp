@@ -170,9 +170,8 @@ void NativeBackupServiceSource::finish(QString id, QString operation, bool succe
                     {QStringLiteral("success"), success},
                     {QStringLiteral("reason"), reason},
                     {QStringLiteral("result"), result}};
-    const QPointer<NativeBackupServiceSource> guard(this);
     publish(true);
-    if (guard) emit operationCompleted(id, operation, success, result, reason);
+    emit operationCompleted(id, operation, success, result, reason);
 }
 
 void NativeBackupServiceSource::finishFileOperation(const QString& id, const QString& operation,
@@ -226,9 +225,7 @@ void NativeBackupServiceSource::closeClient(const QString& clientId)
         retiredId = m_bundleRequestId;
     releaseBundleForClient(clientId);
     if (!retiredId.isEmpty()) {
-        const QPointer<NativeBackupServiceSource> guard(this);
         if (cancelPreparation) publish(true);
-        if (!guard) return;
         finishFileOperation(retiredId, retiredOperation, false, {},
                             QStringLiteral("cancelled"));
     }
@@ -346,12 +343,7 @@ void NativeBackupServiceSource::startDownloadPreparation(const QString& requestI
     m_activeId = requestId;
     m_activeOperation = operation;
     m_activeClientId = clientId;
-    const QPointer<NativeBackupServiceSource> publishGuard(this);
     publish(true);
-    if (!publishGuard) return;
-    if (m_activeId != requestId || m_activeOperation != operation
-        || m_activeClientId != clientId || !m_clients.contains(clientId))
-        return;
 
     QPointer<NativeBackupServiceSource> self(this);
     QObject* completionContext = QCoreApplication::instance();
@@ -359,9 +351,7 @@ void NativeBackupServiceSource::startDownloadPreparation(const QString& requestI
         const QString id = std::exchange(m_activeId, {});
         m_activeOperation.clear();
         m_activeClientId.clear();
-        const QPointer<NativeBackupServiceSource> guard(this);
         publish(true);
-        if (!guard) return;
         finishFileOperation(id, operation, false, {}, QStringLiteral("unavailable"));
         return;
     }
@@ -421,15 +411,7 @@ void NativeBackupServiceSource::backupDownloadPrepared(
     const QString id = std::exchange(m_activeId, {});
     m_activeOperation.clear();
     m_activeClientId.clear();
-    const QPointer<NativeBackupServiceSource> guard(this);
     publish(true);
-    if (!guard) return;
-    if (success && (!m_bundles.hasBundle() || m_bundleClientId != clientId
-                    || m_bundleId != bundleId || m_bundleRequestId != requestId)) {
-        success = false;
-        result.clear();
-        finalReason = QStringLiteral("cancelled");
-    }
     finishFileOperation(id, operation, success, result, finalReason);
 }
 
@@ -534,12 +516,9 @@ void NativeBackupServiceSource::execute(QString id, QString operation, QVariantM
                     m_activeClientId.clear();
                 }
                 if (bundleMatch) clearBundleLease();
-                const QPointer<NativeBackupServiceSource> guard(this);
                 if (activeMatch) publish(true);
-                if (!guard) return;
                 finishFileOperation(targetId, targetOperation, false, {},
                                     QStringLiteral("cancelled"));
-                if (!guard) return;
             }
             finishFileOperation(id, operation, true,
                                 {{QStringLiteral("cancelled"), cancelled}});
@@ -607,10 +586,8 @@ void NativeBackupServiceSource::execute(QString id, QString operation, QVariantM
         if (!m_imports || !m_fullRestore) {
             finish(id, operation, false, {}, QStringLiteral("unavailable")); return;
         }
-        const QPointer<NativeBackupServiceSource> guard(this);
         auto upload = m_imports->takeCompletedTransfer(
             args.value(QStringLiteral("transferId")).toString(), QStringLiteral("backupArchive"));
-        if (!guard) return;
         if (!upload) {
             finish(id, operation, false, {}, QStringLiteral("unknownTransfer")); return;
         }
@@ -629,16 +606,15 @@ void NativeBackupServiceSource::execute(QString id, QString operation, QVariantM
         m_activeOperation = operation;
         m_restoreNote.clear();
         publish(true);
-        if (!guard || m_activeId != id || m_activeOperation != operation) return;
         if (file.suffix().compare(QLatin1String("dcbackup"), Qt::CaseInsensitive) == 0) {
             const bool started = m_fullRestore->restoreFile(id, file.absoluteFilePath(),
                 FullBackupRestore::Options{merge, shots, settings, profiles, media}, inputLease);
-            if (guard && !started && m_activeId == id)
+            if (!started && m_activeId == id)
                 finish(id, operation, false, {}, QStringLiteral("operationNotAllowed"));
         } else {
             const bool started = m_manager->restoreBackupFile(file.absoluteFilePath(), merge,
                 shots, settings, profiles, media, inputLease);
-            if (guard && !started && m_activeId == id)
+            if (!started && m_activeId == id)
                 finish(id, operation, false, {}, QStringLiteral("busy"));
         }
         return;
