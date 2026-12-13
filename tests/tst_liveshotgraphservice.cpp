@@ -129,8 +129,8 @@ class tst_LiveShotGraphService : public QObject
 {
     Q_OBJECT
 private slots:
-    void init() { QTest::failOnWarning(); LiveShotGraphService::setPublishedNode(nullptr); }
-    void cleanup() { LiveShotGraphService::setPublishedNode(nullptr); }
+    void init() { QTest::failOnWarning(); RemoteService::setPublishedNode(nullptr); }
+    void cleanup() { RemoteService::setPublishedNode(nullptr); }
 
     void rendererDrawCountTracksGrowthAndClear()
     {
@@ -162,7 +162,7 @@ private slots:
         QVERIFY(host.enableRemoting<LiveShotGraphStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        LiveShotGraphService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* service = LiveShotGraphServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -187,7 +187,7 @@ private slots:
         QVERIFY(host.enableRemoting<LiveShotGraphStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        LiveShotGraphService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* service = LiveShotGraphServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -302,7 +302,7 @@ private slots:
         QVERIFY(host.enableRemoting<LiveShotGraphStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        LiveShotGraphService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* service = LiveShotGraphServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -330,7 +330,7 @@ private slots:
         QVERIFY(host.enableRemoting<LiveShotGraphStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        LiveShotGraphService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* service = LiveShotGraphServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -374,7 +374,7 @@ private slots:
         QVERIFY(host.enableRemoting<LiveShotGraphStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        LiveShotGraphService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* service = LiveShotGraphServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -401,7 +401,7 @@ private slots:
         QVERIFY(host.enableRemoting<LiveShotGraphStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        LiveShotGraphService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* service = LiveShotGraphServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -437,7 +437,7 @@ private slots:
         QVERIFY(host.enableRemoting<LiveShotGraphStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        LiveShotGraphService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* service = LiveShotGraphServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(!service->ready()
@@ -453,7 +453,7 @@ private slots:
         QVERIFY(host.enableRemoting<LiveShotGraphStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        LiveShotGraphService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* service = LiveShotGraphServiceForeign::create(&engine, &engine);
         QTRY_VERIFY_WITH_TIMEOUT(service->ready(), 5000);

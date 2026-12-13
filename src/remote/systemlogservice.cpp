@@ -10,20 +10,12 @@
 #include <QRemoteObjectNode>
 #include <QQmlEngine>
 
-namespace {
-QPointer<QRemoteObjectNode> s_systemLogPublishedNode;
-}
-
 SystemLogService::SystemLogService(QRemoteObjectNode* node, QObject* parent)
     : RemoteService(parent)
 {
     setNode(node);
 }
 
-void SystemLogService::setPublishedNode(QRemoteObjectNode* node)
-{
-    s_systemLogPublishedNode = node;
-}
 
 SystemLogService::~SystemLogService()
 {
@@ -31,10 +23,6 @@ SystemLogService::~SystemLogService()
         disconnect(m_state, nullptr, this, nullptr);
 }
 
-QRemoteObjectNode* SystemLogService::publishedNode()
-{
-    return s_systemLogPublishedNode;
-}
 
 bool SystemLogService::ready() const
 {

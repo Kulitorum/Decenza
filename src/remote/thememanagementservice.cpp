@@ -5,10 +5,6 @@
 #include <QQmlEngine>
 #include <QRemoteObjectNode>
 
-namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
-}
-
 ThemeManagementService::ThemeManagementService(QRemoteObjectNode* node, QObject* parent)
     : RemoteService(parent)
 {
@@ -20,8 +16,6 @@ ThemeManagementService::~ThemeManagementService()
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
 
-void ThemeManagementService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* ThemeManagementService::publishedNode() { return s_publishedNode; }
 ThemeManagementService* ThemeManagementService::create(QQmlEngine* engine)
 {
     return new ThemeManagementService(publishedNode(), engine);
@@ -29,7 +23,7 @@ ThemeManagementService* ThemeManagementService::create(QQmlEngine* engine)
 
 bool ThemeManagementService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 QVariantList ThemeManagementService::presets() const

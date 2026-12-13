@@ -20,7 +20,6 @@ class AISettingsService final : public RemoteService
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY stateChanged FINAL)
 public:
     static AISettingsService* create(QQmlEngine* engine, QJSEngine* jsEngine);
-    static void setPublishedNode(QRemoteObjectNode* node);
     QVariantMap snapshot() const;
     bool ready() const;
     QString errorMessage() const { return m_errorMessage; }
@@ -37,7 +36,6 @@ signals:
 private:
     friend struct AISettingsServiceForeign;
     explicit AISettingsService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     void finishPending(const QString& requestId, const QString& operation,
                        bool success, const QVariantMap& result, const QString& reason);

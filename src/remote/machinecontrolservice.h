@@ -44,7 +44,6 @@ public:
     bool appCanStart() const;
 
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
 
     Q_INVOKABLE QString selectSteamPitcher(int index, const QVariantMap& expectedPreset);
     Q_INVOKABLE QString selectWaterVessel(int index, const QVariantMap& expectedPreset);
@@ -105,7 +104,6 @@ signals:
 private:
     friend struct MachineControlServiceForeign;
     explicit MachineControlService(QRemoteObjectNode* node, QObject* parent = nullptr);
-    static QRemoteObjectNode* publishedNode();
     QString send(const QString& operation, const QVariantMap& fields = {},
                  const QString& expectedContextId = {});
     void onOperationCompleted(const QString& requestId, const QString& operation,

@@ -7,11 +7,10 @@
 #include <QRemoteObjectNode>
 
 
-namespace { QPointer<QRemoteObjectNode> s_publishedNode; }
 
 BackupService* BackupService::create(QQmlEngine* engine, QJSEngine*)
 {
-    auto* service = new BackupService(s_publishedNode, engine);
+    auto* service = new BackupService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -23,8 +22,6 @@ BackupService::~BackupService()
 {
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
-void BackupService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* BackupService::publishedNode() { return s_publishedNode; }
 bool BackupService::connected() const { return RemoteServiceReplica::isReady(m_node, m_state, publishedNode()); }
 QVariantMap BackupService::snapshot() const
 {

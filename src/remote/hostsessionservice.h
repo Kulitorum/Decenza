@@ -20,7 +20,6 @@ class HostSessionService final : public RemoteService
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY stateChanged FINAL)
 public:
     static HostSessionService* create(QQmlEngine* engine, QJSEngine* jsEngine);
-    static void setPublishedNode(QRemoteObjectNode* node);
     static void setAppearancePublisher(std::function<void(const QVariantMap&)> publisher);
     Q_INVOKABLE void publishAppearance(const QVariantMap& appearance);
     void setNode(QRemoteObjectNode* node) override;

@@ -7,7 +7,6 @@
 #include <utility>
 
 namespace {
-QPointer<QRemoteObjectNode> s_conversationNode;
 QString s_nativeSessionId;
 }
 
@@ -28,20 +27,12 @@ ConversationSession::~ConversationSession()
         disconnect(m_replica, nullptr, this, nullptr);
 }
 
-void ConversationSession::setPublishedNode(QRemoteObjectNode* node)
-{
-    s_conversationNode = node;
-}
 
 void ConversationSession::setNativeSessionId(const QString& clientId)
 {
     s_nativeSessionId = clientId;
 }
 
-QRemoteObjectNode* ConversationSession::publishedNode()
-{
-    return s_conversationNode;
-}
 
 QString ConversationSession::nativeSessionId()
 {
@@ -50,7 +41,7 @@ QString ConversationSession::nativeSessionId()
 
 bool ConversationSession::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_replica, s_conversationNode);
+    return RemoteServiceReplica::isReady(m_node, m_replica, publishedNode());
 }
 
 void ConversationSession::setNode(QRemoteObjectNode* node)

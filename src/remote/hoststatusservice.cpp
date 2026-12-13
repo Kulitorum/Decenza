@@ -1,21 +1,15 @@
 #include "hoststatusservice.h"
 
-namespace {
-QPointer<QRemoteObjectNode> s_hostStatusNode;
-}
-
 HostStatusService::HostStatusService(QRemoteObjectNode* node, QObject* parent)
     : RemoteService(parent)
 {
     setNode(node);
 }
 
-void HostStatusService::setPublishedNode(QRemoteObjectNode* node) { s_hostStatusNode = node; }
-QRemoteObjectNode* HostStatusService::publishedNode() { return s_hostStatusNode; }
 
 bool HostStatusService::ready() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_hostStatusNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 void HostStatusService::setNode(QRemoteObjectNode* node)

@@ -28,7 +28,6 @@ public:
     QVariantMap snapshot() const;
     QString errorMessage() const;
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
     static CalibrationService* create(QQmlEngine* engine);
     Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE void refresh();
@@ -41,7 +40,6 @@ signals:
                             const QString& reason, qint64 revision);
 private:
     explicit CalibrationService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     void updateFromReplica();
     void failPending(const QString& reason);

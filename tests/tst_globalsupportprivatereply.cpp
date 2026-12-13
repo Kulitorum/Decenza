@@ -93,7 +93,7 @@ private slots:
 
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        GlobalSupportService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* service = GlobalSupportServiceForeign::create(&engine, nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(service->ready(), 5000);
@@ -127,7 +127,7 @@ private slots:
         QCOMPARE(reconnected.at(2).toBool(), true);
 
         service->setNode(nullptr);
-        GlobalSupportService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
     }
 };
 

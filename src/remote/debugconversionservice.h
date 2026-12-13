@@ -21,8 +21,6 @@ public:
     ~DebugConversionService() override;
     bool ready() const;
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
-    static QRemoteObjectNode* publishedNode();
     static DebugConversionService* create(QQmlEngine* engine, QJSEngine* jsEngine);
 
     Q_INVOKABLE QString execute(const QString& operation, const QVariantMap& arguments = {},

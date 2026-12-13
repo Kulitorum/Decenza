@@ -27,8 +27,6 @@ class GHCSimulatorService final : public RemoteService
 public:
     ~GHCSimulatorService() override;
     static GHCSimulatorService* create(QQmlEngine* engine, QJSEngine* jsEngine);
-    static void setPublishedNode(QRemoteObjectNode* node);
-    static QRemoteObjectNode* publishedNode();
 
     QVariantMap snapshot() const;
     QVariantList ledColors() const;

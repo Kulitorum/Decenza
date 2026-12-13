@@ -14,6 +14,6 @@ public:
     static RecipeService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<RecipeService>);
-        return new RecipeService(RecipeService::publishedNode(), engine);
+        return new RecipeService(RemoteService::publishedNode(), engine);
     }
 };

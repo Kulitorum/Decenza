@@ -14,7 +14,6 @@
 #include <utility>
 
 namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
 QPointer<ScreensaverVideoManager> s_localManager;
 QPointer<MemoryMonitor> s_localMemoryMonitor;
 std::function<void()> s_localWakeScale;
@@ -75,14 +74,12 @@ ScreensaverService::~ScreensaverService()
             m_state->cancelMediaImport(newRequestId(), it.key(), clientId);
 }
 
-void ScreensaverService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
 void ScreensaverService::setLocalManager(ScreensaverVideoManager* manager) { s_localManager = manager; }
 void ScreensaverService::setLocalMemoryMonitor(MemoryMonitor* monitor) { s_localMemoryMonitor = monitor; }
 void ScreensaverService::setLocalWakeScaleCallback(std::function<void()> wakeScale)
 {
     s_localWakeScale = std::move(wakeScale);
 }
-QRemoteObjectNode* ScreensaverService::publishedNode() { return s_publishedNode; }
 ScreensaverVideoManager* ScreensaverService::localManager() { return s_localManager; }
 
 bool ScreensaverService::instrumentedBuild() const
@@ -113,7 +110,7 @@ void ScreensaverService::wakeScale()
 
 bool ScreensaverService::ready() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode)
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode())
         && m_state->ready();
 }
 

@@ -32,7 +32,6 @@ public:
     QString errorMessage() const { return m_errorMessage; }
     bool ready() const { return connected(); }
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
 
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE void refresh();
@@ -48,7 +47,6 @@ signals:
 private:
     friend struct BeanSearchServiceForeign;
     explicit BeanSearchService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     void startSearch();
     void setSearching(bool searching);

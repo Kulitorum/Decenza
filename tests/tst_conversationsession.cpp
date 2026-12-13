@@ -99,7 +99,7 @@ private slots:
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         node.setProperty("decenzaClientId", clientId);
         QVERIFY(node.connectToNode(host.hostUrl()));
-        ConversationSession::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* session = ConversationSessionForeign::create(&engine, &engine);
         QTRY_VERIFY(session->ready());
@@ -133,7 +133,7 @@ private slots:
         QVERIFY(host.enableRemoting<ConversationSessionStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        ConversationSession::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* session = ConversationSessionForeign::create(&engine, &engine);
         QSignalSpy completed(session, &ConversationSession::completed);
@@ -161,7 +161,7 @@ private slots:
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         node.setProperty("decenzaClientId", clientId);
         QVERIFY(node.connectToNode(host.hostUrl()));
-        ConversationSession::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* session = ConversationSessionForeign::create(&engine, &engine);
         QTRY_VERIFY(session->ready());
@@ -223,7 +223,7 @@ private slots:
 
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        ConversationSession::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* session = ConversationSessionForeign::create(&engine, &engine);
         QSignalSpy completed(session, &ConversationSession::completed);
@@ -264,7 +264,7 @@ private slots:
         QVERIFY(host.enableRemoting<ConversationSessionStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        ConversationSession::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* session = ConversationSessionForeign::create(&engine, &engine);
         QSignalSpy completed(session, &ConversationSession::completed);
@@ -289,7 +289,7 @@ private slots:
         QVERIFY(host->enableRemoting<ConversationSessionStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host->hostUrl()));
-        ConversationSession::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* session = ConversationSessionForeign::create(&engine, &engine);
         QSignalSpy completed(session, &ConversationSession::completed);
@@ -315,7 +315,7 @@ private slots:
         QVERIFY(host.enableRemoting<ConversationSessionStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        ConversationSession::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* session = ConversationSessionForeign::create(&engine, &engine);
         QSignalSpy completed(session, &ConversationSession::completed);
@@ -354,7 +354,7 @@ private slots:
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         node.setProperty("decenzaClientId", clientId);
         QVERIFY(node.connectToNode(host.hostUrl()));
-        ConversationSession::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto* session = ConversationSessionForeign::create(&engine, &engine);
         QTRY_VERIFY(session->ready());
@@ -392,7 +392,7 @@ private slots:
         QRemoteObjectNode newNode;
         QVERIFY(oldNode.connectToNode(oldHost->hostUrl()));
         QVERIFY(newNode.connectToNode(newHost->hostUrl()));
-        ConversationSession::setPublishedNode(&oldNode);
+        RemoteService::setPublishedNode(&oldNode);
         QQmlEngine engine;
         auto* session = ConversationSessionForeign::create(&engine, &engine);
         QSignalSpy completed(session, &ConversationSession::completed);

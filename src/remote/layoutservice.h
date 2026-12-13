@@ -30,7 +30,6 @@ public:
     qsizetype pendingCount() const { return m_pending.size(); }
 
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
 
     Q_INVOKABLE QString newRequestId() const { return ServiceOperation::newId(); }
     // Pass a revision captured when an editor opened to avoid applying a stale
@@ -72,7 +71,6 @@ signals:
 private:
     friend struct LayoutServiceForeign;
     explicit LayoutService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     void updateFromReplica();
     void failPending(const QString& reason);

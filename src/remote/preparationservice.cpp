@@ -7,7 +7,6 @@
 #include <QMetaObject>
 #include <utility>
 
-namespace { QPointer<QRemoteObjectNode> s_publishedNode; }
 
 PreparationServiceView::PreparationServiceView(PreparationService* service)
     : PreparationState(service), m_service(service) {}
@@ -33,8 +32,6 @@ PreparationService::~PreparationService()
     if (m_replica) disconnect(m_replica, nullptr, this, nullptr);
 }
 
-void PreparationService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* PreparationService::publishedNode() { return s_publishedNode; }
 
 void PreparationService::setNode(QRemoteObjectNode* node)
 {
@@ -66,7 +63,7 @@ void PreparationService::setNode(QRemoteObjectNode* node)
 void PreparationService::refresh()
 {
     PreparationSnapshot snapshot;
-    const bool published = RemoteServiceReplica::isReady(m_node, m_replica, s_publishedNode)
+    const bool published = RemoteServiceReplica::isReady(m_node, m_replica, publishedNode())
         && m_replica->ready() && !m_replica->sourceId().isEmpty();
     QString parseError;
     const bool available = published

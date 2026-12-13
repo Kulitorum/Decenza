@@ -185,12 +185,12 @@ private:
             QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
             QVERIFY(host.enableRemoting<RecipeContextStateSourceAPI>(&source));
             QVERIFY(client.connectToNode(host.hostUrl()));
-            RecipeContextService::setPublishedNode(&client);
+            RemoteService::setPublishedNode(&client);
             service = RecipeContextServiceForeign::create(&engine, &engine);
             QTRY_VERIFY(service->ready());
         }
 
-        ~Fixture() { RecipeContextService::setPublishedNode(nullptr); }
+        ~Fixture() { RemoteService::setPublishedNode(nullptr); }
     };
 
 private slots:
@@ -1092,9 +1092,9 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<RecipeContextStateSourceAPI>(&source));
         QVERIFY(client.connectToNode(host.hostUrl()));
-        RecipeContextService::setPublishedNode(&client);
+        RemoteService::setPublishedNode(&client);
         struct ResetPublishedNode {
-            ~ResetPublishedNode() { RecipeContextService::setPublishedNode(nullptr); }
+            ~ResetPublishedNode() { RemoteService::setPublishedNode(nullptr); }
         } resetPublishedNode;
         RecipeContextService* service = RecipeContextServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -1462,7 +1462,7 @@ private slots:
 
         // Restore the one preference changed by this integration test.
         settings.brew()->setRatioPreset1(originalRatio);
-        RecipeContextService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
         QTRY_VERIFY(history.isDbWorkIdle());
         history.close();
         QTRY_VERIFY(history.isDbWorkIdle());

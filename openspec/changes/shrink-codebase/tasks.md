@@ -9,7 +9,7 @@ Each pull request pays a fixed cost: a build and the full suite, a gate audit, C
 1. 3.12 (done).
 2. Send the improbable list for approval now (5.1's unverified reads, 5.5, then 5.2), so the decisions arrive while the pull requests below are in review.
 3. Code before comments, so a comment is never trimmed on code that is about to change or go (the reason the ledger put dead code first):
-   - 4.7 with 5.4: both rewrite the same `src/remote` service files.
+   - 4.7 (done), then 5.4 on its own: 5.4 rewrites the host sources (`*servicesource`), not the service files 4.7 touched, so they do not share a pull request.
    - 4.8 with 4.10: both in `updatechecker.cpp`.
    - 4.1 with 4.2: both QML, opened in one running-app check.
    - 4.3, then 4.4, each taking any 4.6 cluster in the same files.
@@ -69,7 +69,7 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 - [ ] 4.4 `flowcalibrationservice` with `sensorcalibrationservice`, and the backup, update, import and data-migration service headers; verify their service tests pass
 - [ ] 4.5 `androidusbhelper.cpp` with `androidusbscalehelper.cpp`; hold the merge for an Android build, since the macOS build does not compile them
 - [ ] 4.6 Any further cluster the ledger lists above 40 shared lines; verify the re-run clone count for those files drops to zero
-- [ ] 4.7 `src/remote`: one shared published-node slot in place of the `s_publishedNode` static, setter and getter copied into 30 service files; verify the service tests pass
+- [x] 4.7 `src/remote`: one shared published-node slot in place of the `s_publishedNode` static, setter and getter copied into 30 service files; verify the service tests pass
 - [ ] 4.8 One shared generation token in place of the hand-written counters in about 24 classes (the ledger's stale-guard inventory), starting with the 13 identical `capturedGen` blocks in `updatechecker.cpp`; verify the tests that drive each guard still pass
 - [ ] 4.9 The repeated retry shapes in the ledger: the three reconnect ladders in `main.cpp`, the four capped backoffs, the four notify-enable watchdogs (the three scale watchdogs fold into one, per the 5.2 answers), the upload retry copied into `visualizerimporter`, and the three SQLite lock retries; size each first and record the count, then extract the ones that come out clearer than the copies
 - [ ] 4.10 The two identical stale-APK cleanup blocks at `updatechecker.cpp:1230` and `:1289` into one function

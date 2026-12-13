@@ -6,7 +6,6 @@
 #include <utility>
 
 namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
 QString newRequestId()
 {
     return QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -27,12 +26,10 @@ BeanSearchService::~BeanSearchService()
         disconnect(m_state, nullptr, this, nullptr);
 }
 
-void BeanSearchService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* BeanSearchService::publishedNode() { return s_publishedNode; }
 
 bool BeanSearchService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 void BeanSearchService::setNode(QRemoteObjectNode* node)
@@ -168,7 +165,7 @@ void BeanSearchService::startSearch()
     if (!guard) return;
     if (requested != m_state || m_requestId != requestId || !connected()) {
         if (!canceledId.isEmpty()
-            && RemoteServiceReplica::isReady(requestedNode, requested, s_publishedNode))
+            && RemoteServiceReplica::isReady(requestedNode, requested, publishedNode()))
             requested->cancelSearch(canceledId);
         return;
     }

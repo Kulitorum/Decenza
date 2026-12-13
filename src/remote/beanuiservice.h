@@ -20,7 +20,6 @@ class BeanUiService final : public RemoteService
     Q_PROPERTY(int imageRevision READ imageRevision NOTIFY imageRevisionChanged FINAL)
 public:
     ~BeanUiService() override;
-    static void setPublishedNode(QRemoteObjectNode* node);
     void setNode(QRemoteObjectNode* node) override;
     bool ready() const;
     bool isConfigured() const;
@@ -109,7 +108,6 @@ private:
     struct Pending { QString operation; QString token; QString parentRequestId; };
     friend struct BeanUiServiceForeign;
     explicit BeanUiService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     QString send(const QString& operation, QVariantMap args = {}, const QString& token = {});
     void finish(const QString& id, const QString& operation, const QVariantMap& values, const QString& reason);
     void failPending();

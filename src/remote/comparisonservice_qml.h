@@ -14,6 +14,6 @@ public:
     static ComparisonService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<ComparisonService>);
-        return new ComparisonService(ComparisonService::publishedNode(), engine);
+        return new ComparisonService(RemoteService::publishedNode(), engine);
     }
 };

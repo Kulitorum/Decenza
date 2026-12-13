@@ -18,6 +18,6 @@ public:
     {
         static_assert(!std::is_default_constructible_v<ProfileImportService>,
                       "The QML factory must create the engine-owned service instance.");
-        return new ProfileImportService(ProfileImportService::publishedNode(), engine);
+        return new ProfileImportService(RemoteService::publishedNode(), engine);
     }
 };

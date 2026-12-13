@@ -8,11 +8,10 @@
 #include <QQmlEngine>
 #include <QUuid>
 
-namespace { QPointer<QRemoteObjectNode> s_publishedNode; }
 
 ShotUploadService* ShotUploadService::create(QQmlEngine* engine, QJSEngine*)
 {
-    auto* service = new ShotUploadService(s_publishedNode, engine);
+    auto* service = new ShotUploadService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -29,8 +28,6 @@ ShotUploadService::~ShotUploadService()
         disconnect(m_state, nullptr, this, nullptr);
 }
 
-void ShotUploadService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* ShotUploadService::publishedNode() { return s_publishedNode; }
 
 bool ShotUploadService::connected() const
 {

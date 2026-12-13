@@ -6,7 +6,6 @@
 #include <QRemoteObjectNode>
 #include <QUuid>
 
-namespace { QPointer<QRemoteObjectNode> s_publishedNode; }
 
 MqttService::MqttService(QRemoteObjectNode* node, QObject* parent)
     : RemoteService(parent)
@@ -21,12 +20,10 @@ MqttService* MqttService::create(QQmlEngine* engine, QJSEngine*)
     return service;
 }
 
-void MqttService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* MqttService::publishedNode() { return s_publishedNode; }
 
 bool MqttService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 bool MqttService::ready() const { return connected() && m_ready; }

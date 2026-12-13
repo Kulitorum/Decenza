@@ -7,7 +7,6 @@
 #include <QUuid>
 #include <QtGlobal>
 
-namespace { QPointer<QRemoteObjectNode> s_comparisonNode; }
 
 ComparisonService::ComparisonService(QRemoteObjectNode* node, QObject* parent)
     : RemoteService(parent)
@@ -20,12 +19,10 @@ ComparisonService::~ComparisonService()
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
 
-void ComparisonService::setPublishedNode(QRemoteObjectNode* node) { s_comparisonNode = node; }
-QRemoteObjectNode* ComparisonService::publishedNode() { return s_comparisonNode; }
 
 bool ComparisonService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_comparisonNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 void ComparisonService::setNode(QRemoteObjectNode* node)

@@ -16,7 +16,7 @@ public:
     static MachineControlService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<MachineControlService>);
-        return new MachineControlService(MachineControlService::publishedNode(), engine);
+        return new MachineControlService(RemoteService::publishedNode(), engine);
     }
 };
 

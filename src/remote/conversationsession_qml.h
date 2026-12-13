@@ -15,7 +15,7 @@ public:
     static ConversationSession* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<ConversationSession>);
-        return new ConversationSession(ConversationSession::publishedNode(), engine);
+        return new ConversationSession(RemoteService::publishedNode(), engine);
     }
 };
 

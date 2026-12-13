@@ -43,10 +43,6 @@ public:
     Q_INVOKABLE int effectiveSteamDurationSec(int index, double milkG) const;
     void setNode(QRemoteObjectNode* node) override;
 
-    // Called by the native host or browser connector before the singleton is
-    // first requested by QML. The same generated replica path is used in both.
-    static void setPublishedNode(QRemoteObjectNode* node);
-
 signals:
     void stateChanged();
     void readyChanged();
@@ -66,7 +62,6 @@ signals:
 private:
     friend struct SteamServiceForeign;
     explicit SteamService(QRemoteObjectNode* node, QObject* parent = nullptr);
-    static QRemoteObjectNode* publishedNode();
     void onReplicaStateChanged();
     void applyGraphSnapshot();
     void consumeGraphUpdate(const QVariantMap& update);

@@ -8,11 +8,10 @@
 #include <QQmlEngine>
 #include <QUuid>
 
-namespace { QPointer<QRemoteObjectNode> s_publishedNode; }
 
 GHCSimulatorService* GHCSimulatorService::create(QQmlEngine* engine, QJSEngine*)
 {
-    auto* service = new GHCSimulatorService(s_publishedNode, engine);
+    auto* service = new GHCSimulatorService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -28,12 +27,10 @@ GHCSimulatorService::~GHCSimulatorService()
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
 
-void GHCSimulatorService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* GHCSimulatorService::publishedNode() { return s_publishedNode; }
 
 bool GHCSimulatorService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 QVariantMap GHCSimulatorService::snapshot() const

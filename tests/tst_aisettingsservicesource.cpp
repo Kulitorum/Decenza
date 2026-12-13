@@ -92,7 +92,7 @@ private slots:
         QVERIFY(host.enableRemoting<AISettingsStateSourceAPI>(&source));
         QRemoteObjectNode requester;
         QVERIFY(requester.connectToNode(host.hostUrl()));
-        AISettingsService::setPublishedNode(&requester);
+        RemoteService::setPublishedNode(&requester);
         QQmlEngine engine;
         AISettingsService* service = AISettingsService::create(&engine, nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(service->ready(), 5000);
@@ -118,7 +118,7 @@ private slots:
         QVERIFY(disconnectedReply.at(3).toMap().isEmpty());
         QCOMPARE(disconnectedReply.at(4).toString(), QStringLiteral("unavailable"));
 
-        AISettingsService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
     }
 };
 

@@ -32,7 +32,6 @@ public:
     int sensorCount() const;
 
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
     static SensorCalibrationService* create(QQmlEngine* engine);
 
     Q_INVOKABLE QString newRequestId() const;
@@ -55,7 +54,6 @@ signals:
 private:
     friend struct SensorCalibrationServiceForeign;
     explicit SensorCalibrationService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool replicaConnected() const;
     QString send(const QString& operation,
                  const std::function<void(SensorCalibrationStateReplica*, const QString&)>& call,

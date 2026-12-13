@@ -6,18 +6,15 @@
 #include <QQmlEngine>
 #include <QRemoteObjectNode>
 
-namespace { QPointer<QRemoteObjectNode> s_publishedNode; }
 
 UpdateService* UpdateService::create(QQmlEngine* engine, QJSEngine*)
 {
-    auto* service = new UpdateService(s_publishedNode, engine);
+    auto* service = new UpdateService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
 UpdateService::UpdateService(QRemoteObjectNode* node, QObject* parent) : RemoteService(parent) { setNode(node); }
 UpdateService::~UpdateService() { if (m_state) disconnect(m_state, nullptr, this, nullptr); }
-void UpdateService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* UpdateService::publishedNode() { return s_publishedNode; }
 bool UpdateService::connected() const { return RemoteServiceReplica::isReady(m_node, m_state, publishedNode()); }
 QVariantMap UpdateService::snapshot() const { return connected() && m_state->ready() ? m_state->snapshot() : QVariantMap(); }
 bool UpdateService::ready() const { return connected() && m_state->ready(); }

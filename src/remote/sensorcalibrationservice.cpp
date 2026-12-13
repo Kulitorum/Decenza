@@ -5,11 +5,10 @@
 #include <QMetaObject>
 #include <QUuid>
 
-namespace { QPointer<QRemoteObjectNode> s_sensorCalibrationNode; }
 
 SensorCalibrationService* SensorCalibrationService::create(QQmlEngine* engine)
 {
-    auto* service = new SensorCalibrationService(s_sensorCalibrationNode, engine);
+    auto* service = new SensorCalibrationService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -25,8 +24,6 @@ SensorCalibrationService::~SensorCalibrationService()
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
 
-void SensorCalibrationService::setPublishedNode(QRemoteObjectNode* node) { s_sensorCalibrationNode = node; }
-QRemoteObjectNode* SensorCalibrationService::publishedNode() { return s_sensorCalibrationNode; }
 
 void SensorCalibrationService::setNode(QRemoteObjectNode* node)
 {
@@ -55,7 +52,7 @@ void SensorCalibrationService::setNode(QRemoteObjectNode* node)
 
 bool SensorCalibrationService::replicaConnected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_sensorCalibrationNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 bool SensorCalibrationService::ready() const { return replicaConnected() && m_state->ready(); }
 QVariantMap SensorCalibrationService::snapshot() const { return replicaConnected() ? m_state->snapshot() : QVariantMap(); }

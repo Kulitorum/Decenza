@@ -5,10 +5,6 @@
 #include <QUuid>
 #include <utility>
 
-namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
-}
-
 VisualizerProfileImportService::VisualizerProfileImportService(QRemoteObjectNode* node,
                                                                QObject* parent)
     : RemoteService(parent)
@@ -22,19 +18,11 @@ VisualizerProfileImportService::~VisualizerProfileImportService()
         disconnect(m_state, nullptr, this, nullptr);
 }
 
-void VisualizerProfileImportService::setPublishedNode(QRemoteObjectNode* node)
-{
-    s_publishedNode = node;
-}
 
-QRemoteObjectNode* VisualizerProfileImportService::publishedNode()
-{
-    return s_publishedNode;
-}
 
 bool VisualizerProfileImportService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 bool VisualizerProfileImportService::ready() const

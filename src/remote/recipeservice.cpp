@@ -3,7 +3,6 @@
 #include <QRemoteObjectNode>
 #include <utility>
 
-namespace { QPointer<QRemoteObjectNode> s_recipeNode; }
 
 RecipeService::RecipeService(QRemoteObjectNode* node, QObject* parent) : RemoteService(parent)
 {
@@ -16,11 +15,9 @@ RecipeService::~RecipeService()
 {
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
-void RecipeService::setPublishedNode(QRemoteObjectNode* node) { s_recipeNode = node; }
-QRemoteObjectNode* RecipeService::publishedNode() { return s_recipeNode; }
 bool RecipeService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_recipeNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 bool RecipeService::ready() const { return connected() && m_state->inventoryReady(); }
 bool RecipeService::loading() const { return connected() && m_state->loading(); }

@@ -19,7 +19,7 @@ public:
     {
         static_assert(!std::is_default_constructible_v<LiveShotGraphService>,
                       "The QML factory must create the engine-owned service instance.");
-        return new LiveShotGraphService(LiveShotGraphService::publishedNode(), engine);
+        return new LiveShotGraphService(RemoteService::publishedNode(), engine);
     }
 };
 

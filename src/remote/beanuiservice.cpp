@@ -7,13 +7,10 @@
 #include <QRemoteObjectNode>
 #include <QUrl>
 #include <utility>
-namespace { QPointer<QRemoteObjectNode> s_node; }
 BeanUiService::BeanUiService(QRemoteObjectNode* node, QObject* parent) : RemoteService(parent) { setNode(node); }
 BeanUiService::~BeanUiService() { if (m_state) disconnect(m_state, nullptr, this, nullptr); }
-void BeanUiService::setPublishedNode(QRemoteObjectNode* node) { s_node = node; }
-QRemoteObjectNode* BeanUiService::publishedNode() { return s_node; }
 bool BeanUiService::ready() const {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_node);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 bool BeanUiService::isConfigured() const { return ready() && m_state->capabilities().value("configured").toBool(); }
 QString BeanUiService::selectedProvider() const { return ready() ? m_state->capabilities().value("provider").toString() : QString(); }
@@ -37,7 +34,7 @@ void BeanUiService::setNode(QRemoteObjectNode* node) {
     connect(m_state, &BeanUiStateReplica::capabilitiesChanged, this, changed);
     connect(m_state, &BeanUiStateReplica::result, this, &BeanUiService::finish, Qt::QueuedConnection);
     connect(m_state, &BeanUiStateReplica::imageReady, this, [this](const QString& key, const QString& localUrl) {
-        const auto url = m_node == s_node ? localUrl
+        const auto url = m_node == publishedNode() ? localUrl
             : resourceOrigin().resolved(QUrl(QStringLiteral("/api/session/bean-image/")
                 + QString::fromLatin1(BeanImageKey::encodePathSegment(key)))).toString();
         if (!m_images.contains(key) && m_images.size() >= 1024) m_images.clear();

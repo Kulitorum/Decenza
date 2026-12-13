@@ -32,7 +32,6 @@ public:
     QString errorMessage() const;
     QString operationError() const { return m_operation.error(); }
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
 
     Q_INVOKABLE QVariantMap editableSnapshot(const QVariantMap& recipe) const;
     Q_INVOKABLE bool isSaveValid(const QString& name, const QString& profileTitle,
@@ -74,7 +73,6 @@ signals:
 private:
     friend struct RecipeServiceForeign;
     explicit RecipeService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     void changed();
     QVariantMap snapshotFor(qint64 id) const;

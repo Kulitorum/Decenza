@@ -27,8 +27,6 @@ public:
     bool busy() const { return !m_pending.isEmpty(); }
 
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
-    static QRemoteObjectNode* publishedNode();
     static MaintenanceService* create(QQmlEngine* engine);
 
     Q_INVOKABLE QString newRequestId() const;

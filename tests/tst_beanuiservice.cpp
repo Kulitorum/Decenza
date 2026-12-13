@@ -40,7 +40,7 @@ class tst_BeanUiService final : public QObject
     Q_OBJECT
 private slots:
     void init() { QTest::failOnWarning(); }
-    void cleanup() { BeanUiService::setPublishedNode(nullptr); }
+    void cleanup() { RemoteService::setPublishedNode(nullptr); }
 
     void beanImageRouteKeyRoundTripsEncodedSafeNames()
     {

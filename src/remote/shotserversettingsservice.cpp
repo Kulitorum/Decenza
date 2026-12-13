@@ -10,11 +10,10 @@
 #include <QUuid>
 #include <utility>
 
-namespace { QPointer<QRemoteObjectNode> s_publishedNode; }
 
 ShotServerSettingsService* ShotServerSettingsService::create(QQmlEngine* engine, QJSEngine*)
 {
-    auto* service = new ShotServerSettingsService(s_publishedNode, engine);
+    auto* service = new ShotServerSettingsService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -30,10 +29,9 @@ ShotServerSettingsService::~ShotServerSettingsService()
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
 
-void ShotServerSettingsService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
 bool ShotServerSettingsService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 QVariantMap ShotServerSettingsService::snapshot() const
 {

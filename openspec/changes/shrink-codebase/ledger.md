@@ -562,6 +562,13 @@ Done in one pull request: the approved items fit one review, so 4.9 stays a pull
 - Tests: removed the two that asserted removed behaviour (`emptyKindIsSalvagedToUnknownNotBlank`, `decentFirmwareVersionChangeWarns`).
 - Net: `src` and `qml` +38/−467, `tests` +2/−35. Build clean; full suite 202/202.
 
+### Shared published node (task 4.7, 2026-12-13)
+
+- The survey counted 30 copies. There were 42: twelve more services held the same slot under their own names (`s_node`, `s_historyNode`, `s_comparisonNode` and so on). Every one was set to the same `sharedServiceHost` in `main.cpp`.
+- `RemoteService` now holds the one slot, with static `setPublishedNode()` and `publishedNode()`. `main.cpp` sets it once, in place of 42 calls; the QML foreign wrappers and the tests call the base.
+- No test relied on two services holding different published nodes at once. The one that set two services set both to the same host.
+- Net: `src` +81/−436, `tests` +150/−151 (the test calls renamed, two duplicate calls dropped). Build clean; full suite 202/202.
+
 ## Totals and order (task 1.6)
 
 What the survey found, against 380,272 lines in `src/` and `qml/`:

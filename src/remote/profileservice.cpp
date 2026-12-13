@@ -8,7 +8,6 @@
 #include <QUuid>
 #include <utility>
 
-namespace { QPointer<QRemoteObjectNode> s_profileNode; }
 
 ProfileService::ProfileService(QRemoteObjectNode* node, QObject* parent) : RemoteService(parent)
 {
@@ -28,12 +27,10 @@ ProfileService::~ProfileService()
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
 
-void ProfileService::setPublishedNode(QRemoteObjectNode* node) { s_profileNode = node; }
-QRemoteObjectNode* ProfileService::publishedNode() { return s_profileNode; }
 
 bool ProfileService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_profileNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 bool ProfileService::ready() const { return connected() && m_state->ready(); }
 bool ProfileService::loading() const { return connected() && m_state->loading(); }

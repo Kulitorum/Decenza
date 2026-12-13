@@ -11,11 +11,10 @@
 #include <cmath>
 #include <functional>
 
-namespace { QPointer<QRemoteObjectNode> s_flowCalibrationNode; }
 
 FlowCalibrationService* FlowCalibrationService::create(QQmlEngine* engine)
 {
-    auto* service = new FlowCalibrationService(s_flowCalibrationNode, engine);
+    auto* service = new FlowCalibrationService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -31,8 +30,6 @@ FlowCalibrationService::~FlowCalibrationService()
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
 
-void FlowCalibrationService::setPublishedNode(QRemoteObjectNode* node) { s_flowCalibrationNode = node; }
-QRemoteObjectNode* FlowCalibrationService::publishedNode() { return s_flowCalibrationNode; }
 
 void FlowCalibrationService::setNode(QRemoteObjectNode* node)
 {
@@ -70,7 +67,7 @@ void FlowCalibrationService::setNode(QRemoteObjectNode* node)
 
 bool FlowCalibrationService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_flowCalibrationNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 bool FlowCalibrationService::ready() const { return connected() && m_state->ready(); }
 bool FlowCalibrationService::loading() const { return connected() && m_state->loading(); }

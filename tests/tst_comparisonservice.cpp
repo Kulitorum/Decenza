@@ -74,11 +74,11 @@ class ComparisonServiceTest final : public QObject
             if (!host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0")))) return;
             if (!host.enableRemoting<ComparisonStateSourceAPI>(&source)) return;
             if (!client.connectToNode(host.hostUrl())) return;
-            ComparisonService::setPublishedNode(&client);
+            RemoteService::setPublishedNode(&client);
             serviceA = ComparisonServiceForeign::create(&engineA, &engineA);
             serviceB = ComparisonServiceForeign::create(&engineB, &engineB);
         }
-        ~Fixture() { ComparisonService::setPublishedNode(nullptr); }
+        ~Fixture() { RemoteService::setPublishedNode(nullptr); }
         bool valid() const { return serviceA && serviceB && !host.hostUrl().isEmpty(); }
     };
 

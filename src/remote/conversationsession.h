@@ -26,7 +26,6 @@ public:
     QString errorMessage() const { return m_errorMessage; }
     QVariantMap state() const { return m_state; }
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
     static void setNativeSessionId(const QString& clientId);
 
     Q_INVOKABLE QString request(const QString& operation, const QVariantMap& fields = {});
@@ -40,7 +39,6 @@ signals:
 private:
     friend struct ConversationSessionForeign;
     explicit ConversationSession(QRemoteObjectNode* node, QObject* parent = nullptr);
-    static QRemoteObjectNode* publishedNode();
     static QString nativeSessionId();
     bool connected() const;
     void receiveState(const QString& clientId, const QVariantMap& state);

@@ -21,7 +21,6 @@ class ImportService final : public RemoteService
 public:
     ~ImportService() override;
     static ImportService* create(QQmlEngine* engine);
-    static void setPublishedNode(QRemoteObjectNode* node);
     QVariantMap snapshot() const;
     bool ready() const;
     bool busy() const { return !m_pending.isEmpty(); }
@@ -38,7 +37,6 @@ signals:
 private:
     friend struct ImportServiceForeign;
     explicit ImportService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     void changed();
     void failPending(const QString& reason);

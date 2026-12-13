@@ -96,7 +96,7 @@ class tst_BagService final : public QObject
     Q_OBJECT
 private slots:
     void init() { QTest::failOnWarning(); }
-    void cleanup() { BagService::setPublishedNode(nullptr); }
+    void cleanup() { RemoteService::setPublishedNode(nullptr); }
 
     void activationWaitsForCorrelatedCompletionAndNeverReplays()
     {

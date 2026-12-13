@@ -14,7 +14,7 @@ public:
     static ShotUploadService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<ShotUploadService>);
-        return new ShotUploadService(ShotUploadService::publishedNode(), engine);
+        return new ShotUploadService(RemoteService::publishedNode(), engine);
     }
 };
 

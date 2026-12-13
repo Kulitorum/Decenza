@@ -54,14 +54,14 @@ private:
                 qFatal("Could not publish connections fixture");
             if (!clientNode.connectToNode(host.hostUrl()))
                 qFatal("Could not connect test QtRO client");
-            SettingsConnectionsService::setPublishedNode(&clientNode);
+            RemoteService::setPublishedNode(&clientNode);
             service = SettingsConnectionsServiceForeign::create(&engine, &engine);
             QTRY_VERIFY(service->ready());
         }
 
         ~Fixture()
         {
-            SettingsConnectionsService::setPublishedNode(nullptr);
+            RemoteService::setPublishedNode(nullptr);
         }
     };
 

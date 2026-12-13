@@ -16,6 +16,6 @@ public:
     static PreparationService* create(QQmlEngine* engine, QJSEngine*)
     {
         static_assert(!std::is_default_constructible_v<PreparationService>);
-        return new PreparationService(PreparationService::publishedNode(), engine);
+        return new PreparationService(RemoteService::publishedNode(), engine);
     }
 };

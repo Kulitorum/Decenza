@@ -44,7 +44,6 @@ class LanguageService final : public RemoteService
     Q_PROPERTY(bool canAutoTranslate READ canAutoTranslate NOTIFY stateChanged FINAL)
 public:
     static LanguageService* create(QQmlEngine* engine, QJSEngine* jsEngine);
-    static void setPublishedNode(QRemoteObjectNode* node);
     ~LanguageService() override;
 
     QVariantMap snapshot() const;
@@ -104,7 +103,6 @@ signals:
 private:
     friend struct LanguageServiceForeign;
     explicit LanguageService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     void finishPending(const QString& requestId, const QString& operation,
                        bool success, const QVariantMap& result,

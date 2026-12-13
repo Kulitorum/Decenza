@@ -28,7 +28,6 @@ class HistoryService final : public RemoteService
 
 public:
     static HistoryService* create(QQmlEngine* engine, QJSEngine* jsEngine);
-    static void setPublishedNode(QRemoteObjectNode* node);
     bool ready() const;
     qint64 totalShots() const;
     qint64 lastSavedShotId() const;

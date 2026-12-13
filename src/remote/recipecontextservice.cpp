@@ -54,13 +54,9 @@ QVariantMap RecipeContextService::waterAmountPreview(const QVariantMap& water, d
 #include <QQmlEngine>
 #include <QUuid>
 
-namespace {
-QPointer<QRemoteObjectNode> s_recipeContextNode;
-}
-
 RecipeContextService* RecipeContextService::create(QQmlEngine* engine, QJSEngine*)
 {
-    auto* service = new RecipeContextService(s_recipeContextNode, engine);
+    auto* service = new RecipeContextService(publishedNode(), engine);
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
@@ -71,10 +67,6 @@ RecipeContextService::RecipeContextService(QRemoteObjectNode* node, QObject* par
     setNode(node);
 }
 
-void RecipeContextService::setPublishedNode(QRemoteObjectNode* node)
-{
-    s_recipeContextNode = node;
-}
 
 void RecipeContextService::setNode(QRemoteObjectNode* node)
 {
@@ -150,7 +142,7 @@ void RecipeContextService::setNode(QRemoteObjectNode* node)
 
 bool RecipeContextService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_recipeContextNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 QVariantMap RecipeContextService::preferences() const

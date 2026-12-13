@@ -12,7 +12,6 @@
 #include <utility>
 
 namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
 constexpr qsizetype kMaximumGraphPayloadBytes = 1024 * 1024;
 constexpr qsizetype kMaximumBufferedDeltaCount = 64;
 constexpr qsizetype kMaximumBufferedDeltaBytes = 256 * 1024;
@@ -219,12 +218,10 @@ int LiveShotGraphService::portalSampleCount() const { return m_graph.value(QStri
 double LiveShotGraphService::portalEcMin() const { return m_graph.value(QStringLiteral("portalEcMin")).toDouble(); }
 double LiveShotGraphService::portalEcMax() const { return m_graph.value(QStringLiteral("portalEcMax")).toDouble(); }
 
-void LiveShotGraphService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* LiveShotGraphService::publishedNode() { return s_publishedNode; }
 
 bool LiveShotGraphService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 
 void LiveShotGraphService::setNode(QRemoteObjectNode* node)

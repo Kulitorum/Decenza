@@ -12,10 +12,6 @@
 #include <QDesktopServices>
 #include <QUrl>
 
-namespace {
-QPointer<QRemoteObjectNode> s_publishedNode;
-}
-
 ShotReviewActions::ShotReviewActions(QRemoteObjectNode* node, QObject* parent)
     : RemoteService(parent)
 {
@@ -28,15 +24,7 @@ ShotReviewActions::~ShotReviewActions()
         disconnect(m_state, nullptr, this, nullptr);
 }
 
-void ShotReviewActions::setPublishedNode(QRemoteObjectNode* node)
-{
-    s_publishedNode = node;
-}
 
-QRemoteObjectNode* ShotReviewActions::publishedNode()
-{
-    return s_publishedNode;
-}
 
 void ShotReviewActions::setNode(QRemoteObjectNode* node)
 {

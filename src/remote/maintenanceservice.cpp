@@ -7,7 +7,6 @@
 #include <QUuid>
 #include <utility>
 
-namespace { QPointer<QRemoteObjectNode> s_publishedNode; }
 
 MaintenanceService::MaintenanceService(QRemoteObjectNode* node, QObject* parent)
     : RemoteService(parent)
@@ -20,8 +19,6 @@ MaintenanceService::~MaintenanceService()
     if (m_state) disconnect(m_state, nullptr, this, nullptr);
 }
 
-void MaintenanceService::setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }
-QRemoteObjectNode* MaintenanceService::publishedNode() { return s_publishedNode; }
 MaintenanceService* MaintenanceService::create(QQmlEngine* engine)
 {
     return new MaintenanceService(publishedNode(), engine);
@@ -29,7 +26,7 @@ MaintenanceService* MaintenanceService::create(QQmlEngine* engine)
 
 bool MaintenanceService::connected() const
 {
-    return RemoteServiceReplica::isReady(m_node, m_state, s_publishedNode);
+    return RemoteServiceReplica::isReady(m_node, m_state, publishedNode());
 }
 bool MaintenanceService::ready() const { return connected() && m_ready; }
 qint64 MaintenanceService::revision() const { return connected() ? m_revision : -1; }

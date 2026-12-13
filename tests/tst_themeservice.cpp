@@ -86,7 +86,7 @@ class ThemeServiceTest final : public QObject
     Q_OBJECT
 private slots:
     void init() { QTest::failOnWarning(); }
-    void cleanup() { ThemeManagementService::setPublishedNode(nullptr); }
+    void cleanup() { RemoteService::setPublishedNode(nullptr); }
 
     void admissionNotificationCanDetachFacade_data()
     {
@@ -105,7 +105,7 @@ private slots:
         QVERIFY(host.enableRemoting<ThemeManagementStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        ThemeManagementService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto owner = std::unique_ptr<ThemeManagementService>(ThemeManagementService::create(&engine));
         QPointer<ThemeManagementService> service = owner.get();
@@ -579,7 +579,7 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<ThemeManagementStateSourceAPI>(&source));
         QVERIFY(client.connectToNode(host.hostUrl()));
-        ThemeManagementService::setPublishedNode(&client);
+        RemoteService::setPublishedNode(&client);
         QQmlEngine engine;
         ThemeManagementService* service = ThemeManagementServiceForeign::create(&engine, &engine);
         QVERIFY(service);
@@ -634,7 +634,7 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<ThemeManagementStateSourceAPI>(&source));
         QVERIFY(client.connectToNode(host.hostUrl()));
-        ThemeManagementService::setPublishedNode(&client);
+        RemoteService::setPublishedNode(&client);
         QQmlEngine engine;
         auto* service = ThemeManagementServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());

@@ -178,7 +178,7 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<HistoryStateSourceAPI>(&source));
         QVERIFY(node.connectToNode(host.hostUrl()));
-        HistoryService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         HistoryService* service = HistoryServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
         QCOMPARE(service->totalShots(), qint64(19));
@@ -240,7 +240,7 @@ private slots:
         QCOMPARE(completed.last().at(3).toMap().value(QStringLiteral("baristas")).toStringList(),
                  QStringList{QStringLiteral("A")});
 
-        HistoryService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
     }
 
     void latestShotRequestReturnsCorrelatedOperationResult()
@@ -253,7 +253,7 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<HistoryStateSourceAPI>(&source));
         QVERIFY(node.connectToNode(host.hostUrl()));
-        HistoryService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         HistoryService* service = HistoryServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
 
@@ -278,7 +278,7 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<HistoryStateSourceAPI>(&source));
         QVERIFY(node.connectToNode(host.hostUrl()));
-        HistoryService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         HistoryService* service = HistoryService::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
 
@@ -298,7 +298,7 @@ private slots:
         QCOMPARE(completeSpy.last().at(0).toString(), shotRequest);
         QCOMPARE(completeSpy.last().at(1).toString(), QStringLiteral("shot"));
 
-        HistoryService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
     }
 
     void disconnectFailsPendingAndDoesNotReplay()
@@ -311,7 +311,7 @@ private slots:
         QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
         QVERIFY(host.enableRemoting<HistoryStateSourceAPI>(&source));
         QVERIFY(node.connectToNode(host.hostUrl()));
-        HistoryService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         HistoryService* service = HistoryService::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
 
@@ -335,7 +335,7 @@ private slots:
         QCOMPARE(completed.count(), 1);
         QCOMPARE(source.shotCalls, callsBefore + 1);
 
-        HistoryService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
     }
 
     void nativePreferencesValidateCompareAndPersist()

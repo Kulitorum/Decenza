@@ -35,7 +35,6 @@ public:
     bool busy() const { return !m_pending.isEmpty(); }
 
     void setNode(QRemoteObjectNode* node) override;
-    static void setPublishedNode(QRemoteObjectNode* node);
     static FlowCalibrationService* create(QQmlEngine* engine);
 
     Q_INVOKABLE QString newRequestId() const;
@@ -60,7 +59,6 @@ signals:
 private:
     friend struct FlowCalibrationServiceForeign;
     explicit FlowCalibrationService(QRemoteObjectNode* node, QObject* parent);
-    static QRemoteObjectNode* publishedNode();
     bool connected() const;
     QString send(const QString& operation, const std::function<void(FlowCalibrationStateReplica*, const QString&)>& call,
                  const QString& requestId);

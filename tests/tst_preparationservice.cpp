@@ -54,9 +54,9 @@ private slots:
     void init()
     {
         QTest::failOnWarning();
-        PreparationService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
     }
-    void cleanup() { PreparationService::setPublishedNode(nullptr); }
+    void cleanup() { RemoteService::setPublishedNode(nullptr); }
 
     void hostUsesControllerAllowlistAndQueuesRefusals()
     {
@@ -140,7 +140,7 @@ private slots:
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         host.setProperty("decenzaClientId", clientId);
         QVERIFY(host.enableRemoting<PreparationServiceStateSourceAPI>(&source));
-        PreparationService::setPublishedNode(&host);
+        RemoteService::setPublishedNode(&host);
         QQmlEngine engine;
         auto* service = PreparationServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -197,7 +197,7 @@ private slots:
         QVERIFY(host.enableRemoting<PreparationServiceStateSourceAPI>(&source));
         QRemoteObjectNode client;
         QVERIFY(client.connectToNode(host.hostUrl()));
-        PreparationService::setPublishedNode(&client);
+        RemoteService::setPublishedNode(&client);
         QQmlEngine engine;
         auto* service = PreparationServiceForeign::create(&engine, &engine);
         QSignalSpy beans(service->state(), &PreparationState::beanCaptured);
@@ -223,7 +223,7 @@ private slots:
         // (qremoteobjectnode.cpp:631-636,1532-1535).
         QRemoteObjectNode reconnectedClient;
         QVERIFY(reconnectedClient.connectToNode(host.hostUrl()));
-        PreparationService::setPublishedNode(&reconnectedClient);
+        RemoteService::setPublishedNode(&reconnectedClient);
         service->setNode(&reconnectedClient);
         QTRY_VERIFY(service->ready());
         QCOMPARE(service->state()->snapshot().beanCaptureSequence, snapshot.beanCaptureSequence);
@@ -240,7 +240,7 @@ private slots:
         QVERIFY(replacementHost.enableRemoting<PreparationServiceStateSourceAPI>(&replacement));
         QRemoteObjectNode replacementClient;
         QVERIFY(replacementClient.connectToNode(replacementHost.hostUrl()));
-        PreparationService::setPublishedNode(&replacementClient);
+        RemoteService::setPublishedNode(&replacementClient);
         service->setNode(&replacementClient);
         QTRY_VERIFY(service->ready());
         QCOMPARE(beans.size(), 1);

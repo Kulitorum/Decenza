@@ -213,7 +213,7 @@ private slots:
 
     void init()
     {
-        LanguageService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
         const QString translationDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
             + QStringLiteral("/translations");
         QDir(translationDir).removeRecursively();
@@ -232,7 +232,7 @@ private slots:
         QVERIFY(!LanguageOperationPolicy::batchTranslateUploadAllowed(false, false, true));
     }
 
-    void cleanup() { LanguageService::setPublishedNode(nullptr); }
+    void cleanup() { RemoteService::setPublishedNode(nullptr); }
 
     void englishVariantsPreserveExistingCustomisations()
     {
@@ -452,7 +452,7 @@ private slots:
         QVERIFY(host.enableRemoting<LanguageStateSourceAPI>(&source));
         QRemoteObjectNode client;
         QVERIFY(client.connectToNode(host.hostUrl()));
-        LanguageService::setPublishedNode(&client);
+        RemoteService::setPublishedNode(&client);
         QQmlEngine engine;
         auto* service = LanguageServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -988,7 +988,7 @@ private slots:
         QVERIFY(host.enableRemoting<LanguageStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        LanguageService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto owner = std::unique_ptr<LanguageService>(LanguageService::create(&engine, &engine));
         QPointer<LanguageService> service = owner.get();
@@ -1017,7 +1017,7 @@ private slots:
         QVERIFY(host.enableRemoting<LanguageStateSourceAPI>(&source));
         QRemoteObjectNode node;
         QVERIFY(node.connectToNode(host.hostUrl()));
-        LanguageService::setPublishedNode(&node);
+        RemoteService::setPublishedNode(&node);
         QQmlEngine engine;
         auto owner = std::unique_ptr<LanguageService>(LanguageService::create(&engine, &engine));
         auto& service = *owner;
@@ -1049,7 +1049,7 @@ private slots:
         QVERIFY(host.enableRemoting<LanguageStateSourceAPI>(&source));
         QRemoteObjectNode client;
         QVERIFY(client.connectToNode(host.hostUrl()));
-        LanguageService::setPublishedNode(&client);
+        RemoteService::setPublishedNode(&client);
         QQmlEngine engine;
         auto* service = LanguageServiceForeign::create(&engine, &engine);
         QVERIFY(service);
@@ -1083,7 +1083,7 @@ private slots:
         QCOMPARE(service->strings().at(1).toMap().value(QStringLiteral("key")).toString(),
                  QStringLiteral("new-key-2"));
 
-        LanguageService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
     }
 
     void refreshedStringPagesPublishAtomicallyAndRejectAnotherContext()
@@ -1094,7 +1094,7 @@ private slots:
         QVERIFY(host.enableRemoting<LanguageStateSourceAPI>(&source));
         QRemoteObjectNode client;
         QVERIFY(client.connectToNode(host.hostUrl()));
-        LanguageService::setPublishedNode(&client);
+        RemoteService::setPublishedNode(&client);
         QQmlEngine engine;
         auto* service = LanguageServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());
@@ -1141,7 +1141,7 @@ private slots:
         QVERIFY(host.enableRemoting<LanguageStateSourceAPI>(&source));
         QRemoteObjectNode client;
         QVERIFY(client.connectToNode(host.hostUrl()));
-        LanguageService::setPublishedNode(&client);
+        RemoteService::setPublishedNode(&client);
         QQmlEngine engine;
         auto* service = LanguageServiceForeign::create(&engine, &engine);
         QVERIFY(service);
@@ -1159,7 +1159,7 @@ private slots:
         QTRY_VERIFY(!service->stringsLoading());
         QCOMPARE(service->strings().size(), 1);
 
-        LanguageService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
     }
 
 
@@ -1253,7 +1253,7 @@ private slots:
         QVERIFY(host.enableRemoting<LanguageStateSourceAPI>(&source));
         QRemoteObjectNode client;
         QVERIFY(client.connectToNode(host.hostUrl()));
-        LanguageService::setPublishedNode(&client);
+        RemoteService::setPublishedNode(&client);
         QQmlEngine engine;
         auto* service = LanguageServiceForeign::create(&engine, &engine);
         QTRY_VERIFY(service->ready());

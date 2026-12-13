@@ -74,9 +74,9 @@ private slots:
     void init()
     {
         QTest::failOnWarning();
-        MachineControlService::setPublishedNode(nullptr);
+        RemoteService::setPublishedNode(nullptr);
     }
-    void cleanup() { MachineControlService::setPublishedNode(nullptr); }
+    void cleanup() { RemoteService::setPublishedNode(nullptr); }
 
     void stopDuringAdjustment_data()
     {
@@ -177,7 +177,7 @@ void tst_MachineControlService::completionIsCorrelatedAndQueued()
     QVERIFY(host.setHostUrl(QUrl(QStringLiteral("machine-control-test:///native")),
                             QRemoteObjectHost::AllowExternalRegistration));
     QVERIFY(host.enableRemoting<MachineControlStateSourceAPI>(&source));
-    MachineControlService::setPublishedNode(&host);
+    RemoteService::setPublishedNode(&host);
     QQmlEngine engine;
     MachineControlService* service = MachineControlServiceForeign::create(&engine, &engine);
     QTRY_VERIFY(service->ready());
@@ -218,7 +218,7 @@ void tst_MachineControlService::disconnectFailsPendingWithoutReplay()
     QVERIFY(host.enableRemoting<MachineControlStateSourceAPI>(&source));
     QRemoteObjectNode clientNode;
     QVERIFY(clientNode.connectToNode(host.hostUrl()));
-    MachineControlService::setPublishedNode(&clientNode);
+    RemoteService::setPublishedNode(&clientNode);
     QQmlEngine engine;
     MachineControlService* service = MachineControlServiceForeign::create(&engine, &engine);
     QTRY_VERIFY(service->ready());
@@ -274,7 +274,7 @@ void tst_MachineControlService::hostErrorIsVisibleAndClearedOnNextRequest()
     QVERIFY(host.enableRemoting<MachineControlStateSourceAPI>(&source));
     QRemoteObjectNode clientNode;
     QVERIFY(clientNode.connectToNode(host.hostUrl()));
-    MachineControlService::setPublishedNode(&clientNode);
+    RemoteService::setPublishedNode(&clientNode);
     QQmlEngine engine;
     MachineControlService* service = MachineControlServiceForeign::create(&engine, &engine);
     QTRY_VERIFY(service->ready());
@@ -304,7 +304,7 @@ void tst_MachineControlService::layoutAndPreparationOperationsAreTypedAndCorrela
     QVERIFY(host.setHostUrl(QUrl(QStringLiteral("machine-control-test:///layout")),
                             QRemoteObjectHost::AllowExternalRegistration));
     QVERIFY(host.enableRemoting<MachineControlStateSourceAPI>(&source));
-    MachineControlService::setPublishedNode(&host);
+    RemoteService::setPublishedNode(&host);
     QQmlEngine engine;
     MachineControlService* service = MachineControlServiceForeign::create(&engine, &engine);
     QTRY_VERIFY(service->ready());
@@ -448,7 +448,7 @@ void tst_MachineControlService::temperatureOverrideDispatchCarriesExpectedProfil
     QVERIFY(host.setHostUrl(QUrl(QStringLiteral("machine-control-test:///temperature")),
                             QRemoteObjectHost::AllowExternalRegistration));
     QVERIFY(host.enableRemoting<MachineControlStateSourceAPI>(&source));
-    MachineControlService::setPublishedNode(&host);
+    RemoteService::setPublishedNode(&host);
     QQmlEngine engine;
     MachineControlService* service = MachineControlServiceForeign::create(&engine, &engine);
     QTRY_VERIFY(service->ready());
@@ -486,7 +486,7 @@ void tst_MachineControlService::brewSettingsRequestsCarrySnapshotCasAndContext()
     QVERIFY(host.setHostUrl(QUrl(QStringLiteral("machine-control-test:///brew-settings")),
                             QRemoteObjectHost::AllowExternalRegistration));
     QVERIFY(host.enableRemoting<MachineControlStateSourceAPI>(&source));
-    MachineControlService::setPublishedNode(&host);
+    RemoteService::setPublishedNode(&host);
     QQmlEngine engine;
     MachineControlService* service = MachineControlServiceForeign::create(&engine, &engine);
     QTRY_VERIFY(service->ready());
@@ -548,7 +548,7 @@ void tst_MachineControlService::espressoActionsCarryContextAndExactPayloads()
     QVERIFY(host.setHostUrl(QUrl(QStringLiteral("machine-control-test:///espresso-actions")),
                             QRemoteObjectHost::AllowExternalRegistration));
     QVERIFY(host.enableRemoting<MachineControlStateSourceAPI>(&source));
-    MachineControlService::setPublishedNode(&host);
+    RemoteService::setPublishedNode(&host);
     QQmlEngine engine;
     MachineControlService* service = MachineControlServiceForeign::create(&engine, &engine);
     QTRY_VERIFY(service->ready());
