@@ -8,9 +8,7 @@
 #include "../network/machineuisnapshot.h"
 #include "../network/steampitchersnapshot.h"
 
-#include <QJsonObject>
 #include <QRegularExpression>
-#include <QUuid>
 
 #include <cmath>
 
@@ -77,113 +75,6 @@ QString SteamPageEditor::editorRevision() const
     m_cachedRevision = SteamEditRequest::editorRevision(pitchers, machineUi);
     m_revisionValid = true;
     return m_cachedRevision;
-}
-
-QString SteamPageEditor::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces);
-}
-
-bool SteamPageEditor::submit(const QString& operation, const QJsonObject& fields,
-                             const QString& requestId, const QString& expectedRevision)
-{
-    const SteamEditRequest::Result validated = SteamEditRequest::validateFields(operation, fields);
-    if (!validated.valid) {
-        finish(requestId, operation, false, validated.error);
-        return false;
-    }
-    return dispatch(validated.command, expectedRevision, requestId);
-}
-
-bool SteamPageEditor::setPresetDuration(const QString& requestId, const QString& revision,
-                                        int index, const QString& expectedName, int durationSec)
-{
-    return submit(QStringLiteral("set-preset-duration"),
-                  {{QStringLiteral("index"), index},
-                   {QStringLiteral("expectedName"), expectedName},
-                   {QStringLiteral("durationSec"), durationSec}}, requestId, revision);
-}
-
-bool SteamPageEditor::setPresetFlow(const QString& requestId, const QString& revision,
-                                    int index, const QString& expectedName, int flow)
-{
-    return submit(QStringLiteral("set-preset-flow"),
-                  {{QStringLiteral("index"), index},
-                   {QStringLiteral("expectedName"), expectedName},
-                   {QStringLiteral("flow"), flow}}, requestId, revision);
-}
-
-bool SteamPageEditor::setPresetTemperatureC(const QString& requestId, const QString& revision,
-                                            int index, const QString& expectedName,
-                                            double temperatureC)
-{
-    return submit(QStringLiteral("set-preset-temperature"),
-                  {{QStringLiteral("index"), index},
-                   {QStringLiteral("expectedName"), expectedName},
-                   {QStringLiteral("temperatureC"), temperatureC}}, requestId, revision);
-}
-
-bool SteamPageEditor::renamePreset(const QString& requestId, const QString& revision,
-                                   int index, const QString& expectedName, const QString& newName)
-{
-    return submit(QStringLiteral("rename-preset"),
-                  {{QStringLiteral("index"), index},
-                   {QStringLiteral("expectedName"), expectedName},
-                   {QStringLiteral("newName"), newName}}, requestId, revision);
-}
-
-bool SteamPageEditor::createPreset(const QString& requestId, const QString& revision,
-                                   const QString& name)
-{
-    return submit(QStringLiteral("create-preset"),
-                  {{QStringLiteral("name"), name}}, requestId, revision);
-}
-
-bool SteamPageEditor::deletePreset(const QString& requestId, const QString& revision,
-                                   int index, const QString& expectedName)
-{
-    return submit(QStringLiteral("delete-preset"),
-                  {{QStringLiteral("index"), index},
-                   {QStringLiteral("expectedName"), expectedName}}, requestId, revision);
-}
-
-bool SteamPageEditor::storeCurrentPitcherWeight(const QString& requestId,
-                                                const QString& revision, int index,
-                                                const QString& expectedName)
-{
-    return submit(QStringLiteral("store-current-pitcher-weight"),
-                  {{QStringLiteral("index"), index},
-                   {QStringLiteral("expectedName"), expectedName}}, requestId, revision);
-}
-
-bool SteamPageEditor::clearPitcherWeight(const QString& requestId, const QString& revision,
-                                         int index, const QString& expectedName)
-{
-    return submit(QStringLiteral("clear-pitcher-weight"),
-                  {{QStringLiteral("index"), index},
-                   {QStringLiteral("expectedName"), expectedName}}, requestId, revision);
-}
-
-bool SteamPageEditor::setMilkAutoCaptureEnabled(const QString& requestId,
-                                                const QString& revision, bool enabled)
-{
-    return submit(QStringLiteral("set-milk-auto-capture"),
-                  {{QStringLiteral("enabled"), enabled}}, requestId, revision);
-}
-
-bool SteamPageEditor::setPresetSecondsPerGram(const QString& requestId, const QString& revision,
-                                              int index, const QString& expectedName, double value)
-{
-    return submit(QStringLiteral("set-preset-seconds-per-gram"),
-                  {{QStringLiteral("index"), index},
-                   {QStringLiteral("expectedName"), expectedName},
-                   {QStringLiteral("value"), value}}, requestId, revision);
-}
-
-bool SteamPageEditor::calibrateFromLastSteam(const QString& requestId,
-                                             const QString& revision)
-{
-    return submit(QStringLiteral("calibrate-from-last-steam"), {}, requestId, revision);
 }
 
 bool SteamPageEditor::dispatch(const SteamEditRequest::Command& command,

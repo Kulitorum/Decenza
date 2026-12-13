@@ -667,10 +667,6 @@ SettingsBrew::PresetMutationResult SettingsBrew::tryAddSteamPitcherPreset(
     return PresetMutationResult::Applied;
 }
 
-void SettingsBrew::addSteamPitcherPreset(const QString& name, int duration, int flow, double temperature) {
-    (void)tryAddSteamPitcherPreset(name, duration, flow, temperature);
-}
-
 SettingsBrew::PresetMutationResult SettingsBrew::updateSteamPitcherPresetFields(
     int index, const QString& expectedName, const QJsonObject& fields, bool allowNameChange)
 {
@@ -851,10 +847,6 @@ SettingsBrew::PresetMutationResult SettingsBrew::tryMoveSteamPitcherPreset(
 
     emit steamPitcherPresetsChanged();
     return PresetMutationResult::Applied;
-}
-
-void SettingsBrew::moveSteamPitcherPreset(int from, int to) {
-    (void)tryMoveSteamPitcherPreset(from, QString(), to, QString());
 }
 
 SettingsBrew::PresetMutationResult SettingsBrew::trySetSteamPitcherWeight(
