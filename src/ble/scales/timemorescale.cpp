@@ -95,8 +95,10 @@ void TimemoreScale::onTransportDisconnected() {
 
 void TimemoreScale::onTransportError(const QString& message) {
     TIMEMORE_WARN(QString("Transport error: %1").arg(message));
-    resetLinkState();
-    setConnected(false);
+    // error() also covers one failed operation on a live link. Tearing down then
+    // would drop every later command, tare included; the watchdog supervises the feed.
+    if (!m_transport || !m_transport->isConnected())
+        onTransportDisconnected();
 }
 
 void TimemoreScale::resetLinkState() {

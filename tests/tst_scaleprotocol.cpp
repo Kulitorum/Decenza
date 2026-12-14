@@ -1916,6 +1916,11 @@ private slots:
         transport->fakeCharacteristicChanged(Scale::Generic::STATUS, buildTimemoreWeight(0.0));
         QVERIFY(scale.isConnected());
 
+        // One failed operation on a live link must not stop the commands below.
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Transport error"));
+        emit transport->error(QStringLiteral("Write failed"));
+        QVERIFY(scale.isConnected());
+
         scale.tare();
         scale.startTimer();
         scale.stopTimer();
