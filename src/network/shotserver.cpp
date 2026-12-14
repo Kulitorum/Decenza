@@ -11,6 +11,7 @@
 #include "visualizeruploader.h"
 #include "relayclient.h"
 #include "localnetworkaccess.h"
+#include "screensavermediarange.h"
 #include "../history/bagjoin.h"
 #include "../history/shothistorystorage.h"
 #include "../history/equipmentstorage.h"
@@ -86,6 +87,7 @@
 #include "shotservertls.h"
 
 namespace {
+constexpr int kFileWriteStallTimeoutMs = 30000;
 #ifndef Q_OS_DARWIN
 void logOpenSslFailure(const char* operation)
 {
@@ -211,7 +213,7 @@ void ShotServer::retireSocket(QTcpSocket* socket)
     m_clients.remove(socket);
     m_remoteWebClients.remove(socket);
     m_uploadProgressLog.remove(socket);
-    m_screensaverTransfers.remove(socket);
+    m_fileTransfers.remove(socket);
 
     // The timer dies with its parent `socket`; stopping it keeps its lambda from firing before
     // deleteLater() runs, and taking it out of the map keeps stop() off a freed pointer.
@@ -1684,75 +1686,90 @@ void ShotServer::sendHtml(QTcpSocket* socket, const QString& html)
     sendResponse(socket, 200, "text/html; charset=utf-8", html.toUtf8());
 }
 
-void ShotServer::sendFile(QTcpSocket* rawSocket, const QString& path, const QString& contentType)
+void ShotServer::sendFile(QTcpSocket* socket, const QString& path, const QString& contentType)
 {
-    // waitForBytesWritten() spins a local event loop that can run the socket's deleteLater, so
-    // re-check the QPointer after every call that yields.
-    QPointer<QTcpSocket> socket(rawSocket);
     if (!socket || socket->state() != QAbstractSocket::ConnectedState) return;
 
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
+    auto transfer = QSharedPointer<PendingFileTransfer>::create();
+    transfer->file.setFileName(path);
+    if (!transfer->file.open(QIODevice::ReadOnly)) {
         sendResponse(socket, 404, "text/plain", "File not found");
         return;
     }
 
-    qint64 fileSize = file.size();
     QString filename = QFileInfo(path).fileName();
     filename.replace(QRegularExpression("[^a-zA-Z0-9_.-]"), "_");
+    transfer->remaining = transfer->file.size();
 
-    QByteArray headers = QString(
+    const QByteArray headers = QString(
         "HTTP/1.1 200 OK\r\n"
         "Content-Type: %1\r\n"
         "Content-Length: %2\r\n"
         "Content-Disposition: attachment; filename=\"%3\"\r\n"
         "Connection: close\r\n"
         "\r\n"
-    ).arg(contentType).arg(fileSize).arg(filename).toUtf8();
+    ).arg(contentType).arg(transfer->remaining).arg(filename).toUtf8();
 
-    if (!socket) return;
-    if (socket->write(headers) == -1) {
+    if (socket->write(headers) != headers.size()) {
         DIAG_WARN(NETWORK, "ShotServer") << "sendFile: Failed to write headers -" << socket->errorString();
-        if (socket) socket->abort();
+        socket->abort();
         return;
     }
-
-    // 64KB chunks avoid OOM on large databases.
-    const qint64 chunkSize = 64 * 1024;
-    bool success = true;
-    while (!file.atEnd()) {
-        QByteArray chunk = file.read(chunkSize);
-        if (chunk.isEmpty() && !file.atEnd()) {
-            DIAG_WARN(NETWORK, "ShotServer") << "sendFile: File read error -" << file.errorString();
-            success = false;
-            break;
-        }
-        if (!socket) return;
-        if (socket->write(chunk) == -1) {
-            DIAG_WARN(NETWORK, "ShotServer") << "sendFile: Socket write failed -" << socket->errorString();
-            success = false;
-            break;
-        }
-        if (!socket) return;
-        if (!socket->waitForBytesWritten(5000)) {
-            // Either a write timeout OR the socket was destroyed by a
-            // deleteLater fired from the nested event loop above.
-            if (socket) DIAG_WARN(NETWORK, "ShotServer") << "sendFile: Write timed out";
-            success = false;
-            break;
-        }
-    }
-
-    if (!socket) return;
-    if (success) {
-        socket->flush();
-        if (socket) socket->disconnectFromHost();
-    } else {
-        socket->abort();
-    }
+    startFileTransfer(socket, transfer);
 }
 
+void ShotServer::startFileTransfer(QTcpSocket* socket, const QSharedPointer<PendingFileTransfer>& transfer)
+{
+    transfer->stallTimer = new QTimer(socket);
+    transfer->stallTimer->setSingleShot(true);
+    transfer->stallTimer->setTimerType(Qt::PreciseTimer);
+    connect(transfer->stallTimer, &QTimer::timeout, this, [this, socket] {
+        if (!m_fileTransfers.contains(socket))
+            return;
+        m_fileTransfers.remove(socket);
+        DIAG_WARN(NETWORK, "ShotServer") << "File transfer stalled, aborting";
+        socket->abort();
+    });
+    m_fileTransfers.insert(socket, transfer);
+    connect(socket, &QTcpSocket::bytesWritten, this, [this, socket](qint64) {
+        const auto activeTransfer = m_fileTransfers.value(socket);
+        if (activeTransfer && activeTransfer->stallTimer)
+            activeTransfer->stallTimer->start(kFileWriteStallTimeoutMs);
+        pumpFileTransfer(socket);
+    });
+    transfer->stallTimer->start(kFileWriteStallTimeoutMs);
+    pumpFileTransfer(socket);
+}
 
+void ShotServer::pumpFileTransfer(QTcpSocket* socket)
+{
+    auto transfer = m_fileTransfers.value(socket);
+    if (!transfer || !socket || socket->state() != QAbstractSocket::ConnectedState) {
+        m_fileTransfers.remove(socket);
+        return;
+    }
+    while (transfer->remaining > 0) {
+        const qint64 amount = ScreensaverMediaRange::nextChunkSize(
+            socket->bytesToWrite(), transfer->remaining);
+        if (amount <= 0)
+            break;
+        const QByteArray bytes = transfer->file.read(amount);
+        if (bytes.size() != amount || socket->write(bytes) != amount) {
+            DIAG_WARN(NETWORK, "ShotServer") << "File transfer read/write failed -"
+                << transfer->file.errorString() << socket->errorString();
+            m_fileTransfers.remove(socket);
+            socket->abort();
+            return;
+        }
+        transfer->remaining -= amount;
+    }
+    if (transfer->remaining == 0 && socket->bytesToWrite() == 0) {
+        if (transfer->stallTimer)
+            transfer->stallTimer->stop();
+        m_fileTransfers.remove(socket);
+        socket->disconnectFromHost();
+    }
+}
 
 bool ShotServer::setupTls()
 {
