@@ -4,6 +4,8 @@
 #include "../transport/scalebletransport.h"
 #include "weightfeedwatchdog.h"
 
+#include <QSet>
+
 class TimemoreScale : public ScaleDevice {
     Q_OBJECT
 
@@ -47,6 +49,9 @@ private:
     QByteArray m_buffer;  // bytes of a frame still arriving
     bool m_unitIsOunces = false;  // set by the scale's unit button; weights are dropped until grams returns
     bool m_badBatteryLogged = false;
+    bool m_resyncBeforeFrameLogged = false;
+    bool m_resyncAfterFrameLogged = false;
+    QSet<quint16> m_seenFrameKinds;  // opcode << 8 | cmd
 
     WeightFeedWatchdog m_watchdog{*this, QStringLiteral("BLE TimemoreScale"), 10,
                                   [this] { enableNotifications(); },

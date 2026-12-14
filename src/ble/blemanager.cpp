@@ -1271,8 +1271,14 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
         return;
     }
 
-    QString scaleType = getScaleType(device);
+    const QString detectedType = getScaleType(device);
+    const QString scaleType = scaleTypeForAdvertisement(detectedType, device,
+                                                        m_savedScaleAddress, m_savedScaleType);
     if (!scaleType.isEmpty()) {
+        const bool bySavedId = detectedType.isEmpty();
+        QBluetoothDeviceInfo named = device;
+        // Carry the saved name, or the connect would save the empty one over it.
+        if (bySavedId && named.name().isEmpty()) named.setName(m_savedScaleName);
         const QString deviceId = getDeviceIdentifier(device);
         for (const auto& entry : m_scales) {
             if (entry.transport == QStringLiteral("ble") && entry.address == deviceId) {
@@ -1280,14 +1286,15 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
             }
         }
         ScaleEntry entry;
-        entry.device = device;
+        entry.device = named;
         entry.type = scaleType;
         entry.transport = QStringLiteral("ble");
-        entry.name = device.name();
+        entry.name = named.name();
         entry.address = deviceId;
         m_scales.append(entry);
         emit scalesChanged();
-        scaleInfo(QString("Found %1: %2 (%3)").arg(scaleType).arg(device.name()).arg(getDeviceIdentifier(device)));
+        scaleInfo(QString("Found %1: %2 (%3)%4").arg(scaleType, named.name(), deviceId,
+                      bySavedId ? QStringLiteral(", recognised by its saved identifier") : QString()));
 
         // Discovery is not connection success. Keep the direct-attempt deadline
         // while its transport is busy, and do not reset the driver's setup state.
@@ -1359,7 +1366,7 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
         // forever.
         if ((!m_scaleDevice || !m_scaleDevice->isConnected()) && !scaleConnecting())
             startScaleConnectionTimer();
-        emit scaleDiscovered(device, scaleType);
+        emit scaleDiscovered(named, scaleType);
     }
 }
 

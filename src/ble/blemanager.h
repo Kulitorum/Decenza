@@ -680,6 +680,17 @@ public:
         return true;
     }
 
+    /// The type to treat an advertisement as. The saved scale is recognised by its
+    /// identifier when the name rules miss it: a Timemore Dot is told from any
+    /// other FFF0 device only by its name, and may advertise without one.
+    static QString scaleTypeForAdvertisement(const QString& detectedType,
+                                             const QBluetoothDeviceInfo& device,
+                                             const QString& savedScaleAddress,
+                                             const QString& savedScaleType) {
+        if (!detectedType.isEmpty() || savedScaleAddress.isEmpty()) return detectedType;
+        return deviceIdentifiersMatch(device, savedScaleAddress) ? savedScaleType : QString();
+    }
+
     /// Whether a browsed instance IS the saved primary. This is the
     /// anti-substitution rule: a browse finds every scale on the LAN, and only
     /// an exact match on the saved address may be auto-connected. Never relax
