@@ -113,13 +113,16 @@ LayoutWidgetItem {
         padding: Theme.spacingMedium
         closePolicy: Popup.CloseOnPressOutside
 
-        // Open on the first (most recent) page.
-        onAboutToShow: root.pager.pageIndex = 0
+        onAboutToShow: {
+            HomePresetActions.barPopupOpening(presetPopup)
+            root.pager.pageIndex = 0 // Open on the first (most recent) page.
+        }
         onOpened: {
             updatePanelClearance()
             root.popupOpened()
         }
         onClosed: {
+            HomePresetActions.barPopupClosed(presetPopup)
             if (root.idlePage) root.idlePage.releasePanelClearance()
             root.popupClosed()
         }

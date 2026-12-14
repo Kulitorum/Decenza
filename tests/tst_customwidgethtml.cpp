@@ -89,6 +89,7 @@ private slots:
     void clearColorReturnsToDefault();
     void clearColorLeavesOtherRunsAlone();
     void homePresetActionsRunShippingSelectionAndStartPolicy();
+    void barPopupsOpenOneAtATime();
     void browserPixelWheelUsesQtGestureUnderPage();
     void browserFullscreenUsesWindowScreen();
     void sharedMediaImportRunsShippingAdmissionCancelAndCompletionHandlers();
@@ -2971,6 +2972,77 @@ void TestCustomWidgetHtml::sharedEscapeWaitsForPageReleaseGuard()
     QTest::keyRelease(&window, Qt::Key_Escape);
     QCOMPARE(page->property("guardCount").toInt(), 1);
     QCOMPARE(item->property("backCount").toInt(), 0);
+    item->setParentItem(nullptr);
+}
+
+// Bar items that take a double-tap hold a tap for that window, so two tapped in quick
+// succession both reach open(). Runs the shipping popup handlers against real popups.
+void TestCustomWidgetHtml::barPopupsOpenOneAtATime()
+{
+    const QString actionsSource = readSource(QStringLiteral("/qml/components/HomePresetActions.qml"));
+    const QString widgetSource = readSource(QStringLiteral("/qml/components/layout/PresetWidgetItem.qml"));
+    const QString opening = liftFunction(actionsSource, QStringLiteral("function barPopupOpening("));
+    const QString closed = liftFunction(actionsSource, QStringLiteral("function barPopupClosed("));
+    QString showHandler = liftHandler(widgetSource, QStringLiteral("id: presetPopup"),
+                                      QStringLiteral("onAboutToShow:"), QStringLiteral("showing"));
+    QString closeHandler = liftHandler(widgetSource, QStringLiteral("id: presetPopup"),
+                                       QStringLiteral("onClosed:"), QStringLiteral("hidden"));
+    QVERIFY(!opening.isEmpty() && !closed.isEmpty());
+    QVERIFY(showHandler.contains(QStringLiteral("barPopupOpening")));
+    QVERIFY(closeHandler.contains(QStringLiteral("barPopupClosed")));
+    for (QString* handler : {&showHandler, &closeHandler}) {
+        handler->replace(QStringLiteral("HomePresetActions"), QStringLiteral("actions"));
+        handler->replace(QStringLiteral("root."), QStringLiteral("host."));
+    }
+    auto popup = [&](const QString& id) {
+        return QStringLiteral("T.Popup { id: %1; width: 40; height: 40; %2\n%3\n"
+                              "onAboutToShow: showing()\nonClosed: hidden() }")
+            .arg(id, QString(showHandler).replace(QStringLiteral("presetPopup"), id),
+                 QString(closeHandler).replace(QStringLiteral("presetPopup"), id));
+    };
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    QQuickWindow window;
+    component.setData(QStringLiteral(R"QML(
+        import QtQuick
+        import QtQuick.Templates as T
+        Item {
+            width: 200; height: 200
+            property alias first: popupA
+            property alias second: popupB
+            QtObject {
+                id: host
+                property QtObject pager: QtObject { property int pageIndex: 0 }
+                property var idlePage: null
+                function popupClosed() {}
+            }
+            QtObject {
+                id: actions
+                property var _openBarPopup: null
+                %1
+                %2
+            }
+            %3
+            %4
+        }
+    )QML").arg(opening, closed, popup(QStringLiteral("popupA")), popup(QStringLiteral("popupB")))
+              .toUtf8(), QUrl());
+    std::unique_ptr<QObject> object(component.create());
+    QVERIFY2(object, qPrintable(component.errorString()));
+    auto* item = qobject_cast<QQuickItem*>(object.get());
+    auto* first = object->property("first").value<QObject*>();
+    auto* second = object->property("second").value<QObject*>();
+    QVERIFY(item && first && second);
+    window.resize(200, 200);
+    item->setParentItem(window.contentItem());
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    QVERIFY(QMetaObject::invokeMethod(first, "open"));
+    QVERIFY(first->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(second, "open"));
+    QVERIFY(second->property("visible").toBool());
+    QVERIFY(!first->property("visible").toBool());
     item->setParentItem(nullptr);
 }
 
