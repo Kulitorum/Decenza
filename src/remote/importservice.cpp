@@ -14,7 +14,7 @@ ImportService* ImportService::create(QQmlEngine* engine)
 }
 
 ImportService::ImportService(QRemoteObjectNode* node, QObject* parent)
-    : RemoteService(parent) { setNode(node); }
+    : RequestService(parent) { setNode(node); }
 
 ImportService::~ImportService()
 {
@@ -43,13 +43,7 @@ void ImportService::setNode(QRemoteObjectNode* node)
     connect(m_state, &QRemoteObjectReplica::notified, this, &ImportService::changed);
     connect(m_state, &ImportStateReplica::snapshotChanged, this, &ImportService::changed);
     connect(m_state, &ImportStateReplica::readyChanged, this, &ImportService::changed);
-    connect(m_state, &ImportStateReplica::operationCompleted, this,
-            [this](const QString& id, const QString& operation, bool success,
-                   const QVariantMap& result, const QString& reason) {
-        if (!m_pending.finish(id, operation)) return;
-        emit busyChanged();
-        emit operationCompleted(id, operation, success, result, reason);
-    }, Qt::QueuedConnection);
+    connectReplies(m_state);
     connect(m_state, &ImportStateReplica::operationProgress, this,
             [this](const QString& id, const QVariantMap& snapshot) {
         if (m_pending.contains(id)) emit operationProgress(id, snapshot);
@@ -63,41 +57,21 @@ void ImportService::changed()
     emit stateChanged();
 }
 
-void ImportService::failPending(const QString& reason)
-{
-    m_pending.failAll([this] { emit busyChanged(); },
-                      [this, reason](const QString& id, const QString& operation) {
-        emit operationCompleted(id, operation, false, {}, reason);
-    });
-}
 
-QString ImportService::newRequestId() const { return ServiceOperation::newId(); }
 
 QString ImportService::execute(const QString& operation, const QVariantMap& arguments)
 {
     const QString id = newRequestId();
-    const auto reject = [this, id, operation](const QString& reason) {
-        QMetaObject::invokeMethod(this, [this, id, operation, reason] {
-            emit operationCompleted(id, operation, false, {}, reason);
-        }, Qt::QueuedConnection);
-    };
-    if (!connected() || !m_state->ready()) {
-        reject(QStringLiteral("disconnected"));
-        return id;
-    }
     const bool interrupt = operation == QLatin1String("cancel")
         || operation == QLatin1String("cancelTransfer");
-    if (!m_pending.isEmpty() && !interrupt) {
-        reject(QStringLiteral("busy"));
-        return id;
+    if (!ready()) failLater(id, operation, QStringLiteral("disconnected"));
+    else if (!m_pending.isEmpty() && !interrupt) failLater(id, operation, QStringLiteral("busy"));
+    else if (m_pending.size() >= 16) failLater(id, operation, QStringLiteral("tooManyRequests"));
+    else {
+        m_pending.insert(id, operation);
+        emit busyChanged();
+        m_state->execute(id, operation, arguments);
     }
-    if (m_pending.size() >= 16) {
-        reject(QStringLiteral("tooManyRequests"));
-        return id;
-    }
-    m_pending.insert(id, operation);
-    emit busyChanged();
-    m_state->execute(id, operation, arguments);
     return id;
 }
 

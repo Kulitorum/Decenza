@@ -2336,9 +2336,12 @@ add_subdirectory(localfiletransfer)
 # These adapters are exercised by several fixtures; compile each production
 # source once so adding a facade test does not duplicate transport builds.
 add_library(decenza_remoteservicebasetestlib STATIC
-    ${CMAKE_SOURCE_DIR}/src/remote/remoteservice.h)
+    ${CMAKE_SOURCE_DIR}/src/remote/remoteservice.h
+    ${CMAKE_SOURCE_DIR}/src/remote/requestservice.h
+    ${CMAKE_SOURCE_DIR}/src/remote/requestservice.cpp)
 qt_extract_metatypes(decenza_remoteservicebasetestlib)
-target_link_libraries(decenza_remoteservicebasetestlib PUBLIC Qt6::Qml Qt6::RemoteObjects)
+target_link_libraries(decenza_remoteservicebasetestlib PUBLIC
+    decenza_serviceoperationtestlib Qt6::Qml Qt6::RemoteObjects)
 
 add_library(decenza_languageservicefacadelib STATIC
     ${CMAKE_SOURCE_DIR}/src/remote/languageservice.h

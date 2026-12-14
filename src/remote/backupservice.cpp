@@ -2,7 +2,6 @@
 #include "backupoperationpolicy.h"
 
 #include <QJSEngine>
-#include <QMetaObject>
 #include <QQmlEngine>
 #include <QRemoteObjectNode>
 
@@ -14,7 +13,7 @@ BackupService* BackupService::create(QQmlEngine* engine, QJSEngine*)
     QJSEngine::setObjectOwnership(service, QJSEngine::CppOwnership);
     return service;
 }
-BackupService::BackupService(QRemoteObjectNode* node, QObject* parent) : RemoteService(parent)
+BackupService::BackupService(QRemoteObjectNode* node, QObject* parent) : RequestService(parent)
 {
     setNode(node);
 }
@@ -40,13 +39,7 @@ void BackupService::setNode(QRemoteObjectNode* node)
         connect(m_state, &QRemoteObjectReplica::notified, this, &BackupService::changed);
         connect(m_state, &BackupStateReplica::snapshotChanged, this, &BackupService::stateChanged);
         connect(m_state, &BackupStateReplica::readyChanged, this, &BackupService::stateChanged);
-        connect(m_state, &BackupStateReplica::operationCompleted, this,
-                [this](const QString& id, const QString& operation, bool success,
-                       const QVariantMap& result, const QString& reason) {
-            if (!m_pending.finish(id, operation)) return;
-            emit busyChanged();
-            emit operationCompleted(id, operation, success, result, reason);
-        }, Qt::QueuedConnection);
+        connectReplies(m_state);
     }
     changed();
 }
@@ -56,48 +49,26 @@ void BackupService::changed()
     if (!connected()) failPending(QStringLiteral("disconnected"));
     emit stateChanged();
 }
-void BackupService::failPending(const QString& reason)
-{
-    m_pending.failAll([this] { emit busyChanged(); },
-                      [this, reason](const QString& id, const QString& operation) {
-        emit operationCompleted(id, operation, false, {}, reason);
-    });
-}
-QString BackupService::newRequestId() const { return ServiceOperation::newId(); }
 QString BackupService::execute(const QString& operation, const QVariantMap& arguments)
 {
     const QString id = newRequestId();
     QVariantMap ownedArguments = arguments;
     ownedArguments.remove(QStringLiteral("clientId"));
     const bool fileOperation = BackupOperationPolicy::isFileOperation(operation);
-    const auto reject = [this, id, operation](const QString& reason) {
-        QMetaObject::invokeMethod(this, [this, id, operation, reason] {
-            emit operationCompleted(id, operation, false, {}, reason);
-        }, Qt::QueuedConnection);
-    };
-    if (fileOperation && m_clientId.isEmpty()) { reject(QStringLiteral("clientUnavailable")); return id; }
-    if (!connected() || !m_state->ready()) { reject(QStringLiteral("disconnected")); return id; }
-    if (m_pending.size() >= 8) { reject(QStringLiteral("tooManyRequests")); return id; }
+    if (fileOperation && m_clientId.isEmpty()) { failLater(id, operation, QStringLiteral("clientUnavailable")); return id; }
+    if (!ready()) { failLater(id, operation, QStringLiteral("disconnected")); return id; }
+    if (m_pending.size() >= 8) { failLater(id, operation, QStringLiteral("tooManyRequests")); return id; }
     if (!BackupOperationPolicy::supported(operation)
         || !BackupOperationPolicy::validArguments(operation, ownedArguments)) {
-        reject(BackupOperationPolicy::supported(operation) ? QStringLiteral("invalidArguments")
-                                                           : QStringLiteral("unsupportedOperation"));
+        failLater(id, operation, BackupOperationPolicy::supported(operation) ? QStringLiteral("invalidArguments")
+                                                                             : QStringLiteral("unsupportedOperation"));
         return id;
     }
     if (fileOperation)
         ownedArguments.insert(QStringLiteral("clientId"), m_clientId);
-    const auto ticket = m_pending.insert(id, operation);
-    const QPointer<BackupStateReplica> requested = m_state;
-    emit busyChanged();
-    m_pending.dispatch(this, id, ticket,
-        [this, requested] { return requested && requested == m_state && connected() && requested->ready(); },
-        [requested, id, operation, ownedArguments] {
-            requested->execute(id, operation, ownedArguments);
-        },
-        [this, id, operation] {
-            emit busyChanged();
-            emit operationCompleted(id, operation, false, {}, QStringLiteral("disconnected"));
-        });
+    dispatch(id, operation, m_state, [operation, ownedArguments](auto* state, const QString& requestId) {
+        state->execute(requestId, operation, ownedArguments);
+    });
     return id;
 }
 void BackupService::refresh() { if (connected()) m_state->refresh(); }

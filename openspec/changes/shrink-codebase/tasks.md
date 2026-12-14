@@ -67,7 +67,7 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 - [x] 4.1 The seven layout items (`FlushItem`, `HotWaterItem`, `SteamItem`, `EspressoItem`, `BeansItem`, `EquipmentItem`, `RecipesItem`) onto one shared base; verify `tst_customwidgethtml` passes and each widget is opened in the running app
 - [x] 4.2 `DFlowEditorPage.qml` and `SimpleProfileEditorPage.qml` shared blocks into a component, with `ProfileEditorPage.qml`'s copy of them (maintainer, 2026-12-13); verify `tst_profileeditorparity` passes and all three editors are opened in the running app
 - [x] 4.3 The five providers in `aiprovider.cpp` onto shared request and reply handling; verify `tst_aimanager` passes and the selected provider and model are still the only ones called
-- [ ] 4.4 `flowcalibrationservice` with `sensorcalibrationservice`, and the backup, update, import and data-migration service headers; verify their service tests pass
+- [x] 4.4 `flowcalibrationservice` with `sensorcalibrationservice`, and the backup, update, import and data-migration service headers; verify their service tests pass
 - [ ] 4.5 `androidusbhelper.cpp` with `androidusbscalehelper.cpp`; hold the merge for an Android build, since the macOS build does not compile them
 - [ ] 4.6 Any further cluster the ledger lists above 40 shared lines; verify the re-run clone count for those files drops to zero
 - [x] 4.7 `src/remote`: one shared published-node slot in place of the `s_publishedNode` static, setter and getter copied into 30 service files; verify the service tests pass
