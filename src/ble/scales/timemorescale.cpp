@@ -108,7 +108,8 @@ void TimemoreScale::resetLinkState() {
     m_buffer.clear();
     m_unitIsOunces = false;
     m_badBatteryLogged = false;
-    m_resyncLogged = false;
+    m_resyncBeforeFrameLogged = false;
+    m_resyncAfterFrameLogged = false;
     m_seenFrameKinds.clear();
 }
 
@@ -174,12 +175,16 @@ void TimemoreScale::onCharacteristicChanged(const QBluetoothUuid& characteristic
         const auto* d = reinterpret_cast<const uint8_t*>(m_buffer.constData());
         const qsizetype payloadSize = (d[4] << 8) | d[5];
         if (d[0] != 0xA5 || d[1] != 0x5A || payloadSize > kMaxPayload) {
-            if (!m_resyncLogged) {
-                // Once per connection: a Dot whose frames differ from the spec
-                // otherwise just looks like a scale sending no weight.
-                m_resyncLogged = true;
-                TIMEMORE_LOG(QString("Skipping bytes that do not start a frame: %1")
-                                 .arg(QString::fromLatin1(m_buffer.left(24).toHex(' '))));
+            // Once before the first frame, where joining mid-frame is harmless, and
+            // once after it, where a skip means frames that differ from the spec.
+            const bool afterFirstFrame = !m_seenFrameKinds.isEmpty();
+            bool& logged = afterFirstFrame ? m_resyncAfterFrameLogged : m_resyncBeforeFrameLogged;
+            if (!logged) {
+                logged = true;
+                TIMEMORE_LOG(QString("Skipping bytes that do not start a frame (%1): %2")
+                                 .arg(afterFirstFrame ? QStringLiteral("after a good frame")
+                                                      : QStringLiteral("before the first frame"),
+                                      QString::fromLatin1(m_buffer.left(24).toHex(' '))));
             }
             m_buffer.remove(0, 1);  // resync on the next header
             continue;

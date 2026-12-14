@@ -625,6 +625,24 @@ private slots:
         QVERIFY(BLEManager::connectClearsDirectAttemptFailed(false, false));
         QVERIFY(BLEManager::connectClearsDirectAttemptFailed(false, true));
     }
+
+    // A Dot advertising without its name fails the name rule, so the saved scale
+    // has to be recognised by its identifier, on both MAC and CoreBluetooth UUID.
+    void savedScaleIsRecognisedWithoutItsName() {
+        const QString timemore = QStringLiteral("timemore");
+        const QString mac = QStringLiteral("AA:BB:CC:DD:EE:01");
+        const QBluetoothDeviceInfo atMac(QBluetoothAddress(mac), QString(), 0);
+        const QBluetoothUuid uuid(QStringLiteral("{6f2b8a3e-0d1c-4e5f-9a7b-1c2d3e4f5a6b}"));
+        const QBluetoothDeviceInfo atUuid(uuid, QString(), 0);
+
+        QCOMPARE(BLEManager::scaleTypeForAdvertisement(QString(), atMac, mac, timemore), timemore);
+        QCOMPARE(BLEManager::scaleTypeForAdvertisement(QString(), atUuid, uuid.toString(), timemore), timemore);
+        QCOMPARE(BLEManager::scaleTypeForAdvertisement(QString(), atMac, QStringLiteral("AA:BB:CC:DD:EE:02"), timemore),
+                 QString());
+        QCOMPARE(BLEManager::scaleTypeForAdvertisement(QString(), atMac, QString(), timemore), QString());
+        QCOMPARE(BLEManager::scaleTypeForAdvertisement(QStringLiteral("decent"), atMac, mac, timemore),
+                 QStringLiteral("decent"));
+    }
 };
 
 QTEST_GUILESS_MAIN(tst_WifiScaleDiscovery)
