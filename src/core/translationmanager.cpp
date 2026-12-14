@@ -568,7 +568,7 @@ void TranslationManager::scanAllStrings()
     worker->start();
 }
 
-// Runs on the scan's worker thread: no member, no signal, no I/O, or the #1692 crash returns.
+// Runs on the scan's worker thread: pure text in, pairs out. A member or signal here is a data race.
 QList<TranslationManager::ScannedString> TranslationManager::parseTranslatableStrings(const QString& content)
 {
     QList<ScannedString> found;
@@ -594,7 +594,7 @@ QList<TranslationManager::ScannedString> TranslationManager::parseTranslatableSt
     const QRegularExpression trKeyRegex = literal(R"(\bkey\s*:\s*)");
     const QRegularExpression trFallbackRegex = literal(R"(\bfallback\s*:\s*)");
 
-    // Pattern 1
+    // Pattern 1 (see header)
     QRegularExpressionMatchIterator matchIt = directCallRegex.globalMatch(content);
     while (matchIt.hasNext()) {
         QRegularExpressionMatch match = matchIt.next();
@@ -609,7 +609,7 @@ QList<TranslationManager::ScannedString> TranslationManager::parseTranslatableSt
         }
     }
 
-    // Pattern 2, paired by proximity
+    // Pattern 2 (see header), paired by proximity
     QMap<qsizetype, QString> keyPositions;
     QMap<qsizetype, QString> fallbackPositions;
 
@@ -645,7 +645,7 @@ QList<TranslationManager::ScannedString> TranslationManager::parseTranslatableSt
         }
     }
 
-    // Pattern 3
+    // Pattern 3 (see header)
     QMap<qsizetype, QString> trKeyPositions;
     QMap<qsizetype, QString> trFallbackPositions;
 
@@ -2492,7 +2492,7 @@ void TranslationManager::onAutoTranslateBatchReply(QNetworkReply* reply, const Q
 }
 
 // A set, not a list: QString::arg replaces every occurrence, so repeating one is harmless.
-// The corpus uses only %1-%9. QString::arg reads one OR TWO digits (qstring.cpp:8622-8645,
+// The corpus uses only %1-%9. QString::arg reads one OR TWO digits (qstring.cpp:8603-8611,
 // Qt 6.12), so Turkish "%90" (90%) is escape 90, prose, not counted; "%15" for "%1" still fails.
 QSet<int> TranslationManager::placeholderSet(const QString& text)
 {

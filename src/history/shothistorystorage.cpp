@@ -259,11 +259,11 @@ bool ShotHistoryStorage::initialize(const QString& dbPath)
     QSqlQuery pragma(m_db);
     pragma.exec("PRAGMA journal_mode=WAL");
     pragma.exec("PRAGMA foreign_keys=ON");
-    // No busy_timeout pragma on purpose: Qt's SQLite driver already calls
-    // sqlite3_busy_timeout(5000) on every connection (QSQLITE_BUSY_TIMEOUT, never
-    // set here, is the only override). That pragma returns a row Qt leaves
-    // un-reset, so this reused QSqlQuery would hold a read transaction open
-    // across createTables(), runMigrations() and the startup WAL checkpoint.
+    // No busy_timeout pragma on purpose: Qt's SQLite driver already sets 5000 ms
+    // on every connection (qsql_sqlite.cpp:751, :828; QSQLITE_BUSY_TIMEOUT, never
+    // set here, overrides it). That pragma returns a row Qt leaves un-reset, so
+    // this reused QSqlQuery would hold a read transaction open across
+    // createTables(), runMigrations() and the startup WAL checkpoint.
     // foreign_keys returns no row, which is why ending on it leaves it clean.
 
     if (!createTables()) {
@@ -4297,8 +4297,8 @@ bool ShotHistoryStorage::importDatabaseStatic(const QString& destDbPath, const Q
                          << "matched for de-duplication";
             }
 
-            // Bound straight to the tally so the counts match shotIdMap when a
-            // replace-mode INSERT failure aborts mid-way.
+            // Bound straight to the tally so an aborted import still reports
+            // true counts.
             int& imported = tally.imported;
             int& skipped = tally.skipped;
             int& failed = tally.failed;

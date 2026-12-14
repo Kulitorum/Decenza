@@ -862,7 +862,6 @@ void ShotServer::handleRequest(QTcpSocket* socket, const QByteArray& request)
                          "Content-Disposition: attachment; filename=decenza-server.pem\r\nCache-Control: no-store\r\n");
             return;
         }
-        // Install scripts
         if (routePath == "/mcp/install.sh") {
             QString serverUrl = url();
             QString mcpUrl = serverUrl + "/mcp";

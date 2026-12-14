@@ -60,13 +60,12 @@ class Settings : public QObject {
     // through these accessors — `Settings.theme.x` degrades the base to `var`, and the NEXT
     // lookup off that base fails with "Cannot use shadowable base type for further lookups"
     // (qqmljsshadowcheck.cpp:248). For a plain (non-extended) singleton, FINAL is what makes the
-    // member NotShadowable — qqmljsshadowcheck.cpp:197-198 (an extended singleton takes :176).
+    // member NotShadowable — qqmljsshadowcheck.cpp:196-198 (an extended singleton takes :176).
     //
     // Measured: the project had 574 shadowable-base skips; FINAL on these accessors removed 429
     // of them (measured when there were twelve), FINAL on the remaining settings properties 73
     // more, leaving 72 on other classes. The 429 skips yielded only +394 AOT-compiled bindings,
-    // because 35 then failed for a DIFFERENT reason. Theme.qml holds 88 of the 174
-    // `Settings.theme.` reads under qml/ (`grep -o 'Settings\.theme\.[A-Za-z0-9_]*'`).
+    // because 35 then failed for a DIFFERENT reason.
     // docs/CLAUDE_MD/BUILD_PERFORMANCE.md holds the AOT numbers and whether AOT is worth it here.
     //
     // QML cannot shadow these names: Settings is QML_SINGLETON and every domain type is

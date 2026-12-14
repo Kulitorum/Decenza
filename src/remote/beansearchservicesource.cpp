@@ -180,7 +180,7 @@ void NativeBeanSearchServiceSource::startHistoryRead(BeanSearchQuery* job)
     auto* completionContext = QCoreApplication::instance();
     ++m_activeHistoryReads;
     // QCoreApplication joins this pool before destroying its QObject context
-    // (Qt 6.12 qcoreapplication.cpp:957-968).
+    // (Qt 6.12 qcoreapplication.cpp:932).
     QThreadPool::globalInstance()->start(QRunnable::create(
         [this, path, query, kind, rows, opened, destroyed, guardedJob, completionContext] {
         *opened = withTempDb(path, "bean_qtro_search", [&](QSqlDatabase& db) {

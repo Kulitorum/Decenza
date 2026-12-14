@@ -13,8 +13,9 @@
 #include "stepexitarbiter.h"
 
 // Runs on a dedicated worker thread so SAW and per-frame-exit decisions do not wait
-// on main-thread congestion. Every slot arrives, and every signal leaves, via
-// QueuedConnection to the main thread, so no locking is needed.
+// on main-thread congestion. Every slot arrives queued, so no locking is needed. stopNow
+// is handled directly on this thread and posted to DE1Device at high priority (main.cpp);
+// other signals leave queued.
 // processWeight() comes at the scale's own rate (2-10 Hz) but NOT evenly: a transport
 // may hand over several samples at once (the de-jitter block). setCurrentFrame() comes
 // at ~5Hz from DE1 shot samples.

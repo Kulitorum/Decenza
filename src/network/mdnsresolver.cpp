@@ -1228,7 +1228,7 @@ bool queryPortUsesMdnsPort()
         case QueryPort::Ephemeral: return false;
         case QueryPort::Auto:      break;
     }
-    // See openQuerySocket() for the measurement behind the Android exclusion.
+    // See QueryPort in mdnsresolver.h for the measurement behind the Android exclusion.
 #ifdef Q_OS_ANDROID
     return false;
 #else

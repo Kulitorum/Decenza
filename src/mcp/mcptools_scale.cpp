@@ -66,7 +66,6 @@ void registerScaleTools(McpToolRegistry* registry, MachineState* machineState)
         },
         "control", McpTierCore);
 
-    // scale_timer
     const QVector<McpToolAction> timerActions{
         McpRegistryHelpers::syncAction("start", "control",
         [machineState](const QJsonObject&) -> QJsonObject {

@@ -1197,7 +1197,7 @@ int main(int argc, char *argv[])
                          emit machineState.targetWeightReached();
                      });
 
-    // SAW bypassed (untared cup). Context objects below put lambdas on the main thread.
+    // SAW bypassed (untared cup). A main-thread context (&machineState) runs the lambda there.
     QObject::connect(&weightProcessor, &WeightProcessor::untaredCupDetected,
                      &machineState, [&machineState]() {
                          emit machineState.sawBypassed();
@@ -1243,6 +1243,7 @@ int main(int argc, char *argv[])
     QObject::connect(&timingController, &ShotTimingController::sampleReady,
                      &weightProcessor, [&weightProcessor](double, double pressure, double flow, double,
                          double, double, double, int frameNumber, bool) {
+                         // Runs on the weight worker thread (context &weightProcessor).
                          // pressure/flow feed the step-exit arbiter (mixed-frame race guard).
                          weightProcessor.setCurrentFrame(frameNumber, pressure, flow);
                      });
@@ -1370,9 +1371,9 @@ int main(int argc, char *argv[])
     //
     // Ordering: release runs BEFORE the save path on every shot, guaranteed by
     // delivery mode, not settling. espressoCycleEnded is emitted SYNCHRONOUSLY
-    // (machinestate.cpp:722); shotEnded, which reaches onShotEnded via
+    // (machinestate.cpp:721); shotEnded, which reaches onShotEnded via
     // ShotTimingController::endShot() -> shotProcessingReady, is emitted inside a
-    // Qt::QueuedConnection invokeMethod (machinestate.cpp:764-779). SAW settling
+    // Qt::QueuedConnection invokeMethod (machinestate.cpp:763-778). SAW settling
     // widens the gap to ~1.4 s but does not establish it: with no SAW trigger,
     // endShot() emits immediately (shottimingcontroller.cpp:197-202).
     //
@@ -2328,9 +2329,9 @@ int main(int argc, char *argv[])
 
     // Re-arm the reconnect ladder on EVERY scale-connection failure. flowScaleFallback
     // fires once per cycle, but the WiFi→BLE-fallback path's scale-type change stops
-    // scaleReconnectTimer (see "Scale reconnect: timer stopped due to scale type
-    // change" below). No re-arm while the screensaver is up (past the keepScaleOn
-    // ramp); its exit restarts the ramp.
+    // scaleReconnectTimer (see "Reconnect stopped (scale type changed)" below).
+    // No re-arm while the screensaver is up (past the keepScaleOn ramp); its exit
+    // restarts the ramp.
     QObject::connect(&bleManager, &BLEManager::scaleRetryNeeded, handlerScope.get(),
                      [&settings, &bleManager, &scaleReconnectTimer,
                       &reconnectDelays, &scaleAutoReconnectSuppressed, &screensaverManager,
@@ -4018,9 +4019,9 @@ int main(int argc, char *argv[])
         // above `engine` and outlive it (`refractometer`, `flowCalibrationModel`,
         // `ghcSimulator`). A singleton has NO self-nulling mechanism, so for it
         // declaration order is the whole of the safety. An object declared after
-        // the engine (`de1SimulatorPtr`, see the note after app.exec()) needs the
-        // C++ side to hold it via QPointer (BLEManager::m_refractometerDevice is
-        // the worked example).
+        // the engine needs its C++ holders to use a QPointer
+        // (BLEManager::m_refractometerDevice) or to null it out before it dies,
+        // as `de1SimulatorPtr` gets after app.exec().
 
         // Prevents an iOS crash (SIGBUS) where accessibility syncs with
         // already-destroyed QML items during exit

@@ -60,7 +60,8 @@ struct PendingConfirmation {
 // `serverInfo.version`. BUMP IT WHENEVER THE TOOL SURFACE CHANGES: a tool added,
 // removed or renamed, an action added, an argument that changes meaning, or a
 // response shape. It is not the app version (2.0.2 shipped a 97-tool and a 66-tool
-// server); `serverInfo.appVersion` and `buildNumber` carry that.
+// server). `serverInfo.appVersion` carries the app version and `buildNumber` the
+// build, which differ: v2.0.4 shipped as 3552, 3553 and 3554.
 //
 // Clients refresh the tool list only on reconnect (no `tools.listChanged`), so a bump
 // does not invalidate a cache; it makes a stale session visible by its old version.
@@ -399,6 +400,6 @@ private:
     // At 36-char UUIDs that is roughly 26 KB including the QString and QList
     // overhead.
     static constexpr int MaxTerminatedSessions = 256;
-    static constexpr int SessionTimeoutMinutes = 30;  // idle-session cleanup; runs every 60s on m_cleanupTimer and again opportunistically when a new session is created
+    static constexpr int SessionTimeoutMinutes = 30;  // idle-session cleanup; runs every 60s on m_cleanupTimer
 
 };

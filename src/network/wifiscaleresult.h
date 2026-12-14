@@ -46,9 +46,9 @@ namespace WifiScaleResultUtil {
 QString normalizeFirmwareVersion(const QString& raw);
 
 /**
- * Every key is optional — a scale
- * on firmware 3.1.12 publishes no "name" key at all — so missing keys fall back
- * to defaults rather than failing the record.
+ * Every TXT key is optional — a scale on firmware 3.1.12 publishes no "name"
+ * key at all — so missing keys fall back to defaults rather than failing the
+ * record.
  */
 WifiScaleResult fromBrowseTxt(const QString& instanceName,
                               const QString& hostname,

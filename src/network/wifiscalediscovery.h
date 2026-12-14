@@ -200,9 +200,10 @@ private:
     // OR of what each path reported, so "ran" stays true when either path ran.
     bool m_browseAnyRan = false;
     // Polled by the blocking worker so stopBrowse() can stop it. Otherwise it
-    // holds a QThreadPool thread for its full deadline, and ~QCoreApplication's
-    // unconditional waitForDone() (qtbase/src/corelib/kernel/qcoreapplication.cpp:954)
-    // makes that a multi-second hang on quit with the UI already gone.
+    // holds a QThreadPool thread for its full deadline, and ~QCoreApplication
+    // deletes the global pool, whose destructor calls waitForDone() unconditionally
+    // (qcoreapplication.cpp:932, qthreadpool.cpp:484), so quit hangs for seconds
+    // with the UI already gone.
     std::shared_ptr<std::atomic<bool>> m_browseCancel;
 
     // Bumped by cancelInFlight() so a late result from a cancelled or timed-out

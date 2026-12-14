@@ -104,7 +104,7 @@ void ios_setStatusBarStyle(bool) {}
 
 void macos_probeEmojiFont()
 {
-    // Characters that appear in the Decenza UI
+    // UI characters; any CoreText routes to Apple Color Emoji is a CopyEmojiImage risk as text.
     struct { UniChar ch; const char* name; } probes[] = {
         { 0x00B0, "DEGREE SIGN" },
         { 0x00B7, "MIDDLE DOT" },

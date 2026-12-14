@@ -1253,7 +1253,7 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
         // carried a RATIO restores the ratio against today's dose. Absolute
         // shots — including every legacy shot, whose backfilled "absolute"
         // anchor may be a volume-profile fabrication — restore frozen grams,
-        // with the matches-the-profile-default comparison above.
+        // with the matches-the-profile-default comparison below.
         if (shotRecord.yieldMode == QLatin1String("ratio")
             && shotRecord.yieldAnchorValue > 0) {
             m_settings->brew()->setBrewRatioAnchor(shotRecord.yieldAnchorValue);
@@ -3018,7 +3018,7 @@ void MainController::drainDbWork(int timeoutMs, DrainReason reason) {
     poll.start();
     // ExcludeUserInputEvents is load-bearing: a second tap on Quit delivered inside
     // this loop reaches QCoreApplication::exit(), which exits EVERY loop in
-    // data->eventLoops (qcoreapplication.cpp:1547-1556), abandoning the drain.
+    // data->eventLoops (qcoreapplication.cpp:1529-1533), abandoning the drain.
     loop.exec(QEventLoop::ExcludeUserInputEvents);
 
     if (allIdle()) {
@@ -4329,8 +4329,8 @@ void MainController::onShotEnded() {
     metadata.flowCalibration = shotFlowCalibration;
 
     // #1161: classify why the shot ended so the dial-in advisor can discount
-    // manually-stopped shots. SAW and SAV are C++ ground truth and win; QML
-    // "weight" is a fallback for a weight stop the SAW flag missed. Anything
+    // manually-stopped shots. SAW and SAV are C++ ground truth and win, then QML
+    // "manual"; QML "weight" is a fallback for a weight stop the SAW flag missed. Anything
     // else is "profileEnd": the profile ran its course OR the DE1's own button
     // (BLE cannot distinguish them), so the consumer treats a sub-target
     // "profileEnd" like "manual".

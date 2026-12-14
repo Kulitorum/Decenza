@@ -20,8 +20,8 @@
 // and the names registered BELOW now cover ALL 943 (660 in the first batch, PR
 // Kulitorum/Decenza#1680). The figure is unchanged by the iOS exclusion, because the gate that
 // counts runs on Linux. Update this figure when you add an entry. `setContextProperty()` has no
-// live call in main.cpp; openspec/changes/fix-qmllint-usability/tasks.md §4 records how the
-// last three were moved.
+// live call in main.cpp; openspec/changes/archive/2026-07-29-fix-qmllint-usability/tasks.md §4
+// records how the last three were moved.
 //
 // On iOS, USBManager and UsbScaleManager are not registered at all: naming them includes
 // <QSerialPort>, which that platform does not build. A name whose INSTANCE is optional (PR

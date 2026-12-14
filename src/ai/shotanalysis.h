@@ -150,7 +150,8 @@ public:
         const QVector<DetectionWindow>& windows = {},
         double* outMaxSpikeTime = nullptr);
 
-    // True for filter beverages and turbo shots (avg flow > 3 mL/s).
+    // True for puckless beverages (filter, pourover, tea, steam, cleaning) and
+    // turbo shots (avg pour flow > CHANNELING_MAX_AVG_FLOW).
     static bool shouldSkipChannelingCheck(const QString& beverageType,
                                            const QVector<QPointF>& flowData,
                                            double pourStart, double pourEnd);

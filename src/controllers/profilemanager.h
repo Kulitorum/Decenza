@@ -521,8 +521,8 @@ public slots:
                                                    double anchorTemp, bool hasOverride,
                                                    double overrideTemp,
                                                    double baselineShiftC = 0.0) const;
-    // Fed at startup and on every shot save. Re-sorts favorites under `usage`
-    // mode; a no-op under `alpha`/`custom`.
+    // Fed at startup and on every shot save (profile-usage-history). Re-sorts
+    // favorites under `usage` mode; a no-op under `alpha`/`custom`.
     QVariantMap profileUsage() const { return m_profileUsage; }
     Q_INVOKABLE void setProfileUsage(const QVariantMap& usage);
 
@@ -589,7 +589,7 @@ private:
     QSet<QString> favoriteFilenameSet() const;
 
     // Re-sorts Settings.app.favoriteProfiles in place per the CURRENT
-    // favoriteProfileOrder mode: alpha sorts by
+    // favoriteProfileOrder mode (profile-favorites-order): alpha sorts by
     // title, usage by m_profileUsage's lastTimestamp (never-used last, then
     // alpha), custom is a no-op. Re-syncs selectedFavoriteProfile by FILENAME
     // afterward — the resort is positional, identity must survive it.
@@ -640,7 +640,7 @@ private:
     // is provably lossless. Runs on load rather than as a one-time migration: the
     // user can drop a profile into the folder at any time, so a pass that completes
     // would miss every later arrival. `filePath` empty means the ProfileStorage
-    // (SAF) tier, which is written through ProfileStorage rather than QFile.
+    // tier; its concrete file is resolved and written directly.
     // Built-in profiles are never passed here — `:/profiles/` is a read-only resource.
     void upgradeStoredEncoding(const QString& resolvedName,
                                const QString& filePath,

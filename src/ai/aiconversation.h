@@ -86,9 +86,10 @@ public:
     Q_INVOKABLE void loadFromStorage();
 
     /**
-     * Also called by AIManager::setShotHistoryStorage for the conversation
-     * loaded before any storage was wired; without that call the most recently
-     * used conversation loads unrepaired on every launch.
+     * Drops turn `shotId`s that no longer name a shot in this device's database.
+     * Called by loadFromStorage, and again by AIManager::setShotHistoryStorage
+     * for the conversation loaded before any storage was wired; without that
+     * call the most recently used conversation loads unrepaired on every launch.
      *
      * A no-op when no storage is wired yet, and when the database cannot answer
      * (see ShotHistoryStorage::existingShotIds).

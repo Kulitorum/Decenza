@@ -722,7 +722,7 @@ void DE1Simulator::executeFrame()
     // and Decenza reads them back that way — `rampDownEnabled` and
     // `secondFillEnabled` are `frame.seconds > 0` (profileanalyzer.cpp).
     // `update_A-Flow` disables the Flow Start step the same way, commented
-    // "disable step in case ramp up is used" (code.tcl:281). Flow Start has
+    // "disable step in case ramp up is used" (A_Flow code.tcl:283). Flow Start has
     // `exit_if false`, so only this test ends it.
     if (frameTime >= frame.seconds) {
         SIM_LOG(QStringLiteral("Frame %1 %2").arg(m_currentFrameIndex)

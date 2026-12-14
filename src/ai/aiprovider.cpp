@@ -1065,7 +1065,8 @@ void OpenRouterProvider::onAnalysisReply(const QJsonObject& root)
         return;
     }
 
-    // "length" = hit max_tokens, e.g. hidden reasoning eating the cap (#1691).
+    // "length" = hit max_tokens, e.g. hidden reasoning eating the cap (#1691);
+    // content_filter and error also end the answer early.
     const QString finishReason = choice["finish_reason"].toString();
     const QJsonObject message = choice["message"].toObject();
     QString content = message["content"].toString();

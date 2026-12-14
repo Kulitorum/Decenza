@@ -246,9 +246,9 @@ public:
                                             PortalCalibration portalCalibration = PortalCalibration::Include,
                                             UploadSnapshot* upload = nullptr);
 
-    // Called unconditionally by decompressSampleData() on every load — these
-    // are pure functions of pressure/flow, not values to trust from storage. A
-    // no-op below 3 samples (leaves whatever was already in `record`).
+    // Called unconditionally by decompressSampleData() on every load: conductance
+    // and the resistance curves are pure functions of pressure/flow, not values to
+    // trust from storage. A no-op below 3 samples (leaves `record` as it was).
     static void computeDerivedCurves(ShotRecord& record);
 
     // For legacy shots that lack phaseSummariesJson.
@@ -448,9 +448,9 @@ public:
 
     // What an import did, beyond succeeded/failed.
     //
-    // shotIdMap: every imported shot gets a NEW id (`shots.id` is AUTOINCREMENT
-    // and the import re-INSERTs each row), so references OUTSIDE shots.db (AI
-    // advisor conversation turns) must be remapped. A stale id is not inert: it
+    // shotIdMap: an imported shot keeps its source id where that id is free and
+    // is relocated otherwise, so references OUTSIDE shots.db (AI advisor
+    // conversation turns) must be remapped. A stale id is not inert: it
     // eventually names an unrelated shot, and a write lands on the wrong one.
     //
     // Keyed by source id. A skipped duplicate maps to the id of the

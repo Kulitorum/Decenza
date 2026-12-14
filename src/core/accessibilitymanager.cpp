@@ -24,7 +24,7 @@ AccessibilityManager::AccessibilityManager(QObject *parent)
 {
     // Builds 3574 and 3575 had two, and this counter named the second: with a
     // defaulted `parent`, Qt tests is_default_constructible before create()
-    // (qqmlprivate.h:195-198), chose `new T` (:190), and QML talked to its own
+    // (qqmlprivate.h:195-198), chose `new T` (:212), and QML talked to its own
     // orphan with its own QTextToSpeech. Closed by AccessibilityManagerForeign
     // (contextsingletons_qml.h); docs/CLAUDE_MD/QML_GOTCHAS.md has the account.
     // Kept as a silent regression guard, unlike the #582 diagnostics.

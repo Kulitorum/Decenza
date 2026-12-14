@@ -350,8 +350,7 @@ void MachineState::updateControlContextId()
 
 namespace {
 // Heating, water not yet at the puck. Shared by updatePhase() and the auto-tare gate (which
-// re-checks the substate because m_phase lags BLE): a substate added to one copy alone would
-// let a tare fire on a moving cell.
+// re-checks the substate because m_phase lags BLE).
 bool isPreFlowSubState(DE1::SubState subState) {
     return subState == DE1::SubState::Heating ||
            subState == DE1::SubState::FinalHeating ||

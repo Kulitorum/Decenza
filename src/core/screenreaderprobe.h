@@ -29,7 +29,7 @@
 //
 // Linux is the known-bad fallback: the AT_SPI_BUS atom makes isActive() true with
 // no reader running (tdesktop#30511). Left alone deliberately — that fix belongs
-// in Qt (QTBUG-145881); 6.11.2's dbusconnection.cpp still sets m_enabled
+// in Qt (QTBUG-145881); 6.12.1's dbusconnection.cpp:74 still sets m_enabled
 // unconditionally from the atom.
 std::optional<bool> decenzaPlatformScreenReaderActive();
 

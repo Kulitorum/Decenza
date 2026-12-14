@@ -110,7 +110,7 @@ struct AutoFlowCalTargetCheck {
  * flips the disagreement's sign: the #1872 reporter's capped window gave 0.902
  * via the flow branch and 1.351 via the achieved-flow branch, so his multiplier
  * oscillated with how many shots capped. See
- * `openspec/changes/skip-off-target-flow-cal-windows/`.
+ * `openspec/changes/archive/2026-08-28-skip-off-target-flow-cal-windows/`.
  *
  * Deliberately ONE-SIDED: a pressure ceiling can hold flow BELOW its setpoint
  * but never push it above, so an overshoot window is still genuinely

@@ -140,7 +140,8 @@ public:
     QString databasePath() const { return m_dbPath; }
     static QVariantList puckPrepFlags();
 
-    // Counts results still waiting to deliver; see ShotHistoryStorage::isDbWorkIdle().
+    // True when no background work is queued, running, or waiting to deliver
+    // its result; see ShotHistoryStorage::isDbWorkIdle().
     bool isDbWorkIdle() const;
 
     void requestInventoryWithCompletion(QObject* context, InventoryCompletion completion);

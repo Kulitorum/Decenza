@@ -353,9 +353,9 @@ public:
     // shorter budget) — backgrounding is the last hook that fires on Android
     // before an OS kill. NEITHER runs when the OS kills the process outright: an
     // Android low-memory kill or force-stop, an iOS SIGKILL (the NORMAL iOS
-    // termination — Qt 6.11.2's qioseventdispatcher.mm:436-438), a fatal signal
-    // reaching crashhandler.cpp's re-raise, or an ASan abort. Those lose queued
-    // writes silently.
+    // termination — Qt 6.11.2's qioseventdispatcher.mm:436-438; 6.12 dropped that
+    // comment), a fatal signal reaching crashhandler.cpp's re-raise, or an ASan
+    // abort. Those lose queued writes silently.
     enum class DrainReason { Exiting, Backgrounding };
     void drainDbWork(int timeoutMs = 750, DrainReason reason = DrainReason::Exiting);
 
@@ -443,7 +443,6 @@ public slots:
     void onShotEnded();
     void onScaleWeightChanged(double weight);
 
-    // Developer mode.
     Q_INVOKABLE void generateFakeShotData();
     // The shared developer gesture's request: simulator-only, and reports its
     // persisted shot ID to the requesting client.

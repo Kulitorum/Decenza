@@ -8,8 +8,8 @@
 
 #include <QDebug>
 
-// Tag "USB" for discovery;
-// the link this hands off to logs under "Serial" (see serialtransport.cpp).
+// Discovery logs under "USB"; the link this hands off to logs under "Serial"
+// (see serialtransport.cpp).
 #define USB_LOG(msg)  DE1_LOG_TAGGED("USB", msg)
 #define USB_INFO(msg) DE1_INFO_TAGGED("USB", msg)
 #define USB_WARN(msg) DE1_WARN_TAGGED("USB", msg)

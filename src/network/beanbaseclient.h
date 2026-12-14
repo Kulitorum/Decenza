@@ -47,11 +47,6 @@ public:
     Q_INVOKABLE void fetchCanonicalDetails(const QVariantMap& entry);
 
     // --- Bag image file cache (pixels never enter the database) ---
-    // ensureBagImage(): product page → og:image → download → cache file keyed
-    // by canonical id (size-capped, oldest-written evicted first). With no
-    // productUrl the URL is first recovered via recoverBagLink. One attempt
-    // per id per session. bagImageReady fires on success, and (deferred) when
-    // the file already exists.
     Q_INVOKABLE QString bagImagePath(const QString& canonicalId) const;
     // Canonical id when linked (every bag on that bean shares the photo), else
     // "bag-<rowid>"; empty for an unsaved bag.
@@ -63,6 +58,10 @@ public:
     {
         return imageKeyFor(bagId, beanBaseId);
     }
+    // Product page → og:image → download → cache file keyed by canonical id
+    // (size-capped, oldest-written evicted first). With no productUrl the URL is
+    // first recovered via recoverBagLink. One attempt per id per session.
+    // bagImageReady fires on success, and (deferred) when the file already exists.
     Q_INVOKABLE void ensureBagImage(const QString& canonicalId,
                                     const QString& roastName,
                                     const QString& productUrl);

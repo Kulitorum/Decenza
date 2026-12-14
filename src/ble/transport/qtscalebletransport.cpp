@@ -449,8 +449,8 @@ void QtScaleBleTransport::onDe1LinkFault(const QString& kind) {
     // A "write-failed" cascade is sustained write starvation, so it counts as 2
     // faults: the follow-on fault may never arrive (#1238: the P80X emitted only
     // one controller-error, 20.034s after the cascade). Transient single-write
-    // retries that recover are not signaled at the source (the "Intentionally NOT
-    // a de1LinkFault" arm of the errorOccurred handler that
+    // retries that recover are not signaled at the source (the "NOT a
+    // de1LinkFault" arm of the errorOccurred handler that
     // BleTransport::onServiceDiscovered connects).
     //
     // COUPLED TO MAX_WRITE_RETRIES (bletransport.h): timeout cascade

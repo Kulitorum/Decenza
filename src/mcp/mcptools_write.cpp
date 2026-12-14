@@ -162,7 +162,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
 {
     ShotUploads* shotUploads = mainController ? mainController->shotUploads() : nullptr;
 
-    // shots_update
     registry->registerAsyncTool(
         "shots_update",
         "Update any metadata field on a shot: everything the app and web shot pages can change. "
@@ -2437,6 +2436,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             }
             o["basket"] = basket;
         }
+        // Puck prep flags + derived distribution (add-puckprep-equipment).
         if (!v.puckPrep.model.isEmpty()) {
             QJsonObject puck;
             for (const QString& k : PuckPrep::flagKeys())

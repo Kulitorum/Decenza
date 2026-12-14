@@ -717,7 +717,7 @@ public:
     /// both because the saved address is written LATER than the connection is
     /// reported: a manual "Add WiFi Scale" defers setSavedScaleAddress() to
     /// recognizedAsHds while connected is signalled at WebSocket open
-    /// (main.cpp:2836); and tapping a discovered WiFi scale while a dead
+    /// (main.cpp:2837); and tapping a discovered WiFi scale while a dead
     /// DecentScaleWifi is current takes main.cpp's type-unchanged re-wire
     /// branch, which does not persist.
     ///

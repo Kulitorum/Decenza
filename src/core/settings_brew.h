@@ -191,7 +191,6 @@ public:
     // Rate = timeSec / milkG from one observed steam. Turns weight-timed steaming on.
     PresetMutationResult tryCalibrateSteamPitcher(int index, const QString& expectedName,
                                                    double milkG, double timeSec);
-    // The selected pitcher's rate.
     double steamRateForNewPitcher() const;
     // Only pitchers with no rate of their own. False (nothing written) when the
     // stored presets could not be read.

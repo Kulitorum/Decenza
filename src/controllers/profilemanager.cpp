@@ -65,8 +65,8 @@ static UploadFailureFollowUp classifyUploadFailure(const QString& reason) {
         return UploadFailureFollowUp::Defer;
     // Queue cleared: flow started mid-upload. A timer retry would fight the
     // shot, and Defer is wrong too: nothing else re-uploads. Frames are indexed
-    // slot writes with no commit step (profile.cpp:1975) under a header that
-    // already declared the new frame COUNT (profile.cpp:1953), so the machine
+    // slot writes with no commit step (profile.cpp:1977) under a header that
+    // already declared the new frame COUNT (profile.cpp:1955), so the machine
     // may now run a MIX of new and previous frames, which the group-head button
     // extracts without the app. ReArm re-uploads via phaseChanged once the
     // machine is Idle/Ready again, never during the flow.
@@ -97,8 +97,6 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
     , m_steamHeaterPolicy(steamHeaterPolicy)
     , m_profileStorage(profileStorage)
 {
-    // Not Sleep: uploadCurrentProfile() defers there, so listing it would only
-    // bounce the pending upload straight back into deferral.
     if (m_machineState) {
         connect(m_machineState, &MachineState::phaseChanged, this, [this]() {
             if (m_profileRestorePending) {
@@ -114,6 +112,8 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
                 m_profileUploadPending = false;
                 return;
             }
+            // Not Sleep: uploadCurrentProfile() defers there, so listing it would only
+            // bounce the pending upload straight back into deferral.
             if (phase == MachineState::Phase::Idle || phase == MachineState::Phase::Ready ||
                 phase == MachineState::Phase::Heating) {
                 DIAG_DEBUG(PROFILES, "ProfileManager") << "Retrying pending profile upload now that the app phase is" << m_machineState->phaseString();
@@ -122,7 +122,6 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
         });
     }
 
-    // Only success resets the counter; a non-retryable reason leaves it alone.
     m_profileUploadRetryTimer.setSingleShot(true);
     connect(&m_profileUploadRetryTimer, &QTimer::timeout, this, [this]() {
         DIAG_DEBUG(PROFILES, "ProfileManager") << "retrying failed profile upload (attempt"
@@ -141,6 +140,7 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
             bool hadPending = m_uploadPendingAfterInFlight;
             m_uploadPendingAfterInFlight = false;
 
+            // Only success resets the counter; a non-retryable reason leaves it alone.
             if (success) {
                 // A communication-failure dialog still up stays: the user
                 // must acknowledge it.

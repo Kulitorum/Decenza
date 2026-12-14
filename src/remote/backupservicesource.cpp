@@ -360,7 +360,7 @@ void NativeBackupServiceSource::startDownloadPreparation(const QString& requestI
     m_backupCopyRequestId = requestId;
     m_backupCopyCancelled = cancelled;
     // The global pool is joined before QCoreApplication dies (Qt 6.12,
-    // qtbase/src/corelib/kernel/qcoreapplication.cpp:959-968).
+    // qtbase/src/corelib/kernel/qcoreapplication.cpp:932).
     QThreadPool::globalInstance()->start(QRunnable::create(
         [self, completionContext, requestId, clientId, operation, destinationPath,
          bundleId, displayName, directory, cancelled, write = std::move(writer)] {

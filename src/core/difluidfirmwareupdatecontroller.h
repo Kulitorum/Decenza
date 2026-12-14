@@ -26,7 +26,7 @@ class RefractometerProxy;
  * under difluid/ in this class's own store. Account state, not a preference: QML never
  * sees it and the settings export (named properties only) never carries it.
  *
- * Protocol and sources: openspec/changes/add-difluid-firmware-update/design.md.
+ * Protocol and sources: openspec/changes/archive/2026-11-29-add-difluid-firmware-update/design.md.
  */
 class DiFluidFirmwareUpdateController : public QObject {
     Q_OBJECT

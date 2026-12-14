@@ -52,7 +52,7 @@ class TranslationManager;
 struct PendingScreensaverMediaTransfer;
 
 struct PendingRequest {
-    QByteArray headerData;          // Only headers stored in memory
+    QByteArray headerData;          // Headers, plus the body for small requests
     qint64 contentLength = -1;
     int headerEnd = -1;
     qint64 bodyReceived = 0;

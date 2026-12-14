@@ -433,8 +433,8 @@ QString markGrindCalibrationAnchor(QSqlDatabase& db, qint64 shotId, const QStrin
 
 // Empty when, in this order (so tests can exercise each gate in isolation):
 // the shot is not espresso; it lacks usable flow samples in the last 2
-// seconds; `settings` or `profileManager` is null; `Settings::scaleType()` is
-// empty; `ProfileManager::baseProfileName()` is empty.
+// seconds; `settings` or `profileManager` is null; the calibration domain's
+// `currentScaleType()` is empty; `ProfileManager::baseProfileName()` is empty.
 QJsonObject buildSawPredictionBlock(Settings* settings,
                                     ProfileManager* profileManager,
                                     const ShotProjection& currentShot);

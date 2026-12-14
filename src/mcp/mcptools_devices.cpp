@@ -347,7 +347,8 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
         },
         "control");
 
-    // Same queued, accepted-not-applied contract as devices_reset_scale_priority.
+    // Same queued, accepted-not-applied contract as devices_reset_scale_priority
+    // (OpenSpec scale-priority-backoff-observe-mode).
     registry->registerTool(
         "devices_set_scale_priority_mode",
         "Set the scale connection-priority backoff policy. 'enforce' (default) latches the link to "

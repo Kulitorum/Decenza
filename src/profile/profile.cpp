@@ -197,7 +197,7 @@ static QVector<ProfileFrame> generatePressureProfileFrames(
     }
 
     if (declineTime > 0) {
-        // As de1app: holdTime here has already lost the rise's 3s.
+        // As de1app: a hold over 3s has already lost the rise's 3s here.
         if (holdTime < 3 && declineTime > 3) {
             ProfileFrame rise;
             rise.name = ProfileFrame::kForcedRiseName;
@@ -414,9 +414,10 @@ QJsonObject Profile::toJsonObject() const {
     // shipped built-ins the ALIAS is the populated side (6 bar would become 0).
     // flow_profile_preinfusion / _preinfusion_time look like aliases of
     // preinfusion_flow_rate / _time but are the flow editor's (settings_2b) values
-    // (the Tcl reader's regex has a \b guard for it). Of 62 built-ins carrying both
-    // pairs, the _time differs in 61 and the rate in 19, so re-deriving would
-    // overwrite the flow editor's settings. Left alone until the direction is settled.
+    // (De1AppTcl::extractValue matches whole keys at brace depth 0, so one never reads
+    // as the other). Of 62 built-ins carrying both pairs, the _time differs in 61 and
+    // the rate in 19, so re-deriving would overwrite the flow editor's settings. Left
+    // alone until the direction is settled.
     obj["tank_desired_water_temperature"] = num(m_tankDesiredWaterTemperature, ProfileJson::TankTemp);
     // Alias required by Decaid.
     obj["tank_temperature"] = obj["tank_desired_water_temperature"];
@@ -500,7 +501,8 @@ QJsonObject Profile::toJsonObject() const {
     // frames saying 93–95 / 6–60 / 9–10 (REC-1 residue). Decenza was its only
     // producer (none of de1app's 88 profiles has one; Decaid keeps ten fields, Visualizer none),
     // so the population is draining; docs/CLAUDE_MD/PROFILE_EDITORS.md has the sunset order.
-    // de1app: integer 0/1/2
+
+    // read_only: de1app's integer 0/1/2
     if (m_readOnly != 0) {
         obj["read_only"] = m_readOnly;
     }

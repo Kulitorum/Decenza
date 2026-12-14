@@ -266,8 +266,8 @@ public:
     // never 0. The delete dialog hides its warning at 0, so a failed check
     // must not read as an all-clear.
     //
-    // Matches the trimmed title case-sensitively, as
-    // ProfileManager::findProfileByTitle does. The LOWER() comparison in the
+    // Case-sensitive like ProfileManager::findProfileByTitle, but trims both
+    // sides, which that lookup does not. The LOWER() comparison in the
     // import-dedup and sibling-relink queries answers a different question —
     // is this the SAME recipe identity.
     Q_INVOKABLE int countRecipesUsingProfile(const QString& profileTitle) const;

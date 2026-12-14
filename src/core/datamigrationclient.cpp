@@ -1283,7 +1283,7 @@ void DataMigrationClient::onShotsReply()
     auto cancelled = std::make_shared<std::atomic_bool>(false);
     m_shotImportCancelled = cancelled;
     // The global pool is joined during application destruction (Qt 6.12,
-    // qtbase/src/corelib/kernel/qcoreapplication.cpp:959-968). Workers only
+    // qtbase/src/corelib/kernel/qcoreapplication.cpp:932). Workers only
     // capture values; the weak client is inspected on the application thread.
     QThreadPool::globalInstance()->start(QRunnable::create(
         [guard, context, directory, dbData, destDbPath, tempDbPath, beforeCount, generation, cancelled] {

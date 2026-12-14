@@ -155,7 +155,7 @@ public:
     Q_INVOKABLE void setZoneOption(const QString& zoneName, const QString& key, const QString& value);
     // Used by "populate from preset".
     Q_INVOKABLE void setZoneItems(const QString& zoneName, const QVariantList& items);
-    // Atomic.
+    // Items and options land in one save and one layoutConfigurationChanged.
     void applyZonePreset(const QString& zoneName, const QVariantList& items,
                          const QVariantMap& options);
     Q_INVOKABLE void resetZoneToDefault(const QString& zoneName);

@@ -283,9 +283,9 @@ public:
 
     QJsonObject toJsonObject() const;
 
-    // Also reached by the registered QVariantMap → ShotProjection converter
-    // (registerMetaTypeConverters()), so a JS object satisfies a
-    // `const ShotProjection&` invokable parameter.
+    // Also backs the registered QVariantMap → ShotProjection converter
+    // (registerMetaTypeConverters()); invokables still go through coerce(),
+    // since that converter is unreliable on QML argument binding.
     static ShotProjection fromVariantMap(const QVariantMap& map);
 
     // Accepts either a ShotProjection gadget or a plain JS object (e.g.

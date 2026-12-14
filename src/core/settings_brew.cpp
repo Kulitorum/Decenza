@@ -544,7 +544,7 @@ void SettingsBrew::setSelectedSteamCup(int index) {
         syncSelectedSteamPitcherTemperature();
         emit selectedSteamPitcherChanged();
     } else {
-        // Re-selecting the same row re-applies it after an external setting change.
+        // Re-selecting the same row re-applies its temperature after an external setting change.
         syncSelectedSteamPitcherTemperature();
     }
 }

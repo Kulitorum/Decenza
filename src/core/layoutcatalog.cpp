@@ -45,7 +45,8 @@ const QHash<QString, QStringList>& readoutOptionSchema() {
 // reachable ONLY by long-press and double-click, and both open it. Override one and the other
 // stays bound to the page; whichever the user leaves empty is the reserved one.
 //
-// A type ABSENT from this table opens its page on TAP, so both gestures are free.
+// The action widgets absent here (history, autofavorites, settings) open their page on TAP,
+// so both gestures are free.
 //
 // Declared here so both editors DERIVE which slot locks and its label (via layoutActionLabels()).
 const QHash<QString, QString>& gestureReservedDestination() {

@@ -370,7 +370,8 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
         // Poll in slices so results reach the device list as each scale answers,
         // and the cancel token is honoured within one slice: a worker pinning a
         // pool thread for the full window hangs quit, since ~QCoreApplication
-        // calls waitForDone() unconditionally (qtbase/src/corelib/kernel/qcoreapplication.cpp:954).
+        // deletes the global pool and ~QThreadPool calls waitForDone()
+        // unconditionally (qcoreapplication.cpp:932, qthreadpool.cpp:484).
         constexpr int kPollSliceMs = 400;
         const int sdk = QNativeInterface::QAndroidApplication::sdkVersion();
         const QElapsedTimer& clock = queuedAt;  // see queuedAt: measured from browse(), not from here

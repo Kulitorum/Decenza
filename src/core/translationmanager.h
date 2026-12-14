@@ -128,11 +128,11 @@ public:
     // (SettingsPage.qml: `asynchronous: false` on the tab Loaders) while SettingsPage's
     // TabBar.onCurrentIndexChanged handler is on the stack. The stack shows sendPostedEvents ->
     // QObject::event -> ~QQmlElement<QQuickPage>: the outgoing page died inside the pump
-    // (DeferredDelete at qobject.cpp:1475-1476), and Qt aborts on destroy-during-handler
+    // (DeferredDelete at qobject.cpp:1476-1477), and Qt aborts on destroy-during-handler
     // (qtdeclarative/src/qml/qml/qqmldata.cpp:415-441).
     //
     // NOT established: which posted event did it. A bare processEvents() normally withholds a
-    // DeferredDelete (qcoreapplication.cpp:1885-1900; levels recorded at qobject.cpp:2546-2569),
+    // DeferredDelete (qcoreapplication.cpp:1862-1880; levels recorded at qobject.cpp:2549-2572),
     // so either one of those exceptions held or another queued event deleted synchronously.
     // Either way, a nested pump under a QML signal handler aborts. Do not reintroduce one.
     Q_INVOKABLE void scanAllStrings();

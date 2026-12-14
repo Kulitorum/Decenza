@@ -259,7 +259,7 @@ void ProfileConverter::updateResourcesQrc()
                 qsizetype lineEnd = content.indexOf('\n', lastEnd);
                 if (lineEnd < 0) lineEnd = content.length();
 
-                    content = content.left(lineStart) + newProfilesSection.trimmed() + content.mid(lineEnd);
+                content = content.left(lineStart) + newProfilesSection.trimmed() + content.mid(lineEnd);
             }
         } else {
             DIAG_WARN(PROFILES, "ProfileConverter") << "Could not find profiles section in resources.qrc";

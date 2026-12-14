@@ -1192,7 +1192,8 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
         }
     }
 
-    // Below every handler so they see the response first.
+    // Below every handler so they see the response first. Handlers above must not
+    // return early, or the read stays pending and is retried after it was answered.
     auto pendingReadIt = m_pendingMMRReads.find(address);
     if (pendingReadIt != m_pendingMMRReads.end()) {
         m_pendingMMRReads.erase(pendingReadIt);

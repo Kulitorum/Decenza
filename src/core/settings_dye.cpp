@@ -466,7 +466,8 @@ void SettingsDye::setDyeBeanWeight(double value) {
         m_dyeBeanWeightCache = value;
         m_settings.setValue("dye/beanWeight", value);
         writeThroughToBag("doseWeightG", value);
-        // Or a later profile load would overwrite it. The condition MIRRORS
+        // The bag dose cache follows the write-through, or a later profile load would
+        // overwrite it. The condition MIRRORS
         // writeThroughToBag's: the cache may only claim a dose actually persisted.
         if (!m_applyingBag && m_bagStorage && bagIdIsSet(activeBagId())) {
             m_activeBagDoseG = value > 0 ? value : 0;
@@ -514,7 +515,6 @@ void SettingsDye::setDyeDrinkEy(double value) {
 }
 
 QString SettingsDye::dyeShotNotes() const {
-    // Legacy key fallback.
     QString notes = m_settings.value("dye/shotNotes", "").toString();
     if (notes.isEmpty()) {
         notes = m_settings.value("dye/espressoNotes", "").toString();

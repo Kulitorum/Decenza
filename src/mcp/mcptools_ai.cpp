@@ -569,7 +569,7 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
         "control", McpTierNiche);
 
     // Own translation units so tests can link them without this file's
-    // MainController/ShotHistoryStorage/BeanBaseClient dependencies.
+    // MainController/ShotHistoryStorage dependencies.
     registerAIConversationTools(registry, mainController ? mainController->aiManager() : nullptr);
 
     registerBeanSearchTool(registry, mainController ? mainController->beanbase() : nullptr,

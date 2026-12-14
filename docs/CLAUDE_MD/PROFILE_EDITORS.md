@@ -180,7 +180,7 @@ three A-Flow built-ins (`default-dark`, `default-like-dflow`, `default-light`), 
 
 **What Decenza does, and why it is right:**
 
-- **Carried** — `Profile::loadFromTclString()` passes it through (`profile.cpp:1183`), so a
+- **Carried** — `Profile::loadFromTclString()` passes it through (`profile.cpp:1185`), so a
   Decenza-written file still means the right thing to de1app and we do not silently clear someone's
   setting.
 - **Compared** — `De1AppTcl::scalarFields()` includes it (`de1apptclfields.cpp:146`), so a built-in

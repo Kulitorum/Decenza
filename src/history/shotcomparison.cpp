@@ -573,7 +573,6 @@ QJsonObject compare(const QList<ShotProjection>& input, qsizetype baseIndex, Met
     out[QStringLiteral("inputs")] = inputs;
     out[QStringLiteral("unchanged")] = unchanged;
 
-    // Metrics
     QJsonArray metricRows;
     for (const MetricDef& def : metricDefs()) {
         const QString key = QLatin1String(def.key);
