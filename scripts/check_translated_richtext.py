@@ -22,28 +22,41 @@ RICH = re.compile(r'textFormat\s*:\s*Text\.(StyledText|RichText)')
 TEXT_BINDING = re.compile(r'\btext\s*:\s*(.+?)(?:\n\s*[a-zA-Z_.]+\s*:|\n\s*\})', re.S)
 
 def blank_comments_and_strings(src: str) -> str:
-    """Same length, with comments and string contents spaced out, so braces in them do not count."""
+    """Same length, with comments and literal string text spaced out, so braces in them do not
+    count. A template literal's ${...} is code and stays."""
     out, i, n = list(src), 0, len(src)
+    blank = lambda a, b: [out.__setitem__(k, " ") for k in range(a, b) if out[k] != "\n"]
     while i < n:
         if src.startswith("//", i):
             j = src.find("\n", i)
             j = n if j < 0 else j
+            blank(i, j)
         elif src.startswith("/*", i):
             j = src.find("*/", i + 2)
             j = n if j < 0 else j + 2
-        elif src[i] in "\"'`":
+            blank(i, j)
+        elif src[i] in "\"'":
+            # Ends at a newline at the latest: a quote inside a regex literal must not
+            # swallow the rest of the file.
             j = i + 1
-            # A quote string ends at a newline at the latest: a quote inside a regex literal
-            # must not swallow the rest of the file.
-            while j < n and src[j] != src[i] and (src[i] == "`" or src[j] != "\n"):
+            while j < n and src[j] != src[i] and src[j] != "\n":
+                j += 2 if src[j] == "\\" else 1
+            j = min(n, j + 1)
+            blank(i, j)
+        elif src[i] == "`":
+            j = i + 1
+            while j < n and src[j] != "`":
+                if src.startswith("${", j):
+                    depth, j = 1, j + 2
+                    while j < n and depth:
+                        depth += {"{": 1, "}": -1}.get(src[j], 0)
+                        j += 1
+                    continue
+                out[j] = " " if src[j] != "\n" else "\n"
                 j += 2 if src[j] == "\\" else 1
             j = min(n, j + 1)
         else:
-            i += 1
-            continue
-        for k in range(i, j):
-            if out[k] != "\n":
-                out[k] = " "
+            j = i + 1
         i = j
     return "".join(out)
 
