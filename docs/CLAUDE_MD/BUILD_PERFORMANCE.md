@@ -587,7 +587,7 @@ strength of a real runtime failure, and this document repeated it as an unexplai
 qmlcachegen defect. PR Kulitorum/Decenza#1714 established there was no defect: the failure was the
 cross-file cache staleness described above — `Theme.qml` recompiled typed while
 every caller's cached unit still called it as `var`. All seven are annotated now.
-See `qml/Theme.qml:413`, which keeps the account so the ban is not reinstated from
+See `qml/Theme.qml:333`, which keeps the account so the ban is not reinstated from
 memory. **An unexplained mechanism is a reason to keep investigating, not a reason
 to write a ban into a reference doc.**
 

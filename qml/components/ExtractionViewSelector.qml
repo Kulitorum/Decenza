@@ -1,8 +1,5 @@
-// The option-card Repeater delegate reads this file's `selectorDialog` id; Bound makes
-// it statically resolvable. The delegate declares its injected `model` role required in
-// the same edit -- without that, Bound stops role injection and both option cards render
-// blank at RUNTIME, silently. (The four `layer.effect` blocks read only `Theme`, a
-// singleton, so they need nothing from the pragma.)
+// Bound: the option-card delegate reads `selectorDialog`. It declares `model` required, or
+// both cards silently render blank at runtime.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -11,7 +8,7 @@ import QtQuick.Layouts
 import QtQuick.Effects
 import Decenza
 
-// Dialog for selecting espresso extraction view mode: Shot Chart or Cup Fill.
+// Extraction view: Shot Chart or Cup Fill.
 DecenzaDialog {
     id: selectorDialog
 
@@ -33,7 +30,6 @@ DecenzaDialog {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width * 0.85, Theme.scaled(360))
-    // Let the Dialog auto-size vertically from content
     padding: 0
 
     background: Rectangle {
@@ -50,14 +46,14 @@ DecenzaDialog {
         id: contentColumn
         spacing: Theme.spacingSmall
 
-        // Title (moved from header to content so it's part of the measured layout)
+        // Title, in the content so it is part of the measured layout
         Text {
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: Theme.spacingMedium
             text: selectorDialog.title
             color: Theme.textColor
             font: Theme.subtitleFont
-            Accessible.ignored: true  // Dialog.title already announces this
+            Accessible.ignored: true  // Dialog.title announces it
         }
 
         Repeater {
@@ -183,8 +179,7 @@ DecenzaDialog {
             color: Theme.borderColor
         }
 
-        // Display options. These three cards were written out longhand — 200 lines of
-        // near-identical checkbox markup — before GraphOptionToggleCard existed.
+        // Display options
         GraphOptionToggleCard {
             SettingsSearch.route: "extractionView"
             SettingsSearch.title: TranslationManager.translate("espresso.viewSelector.showPhaseIndicator", "Show Phase Indicator")
@@ -205,8 +200,7 @@ DecenzaDialog {
             onToggled: (enabled) => selectorDialog.statsToggled(enabled)
         }
 
-        // Chart-only options. Both write settings every graph binds to, so the live graph
-        // behind the dialog re-renders as they change.
+        // Chart-only options; the live graph behind the dialog re-renders as they change.
         GraphOptionToggleCard {
             Layout.topMargin: Theme.spacingSmall
             visible: selectorDialog.currentMode === "chart"

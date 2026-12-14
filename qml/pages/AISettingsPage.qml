@@ -1,5 +1,3 @@
-// Both the dedicated AI page and the Settings tab use the same controls and
-// host-backed service contract.
 pragma ComponentBehavior: Bound
 
 import QtQuick

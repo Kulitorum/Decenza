@@ -1,7 +1,5 @@
-// The two extraction-view Components read this file's `espressoPage` id; Bound makes it
-// statically resolvable. Neither takes an injected model role, so nothing here needs a
-// `required property`. (The `layer.effect` blocks read only `Theme`, a singleton, so
-// they need nothing from the pragma.)
+// The two extraction-view Components read `espressoPage`. Neither takes an injected
+// model role, so nothing here needs a `required property`.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -14,9 +12,7 @@ import "../components/OperationNavigationPolicy.js" as NavigationPolicy
 
 T.Page {
     id: espressoPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
+    // Declarative so it re-evaluates on a language change.
     readonly property string pageTitle: ProfileService.currentProfileSummary.name || ""
 
     objectName: "espressoPage"
@@ -31,7 +27,7 @@ T.Page {
                                                MachineState.phase === MachineState.Phase.Pouring
     readonly property bool machineActionPending: Object.keys(pendingMachineActions).length > 0
 
-    // Frame name shown in the phase pill; updated on every frame change.
+    // Frame name shown in the phase pill.
     property string displayedFrameName: ""
     property var pendingMachineActions: ({})
 
@@ -40,7 +36,6 @@ T.Page {
     // Number of cases getAccessibilityValue() answers; keep in step with its switch.
     readonly property int accessibilityValueCount: 7
 
-    // Enable keyboard focus for the page
     focus: true
 
     StackView.onActivated: {
@@ -48,7 +43,6 @@ T.Page {
         espressoBackButton.forceActiveFocus()
     }
 
-    // Accessibility: get current value for announcement
     function getAccessibilityValue(index) {
         switch (index) {
             case 0: // Frame
@@ -74,7 +68,6 @@ T.Page {
         }
     }
 
-    // Accessibility: announce next value
     function announceNextValue() {
         accessibilityValueIndex = (accessibilityValueIndex + 1) % accessibilityValueCount
         if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
@@ -82,7 +75,6 @@ T.Page {
         }
     }
 
-    // Accessibility: announce previous value
     function announcePreviousValue() {
         accessibilityValueIndex = (accessibilityValueIndex - 1 + accessibilityValueCount) % accessibilityValueCount
         if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
@@ -90,7 +82,6 @@ T.Page {
         }
     }
 
-    // Accessibility: announce full status
     function announceFullStatus() {
         if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
             let status = TranslationManager.translate("espresso.accessible.shotStatus", "Shot status.") + " "
@@ -163,11 +154,9 @@ T.Page {
     }
     StatusToast { id: actionToast; error: true }
 
-    // Keyboard shortcuts to stop and go back
     Keys.onEscapePressed: espressoPage.stopAndGoBack()
     Keys.onSpacePressed: espressoPage.stopAndGoBack()
 
-    // Additional keyboard navigation for accessibility
     Keys.onPressed: function(event) {
         if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
             if (event.key === Qt.Key_Left) {
@@ -181,7 +170,6 @@ T.Page {
                 event.accepted = true
             }
         }
-        // Backspace also goes back
         if (event.key === Qt.Key_Backspace) {
             espressoPage.stopAndGoBack()
             event.accepted = true
@@ -190,12 +178,10 @@ T.Page {
 
     // ========== ACCESSIBILITY ANNOUNCEMENTS ==========
 
-    // Helper to check if accessibility announcements are enabled
     function accessibilityEnabled() {
         return typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled
     }
 
-    // Get phase announcement text
     function getPhaseAnnouncement(phase) {
         switch (phase) {
             case MachineState.Phase.EspressoPreheating:
@@ -327,11 +313,9 @@ T.Page {
         }
     }
 
-    // Extraction view mode setting
     readonly property string extractionViewMode: RecipeContext.preferences.espressoExtractionView || "chart"
     readonly property bool showPhaseIndicator: RecipeContext.preferences.espressoShowPhaseIndicator !== false
     readonly property bool showStats: RecipeContext.preferences.espressoShowStats !== false
-    // Shared with the shot page via the same setting.
 
     PortalReadout {
         id: portalReadout
@@ -389,7 +373,6 @@ T.Page {
         }
     }
 
-    // View mode selector button (top-right)
     Rectangle {
         id: viewModeButton
         anchors.top: parent.top
@@ -436,7 +419,6 @@ T.Page {
         }
     }
 
-    // View selector dialog
     ExtractionViewSelector {
         id: viewSelectorDialog
         enabled: viewPreferenceWrite.ready
@@ -454,7 +436,6 @@ T.Page {
         }
     }
 
-    // Phase indicator (centered over chart, top-left over cup fill)
     Rectangle {
         id: statusBanner
         anchors.top: parent.top
@@ -510,8 +491,7 @@ T.Page {
                         case MachineState.Phase.Preinfusion:
                         case MachineState.Phase.Pouring:
                         case MachineState.Phase.Ending:
-                            // Show frame name if available (advanced/flow profiles),
-                            // fall back to generic phase name
+                            // Frame names exist for advanced/flow profiles.
                             let frameName = espressoPage.displayedFrameName
                             if (frameName)
                                 return frameName
@@ -532,7 +512,6 @@ T.Page {
         }
     }
 
-    // Frame transition notification (anchored next to phase pill)
     Rectangle {
         id: frameTransitionPill
         Accessible.ignored: true
@@ -590,7 +569,6 @@ T.Page {
         }
     }
 
-    // Stop button for headless machines (prominently placed above info bar)
     Rectangle {
         id: espressoStopButton
         anchors.horizontalCenter: parent.horizontalCenter
@@ -666,7 +644,6 @@ T.Page {
         onClicked: espressoPage.requestMachineAction("skip-drink-step")
     }
 
-    // Tappable legend to toggle graph lines (only visible in chart mode)
     GraphLegend {
         id: graphLegend
         liveMode: true
@@ -678,7 +655,6 @@ T.Page {
         anchors.bottomMargin: Theme.spacingSmall
     }
 
-    // Bottom info bar with live values
     Rectangle {
         id: infoBar
         anchors.bottom: parent.bottom
@@ -753,7 +729,6 @@ T.Page {
                 }
             }
 
-            // Timer
             ColumnLayout {
                 id: timeColumn
                 visible: espressoPage.showStats
@@ -791,7 +766,6 @@ T.Page {
                 opacity: 0.3
             }
 
-            // Pressure
             ColumnLayout {
                 id: pressureColumn
                 visible: espressoPage.showStats
@@ -835,7 +809,6 @@ T.Page {
                 }
             }
 
-            // Flow
             ColumnLayout {
                 id: flowColumn
                 visible: espressoPage.showStats
@@ -879,7 +852,6 @@ T.Page {
                 }
             }
 
-            // Temperature
             ColumnLayout {
                 id: temperatureColumn
                 visible: espressoPage.showStats
@@ -943,14 +915,12 @@ T.Page {
                 opacity: 0.3
             }
 
-            // Weight or Volume with progress
             ColumnLayout {
                 id: weightVolumeColumn
                 Layout.fillWidth: true
                 Layout.minimumWidth: Theme.scaled(96)
                 spacing: Theme.scaled(4)
 
-                // Show volume display when only volume target is set (no weight target)
                 // A drink's hot water shown in the cup view: the readout follows the water.
                 readonly property bool waterMode: MachineState.phase === MachineState.Phase.HotWater
                 readonly property bool isVolumeMode: !waterMode && MachineState.targetVolume > 0 && MachineState.targetWeight <= 0
@@ -1110,7 +1080,6 @@ T.Page {
             var deltaY = mouse.y - startY
             var threshold = 50
 
-            // Horizontal swipe (left or right)
             if (Math.abs(deltaX) > threshold && Math.abs(deltaX) > Math.abs(deltaY)) {
                 swiped = true
                 if (deltaX > 0) {
@@ -1162,7 +1131,6 @@ T.Page {
             var deltaY = mouse.y - startY
             var threshold = 50
 
-            // Swipe gesture for accessibility navigation
             if (Math.abs(deltaX) > threshold && Math.abs(deltaX) > Math.abs(deltaY)) {
                 if (deltaX > 0) {
                     espressoPage.announceNextValue()

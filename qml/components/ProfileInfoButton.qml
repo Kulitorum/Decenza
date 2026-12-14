@@ -1,17 +1,14 @@
 import QtQuick
 import Decenza
 
-// A small (i) info button that can be placed next to any profile name
-// Emits clicked() signal - parent handles navigation to ProfileInfoPage
+// An (i) button beside a profile name; the parent handles clicked().
 
 Item {
     id: root
 
-    // Profile to show info for
     property string profileFilename: ""
     property string profileName: ""
 
-    // Size
     property real buttonSize: Theme.scaled(28)
 
     width: buttonSize
@@ -43,10 +40,9 @@ Item {
             font.pixelSize: Theme.scaled(14)
             font.bold: true
             font.italic: true
-            // No family: inherits the bundled application font (Decenza Sans).
-            // Was `font.family: "serif"`, a generic alias no platform provides
-            // as a real family, which made Qt run a full font-alias sweep
-            // (~45 ms, with a warning) and then fall back to a host font.
+            // No family: inherits Decenza Sans. A generic alias like "serif" makes
+            // Qt run a full font-alias sweep (~45 ms, with a warning), then fall
+            // back to a host font.
             color: Theme.primaryColor
             Accessible.ignored: true
         }

@@ -6,7 +6,6 @@ import Decenza
 Item {
     id: updateTab
 
-    // Easter egg: tap version card 7 times to enable translation upload
     property int versionTapCount: 0
     property var lastTapTime: 0
     property string translationUploadRequestId: ""
@@ -157,9 +156,8 @@ Item {
                         color: Theme.insetBackgroundColor
                         radius: Theme.scaled(8)
 
-                        // Centered within the region left of the Manual button
-                        // (not the whole card) so long platform strings / large
-                        // text scaling can never collide with the button.
+                        // Centred left of the Manual button, not the whole card, so long platform strings
+                        // or large text scaling never collide with it.
                         ColumnLayout {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left
@@ -200,11 +198,8 @@ Item {
                             }
                         }
 
-                        // Easter egg: tap 7 times to enable translation upload.
-                        // Bounds stop at the Manual button's left edge so the two
-                        // accessible elements never overlap — ACCESSIBILITY.md
-                        // forbids nesting accessible elements (TalkBack would
-                        // otherwise expose only one).
+                        // Easter egg: tap 7 times to enable translation upload. Bounds stop at the Manual
+                        // button so the two accessible elements never nest (ACCESSIBILITY.md).
                         AccessibleMouseArea {
                             anchors.left: parent.left
                             anchors.top: parent.top
@@ -216,7 +211,6 @@ Item {
                             enabled: UpdateService.ready && updateTab.translationUploadRequestId.length === 0
                             onAccessibleClicked: {
                                 var now = Date.now()
-                                // Reset counter if more than 2 seconds since last tap
                                 if (now - updateTab.lastTapTime > 2000) {
                                     updateTab.versionTapCount = 0
                                 }
@@ -234,12 +228,6 @@ Item {
                             }
                         }
 
-                        // Opens the user manual (GitHub wiki) in the default
-                        // browser. AccessibleButton (a Control) gives keyboard
-                        // Tab focus, announce-first screen-reader behavior and
-                        // press feedback for free; its bounds are disjoint from
-                        // the easter-egg area above, which is anchored to stop at
-                        // this button's left edge.
                         AccessibleButton {
                             id: manualButton
                             anchors.right: parent.right
@@ -525,9 +513,8 @@ Item {
 
                 Item { Layout.fillWidth: true }
 
-                // False while the status area shows its own progress UI, and
-                // on platforms where canCheckForUpdates is false (e.g. iOS,
-                // which handles app updates through the App Store).
+                // False while the status area shows its own progress UI, and where
+                // canCheckForUpdates is false (iOS updates through the App Store).
                 readonly property bool idleState: updateTab.app.canCheckForUpdates
                                                   && !updateTab.app.checking
                                                   && !updateTab.app.downloading
@@ -538,11 +525,8 @@ Item {
                     accessibleName: TranslationManager.translate("settings.update.checkNowAccessible", "Check for app and scale firmware updates")
                     visible: parent.idleState
                     enabled: UpdateService.ready && !updateTab.app.checking && updateTab.updateRequestId === ""
-                    // Also refreshes the HDS scale-firmware catalog — this
-                    // is the one manual "check now" for both software
-                    // kinds the app tracks. This page's own status UI only
-                    // reflects the app-update half; the scale-firmware
-                    // half surfaces on the Connections tab.
+                    // Also refreshes the HDS scale-firmware catalog; that half's status shows on the
+                    // Connections tab.
                     onClicked: updateTab.requestUpdate("checkAll")
                 }
 
@@ -614,7 +598,6 @@ Item {
                                                  : ""
                                     let msg = TranslationManager.translate("settings.update.updateavailable", "Update available:") +
                                            " v" + updateTab.app.latestVersion + betaTag + buildTag
-                                    // Add platform-specific note for iOS
                                     if (Qt.platform.os === "ios") {
                                         msg += "\n" + TranslationManager.translate("settings.update.appstoreupdate", "Update via App Store")
                                     }
@@ -755,18 +738,11 @@ Item {
                         TextArea {
                             width: inlineNotesScrollView.width
                             readOnly: true
-                            // Release notes are remote GitHub markdown and routinely contain
-                            // emoji. Rendered as plain text, a colour emoji reaches Apple Color
-                            // Emoji -> CopyEmojiImage -> ImageIO PNG decode, which crashes the
-                            // render thread on macOS. Route them through the SVG emoji path
-                            // instead, exactly as every other externally-sourced string does.
-                            //
-                            // Markdown -> HTML FIRST, then inject emoji, then render as
-                            // RichText. Rewriting emoji before the markdown parse truncates the
-                            // document at the first emoji (see markdownrenderer.h); doing it
-                            // after means the parser never sees an <img>. allowMarkup is safe
-                            // because toHtml() escapes text content AND parses with
-                            // MarkdownNoHTML, so raw HTML in the notes cannot become markup.
+                            // Remote markdown routinely carries emoji; as plain text a colour emoji crashes the
+                            // macOS render thread (Apple Color Emoji -> CopyEmojiImage -> ImageIO PNG decode).
+                            // Markdown -> HTML first, then inject emoji: rewriting before the parse truncates the
+                            // document at the first emoji (markdownrenderer.h). allowMarkup is safe because
+                            // toHtml() escapes text and parses with MarkdownNoHTML.
                             textFormat: TextEdit.RichText
                             text: Theme.replaceEmojiWithImg(
                                       releaseNotesContent.html,
@@ -797,7 +773,6 @@ Item {
         }
     }
 
-    // Firmware update dialog (full-screen) — hosts the SettingsFirmwareTab panel
     DecenzaDialog {
         id: firmwareDialog
         inhibitScreensaver: true
@@ -808,10 +783,8 @@ Item {
         modal: true
         dim: true
         padding: 0
-        // Block Escape while a flash is in progress — otherwise the user can
-        // dismiss the dialog and lose sight of the progress UI while the BLE
-        // upload keeps running in the background. The close (×) button is
-        // gated the same way below.
+        // Block Escape while flashing: the BLE upload keeps running if the dialog is
+        // dismissed. The close button is gated the same way.
         readonly property SettingsFirmwareTab firmwarePanel: firmwarePanelLoader.item as SettingsFirmwareTab
 
         closePolicy: (firmwareDialog.firmwarePanel && firmwareDialog.firmwarePanel.isFlashing)
@@ -874,7 +847,7 @@ Item {
                 }
             }
 
-            // Firmware panel content (lazy-loaded on first open, stays loaded)
+            // Firmware panel content
             Loader {
                 id: firmwarePanelLoader
                 Layout.fillWidth: true
@@ -887,7 +860,6 @@ Item {
         }
     }
 
-    // Release notes popup
     DecenzaDialog {
         id: releaseNotesPopup
         modal: true
@@ -968,11 +940,7 @@ Item {
                         id: notesText
                         width: notesScrollView.width
                         readOnly: true
-                        // Same treatment as the inline notes above. This one was missed and
-                        // was still rendering release notes as PLAIN TEXT — the exact crash
-                        // path main.cpp describes (a colour emoji reaching the platform
-                        // renderer takes down the macOS render thread), and the site that
-                        // comment calls "the remaining exposure".
+                        // Same emoji treatment as the inline notes above (crash path in main.cpp).
                         textFormat: TextEdit.RichText
                         text: Theme.replaceEmojiWithImg(
                                   releaseNotesContent.html,
@@ -1001,7 +969,6 @@ Item {
         }
     }
 
-    // Toast for Easter egg feedback
     Rectangle {
         id: translationUploadToast
         anchors.horizontalCenter: parent.horizontalCenter
@@ -1038,7 +1005,6 @@ Item {
         }
     }
 
-    // Donate dialog
     DecenzaDialog {
         id: donateDialog
         parent: Overlay.overlay

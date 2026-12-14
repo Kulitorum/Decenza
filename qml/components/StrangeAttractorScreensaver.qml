@@ -13,7 +13,6 @@ Item {
         color: "black"
     }
 
-    // Strange attractor renderer
     StrangeAttractorRenderer {
         id: renderer
         anchors.fill: parent
@@ -21,7 +20,6 @@ Item {
         pointsPerFrame: root.pointsPerFrame
     }
 
-    // Subtle attractor name in corner (fades out)
     Text {
         id: attractorLabel
         anchors.bottom: parent.bottom
@@ -42,7 +40,6 @@ Item {
             running: true
         }
 
-        // Restart fade animation when attractor changes
         Connections {
             target: renderer
             function onAttractorNameChanged() {
@@ -52,7 +49,7 @@ Item {
         }
     }
 
-    // Reset on double-tap for a new attractor
+    // Double-tap for a new attractor
     MouseArea {
         anchors.fill: parent
         onDoubleClicked: {

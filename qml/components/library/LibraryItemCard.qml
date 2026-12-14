@@ -1,8 +1,6 @@
-// The four `sourceComponent: Component { ... }` previews read this file's `card` id for
-// every input they draw; Bound makes it statically resolvable. The layout
-// preview's status-bar Repeater takes no `required property` of its own: its
-// LayoutItemDelegate base type already declares `modelData` required, and a base
-// type's required property is still bound by the view.
+// Bound lets the `sourceComponent` previews resolve `card` statically. The status-bar
+// Repeater's delegate needs no `required property`: its LayoutItemDelegate base
+// already declares `modelData` required.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -17,7 +15,7 @@ Rectangle {
     property int displayMode: 0  // 0=full preview, 1=compact list
     property bool isSelected: false
     property bool showBadge: true
-    property bool livePreview: false  // When true, always render live (for thumbnail capture)
+    property bool livePreview: false  // Always render live, for thumbnail capture
 
     width: parent ? parent.width : 100
     visible: !(displayMode === 1 && entryType !== "item" && entryType !== "theme")
@@ -26,16 +24,13 @@ Rectangle {
         if (displayMode === 1) {
             return Theme.bottomBarHeight
         }
-        // Full preview mode
         if (entryType === "item") {
             return Theme.scaled(120)
         }
         if (entryType === "zone") {
             if (isBarZone) {
-                // Bar zones use natural implicit width, just need bar height
                 return Theme.bottomBarHeight + Theme.scaled(8)
             }
-            // Center zones: scale by width, derive height from aspect ratio
             let refW = Theme.scaled(800)
             let availW = (width > 0 ? width : 100) - Theme.scaled(8)
             let s = Math.min(1.0, availW / refW)
@@ -45,7 +40,7 @@ Rectangle {
             return Theme.scaled(160)
         }
         if (entryType === "theme") {
-            // 3:2 aspect ratio matching thumbnail (300x200)
+            // Matches the 300x200 thumbnail
             let tw = (width > 0 ? width : 100) - Theme.scaled(8)
             return tw * 2 / 3 + Theme.scaled(8)
         }
@@ -81,7 +76,6 @@ Rectangle {
     readonly property bool previewMissing: !livePreview && (!hasThumbnail || thumbnailFailed)
         && (entryType === "theme" || !hasPreviewData)
 
-    // Entry data helpers
     readonly property string entryType: entryData.type || ""
     readonly property var entryItemData: {
         var d = entryData.data || {}
@@ -93,7 +87,6 @@ Rectangle {
     }
     readonly property string itemContent: entryItemData.content || ""
 
-    // Zone name for zone entries
     readonly property string entryZoneName: {
         var d = entryData.data || {}
         return d.zoneName || ""
@@ -108,7 +101,6 @@ Rectangle {
                                        entryZoneName.startsWith("bottom") ||
                                        entryZoneName === "statusBar"
 
-    // Layout zone items for layout entries
     readonly property var layoutZones: {
         var d = entryData.data || {}
         var layout = d.layout || {}
@@ -123,7 +115,7 @@ Rectangle {
     readonly property var layoutBottomLeftItems: layoutZones.bottomLeft || []
     readonly property var layoutBottomRightItems: layoutZones.bottomRight || []
 
-    // Preview model data - compile action types for CustomItem rendering
+    // Action tiles are compiled before CustomItem can render them
     readonly property var previewModelData: {
         var src = entryItemData
         var d = {}
@@ -163,7 +155,6 @@ Rectangle {
         anchors.margins: Theme.scaled(4)
         implicitHeight: Theme.scaled(36)
 
-        // Type badge (small, top-left corner overlay)
         Rectangle {
             id: typeBadge
             visible: card.showBadge
@@ -187,7 +178,6 @@ Rectangle {
             }
         }
 
-        // Thumbnail image (server or local)
         Image {
             id: fullThumbnail
             visible: card.hasThumbnail
@@ -211,7 +201,7 @@ Rectangle {
             wrapMode: Text.WordWrap
         }
 
-        // Theme name overlay (bottom of thumbnail)
+        // Theme name overlay
         Rectangle {
             visible: card.entryType === "theme" && card.entryThemeName !== ""
             anchors.left: parent.left
@@ -235,7 +225,7 @@ Rectangle {
             }
         }
 
-        // Item preview — only instantiated when needed (no thumbnail, or livePreview for capture)
+        // Item preview
         Loader {
             active: card.displayMode === 0 && card.entryType === "item" && card.useLivePreview
             anchors.fill: parent
@@ -247,7 +237,7 @@ Rectangle {
             }
         }
 
-        // Zone preview — only instantiated when needed
+        // Zone preview
         Loader {
             active: card.displayMode === 0 && card.entryType === "zone" && card.useLivePreview
             anchors.fill: parent
@@ -275,7 +265,7 @@ Rectangle {
             }
         }
 
-        // Layout preview — only instantiated when needed (heaviest component)
+        // Layout preview
         Loader {
             active: card.displayMode === 0 && card.entryType === "layout" && card.useLivePreview
             anchors.fill: parent
@@ -405,7 +395,7 @@ Rectangle {
         visible: card.displayMode === 1 && card.entryType === "item"
         anchors.fill: parent
 
-        // Type badge overlay
+        // Type badge
         Rectangle {
             visible: card.showBadge
             z: 1
@@ -442,7 +432,7 @@ Rectangle {
             sourceSize.height: height * Screen.devicePixelRatio
         }
 
-        // Item preview — only instantiated when no thumbnail
+        // Item preview
         Loader {
             active: card.displayMode === 1 && card.entryType === "item" && card.useLivePreview
             anchors.fill: parent
@@ -483,7 +473,6 @@ Rectangle {
             }
         }
 
-        // Compact thumbnail for themes
         Image {
             id: compactThemeThumbnail
             visible: card.entryType === "theme" && card.hasThumbnail
@@ -535,8 +524,6 @@ Rectangle {
     signal clicked()
     signal doubleClicked()
 
-    // Chip/short names from the single C++ catalog (shared with the layout
-    // editor); unknown types fall back to the raw type string.
     function getItemDisplayName(type) {
         var e = LayoutService.widgetChipNames()[type]
         return e ? TranslationManager.translate(e.key, e.fallback) : type

@@ -2,17 +2,14 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// One upload destination on the Shot Upload tab: name and on/off switch, a
-// one-line description, the account status, then the destination's own content.
-// A SettingsCard, so each instance on the tab is a settings-search result.
+// A SettingsCard, so each destination on the tab is a settings-search result.
 SettingsCard {
     id: root
 
     property bool switchedOn
     property string statusText
     property color statusColor: Theme.textSecondaryColor
-    // An instance's children go below the status. `content` is assigned explicitly below so
-    // this card's own rows do not land here too.
+    // `content` is assigned explicitly below so this card's own rows do not land here.
     default property alias destinationContent: contentColumn.data
 
     signal switchToggled(bool on)

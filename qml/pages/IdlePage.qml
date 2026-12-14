@@ -1,6 +1,5 @@
-// Loader/sourceComponent blocks below are nested components, so `idlePage` and the other ids
-// in this file are not statically resolvable inside them without this pragma. There is no
-// Repeater or delegate in this file, so no `required property` is needed.
+// Bound: Loader sourceComponents reference outer ids. No Repeater or delegate here, so no
+// `required property` is needed.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -15,9 +14,7 @@ import "../components/layout/PillFit.js" as PillFit
 
 T.Page {
     id: idlePage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
+    // Declarative so it re-evaluates on a language change.
     readonly property string pageTitle: TranslationManager.translate("idle.pageTitle", "Idle")
 
     objectName: "idlePage"
@@ -31,14 +28,11 @@ T.Page {
                 && AccessibilityManager.enabled)
             AccessibilityManager.announce(text, true)
     }
-    // Exposed so the global Brew Settings dialog (main.qml) can source the live
-    // empty-scale virtual zero while this is the current page.
-    readonly property real scaleVirtualZero: beanCapture.virtualZero
     background: ThemedPageBackground {}
 
     StackView.onActivated: {
-        // Safety net: if a picker popup was destroyed while open (e.g. a layout
-        // rebuild) its onClosed never fired, so clear any leftover slide offset.
+        // A picker popup destroyed while open (e.g. a layout rebuild) never fired
+        // onClosed, so clear any leftover slide offset.
         idlePage.releasePanelClearance()
         if (AppShell.pendingBrewDialog) {
             AppShell.pendingBrewDialog = false
@@ -46,9 +40,9 @@ T.Page {
         }
     }
 
-    // Developer shortcut: hold the top-right corner for 5 seconds to simulate a completed shot.
+    // Developer shortcut: hold the top-right corner to simulate a completed shot.
     // Simulation Mode only: it saves into the real shot history and clears the
-    // current shot notes, and an 80x80 corner is easy to hold by accident on a release tablet.
+    // current shot notes, and the corner is easy to hold by accident on a release tablet.
     Item {
         // DE1Device.simulationMode is the live state; Settings.app.simulationMode is the
         // choice for the next launch, and Ctrl+D changes only the device's.
@@ -80,7 +74,7 @@ T.Page {
     // Layout configuration
     // ============================================================
 
-    // Parse the same host-backed layout snapshot used by StatusBar and the layout editors.
+    // Same host-backed snapshot StatusBar and the layout editors use.
     property var layoutConfig: {
         var raw = LayoutService.layoutConfiguration
         try {
@@ -97,42 +91,33 @@ T.Page {
     property var centerMiddleItems: layoutConfig.zones ? (layoutConfig.zones.centerMiddle || []) : []
     property var bottomLeftItems: layoutConfig.zones ? (layoutConfig.zones.bottomLeft || []) : []
     property var bottomRightItems: layoutConfig.zones ? (layoutConfig.zones.bottomRight || []) : []
-    // Lower-mid bar: optional full-width band above the bottom action bar.
     property var lowerMidBarItems: layoutConfig.zones ? (layoutConfig.zones.lowerMidBar || []) : []
 
-    // Use the canonical LayoutSnapshot defaults shared with LayoutPreview. Reading
-    // layoutConfig also makes these method-backed bindings refresh with the snapshot.
+    // Reading layoutConfig makes these method-backed bindings refresh with the snapshot.
     property int centerStatusYOffset: { var d = layoutConfig; return LayoutService.getZoneYOffset("centerStatus") }
     property int centerTopYOffset: { var d = layoutConfig; return LayoutService.getZoneYOffset("centerTop") }
     property int centerMiddleYOffset: { var d = layoutConfig; return LayoutService.getZoneYOffset("centerMiddle") }
 
-    // Center zone scales (user-configurable sizing)
     property real centerStatusScale: { var d = layoutConfig; return LayoutService.getZoneScale("centerStatus") }
     property real centerTopScale: { var d = layoutConfig; return LayoutService.getZoneScale("centerTop") }
     property real centerMiddleScale: { var d = layoutConfig; return LayoutService.getZoneScale("centerMiddle") }
 
-    // Per-zone options map ({} when a zone has none). Every zone rendered here reads its
-    // distribution / alignment / style / itemSize through this one accessor, so the idle
-    // screen honors the same options LayoutPreview shows. Zones must be wired explicitly:
-    // an unpassed option silently falls back to the zone component's default, which is how
-    // the top/bottom bars ignored distribution/alignment/style before.
+    // Every zone must be wired to its options explicitly: an unpassed option silently
+    // falls back to the zone component's default, not what LayoutPreview shows.
     function zoneOpts(zone: string): var {
         return (layoutConfig.zoneOptions && layoutConfig.zoneOptions[zone]) || ({})
     }
 
-    // Per-zone item size ("compact" | "large"); bars grow to fit large items.
+    // "compact" | "large"; bars grow to fit large items.
     function zoneItemSize(zone: string): string {
         return zoneOpts(zone).itemSize || "compact"
     }
 
     // ============================================================
     // Transient panel clearance (idle-page-panel-clearance)
-    // A floating quick-picker popup makes room by sliding the OTHER idle content
-    // out of its way — the popup itself never moves. Direction follows the popup's
-    // position, so a picker works in ANY bar zone: a popup in the lower half lifts
-    // the content above it UP; one in the upper half pushes the content below it
-    // DOWN. Restores on close. A transient view offset only — it never touches
-    // saved zone config.
+    // A quick-picker popup makes room by sliding the OTHER idle content, never
+    // itself: a lower-half popup lifts the content UP, an upper-half one pushes it
+    // DOWN. A view offset only; saved zone config is untouched.
     // ============================================================
     property real bottomPanelClearance: 0   // content above slides up (lower-half popup)
     property real topPanelClearance: 0      // content below slides down (upper-half popup)
@@ -142,21 +127,14 @@ T.Page {
         Math.max(0, idlePage.height - Theme.statusBarHeight - Theme.bottomBarHeight - Theme.scaled(120))
 
     // Un-offset extents of the movable idle content (read raw so the test can't
-    // feed back into the offset it produces). The center column's top is its own y.
+    // feed back into the offset it produces).
     //
-    // lowerMidBarBottom is SOLVED, not a constant: it is the band's rest position
-    // (bottomBar.y displaced by the user's signed zone Y-offset) except when the
-    // centre column crowds the band, where it descends toward the bar. So this
-    // extent moves with crowding, by up to the whole offset — reading bottomBar.y
-    // flat would mis-measure in whichever direction that offset points, and reading
-    // a fixed rest position would mis-measure whenever the band has slid.
+    // Uses the SOLVED lowerMidBarBottom, which descends when the column crowds the
+    // band; bottomBar.y or the rest position would mis-measure once it slides. The
+    // squeeze moves only the band's top edge, so it does not affect this.
     //
-    // The squeeze itself still does not affect it: shrinking moves the band's TOP
-    // edge, and this is its bottom.
-    //
-    // This is the band's BOX bottom, not the bottom of what it paints — the very
-    // distinction the squeeze turns on elsewhere. Deliberate here: over-requesting
-    // clearance for a popup is safe, under-requesting is not.
+    // The band's BOX bottom, not its painted bottom: over-requesting clearance for
+    // a popup is safe, under-requesting is not.
     readonly property real _idleContentBottom: {
         var colBottom = centerContent.y + centerContent.height
         var bandBottom = lowerMidBarVisible ? idlePage.lowerMidBarBottom : 0
@@ -164,15 +142,10 @@ T.Page {
     }
     readonly property real _idleContentTop: centerContent.y
 
-    // Called by a picker as its popup opens, with the popup's top edge (in
-    // idlePage coords) and height. Slides content only by the overlap (0 when the
-    // content doesn't reach the popup), bounded, in the direction set by which
-    // half of the page the popup sits in.
+    // Called by a picker as its popup opens; panelTop is in idlePage coords.
     //
-    // topPanelClearance has a second effect: it slides the centre column DOWN while
-    // the band's own Translate does not carry that term, so lowerMidBarColumnBottom
-    // counts it and an upper-half picker makes the band yield too — descending first,
-    // then shrinking, exactly as a carousel does.
+    // topPanelClearance slides the centre column DOWN but not the band, so an
+    // upper-half picker makes the band yield too, exactly as a carousel does.
     function requestPanelClearance(panelTop: real, panelHeight: real): void {
         var panelBottom = panelTop + panelHeight
         if ((panelTop + panelBottom) / 2 >= idlePage.height / 2) {
@@ -190,49 +163,23 @@ T.Page {
         idlePage.topPanelClearance = 0
     }
 
-    // Center-zone inline carousel: an open carousel grows the vertically-centred
-    // centre column down towards the bottom-anchored lower-mid band, and the band
-    // used to simply fade out when they met — taking the widgets in it (Grind,
-    // Weather, …) off the screen for as long as the carousel stayed open.
+    // An open center-zone carousel grows the centre column down towards the
+    // bottom-anchored lower-mid band. The band yields, cheapest first: it descends
+    // into the empty gap under it (lowerMidBarBottom), then shrinks until its content
+    // clears the column (lowerMidBarClearHeight), and only then is HIDDEN. Shrinking
+    // moves only the band's own top edge, so nothing above it re-flows. (Centre-zone
+    // readouts sized to content re-flow the column once, at rest: PR Kulitorum/Decenza#1848.)
     //
-    // The BAND yields instead, cheapest first: it descends into the empty gap under
-    // it (lowerMidBarBottom), then shrinks to the tallest height at which its content
-    // still clears the column (lowerMidBarClearHeight), then fades. The SQUEEZE moves nothing
-    // above the band: the band is bottom-anchored, so shrinking moves only its own
-    // top edge, and the
-    // centre column reads nothing from it. A layout whose column never reaches the
-    // band is untouched in both states. (Sizing centre-zone readouts to their
-    // content — LayoutCenterZone's Layout.preferredHeight — does re-flow the column,
-    // once and at rest. That landed in PR Kulitorum/Decenza#1848, in LayoutCenterZone.qml.)
+    // Compares VALUES, never the rendered lowerMidBar.y: the band's height and
+    // bottomMargin and the preset row all animate with independent lag, so a
+    // rendered-geometry predicate goes transiently true mid-animation and flashes
+    // the fade on every carousel open. A switch straight to a shorter preset row
+    // (LayoutActions assigns activePresetFunction directly, never via "") un-squeezes
+    // the band, which is intended.
     //
-    // Last resort, once the band has spent both cheaper responses. It is shoved down
-    // FIRST (lowerMidBarBottom reclaims the user's upward zone Y-offset, which is
-    // empty space) and shrunk SECOND; only when the descent has reached the bottom
-    // bar and the height has reached its floor is there nothing left to give, and
-    // the band is then HIDDEN rather than left overlapping the column.
-    //
-    // Asks whether the TALLEST clearing height (lowerMidBarClearHeight) has fallen
-    // below the smallest the band may render at, rather than comparing against the
-    // band's rendered top — and that is not a stylistic choice. lowerMidBar.height
-    // animates (Behavior, below) and so does the preset row that drives the column
-    // (Layout.preferredHeight, likewise), with independent lag. A predicate reading
-    // the rendered lowerMidBar.y therefore goes transiently true mid-animation while
-    // the band's top edge is still on its way down, which starts the very fade the
-    // squeeze exists to avoid — a flash on every carousel open. The band's
-    // anchors.bottomMargin animates too now, which only widens that trap. Comparing VALUES
-    // removes the lag on the band's side. The column's own growth still animates, but
-    // on an OPEN it runs in one direction only, so the predicate crosses once. A
-    // SWITCH straight from one preset row to a shorter one (LayoutActions assigns
-    // activePresetFunction directly, never via "") moves it the other way, which
-    // un-squeezes the band and is the intended response rather than a flicker. And it
-    // says what is actually meant: fade only once the band cannot give up any more
-    // height.
-    //
-    // Still gated on an open carousel, which leaves one asymmetry worth knowing:
-    // lowerMidBarClearHeight is not so gated, so a centre column tall enough to crowd
-    // the band with no preset row open squeezes it to the minimum and then simply
-    // overlaps, with no fade. Extending the fade there would change the resting idle
-    // screen, which this change deliberately does not touch.
+    // Gated on an open carousel while lowerMidBarClearHeight is not: a column that
+    // crowds the band with no preset row open squeezes it to the minimum and then
+    // overlaps, with no fade, so the resting idle screen is unchanged.
     readonly property bool carouselOverlapsBand: {
         if (idlePage.activePresetFunction === "" || !idlePage.lowerMidBarVisible)
             return false
@@ -245,17 +192,14 @@ T.Page {
         RecipeService.requestInventory()
     }
 
-    // Idle pill rows page their full lists into pages of at most two rows (PillPager).
-    // A pager's width is its row's Loader width (the row's parent), used because the
-    // pill-row id lives inside the Loader's Component scope, less the ring allowance
-    // PresetPillRow reserves on each side (its ringOutset).
+    // A pager's width is its row's Loader width (the pill-row id lives inside the
+    // Loader's Component scope), less PresetPillRow's ringOutset on each side.
     readonly property real _pillRingOutset: Theme.scaled(PillFit.selectionRing) + Theme.focusMargin
     function _pillAvail(rowWidth: real): real { return Math.max(0, rowWidth - 2 * _pillRingOutset) }
 
     // The three MRU rows hold their order while open (PresetInventory). The
     // StackView check matters: activePresetFunction is NOT cleared by navigation,
-    // so without it a row would still be held on the way back from e.g. the
-    // Recipes page, and anything created there would sit at the tail of the list.
+    // so without it anything created on e.g. the Recipes page would sit at the tail.
     function _orderFrozen(row: var): bool {
         return activePresetFunction === row && StackView.status === StackView.Active
     }
@@ -274,10 +218,8 @@ T.Page {
         }
     }
 
-    // Inventory bags for the beans pill row (bean-bag-inventory: pills are
-    // bags, selection is activeBagId, no dirty state — edits write through).
-    // The full MRU inventory (inventoryReady is MRU-ordered) is kept and paged;
-    // the full inventory also lives on the Beans page.
+    // Beans pill row (bean-bag-inventory): pills are bags, selection is
+    // activeBagId, no dirty state (edits write through). inventoryReady is MRU-ordered.
     PresetInventory { id: bagInventory }
     readonly property alias inventoryBags: bagInventory.items
     readonly property var _bagPills: inventoryBags.map(function(b) { return HomePresetActions.bagPill(b) })
@@ -294,7 +236,6 @@ T.Page {
         target: BagService
         function onInventoryReady(bags) {
             bagInventory.adopt(bags, idlePage._orderFrozen("beans"))
-            // Keep the page valid if bags were added/removed/reordered.
             idlePage.beanPager.clamp()
         }
         function onBagsChanged() {
@@ -316,11 +257,8 @@ T.Page {
 
     readonly property var brewUiPreferences: RecipeContext.preferences
 
-    // Equipment packages for the equipment pill row (add-basket-equipment): pills
-    // are packages, selection is activeEquipmentId. The full MRU inventory is
-    // kept and paged into two-row pages (descriptive-recipe-names — previously
-    // capped to 5 with no paging); the full inventory also lives on the
-    // Equipment page.
+    // Equipment pill row (add-basket-equipment): pills are packages, paged into
+    // two-row pages (descriptive-recipe-names).
     PresetInventory { id: equipmentInventory }
     readonly property alias inventoryEquipment: equipmentInventory.items
     readonly property var _equipmentPills: inventoryEquipment.map(p => HomePresetActions.equipmentPill(p))
@@ -351,10 +289,8 @@ T.Page {
     }
     property string _pendingEquipmentSelectionRequestId: ""
 
-    // Recipes for the recipe pill row (add-recipes): pills are recipes,
-    // selection is activeRecipeId, activation runs through MainController's
-    // single path. The full MRU list (inventoryReady is MRU-ordered) is kept
-    // and paged; the full list also lives on the Recipes page.
+    // Recipe pill row (add-recipes): activation runs through MainController's
+    // single path.
     PresetInventory { id: recipeInventory }
     readonly property alias inventoryRecipes: recipeInventory.items
     readonly property var _recipePills: inventoryRecipes.map(function(r) { return HomePresetActions.recipePill(r) })
@@ -369,7 +305,6 @@ T.Page {
         target: RecipeService
         function onInventoryReady(recipes) {
             recipeInventory.adopt(recipes, idlePage._orderFrozen("recipes"))
-            // Keep the page valid if recipes were added/removed/reordered.
             idlePage.recipePager.clamp()
         }
         function onRecipesChanged() {
@@ -381,17 +316,14 @@ T.Page {
         }
     }
 
-    // Favorite-profile pills (the espresso row) page the same way. The selected
-    // favorite is an ABSOLUTE index, so taps and selection map through the page.
+    // The selected favorite is an ABSOLUTE index, so taps and selection map through the page.
     readonly property PillPager profilePager: PillPager {
         pills: HomePresetActions.favoritePills
         availWidth: idlePage._pillAvail(espressoColumnLoader.width)
     }
     readonly property var visibleProfiles: profilePager.slice(ProfileService.favoriteProfiles)
 
-    // Flush and hot-water pill rows page the same way (descriptive-recipe-names).
-    // Both use an ABSOLUTE selected index (Settings.brew), so taps map through
-    // the page start. No icon on these pills.
+    // Flush and hot-water also select by ABSOLUTE index (Settings.brew).
     readonly property PillPager flushPager: PillPager {
         pills: idlePage.brewUiPreferences.flushPresets || []
         availWidth: idlePage._pillAvail(flushPresetLoader.width)
@@ -405,10 +337,9 @@ T.Page {
     readonly property var visibleWaterVessels: hotWaterPager.slice(brewUiPreferences.waterVesselPresets || [])
 
     // Recipe selection is host-owned and shared with the compact RecipesItem.
-    // See tryStartRecipe() below for the two-tap select-then-start handler.
     function tryStartRecipe(recipe: var): void { HomePresetActions.tapRecipe(recipe.id) }
 
-    // Track which function's presets are showing (used by center-zone action items)
+    // Read by center-zone action items.
     property string activePresetFunction: ""  // "", "steam", "espresso", "hotwater", "flush", "beans", "equipment", "recipes"
     property bool _preparationRowSyncPending: false
     property string _pendingPreparationRowMode: ""
@@ -445,7 +376,7 @@ T.Page {
                 activePresetFunction = mode
                 return
             }
-            // Wait for the host's modeChanged signal before opening the row.
+            // The row opens on the host's modeChanged.
             return
         }
         activePresetFunction = mode
@@ -478,8 +409,7 @@ T.Page {
         }
     }
 
-    // The host owns bean-weight capture and dose updates. This page only presents
-    // the capture state and a transient confirmation while it is active.
+    // The host owns bean-weight capture and dose updates; this page only presents them.
     property bool beanCaptureShown: false
     property string beanCaptureText: ""
     Timer { id: idleBeanCaptureTimer; interval: 3500; onTriggered: idlePage.beanCaptureShown = false }
@@ -499,14 +429,11 @@ T.Page {
         }
     }
 
-    // Publish the live dose-weighing state on Theme for the Beans layout widget
-    // (DoseWeightItem) — the widget can live outside IdlePage (persistent status
-    // bar), so it can't reach beanCapture directly. Live only while this page is
-    // showing and an uncaptured dose sits on the scale with a saved cup tare —
-    // stricter than the panel readout below, which keeps ticking for an already-
-    // captured load; -1 = not weighing. The engine's re-arm (net change >
-    // rearmDelta after capture) drops isCaptured, so adding more beans after
-    // capture goes live again automatically.
+    // Published on Theme for DoseWeightItem, which can live outside IdlePage (the
+    // persistent status bar) and so cannot reach beanCapture. Stricter than the
+    // panel readout below, which keeps ticking for an already-captured load;
+    // -1 = not weighing. The engine's re-arm (net change > rearmDelta) drops
+    // isCaptured, so adding beans after capture goes live again.
     Binding {
         target: Theme
         property: "doseLiveNetG"
@@ -520,13 +447,11 @@ T.Page {
         value: idlePage.visible && idlePage.beanCaptureShown
     }
 
-    // The host owns milk capture and steam-time learning. This page offers a sample
-    // when the user opens the Steam row and shows the confirmation.
-    // Window-level, so it sits where the app's other toasts do.
+    // The host owns milk capture and steam-time learning; this page offers a sample
+    // when the Steam row opens. The toast is window-level, where the app's others sit.
     StatusToast { id: milkCaptureToast; parent: idlePage.Overlay.overlay; durationMs: 3500 }
     MilkCapture {
         id: idleMilkCapture
-        // Toast only while this page is the active page.
         onMilkCaptured: function(milk, t) {
             if (idlePage.StackView.status !== StackView.Active
                     || PreparationService.state.mode !== "steam")
@@ -554,9 +479,8 @@ T.Page {
         bottomPadding: Theme.scaled(8)
         wrapMode: Text.WordWrap
         horizontalAlignment: Text.AlignHCenter
-        // Only while a load sits in the capture window with a cup saved. Outside
-        // [minNet, maxNet] no capture will ever fire, so don't tell the user to wait
-        // for a bell that can't ring (a too-heavy cup or the wrong vessel).
+        // Outside [minNet, maxNet] no capture will ever fire, so don't tell the user
+        // to wait for a bell that can't ring (a too-heavy cup or the wrong vessel).
         readonly property bool beansSettling: idlePage.beanCapture.active && !idlePage.beanCapture.isCaptured
                                               && idlePage.brewUiPreferences.doseCupTareWeight > 0
                                               && idlePage.beanCapture.loadPresent
@@ -588,11 +512,9 @@ T.Page {
             syncPreparationModeToRow()
             _preparationRowSyncPending = false
         }
-        // Coming back with a row still open: _orderFrozen() was false the whole
-        // time we were away, but anything created on the page we just left (a new
-        // recipe, a new bag) may have arrived while it was true again mid-pop. Ask
-        // once for a fresh list and take it unfrozen, so a new item shows up
-        // MRU-first instead of being appended at the tail of the frozen order.
+        // Coming back with a row still open: an item created on the page we left
+        // may have arrived mid-pop, while _orderFrozen() was true again. Take one
+        // fresh list unfrozen so it shows MRU-first, not at the tail.
         if (StackView.status === StackView.Active && _openMruRow !== "")
             _liftOrderFreeze(_openMruRow)
     }
@@ -607,7 +529,6 @@ T.Page {
         }
     }
 
-    // Keep the local row presentation and accessibility announcements in sync.
     onActivePresetFunctionChanged: {
         // A local close or inventory selection cancels any unacknowledged mode
         // request so a late host echo cannot reopen a row over the user's choice.
@@ -615,22 +536,19 @@ T.Page {
             _pendingPreparationRowMode = ""
         if (activePresetFunction !== "steam")
             HomePresetActions.withdrawMilkSample("idleRow")
-        // An MRU row just closed → lift its order freeze and adopt the real MRU
-        // order for the next open (see _liftOrderFreeze / _orderFrozen).
         var nowOpen = (activePresetFunction === "recipes" || activePresetFunction === "beans"
                        || activePresetFunction === "equipment") ? activePresetFunction : ""
         if (_openMruRow !== "" && _openMruRow !== nowOpen)
             _liftOrderFreeze(_openMruRow)
         _openMruRow = nowOpen
 
-        // Paged pill rows always (re)open on the first page — the most-recent items.
+        // Rows (re)open on the first page, the most-recent items.
         if (activePresetFunction === "recipes") recipePager.pageIndex = 0
         else if (activePresetFunction === "beans") beanPager.pageIndex = 0
         else if (activePresetFunction === "espresso") profilePager.pageIndex = 0
         else if (activePresetFunction === "equipment") equipmentPager.pageIndex = 0
         else if (activePresetFunction === "flush") flushPager.pageIndex = 0
         else if (activePresetFunction === "hotwater") hotWaterPager.pageIndex = 0
-        // Announce the row's first page, which it has just reset to.
         if (activePresetFunction === "steam") {
             HomePresetActions.announceSteamPitchers()
         } else if (AccessibilityManager.enabled && activePresetFunction !== "") {
@@ -663,7 +581,6 @@ T.Page {
                     break
                 case "recipes":
                     names = idlePage.visibleRecipes.map(r => r.name)
-                    // The shared machine-control selection, as the pill highlight uses.
                     selectedName = pick(names, idlePage.visibleRecipes.findIndex(r => r.id === MachineControlService.selectedRecipeId))
                     noun = TranslationManager.translate("idle.accessible.recipes", "recipes")
                     break
@@ -672,7 +589,7 @@ T.Page {
         }
     }
 
-    // Click away to hide presets (disabled in accessibility mode to prevent mis-clicks)
+    // Click away to hide presets (off in accessibility mode to prevent mis-clicks)
     MouseArea {
         anchors.fill: parent
         z: -1
@@ -730,16 +647,12 @@ T.Page {
         anchors.leftMargin: Theme.standardMargin
         anchors.rightMargin: Theme.standardMargin
         spacing: Theme.scaled(20)
-        // Transient slide to clear a picker popup: up for a lower-half popup,
-        // down for an upper-half one (restores to 0 on close).
         transform: Translate {
             y: -idlePage.bottomPanelClearance + idlePage.topPanelClearance
             // qmllint disable Quick.layout-positioning
-            // False positive, verified: this `y` belongs to the Translate transform, not to the
-            // layout-managed item. A transform is precisely how you offset an item inside a layout
-            // WITHOUT fighting the layout — the alternative qmllint suggests (Layout.topMargin)
-            // would make the layout re-measure on every animation frame. The linter attributes the
-            // `y` to the enclosing item and cannot see the transform boundary.
+            // False positive: this `y` is the Translate's, not the layout-managed item's.
+            // Layout.topMargin, the linter's alternative, would re-measure the layout
+            // on every animation frame.
             Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
             // qmllint enable Quick.layout-positioning
         }
@@ -823,8 +736,6 @@ T.Page {
                         anchors.horizontalCenter: parent.horizontalCenter
                         maxWidth: espressoColumnLoader.width
 
-                        // Windowed to the current two-row page; taps map back to
-                        // absolute favorite indices via profilePager.pageStart.
                         presets: idlePage.visibleProfiles
                         selectedIndex: idlePage.profilePager.onPage(HomePresetActions.selectedFavoriteIndex)
                         supportLongPress: true
@@ -908,20 +819,16 @@ T.Page {
                         }
                     }
 
-                    // Bean weight: live net-weight readout from the host capture state.
-                    // Only shown when a dose-cup tare is saved.
+                    // Bean weight readout
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
                         visible: ScaleDevice && ScaleDevice.connected && !ScaleDevice.isFlowScale
                                  && idlePage.brewUiPreferences.doseCupTareWeight > 0
                         spacing: Theme.scaled(8)
 
-                        // Live net beans briefly flash in the accent color after capture.
                         Text {
                             id: weighBeansText
                             horizontalAlignment: Text.AlignHCenter
-                            // True while prompting the user to place beans (no load on
-                            // the scale yet) — this state pulses (PromptPulse).
                             readonly property bool showingPlacePrompt: !idlePage.beanCaptureShown
                                 && !idlePage.beanCapture.loadPresent
                             text: {
@@ -929,8 +836,8 @@ T.Page {
                                     return idlePage.beanCaptureText
                                 if (idlePage.beanCapture.loadPresent)
                                     return idlePage.beanCapture.netWeight.toFixed(1) + " g " + TranslationManager.translate("idle.label.onScale", "on scale")
-                                // The beep hint only when the capture sound will actually play
-                                // (doseCaptureSoundEnabled, default off) — same rule as the pitcher prompt.
+                                // The beep hint only when the sound will play (default off),
+                                // same rule as the pitcher prompt.
                                 return TranslationManager.translate("idle.label.placeBeansOnScale", "Place Beans on Scale") + "\n"
                                      + (idlePage.brewUiPreferences.doseCaptureSoundEnabled
                                          ? TranslationManager.translate("idle.label.placeBeansHint", "(and wait for the beep before removing)")
@@ -957,8 +864,6 @@ T.Page {
                 visible: active
                 sourceComponent: PresetPillRow {
                     maxWidth: hotWaterPresetLoader.width
-                    // Windowed to the current two-row page; selection/taps map to
-                    // the absolute selectedWaterVessel via hotWaterPager.pageStart.
                     presets: idlePage.visibleWaterVessels
                     selectedIndex: idlePage.hotWaterPager.onPage(idlePage.brewUiPreferences.selectedWaterVessel)
 
@@ -982,8 +887,6 @@ T.Page {
                 visible: active
                 sourceComponent: PresetPillRow {
                     maxWidth: flushPresetLoader.width
-                    // Windowed to the current two-row page; selection/taps map to
-                    // the absolute selectedFlushPreset via flushPager.pageStart.
                     presets: idlePage.visibleFlush
                     selectedIndex: idlePage.flushPager.onPage(idlePage.brewUiPreferences.selectedFlushPreset)
 
@@ -1091,9 +994,7 @@ T.Page {
                     onPresetSelected: function(index) {
                         var recipe = idlePage.visibleRecipes[index]
                         if (!recipe) return
-                        // Match the profile/espresso pills: first tap selects the
-                        // recipe (kicks off activation); tapping the selected
-                        // recipe again starts the shot (when ready).
+                        // First tap selects (and activates); a second tap starts the shot.
                         idlePage.tryStartRecipe(recipe)
                     }
                 }
@@ -1115,93 +1016,57 @@ T.Page {
 
     // ============================================================
     // Lower-mid bar (optional, from layout lowerMidBar zone)
-    // Full-width band above the bottom action bar. Empty -> zero height.
-    // Height-gated: hidden unless the viewport has room for the bar plus a
-    // minimum center height (runtime-adaptive, no device-class check). This is a
-    // heuristic on total free height, not a hard guarantee against the
-    // vertically-centered center content reaching under the bar on mid-height
-    // viewports; raise the threshold if overlap is seen.
+    // Full-width band above the bottom action bar. Hidden unless the viewport has
+    // room for it plus a minimum center height: a heuristic on total free height,
+    // not a guarantee against overlap on mid-height viewports.
     // ============================================================
     readonly property var lowerMidBarOptions: zoneOpts("lowerMidBar")
-    // Lower-mid bar position (offset) + scale, matching the center-zone controls.
     readonly property int lowerMidBarYOffset: { var d = layoutConfig; return LayoutService.getZoneYOffset("lowerMidBar") }
     readonly property real lowerMidBarScale: { var d = layoutConfig; return LayoutService.getZoneScale("lowerMidBar") }
     readonly property bool lowerMidBarHasItems: idlePage.lowerMidBarItems.length > 0
-    // Auto-grow: the band fits its content (large item-size makes it taller). This
-    // is the band's size when nothing is crowding it, and the baseline every figure
-    // below measures against — NOT a floor on what it renders at, which is
-    // lowerMidBarMinHeight. The scaled(82) is this zone's own minimum and is not
-    // Theme.bottomBarHeight, which is scaled(70) (Theme.qml:1034) and is separately
-    // applied to lmbZone.implicitHeight by LayoutBarZone.qml:51.
-    // Declared once: the guard below, the Rectangle's fill and the zone's own style
-    // all read these rather than re-spelling the default. The squeeze switches on
-    // whether the band paints, so the guard and the fill agreeing is load-bearing,
-    // and three copies of `|| "standard"` is three chances for them to stop.
+    // Declared once: the squeeze switches on whether the band paints, so the guard
+    // in lowerMidBarContentTopFactor and the Rectangle's fill must agree.
     readonly property string lowerMidBarStyle: idlePage.lowerMidBarOptions.style || "standard"
     readonly property color lowerMidBarFill: Theme.zoneBackgroundColor(idlePage.lowerMidBarStyle)
 
+    // The band's size when nothing crowds it, and the baseline the figures below
+    // measure against; NOT the render floor (lowerMidBarMinHeight). scaled(82) is
+    // this zone's own minimum, not Theme.bottomBarHeight (scaled(70), Theme.qml:712),
+    // which LayoutBarZone.qml:41 applies to lmbZone.implicitHeight.
     readonly property real lowerMidBarRestHeight: Math.max(Theme.scaled(82), lmbZone.implicitHeight)
-    // Floor on the squeeze: the smallest the band may render. Past it the band stops
-    // giving up height; with a carousel open carouselOverlapsBand then fades it, and
-    // with none open it simply overlaps (see that property for why the two differ).
+    // Floors the rendered height (lowerMidBarCurrentHeight) AND is the fade threshold
+    // (carouselOverlapsBand, which only fades with a carousel open).
     //
-    // It does TWO jobs, and saying so matters because an earlier version of this
-    // comment claimed one "rather than" the other: it floors the rendered height
-    // (lowerMidBarCurrentHeight) AND it is the fade threshold (carouselOverlapsBand).
-    // With no carousel open the fade is gated off, so there it does only the first.
+    // It does NOT keep the widgets tappable: the squeeze is a render scale, and
+    // QQuickItem::scale transforms hit testing too, so tap areas shrink with
+    // lowerMidBarContentScale. At restHeight scaled(82) the worst content scale is
+    // ~0.54; a tall band (itemSize "large", or a zone scale) reaches ~0.31, well
+    // under Theme.touchTargetMin. A proportional max(touchTargetMin, restHeight * 0.6)
+    // caps that at 0.6 only by hiding the band instead. Small beats absent: a band
+    // too small to tap can still be read, and its widgets are reachable from their pages.
     //
-    // What it does NOT do is keep the widgets tappable, though it is easy to write
-    // that — and this comment previously did. The
-    // squeeze is a render scale on the zone, and QQuickItem::scale transforms hit
-    // testing along with painting, so a widget's tap area shrinks with
-    // lowerMidBarContentScale = currentHeight / restHeight. Flooring currentHeight
-    // bounds the BOX; the tap targets inside still scale, and the taller the band's
-    // rest height the smaller they get at the floor.
-    //
-    // Flat rather than proportional, and the cost is real: at restHeight scaled(82)
-    // the worst content scale is ~0.54, but a tall band (itemSize "large", or a user
-    // zone scale) reaches ~0.31, where a compact widget's tap area is well under
-    // Theme.touchTargetMin. The previous max(touchTargetMin, restHeight * 0.6) bought
-    // a 0.6 worst case — and bought it by hiding the band instead, which is the worse
-    // failure. A band too small to tap can still be read, and its widgets remain
-    // reachable from their own pages; a band that is not there tells the user
-    // nothing. Small beats absent.
-    //
-    // NOT justified by the SM-X210 Steam-row case that prompted it: the slide below
-    // resolves that one on its own (clear 69.07 against even the old 65.4 floor).
-    // This stands or falls on the argument above.
+    // The SM-X210 Steam-row case does not justify this: the slide alone resolves it
+    // (clear 69.07 against even a 65.4 floor).
     readonly property real lowerMidBarMinHeight: Theme.touchTargetMin
 
-    // Where the band would sit if nothing were crowding it: bottomBar.top displaced
-    // by the user's signed zone Y-offset, so the offset adds to the bottom. The
-    // Rectangle's anchors.bottomMargin is this offset's negation AT REST only — once
-    // the band slides the margin follows the solved edge instead.
+    // bottomBar.top displaced by the user's signed zone Y-offset.
     readonly property real lowerMidBarRestBottom:
         bottomBar.y + idlePage.lowerMidBarYOffset
-    // The lowest it may sit. Below the rest position only for a NEGATIVE offset — a
-    // lift, with genuinely empty space underneath it — and there the limit is the
-    // bottom bar. A positive offset already pushes the band down over the bar, so
-    // maxBottom collapses to restBottom and there is no slide to be had.
+    // Below the rest position only for a NEGATIVE offset (a lift over empty space),
+    // limited by the bottom bar. A positive offset already overlaps the bar: no slide.
     readonly property real lowerMidBarMaxBottom:
         Math.max(idlePage.lowerMidBarRestBottom, bottomBar.y)
 
-    // The band's bottom edge, solved rather than fixed — the FIRST thing it gives up
-    // when crowded, and the cheapest.
+    // The FIRST and cheapest thing the band gives up when crowded: an upward offset
+    // is a decorative gap, and reclaiming it buys height at 1/k per unit, where
+    // shrinking costs legibility and fading costs the widgets. Descends only as far
+    // as full height requires, never past the bar or above the user's position, so
+    // an uncrowded layout never moves.
     //
-    // A user's upward offset is a decorative gap: reclaiming it costs a slide into
-    // space that was empty anyway, and buys real height at 1/k per unit. Shrinking,
-    // by contrast, costs legibility, and fading costs the widgets entirely. So the
-    // order is slide, then shrink, then fade, and this is the first step: descend
-    // only as far as full height requires, never past the bar, never above the
-    // user's chosen position. With nothing crowding the band the solve returns the
-    // rest position exactly, so a layout that never needs the room never moves.
-    //
-    // On the measured SM-X210 case, with the Steam preset row open: the offset is
-    // -40, worth 40/k = 43 units of height. Clearing the fade threshold needed 33 of
-    // them (clear was 25.9 against a floor of 59), so the slide saves the band — and
-    // full height would have needed 83, so it does NOT restore it to full size. The
-    // band ends at 69 of 109, scale 0.64. Both halves of that matter: the slide is
-    // what makes it visible, and the shrink is what it still costs.
+    // Measured on SM-X210 with the Steam preset row open: offset -40, worth 40/k = 43
+    // units of height. Clearing the fade threshold needed 33 (clear was 25.9 against
+    // a floor of 59); full height needed 83. The band ends at 69 of 109, scale 0.64:
+    // the slide makes it visible, the shrink is what it still costs.
     readonly property real lowerMidBarBottom: {
         var wantFullHeight = idlePage.lowerMidBarColumnBottom
             + idlePage.lowerMidBarRestHeight * idlePage.lowerMidBarContentTopFactor
@@ -1209,135 +1074,81 @@ T.Page {
                         Math.min(idlePage.lowerMidBarMaxBottom, wantFullHeight))
     }
 
-    // The height at which the band's CONTENT clears the centre column, solved
-    // directly rather than by subtracting an intrusion.
-    //
-    // One discrepancy, worth seeing from two angles — the whole of it is the factor
-    // 1/k below, and k < 1 IS the padding. Neither angle alone is the bug: correcting
-    // only the first would leave the band too TALL (R(1-k) + D, or 90 against the
-    // correct 85.7 in the example). Together they hid it over visible empty space.
+    // k, for the height at which the band's CONTENT clears the centre column.
     //
     // The band paints its items centred, and lowerMidBarRestHeight carries a floor
     // (scaled(82) here, Theme.bottomBarHeight inside LayoutBarZone) that a short row
-    // does not fill. Measuring the column against the band's top EDGE therefore
-    // counts padding nothing draws in — the same mistake the centre zones used to
-    // make on their own side, from the other direction. contentImplicitHeight is the
-    // unfloored painted height, so the comparison is content against content — for
-    // the transparent default style. A band that PAINTS a background pins the factor
-    // to 1 (see the guard below), which compares box against box and so reduces
-    // exactly to the subtraction described next; that is correct there, because a
-    // painted slab has no spare padding to give away.
+    // does not fill, so measuring the column against the band's top EDGE counts
+    // padding nothing draws in. contentImplicitHeight is the unfloored painted
+    // height, so this compares content against content.
     //
-    // And a squeeze sized to the intrusion OVER-corrects, which is the opposite of
-    // how it looks. Differentiate the formula below: giving up S of height moves the
-    // content's top edge down by S·k, and k ≥ 1/2 — MORE than S/2, and more still
-    // once the content scales with the height. Subtracting the intrusion from the
-    // rest height therefore leaves the band as short as HALF the height it actually
-    // needed (h_old = k·h_new, and k ≥ 1/2), bottoming it out at its floor while its
-    // content still had room, and tripping the fade. With bottom 1000, rest 100 and content 40 (k = 0.7), a column at 940
-    // needs a height of 85.7; the subtraction gave 60, clearing the column by an
-    // extra 18 it never had to spend.
+    // Subtracting the intrusion from the rest height OVER-corrects: giving up S of
+    // height moves the content's top edge down by S·k, k ≥ 1/2, so the band can end
+    // at half the height it needed and trip the fade. With bottom 1000, rest 100 and
+    // content 40 (k = 0.7), a column at 940 needs 85.7; the subtraction gave 60, an
+    // extra 18 spent. Fixing only the padding leaves it too TALL (R(1-k) + D, or 90).
     //
-    // Solving both at once: with height h, scale h/restHeight and content height
-    // contentH0*h/restHeight, the content's top edge sits at
+    // With height h the content's top edge sits at
     //     bottom - h*(1/2 + contentH0/(2*restHeight))
-    // so requiring that to clear the column gives h directly. k is that bracket, at
-    // least 1/2 and at most 1, so the division is always well conditioned.
+    // so clearing the column gives h directly. k is that bracket, in [1/2, 1], so
+    // the division is well conditioned.
     readonly property real lowerMidBarContentTopFactor: {
-        // A band that PAINTS a background has no spare padding to give away: the
-        // slab is drawn edge to edge, so the column has to clear the whole rect and
-        // the factor is 1. Only the default "standard" style is transparent
-        // (Theme.qml:901-905) — "surface" and "accentBar" both fill. Without this
-        // the carousel would sit on a visible coloured block, which is the same
-        // defect in miniature.
+        // A band that PAINTS a background is drawn edge to edge, so the column must
+        // clear the whole rect. Only "standard" is transparent (Theme.qml:598-602).
         if (idlePage.lowerMidBarFill.a > 0)
             return 1.0
         var rest = idlePage.lowerMidBarRestHeight
         if (rest <= 0) return 1.0
-        // The clamp is defensive: restHeight is floored at implicitHeight, which is
-        // floored at contentImplicitHeight, so content cannot exceed rest outside a
-        // transient evaluation order. It is what pins k to [1/2, 1].
+        // Defensive: rest is floored at implicitHeight, itself floored at
+        // contentImplicitHeight, so this bites only mid-evaluation. Pins k to [1/2, 1].
         return 0.5 + Math.min(rest, lmbZone.contentImplicitHeight) / (2 * rest)
     }
 
-    // How far the centre column reaches, as the band sees it.
-    //
-    // Includes topPanelClearance because the two Translates do NOT fully cancel.
-    // The column carries -bottomPanelClearance + topPanelClearance and the band
-    // carries -bottomPanelClearance, so the bottom term cancels (deliberately: both
-    // slide together) and the top term does not — an upper-half picker slides the
-    // column DOWN while the band stays put. Without it the column is under-measured
-    // by exactly that much while such a picker is open (and the band's height by that
-    // over k, so up to twice it).
+    // Includes topPanelClearance: the column's Translate carries it and the band's
+    // does not (the bottom term cancels; both slide together). Without it an
+    // upper-half picker under-measures the column by that much.
     readonly property real lowerMidBarColumnBottom:
         centerContent.y + centerContent.height + idlePage.topPanelClearance
         + Theme.spacingMedium
 
-    // The TALLEST the band may be while its content still clears the column — a
-    // ceiling, not a requirement. Larger than the rest height whenever the column is
-    // nowhere near, which is the normal case and why it is then clamped away.
+    // The TALLEST the band may be while its content clears the column: a ceiling,
+    // clamped away in the normal case.
     //
-    // Loop-free by construction, and the constraint is tighter than it looks. Every
-    // input is independent of the band's RENDERED size:
-    //   - the centre column never reads the band, and bottomBar is anchored to the
-    //     page, so lowerMidBarColumnBottom and lowerMidBarBottom are both free of it;
-    //   - lowerMidBarRestHeight comes from lmbZone.implicitHeight and the factor from
-    //     lmbZone.contentImplicitHeight, and both are content-driven — the latter is
-    //     itemsRow.implicitHeight times the user's zoneScale (LayoutBarZone.qml:48)
-    //     and the former is that under a constant floor (:51), which adds no
-    //     dependency. itemsRow anchors to its parent's verticalCenter/left/right
-    //     (LayoutBarZone.qml:56-58), so it measures the parent's WIDTH but never its
-    //     height;
-    //   - topPanelClearance is the dangerous-looking one, and the danger is REAL now
-    //     in a way it was not before this property was solved. lowerMidBarBottom used
-    //     to be bottomBar.y plus the offset and carried no clearance term; it now
-    //     solves from bottomBar.y, the zone offset, lowerMidBarColumnBottom (which
-    //     ADDS topPanelClearance), lowerMidBarRestHeight and
-    //     lowerMidBarContentTopFactor. So the path lowerMidBarBottom →
-    //     _idleContentBottom → requestPanelClearance → topPanelClearance →
-    //     lowerMidBarColumnBottom → lowerMidBarBottom now closes.
+    // No input depends on the band's RENDERED size, which keeps it loop-free:
+    //   - the column never reads the band, and bottomBar is anchored to the page;
+    //   - rest height and factor come from lmbZone.implicitHeight and
+    //     contentImplicitHeight, both content-driven (itemsRow.implicitHeight times
+    //     zoneScale, LayoutBarZone.qml:39, under a constant floor, :41). itemsRow
+    //     anchors to its parent's verticalCenter/left/right (LayoutBarZone.qml:46-48),
+    //     so it measures the parent's WIDTH, never its height;
+    //   - the path lowerMidBarBottom → _idleContentBottom → requestPanelClearance →
+    //     topPanelClearance → lowerMidBarColumnBottom → lowerMidBarBottom closes, but
+    //     cannot loop: requestPanelClearance is imperative, and its branch reading
+    //     _idleContentBottom writes only bottomPanelClearance, which cancels out of
+    //     lowerMidBarColumnBottom. Keep it that way.
     //
-    //     Two things break it, and both are worth knowing before touching
-    //     requestPanelClearance. It is an imperative function writing a plain
-    //     property, not a binding, so it cannot form a binding loop at all. And the
-    //     branch that reads _idleContentBottom writes only bottomPanelClearance,
-    //     which does not appear in lowerMidBarColumnBottom (it cancels against the
-    //     band's own Translate); the branch that writes topPanelClearance reads
-    //     _idleContentTop, which never touches the band. None of the five inputs
-    //     carries a term in the band's RENDERED height.
-    //
-    // That last point is why the squeeze may NOT run through the zone's zoneScale,
-    // however natural that looks — zoneScale is the other factor in both of those
-    // expressions, so scaling the content there would put the band's size on both
-    // sides of its own binding. It is applied as a render transform on the zone
-    // instead: QQuickItem::setScale only marks BasicTransform dirty and emits no
-    // geometry change (qtdeclarative/src/quick/items/qquickitem.cpp:6448-6460), so
-    // anchors, width and height never see it.
+    // So the squeeze may NOT run through zoneScale, which is in both content
+    // expressions. It is a render transform instead: QQuickItem::setScale only marks
+    // BasicTransform dirty and emits no geometry change
+    // (qtdeclarative/src/quick/items/qquickitem.cpp:6448-6460).
     readonly property real lowerMidBarClearHeight: {
         if (!idlePage.lowerMidBarVisible) return idlePage.lowerMidBarRestHeight
         return (idlePage.lowerMidBarBottom - idlePage.lowerMidBarColumnBottom)
             / idlePage.lowerMidBarContentTopFactor
     }
 
-    // NOT named "full height": LayoutPreview.qml carries a lowerMidFullHeight that
-    // means the UN-squeezed height, i.e. this file's lowerMidBarRestHeight. Two
-    // mirrored surfaces using one name for opposite quantities is how they drift.
+    // Not "full height": LayoutPreview.qml's lowerMidFullHeight means the UN-squeezed
+    // height, this file's lowerMidBarRestHeight.
     readonly property real lowerMidBarCurrentHeight: Math.max(
         idlePage.lowerMidBarMinHeight,
         Math.min(idlePage.lowerMidBarRestHeight, idlePage.lowerMidBarClearHeight))
-    // Render scale for the band's contents, so a squeezed band shrinks what it holds
-    // instead of clipping it. 1.0 whenever nothing is crowding the band.
+    // A squeezed band shrinks its contents instead of clipping them.
     readonly property real lowerMidBarContentScale: idlePage.lowerMidBarRestHeight > 0
         ? idlePage.lowerMidBarCurrentHeight / idlePage.lowerMidBarRestHeight
         : 1.0
-    // Deliberately the REST height, not the squeezed one, and that is a hard
-    // requirement rather than a preference: lowerMidBarClearHeight reads
-    // lowerMidBarVisible, so gating this on the squeezed height closes the cycle
-    // fits → visible → clearHeight → currentHeight → fits and QML reports a binding
-    // loop with the values latching non-deterministically.
-    //
-    // It is also the right semantics. Whether the band exists at all is a property
-    // of the viewport, not of what the user happens to have open.
+    // The REST height, never the squeezed one: lowerMidBarClearHeight reads
+    // lowerMidBarVisible, so the squeezed height closes fits → visible → clearHeight
+    // → currentHeight → fits, a binding loop whose values latch non-deterministically.
     readonly property bool lowerMidBarFits:
         (idlePage.height - Theme.statusBarHeight - Theme.bottomBarHeight - lowerMidBarRestHeight) >= Theme.scaled(220)
     readonly property bool lowerMidBarVisible: lowerMidBarHasItems && lowerMidBarFits
@@ -1348,9 +1159,6 @@ T.Page {
         anchors.right: parent.right
         anchors.bottom: bottomBar.top
         // Negative offset (the editor's "up") lifts the band off the bottom bar.
-        // Follows the SOLVED bottom edge (lowerMidBarBottom), which equals
-        // bottomBar.y + yOffset at rest and descends toward the bar only when the
-        // band would otherwise have to shrink or hide.
         anchors.bottomMargin: bottomBar.y - idlePage.lowerMidBarBottom
         Behavior on anchors.bottomMargin {
             NumberAnimation { duration: 200; easing.type: Easing.OutQuad }
@@ -1359,48 +1167,25 @@ T.Page {
         height: visible ? idlePage.lowerMidBarCurrentHeight : 0
         Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
         color: idlePage.lowerMidBarFill
-        // Fade out (rather than overlap the bottom action bar) when the center-zone
-        // carousel expands down into the band; `enabled:false` also stops the hidden
-        // band from swallowing taps meant for the bottom bar underneath.
+        // `enabled: false` stops the faded band swallowing taps meant for the bottom
+        // bar, and is also what hides it from TalkBack/VoiceOver, which still
+        // traverse a transparent item: enabled propagates to every widget in it.
         opacity: idlePage.carouselOverlapsBand ? 0 : 1
         enabled: !idlePage.carouselOverlapsBand
-        // A fully transparent item IS still traversable by TalkBack/VoiceOver, so
-        // the faded-out band must be neutralised for screen readers too.
-        // `enabled: false` above is what actually does that: enabled propagates
-        // down, so every widget in the band reports the disabled state.
-        //
-        // The Accessible.ignored below does NOT hide the band's contents, despite
-        // how it reads. Qt's bridge FLATTENS an ignored node rather than pruning
-        // its subtree — unignoredChildren() in qaccessiblequickitem.cpp recurses
-        // through it and promotes any descendant carrying its own role (every
-        // AccessibleTapHandler/AccessibleButton in the band does) up past it. It
-        // only drops this Rectangle's own node, which, having no role or name, is
-        // barely a node to begin with. Kept because it is harmless and states the
-        // intent; do not rely on it alone to hide anything.
-        //
-        // `visible: false` is the only construct that genuinely removes a subtree
-        // from the accessibility tree. It is not used here because it would collapse
-        // the band's painted area outright, where the fade keeps the band's place
-        // while it is unreachable. Note it would NOT disturb the rest of the page:
-        // nothing references this Rectangle by id at all — the squeeze and the fade
-        // are both computed from idlePage properties — and the band's height already
-        // varies by design (lowerMidBarCurrentHeight) with nothing above it moving.
+        // Does NOT hide the contents: Qt's bridge flattens an ignored node
+        // (unignoredChildren() in qaccessiblequickitem.cpp) and promotes every
+        // descendant with its own role past it. Harmless; do not rely on it.
+        // `visible: false` would remove the subtree but collapse the band's place.
         Accessible.ignored: idlePage.carouselOverlapsBand
         Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
-        // Slides UP with the center content to clear a bottom-zone picker popup.
         transform: Translate {
             y: -idlePage.bottomPanelClearance
             Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
         }
 
-        // Laid out at the band's REST height and scaled down to whatever height the
-        // band currently has, so scale alone carries the squeeze.
-        //
-        // Deliberately not anchors.fill, and the reason is double application rather
-        // than any feedback: filling would already size the zone to the squeezed
-        // height, itemsRow would centre its natural-size content in that, and the
-        // scale below would then shrink it a second time. (It would be harmless to
-        // implicitHeight, which never measures this item — see lowerMidBarClearHeight.)
+        // Laid out at REST height and scaled, so scale alone carries the squeeze.
+        // anchors.fill would size it to the squeezed height and the scale would
+        // then shrink it a second time.
         LayoutBarZone {
             id: lmbZone
             anchors.left: parent.left
@@ -1410,15 +1195,9 @@ T.Page {
             anchors.rightMargin: Theme.spacingMedium
             height: idlePage.lowerMidBarRestHeight
             scale: idlePage.lowerMidBarContentScale
-            // Shrinks towards the band's own bottom edge, so within a squeeze the top
-            // edge is what moves. That edge is itself solved and descends during a
-            // slide, so the contents stay put relative to the BAND, not to the bar.
-            //
-            // A uniform scale shrinks x as well as y, so the origin is pinned to the
-            // zone's ALIGNMENT edge — the same rule, and the same reason, as
-            // LayoutBarZone.qml:63-65 applies to its own zoneScale. With plain
-            // Item.Bottom a left- or right-aligned band's contents would slide inward
-            // by (1 - scale) * width / 2 as it squeezed.
+            // Shrinks toward the band's bottom edge, pinned to the ALIGNMENT edge as
+            // LayoutBarZone.qml:52-54 does for zoneScale: with plain Item.Bottom a
+            // left- or right-aligned band would slide inward by (1 - scale) * width / 2.
             transformOrigin: {
                 var a = idlePage.lowerMidBarOptions.alignment || "center"
                 if (a === "left") return Item.BottomLeft
@@ -1444,18 +1223,13 @@ T.Page {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        // Auto-grow to fit large item-size; standard bar height otherwise.
         height: Math.max(Theme.bottomBarHeight, blZone.implicitHeight, brZone.implicitHeight)
-        // When the glass chrome is on, use the same neutral surface
-        // scrim as StatusBar and the shared BottomBar so every bar reads
-        // consistently and the wallpaper shows through; otherwise keep the
-        // standard bottom-bar hue.
+        // Same glass scrim as StatusBar and the shared BottomBar.
         color: Theme.glassChrome
                ? Theme.chromeFill(Theme.surfaceColor)
                : Theme.bottomBarColor
-        // opacity < 1 forces the scrim through the alpha pass; without it this
-        // bar renders opaque and the wallpaper can't show through. See
-        // docs/CLAUDE_MD/QML_GOTCHAS.md "Translucent element renders opaque".
+        // opacity < 1 forces the scrim through the alpha pass, or the bar renders
+        // opaque. See docs/CLAUDE_MD/QML_GOTCHAS.md "Translucent element renders opaque".
         opacity: Theme.glassChrome ? 0.99 : 1.0
 
         RowLayout {
@@ -1490,7 +1264,6 @@ T.Page {
         }
     }
 
-    // Profile preview popup for long-press on espresso pills
     ProfilePreviewPopup {
         id: profilePreviewPopup
     }

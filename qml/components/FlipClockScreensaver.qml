@@ -1,9 +1,4 @@
-// The FlipDigitCard inline component reads this file's `root` id for every one of its
-// style inputs. An inline component is its own scope, so those ids are not statically
-// resolvable inside it without this pragma -- they resolve at runtime because the
-// component shares the file's QML context, which is exactly the implicit coupling the
-// pragma makes checkable. This file declares no delegate and no model role, so nothing
-// here needs a `required property`.
+// Bound: the FlipDigitCard inline component reads `root` for its style inputs.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -16,32 +11,26 @@ Item {
     property bool use24Hour: !Settings.app.use12HourTime
     property bool use3D: ScreensaverService.state.flipClockUse3D
 
-    // Animation duration for the flip
-    readonly property int flipDuration: 800  // TEST: Slowed down for debugging
+    readonly property int flipDuration: 800
 
-    // Card dimensions (scaled based on screen size)
     readonly property real cardWidth: Math.min(width * 0.13, height * 0.30)
     readonly property real cardHeight: cardWidth * 1.4
-    readonly property real cardGap: cardHeight * 0.02  // Gap between top and bottom halves
-    readonly property real digitGap: cardWidth * 0.12  // Gap between digits in a pair
-    readonly property real pairGap: cardWidth * 0.5  // Gap between hour and minute pairs
+    readonly property real cardGap: cardHeight * 0.02  // between top and bottom halves
+    readonly property real digitGap: cardWidth * 0.12
+    readonly property real pairGap: cardWidth * 0.5  // between hour and minute pairs
 
-    // Colors - classic flip clock style
     readonly property color cardColor: "#2a2a2a"
     readonly property color digitColor: "#f0f0f0"
     readonly property color outlineColor: "#404040"
     readonly property real outlineWidth: 2
     readonly property real cornerRadius: cardWidth * 0.08
 
-    // Current time
     property int currentHour: 0
     property int currentMinute: 0
 
-    // Previous time for flip animation
     property int prevHour: 0
     property int prevMinute: 0
 
-    // Track which digits need to flip
     property bool hourTensFlipping: false
     property bool hourOnesFlipping: false
     property bool minuteTensFlipping: false
@@ -52,7 +41,6 @@ Item {
         updateTime()
     }
 
-    // Timer to update time every second
     Timer {
         id: timeTimer
         interval: 1000
@@ -81,7 +69,6 @@ Item {
         var oldMinuteTens = Math.floor(currentMinute / 10)
         var oldMinuteOnes = currentMinute % 10
 
-        // Start flip animations for changed digits
         if (newHourTens !== oldHourTens) {
             hourTensFlipping = true
         }
@@ -101,7 +88,6 @@ Item {
         currentMinute = minute
     }
 
-    // Helper function to get digit at position
     function getDigit(value, position) {
         if (position === 0) {
             return Math.floor(value / 10)
@@ -110,7 +96,6 @@ Item {
         }
     }
 
-    // Center container with perspective
     Item {
         id: clockContainer
         anchors.centerIn: parent
@@ -119,7 +104,6 @@ Item {
 
         property real colonWidth: root.cardWidth * 0.3
 
-        // Apply perspective transform for 3D mode
         transform: root.use3D ? perspective : null
 
         Rotation {
@@ -130,7 +114,6 @@ Item {
             angle: 5
         }
 
-        // Hour tens
         FlipDigitCard {
             id: hourTensCard
             x: 0
@@ -142,7 +125,6 @@ Item {
             onFlipComplete: root.hourTensFlipping = false
         }
 
-        // Hour ones
         FlipDigitCard {
             id: hourOnesCard
             x: root.cardWidth + root.digitGap
@@ -179,7 +161,6 @@ Item {
             }
         }
 
-        // Minute tens
         FlipDigitCard {
             id: minuteTensCard
             x: 2 * root.cardWidth + root.digitGap + root.pairGap
@@ -191,7 +172,6 @@ Item {
             onFlipComplete: root.minuteTensFlipping = false
         }
 
-        // Minute ones
         FlipDigitCard {
             id: minuteOnesCard
             x: 3 * root.cardWidth + 2 * root.digitGap + root.pairGap
@@ -204,7 +184,6 @@ Item {
         }
     }
 
-    // FlipDigitCard component - a single flip digit with top and bottom cards
     component FlipDigitCard: Item {
         id: flipCard
 
@@ -227,7 +206,7 @@ Item {
             target: flipCard
             property: "flipAngle"
             from: 0
-            to: -180  // Negative = flip forward (toward viewer)
+            to: -180  // negative flips toward the viewer
             duration: root.flipDuration
             easing.type: Easing.InOutQuad
             onFinished: {
@@ -236,8 +215,7 @@ Item {
             }
         }
 
-        // Layer 1: Static bottom card
-        // Shows OLD digit during first half of flip (visible), NEW digit otherwise
+        // Layer 1: static bottom card
         Rectangle {
             id: bottomCard
             anchors.left: parent.left
@@ -252,22 +230,18 @@ Item {
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                anchors.verticalCenter: parent.top  // Center text at top edge to show bottom half
-                // Show OLD digit during entire flip, switch to NEW only when flip completes
+                anchors.verticalCenter: parent.top  // shows the bottom half
+                // OLD digit for the whole flip, NEW only once it completes
                 text: flipCard.flipping ? flipCard.prevDigit.toString() : flipCard.digit.toString()
                 color: root.digitColor
                 font.pixelSize: root.cardHeight * 0.75
                 font.bold: true
-                // No font.family: inherits the bundled application font.
-                // These carried `font.family: "Arial"`, which exists on macOS
-                // and Windows but frequently not on Linux or Android — the
-                // digits would fall back to a host font with different metrics,
-                // and a flip clock's two halves have to line up exactly.
+                // No font.family: a host font (e.g. Arial, absent on Linux/Android) would
+                // change metrics, and the two halves have to line up exactly.
             }
         }
 
-        // Layer 2: Static top card - shows NEW digit's top half
-        // Always visible - the flipper reveals it as it rotates forward
+        // Layer 2: static top card, NEW digit's top half, revealed as the flipper rotates
         Rectangle {
             id: topCard
             anchors.left: parent.left
@@ -279,11 +253,11 @@ Item {
             border.color: root.outlineColor
             border.width: root.outlineWidth
             clip: true
-            z: 0  // Behind the flipper (z: 10)
+            z: 0
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                anchors.verticalCenter: parent.bottom  // Center text at bottom edge to show top half
+                anchors.verticalCenter: parent.bottom  // shows the top half
                 text: flipCard.digit.toString()
                 color: root.digitColor
                 font.pixelSize: root.cardHeight * 0.75
@@ -291,7 +265,7 @@ Item {
             }
         }
 
-        // Layer 3: Flipper front - shows OLD digit's top half (0° to 90°)
+        // Layer 3: flipper front, OLD digit's top half (0° to 90°)
         Item {
             id: flipperFront
             anchors.left: parent.left
@@ -303,7 +277,7 @@ Item {
 
             transform: Rotation {
                 origin.x: flipperFront.width / 2
-                origin.y: flipperFront.height + root.cardGap / 2  // Align with center gap
+                origin.y: flipperFront.height + root.cardGap / 2
                 axis { x: 1; y: 0; z: 0 }
                 angle: flipCard.flipAngle
             }
@@ -318,7 +292,7 @@ Item {
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.verticalCenter: parent.bottom  // Show top half of digit
+                    anchors.verticalCenter: parent.bottom
                     text: flipCard.prevDigit.toString()
                     color: root.digitColor
                     font.pixelSize: root.cardHeight * 0.75
@@ -327,9 +301,8 @@ Item {
             }
         }
 
-        // Layer 4: Flipper back - shows NEW digit's bottom half (90° to 180°)
-        // This is the "back" of the flipping card, rotates into bottom position
-        // The 3D rotation flips everything, so we position for TOP half and let rotation handle it
+        // Layer 4: flipper back, NEW digit's bottom half (90° to 180°). Laid out as a TOP
+        // half; the rotation carries it into the bottom position.
         Item {
             id: flipperBack
             anchors.left: parent.left
@@ -341,7 +314,7 @@ Item {
 
             transform: Rotation {
                 origin.x: flipperBack.width / 2
-                origin.y: flipperBack.height + root.cardGap / 2  // Align with center gap
+                origin.y: flipperBack.height + root.cardGap / 2
                 axis { x: 1; y: 0; z: 0 }
                 angle: flipCard.flipAngle
             }
@@ -354,7 +327,7 @@ Item {
                 border.width: root.outlineWidth
                 clip: true
 
-                // Flip around X-axis so text appears right-side-up when card is flipped
+                // Counter-rotated so the text reads right-side-up once the card has flipped
                 Item {
                     id: flippedFace
                     anchors.fill: parent
@@ -368,7 +341,7 @@ Item {
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.verticalCenter: parent.bottom
-                        anchors.verticalCenterOffset: root.cardGap  // Move up by root.cardGap before clipping
+                        anchors.verticalCenterOffset: root.cardGap
                         text: flipCard.digit.toString()
                         color: root.digitColor
                         font.pixelSize: root.cardHeight * 0.75
@@ -378,7 +351,6 @@ Item {
             }
         }
 
-        // Divider line (split line between top and bottom)
         Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right
@@ -389,7 +361,6 @@ Item {
         }
     }
 
-    // Black background (can be made transparent for widget embedding)
     property color backgroundColor: "#000000"
     Rectangle {
         anchors.fill: parent

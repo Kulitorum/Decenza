@@ -1,7 +1,6 @@
-// The LED-ring Repeater delegate reads this window's geometry properties; Bound makes
-// them statically resolvable. It declares its one injected role, `index`, required in
-// the same edit -- without that, Bound stops role injection and all twelve LEDs stack
-// on one position at RUNTIME, silently.
+// Bound lets the LED-ring delegate resolve this window's geometry. The delegate must
+// declare `index` required, or Bound stops role injection and all twelve LEDs stack on
+// one position at runtime, silently.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -36,7 +35,7 @@ Window {
     color: "#1a1a1a"
 
     function translate(key, fallback) {
-        // Read the version so translated bindings refresh when the language changes.
+        // Reading the version makes translated bindings refresh on a language change.
         const version = translator ? translator.translationVersion : 0
         return translator ? translator.translateString(key, fallback) : fallback
     }
@@ -99,7 +98,6 @@ Window {
         }
     }
 
-    // Scale factor based on window size
     readonly property real scale: Math.min(width / 400, (height - 30) / 440)
     readonly property real dialCenterX: width / 2
     readonly property real dialCenterY: (height - 30) / 2
@@ -120,7 +118,7 @@ Window {
         fillMode: Image.PreserveAspectFit
     }
 
-    // LED Ring - 12 LEDs positioned like a clock
+    // LED ring, positioned like a clock
     Repeater {
         model: 12
         delegate: Rectangle {
@@ -139,7 +137,7 @@ Window {
             border.color: Qt.darker(color, 1.3)
             border.width: 1
 
-            // Glow effect for lit LEDs
+            // Glow for lit LEDs
             Rectangle {
                 anchors.centerIn: parent
                 width: parent.width * 2
@@ -153,7 +151,7 @@ Window {
         }
     }
 
-    // Hot Water Button (top)
+    // Top
     MouseArea {
         id: hotWaterControl
         x: ghcWindow.dialCenterX - ghcWindow.buttonRadius
@@ -179,7 +177,7 @@ Window {
         }
     }
 
-    // Steam Button (right)
+    // Right
     MouseArea {
         id: steamControl
         x: ghcWindow.dialCenterX + ghcWindow.ledRingRadius - ghcWindow.buttonRadius / 2
@@ -205,7 +203,7 @@ Window {
         }
     }
 
-    // Espresso Button (bottom)
+    // Bottom
     MouseArea {
         id: espressoControl
         x: ghcWindow.dialCenterX - ghcWindow.buttonRadius
@@ -231,7 +229,7 @@ Window {
         }
     }
 
-    // Flush Button (left)
+    // Left
     MouseArea {
         id: flushControl
         x: ghcWindow.dialCenterX - ghcWindow.ledRingRadius - ghcWindow.buttonRadius / 2
@@ -257,7 +255,7 @@ Window {
         }
     }
 
-    // Stop Button (center)
+    // Center
     MouseArea {
         id: stopControl
         x: ghcWindow.dialCenterX - ghcWindow.buttonRadius

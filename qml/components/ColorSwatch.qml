@@ -21,7 +21,7 @@ Rectangle {
         anchors.margins: Theme.scaled(8)
         spacing: Theme.scaled(12)
 
-        // Color swatch
+        // Swatch
         Rectangle {
             width: Theme.scaled(32)
             height: Theme.scaled(32)

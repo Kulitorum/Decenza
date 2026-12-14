@@ -1,13 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 
-// Display-only tinted SVG icon. Uses Button's internal IconLabel to apply
-// icon.color tinting to monochrome SVGs. Not interactive — use inside a
-// parent that handles clicks (MouseArea, AccessibleButton, etc.).
-//
-// Note: We avoid `enabled: false` because Material style dims disabled
-// buttons to 38% opacity. Instead we block interaction via focusPolicy
-// and an absorbing MouseArea.
+// Display-only tinted SVG, via Button's IconLabel; the parent handles clicks.
+// Not `enabled: false`: Material dims disabled buttons to 38% opacity.
 Button {
     id: root
 

@@ -5,27 +5,16 @@ import Decenza
 LayoutWidgetItem {
     id: root
 
-    // Per-instance data mode (composable-brew-bar): "" / "gross" (raw weight,
-    // default), "netBeans" (minus dose-cup tare), "netMilk" (minus pitcher
-    // weight), "contextAware" (net milk while steaming, else net beans),
-    // "expectedYield" (the active stop-at-weight target, ProfileManager.targetWeight:
-    // the brew-yield override when set — dose × ratio in brew-by-ratio mode — else
-    // the profile's fixed target).
+    // composable-brew-bar: "" / "gross", "netBeans", "netMilk", "contextAware"
+    // (net milk while steaming, else net beans), "expectedYield" (the stop-at-weight target).
     readonly property string dataMode: (modelData && modelData.dataMode) ? modelData.dataMode : ""
 
-    // A computed mode (currently only expectedYield) shows a derived value, not a
-    // measurement: it renders without a scale, never shows the scale warning, and
-    // never gets the flow-scale "~" suffix.
+    // A derived value, not a measurement: needs no scale, no warning, no flow-scale "~".
     readonly property bool isComputedMode: dataMode === "expectedYield"
 
-    // Per-instance display mode (composable-status-bar): "text" (default, a
-    // connected-dot + value) or "icon" (a scale icon ahead of the value).
+    // composable-status-bar: "text" (dot + value) or "icon".
     readonly property string displayMode: (modelData && modelData.displayMode) ? modelData.displayMode : "text"
 
-    // Per-instance "show ratio" toggle: when brew-by-ratio is active the weight
-    // is suffixed with "1:X.X". Defaults to true (today's behaviour); set false
-    // to suppress where the ratio is already shown elsewhere (ratio pill / status
-    // bar).
     readonly property bool showRatio: (modelData && modelData.showRatio !== undefined) ? modelData.showRatio : true
 
     function _pitcherWeight() {
@@ -33,7 +22,6 @@ LayoutWidgetItem {
         return (p && !p.disabled) ? (p.pitcherWeightG ?? 0) : 0
     }
 
-    // Apply the per-instance data mode to the raw scale reading.
     function displayedWeight() {
         var w = MachineState.scaleWeight
         if (root.dataMode === "netBeans")
@@ -53,33 +41,26 @@ LayoutWidgetItem {
     property bool scaleConnected: ScaleDevice && ScaleDevice.connected
     property bool accessibilityEnabled: typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled
 
-    // Scale warning: saved BLE scale not connected or connection failed, or app fell back to simulated scale
-    // Don't warn if a USB scale is connected — it satisfies the "have a real scale" requirement (not available on iOS)
+    // A connected USB scale (none on iOS) counts as a real scale.
     property bool showScaleWarning: !root.isComputedMode
         && (!root.scaleConnected || root.isFlowScale)
         && (BLEManager.scaleConnectionFailed || Settings.primaryScaleAddress !== "")
         && (Qt.platform.os === "ios" || !UsbScaleManager.scaleConnected)
 
-    // The value renders whenever a scale is connected — or, for a computed mode,
-    // whenever there is a real target: targetWeight == 0 is the profile's
-    // "stop-at-weight off" sentinel (same > 0 convention as ShotGraph /
-    // ShotPlanText), so show the "--" placeholder then, not a fake "0.0 g".
-    // Drives the value rows, the compact tare/settings tap overlay, and the "--"
-    // placeholders (shown when neither the value nor the warning shows; compact
-    // also hides them for flow scales).
+    // targetWeight == 0 is the profile's "stop-at-weight off" sentinel, so a computed
+    // mode shows "--" then, not a fake "0.0 g".
     readonly property bool showValue: !root.showScaleWarning
         && (root.isComputedMode ? ProfileManager.targetWeight > 0 : root.scaleConnected)
 
     implicitWidth: isCompact ? compactContent.implicitWidth : fullContent.implicitWidth
     implicitHeight: isCompact ? compactContent.implicitHeight : fullContent.implicitHeight
 
-    // Accessibility: expose weight/status to screen readers
     readonly property string _accessibleName: {
         if (root.showScaleWarning)
             return BLEManager.scaleConnectionFailed
                 ? TranslationManager.translate("statusbar.scale_not_found_tap", "Scale not found. Tap to scan")
                 : TranslationManager.translate("statusbar.scale_connecting", "Scale connecting")
-        if (root.isComputedMode)  // a computed target, not a scale reading ("--" when the profile has none); tap edits it
+        if (root.isComputedMode)
             return TranslationManager.translate("idle.label.expectedOutput", "Expected output") + ": "
                    + (root.showValue ? root.weightText() : "--")
         if (root.scaleConnected)
@@ -91,8 +72,7 @@ LayoutWidgetItem {
     onActiveFocusChanged: LiveAnnouncer.readoutFocusChanged(root)
     Accessible.role: Accessible.Button
     Accessible.name: root._accessibleName
-    // Long-press for brew settings is only available in compact mode (scaleMouseArea).
-    // Long-press is also gated on accessibilityEnabled — safe to advertise to screen reader users.
+    // Long-press exists only in compact mode, and only with accessibility enabled.
     Accessible.description: root.isCompact && root.scaleConnected
         ? TranslationManager.translate("idle.accessible.scale.hint", "Long-press for brew settings.")
         : ""
@@ -100,18 +80,14 @@ LayoutWidgetItem {
     Accessible.onPressAction: {
         if (root.showScaleWarning)
             HomePresetActions.scanForDevices()
-        else if (root.isComputedMode)  // tare is meaningless for a computed target — edit it instead
+        else if (root.isComputedMode)
             AppShell.brewSettingsRequested()
         else if (root.scaleConnected)
             SteamService.request("tare", {}, SteamService.state.controlContextId)
     }
 
-    // Per-instance color override; "default"/unset keeps the dynamic state color
-    // below (tap feedback, ratio/flow-scale state). A named choice forces a
-    // static tint over all of it.
     readonly property string colorChoice: (modelData && modelData.color) ? modelData.color : "default"
 
-    // Shared color logic
     function scaleColor(pressed) {
         var natural
         if (pressed) natural = Theme.accentColor
@@ -138,7 +114,6 @@ LayoutWidgetItem {
         implicitWidth: compactWarning.visible ? compactWarning.width : compactScaleRow.implicitWidth
         implicitHeight: compactWarning.visible ? compactWarning.implicitHeight : compactScaleRow.implicitHeight
 
-        // Scale warning (connecting / not found / simulated fallback) - tap to scan
         Rectangle {
             id: compactWarning
             visible: root.showScaleWarning
@@ -182,7 +157,6 @@ LayoutWidgetItem {
             }
         }
 
-        // Scale connected: weight display with tare/ratio interaction
         Row {
             id: compactScaleRow
             anchors.centerIn: parent
@@ -214,7 +188,6 @@ LayoutWidgetItem {
             }
         }
 
-        // Disconnected (no saved scale)
         Text {
             anchors.centerIn: parent
             visible: !root.showValue && !root.showScaleWarning && !root.isFlowScale
@@ -224,7 +197,6 @@ LayoutWidgetItem {
             Accessible.ignored: true
         }
 
-        // Tare / ratio interaction overlay
         MouseArea {
             id: scaleMouseArea
             anchors.fill: parent
@@ -259,8 +231,7 @@ LayoutWidgetItem {
             onClicked: {
                 if (longPressTriggered) return
 
-                // A computed target has nothing to tare (a tap would silently
-                // no-op or mark a phantom tare complete) — tap edits it instead.
+                // Taring a computed target would no-op or mark a phantom tare complete.
                 if (root.isComputedMode) {
                     AppShell.brewSettingsRequested()
                     return
@@ -373,8 +344,6 @@ LayoutWidgetItem {
 
             Text {
                 Layout.alignment: Qt.AlignHCenter
-                // A computed target labelled "Scale Weight" would misrepresent
-                // what the number is — caption it as what it shows.
                 text: root.isComputedMode
                       ? TranslationManager.translate("idle.label.expectedOutput", "Expected output")
                       : TranslationManager.translate("idle.label.scaleweight", "Scale Weight")
@@ -391,7 +360,7 @@ LayoutWidgetItem {
             onClicked: {
                 if (root.showScaleWarning)
                     HomePresetActions.scanForDevices()
-                else if (root.isComputedMode)  // computed target: tap edits it, never tares
+                else if (root.isComputedMode)
                     AppShell.brewSettingsRequested()
                 else if (root.scaleConnected)
                     SteamService.request("tare", {}, SteamService.state.controlContextId)

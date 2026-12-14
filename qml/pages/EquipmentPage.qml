@@ -7,9 +7,8 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Decenza
 
-// Equipment inventory (add-equipment-packages): shows every package in inventory.
-// The host supplies storage, registry suggestions, and persistence through one
-// typed backend; this page owns the shared inventory and editor presentation.
+// Equipment inventory (add-equipment-packages). The host supplies storage, registry
+// suggestions and persistence through one typed backend; this page only presents.
 T.Page {
     id: equipmentPage
 

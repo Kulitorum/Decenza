@@ -1,7 +1,6 @@
 import QtQuick
 
-// Presentation values supplied by each host; this type has no app singleton
-// dependencies so the graph view can be built by the Wasm target unchanged.
+// No app singleton dependencies, so the Wasm target builds the graph view unchanged.
 QtObject {
     property real scale: 1
     property bool darkMode: true

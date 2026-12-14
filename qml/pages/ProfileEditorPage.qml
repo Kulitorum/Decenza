@@ -8,9 +8,7 @@ import Decenza
 
 T.Page {
     id: profileEditorPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
+    // Declarative so it re-evaluates on a language change.
     readonly property string pageTitle: profile ? profile.title : TranslationManager.translate("profileEditor.title", "Profile Editor")
 
     objectName: "profileEditorPage"
@@ -55,7 +53,6 @@ T.Page {
     // For accessibility: track previously announced frame to only speak differences
     property var lastAnnouncedFrame: null
 
-    // Announce frame when selected
     onSelectedStepIndexChanged: announceFrame()
 
     function announceFrame() {
@@ -66,12 +63,10 @@ T.Page {
         var prev = lastAnnouncedFrame
         var parts = []
 
-        // Frame number and name
         parts.push("Frame " + (selectedStepIndex + 1) + ", " + (step.name || "unnamed"))
 
         // Only announce differences from previous frame (or all if no previous)
         if (!prev) {
-            // First frame - announce everything
             parts.push(step.pump === "flow" ? "flow mode" : "pressure mode")
             if (step.pump === "flow") {
                 parts.push(step.flow.toFixed(2) + " mL per second")
@@ -82,7 +77,6 @@ T.Page {
             parts.push(step.seconds.toFixed(0) + " seconds")
             parts.push(step.transition === "smooth" ? "smooth transition" : "fast transition")
         } else {
-            // Announce only differences
             if (step.pump !== prev.pump) {
                 parts.push(step.pump === "flow" ? "flow mode" : "pressure mode")
             }
@@ -106,7 +100,6 @@ T.Page {
             }
         }
 
-        // Remember this frame for next comparison
         lastAnnouncedFrame = {
             pump: step.pump,
             flow: step.flow,
@@ -132,7 +125,6 @@ T.Page {
         anchors.fill: parent
         textFields: [profileNotesFieldInline.textField, profileNameField]
 
-    // Editor mode header
     Rectangle {
         id: editorModeHeader
         anchors.top: parent.top
@@ -286,7 +278,7 @@ T.Page {
                             }
                         }
                         // A Binding element rather than a property binding: the graph assigns
-                        // selectedFrameIndex itself on a click (ProfileGraph.qml:295, 310), which
+                        // selectedFrameIndex itself on a click (ProfileGraph.qml:250, 265), which
                         // would remove a property binding and stop later selections showing.
                         Binding {
                             target: profileGraph
@@ -295,7 +287,6 @@ T.Page {
                         }
                     }
 
-                    // Profile description
                     ExpandableTextArea {
                         id: profileNotesFieldInline
                         inlineHeight: Theme.scaled(80)
@@ -395,7 +386,6 @@ T.Page {
         }
     }
 
-    // Profile Settings Popup
     DecenzaDialog {
         id: profileSettingsPopup
         parent: Overlay.overlay
@@ -516,12 +506,9 @@ T.Page {
                     accessibleName: TranslationManager.translate("profileEditor.globalTemperature", "Global temperature"); from: Theme.cToDisplay(70); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix()
                     // Stored in Celsius; shown and entered in the user's unit.
                     value: Theme.cToDisplay(profileEditorPage.profile && profileEditorPage.profile.steps.length > 0 ? profileEditorPage.profile.steps[0].temperature : 93)
-                    // onValueModified mutates the profile per adjustment tick so the UI
-                    // reflects the change live; onValueCommitted fires the BLE upload
-                    // once on release instead of per tick.
+                    // Mutate per tick for a live UI; upload over BLE once, on release.
                     onValueModified: function(newValue) {
                         if (profileEditorPage.profile && profileEditorPage.profile.steps.length > 0) {
-                            // newValue is in the display unit; convert to Celsius for storage.
                             let rounded = Math.round(Theme.displayToC(newValue) * 10) / 10
                             let delta = rounded - profileEditorPage.profile.steps[0].temperature
                             for (let i = 0; i < profileEditorPage.profile.steps.length; i++) {
@@ -564,7 +551,6 @@ T.Page {
                 }
             }
 
-            // Close button
             AccessibleButton {
                 id: doneButton
                 Layout.fillWidth: true
@@ -588,7 +574,6 @@ T.Page {
         }
     }
 
-    // Limits Popup
     DecenzaDialog {
         id: limitsPopup
         parent: Overlay.overlay
@@ -624,7 +609,6 @@ T.Page {
                     Layout.preferredWidth: Theme.scaled(160); valueColor: Theme.temperatureColor
                     accessibleName: TranslationManager.translate("profileEditor.preheatTankAccessible", "Preheat water tank temperature")
                     from: Theme.cToDisplay(0); to: Theme.cToDisplay(45); stepSize: 1; suffix: Theme.tempUnitSuffix()
-                    // Stored in Celsius; shown and entered in the user's unit.
                     value: Theme.cToDisplay(profileEditorPage.profile ? (profileEditorPage.profile.tank_desired_water_temperature ?? 0) : 0)
                     onValueModified: function(newValue) {
                         if (profileEditorPage.profile) {
@@ -768,7 +752,6 @@ T.Page {
 
     } // KeyboardAwareContainer
 
-    // No selection placeholder
     Component {
         id: noSelectionComponent
 
@@ -797,7 +780,6 @@ T.Page {
         }
     }
 
-    // Frame editor component
     Component {
         id: stepEditorComponent
 
@@ -1088,7 +1070,6 @@ T.Page {
         }
     }
 
-    // Profile name edit dialog
     DecenzaDialog {
         id: profileNameDialog
         parent: Overlay.overlay
@@ -1224,7 +1205,6 @@ T.Page {
             popup: ""
         }
 
-        // Insert after selected frame, or at end
         var insertIndex = selectedStepIndex >= 0 ? selectedStepIndex + 1 : profile.steps.length
         profile.steps.splice(insertIndex, 0, newStep)
         editorSession.uploadProfile()
@@ -1236,7 +1216,7 @@ T.Page {
         if (profile.steps.length >= 20) return  // DE1 max frames limit
 
         var original = profile.steps[index]
-        var copy = JSON.parse(JSON.stringify(original))  // Deep copy
+        var copy = JSON.parse(JSON.stringify(original))
         copy.name = original.name + " (copy)"
 
         profile.steps.splice(index + 1, 0, copy)
@@ -1264,7 +1244,6 @@ T.Page {
         editorSession.uploadProfile()
         selectedStepIndex = toIndex
 
-        // Announce the move for screen readers
         if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
             let name = step.name || TranslationManager.translate("profileEditor.unnamed", "unnamed")
             let direction = toIndex < fromIndex ? TranslationManager.translate("profileEditor.left", "left") : TranslationManager.translate("profileEditor.right", "right")

@@ -1,7 +1,7 @@
 import QtQuick
 import Decenza
 
-// Native service adapter for the shared app/browser button implementation.
+// Native adapter for the shared app/browser button.
 SharedAccessibleButton {
     buttonStyle: NativeButtonStyle {}
     interaction: NativeButtonInteraction {}

@@ -18,11 +18,9 @@ DecenzaDialog {
     modal: true
     padding: 0
 
-    // Profile to preview
     property string profileFilename: ""
     property string profileName: ""
 
-    // Loaded profile data
     property var profileData: null
     property string _detailRequestId: ""
 
@@ -79,7 +77,7 @@ DecenzaDialog {
                 elide: Text.ElideRight
             }
 
-            // "More Info" button - navigates to ProfileInfoPage
+            // "More Info" button
             Rectangle {
                 id: moreInfoButton
                 anchors.right: closeButton.left

@@ -2,9 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Native adapter for the service-free EquipmentSummaryView. Keep this public
-// input/output surface stable for inventory cards and shot pages; all summary
-// wording and line composition live in the shared view.
+// Native adapter for EquipmentSummaryView, which owns the wording and line composition.
 ColumnLayout {
     id: summary
 
@@ -32,12 +30,10 @@ ColumnLayout {
     spacing: 0
 
     function translated(key, fallback) {
-        var _ = TranslationManager.translationVersion
         return TranslationManager.translate(key, fallback)
     }
 
     function translatedPuckPrepLabels(canonical) {
-        var _ = TranslationManager.translationVersion
         return PuckPrepLabels.labelsFor(canonical)
     }
 

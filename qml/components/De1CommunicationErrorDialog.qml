@@ -3,13 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
-// Shown when ProfileManager has exhausted its retry budget for BLE profile
-// uploads. Means a transient BLE issue (frame-ACK mismatch, write-ACK
-// timeout) didn't resolve on its own after 5 attempts spanning ~15 seconds,
-// and the DE1 almost certainly needs to be power-cycled.
-//
-// Bound to ProfileManager.de1CommunicationFailure. The single OK button
-// calls acknowledgeDe1CommunicationFailure() to clear the flag.
+// Shown when ProfileManager's BLE profile-upload retries are exhausted (5 attempts over
+// ~15 seconds); the DE1 almost certainly needs a power cycle.
 DecenzaDialog {
     id: root
     anchors.centerIn: parent
@@ -42,7 +37,7 @@ DecenzaDialog {
     contentItem: ColumnLayout {
         spacing: 0
 
-        // Header (icon + title)
+        // Header
         Item {
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.scaled(50)
@@ -104,7 +99,7 @@ DecenzaDialog {
             Accessible.ignored: true
         }
 
-        // Single OK button
+        // OK button
         Item {
             Layout.fillWidth: true
             Layout.leftMargin: Theme.scaled(20)

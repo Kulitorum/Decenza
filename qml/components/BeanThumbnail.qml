@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Decenza
 
-// Shared thumbnail backed by the host image cache in both app surfaces.
 Rectangle {
     id: thumb
 

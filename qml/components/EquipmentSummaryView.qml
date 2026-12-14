@@ -2,9 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import "EquipmentSummaryFormat.js" as EquipmentSummaryFormat
 
-// Shared composition for the equipment summary. Both the native adapter and
-// the browser host use this view, supplying translated labels, visual tokens,
-// and only the small rich-text policies that differ between hosts.
+// The equipment summary for both the native adapter and the browser host, which supply
+// translated labels, visual tokens and the rich-text policies that differ between them.
 ColumnLayout {
     id: root
 
@@ -35,8 +34,7 @@ ColumnLayout {
     property color secondaryTextColor: "gray"
     property real lineSpacing: 2
 
-    // Host adapters can supply native emoji rendering and emphasized bullets.
-    // Defaults safely escape StyledText and keep the same visible wording.
+    // Hosts may supply emoji rendering and emphasis; the defaults escape StyledText.
     property var richTextFor: function(value) { return root._escapeStyled(value) }
     property var joinWithBullet: function(parts) {
         return parts.map(function(part) { return root._escapeStyled(part) })

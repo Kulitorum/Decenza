@@ -2,9 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Shared per-client resolution UI for duplicate Visualizer imports.
-// The request identity remains in VisualizerProfileImportService; this component
-// only owns the user's choice and name draft.
+// Owns only the user's choice and name draft; the request identity stays in
+// VisualizerProfileImportService.
 Item {
     id: resolver
     anchors.fill: parent
@@ -18,8 +17,7 @@ Item {
     property bool showNameInput: false
     property bool resolutionPending: false
     property real keyboardOffset: 0
-    // This full-screen resolver keeps its existing Item presentation, but
-    // participates in the same client-local Back/unload policy as dialogs.
+    // An Item, but it follows the same client-local Back/unload policy as dialogs.
     readonly property bool browserBackDismissible: !resolutionPending
     readonly property bool browserUnloadDirty: visible
         && (resolutionPending || (showNameInput && nameField.text.trim() !== profileTitle + " (copy)"))

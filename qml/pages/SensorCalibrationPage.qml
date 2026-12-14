@@ -4,22 +4,17 @@ import QtQuick.Templates as T
 import QtQuick.Layouts
 import Decenza
 
-// Guided sensor calibration for ONE sensor, chosen by the caller.
+// Guided calibration for ONE sensor. Only the instrument's number is entered;
+// the machine's half is the test profile's declared hold.
 //
-// The only number entered here is the external instrument's. The machine's half
-// is the loaded profile's declared hold, supplied by SensorCalibration — so
-// there is no "what did the app show?" field to get wrong.
-//
-// The page does NOT start the shot. On a machine with a GHC — most of them — the
-// firmware refuses an app-initiated start outright (DE1Device::isHeadless is
-// exactly "the app may start operations"), so the user starts it at the machine.
-// The shot then shows on the espresso page, PUSHED over this page rather than
-// replacing it, so the run ending is a plain pop back here with the page and its
-// entered state intact.
+// The page does NOT start the shot: with a GHC the firmware refuses an
+// app-initiated start (DE1Device::isHeadless), so the user starts it at the
+// machine. The espresso page is PUSHED over this one, so the run ending pops
+// back here with the entered state intact.
 T.Page {
     id: calibrationPage
 
-    // Index into the SensorCalibration table. Set by main.qml when pushing.
+    // Index into the SensorCalibration table.
     property int sensor: 0
     property var initialRestoreContext: null
     readonly property var navigationContext: ({restoreContext: {
@@ -27,8 +22,6 @@ T.Page {
         profileFilename: calibrationPage._restoreProfileName
     }})
 
-    // The service snapshot is a reactive typed read model; all operator inputs
-    // and wizard state remain local to this page instance.
     readonly property var sensorInfo: SensorCalibrationService.sensors[calibrationPage.sensor] ?? ({})
     readonly property string sensorLabel: TranslationManager.translate(
         sensorInfo.labelKey ?? "settings.sensorCalibration.pressure",
@@ -44,13 +37,10 @@ T.Page {
     background: ThemedPageBackground {}
 
     // Plain state refreshed by explicit handlers, NOT bindings over a version
-    // counter. That idiom is used elsewhere in this codebase and does not work
-    // here: twice now the log and the MCP showed the value in hand — a stored
-    // offset, then an active test profile — while the card still said it was
-    // missing. A handler on the signal has no dependency capture to get wrong.
+    // counter: that idiom left the card saying "missing" while the log and MCP
+    // showed the value in hand. A handler has no dependency capture to get wrong.
     property bool testProfileActive: false
-    // What the machine holds to and shows during the test: the profile's declared
-    // hold, the number the user compares against their gauge. NaN when this
+    // The profile's declared hold, compared against the gauge. NaN when this
     // sensor's test profile is not loaded.
     property double declaredHold: NaN
     readonly property bool haveDeclaredHold: !isNaN(calibrationPage.declaredHold)
@@ -108,7 +98,7 @@ T.Page {
             calibrationPage.validatedCalibrationRevision = -1
             if (calibrationPage.entryTouched || confirmDialog.visible) {
                 // A reading confirmed against the old calibration must not be
-                // silently rebased. Require the user to review and re-enter it.
+                // silently rebased: make the user re-enter it.
                 calibrationPage.entryTouched = false
                 calibrationPage.validatedContextRevision = -1
                 calibrationPage.previewRejection = ""
@@ -407,16 +397,10 @@ T.Page {
                         }
                     }
 
-                    // A stepper, not a keyboard field. Typing a decimal on a
-                    // tablet is awkward, and it was also the only way a locale
-                    // comma could reach parseFloat and silently truncate "88,5"
-                    // to 88. Nudging from the declared hold removes both.
-                    //
-                    // The range is the largest accepted correction either side of
-                    // that hold, clamped to what the sensor could read — so the
-                    // guard is enforced by the control rather than only by
-                    // rejecting afterwards, and the user cannot dial in a value
-                    // that would be refused.
+                    // A stepper, not a keyboard field: a locale comma reaching
+                    // parseFloat silently truncates "88,5" to 88. The range is the
+                    // largest accepted correction, clamped to the sensor's range,
+                    // so a value that would be refused cannot be dialled in.
                     ValueInput {
                         id: instrumentInput
                         Layout.fillWidth: true
@@ -451,8 +435,6 @@ T.Page {
                         wrapMode: Text.WordWrap
                     }
 
-                    // The pair and the resulting correction, together, before
-                    // anything is written.
                     Text {
                         Layout.fillWidth: true
                         visible: calibrationPage.entryValid
@@ -470,9 +452,7 @@ T.Page {
                     }
 
                     // The machine applies a TENTH of each correction (measured on
-                    // hardware). Without saying so, a user who enters the right
-                    // number sees the gap barely move and concludes it is broken
-                    // — when it is working exactly as the vendor intends.
+                    // hardware); unexplained, the barely-moving gap reads as broken.
                     Text {
                         Layout.fillWidth: true
                         visible: calibrationPage.entryValid
@@ -541,8 +521,6 @@ T.Page {
                         text: TranslationManager.translate("sensorCalibration.apply.button", "Apply correction")
                         accessibleName: TranslationManager.translate("sensorCalibration.apply.button", "Apply correction")
                         primary: true
-                        // SensorCalibrationService.connected too: without it the button stays
-                        // live after the machine has gone.
                         enabled: calibrationPage.entryValid && calibrationPage.hasStored
                                  && SensorCalibrationService.connected && !SensorCalibrationService.busy
                         onClicked: confirmDialog.open()
@@ -602,19 +580,12 @@ T.Page {
         }
     }
 
-    // Parsed entry state. Kept as page properties so the summary, the guard
-    // message and the button all read the same values.
-    // The instrument reading, nudged from the declared hold. Starting equal to it
-    // means an untouched control is "they agree", which rejectionReason refuses —
-    // so Apply is inert until the user actually moves it.
+    // Starts equal to the declared hold, which rejectionReason refuses ("they
+    // agree"), so Apply is inert until the user moves it.
     property double entryValue: 0
-    // The stepper opens sitting on the declared hold, so its very first state is
-    // "the two agree" — which rejectionReason correctly refuses. Showing that
-    // refusal on arrival paints an error before the user has done anything, so
-    // the guard message waits until they have moved the control.
+    // Gates the guard message, so that initial refusal is not shown on arrival.
     property bool entryTouched: false
-    // How far either side of the declared hold the stepper may go. One step
-    // inside maxCorrection, because the guard refuses AT the limit.
+    // One step inside maxCorrection, because the guard refuses AT the limit.
     readonly property double _entrySwing: calibrationPage.sensorInfo.maxCorrection
                                           - calibrationPage.sensorInfo.entryStep
 
@@ -706,10 +677,8 @@ T.Page {
                              && SensorCalibrationService.connected && !SensorCalibrationService.busy
                     onClicked: {
                         var gap = calibrationPage.entryValue - calibrationPage.declaredHold
-                        // ONE call, and it carries only the instrument's reading.
-                        // The controller supplies what the machine read, because
-                        // it is the object that watched the run — there is no way
-                        // from here to name that half, which is the point.
+                        // Carries only the instrument's reading: the controller,
+                        // which watched the run, supplies the machine's half.
                         calibrationPage.pendingGap = gap
                         calibrationPage.writeError = ""
                         calibrationPage.applyRequestId = SensorCalibrationService.applyCorrection(
@@ -722,10 +691,7 @@ T.Page {
         }
     }
 
-    // Back is otherwise only the top-bar arrow, the Android hardware button and
-    // Escape — all of which pop through main.qml's global handler. This gives the
-    // page its own affordance; it goes through AppShell like every other page, so
-    // StackView.onRemoved still runs the profile restore.
+    // Back goes through AppShell, so StackView.onRemoved still runs the profile restore.
     BottomBar {
         title: calibrationPage.pageTitle
         onBackClicked: AppShell.backRequested()

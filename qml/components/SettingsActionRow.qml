@@ -3,20 +3,12 @@ import QtQuick.Layouts
 import Decenza
 
 // A tappable row inside a settings card: emoji, title, one line of description.
-//
-// Extracted from the Maintenance card's Descaling Wizard and Transport Mode rows
-// (SettingsMachineTab.qml), which were two hand-written copies of the same 45
-// lines. The Sensor Calibration rows on the Calibration tab are a third use, and
-// three copies of a row format is exactly the drift the project rule is about —
-// each free to change alone, with nothing failing when one does.
-//
 // The emoji goes through Theme.emojiToImage: a colour glyph in a plain Text
 // crashes the render thread on macOS.
 Rectangle {
     id: actionRow
 
-    // Emoji shown at the left. Decorative — it is never the only carrier of
-    // meaning, so it is hidden from assistive technology.
+    // Decorative: never the only carrier of meaning.
     property string emoji: ""
     property string title: ""
     // Second line. Callers use it for whatever the user needs to know BEFORE
@@ -26,8 +18,7 @@ Rectangle {
     // row still explains itself rather than going quietly inert.
     property bool actionEnabled: true
     property string disabledReason: ""
-    // Read by screen readers. Defaults to title plus the visible second line,
-    // which is what a sighted user gets.
+    // Defaults to what a sighted user reads.
     property string accessibleName: title + (visibleDescription.length > 0 ? ". " + visibleDescription : "")
 
     readonly property string visibleDescription: actionEnabled ? description : disabledReason

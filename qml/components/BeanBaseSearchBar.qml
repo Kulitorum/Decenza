@@ -1,7 +1,5 @@
-// The results-list delegate reads this file's ids (`root`, `resultsList`,
-// `resultsPopup`); Bound makes them statically resolvable. It declares its one
-// injected role, `modelData`, required in the same edit -- without that, Bound stops
-// role injection and every result row renders blank at RUNTIME, silently.
+// The results delegate reads this file's ids. It must keep `modelData` required, or
+// Bound stops role injection and every row renders blank at RUNTIME, silently.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -9,28 +7,17 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
-// "Search Loffee Labs Bean Base" — async autocomplete against Visualizer's
-// canonical coffee-bag endpoint (keyless) via BeanUiService;
-// debounce + cache live in C++, so every keystroke may safely call search().
-//
-// Purely presentational: emits entrySelected(entry) / unlinkRequested() and
-// renders the linked indicator; the parent owns applying fields and storing
-// the link (live DYE state on the Beans page; the shot's snapshot on the
-// review page and in edit mode).
-//
-// The label is the verbatim Loffee Labs branding, matching Visualizer's UI —
-// deliberately not translated.
+// Bean Base autocomplete via BeanUiService. Debounce and cache live in C++, so every
+// keystroke may call search(). Presentational: the parent applies the selected entry
+// and stores the link.
 Item {
     id: root
 
-    // Linked state (parent-driven). When linked, the input shows linkedLabel
-    // and typing transitions back to search mode via unlinkRequested().
+    // Parent-driven. Typing while linked emits unlinkRequested().
     property bool linked: false
     property string linkedLabel: ""
     property string linkedUrl: ""
 
-    // Search runs through Visualizer's open canonical autocomplete — no key,
-    // no account. Kept as a switch only for future gating needs.
     property bool searchEnabled: true
 
     property alias textField: searchInput  // For KeyboardAwareContainer registration
@@ -40,18 +27,16 @@ Item {
     property string errorToken: ""
     property var results: []
 
-    // Screen reader (TalkBack/VoiceOver) active. A Qt Popup can't trap focus, so
-    // in this mode the typing dropdown is suppressed and the results are offered
-    // through a focus-trapping SelectionDialog opened from a labelled button —
-    // same dual-path SuggestionField uses for its own typing popup.
+    // A Qt Popup can't trap screen-reader focus, so in this mode results go through
+    // a SelectionDialog opened from a labelled button (as in SuggestionField).
     readonly property bool _accessibilityMode: typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled
 
     implicitHeight: headerRow.height + Theme.scaled(2) + searchInput.height
         + (a11yResultsButton.visible ? a11yResultsButton.height + Theme.scaled(4) : 0)
 
-    // The query string whose results we're waiting for (stale-result guard).
+    // Stale-result guard.
     property string _pendingQuery: ""
-    // Suppress the unlink-on-edit signal while we programmatically set text.
+    // Suppresses unlink-on-edit while text is set programmatically.
     property bool _settingTextProgrammatically: false
 
     function _setInputText(t) {
@@ -60,16 +45,14 @@ Item {
         _settingTextProgrammatically = false
     }
 
-    // Programmatic pre-fill (edit-bag link flow): seed the input with a
-    // likely query so one tap on the field searches it. Does NOT search.
+    // Seeds the input without searching.
     function prefill(q) {
         if (linked) return
         _setInputText(q)
     }
 
-    // Pre-fill AND run the search immediately — the results popup opens on
-    // arrival even while the field is unfocused ("Find in Bean Base" on the
-    // bag card lands here).
+    // prefillAndSearch: the results popup opens on arrival even while the field
+    // is unfocused.
     property bool _openOnResult: false
 
     signal entrySelected(var entry)
@@ -85,11 +68,8 @@ Item {
         BeanUiService.search(t)
     }
 
-    // These change handlers can fire while the object is being destroyed
-    // (this bar lives in ChangeBeansDialog on StackView pages; popping the page
-    // re-evaluates the `linked` binding as `root` unwinds). During teardown the
-    // component's JS method table is already gone, so calling _setInputText
-    // throws "is not a function" — guard on it before the call.
+    // These can fire during teardown (popping the page re-evaluates `linked`), when
+    // the JS method table is already gone and _setInputText throws "is not a function".
     onLinkedChanged: {
         if (typeof _setInputText !== "function") return  // teardown
         if (linked) {
@@ -110,7 +90,7 @@ Item {
         }
     }
 
-    // Header: branding label + linked indicator / actions
+    // Header: label + linked indicator / actions
     RowLayout {
         id: headerRow
         anchors.left: parent.left
@@ -126,7 +106,6 @@ Item {
 
         Item { Layout.fillWidth: true }
 
-        // ✓ Linked indicator (text, not glyph-icon — uses themed colors)
         Text {
             id: linkedIndicator
             visible: root.linked
@@ -143,9 +122,7 @@ Item {
             text: TranslationManager.translate("beaninfo.beanbase.unlink", "Unlink")
             color: Theme.primaryColor
             font.pixelSize: Theme.scaled(12)
-            // accessibleItem of the AccessibleMouseArea below — ignore this Text
-            // node so it doesn't overlap the button node (BagCard tap-area pattern).
-            Accessible.ignored: true
+            Accessible.ignored: true  // accessibleItem; node carried by AccessibleMouseArea
 
             AccessibleMouseArea {
                 anchors.fill: parent
@@ -191,14 +168,12 @@ Item {
         inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
         rightPadding: Theme.scaled(44)
 
-        // displayText includes IME preedit — fires per keystroke on Android
-        // (see SuggestionField for the full rationale).
+        // displayText includes IME preedit, so this fires per keystroke on Android
+        // (SuggestionField).
         onDisplayTextChanged: {
             if (root._settingTextProgrammatically) return
             if (!activeFocus) return
 
-            // Typing while linked re-enters search mode (spec: the link is
-            // never a one-way door).
             if (root.linked) root.unlinkRequested()
 
             const q = displayText.trim()
@@ -220,7 +195,6 @@ Item {
 
         Keys.onEscapePressed: { resultsPopup.close(); focus = false }
 
-        // Busy spinner while a request is in flight or debounce-queued
         BusyIndicator {
             anchors.right: parent.right
             anchors.rightMargin: Theme.scaled(8)
@@ -237,18 +211,15 @@ Item {
         target: BeanUiService
 
         function onSearchResults(query, entries) {
-            // Drop stale responses (C++ aborts superseded requests, but a
-            // response can still race the user's next keystroke).
+            // C++ aborts superseded requests, but a response can still race the
+            // next keystroke.
             if (!root.visible || query.toLowerCase() !== root._pendingQuery) return
             root.results = entries
             root.searchState = "idle"
             // Open even when empty: the no-matches message lives in the popup.
-            // _openOnResult covers programmatic prefillAndSearch (no focus yet).
             if (searchInput.activeFocus || root._openOnResult) {
                 root._openOnResult = false
                 if (root._accessibilityMode) {
-                    // Screen-reader path: announce so the user knows to open the
-                    // navigable results dialog from the button below the field.
                     if (entries.length > 0)
                         AccessibilityManager.announce(entries.length + " "
                             + TranslationManager.translate("beaninfo.beanbase.resultsAvailable", "bean results available"))
@@ -260,9 +231,7 @@ Item {
 
         function onSearchFailed(query, status) {
             if (!root.visible || query.toLowerCase() !== root._pendingQuery) return
-            // Superseded = a newer query (possibly from another consumer of
-            // the shared client) replaced this one; not an error, just stop
-            // the spinner and wait for the newer answer.
+            // A newer query (possibly another consumer's) replaced this one.
             if (status === "superseded") {
                 root.searchState = "idle"
                 return
@@ -318,9 +287,7 @@ Item {
                         leftPadding: Theme.scaled(12)
                     }
 
-                    // Source chip — same "Bean Base" annotation the Change
-                    // Beans search shows, so the edit-link search is labelled
-                    // consistently.
+                    // Source chip, as in the Change Beans search
                     Rectangle {
                         Layout.alignment: Qt.AlignVCenter
                         Layout.rightMargin: Theme.scaled(10)
@@ -353,8 +320,7 @@ Item {
 
                 onClicked: {
                     resultsPopup.close()
-                    // Defer focus shift + IME hide (iOS QIOSTapRecognizer race
-                    // — see SuggestionField.selectSuggestion for chapter & verse).
+                    // Deferred: iOS QIOSTapRecognizer race (SuggestionField.selectSuggestion)
                     Qt.callLater(function() {
                         root.forceActiveFocus()
                         Keyboard.hide()
@@ -366,7 +332,7 @@ Item {
             // Empty / error states
             Text {
                 // `parent` here is the ListView's contentItem, not the ListView
-                // (qquickflickable.cpp:2462), and it is zero-high exactly when the list is
+                // (qquickflickable.cpp:2476, 6.12.1), and it is zero-high exactly when the list is
                 // empty -- centring on it put this message half above the clipped top edge.
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: (resultsList.height - height) / 2
@@ -378,9 +344,7 @@ Item {
                 font.pixelSize: Theme.scaled(14)
                 text: {
                     if (root.searchState === "error") {
-                        // The keyless canonical path emits only "parse"
-                        // (markup drift) and "network"; everything else falls
-                        // through to the generic reach-failure message.
+                        // "parse" is markup drift; anything else reads as unreachable.
                         if (root.errorToken === "parse")
                             return TranslationManager.translate("beaninfo.beanbase.errorParse", "Bean search is temporarily unavailable")
                         return TranslationManager.translate("beaninfo.beanbase.errorNetwork", "Could not reach the bean database")
@@ -392,8 +356,6 @@ Item {
     }
 
     // --- Accessibility path (screen reader active) ---
-    // The Popup above can't trap TalkBack focus; a labelled button opens the
-    // results in a focus-trapping SelectionDialog instead.
     AccessibleButton {
         id: a11yResultsButton
         visible: root._accessibilityMode && root.results.length > 0 && !root.linked

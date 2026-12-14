@@ -196,8 +196,8 @@ static const QStringList kGestureWidgetFiles{
 void TestCustomWidgetHtml::customWidgetFormattingDependsOnlyOnUsedValues()
 {
     const QString source = readSource(SrcPath::kCustomItem);
-    const qsizetype start = source.indexOf(QStringLiteral("    // Trigger counter"));
-    const qsizetype end = source.indexOf(QStringLiteral("    // Timer to update"), start);
+    const qsizetype start = source.indexOf(QStringLiteral("    property int _refreshTick: 0"));
+    const qsizetype end = source.lastIndexOf(QStringLiteral("    Timer {"), source.indexOf(QStringLiteral("id: refreshTimer")));
     QVERIFY(start >= 0 && end > start);
     QString shipping = source.mid(start, end - start)
         + liftFunction(source, QStringLiteral("function sanitizeHtml("))
@@ -3500,7 +3500,7 @@ void TestCustomWidgetHtml::screensaverDimmingFollowsRetainedModeAndReadiness()
 {
     const QString source = readSource(QStringLiteral("/qml/pages/ScreensaverPage.qml"));
     const qsizetype modesStart = source.indexOf(QStringLiteral("property string screensaverType:"));
-    const qsizetype modesEnd = source.indexOf(QStringLiteral("// Anti-burn-in:"), modesStart);
+    const qsizetype modesEnd = source.indexOf(QStringLiteral("    property real driftX: 0"), modesStart);
     QVERIFY(modesStart >= 0 && modesEnd > modesStart);
     QString modes = source.mid(modesStart, modesEnd - modesStart);
     const QStringList signatures{QStringLiteral("function refreshDimming("),

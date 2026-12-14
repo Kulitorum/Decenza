@@ -53,7 +53,7 @@ Item {
     PortalSampleTools { id: sampleTools }
     // Hidden axes: the saved-shot series map through them, the live renderers and the
     // label column read their min/max. A hidden axis reserves no plot space
-    // (axisrenderer.cpp:1082).
+    // (axisrenderer.cpp:1117/1144, 6.12.1).
     ValueAxis {
         id: ecAxis
         visible: false

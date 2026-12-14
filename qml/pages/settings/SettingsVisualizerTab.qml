@@ -15,7 +15,6 @@ KeyboardAwareContainer {
 
     readonly property bool wide: width >= Theme.scaled(700)
 
-    // --- Recover shots from Visualizer (date-range history import) ---
     readonly property var shotUploadSnapshot: ShotUploadService.snapshot || ({})
     readonly property var visualizerState: shotUploadSnapshot.visualizer || ({})
     readonly property var decentState: shotUploadSnapshot.decent || ({})
@@ -102,24 +101,22 @@ KeyboardAwareContainer {
     StatusToast { id: preferenceError; error: true }
     ExternalUrlOpener { id: externalUrlOpener }
 
-    // Format a JS Date as a local YYYY-MM-DD string.
+    // Local time, YYYY-MM-DD
     function jsDateToIso(d) {
         var mm = String(d.getMonth() + 1).padStart(2, '0')
         var dd = String(d.getDate()).padStart(2, '0')
         return d.getFullYear() + "-" + mm + "-" + dd
     }
 
-    // Selected range as YYYY-MM-DD strings (defaults: 30 days ago .. today).
+    // Recovery range, YYYY-MM-DD
     property string recoverFromDate: jsDateToIso(
         new Date(Date.now() - 30 * 24 * 60 * 60 * 1000))
     property string recoverToDate: jsDateToIso(new Date())
 
-    // Progress line shown while / after a recovery runs.
     property string recoverStatus: ""
     property bool recoverStatusError: false
 
-    // Convert a YYYY-MM-DD string to Unix seconds. `endOfDay` pushes to
-    // 23:59:59 local so the "To" bound is inclusive of the whole day.
+    // Unix seconds; `endOfDay` makes the "To" bound include the whole local day.
     function recoverDateToEpoch(dateStr, endOfDay) {
         var parts = dateStr.split("-")
         if (parts.length !== 3) return 0
@@ -177,8 +174,7 @@ KeyboardAwareContainer {
                 const reservationId = visualizerTab.decentAccountUrlReservationId
                 visualizerTab.decentAccountUrlReservationId = ""
                 if (success && result.url && externalUrlOpener.openReserved(reservationId, result.url)) {
-                    // The window was reserved in the original click gesture and
-                    // is now navigating to the host-validated authenticated URL.
+                    // The window reserved in the click gesture now shows the host-validated URL.
                 } else {
                     externalUrlOpener.cancel(reservationId)
                     preferenceError.show(TranslationManager.translate(
@@ -272,7 +268,7 @@ KeyboardAwareContainer {
                     onDisconnectRequested: visualizerTab.command("disconnectVisualizer")
                 }
 
-                // Sign up link — kept with the Visualizer account block.
+                // Sign up link
                 Tr {
                     id: signUpLink
                     key: "settings.visualizer.signUp"

@@ -6,35 +6,24 @@ import Decenza
 
 T.Page {
     id: descalingPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
     readonly property string pageTitle: TranslationManager.translate("descaling.title", "Descaling")
 
     objectName: "descalingPage"
     background: ThemedPageBackground {}
 
 
-    // Decent requires the steam heater OFF and the steam boiler below 60 °C before a
-    // descale ("Disable the steam heater on the Steam page before using the descale
-    // function. And wait till the steam temperature cools down to 60 °C or lower (It can
-    // take an hour)" — Decent Espresso Machine Manual, 2.2 The DE1 Software, 5.
-    // Maintenance & Cleaning). It is a precondition of every descale, not a preference,
-    // so the page satisfies it on open rather than asking the user to.
-    //
-    // Opening the page is also the earliest moment the user has expressed intent, which
-    // matters: the same manual notes that disabling right after waking the machine, before
-    // preheating, is what keeps the wait short.
+    // Decent requires the steam heater off and the boiler at or below 60 °C before every
+    // descale (Decent Espresso Machine Manual, 2.2 The DE1 Software, 5. Maintenance &
+    // Cleaning), so the page turns the heater off on open: the earliest moment of intent,
+    // and disabling right after wake, before preheating, keeps the wait short.
     readonly property real steamSafeTempC: 60
     readonly property real steamTempC: typeof MaintenanceService.snapshot.steamTemperature === 'number'
                                        ? MaintenanceService.snapshot.steamTemperature : 0
     readonly property bool steamTooHotToDescale: steamTempC > steamSafeTempC
 
-    // Both start sites go through here so the hot-boiler check cannot be added to one and
-    // forgotten on the other — the same trap the three maintenance states fell into in C++.
-    // The view flags are cleared only on the path that actually starts: clearing them up
-    // front lost the rinse instructions and the Done button when the confirmation was
-    // declined, with no way back to them.
+    // Both start sites go through here so neither can skip the hot-boiler check. View flags
+    // are cleared only once a start succeeds, so a declined confirmation keeps the rinse
+    // instructions and the Done button.
     function startDescaleChecked() {
         if (descalingPage.steamTooHotToDescale) {
             hotSteamConfirmDialog.open()
@@ -76,10 +65,8 @@ T.Page {
         AppShell.backRequested()
     }
 
-    // focus: true alone is not enough — it marks the page as WANTING focus within its scope,
-    // and without the grab the key never reaches this handler (nor the StackView's, which is
-    // why Escape did nothing at all on macOS rather than popping the page). EspressoPage
-    // pairs the two the same way.
+    // focus: true only marks the page as wanting focus; without the grab no key reaches this
+    // handler or the StackView's (Escape did nothing on macOS).
     focus: true
     StackView.onActivated: descalingPage.forceActiveFocus()
 
@@ -127,7 +114,6 @@ T.Page {
         }
     }
 
-    // Track when descaling completes to show rinse instructions
     Connections {
         target: MaintenanceService
         function onStateChanged() {
@@ -200,7 +186,6 @@ T.Page {
         }
     }
 
-    // Get user-friendly substate description
     function getDescaleStepDescription(subState) {
         switch (subState) {
             case 8:  return TranslationManager.translate("descaling.step.init", "Initializing descale cycle...")
@@ -212,11 +197,8 @@ T.Page {
         }
     }
 
-    // Progress comes from DE1Device, which derives it from the firmware's fixed step
-    // schedule and resyncs at every substate boundary. It used to be computed here as
-    // the substate's RANK — (subState - 8 + 1) / 5 — which read 100% from the moment
-    // the final step began and stayed there for its whole 420 s: seven minutes of a
-    // twelve-minute descale spent claiming the machine was finished.
+    // Progress comes from DE1Device, from the firmware's fixed step schedule, not the
+    // substate's rank: the final step alone runs 420 s of a twelve-minute descale.
 
     function formatRemaining(seconds) {
         if (seconds <= 0) return ""
@@ -290,7 +272,7 @@ T.Page {
                                 color: Theme.textSecondaryColor
                             }
 
-                            // Progress bar (decorative — percentage text below provides the info)
+                            // Decorative; the percentage text below carries the information
                             Rectangle {
                                 Layout.alignment: Qt.AlignHCenter
                                 Layout.preferredWidth: Theme.scaled(300)
@@ -327,7 +309,6 @@ T.Page {
                         }
                     }
 
-                    // Timer display
                     Text {
                         Layout.alignment: Qt.AlignHCenter
                         text: MaintenanceService.snapshot.shotTime.toFixed(0) + "s"
@@ -541,10 +522,8 @@ T.Page {
                     }
                 }
 
-                // Cycle counter. This counts how many times the PAGE saw the machine enter
-                // Descale, i.e. how many times "Run Again" was used — not the firmware's
-                // own repeats within one run, which are exposed in the maintenance snapshot. Two
-                // different numbers, both real; this line means the first.
+                // Counts how many times the PAGE saw the machine enter Descale ("Run Again"),
+                // not the firmware's repeats within one run (in the maintenance snapshot).
                 Text {
                     Layout.alignment: Qt.AlignHCenter
                     text: descalingPage.descaleStopped
@@ -786,12 +765,8 @@ T.Page {
 
                             Item { Layout.fillHeight: true }
 
-                            // Temperature readout. Everything that ACTS on the threshold —
-                            // this colour, the label below, the Start gate and the
-                            // confirmation dialog — reads steamSafeTempC, so the number
-                            // cannot drift between them. The instructional prose still
-                            // spells "60°C" out, as it does every other figure on this page
-                            // (80-100°C, TDS < 120ppm, 1540 ml).
+                            // Everything that acts on the threshold reads steamSafeTempC; only
+                            // the instructional prose spells "60°C" out, like its other figures.
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: Theme.formatTemperature(descalingPage.steamTempC, 0)
@@ -800,7 +775,6 @@ T.Page {
                                 color: descalingPage.steamTooHotToDescale ? Theme.errorColor : Theme.primaryColor
                             }
 
-                            // A bare number does not say whether it is good enough. This does.
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
                                 Layout.fillWidth: true
@@ -816,11 +790,10 @@ T.Page {
 
                             Item { Layout.fillHeight: true }
 
-                            // No enable/disable control here on purpose. The page turns the
-                            // heater off on open and restores it on exit, so the only thing a
-                            // button could offer is switching it back ON — which is precisely
-                            // what must not happen before a descale. It read "Enable" against a
-                            // readout saying "Cool enough to descale".
+                            // No enable/disable control on purpose: the page turns the heater
+                            // off on open, the host restores it when the descale finishes or
+                            // is cancelled, and switching it back on
+                            // before a descale is exactly what must not happen.
                         }
                     }
                 }
@@ -900,10 +873,8 @@ T.Page {
                         Tr {
                             Layout.fillWidth: true
                             key: "descaling.steps.duration"
-                            // 12 minutes is measured, not quoted: three instrumented runs on
-                            // firmware 1358 took 720.1, 720.2 and 720.2 s ([DE1][Descale] log
-                            // lines). The page previously said 6 minutes, which came from
-                            // Decent's 2018 descaling write-up.
+                            // 12 minutes is measured: three runs on firmware 1358 took 720.1,
+                            // 720.2 and 720.2 s ([DE1][Descale] log lines).
                             fallback: "The descale cycle takes about 12 minutes. You can repeat up to 3 times until the solution is used up (empty drip tray between cycles)."
                             font: Theme.captionFont
                             color: Theme.textSecondaryColor
@@ -943,9 +914,8 @@ T.Page {
         }
     }
 
-    // The 60 °C limit is Decent's, and descaling a hot steam boiler is what it exists to
-    // prevent — so this warns rather than blocks. A user who has just replaced the boiler
-    // water, or who knows the reading is stale, keeps the ability to proceed.
+    // Warns rather than blocks: a user who has just replaced the boiler water, or knows the
+    // reading is stale, can still proceed.
     DecenzaDialog {
         id: hotSteamConfirmDialog
         anchors.centerIn: parent
@@ -1023,7 +993,6 @@ T.Page {
         }
     }
 
-    // Bottom bar
     BottomBar {
         title: TranslationManager.translate("descaling.title", "Descaling")
         onBackClicked: descalingPage.navigateBack()

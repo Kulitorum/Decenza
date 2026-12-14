@@ -22,9 +22,8 @@ QtObject {
     property int chunkLength: 0
     property bool lastChunk: false
     property bool busy: false
-    // True only while a browser directory picker/inspection is outstanding.
-    // Once files have been accepted and transfer begins, this Cancel button
-    // no longer applies to the upload itself.
+    // A browser directory picker/inspection is outstanding. Its Cancel does not
+    // apply to the upload once transfer begins.
     property bool directorySelectionPending: false
 
     Component.onDestruction: {

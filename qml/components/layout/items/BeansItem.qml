@@ -43,7 +43,6 @@ PresetWidgetItem {
 
     onTapped: togglePresets()
     function togglePresets(): void {
-        // Only a LOADED empty inventory means "nothing to pick".
         if (root.inventoryLoaded && root.inventoryBags.length === 0)
             AppShell.beanInfoRequested()
         else

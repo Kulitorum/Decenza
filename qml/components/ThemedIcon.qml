@@ -7,17 +7,8 @@ import QtQuick
 import QtQuick.Effects
 import Decenza
 
-// Icon that adapts to the current theme by tinting the source image.
-// SVG icons in this project use hardcoded white strokes, which become
-// invisible on light backgrounds. This component replaces the icon color
-// with the specified tint color using MultiEffect's colorization.
-//
-// Usage:
-//   ThemedIcon {
-//       source: "qrc:/icons/settings.svg"
-//       iconSize: Theme.scaled(24)
-//       color: Theme.textColor  // optional, defaults to textColor
-//   }
+// The project's SVG icons have hardcoded white strokes, invisible on light
+// backgrounds, so this recolours them.
 
 Item {
     id: root

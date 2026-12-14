@@ -7,10 +7,7 @@ import QtQuick.Layouts
 import QtQuick.Effects
 import Decenza
 
-// Layout widget with 5 buttons to control DE1 machine operations:
-// Espresso, Steam, Hot Water, Flush, and Stop.
 // Enabled in simulation mode or for headless machines (no physical GHC).
-// Starting requires a ready machine; Stop remains available during operations.
 LayoutWidgetItem {
     id: root
 

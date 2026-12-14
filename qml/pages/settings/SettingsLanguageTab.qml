@@ -1,7 +1,5 @@
-// The language-list delegate reads this file's `languageList` id; Bound makes it
-// statically resolvable. It declares its one injected role, `modelData`, required in
-// the same edit -- without that, Bound stops role injection and every language row
-// renders blank at RUNTIME, silently.
+// The language-list delegate reads `languageList`; Bound makes it resolvable, so the
+// delegate declares `modelData` required. Without it every row renders blank at RUNTIME.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -86,7 +84,6 @@ Item {
         onFinished: function(success, reason) { languageFileActions.downloadCompleted(success, reason) }
     }
 
-    // Scan all strings and fetch available languages when page loads
     Component.onCompleted: {
         LanguageService.execute("scanStrings")
         LanguageService.execute("refreshLanguageList")
@@ -112,9 +109,8 @@ Item {
                 return
             const code = result.code || ""
             if (success) {
-                // The service completion is correlated to this client's request and
-                // arrives after a remote-language download has been applied. The catalog
-                // adapter intentionally exposes no manager-only download signal.
+                // The completion is correlated to this client's request and arrives after a remote
+                // download is applied; the catalog adapter exposes no manager-only download signal.
                 if (code.length > 0 && code === LanguageService.snapshot.currentLanguage)
                     languageTab.maybeOfferAiTranslation(code)
             } else if (reason === "downloadFailed" && code.length > 0) {
@@ -140,10 +136,8 @@ Item {
             Layout.fillWidth: false
             Layout.preferredWidth: Theme.scaled(300)
             Layout.maximumWidth: Theme.scaled(350)
-            // Scrollable: this column is taller than the card whenever the window is short, and
-            // without this everything below the fold is simply unreachable — there is no other
-            // route to it. The "Submit to Community" button sits at the very bottom and was
-            // invisible on a 2560x1080 display with the window part-height.
+            // Scrollable: on a short window this column is taller than the card and nothing else
+            // reaches what is below the fold (seen on a 2560x1080 display at part-height).
 
             ScrollView {
                 id: languageColumnScroll
@@ -151,7 +145,7 @@ Item {
                 Layout.fillHeight: true
                 clip: true
                 rightPadding: effectiveScrollBarWidth
-                contentWidth: availableWidth   // vertical only; never scroll sideways
+                contentWidth: availableWidth
 
                 ColumnLayout {
                     width: languageColumnScroll.availableWidth
@@ -238,7 +232,7 @@ Item {
                             anchors.fill: parent
                             // Compute directly from modelData to avoid recycling issues
                             accessibleName: {
-                                var code = langDelegate.modelData  // Force binding to modelData
+                                var code = langDelegate.modelData
                                 var display = LanguageService.getLanguageDisplayName(code)
                                 var native_ = LanguageService.getLanguageNativeName(code)
                                 var name = native_ !== display ? display + ", " + native_ : display
@@ -351,10 +345,7 @@ Item {
                             Layout.fillWidth: true
 
                             Text {
-                                // The language's NATIVE name — this card sits inside that
-                                // language's own UI, so "العربية" belongs here and "Arabic" does
-                                // not. The list above still shows "English (Native)" for
-                                // languages you are choosing between; this is the one you are in.
+                                // The NATIVE name: this card sits inside that language's own UI.
                                 text: {
                                     var code = TranslationManager.currentLanguage
                                     var nativeName = LanguageService.getLanguageNativeName(code)
@@ -419,11 +410,8 @@ Item {
                             text: {
                                 var total = LanguageService.totalStringCount
                                 var translated = total - LanguageService.untranslatedCount
-                                // Compare COUNTS, not a rounded percentage. Math.round() turned
-                                // 2974/2977 (99.9%) into 100 and printed "Translation complete!"
-                                // directly beneath the "2974 / 2977" that disproved it, while the
-                                // language list showed 99% because getTranslationPercent() uses
-                                // integer division. Same number, two roundings, one of them lying.
+                                // Compare COUNTS, not a rounded percentage: Math.round() turned 2974/2977 (99.9%)
+                                // into 100 and printed "Translation complete!" under the count that disproved it.
                                 if (translated >= total && total > 0)
                                     return TranslationManager.translate(
                                         "language.progress.complete", "Translation complete!")
@@ -546,7 +534,6 @@ Item {
             title: TranslationManager.translate("settings.accessibility.title", "Accessibility")
             description: TranslationManager.translate("settings.accessibility.desc", "Screen reader support and audio feedback for blind and visually impaired users")
             keywords: ["accessibility", "talkback", "voiceover", "screen reader", "tts", "blind", "voice", "speech", "announce", "talk", "tick", "sound", "audio", "frame", "beep"]
-            // The header scrolls with the content.
             showHeader: false
             fillContent: true
             contentMargins: Theme.scaled(12)
@@ -874,7 +861,6 @@ Item {
         }
         }
 
-    // Delete confirmation popup
     DecenzaDialog {
         id: deleteConfirmPopup
         property string targetLanguage: ""
@@ -939,7 +925,7 @@ Item {
         }
     }
 
-    // Scanning overlay - simple progress bar
+    // Scanning overlay
     Rectangle {
         anchors.fill: parent
         color: Qt.rgba(0, 0, 0, 0.5)
@@ -971,7 +957,6 @@ Item {
         }
     }
 
-    // Submission result popup
     DecenzaDialog {
         id: submitResultPopup
         parent: Overlay.overlay
@@ -1025,27 +1010,19 @@ Item {
     }
 
     // --- Offer AI translation when a language has gaps -------------------------
-    //
-    // Missing strings are NOT translated on the fly: autoTranslate() is user-initiated
-    // and needs a configured AI provider. Someone switching to a partially-translated
-    // language would otherwise just see English scattered through the UI with no hint
-    // that they can do anything about it. This surfaces the option at the one moment
-    // it is obviously relevant.
-    //
-    // Offered once per language per VISIT to this tab — this property's lifetime is the
-    // tab item's, not the app's, so navigating away and back re-arms it. An event-based
-    // set, not a timer. Known gap: a user who dismisses and THEN configures an AI
-    // provider is not re-offered until they leave and return.
+    // Missing strings are not translated on the fly (autoTranslate() is user-initiated and
+    // needs a configured AI provider), so this surfaces the option when it is relevant.
+    // Offered once per language per visit to this tab. Known gap: a user who dismisses and
+    // THEN configures a provider is not re-offered until they leave and return.
     property var _aiOfferedFor: ({})
 
     function maybeOfferAiTranslation(lang: string): void {
         if (!lang || lang === "en") return                  // base language is never incomplete
         if (lang !== LanguageService.snapshot.currentLanguage) return
         if (LanguageService.autoTranslating) return
-        if (languageTab._aiOfferedFor[lang]) return         // already asked on this tab visit
-        // A language selection can change host state before its remote catalog fetch
-        // completes. Only call this from the correlated service completion, after the
-        // host has applied the downloaded file and published current coverage.
+        if (languageTab._aiOfferedFor[lang]) return
+        // Call only from the correlated service completion: a selection changes host state
+        // before its remote catalog fetch completes.
         if (LanguageService.downloading) return
         if (LanguageService.uniqueUntranslatedCount <= 0) return
         languageTab._aiOfferedFor[lang] = true
@@ -1053,8 +1030,7 @@ Item {
     }
 
     function showAiTranslationOffer(): void {
-        // Read current property values immediately before opening the dialog. Bindings
-        // would also update, but this popup snapshots its offer for this visit.
+        // Read current values just before opening: the popup snapshots its offer for this visit.
         aiTranslateOfferPopup.targetContext = LanguageService.currentContext()
         aiTranslateOfferPopup.resultText = ""
         aiTranslateOfferPopup.resultIsError = false
@@ -1079,15 +1055,13 @@ Item {
         closePolicy: LanguageService.autoTranslating ? Dialog.NoAutoClose
                                                         : (Dialog.CloseOnEscape | Dialog.CloseOnPressOutside)
 
-        // Set from maybeOfferAiTranslation() immediately before open() — see the note
-        // there. Deliberately NOT bindings on invokables.
+        // Set in showAiTranslationOffer() before open(); deliberately NOT bindings on invokables.
         property bool aiAvailable: false
         property int missingCount: 0
         property var targetContext: ({})
         readonly property string langName: LanguageService.getLanguageDisplayName(targetContext.language || "")
-        // Snapshotted alongside missingCount, not a live binding. Mixing the two produced
-        // self-contradicting text ("94% translated — 812 phrases still in English") when
-        // a download landed while the dialog was open.
+        // Snapshotted with missingCount, not bound: mixing the two gave self-contradicting
+        // text ("94% translated — 812 phrases still in English") when a download landed mid-dialog.
         property int percentDone: 0
 
         background: Rectangle {
@@ -1199,9 +1173,8 @@ Item {
                           : TranslationManager.translate("language.aiOffer.accessible.dismiss", "Continue without translating")
                     onClicked: {
                         if (LanguageService.autoTranslating) {
-                            // A stopped run completes as a failure, so without this flag
-                            // the user's own Stop would show an error and leave the
-                            // dialog open, needing a second press to dismiss.
+                            // A stopped run completes as a failure; without this flag Stop would show an error
+                            // and need a second press to dismiss.
                             aiTranslateOfferPopup.userCancelled = true
                             LanguageService.execute("cancelAutoTranslate")
                         } else {
@@ -1221,9 +1194,7 @@ Item {
             }
         }
 
-        // Surfaced rather than swallowed: a failed run (bad key, quota, network) used to
-        // close the dialog exactly like a successful one, leaving the user to notice the
-        // strings were still English and guess why.
+        // A failed run (bad key, quota, network) must not close the dialog like a success.
         property string resultText: ""
         property bool resultIsError: false
         property bool userCancelled: false
@@ -1242,9 +1213,8 @@ Item {
                     return
                 }
                 aiTranslateOfferPopup.resultIsError = true
-                // Deliberately the translated generic string, not `message`: the backend
-                // messages are raw English literals, and this dialog is only ever shown to
-                // users running a non-English UI. The provider's text goes to the log.
+                // The translated generic string, not `message`: backend messages are raw English and
+                // this dialog only shows in a non-English UI. The provider's text goes to the log.
                 aiTranslateOfferPopup.resultText = reason === "staleContext"
                     ? TranslationManager.translate("language.aiOffer.staleContext", "The host language or translations changed. Close this offer and review the current language before translating.")
                     : TranslationManager.translate("language.aiOffer.failedGeneric",
@@ -1253,9 +1223,8 @@ Item {
         }
     }
 
-    // Refusals from TranslationManager reach the user here instead of only the log. Without this
-    // a guarded save looks exactly like a broken button — which is how it was found: an edit was
-    // correctly refused, nothing said so, and the tester had to ask whether the feature worked.
+    // Refusals from TranslationManager reach the user here, not only the log; otherwise a
+    // guarded save looks exactly like a broken button.
     TranslationErrorToast {
         // File actions report their own correlated outcome, including partial saves.
         enabled: !languageFileActions.busy

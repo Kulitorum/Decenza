@@ -1,8 +1,8 @@
 import QtQuick
 import Decenza
 
-// Native theme/accessibility adapter for the shared bottom navigation bar.
-// Navigation remains owned by each page's existing backClicked handler.
+// Native adapter for the shared bottom bar. Navigation stays with each page's
+// backClicked handler.
 SharedBottomBar {
     barStyle: NativeBottomBarStyle {}
     interaction: NativeButtonInteraction {}

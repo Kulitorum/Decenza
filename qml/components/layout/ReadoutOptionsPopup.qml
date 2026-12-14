@@ -1,6 +1,4 @@
-// The data-mode and display-mode Repeater delegates read this file's `popup` id; Bound
-// makes it statically resolvable. Both already declare their one injected role,
-// `modelData`, required, so Bound cannot break role injection here.
+// Delegates read this file's `popup` id; each declares `modelData` required.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -8,10 +6,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
-// Unified per-instance editor for readout widgets. The sections shown are
-// exactly the option keys the widget type declares in the readout capability
-// schema (LayoutService.optionKeysForType): dataMode, displayMode,
-// showRatio, color. Persists through the shared LayoutService.
+// Per-instance editor for readout widgets. Shows exactly the option keys the type
+// declares in the readout capability schema (LayoutService.optionKeysForType).
 DecenzaDialog {
     id: popup
 
@@ -21,26 +17,18 @@ DecenzaDialog {
     property string dataMode: "gross"
     property string displayMode: "text"
     property bool showRatio: true
-    // Gesture overrides (layout-widget-gesture-overrides). Empty = no override,
-    // which is what keeps an untouched widget behaving exactly as before.
+    // Gesture overrides (layout-widget-gesture-overrides). Empty = no override.
     property string longPressAction: ""
     property string doubleclickAction: ""
-    // The action this type's RESERVED gesture performs, "" when both are free.
-    // Read from the C++ table — the single declaration of every destination.
+    // The action this type's reserved gesture performs, "" when both are free.
     readonly property string reservedAction: LayoutService.gestureReservedActionForType(popup.widgetType)
-    // A one-slot widget reserves whichever gesture the user has NOT filled. Once
-    // one carries an override the other is locked, so the page stays reachable;
-    // clearing the override frees both again.
-    // LOCKED is not the same as WHAT IT DOES. An empty gesture on a one-slot
-    // widget already opens the page; it only becomes un-editable once the OTHER
-    // gesture carries an override, because then it is the last way in.
+    // Once one gesture carries an override the other is locked, so the page stays
+    // reachable. Locked is not what it does: an empty gesture already opens the page.
     readonly property bool longPressLocked: popup.reservedAction !== "" && popup.longPressAction === ""
                                             && popup.doubleclickAction !== ""
     readonly property bool doubleclickLocked: popup.reservedAction !== "" && popup.doubleclickAction === ""
                                               && popup.longPressAction !== ""
 
-    // An absent stored displayMode always means "today's rendering"; the
-    // per-type default is declared once in the capability schema.
     function defaultDisplayMode(type) {
         return LayoutService.defaultDisplayModeForType(type)
     }
@@ -95,14 +83,8 @@ DecenzaDialog {
         popup.setProperty("displayMode", mode)
     }
 
-    // The label a gesture shows: the user's action, the reserved destination, or
-    // "None". All three resolve through layoutActionLabels(), so no destination
-    // name is written out here.
-    // What a gesture row SHOWS. Never "None": an empty slot is not "nothing
-    // happens", it is "unchanged". On a widget that reserves a destination an
-    // empty gesture already OPENS THAT PAGE — the row says which one, because
-    // that is its behaviour today. Elsewhere "Default" says stock behaviour
-    // without claiming the gesture is dead.
+    // The label a gesture row shows: the user's action; for an empty gesture, the
+    // reserved destination ("Opens Recipes"), or "None" when there is none.
     function gestureLabel(actionId) {
         if (actionId === "none")
             return TranslationManager.translate("customeditor.action.none", "None")
@@ -111,17 +93,12 @@ DecenzaDialog {
             if (entry === undefined) return actionId
             return TranslationManager.translate(entry.key, entry.fallback)
         }
-        // No reserved destination means there is no default behaviour to return
-        // to — the gesture simply does nothing, and the picker calls that "None".
-        // Saying "Default" here made the row disagree with the row that set it.
         if (popup.reservedAction === "")
             return TranslationManager.translate("customeditor.action.none", "None")
         var r = LayoutService.layoutActionLabels()[popup.reservedAction]
         var rLabel = r === undefined ? popup.reservedAction
                                      : TranslationManager.translate(r.key, r.fallback)
-        // "Opens Recipes", not "Opens Go to Recipes": the catalog label is written
-        // for a picker row and reads as a double verb inside a sentence. The
-        // prefix is translated, so strip the translated form rather than "Go to".
+        // "Opens Recipes", not "Opens Go to Recipes". Strip the translated prefix.
         var goTo = TranslationManager.translate("customaction.prefix.goTo", "Go to ")
         if (rLabel.indexOf(goTo) === 0)
             rLabel = rLabel.substring(goTo.length)
@@ -156,9 +133,7 @@ DecenzaDialog {
     x: Math.round((parent.width - width) / 2)
     y: Math.round((parent.height - height) / 2)
     width: Math.min(Theme.scaled(520), parent.width - Theme.spacingLarge * 2)
-    // Cap to the window so the Done button stays reachable; the option
-    // sections scroll inside optionsFlick when they don't fit (the scale
-    // weight instance stacks four sections). Same pattern as CustomEditorPopup.
+    // Cap to the window so Done stays reachable; optionsFlick scrolls the rest.
     height: Math.min(implicitHeight, parent.height * 0.85)
     padding: Theme.spacingMedium
 
@@ -297,10 +272,7 @@ DecenzaDialog {
                     }
                 }
 
-                // Gestures (layout-widget-gesture-overrides). Same rows as the
-                // Custom widget editor — one GestureActionRow component — and the
-                // same action picker, so an action means the same thing wherever
-                // it is assigned.
+                // Gestures (layout-widget-gesture-overrides)
                 ColumnLayout {
                     visible: popup.hasOption("longPressAction")
                     Layout.fillWidth: true
@@ -351,7 +323,7 @@ DecenzaDialog {
             }
         }
 
-        // Done stays outside the scroll area so it is always visible.
+        // Done outside the scroll area so it stays visible.
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.scaled(44)
@@ -372,8 +344,6 @@ DecenzaDialog {
     }
 
     // === Gesture action picker ===
-    // Same list the Custom widget editor offers, from the same singleton — one
-    // implementation of "read the catalog, filter by context, translate".
     SelectionDialog {
         id: gesturePicker
         property string gestureKey: "longPressAction"
@@ -396,13 +366,7 @@ DecenzaDialog {
             return 0
         }
 
-        // Idle context: these widgets live on the idle screen.
-        // excludeSubmenu: this popup has no profile sub-picker, so a parameterized
-        // action would be stored as a bare id the dispatch rejects.
-        // includeDefault only where unset differs from "nothing": a widget that
-        // reserves a destination opens a page when unset, so Default and None are
-        // genuinely different choices there.
-        // The default row NAMES its destination, so restoring it is unambiguous.
+        // These widgets live on the idle screen; excludeSubmenu as there is no profile sub-picker.
         onAboutToShow: _items = LayoutActions.pickerItems("idle", true,
             popup.reservedAction === "" ? ""
                 : TranslationManager.translate("customeditor.action.defaultOpens", "Default (%1)")

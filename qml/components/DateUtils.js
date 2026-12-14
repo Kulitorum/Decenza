@@ -1,22 +1,12 @@
 .pragma library
 
-// ---------------------------------------------------------------------------
-// Locale-aware date entry helpers.
-//
-// The field DISPLAYS/ACCEPTS dates in the host locale's order (US month-first,
-// most of the world day-first, ISO year-first) but STORES them as ISO
-// yyyy-mm-dd. The order/separator functions below are pure and take the locale
-// short-format string as input (the QML caller obtains it via
-// `Qt.locale().dateFormat(Locale.ShortFormat)`), which keeps them unit-testable
-// without a live locale and avoids referencing the `Locale` enum inside this
-// .pragma library.
-// ---------------------------------------------------------------------------
+// Dates are shown and typed in the host locale's order but stored as ISO yyyy-mm-dd.
+// The helpers take the locale short-format string from the caller, so they are testable
+// without a live locale and this .pragma library never touches the `Locale` enum.
 
 function _pad2(n) { return String(n).padStart(2, '0') }
 
-// Parse a locale short-format pattern (e.g. "M/d/yy", "dd/MM/yyyy", "yyyy/M/d")
-// into an ordered array of segment tokens: subset/permutation of ["y","M","d"].
-// Falls back to ISO order ["y","M","d"] when the pattern can't be parsed.
+// "M/d/yy" -> ["M","d","y"]; ISO order when the pattern can't be parsed.
 function dateOrderFromFormat(fmt) {
     if (!fmt) return ["y", "M", "d"]
     var order = []
@@ -31,23 +21,15 @@ function dateOrderFromFormat(fmt) {
     return order.length === 3 ? order : ["y", "M", "d"]
 }
 
-// Extract the separator from a locale short-format pattern. Prefers a
-// conventional ASCII date separator (/, -, .). Locales that separate segments
-// with words (e.g. CJK "yyyy年M月d日") have no ASCII separator, so fall back to
-// "-" rather than surfacing a stray ideograph between segments. Falls back to
-// "-" (ISO) when nothing matches.
+// Locales that separate with words (CJK "yyyy年M月d日") get "-", not a stray ideograph.
 function dateSeparatorFromFormat(fmt) {
     if (!fmt) return "-"
     var m = /[-\/.]/.exec(fmt)
     return m ? m[0] : "-"
 }
 
-// Human-readable order for the accessible description, e.g. "month, then day,
-// then year". `order` is the array from dateOrderFromFormat. `words` maps each
-// token (y/M/d) to a localized word and `connector` is the localized joiner —
-// both are supplied by the QML caller (which can reach TranslationManager),
-// keeping this .pragma library free of translation lookups. Defaults are
-// English so the function stays usable/testable without a caller.
+// "month, then day, then year" for the accessible description. The caller supplies the
+// localized `words` and `connector`, keeping translation lookups out of this library.
 function orderWords(order, words, connector) {
     var w = words || { y: "year", M: "month", d: "day" }
     var c = (connector !== undefined && connector !== null) ? connector : ", then "
@@ -55,9 +37,7 @@ function orderWords(order, words, connector) {
     return out.map(function (k) { return w[k] }).join(c)
 }
 
-// Caret index in `text` just after the Nth digit. Lets a progressive-format
-// reassignment restore the caret to the digit the user was editing instead of
-// forcing it to the end of the field.
+// Caret index just after the Nth digit, so reformatting keeps the caret where the user was.
 function caretForDigits(text, n) {
     if (n <= 0) return 0
     var count = 0
@@ -71,10 +51,7 @@ function caretForDigits(text, n) {
     return text.length
 }
 
-// Progressive "format as you type": given the current text, strip to digits and
-// re-insert the separator as each segment (year=4 digits, month/day=2) fills.
-// Separators are only appended after complete segments, so nothing is injected
-// ahead of a segment the user has not reached yet.
+// Format as you type: a separator is added only after a complete segment.
 function formatAsTyped(text, order, separator) {
     var digits = (text || "").replace(/\D/g, "")
     var ord = (order && order.length === 3) ? order : ["y", "M", "d"]
@@ -86,14 +63,12 @@ function formatAsTyped(text, order, separator) {
         if (i > 0 && out.length > 0) out += separator
         out += seg
         idx += len
-        if (seg.length < len) break   // segment incomplete — no trailing separator
+        if (seg.length < len) break
     }
     return out
 }
 
-// Parse a completed localized entry to ISO yyyy-mm-dd using the locale order.
-// Returns "" for blank OR for anything that isn't a valid, complete date, so an
-// incomplete/garbage entry never corrupts the stored value.
+// "" for anything that isn't a complete valid date, so garbage never reaches storage.
 function localizedToIso(text, order) {
     if (!text) return ""
     var nums = (text.split(/\D+/)).filter(function (s) { return s.length > 0 })
@@ -110,8 +85,7 @@ function localizedToIso(text, order) {
     return y + "-" + _pad2(mo) + "-" + _pad2(d)
 }
 
-// Render a stored ISO yyyy-mm-dd date in the locale order/separator for display.
-// Returns "" for blank; returns the input unchanged if it isn't ISO-shaped.
+// Non-ISO input is returned unchanged.
 function isoToLocalized(iso, order, separator) {
     if (!iso) return ""
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
@@ -121,17 +95,12 @@ function isoToLocalized(iso, order, separator) {
     return ord.map(function (k) { return v[k] }).join(separator || "-")
 }
 
-// Attempt to normalize a date string to yyyy-mm-dd format.
-// Handles common wrong formats such as m/d/yyyy, mm/dd/yyyy, d/m/yyyy,
-// and yyyy/mm/dd (correct digits, wrong separator).
-// Returns the original string unchanged if the format cannot be determined.
+// m/d/yyyy, d/m/yyyy or yyyy/mm/dd -> yyyy-mm-dd; unchanged if the format is undeterminable.
 function normalizeDateString(dateString) {
     if (!dateString || dateString.length === 0) return dateString
 
-    // Already correct: yyyy-mm-dd
     if (/^\d{4}-\d{2}-\d{2}$/.test(dateString)) return dateString
 
-    // Detect separator
     var sep = ""
     if (dateString.indexOf('/') >= 0) sep = '/'
     else if (dateString.indexOf('-') >= 0) sep = '-'
@@ -148,23 +117,19 @@ function normalizeDateString(dateString) {
     var year, month, day
 
     if (parts[2].length === 4 || p2 > 31) {
-        // Year is last: m/d/yyyy or d/m/yyyy
         year = p2
         if (p0 > 12) {
-            // p0 can't be a month — must be day
             day = p0; month = p1
         } else if (p1 > 12) {
-            // p1 can't be a month — must be day
             month = p0; day = p1
         } else {
-            // Ambiguous — assume US order: month/day/year
+            // Ambiguous: assume US month/day.
             month = p0; day = p1
         }
     } else if (parts[0].length === 4 || p0 > 31) {
-        // Year is first with wrong separator: yyyy/mm/dd
         year = p0; month = p1; day = p2
     } else {
-        return dateString  // Cannot determine format
+        return dateString
     }
 
     if (year < 1900 || year > 2100) return dateString
@@ -198,8 +163,7 @@ function formattingLocale() {
     return _formattingLocale
 }
 
-// A shot's local time the way the app labels shots: "Nov 19, 4:08 AM" or
-// "Nov 19, 04:08". The caller passes its locale and the 12-hour setting.
+// "Nov 19, 4:08 AM" or "Nov 19, 04:08".
 function shotTimeLabel(epochSeconds, locale, use12Hour) {
     if (!(epochSeconds > 0))
         return ""

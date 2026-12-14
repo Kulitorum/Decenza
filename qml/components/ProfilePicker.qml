@@ -1,8 +1,5 @@
-// GridView/Repeater/ListView delegates below each declare every injected role
-// (`modelData`) as a `required property` in the same edit — Bound stops plain
-// context-property role injection, and a missed one renders a blank card at
-// RUNTIME with nothing caught at build time. The `FilterChip` inline component
-// and the dialogs' own ids are also only statically resolvable under Bound.
+// Every delegate below must declare each role it reads `required`: under Bound a
+// missed one renders a blank card at runtime, uncaught by the build.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -12,40 +9,31 @@ import QtQuick.Effects
 import Decenza
 import "BagName.js" as BagName
 
-// Shared profile picker (profile-picker spec): search, filter chips, sort,
-// bean-ranked tiers and a virtualised card grid, hosted by ProfileSelectorPage
-// and the recipe wizard's profile step. The host supplies bean identity, the
-// initial chip state and a beverage constraint, and gets `profileChosen`
-// (filename) — it decides whether that loads the profile or merely selects it
-// for a recipe (design: "host decides").
+// Shared profile picker (profile-picker spec), hosted by ProfileSelectorPage and
+// the recipe wizard. The host decides what `profileChosen` does: load the
+// profile or select it for a recipe.
 Item {
     id: picker
 
-    // === Host contract (task 2.1) ===========================================
+    // === Host contract ===
     property string beanBrand: ""
     property string beanType: ""
     property string roastLevel: ""
     property string teaType: ""
-    // {favorites: bool} — read once at construction; chip state does not
-    // persist across opens otherwise (profile-picker spec).
+    // {favorites: bool}, read once at construction.
     property var initialChips: ({})
     // A browser route can restore this visit without changing native defaults.
     property var initialNavigationContext: null
-    // Host beverage constraint (recipe-wizard's drink type). Empty = no
-    // constraint (the selector). Hides the Beverage chip group (design D6).
+    // The wizard's drink type; empty = none. Non-empty hides the Beverage chips (D6).
     property var allowedBeverageTypes: []
-    // Selector-only auto-load status strip, rendered ABOVE the search/chip
-    // rows when true (profile-auto-load spec).
     property bool showAutoLoadStrip: false
-    // Selector-only "+" (Visualizer / Tablet / New) at the end of the search
-    // row; the host owns the menu it opens.
+    // The host owns the menu "+" opens.
     property bool showAddButton: false
     // For a host's KeyboardAwareContainer.textFields.
     property alias searchInput: searchField.field
 
-    // The card drawn as "current" and pinned first under Recently used. The
-    // selector marks what the machine has loaded; the wizard sets this to the
-    // recipe's own profile, which is the answer to its "Which profile?".
+    // Drawn as "current" and pinned first under Recently used. The wizard sets
+    // it to the recipe's own profile.
     property string highlightedFilename: ProfileService.baseProfileName
     property string _pendingOperationId: ""
     property string _pendingOperationKind: ""
@@ -66,13 +54,12 @@ Item {
         picker.requestBeanRanking()
     }
 
-    // === Chip / search / sort state for this visit =========================
+    // === Chip / search / sort state for this visit ===
     property bool chipFavorites: false
     property var chipSources: []
     property var chipBeverages: []
     property string searchText: ""
-    // Grid sort, this visit only. The favorites ORDER (idle pills) is a
-    // setting edited in ProfileFavoritesOrderDialog, never by this control.
+    // Not the favorites ORDER, which ProfileFavoritesOrderDialog edits.
     property string sortMode: "usage"
     readonly property var navigationContext: ({searchText: picker.searchText, favorites: picker.chipFavorites,
                                                sources: picker.chipSources, beverages: picker.chipBeverages,
@@ -106,7 +93,7 @@ Item {
         picker.chipBeverages = arr
     }
 
-    // === Filtered catalogue + facet counts ==================================
+    // === Filtered catalogue + facet counts ===
     // Pass notifying data into the calculations: compiled QML removes unused
     // property reads, so a separate unused dependency variable does not work.
     readonly property var filteredAll: {
@@ -118,7 +105,7 @@ Item {
             picker.searchText, picker.allowedBeverageTypes, ProfileService.favoriteProfiles)
     }
 
-    // === Bean-ranked tiers ===================================================
+    // === Bean-ranked tiers ===
     property var _ranked: ({})
     property string _rankedRequestId: ""
     property var _rankedQuery: ({})
@@ -184,8 +171,7 @@ Item {
         }
     }
 
-    // Tier ①: exact profiles used with this bean, most recent first, filtered
-    // like the grid. recommendedList stamps its "used with <bean>" reason.
+    // Tier 1: profiles used with this bean, most recent first.
     readonly property var tier1List: {
         var byTitle = {}
         for (let i = 0; i < picker.filteredAll.length; ++i) byTitle[picker.filteredAll[i].title] = picker.filteredAll[i]
@@ -199,12 +185,8 @@ Item {
         return out
     }
 
-    // Tier ②: knowledge-driven recommendations first (KB roastAffinity for
-    // coffee, tea-type match for tea — reused, not reimplemented: the same
-    // ProfileManager invokables the wizard always called), then similar-bean
-    // history, capped to a handful. Reused across BOTH hosts (design D3's
-    // centralization) rather than kept wizard-only, per CLAUDE.md's rule
-    // against a second copy of the same ranking.
+    // Tier 2: KB roast affinity (coffee) or tea-type match, then similar-bean
+    // history, capped (D3).
     readonly property var tier2List: {
         var byTitle = {}
         for (let i = 0; i < picker.filteredAll.length; ++i) byTitle[picker.filteredAll[i].title] = picker.filteredAll[i]
@@ -241,13 +223,12 @@ Item {
                 pushWithReason(e, TranslationManager.translate(
                     "recipes.wizard.profiles.similarBeans", "used with similar beans"))
         }
-        // A handful of the best, not the whole matching set (recipe-wizard spec).
+        // A handful, not the whole set (recipe-wizard spec).
         return out.slice(0, 5)
     }
 
-    // === Sort: the "All" section ============================================
-    // "All" = everything the recommended row does not already show (the
-    // wizard's old tier ③ "all remaining"); a profile never appears twice.
+    // === Sort: the "All" section ===
+    // Everything the recommended row does not already show.
     readonly property var sortedAllList: {
         var shown = {}
         for (let r = 0; r < picker.recommendedList.length; ++r) shown[picker.recommendedList[r].name] = true
@@ -257,14 +238,11 @@ Item {
             list.sort(function(a, b) { return a.title.localeCompare(b.title) })
             return list
         }
-        // "usage": ProfileManager.sortedByRecentUse is the one definition (the Home
-        // Assistant profile select uses it too). Pass usage so the binding
-        // re-sorts when it changes.
+        // Shared with the Home Assistant profile select. Pass usage so the
+        // binding re-sorts when it changes.
         return ProfileService.sortedByRecentUse(list, picker.highlightedFilename, ProfileService.profileUsage)
     }
 
-    // One row: exact-bean matches first (reason "used with <bean>"), then the
-    // knowledge / similar-bean recommendations.
     readonly property string beanLabel: BagName.shortName({ roasterName: picker.beanBrand, coffeeName: picker.beanType })
     readonly property var recommendedList: {
         var out = []
@@ -285,7 +263,7 @@ Item {
 
     function cardIsCurrent(entry) { return entry.name === picker.highlightedFilename }
 
-    // === Card action routing (shared across tiers + grid) ===================
+    // === Card action routing ===
     function openPreview(filename, title) {
         previewPopup.profileFilename = filename
         previewPopup.profileName = title
@@ -304,9 +282,8 @@ Item {
     }
 
     function watchOperation(requestId, kind, filename) {
-        // A service operation is single-flight. The controls below disable
-        // synchronously through ProfileService.busy; keep the first caller's
-        // token if two input events arrive before that binding is repainted.
+        // Single-flight: keep the first token if two input events arrive
+        // before the ProfileService.busy binding repaints.
         if (picker._pendingOperationId !== "") return
         picker._pendingOperationId = requestId
         picker._pendingOperationKind = kind
@@ -377,10 +354,7 @@ Item {
         pickerToast.show(message, isError === true)
     }
 
-    // A toggleable filter pill with a faceted count (profile-picker "Faceted
-    // chip counts"). Inline component: it must sit at this file's top level
-    // (a sibling of the root's other children), not nested inside the Flow
-    // that uses it — Qt's inline-component syntax does not nest.
+    // Inline components must sit at the file's top level; they do not nest.
     component FilterChip: Rectangle {
         id: chip
         property string label: ""
@@ -420,7 +394,7 @@ Item {
         }
     }
 
-    // === Layout ==============================================================
+    // === Layout ===
     ColumnLayout {
         anchors.fill: parent
         spacing: Theme.scaled(10)
@@ -579,8 +553,7 @@ Item {
                 accessibleLabel: TranslationManager.translate("profilepicker.sort.label", "Sort")
             }
 
-            // Favorites ORDER is a setting (idle pill order), not a view sort,
-            // so it has its own door rather than hiding behind the Favorites chip.
+            // Favorites order button
             AccessibleButton {
                 text: TranslationManager.translate("profilepicker.favoritesOrder.button", "Favorites…")
                 accessibleName: TranslationManager.translate("profilepicker.favoritesOrder.accessible", "Favorites order")
@@ -669,16 +642,11 @@ Item {
             cellHeight: Theme.scaled(100)
 
             model: picker.sortedAllList
-            // Always open at the top. The wizard keeps this picker alive across
-            // steps, so contentY would otherwise survive to the next visit, and
-            // a narrowed filter would keep an offset into a list that no longer
-            // reaches it.
-            //
-            // positionViewAtBeginning() subtracts the header's height AS OF THAT
-            // CALL (qquickitemview.cpp, positionViewAtIndex: `pos -= headerSize()`
-            // when index < 0). The bean ranking lands later and grows the header
-            // by a whole row, which then sits above the fold. So the view stays
-            // pinned to the top through header growth until the user scrolls.
+            // Open at the top: the wizard keeps this picker alive across steps.
+            // positionViewAtBeginning() subtracts the header's height as of the
+            // call (qquickitemview.cpp, positionViewAtIndex: `pos -= headerSize()`
+            // when index < 0), and the ranking grows the header later, so stay
+            // pinned through header growth until the user scrolls.
             property bool pinTop: true
             function scrollToTop() { allGrid.pinTop = true; allGrid.positionViewAtBeginning() }
             onMovementStarted: allGrid.pinTop = false
@@ -692,10 +660,8 @@ Item {
                 ignoreUnknownSignals: true
                 function onHeightChanged() { if (allGrid.pinTop) allGrid.positionViewAtBeginning() }
             }
-            // Tiers and the "All" heading scroll WITH the grid as its header, so
-            // the page is one Flickable and the grid keeps its virtualisation.
-            // Pinned above the grid they ate the grid's height on a tablet and
-            // left it nothing to scroll (design D4).
+            // Tiers scroll with the grid as its header, keeping one virtualised
+            // Flickable; pinned above it they left a tablet nothing to scroll (D4).
             header: Component {
                 Column {
                     width: allGrid.width
@@ -714,9 +680,6 @@ Item {
                             Accessible.role: Accessible.Heading
                             Accessible.name: text
                         }
-                        // Wraps like the grid below, same columns, so nothing
-                        // hides off the right edge. Bounded: exact-bean matches
-                        // plus a capped handful of recommendations.
                         Grid {
                             width: parent ? parent.width : 0
                             columns: allGrid.columns
@@ -742,7 +705,7 @@ Item {
                         }
                     }
 
-                    // ---- "All" section header, only shown alongside tiers ----
+                    // ---- "All" heading ----
                     Text {
                         visible: picker.sortedAllList.length > 0 && picker.recommendedList.length > 0
                         text: TranslationManager.translate("recipes.wizard.profiles.all", "All profiles")
@@ -752,7 +715,6 @@ Item {
                         Accessible.name: text
                     }
 
-                    // Breathing room between the header and the first grid row.
                     Item { width: 1; height: Theme.scaled(4) }
                 }
             }
@@ -795,7 +757,7 @@ Item {
         }
     }
 
-    // === Shared dialogs (one instance per picker, D8/D3 centralization) =====
+    // === Shared dialogs (one instance per picker, D8/D3) ===
 
     DecenzaDialog {
         id: actionsDialog

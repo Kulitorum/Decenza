@@ -1,9 +1,6 @@
-// The provider-tile Repeater delegate reads this file's `aiTab` id; Bound makes it
-// statically resolvable. It and the three MCP option-list delegates (access level,
-// confirmation level, remote mode) each declare their one injected role, `modelData`,
-// required in the same edit -- without that, Bound stops role injection and all four
-// option lists render blank at RUNTIME, silently. (Those three read no file id; they
-// only need their role.)
+// Bound lets the provider-tile delegate resolve `aiTab`. It and the three MCP option-list
+// delegates must declare `modelData` required, or Bound stops role injection and the
+// lists render blank at runtime.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -212,7 +209,6 @@ KeyboardAwareContainer {
         return accepted
     }
 
-    // Helper function to check if provider has a key configured
     function isProviderConfigured(providerId) {
         switch(providerId) {
             case "openai": return Boolean(aiTab.pref("hasOpenaiApiKey", false))
@@ -224,7 +220,7 @@ KeyboardAwareContainer {
         }
     }
 
-    // Discuss Shot app display names (index matches aiTab.pref("discussShotApp", 0, "aiNetwork"))
+    // Indexed by the stored discussShotApp.
     readonly property var discussAppNames: [
         TranslationManager.translate("settings.ai.discuss.app.claudeApp", "Claude App"),
         TranslationManager.translate("settings.ai.discuss.app.claudeWeb", "Claude Web"),
@@ -398,8 +394,6 @@ KeyboardAwareContainer {
         }
     }
 
-    // Two cards, one above the other: the AI Advisor inside Decenza, and the
-    // outside AI apps that connect over MCP.
     Flickable {
         id: aiFlickable
         anchors.fill: parent
@@ -442,8 +436,7 @@ KeyboardAwareContainer {
                     wrapMode: Text.WordWrap
                 }
 
-                // Provider selection: fixed-size buttons, centred, wrapping to a
-                // second row on a screen too narrow for all five.
+                // Provider selection
                 Item {
                     Layout.fillWidth: true
                     implicitHeight: providerRow.implicitHeight
@@ -479,12 +472,6 @@ KeyboardAwareContainer {
                                 color: {
                                     if (isSelected) return Theme.primaryColor
                                     if (hasKey) return Qt.alpha(Theme.successColor, 0.25)
-                                    // Unconfigured state is meant to blend into the page
-                                    // backdrop. With a flat Theme.backgroundColor page that
-                                    // meant matching it exactly; with a background image
-                                    // active there's no flat color to match, so scrim
-                                    // instead — same tinted-glass look as the "hasKey"
-                                    // branch above, at Theme's shared scrim alpha.
                                     return Theme.insetBackgroundColor
                                 }
                                 border.color: {
@@ -533,13 +520,8 @@ KeyboardAwareContainer {
                     }
                 }
 
-                // Provider guidance. This used to recommend Claude specifically
-                // for shot analysis, on the strength of testing that is now
-                // several model generations old and no longer holds — all three
-                // cloud providers give good dial-in advice. Keep this text about
-                // how to CHOOSE (where you already have credit), not about which
-                // vendor is smarter; the latter goes stale every few months and
-                // nothing fails when it does.
+                // Provider guidance: keep it about how to choose (where you already have credit), not
+                // which vendor is smarter; that goes stale every few months and nothing fails.
                 Rectangle {
                     Layout.fillWidth: true
                     color: Qt.rgba(Theme.primaryColor.r, Theme.primaryColor.g, Theme.primaryColor.b, 0.15)
@@ -602,7 +584,6 @@ KeyboardAwareContainer {
                         }
                     }
 
-                    // Where to get a key for the selected provider, as a link to that page.
                     Text {
                         id: getKeyLink
                         readonly property var keyPages: ({
@@ -627,21 +608,15 @@ KeyboardAwareContainer {
                     }
                 }
 
-                // Model selection (providers exposing a fixed catalog of >1 model).
-                // Generic: any provider whose availableModels() returns multiple
-                // entries lights this up automatically — no per-provider wiring.
                 ColumnLayout {
                     id: modelSelect
-                    // Re-evaluated when the active provider changes (the binding
-                    // references aiTab.pref("aiProvider", "openai")).
                     property var options: aiTab.aiState["models." + aiTab.pref("aiProvider", "openai")] || []
                     property string currentProvider: aiTab.pref("aiProvider", "openai")
                     visible: options.length > 1
                     Layout.fillWidth: true
                     spacing: Theme.scaled(8)
 
-                    // Index of the stored selection; default to 0 (the recommended
-                    // first entry) when unset or stale, without writing it back.
+                    // Defaults to 0 (the recommended first entry) when unset or stale, without writing it back.
                     function selectedIndex() {
                         var sel = aiTab.providerModel(currentProvider)
                         for (let i = 0; i < options.length; i++) {
@@ -675,10 +650,8 @@ KeyboardAwareContainer {
                     }
                 }
 
-                // Provider-specific guidance, shown for single-model providers too.
-                // The English copy lives in AIProvider::modelHint() so the app and
-                // the ShotServer page share one source; main.cpp registers the
-                // dynamic key so the batch-translation registry stays complete.
+                // English copy lives in AIProvider::modelHint(), shared with the ShotServer page;
+                // main.cpp registers the dynamic key for batch translation.
                 Text {
                     visible: text.length > 0
                     text: {
@@ -751,13 +724,8 @@ KeyboardAwareContainer {
                     color: Theme.borderColor
                 }
 
-                // Cost info. Comes from AIProvider::costHint() so the estimate
-                // sits beside the model catalog it prices — the previous
-                // per-provider strings hardcoded here understated the cost by
-                // 5x to 8x depending on the model, and went stale unnoticed,
-                // because nothing tied them to the models they described.
-                // Empty when the selected model has no priced entry, so bind
-                // visible to the text rather than to the provider alone.
+                // From AIProvider::costHint(), beside the catalog it prices (hardcoded strings here
+                // understated cost 5x to 8x). Empty for an unpriced model, so visible binds to the text.
                 Text {
                     visible: aiTab.pref("aiProvider", "openai") !== "ollama" && text.length > 0
                     text: aiTab.aiState.selectedCostHint || ""
@@ -1242,8 +1210,7 @@ KeyboardAwareContainer {
                         }
                     }
 
-                    // Both apps, always shown.
-                    // Claude, step by step.
+                    // Claude, step by step (both apps are always shown).
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: Theme.scaled(8)
@@ -1752,8 +1719,7 @@ KeyboardAwareContainer {
                         font.bold: true
                     }
                     Text {
-                        // Not a Tr: the %1 port needs .arg() substitution,
-                        // which Tr does not perform (mirrors the status line).
+                        // Not a Tr: Tr does not .arg() the %1 port.
                         text: TranslationManager.translate("settings.ai.remoteMcp.baseUrlHint",
                             "The https:// address your proxy/tunnel exposes, forwarding to this tablet on port %1. Example: https://decenza.your-tailnet.ts.net")
                             .arg(aiTab.pref("remoteMcpPort", 8890, "mcp"))
@@ -1772,10 +1738,7 @@ KeyboardAwareContainer {
                         onEditingFinished: aiTab.write("mcp", "remoteMcpCustomBaseUrl", text)
                     }
                     Text {
-                        // Shown whenever no usable connector URL composes —
-                        // blank field or a non-https/invalid base URL — so an
-                        // "active" listener is never left without an
-                        // explanation of why there's no URL to copy.
+                        // Explains why an active listener has no connector URL to copy.
                         visible: aiTab.remoteConnectorUrl.length === 0
                         text: TranslationManager.translate("settings.ai.remoteMcp.baseUrlInvalid", "Enter a full https:// URL to get your connector URL.")
                         color: Theme.errorColor
@@ -1824,11 +1787,8 @@ KeyboardAwareContainer {
                         wrapMode: Text.WordWrap
                     }
 
-                    // Setup page link (visible only when the shot server is actually
-                    // listening — `shotServer.url` returns empty until then, and a
-                    // bare "/mcp/setup" gets resolved against the qrc base by
-                    // Qt.openUrlExternally on macOS, popping a "no application"
-                    // dialog instead of opening the browser).
+                    // Setup page link, only while the shot server listens: until then its URL is empty and a
+                    // bare "/mcp/setup" is not an http(s) link ExternalUrlOpener will open.
                     ColumnLayout {
                         id: mcpSetupColumn
 
@@ -1927,7 +1887,6 @@ KeyboardAwareContainer {
         }
     }
 
-    // Discuss Shot app selector
     // Advanced endpoint dialog (OpenAI / Anthropic custom endpoint)
     DecenzaDialog {
         id: advancedEndpointDialog
@@ -2008,7 +1967,6 @@ KeyboardAwareContainer {
         }
     }
 
-    // MCP Help Dialog
     // Confirm rotating the remote-access token (revokes the current URL).
     DecenzaDialog {
         id: rotateTokenDialog
@@ -2234,10 +2192,7 @@ KeyboardAwareContainer {
                     spacing: Theme.scaled(8)
 
                     AccessibleButton {
-                        // Mirror the guard on the inline setup-page link: only show
-                        // when the shot server is actually listening, otherwise
-                        // `shotServer.url` is empty and aiTab.openExternal("/mcp/setup")
-                        // gets resolved against the qrc base on macOS.
+                        // Same guard as the inline setup-page link.
                         visible: aiTab.pref("mcpEnabled", false, "mcp") && (aiTab.aiState.shotServerUrl || "").length > 0
                         text: TranslationManager.translate("settings.ai.mcp.help.openGuide", "Open Web Guide")
                         accessibleName: TranslationManager.translate("settings.ai.mcp.help.openGuideAccessible", "Open MCP setup guide in browser")
@@ -2481,12 +2436,10 @@ KeyboardAwareContainer {
                 if (!aiTab.completeConversationSend(requestId, operation, success)) return
                 if (!success) { conversationOverlay._waitingForResponse = false; return }
                 conversationOverlay._waitingForResponse = false
-                // Scroll to top of the new response
                 Qt.callLater(function() {
                     conversationFlickable.contentY = Math.max(0, conversationOverlay._preResponseHeight)
-                    // Mobile render thread can stay asleep when text updates from a
-                    // network reply — force a scene graph repaint so the reply
-                    // appears without requiring a touch to wake the render loop.
+                    // Mobile render thread can stay asleep when text updates from a network reply;
+                    // force a repaint so the reply appears without a touch.
                     conversationText.update()
                     conversationFlickable.update()
                 })

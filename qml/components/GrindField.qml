@@ -1,67 +1,48 @@
 import QtQuick
 import Decenza
 
-// Shared grind/RPM dial-in control (replace-grind-inputs-with-picker), the one
-// entry point for editing a grind value anywhere in the app. TAP-TO-OPEN in
-// both presentations: the control displays the current value and opens
-// GrindPickerDialog on tap — hosts keep no inline grind/RPM text inputs, and
-// all typing happens inside the picker's text mode.
+// The one entry point for editing a grind value anywhere in the app
+// (replace-grind-inputs-with-picker): shows the value and opens GrindPickerDialog
+// on tap; hosts keep no inline grind/RPM text inputs.
 //
-//   presentation: "pill"  — the brew bar's capsule: zone-aware fill, glass
-//                           scrim over a background image, ratio-pill width
-//                           parity. Visually unchanged from the pre-split
-//                           GrindQuickSelectItem.
-//   presentation: "field" — a bordered, field-shaped control matching
-//                           StyledTextField's geometry (36 high, radius 8), so
-//                           it drops in where a text input sat.
+//   presentation: "pill"  — the brew bar's capsule.
+//   presentation: "field" — matches StyledTextField's geometry, so it drops in
+//                           where a text input sat.
 //
-// The host supplies the VALUE (grindSetting / rpmValue) and the GRINDER
-// IDENTITY that owns it (grinderBrand / grinderModel — the shot's grinder in
-// post-shot review, the recipe's package in the wizard, the active grinder
-// only where the live dial-in is what is being edited). The control writes no
-// Settings itself: commits surface as
-// grindCommitted / rpmCommitted and the host applies them. An empty
-// grindCommitted("") / rpmCommitted(0) is an EXPLICIT clear, and EVERY host
-// applies it — emptying the field and pressing Done is as deliberate as typing
-// a value, so dropping it would be a silent swallow. (An earlier draft exempted
-// the brew-bar pill on the grounds that the live dial-in "had never been
-// clearable"; that was preserving an artefact of a pill with no text entry, not
-// a decision, and it silently ate real user clears.)
+// The host supplies the value and the grinder that OWNS it (the shot's grinder
+// in post-shot review, the recipe's package in the wizard), which is not
+// necessarily the active one. The control writes no Settings; the host applies
+// the commit signals. An empty grindCommitted("") / rpmCommitted(0) is an
+// explicit clear, and every host must apply it, the brew-bar pill included.
 Item {
     id: root
 
     property string presentation: "field"
 
-    // Grinder context — the grinder that OWNS the value, never assumed active.
     property string grinderBrand: ""
     property string grinderModel: ""
 
-    // Committed values, host-supplied.
     property string grindSetting: ""
     property int rpmValue: 0
 
-    // One capability function, this surface's own context (grind-value-entry).
+    // Capability for this surface (grind-value-entry).
     readonly property bool rpmCapable: rowSource.rpmCapable
 
-    // pill-only zone styling (forwarded by the layout widget)
+    // pill-only
     property color zoneTextColor: Theme.textColor
     property string zoneStyle: "standard"
-    // Chip fill supplied by the host instead of Theme's — see LayoutItemDelegate.
-    // Transparent = unset.
+    // See LayoutItemDelegate. Transparent = unset.
     property color zoneFillOverride: "transparent"
 
     // field-only
     property color fieldColor: Theme.insetBackgroundColor
     property string accessibleName: ""
-    // Inline value text size — defaults to the ValueInput family's inline
-    // size so the control reads as a sibling of the steppers it sits among.
+    // The ValueInput family's inline size, to match the steppers beside it.
     property int valueFontPixelSize: Theme.scaled(16)
 
     readonly property bool _isPill: presentation === "pill"
     readonly property bool showRpm: rpmCapable && rpmValue > 0
 
-    // Combined display: "<grind> · <rpm>" when both halves are present; grind
-    // alone, or (grind unset but rpm set) the rpm alone; "—" when neither.
     readonly property string valueText: {
         if (grindSetting.length > 0 && showRpm)
             return grindSetting + " · " + rpmValue
@@ -71,7 +52,6 @@ Item {
             return String(rpmValue)
         return TranslationManager.translate("grind.quickSelect.unset", "—")
     }
-    // Spoken form for screen readers — announce both halves explicitly.
     readonly property string accessibleValue: {
         var parts = []
         if (grindSetting.length > 0)
@@ -88,15 +68,12 @@ Item {
         + " " + root.accessibleValue + ". "
         + TranslationManager.translate("grind.quickSelect.tapToChange", "Tap to change")
 
-    // Field width hugs its content (value + padding, with a floor so "—"
-    // doesn't collapse to a sliver) — a tap-to-open VALUE chip, not a text
-    // input that stretches to fill; hosts can still force Layout.fillWidth.
+    // Hugs its content, with a floor so "—" doesn't collapse to a sliver.
     implicitWidth: _isPill ? pill.implicitWidth
                            : Math.max(Theme.scaled(80),
                                       fieldText.implicitWidth + Theme.spacingMedium * 2)
     implicitHeight: _isPill ? Theme.scaled(32) : Theme.scaled(36)
 
-    // Candidate/step source carrying the injected grinder context.
     readonly property GrindRowSource rowSource: GrindRowSource {
         grinderBrand: root.grinderBrand
         grinderModel: root.grinderModel
@@ -115,18 +92,15 @@ Item {
         id: pill
         visible: root._isPill
         anchors.centerIn: parent
-        // Brew-bar symmetry: never narrower than a "1:X.X" Ratio Quick-Select
-        // pill (same font + padding formula), so Grind and Ratio pills line up
-        // at equal width side by side.
+        // Never narrower than a Ratio Quick-Select pill, so the two line up
+        // at equal width on the brew bar.
         implicitWidth: Math.max(pillValue.implicitWidth, pillRef.implicitWidth)
                        + Theme.spacingMedium * 2
         width: implicitWidth
         height: Theme.scaled(32)
         radius: height / 2
-        // Always a visible chip: this pill is tappable, so it must read as a
-        // button. With the glass chrome on, use the neutral glass scrim
-        // (Theme.actionButtonFillOn, which also lets the background chooser's preview
-        // supply a candidate fill); otherwise a zone-appropriate solid chip.
+        // Always a visible chip, since it is tappable. actionButtonFillOn also
+        // lets the background chooser's preview supply a candidate fill.
         readonly property bool hasGlassChrome: Theme.glassChrome
         readonly property color pillFill: Theme.actionButtonFillOn(Theme.zoneChipColor(root.zoneStyle),
                                                                    root.zoneFillOverride)
@@ -137,8 +111,7 @@ Item {
         Accessible.focusable: true
         Accessible.onPressAction: pillMa.clicked(null)
 
-        // Hidden width reference: a representative ratio value in the identical
-        // font, measured only (never drawn), for brew-bar width parity.
+        // Width reference only: a ratio value in the Ratio pill's font.
         Text {
             id: pillRef
             visible: false
@@ -150,9 +123,8 @@ Item {
             id: pillValue
             anchors.centerIn: parent
             text: root.valueText
-            // Accent-blue value reads on the solid chip; over a background
-            // image the chip is the neutral glass scrim, so the value uses the
-            // light zone text color (like the Sleep/Quit labels).
+            // Over the glass scrim, accent blue does not read; use the zone
+            // text colour like the Sleep/Quit labels.
             color: pill.hasGlassChrome ? root.zoneTextColor : Theme.primaryColor
             font.pixelSize: Theme.scaled(20)
             font.bold: true
@@ -166,8 +138,7 @@ Item {
         visible: !root._isPill
         anchors.fill: parent
         color: fieldMa.pressed ? Qt.darker(root.fieldColor, 1.1) : root.fieldColor
-        // Match StyledTextField's geometry so the control reads as the same
-        // family as the text fields it sits among.
+        // StyledTextField's geometry.
         radius: Theme.scaled(8)
         border.color: Theme.textSecondaryColor
         border.width: 1
@@ -177,8 +148,6 @@ Item {
         Accessible.focusable: true
         Accessible.onPressAction: fieldMa.clicked(null)
 
-        // Centred bold value in the ValueInput family's style — this is a
-        // value chip beside steppers showing "18.0g", not a form text input.
         Text {
             id: fieldText
             anchors.left: parent.left

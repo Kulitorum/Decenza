@@ -7,8 +7,8 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import Decenza
 
-// Collapsible panel showing per-phase metrics in a compact table.
-// Collapsed by default; its preference is shared through RecipeContext.
+// Per-phase metrics table. Collapsed by default; the preference is shared
+// through RecipeContext.
 Item {
     id: root
 

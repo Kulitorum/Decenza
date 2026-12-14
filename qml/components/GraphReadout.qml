@@ -1,14 +1,11 @@
-// The per-shot and per-curve Repeater delegates declare the roles they read as
-// required; Bound lets them reach `root` statically.
+// Bound: the delegates declare their roles required and read `root`.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Decenza
 
-// The crosshair values under the plot: curve names once across the top, then a
-// row per shot with its values in fixed columns, so shots read against each other.
-// Under the plot rather than over it, so it never hides a curve, and a row per
-// visible shot whether or not anything is inspected, so a tap never moves anything.
+// Crosshair values under the plot, so it never hides a curve; a row per visible shot even
+// before anything is inspected, so a tap never moves anything.
 // The graph provides readoutCurves, readoutRowCount, readoutRowVisible(row) and
 // readoutText(row, dataKey); a single-shot graph has one row and no swatches.
 Flickable {

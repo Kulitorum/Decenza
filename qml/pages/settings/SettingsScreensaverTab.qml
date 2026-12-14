@@ -1,8 +1,5 @@
-// The day-button delegate reads this file's `autoWakeCard` id; Bound makes it
-// statically resolvable. All three delegates here declare every injected role they use
-// required in the same edit -- without that, Bound stops role injection and the day
-// buttons, the category list and the overlay chips all render blank at RUNTIME,
-// silently. (`categoryList` is read only from sibling scopes, which need no pragma.)
+// Bound lets the day-button delegate resolve `autoWakeCard`. All three delegates declare
+// every role they use required, or Bound stops role injection and they render blank at runtime.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -14,7 +11,7 @@ import Decenza
 Item {
     id: screensaverTab
 
-    // Track pending screensaver type change for dialog flow
+    // Type picked while the clear-cache dialog is up.
     property string pendingScreensaverType: ""
     property var pendingScreensaverOperationIds: []
     property string mediaImportRequestId: ""
@@ -303,7 +300,6 @@ Item {
                         text: TranslationManager.translate("settings.screensaver.keepCache", "Keep Videos")
                         accessibleName: TranslationManager.translate("screensaver.keepCachedVideos", "Keep cached videos")
                         onClicked: {
-                            // Apply type change without clearing cache
                             screensaverTab.writeScreenPreference("screensaverType", screensaverTab.pendingScreensaverType)
                             clearCacheDialog.close()
                         }
@@ -325,7 +321,6 @@ Item {
         }
     }
 
-    // Dialog to confirm clearing personal media
     DecenzaDialog {
         id: clearPersonalMediaDialog
         modal: true
@@ -452,7 +447,6 @@ Item {
                         destructive: true
                         onClicked: {
                             clearPersonalMediaDialog.isDeleting = true
-                            // Use a timer to allow the UI to update before blocking deletion
                             deleteTimer.start()
                         }
                     }
@@ -479,33 +473,21 @@ Item {
         anchors.fill: parent
         spacing: Theme.scaled(15)
 
-        // Column 1: Auto-Wake + Screen Timing (always visible)
-        //
-        // fillWidth with a maximum, NOT a bare preferredWidth: `Layout.fillWidth: false` makes a
-        // child FIXED — the layout will not shrink it either. With both fixed columns holding
-        // their full width, a window narrower than their sum starves column 3 (the only fill
-        // child) to zero width, and their own contents paint outside them.
+        // Column 1: Auto-Wake + Screen Timing. fillWidth with a maximum, not a bare preferredWidth:
+        // a non-fill child is fixed, so a narrow window starves column 3 (the only fill child) to zero.
         Item {
-            // 340, not the old 280: the Wake row (label + switch + two time steppers) needs
-            // roughly 300 scaled units, so 280 never actually fitted it — which is what made
-            // the row overrun the card in the first place.
+            // The Wake row (label + switch + two time steppers) needs roughly 300 scaled units.
             Layout.preferredWidth: Theme.scaled(340)
             Layout.maximumWidth: Theme.scaled(340)
-            // Never below what the Wake row itself needs (~sc(292) plus the card's sc(10)
-            // margins). The Flickable below only scrolls VERTICALLY, so a width under that
-            // leaves the minute stepper clipped by two clip:true layers and unreachable —
-            // strictly worse than the overrun this change replaced, which was at least visible
-            // and tappable.
+            // Never below the Wake row's need (~sc(292) plus sc(10) margins): the Flickable scrolls
+            // only vertically, so narrower leaves the minute stepper clipped out of reach.
             Layout.minimumWidth: Theme.scaled(315)
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
 
-            // Scrollable rather than sized to fit: this column's height is content-driven
-            // (three cards, the last of which grows with the Auto-Wake rows), and a longer
-            // translation or a larger accessibility font size pushes it past the page. Fitting
-            // it for today's strings would only move the problem. Matches the Flickable pattern
-            // in SettingsMachineTab.
+            // Scrollable: the column's height is content-driven and grows with translations and
+            // accessibility font sizes. Same pattern as SettingsMachineTab.
             Flickable {
                 id: displayFlick
                 anchors.fill: parent
@@ -720,14 +702,8 @@ Item {
                     Item { Layout.fillWidth: true }
 
                     ValueInput {
-                        // Natural width, no cap. A cap of sc(80) alongside
-                        // `minimumWidth: implicitWidth` was dead: ValueInput's
-                        // implicitWidth is sc(56) + text metrics + sc(16) ≈ sc(91), so
-                        // the minimum EXCEEDED the maximum and Qt resolves that in
-                        // favour of the minimum (qgridlayoutengine.cpp:87,
-                        // q_maximumSize = qMax(q_minimumSize, maxMax)) — the steppers
-                        // ended up wider than the sc(80) they had before, which is the
-                        // opposite of what the cap was for.
+                        // Natural width, no cap: ValueInput's implicitWidth (≈ sc(91)) exceeds an sc(80) cap,
+                        // and Qt resolves min > max in favour of the minimum (qgridlayoutengine.cpp:87).
                         Layout.preferredWidth: implicitWidth
                         Layout.preferredHeight: Theme.scaled(34)
                         from: 0
@@ -752,14 +728,6 @@ Item {
                     }
 
                     ValueInput {
-                        // Natural width, no cap. A cap of sc(80) alongside
-                        // `minimumWidth: implicitWidth` was dead: ValueInput's
-                        // implicitWidth is sc(56) + text metrics + sc(16) ≈ sc(91), so
-                        // the minimum EXCEEDED the maximum and Qt resolves that in
-                        // favour of the minimum (qgridlayoutengine.cpp:87,
-                        // q_maximumSize = qMax(q_minimumSize, maxMax)) — the steppers
-                        // ended up wider than the sc(80) they had before, which is the
-                        // opposite of what the cap was for.
                         Layout.preferredWidth: implicitWidth
                         Layout.preferredHeight: Theme.scaled(34)
                         from: 0
@@ -829,7 +797,7 @@ Item {
 
         // Column 2: Video Category (videos mode only, full height)
         Item {
-            // See column 1 — fixed width is what let these two overrun the page.
+            // See column 1: a fixed width let these columns overrun the page.
             Layout.preferredWidth: Theme.scaled(260)
             Layout.maximumWidth: Theme.scaled(260)
             Layout.minimumWidth: Theme.scaled(150)
@@ -916,9 +884,8 @@ Item {
                         }
                     }
 
-                    // `parent` here is the ListView's contentItem
-                    // (qquickflickable.cpp:2462), not the ListView -- `parent.count` was
-                    // undefined, so neither of these placeholders has ever appeared.
+                    // `parent` here is the ListView's contentItem (qquickflickable.cpp:2476, 6.12.1), not the
+                    // ListView, so count comes from categoryList.
                     Tr {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: (categoryList.height - height) / 2
@@ -974,12 +941,8 @@ Item {
                 width: screensaverControlsFlickable.width - screensaverControlsFlickable.ScrollBar.vertical.width
                 spacing: Theme.scaled(15)
 
-            // Overlay chip group — the readouts/link shown on top of whichever
-            // background is active. Clock reads/writes the per-type boolean
-            // below (kept as-is); Water Level/Shot Plan/Battery/Link Button are
-            // each a single global setting shared across every background.
-            // Placed above Display so all the screensaver-overlay controls read
-            // together before the background-specific settings below.
+            // Overlay chip group: readouts shown over any background. Clock writes the per-type
+            // boolean below; Water Level/Shot Plan/Battery/Link Button are each one global setting.
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Theme.spacingSmall
@@ -1041,7 +1004,6 @@ Item {
 
                             readonly property bool isOn: chipValue()
                             readonly property string chipLabel: {
-                                var _ = TranslationManager.translationVersion
                                 switch (overlayChip.modelData) {
                                 case "clock": return TranslationManager.translate("layoutEditor.chipTime", "Time")
                                 case "waterLevel": return TranslationManager.translate("layoutEditor.chipWater", "Water")
@@ -1143,7 +1105,6 @@ Item {
                     onActivated: {
                         var newType = typeValues[currentIndex]
 
-                        // If switching away from videos and we have cached videos, offer to clear
                         if (screensaverTab.screenPreference("screensaverType", "videos") === "videos" &&
                             newType !== "videos" &&
                             ScreensaverService.state.cacheUsedBytes > 0) {

@@ -4,11 +4,10 @@ import QtQuick.Layouts
 import QtWebView
 import Decenza
 
-// The Universal Grind Setting author's own guide, live from their site with its URL
-// shown above it: credit where it is due (add-grinder-ugs-calibration D8). Not built
-// on Linux, where Qt WebView needs Qt WebEngine; GrindCalibrationSection opens the
-// browser there instead. Qt forbids overlapping the WebView with other items
-// (qml-qtwebview-webview.html), so the URL bar and buttons sit above it, never on it.
+// The UGS author's guide, live with its URL shown, as credit
+// (add-grinder-ugs-calibration D8). Not built on Linux, where Qt WebView needs Qt
+// WebEngine. Qt forbids overlapping the WebView (qml-qtwebview-webview.html), so the
+// URL bar and buttons sit above it.
 DecenzaDialog {
     id: root
     parent: Overlay.overlay

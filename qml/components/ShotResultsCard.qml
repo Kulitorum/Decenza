@@ -4,11 +4,8 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// "Shot results": one shot's measured outcome, from ShotComparison::compare() of the
-// previous shot on its profile (the base) and this one, or of this shot alone, so
-// every value reads as it does in a comparison. With a previous shot the card opens by
-// naming it, then the comparison's one-line summary and what was changed, and each
-// metric carries its Δ against it.
+// Built from ShotComparison::compare() of the previous shot on its profile and this
+// one, or of this shot alone, so every value reads as it does in a comparison.
 Rectangle {
     id: root
 

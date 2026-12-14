@@ -12,8 +12,7 @@ Rectangle {
     property alias completionType: completionState.completionType
     readonly property bool pending: completionState.pending
 
-    // Kept configurable for focused timer-policy tests; production shells use
-    // the native 1.5 second completion interval.
+    // Configurable for timer-policy tests.
     property int completionDuration: 1500
     // Steam's completion stays long enough to offer a purge (add-steam-purge).
     property int steamCompletionDuration: 10000
@@ -25,7 +24,7 @@ Rectangle {
     property bool _purgeSeen: false
     // Back's stop request; the window leaves once the host has accepted it.
     property string _backRequestId: ""
-    // The host's reason when Purge or Back failed, shown under the buttons.
+    // The host's reason when Purge, Back or Save rate failed.
     property string _actionError: ""
 
     // Save rate runs the steam page's "Use last steam" editor operation. It is
@@ -164,7 +163,6 @@ Rectangle {
         completionState.finish()
     }
 
-    // The window stays up with its buttons and counts down again.
     function _resumeAfterFailure(message) {
         _purging = false
         _purgeSeen = false
@@ -172,7 +170,6 @@ Rectangle {
         completionState.showCompletion(completionState.message, completionState.completionType)
     }
 
-    // Back stops whatever is still running, then leaves like Done.
     function _back() {
         if (_backRequestId)
             return

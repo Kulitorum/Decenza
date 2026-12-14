@@ -5,9 +5,7 @@ import Decenza
 Rectangle {
     id: statusBarRoot
 
-    // Parse the statusBar zone + its per-zone options from layout config so the
-    // top bar honors distribution / alignment / style like every other bar zone
-    // (composable-status-bar — no longer a special-cased renderer).
+    // The top bar honours zone options like every other bar zone (composable-status-bar).
     property var _layout: {
         try { return JSON.parse(LayoutService.layoutConfiguration) || ({}) }
         catch (e) { return ({}) }
@@ -15,10 +13,8 @@ Rectangle {
     property var statusBarItems: (_layout.zones && _layout.zones.statusBar) || []
     property var zoneOpts: (_layout.zoneOptions && _layout.zoneOptions.statusBar) || ({})
 
-    // Default keeps the surface background; a non-standard style overrides it.
-    // With the glass chrome on, go semi-transparent (keeping
-    // the bar's own hue as a scrim) so the image extends behind the bar
-    // instead of stopping at its edge.
+    // With the glass chrome on, semi-transparent in the bar's own hue, so the
+    // image extends behind the bar instead of stopping at its edge.
     readonly property color _opaqueColor: (zoneOpts.style && zoneOpts.style !== "standard")
            ? Theme.zoneBackgroundColor(zoneOpts.style)
            : Theme.surfaceColor

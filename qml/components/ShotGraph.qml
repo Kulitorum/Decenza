@@ -16,7 +16,7 @@ Item {
     PreferenceWrite { id: preferenceWrite; onFailed: message => writeError.show(message) }
     StatusToast { id: writeError; error: true }
 
-    // Public action used by AutoFavoriteInfoPage when the user taps the right axis.
+    // Called by AutoFavoriteInfoPage.
     function toggleRightAxis() {
         const current = RecipeContext.preferences.rightAxisMode || "weight"
         const next = current === "weight" ? "temperature"
@@ -109,8 +109,7 @@ Item {
         temperatureUnit: Theme.tempUnitSuffix()
     }
 
-    // The shared view reserves the portal-label column using the same condition
-    // as PortalGraphOverlay. The overlay itself remains host-owned and optional.
+    // Same condition as PortalGraphOverlay, which stays host-owned and optional.
     readonly property real portalLabelWidth: options.advancedMode
         && (Settings.graph.showPortalEc || Settings.graph.showPortalTemperature)
         && LiveShotGraph.portalSampleCount > 0 ? Theme.scaled(125) : 0

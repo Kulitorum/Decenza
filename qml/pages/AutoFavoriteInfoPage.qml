@@ -1,8 +1,6 @@
-// The notes Repeater delegate and the resize-grip Repeater read this file's ids
-// (`autoFavoriteInfoPage`, `resizeMouseArea`); Bound makes them statically resolvable.
-// The notes delegate declares its one injected role, `modelData`, required in the same
-// edit -- without that, Bound stops role injection and every note renders blank at
-// RUNTIME, silently. The grip delegate takes no role.
+// Bound lets the Repeater delegates resolve `autoFavoriteInfoPage` and `resizeMouseArea`
+// statically. The notes delegate declares `modelData` required: without it Bound stops
+// role injection and every note renders blank at runtime, silently.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -14,14 +12,10 @@ import "../components/BagName.js" as BagName
 
 T.Page {
     id: autoFavoriteInfoPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
     readonly property string pageTitle: TranslationManager.translate("autofavoriteinfo.title", "Favorite Details")
 
     objectName: "autoFavoriteInfoPage"
-    // suppressShotChart: this page draws its own graph, and the last-shot chart
-    // background would put a second set of curves behind it.
+    // This page draws its own graph; the last-shot background would add a second set of curves.
     background: ThemedPageBackground { suppressShotChart: true }
 
     // Properties passed from AutoFavoritesPage
@@ -30,8 +24,7 @@ T.Page {
     property string beanBrand: ""
     property string beanType: ""
     property string profileName: ""
-    // Display only. equipmentId is what the stats query scopes on — the same
-    // bucket the group was keyed by.
+    // Display only: the stats query scopes on equipmentId, the bucket the group was keyed by.
     property string grinderBrand: ""
     property string grinderModel: ""
     property string equipmentName: ""
@@ -44,11 +37,9 @@ T.Page {
     // A copied browser link contains only the grouping mode and an anchor shot.
     property bool resolveFromShot: false
 
-    // Loaded data
     property var shotData: ({})
     property var groupDetails: ({})
 
-    // Persisted graph height
     property real graphHeight: HistoryService.preferences.autoFavoriteGraphHeight || Theme.scaled(250)
     property string _shotRequest: ""
     property string _detailsRequest: ""
@@ -58,11 +49,6 @@ T.Page {
         historyPreferences: true
         onCompleted: success => autoFavoriteInfoPage.restoreGraphHeight()
         onFailed: message => actionError.show(message)
-    }
-
-    // Re-assert on every activation, not just creation — returning here after a
-    // page was pushed on top would otherwise keep that page's header title.
-    StackView.onActivated: {
     }
 
     Component.onCompleted: {
@@ -137,7 +123,6 @@ T.Page {
         saveGraphHeight()
     }
 
-    // Helper properties for conditional display
     property bool _hasBean: !!(beanBrand || beanType)
     property bool _hasProfile: !!(profileName && profileName.length > 0)
     property bool _hasGrinder: !!(grinderBrand || grinderModel || equipmentName)
@@ -166,7 +151,7 @@ T.Page {
             width: parent.width
             spacing: Theme.spacingMedium
 
-            // Header: Bean · Profile · Grinder + shot count
+            // Header
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(2)
@@ -187,7 +172,7 @@ T.Page {
 
                     Text {
                         text: "  ·  "
-                        // Bold separator dot (sub-properties, not font: + font.bold — QML gotcha)
+                        // Sub-properties, not font: + font.bold (QML gotcha)
                         font.family: Theme.titleFont.family
                         font.pixelSize: Theme.titleFont.pixelSize
                         font.bold: true
@@ -208,7 +193,6 @@ T.Page {
 
                     Text {
                         text: "  ·  "
-                        // Bold separator dot (sub-properties, not font: + font.bold — QML gotcha)
                         font.family: Theme.titleFont.family
                         font.pixelSize: Theme.titleFont.pixelSize
                         font.bold: true
@@ -237,10 +221,8 @@ T.Page {
                 }
             }
 
-            // Graph inspect bar
             GraphInspectBar { graph: shotGraph; visible: autoFavoriteInfoPage.shotId > 0 }
 
-            // Shot graph (most recent shot)
             Rectangle {
                 id: graphCard
                 Layout.fillWidth: true
@@ -277,7 +259,6 @@ T.Page {
                     Accessible.ignored: true
                 }
 
-                // Tap handler for graph interaction
                 MouseArea {
                     id: graphTapArea
                     anchors.fill: parent
@@ -298,7 +279,6 @@ T.Page {
                     }
                 }
 
-                // Resize handle
                 Rectangle {
                     id: resizeHandle
                     enabled: preferenceWrite.ready
@@ -361,13 +341,12 @@ T.Page {
                 }
             }
 
-            // Graph legend
             GraphLegend {
                 visible: autoFavoriteInfoPage.shotId > 0
                 portalAvailable: (autoFavoriteInfoPage.shotData.portalSamples || []).length > 0
             }
 
-            // Metrics row: Avg Duration, Avg Dose, Avg Yield, Avg Rating, Last Grind
+            // Metrics row
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.spacingLarge
@@ -456,13 +435,9 @@ T.Page {
                     }
                 }
 
-                // Not an average like the tiles beside it: this is the group's
-                // LATEST setting, which is the one Load applies. The group spans
-                // several, so it is labelled "Last" rather than presented as the
-                // group's grind — and it is shown ONLY when the group does span
-                // several. In the grind-setting modes there is exactly one, the
-                // "Grind Setting:" row below states it, and "Last" would both
-                // repeat that row and misdescribe it.
+                // The group's LATEST grind, the one Load applies; not an average like
+                // its neighbours. Hidden when the group holds one grind: the "Grind
+                // Setting:" row below already states it.
                 ColumnLayout {
                     spacing: Theme.scaled(2)
                     visible: autoFavoriteInfoPage.grinderSetting !== ""
@@ -619,21 +594,18 @@ T.Page {
                         Tr { key: "autofavorites.equipment"; fallback: "Equipment:"; font: Theme.labelFont; color: Theme.textSecondaryColor; visible: autoFavoriteInfoPage._grinderText !== ""; Accessible.ignored: true }
                         Text { textFormat: Text.StyledText; text: Theme.replaceEmojiWithImg(autoFavoriteInfoPage._grinderText, Theme.labelFont.pixelSize); font: Theme.labelFont; color: Theme.textColor; visible: autoFavoriteInfoPage._grinderText !== ""; Layout.fillWidth: true; elide: Text.ElideRight; Accessible.ignored: true }
 
-                        // Only the grind-setting modes hold ONE setting for the whole
-                        // group. Everywhere else the group spans several, and naming
-                        // the latest shot's would describe none of the others.
+                        // Only the grind-setting modes hold one setting for the whole group.
                         Tr { key: "shotdetail.grindersetting"; fallback: "Grind Setting:"; font: Theme.labelFont; color: Theme.textSecondaryColor; visible: autoFavoriteInfoPage._groupHoldsOneGrind; Accessible.ignored: true }
                         Text { textFormat: Text.StyledText; text: Theme.replaceEmojiWithImg(autoFavoriteInfoPage.grinderSetting, Theme.labelFont.pixelSize); font: Theme.labelFont; color: Theme.textColor; visible: autoFavoriteInfoPage._groupHoldsOneGrind; Layout.fillWidth: true; elide: Text.ElideRight; Accessible.ignored: true }
                     }
                 }
             }
 
-            // Bottom spacer
+            // Spacer
             Item { Layout.preferredHeight: Theme.spacingLarge }
         }
     }
 
-    // Bottom bar
     BottomBar {
         id: bottomBar
         title: TranslationManager.translate("autofavoriteinfo.title", "Favorite Details")

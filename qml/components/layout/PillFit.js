@@ -1,18 +1,12 @@
 .pragma library
 
-// Idle pill-row fit (descriptive-recipe-names): pack a list of pill widths into
-// pages that each occupy AT MOST `maxRows` rows, filling greedily left-to-right.
-// Returns an array of per-page pill COUNTS — the count varies with the names'
-// widths and may differ from page to page (a page of long names holds fewer).
+// Idle pill-row fit (descriptive-recipe-names): greedy left-to-right packing into pages
+// of at most `maxRows` rows. Returns per-page pill COUNTS, which vary page to page.
+// Callers go through PillPager.qml.
 //
-// Every idle pill row reaches it through PillPager.qml, which measures each label with
-// pillWidth() below in PresetPillRow's pill font (16 bold).
-//
-//   widths:     array of pillWidth() results, in order
-//   spacing:    horizontal gap between pills in a row (PresetPillRow.pillSpacing)
-//   availWidth: usable width of the pill area (the row's width less its selection
-//               ring, and less the arrow gutter once the row pages)
-//   maxRows:    row cap per page (2 for the idle widgets)
+//   widths:     pillWidth() results, in order
+//   availWidth: the row's width less its selection ring, and less the arrow gutter
+//               once the row pages
 function packPageSizes(widths, spacing, availWidth, maxRows) {
     var n = widths.length
     if (n === 0)
@@ -25,29 +19,26 @@ function packPageSizes(widths, spacing, availWidth, maxRows) {
     var i = 0
     while (i < n) {
         var rowsUsed = 1
-        var rowW = 0        // width of the current row so far
-        var count = 0       // pills placed on this page
+        var rowW = 0
+        var count = 0
         while (i + count < n) {
             var w = widths[i + count]
             if (rowW === 0) {
-                // First pill of a row always goes on it, even if it alone
-                // exceeds availWidth (nothing narrower to do — it gets its row).
+                // A row's first pill goes on it even if it alone exceeds availWidth.
                 rowW = w
                 count++
             } else if (rowW + spacing + w <= availWidth) {
                 rowW += spacing + w
                 count++
             } else if (rowsUsed < maxRows) {
-                // Wrap to the next row within this page.
                 rowsUsed++
                 rowW = w
                 count++
             } else {
-                // Page is full (maxRows rows used) — this pill starts the next page.
                 break
             }
         }
-        if (count === 0)   // safety: always make progress
+        if (count === 0)
             count = 1
         pages.push(count)
         i += count
@@ -55,13 +46,10 @@ function packPageSizes(widths, spacing, availWidth, maxRows) {
     return pages
 }
 
-// Width of one PresetPillRow pill, the single definition every row and every
-// page-packing caller measures with. `textWidth` is the measured label (font 16
-// bold); `preset` may carry `icon` (drink-type glyph) and/or `photo` (bag photo
-// URL). `scale` is Theme.scale; rounding matches Theme.scaled().
+// Width of one PresetPillRow pill, the one definition every caller measures with.
+// `preset` may carry `icon` and/or `photo` (bag photo URL); `scale` is Theme.scale,
+// rounded as Theme.scaled() rounds. All sizes unscaled; the label font is bold.
 var pillPadding = 40
-// PresetPillRow's label font (bold), the gap between pills, the page-arrow gutter
-// and the selected-pill ring, all unscaled.
 var fontSize = 16
 var spacing = 12
 var arrowGutter = 48
@@ -81,22 +69,11 @@ function pillWidth(textWidth, preset, scale) {
     return w
 }
 
-// Keep the pill order the user is currently looking at (#1673).
-//
-// Every inventory query is ordered by last_used DESC, and activating a pill
-// touches last_used — so the next inventoryReady re-sorts the list and the row
-// REPACKS, moving pills (and re-wrapping the two rows) under the user's finger.
-// Activation itself emits no change signal, but the writes that settle right
-// after an apply do, which is why it only happens sometimes.
-//
-// While the row is open, callers pass the list they are showing as `prev`: rows
-// already on screen keep their positions, genuinely new rows are appended, and
-// removed rows drop out. The caller lifts the freeze on close (a fresh
-// requestInventory then adopts the real MRU order).
-//
-//   prev:  the list currently displayed (may be empty on first load)
-//   next:  the freshly loaded list, in true MRU order
-//   idKey: the identity field to match rows on ("id")
+// Keep the pill order the user is looking at (#1673). Inventory is ordered by
+// last_used DESC and activating a pill touches last_used, so the next inventoryReady
+// would repack pills under the user's finger. While the row is open, `prev` is the list
+// on screen: known rows keep their positions, new rows append, removed rows drop. The
+// caller lifts the freeze on close.
 function keepOrder(prev, next, idKey) {
     if (!prev || prev.length === 0 || !next || next.length === 0)
         return next
@@ -113,7 +90,7 @@ function keepOrder(prev, next, idKey) {
         if (id !== undefined && position[id] !== undefined)
             known.push({ order: position[id], row: next[n] })
         else
-            added.push(next[n])   // new since the row opened — append, don't shuffle
+            added.push(next[n])
     }
     known.sort(function(a, b) { return a.order - b.order })
     var out = []

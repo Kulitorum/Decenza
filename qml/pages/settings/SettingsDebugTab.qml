@@ -1,7 +1,6 @@
-// The window-resolution ComboBox delegate reads this file's `resolutionCombo` id; Bound
-// makes it statically resolvable. It declares both injected roles it uses, `modelData`
-// and `index`, required in the same edit -- without that, Bound stops role injection
-// and every resolution row renders blank at RUNTIME, silently.
+// Bound lets the resolution ComboBox delegate resolve `resolutionCombo`. The delegate
+// must declare `modelData` and `index` required, or Bound stops role injection and
+// every row renders blank at runtime, silently.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -326,7 +325,7 @@ Item {
         height: Math.max(implicitHeight, debugScroll.height)
         spacing: Theme.scaled(15)
 
-        // Left column: Window Resolution
+        // Left column
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -470,7 +469,6 @@ Item {
 
             }
 
-            // Window Resolution section (Windows/desktop only)
             SettingsCard {
                 id: resolutionSection
                 searchId: "debugWindowResolution"
@@ -478,7 +476,7 @@ Item {
                 availability: "debugWindows"
                 spacing: Theme.scaled(12)
                 Layout.preferredHeight: Theme.scaled(120)
-                // Resolution presets (Decent tablet first as default, landscape only)
+                // Decent tablet first as the default; landscape only
                 property var resolutions: [
                     { name: "Decent Tablet", width: 1200, height: 800 },
                     { name: "Tablet 7\"", width: 1024, height: 600 },
@@ -555,7 +553,6 @@ Item {
                 }
             }
 
-            // Simulation toggles
             SettingsCard {
                 searchId: "debugSimulationToggles"
                 availability: "debug"
@@ -627,7 +624,6 @@ Item {
                 }
             }
 
-            // Profile Converter section
             SettingsCard {
                 id: profileConverterCard
                 searchId: "debugProfileConverter"
@@ -810,17 +806,15 @@ Item {
                 }
             }
 
-            // Profile conversion result dialog
             DecenzaDialog {
                 id: profileConvertResultDialog
                 modal: true
                 dim: true
                 closePolicy: Dialog.CloseOnEscape
                 // qmllint disable Quick.layout-positioning
-                // False positive, verified: qmllint's ForbiddenChildrenPropertyValidatorPass checks only
-                // whether an object is DECLARED lexically inside a Layout, never whether a Layout actually
-                // manages it. This object is not layout-managed — Dialog/Popup derive from QObject rather
-                // than Item, and anything with `parent: Overlay.overlay` is reparented out at runtime.
+                // False positive: ForbiddenChildrenPropertyValidatorPass checks only lexical nesting in a
+                // Layout. A Dialog is a QObject, not layout-managed, and `parent: Overlay.overlay` reparents
+                // it out at runtime.
                 anchors.centerIn: Overlay.overlay
                 // qmllint enable Quick.layout-positioning
                 padding: Theme.scaled(24)
@@ -881,14 +875,13 @@ Item {
             Item { Layout.fillHeight: true }
         }
 
-        // Right column: Shot Database and Translation
+        // Right column
         ColumnLayout {
             visible: SettingsSearchRegistry.isAvailable("debug")
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: Theme.scaled(15)
 
-            // Database Import section
             SettingsCard {
                 searchId: "debugShotDatabase"
                 availability: "debug"
@@ -972,17 +965,13 @@ Item {
                 }
             }
 
-            // Import result feedback dialog
             DecenzaDialog {
                 id: importResultDialog
                 modal: true
                 dim: true
                 closePolicy: Dialog.CloseOnEscape
                 // qmllint disable Quick.layout-positioning
-                // False positive, verified: qmllint's ForbiddenChildrenPropertyValidatorPass checks only
-                // whether an object is DECLARED lexically inside a Layout, never whether a Layout actually
-                // manages it. This object is not layout-managed — Dialog/Popup derive from QObject rather
-                // than Item, and anything with `parent: Overlay.overlay` is reparented out at runtime.
+                // Same false positive as above.
                 anchors.centerIn: Overlay.overlay
                 // qmllint enable Quick.layout-positioning
                 padding: Theme.scaled(24)
@@ -1025,9 +1014,6 @@ Item {
                 }
             }
 
-            // The transfer service owns the database path and returns a correlated result.
-
-            // Translation Developer Tools section
             SettingsCard {
                 searchId: "debugTranslationTools"
                 availability: "debug"

@@ -2,9 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// One labeled component row inside the recipe card (the shot page):
-// a caption label over its value; hides itself when the value is empty so absent
-// components leave no gap.
+// One caption-over-value row in the shot page's recipe card; hidden when the
+// value is empty so absent components leave no gap.
 ColumnLayout {
     id: rf
     property string fieldLabel: ""

@@ -1,5 +1,4 @@
-// Delegates below declare their model roles with `required property`; ids from this file then
-// resolve statically inside them. See PresetPillRow.qml for the full rationale.
+// The delegate declares its model role required.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -7,14 +6,12 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
-// Bean Base details viewer — renders every cached attribute from a
-// beanBaseJson blob. Shared by BeanInfoPage (live DYE state), the post-shot
-// review page, and the shot detail page (per-shot snapshots), so a historical
-// shot always shows the bean it was actually pulled with.
+// Every cached attribute of a beanBaseJson blob. Shot pages pass the per-shot
+// snapshot, so a historical shot shows the bean it was pulled with.
 DecenzaDialog {
     id: root
 
-    // Compact-JSON blob; parse failures render as an empty popup body, never throw.
+    // A parse failure renders an empty body.
     property string beanBaseJson: ""
     readonly property var bean: {
         if (!beanBaseJson || beanBaseJson.length === 0) return ({})
@@ -22,23 +19,16 @@ DecenzaDialog {
     }
 
     function fieldOrEmpty(key) { return bean[key] !== undefined && bean[key] !== null ? String(bean[key]) : "" }
-    // A dead URL is kept on the bag rather than deleted, so the row still shows
-    // it — hiding it would look exactly like having thrown it away — but says
-    // it no longer resolves. Transient by construction: a recovering run
-    // replaces the link and this goes quiet.
+    // A dead URL is kept on the bag, so the row still shows it but says it no
+    // longer resolves.
     readonly property bool linkIsDead:
         fieldOrEmpty("link").length > 0
         && !BeanUiService.linkIsUsable(root.beanBaseJson, fieldOrEmpty("link"))
 
-    // Bag photo from the on-disk image cache (resolved from the product page's
-    // og:image; canonical entries carry no image field). Legacy blobs may still
-    // carry a CDN `image` URL, used as fallback. Resolution is requested when
-    // the popup opens so the photo appears on the spot when it can be fetched.
+    // From the on-disk image cache (the product page's og:image); a legacy blob's
+    // `image` URL is the fallback.
     property string cachedImagePath: ""
-    // Image-cache key: the canonical id for linked blobs; a host showing a
-    // manual bag with a product URL passes its "bag-<rowid>" key instead
-    // (add-bag-detail-editing). Defaults to the blob's own id so per-shot
-    // snapshot hosts need no change.
+    // A manual bag's host passes "bag-<rowid>" (add-bag-detail-editing).
     property string imageKey: fieldOrEmpty("id")
 
     onAboutToShow: {
@@ -61,8 +51,7 @@ DecenzaDialog {
     }
 
     readonly property string elevationText: {
-        // Canonical/user-edited blobs carry a display string; legacy Bean Base
-        // blobs carry the numeric min/max pair instead.
+        // Legacy Bean Base blobs carry a numeric min/max pair instead of a string.
         if (bean.elevation) return String(bean.elevation)
         const lo = Number(bean.minElevationM || 0)
         const hi = Number(bean.maxElevationM || 0)
@@ -87,11 +76,8 @@ DecenzaDialog {
     }
 
     contentItem: Flickable {
-        // Accessible.* must attach to an Item (Popup is not one), so the dialog
-        // role/name live on the content Flickable, not the Popup root.
+        // Accessible.* must attach to an Item, which a Popup is not.
         Accessible.role: Accessible.Dialog
-        // Announce WHICH bean this is, not just a generic title — the identity
-        // Texts below are Accessible.ignored so they aren't read twice.
         Accessible.name: {
             var title = TranslationManager.translate("beanbase.details.title", "Bean details")
             var parts = [root.fieldOrEmpty("roastName"), root.fieldOrEmpty("roasterName")]
@@ -107,7 +93,7 @@ DecenzaDialog {
             width: parent.width
             spacing: Theme.scaled(10)
 
-            // Title row: name + roaster, close button
+            // Title row
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(8)
@@ -150,7 +136,7 @@ DecenzaDialog {
                 font.pixelSize: Theme.scaled(12)
             }
 
-            // Bag photo — collapses silently when absent or failing to load
+            // Bag photo
             Image {
                 id: bagImage
                 Layout.alignment: Qt.AlignHCenter
@@ -167,7 +153,7 @@ DecenzaDialog {
                 Accessible.ignored: true
             }
 
-            // Attribute grid — rows render only when the field has a value
+            // Attribute grid
             GridLayout {
                 Layout.fillWidth: true
                 columns: 2
@@ -273,11 +259,8 @@ DecenzaDialog {
                 wrapMode: Text.WordWrap
             }
 
-            // Product link — the action line plus the visible URL itself, so
-            // the destination is recognizable at a glance (reordering aid).
-            // Wrapped in a plain Item so the AccessibleMouseArea can anchor-
-            // fill it: anchors on a direct child of a ColumnLayout are
-            // undefined behavior (the layout manages that child's geometry).
+            // Product link. A plain Item so the AccessibleMouseArea can anchor-fill
+            // it: anchors on a direct child of a ColumnLayout are undefined behaviour.
             Item {
                 Layout.fillWidth: true
                 visible: root.fieldOrEmpty("link").length > 0

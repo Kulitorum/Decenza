@@ -1,7 +1,5 @@
-// The RGB/HLS mode Repeater and the three slider rows read this file's `root` id; Bound
-// makes it statically resolvable. Each declares every injected role it uses required in
-// the same edit -- without that, Bound stops role injection and all three sliders
-// collapse onto channel `undefined` at RUNTIME, silently.
+// Bound: the Repeaters read `root`. Each delegate declares its roles required, or every
+// slider silently collapses onto channel `undefined` at runtime.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -11,27 +9,22 @@ import Decenza
 Item {
     id: root
 
-    // The current color being edited. Updated imperatively (not as a derived
-    // binding) to avoid a binding loop: setColor() writes the internal
-    // representations, and the consumer's onColorChanged handler can route
-    // back through setColor() — Qt's loop detector flags the synchronous
-    // re-evaluation chain even though the cycle is broken by external guards.
+    // Written imperatively, not bound: a consumer's onColorChanged can route back through
+    // setColor(), and Qt's loop detector flags that chain even though guards break it.
     property color color: "#4682E6"
 
-    // RGB components (0-255)
+    // 0-255
     property real _r: 70
     property real _g: 130
     property real _b: 230
 
-    // HSL components (0-360 for H, 0-100 for S/L)
+    // H 0-360, S/L 0-100
     property real _h: 220
     property real _s: 70
     property real _l: 55
 
-    // Mode: true = RGB, false = HLS
     property bool _rgbMode: false
 
-    // Guard against feedback loops during setColor
     property bool _updating: false
 
     signal colorCommitted(color value)
@@ -57,7 +50,6 @@ Item {
         color = c
     }
 
-    // Sync the other representation when sliders change
     function _syncFromRgb() {
         if (_updating) return
         _updating = true
@@ -152,7 +144,7 @@ Item {
             }
         }
 
-        // Slider rows (static model — values bound inside delegate to avoid re-creation)
+        // Slider rows. Static model, values bound inside, so mode switches don't recreate them.
         Repeater {
             model: 3
 
@@ -208,13 +200,9 @@ Item {
                         y: (parent.height - height) / 2
                     }
 
-                    // Screen readers get a real slider here: the drag MouseArea alone is
-                    // invisible to TalkBack/VoiceOver, and this is the only way to set a
-                    // channel value in the theme editor.
+                    // The drag MouseArea is invisible to screen readers.
                     Accessible.role: Accessible.Slider
-                    // QQuickAccessibleAttached has no `value` property (only role, name,
-                    // description, id, ignored, labelledBy, labelFor plus the bool states),
-                    // so the current channel value goes in the name.
+                    // QQuickAccessibleAttached has no `value`, so the value goes in the name.
                     Accessible.name: TranslationManager.translate("colorEditor.accessible.channel",
                                                                   "Color channel %1")
                                      .arg(sliderRow.label) + ", " + Math.round(sliderRow.currentVal)
@@ -266,7 +254,6 @@ Item {
         }
     }
 
-    // Compute gradient color for a slider at a given position (0-1)
     function _sliderColor(channelIndex, pos) {
         if (_rgbMode) {
             let r = _r, g = _g, b = _b
@@ -296,7 +283,6 @@ Item {
             colorCommitted(color)
     }
 
-    // Set a channel value by index
     function _setChannel(channelIndex, val) {
         if (_rgbMode) {
             if (channelIndex === 0) _r = val

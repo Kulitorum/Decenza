@@ -2,33 +2,23 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Live coaching banner — purely VISUAL. Binds to a live-coach service passed in
-// via `coach` (LiveSteamCoach, mounted on the steam page) and shows one short
-// calm cue at a time while an operation runs. Fades in when a cue is active and
-// STAYS UP until the next cue replaces it or the operation ends (the coach
-// clears the cue on phase exit) — cues are easy to miss if they self-dismiss.
-// Tints by severity using Theme tokens. Voice is NOT this component's job: the
-// coach service itself emits speakRequested (gated on its own audio setting and
-// wired to AccessibilityManager::announceCoaching in main.cpp), so audio works
-// with this banner disabled.
+// Visual only. A cue STAYS UP until the next one replaces it or the coach clears it
+// on phase exit: cues are easy to miss if they self-dismiss. Voice is the coach's own
+// speakRequested (wired to AccessibilityManager::announceCoaching in main.cpp), so
+// audio works with this banner disabled.
 Item {
     id: banner
 
-    // The live coach service to bind to (QML-marshalable Q_PROPERTYs: cueText /
-    // cueSeverity / cueActive). Passed in by the mount so this banner doesn't
-    // reference any page-specific service directly.
+    // Any service with cueText / cueSeverity / cueActive (LiveSteamCoach on the steam page).
     property var coach: null
 
-    // Feature gate, passed in by each mount (each page has its own on/off pref).
-    // Named coachEnabled (not `enabled`) to avoid shadowing the built-in Item.enabled.
+    // Not `enabled`, which would shadow Item.enabled.
     property bool coachEnabled: true
 
-    // Gate: feature pref + an actually-active cue.
     readonly property bool shouldShow: coachEnabled
                                        && coach
                                        && coach.cueActive
 
-    // Severity -> Theme color token (no hardcoded colors).
     function severityColor(severity) {
         if (severity === "positive") return Theme.successColor
         if (severity === "caution") return Theme.warningColor

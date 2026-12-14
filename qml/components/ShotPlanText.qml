@@ -4,8 +4,7 @@ import QtQuick
 import Decenza
 import "SharedShotPlanFormat.js" as ShotPlanFormat
 
-// Shared Shot Plan presentation. Host preferences and recipe state have the
-// same service contract in the native app and its paired browser.
+// Host preferences and recipe state have the same service contract natively and in the browser.
 Item {
     id: root
 
@@ -65,7 +64,6 @@ Item {
     }
 
     readonly property string _beverage: {
-        void(TranslationManager.translationVersion)
         if (beverageType === "espresso") return TranslationManager.translate("idle.button.espresso", "Espresso")
         if (beverageType.indexOf("tea") === 0) return TranslationManager.translate("shotplan.beverage.tea", "tea")
         return TranslationManager.translate("shotplan.beverage.coffee", "coffee")
@@ -102,7 +100,6 @@ Item {
 
     readonly property string _hlHex: Theme.colorToHex(Theme.highlightColor)
     readonly property var _formatted: {
-        void(TranslationManager.translationVersion)
         return ShotPlanFormat.format(_formatInput,
             function(key, fallback) { return TranslationManager.translate(key, fallback) },
             {

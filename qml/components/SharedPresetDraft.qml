@@ -2,9 +2,8 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import Decenza
-// Local editor state for the Hot Water and Flush pages. Slider changes stay in
-// this draft until release; the host validates and applies the complete row in
-// one revision-checked operation.
+// Hot Water and Flush editor state. Slider changes stay here until release; the host
+// applies the whole row in one revision-checked operation.
 QtObject {
     id: root
 
@@ -91,8 +90,7 @@ QtObject {
         root.stale = root.errorMessage === "stalePreferences"
     }
 
-    // Discard the local draft only after the user explicitly chooses to reload
-    // the host's latest preset snapshot.
+    // Only on an explicit user reload.
     function reload() {
         if (root.pending || !RecipeContext.ready)
             return false

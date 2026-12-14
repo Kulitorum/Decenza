@@ -8,7 +8,7 @@ QtObject {
     id: action
     property bool historyPreferences: false
     // Non-empty selects SettingsPreferencesService; otherwise writes go through
-    // HistoryService or RecipeContext as before.
+    // HistoryService or RecipeContext.
     property string domain: ""
     // Dialog drafts can retain the revision they opened against.
     property var expectedRevision: undefined

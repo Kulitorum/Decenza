@@ -1,17 +1,8 @@
-// Dispatch for every layout-widget action string, and the context-filtered Shot History
-// filters that some of them build.
+// Dispatch for every layout-widget action string. A singleton, not on CustomItem, because
+// the built-in action widgets (layout-widget-gesture-overrides) also render as their own
+// items/<Type>Item.qml, which cannot reach a function on CustomItem.
 //
-// This lives in a singleton rather than in CustomItem because it now has TWO kinds of
-// caller: the Custom widget, and the ten built-in action widgets whose gestures a user can
-// override (layout-widget-gesture-overrides). Those built-ins render two ways — compiled to
-// CustomItem in the center/action zones, and as their own items/<Type>Item.qml elsewhere —
-// and the second kind cannot reach a function that lives on CustomItem. Copying the
-// dispatch into them was the alternative, and a copied 170-line switch is the drift shape
-// this codebase keeps paying for.
-//
-// `ctx` carries what the dispatch cannot look up for itself: `idlePage`, needed by
-// togglePreset to find the preset row. Callers that have no IdlePage ancestor pass nothing
-// and togglePreset warns, exactly as before.
+// `ctx.idlePage` is needed by togglePreset to find the preset row; without it togglePreset warns.
 pragma Singleton
 
 import QtQuick
@@ -20,38 +11,20 @@ import Decenza
 QtObject {
     id: layoutActions
 
-    // ONE prefix for every diagnostic from this dispatch. It was written by hand
-    // at eleven sites in two families — "CustomItem: " and "[CustomItem] " — so
-    // no single grep returned the widget's story from a submitted log, which is
-    // how these are actually read (docs/CLAUDE_MD/LOGGING.md). Now that built-in
-    // widgets dispatch through here too, the prefix names the SUBSYSTEM rather
-    // than one widget.
+    // One prefix for every diagnostic from this dispatch (docs/CLAUDE_MD/LOGGING.md).
     function _warn(msg) {
         WebDebugLogger.warn("App", "LayoutActions", ["" + msg].map(String).join(" "))
     }
 
     // --- Context-filtered Shot History filters (custom-widget-history-actions).
-    // Each returns the props object AppShell.shotHistoryRequested expects: an
-    // `initialFilter` map, or `null` when there is nothing active to filter on.
+    // Each returns the props AppShell.shotHistoryRequested expects, or `null` when there
+    // is nothing to filter on. `null`, NOT `{}`: an empty props object reaching an
+    // already-showing History reads as "show everything" and clears the user's filter and
+    // search text; goToShotHistory() leaves a visible list alone on `null`.
     //
-    // `null`, NOT `{}`, and the difference is load-bearing. An empty props object
-    // reaching the already-showing path reads as "show everything" and CLEARS the
-    // filter and the search text the user typed — so a button meant to narrow
-    // would wipe their work. `null` means "no context"; goToShotHistory() leaves a
-    // visible list alone and only opens unfiltered History on the push path, where
-    // there is no state to lose.
-    //
-    // Recipe and bag match on an ID, so a rename cannot orphan the filter and
-    // two records sharing a name stay distinct; their names ride along under
-    // recipeName/bagLabel, which ShotHistoryPage uses for the banner label ONLY
-    // and never as a query term. Bean has no such id on a shot row (shots store
-    // bean_brand/bean_type as text), so it matches those two strings — which is
-    // also what makes it the wider of the two coffee filters: the same coffee
-    // across every bag of it, where the bag filter is one bag.
-    //
-    // Each warns when it finds no context. Every other unresolvable case in
-    // executeActionString() warns; these were the only silent arms, and "the
-    // button did nothing" is exactly the report that needs a log line behind it.
+    // Recipe and bag match on an id so a rename cannot orphan the filter; recipeName/bagLabel
+    // are banner labels only, never query terms. Shots store the bean as text, so the bean
+    // filter matches bean_brand/bean_type — every bag of that coffee.
     function _recipeHistoryFilter() {
         var id = RecipeService.activeRecipeId
         if (!(id > 0)) {
@@ -92,12 +65,9 @@ QtObject {
     }
 
     function _profileHistoryFilter() {
-        // currentProfileTitle, NOT currentProfileName: the latter is a DISPLAY
-        // string that becomes "*Londinium" (or "Londinium (modified)" for a
-        // read-only profile) as soon as the profile is edited, while shots store
-        // the bare title. Filtering on the decorated form matched nothing and
-        // showed an empty list under a "Filtered:" banner — indistinguishable
-        // from "you have never pulled this profile".
+        // The bare title, NOT the display name: that becomes "*Londinium" (or
+        // "Londinium (modified)") once the profile is edited, while shots store the
+        // bare title, so filtering on it matches nothing.
         var title = ProfileService.currentProfileSummary.title || ""
         if (title === "") {
             _warn("historyProfile with no profile loaded")
@@ -106,31 +76,16 @@ QtObject {
         return { initialFilter: { profileName: title } }
     }
 
-    // The ONE place a built-in action widget asks "has the user overridden this
-    // gesture?" (layout-widget-gesture-overrides). Returns true when an override ran,
-    // so the caller's default is skipped:
-    //
-    //     onAccessibleLongPressed: if (!LayoutActions.runGesture(modelData, "longPressAction", ctx)) root.goToBeanInfo()
-    //
-    // Ten widgets need this, in two render formats, and a hand-written
-    // "check override, else default" in each is exactly the copy that drifts. An
-    // absent or empty override returns false, which is what keeps every untouched
-    // widget behaving exactly as it did.
-    // The action list BOTH editors offer, filtered to a page context. It lived in
-    // CustomEditorPopup; the built-in widgets' options popup needs exactly the same
-    // list, and a second copy of "read the catalog, filter by context, translate" is
-    // the drift this catalog was centralized to end.
-    // `excludeSubmenu` drops actions that need a second selection step to complete
-    // (`command:loadProfile:<file>`). A surface without that sub-picker must not offer
-    // them: it would store the bare id, which the dispatch then rejects — the same
-    // exclusion the web editor makes, for the same reason.
+    // The action list both editors offer, filtered to a page context.
+    // `excludeSubmenu` drops actions that need a second selection step
+    // (`command:loadProfile:<file>`): a surface without that sub-picker would store the
+    // bare id, which the dispatch rejects.
     function pickerActions(pageContext, excludeSubmenu) {
         var ctx = pageContext || "idle"
         var out = []
         var catalog = LayoutService.layoutActionCatalog()
-        // An empty catalog means the C++ table did not reach QML at all. The picker
-        // would render as a lone "None" row, which reads like a context restriction
-        // rather than a fault — say so instead of showing nothing.
+        // An empty catalog means the C++ table did not reach QML; a lone "None" row
+        // would read like a context restriction rather than a fault.
         if (!catalog || catalog.length === 0) {
             _warn("layoutActionCatalog() returned nothing; the action picker will be empty")
             return out
@@ -141,12 +96,9 @@ QtObject {
                 continue
             if (excludeSubmenu && a.expandsToSubmenu)
                 continue
-            // Reading TranslationManager.translate (a Q_PROPERTY holding a callable)
-            // establishes the dependency, so these labels re-resolve on a language change.
             let label = TranslationManager.translate(a.labelKey, a.label)
-            // Marked in the catalog, not matched by id here: an id comparison on the far
-            // side of the C++/QML boundary goes stale in silence if the id is renamed,
-            // taking with it the only cue that this row opens a second list.
+            // Marked in the catalog, not matched by id: an id comparison here would go
+            // stale silently if the id were renamed.
             if (a.expandsToSubmenu)
                 label += "..."
             out.push({ id: a.id, label: label, contexts: a.contexts })
@@ -154,17 +106,10 @@ QtObject {
         return out
     }
 
-    // Same list with the leading "None" entry the pickers show. "None" is the absence
-    // of an action, which is why it is not in the catalog.
-    // `defaultLabel`, when non-empty, adds a restore-the-default row ABOVE "None"
-    // and NAMES what it restores ("Default (opens Bean Info)") — "Default" alone
-    // does not tell the user what they are going back to, and going back is the
-    // thing they most need to be able to do confidently.
-    //
-    // Only passed where unset and "nothing" actually differ: a widget that
-    // reserves a destination opens a page when unset. Everywhere else unset
-    // already means nothing happens, and two rows with one effect is worse than
-    // one honest row.
+    // Same list with the leading "None" entry ("None" is not in the catalog).
+    // `defaultLabel` adds a restore-the-default row above "None" that names what it
+    // restores ("Default (opens Bean Info)"). Pass it only where unset and "nothing"
+    // differ, i.e. a widget that reserves a destination; elsewhere both rows would do the same.
     function pickerItems(pageContext, excludeSubmenu, defaultLabel) {
         var items = []
         if (defaultLabel)
@@ -178,18 +123,9 @@ QtObject {
     }
 
     // What TalkBack/VoiceOver says after the widget's name when a gesture carries an
-    // override. Action labels stay generic: a stored action string ("navigate:settings")
-    // has no human-readable label at this point.
-    //
-    // Lives here rather than on CustomItem for the reason the dispatch does — every
-    // built-in action widget needs the same sentence, and the dedicated items cannot
-    // reach a property on CustomItem. Three of them announced nothing at all, which
-    // matters most to the users who cannot see the widget: AccessibleTapHandler
-    // disables double-tap detection in accessibility mode, so long press is the ONLY
-    // secondary gesture a screen-reader user has.
-    // A stored kNoAction is an explicit silence, so it announces nothing: promising a
-    // secondary action that deliberately does nothing is worse than promising none.
-    // CustomItem's own hint used to count it as an action; this is that fix too.
+    // override. Labels stay generic: a stored action string has no human-readable label
+    // here. AccessibleTapHandler disables double-tap in accessibility mode, so long press
+    // is a screen-reader user's only secondary gesture. kNoAction announces nothing.
     function gestureHint(modelData) {
         var lp = modelData ? modelData.longPressAction : ""
         var dc = modelData ? modelData.doubleclickAction : ""
@@ -204,18 +140,16 @@ QtObject {
         return ""
     }
 
-    // Explicitly "do nothing on this gesture" — DISTINCT from unset. Unset ("")
-    // means "whatever this widget does by default", which on most action widgets
-    // is opening its page. A user who wants the gesture silenced needs a way to
-    // say so that is not the same value as "I haven't chosen".
+    // Explicitly "do nothing on this gesture", distinct from unset (""), which means
+    // the widget's default (on most action widgets, opening its page).
     readonly property string kNoAction: "none"
 
+    // Returns true when the user's override consumed the gesture (ran it, or kNoAction),
+    // so the caller's default is skipped.
     function runGesture(modelData, gestureKey, ctx) {
         if (!modelData) return false
         var stored = modelData[gestureKey]
         if (!stored) return false
-        // Consumed, not dispatched: returning true is what stops
-        // runGestureOrReserved falling through to the reserved destination.
         if (stored === layoutActions.kNoAction) return true
         execute(stored, ctx)
         return true
@@ -234,14 +168,8 @@ QtObject {
         return LayoutService.gestureReservedActionForType(modelData.type || "") !== ""
     }
 
-    // What a gesture does, all in: the user's override if they set one, otherwise the
-    // widget type's RESERVED destination — the action that keeps its page reachable.
-    //
-    // The reserved destination is read from the C++ table and nowhere else. It used to be
-    // stated three times for every widget — in the compiled tile's longPressAction, in the
-    // dedicated item's goToX(), and in gestureReservedDestination() — three copies free to
-    // drift, with nothing failing if they did. Now the C++ table is the only declaration
-    // and both render formats resolve through here.
+    // The user's override if set, otherwise the widget type's reserved destination (the
+    // action that keeps its page reachable), read only from the C++ table.
     function runGestureOrReserved(modelData, gestureKey, ctx) {
         if (runGesture(modelData, gestureKey, ctx))
             return
@@ -250,17 +178,13 @@ QtObject {
             execute(reserved, ctx)
     }
 
-    // A Sleep widget's per-instance option (allowQuit / confirmQuit / showIcon), or the C++
-    // default when the instance has not set it.
+    // A Sleep widget's per-instance option (allowQuit / confirmQuit / showIcon), or the C++ default.
     function sleepOption(modelData, key) {
         if (modelData && modelData[key] !== undefined)
             return modelData[key]
         return LayoutService.sleepOptionDefaults()[key]
     }
 
-    // The same Home control sleeps an awake machine and wakes one in Sleep.
-    // Keeping the state check and command together makes compact and compiled
-    // Sleep widgets follow the host's shared machine state identically.
     function machineIsAsleep() {
         return MachineState.phase === MachineState.Phase.Sleep
     }
@@ -275,7 +199,6 @@ QtObject {
             : TranslationManager.translate("idle.button.sleep", "Sleep")
     }
 
-    // What holding a Sleep widget does, in both its compact and centre-tile forms.
     function sleepLongPressAction(modelData) {
         if (!sleepOption(modelData, "allowQuit"))
             return ""
@@ -283,8 +206,7 @@ QtObject {
     }
 
     // The CustomItem modelData an action-button type compiles to in a centre zone, or
-    // null for a type that is not compiled. Shared by LayoutItemDelegate and the
-    // library card's preview. `tileFill` is the fill the caller's surface draws tiles in.
+    // null for a type that is not compiled. `tileFill` is the caller's tile fill.
     function compiledTile(type, modelData, tileFill) {
         switch (type) {
             case "espresso": return {
@@ -391,20 +313,13 @@ QtObject {
                 _warn("togglePreset couldn't find IdlePage ancestor; preset '" + target + "' not toggled")
             }
         } else if (category === "navigate") {
-            // `target` is USER CONFIGURATION — the widget editor stores whichever destination the
-            // user picked — so a string key is inherent here, unlike the call sites that had one
-            // only because nobody had declared a name. It is dispatched to a named AppShell signal
-            // rather than mapped to a page FILENAME: a bad key now warns below instead of
-            // resolving to a 404 URL, and the shell decides how the page is entered.
+            // `target` is user configuration, so it is a string key; it maps to a named
+            // AppShell signal, not a page filename, so a bad key warns instead of 404ing.
             switch (target) {
             case "settings":        AppShell.settingsRequested(""); break
             case "history":         AppShell.shotHistoryRequested({}); break
-            // Context-filtered History (custom-widget-history-actions). Each
-            // resolves its filter HERE, from live state, so the widget stores
-            // only the action id and follows whatever is active now — a layout
-            // exported to another device filters by that device's beans. A
-            // helper returns null when there is no context; see the note on
-            // them for why that is not the same as {}.
+            // Resolved from live state, so an exported layout filters by the
+            // importing device's active recipe/bean/bag/profile.
             case "historyRecipe":   AppShell.shotHistoryRequested(_recipeHistoryFilter()); break
             case "historyBean":     AppShell.shotHistoryRequested(_beanHistoryFilter()); break
             case "historyBag":      AppShell.shotHistoryRequested(_bagHistoryFilter()); break
@@ -505,7 +420,6 @@ QtObject {
                     AppShell.quitRequested()
                     break
                 default:
-                    // Handle parameterized commands like loadProfile:<name>
                     if (target.indexOf("loadProfile:") === 0) {
                         let profileName = target.substring("loadProfile:".length)
                         if (profileName)

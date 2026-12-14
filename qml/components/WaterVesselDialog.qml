@@ -89,8 +89,8 @@ DecenzaDialog {
         if (root.presetIndex >= 0) {
             fields.index = root.presetIndex
             fields.expectedName = root.capturedName
-            // A selected standalone edit commits through the host's existing
-            // recipe-preserving apply path; editing a recipe remains draft-only.
+            // A selected standalone edit commits through the host's recipe-preserving
+            // apply path; a recipe edit stays draft-only.
             const operation = !root.recipeEditing && root.presetIndex === writer.selectedIndex
                 ? "commit" : "update"
             writer.submit(operation, fields, root.capturedRevision)

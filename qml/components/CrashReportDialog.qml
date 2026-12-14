@@ -17,7 +17,6 @@ DecenzaDialog {
     property string crashLog: ""
     property string debugLogTail: ""
 
-    // State management
     property string dialogState: "prompt"  // prompt, submitting, success, error
     property string issueUrl: ""
     property string errorMessage: ""

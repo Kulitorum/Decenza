@@ -6,46 +6,29 @@ import QtQuick.Window
 import Decenza
 import "components/OperationNavigationPolicy.js" as OperationNavigationPolicy
 
-// Rooted at QtQuick.Templates.ApplicationWindow for the same reason the pages and the
-// button family are: a Controls root resolves to the style's composite, whose base chain
-// qmlcachegen cannot walk, so every `root.<prop>` in this file lost AOT compilation --
-// 583 skips, the whole of the remaining id class.
-//
-// Nothing is lost. Material's ApplicationWindow.qml is three lines and its only content is
-// `color: Material.backgroundColor`, which the `color:` below already overrode. The Qt 6.9+
-// safe-area padding the `topPadding` block fights is C++ (QQuickApplicationWindow), not the
-// style, so those four lines are still doing their job.
-//
-// `import QtQuick.Controls` stays -- this file has 16 inline Dialogs and a StackView.
+// Rooted at QtQuick.Templates: a Controls root resolves to the style's composite, whose base
+// chain qmlcachegen cannot walk, so every `root.<prop>` lost AOT compilation (583 skips).
+// Material's ApplicationWindow only sets `color`, overridden below.
 T.ApplicationWindow {
     id: root
     visible: true
     visibility: Qt.platform.os === "android" ? Window.FullScreen : Window.AutomaticVisibility
-    // On desktop use reference size; on Android let system control fullscreen
+    // Device reference size on desktop
     width: 960
     height: 600
     title: "Decenza"
     color: Theme.backgroundColor
 
-    // Override Qt 6.9+ automatic safe area padding on ApplicationWindow.
-    // Qt reads Android system bar insets and offsets contentItem, even in
-    // fullscreen immersive mode. This causes a gap on some tablets (e.g.
-    // Lenovo Tab One #582). Since we run fullscreen with system bars hidden,
-    // there is nothing to protect content from — use the full window.
+    // Override Qt 6.9+ automatic safe-area padding: Qt offsets contentItem by the
+    // Android system-bar insets even in fullscreen immersive mode, leaving a gap on
+    // some tablets (Lenovo Tab One #582).
     topPadding: 0
     bottomPadding: 0
     leftPadding: 0
     rightPadding: 0
 
-    // debugLiveView, pendingBrewDialog, userExitedFlush,
-    // scaleDialogDeferred and stopReason now live on the AppShell singleton, which
-    // is where the pages that share them can actually see the declaration.
-
-    // Single, global Brew Settings dialog — reachable from anywhere via
-    // root.openBrewSettings() (home-screen content, the persistent status bar, the
-    // "Open Brew Settings" action, layout previews). Lives at the root, not inside
-    // IdlePage (a StackView page, whose children can't be reached from the status
-    // bar outside the stack), so any host can open it regardless of the current page.
+    // Lives at the root, not in IdlePage, so the status bar (outside the StackView)
+    // can open it too.
     function openBrewSettings() {
         globalBrewDialog.open()
     }
@@ -53,22 +36,15 @@ T.ApplicationWindow {
         id: globalBrewDialog
     }
 
+    // Global accessibility: find the closest Text within radius of a tap
+    property real accessibilitySearchRadius: Screen.pixelDensity * 10  // 10 mm
 
-
-    // True while the first-run restore dialog is active (prevents SettingsHistoryDataTab from also handling restore signals)
-
-    // Global accessibility: find closest Text within radius of tap
-    // Use physical units: 10mm (~1cm) converted to pixels
-    property real accessibilitySearchRadius: Screen.pixelDensity * 10  // 10mm in pixels
-
-    // Collect all Text items with their global positions
     function collectTexts(item, offsetX, offsetY, results) {
         if (!item || !item.visible) return
 
-        // Skip items with custom handlers
         if (item.accessibilityCustomHandler) return
 
-        // Handle ScrollView/Flickable scroll offset
+        // ScrollView/Flickable: offset by scroll position
         var scrollOffsetX = 0
         var scrollOffsetY = 0
         if (item.contentItem && item.contentX !== undefined) {
@@ -76,19 +52,16 @@ T.ApplicationWindow {
             scrollOffsetY = -item.contentY
         }
 
-        // If this is a Text with content, add it
         if (item instanceof Text && item.text && item.text.length > 0) {
             let centerX = offsetX + item.width / 2
             let centerY = offsetY + item.height / 2
             results.push({ text: item, x: centerX, y: centerY })
         }
 
-        // Check contentItem for ScrollView/Flickable
         if (item.contentItem && item.contentX !== undefined) {
             collectTexts(item.contentItem, offsetX + scrollOffsetX, offsetY + scrollOffsetY, results)
         }
 
-        // Recurse into children
         var childList = item.children || item.contentChildren || []
         for (let i = 0; i < childList.length; i++) {
             let child = childList[i]
@@ -117,30 +90,26 @@ T.ApplicationWindow {
         return closest
     }
 
-    // Handle app close: save position, put devices to sleep
     onClosing: function(close) {
-        // Block close during firmware flash — quitting mid-flash can brick
-        // the DE1. Show a confirmation dialog instead and let the user
-        // decide. If they confirm, the dialog calls Qt.quit() directly
-        // without the normal sleep sequence (which would try to talk to
-        // the DE1 mid-bootloader anyway).
+        // Quitting mid-flash can brick the DE1, so ask. Confirming quits directly,
+        // skipping the sleep sequence (the DE1 is in its bootloader).
         if (MainController.firmwareUpdater && MainController.firmwareUpdater.isFlashing) {
             close.accepted = false
             firmwareFlashExitDialog.open()
             return
         }
 
-        // Save window position on desktop (not size - keep default to match real device)
+        // Position only: size stays at the device default
         if (Qt.platform.os !== "android" && Qt.platform.os !== "ios") {
             Settings.setValue("mainWindow/x", root.x)
             Settings.setValue("mainWindow/y", root.y)
         }
 
-        // Mark as shutting down to suppress screensaver from DE1 sleep response
+        // Suppresses the screensaver the DE1's sleep response would trigger
         root.shuttingDown = true
 
-        // Scale first (it's faster/simpler). "Keep scale on" covers closing the app
-        // too: display off, as when the DE1 sleeps, but the scale stays on (#1981).
+        // Scale first. "Keep scale on" covers closing the app too: display off,
+        // scale stays on (#1981).
         if (ScaleDevice && ScaleDevice.connected) {
             if (Settings.keepScaleOn) {
                 WebDebugLogger.debug("Scale", "main", "Turning the scale display off on app close (keep scale on)")
@@ -180,8 +149,7 @@ T.ApplicationWindow {
         Tr { id: trFwExitQuitAnyway; key: "main.dialog.firmwareFlashExit.quitAnyway"; fallback: "Quit anyway"; visible: false }
 
         onOpened: {
-            // Park focus on the safe default so a stray screen-reader tap
-            // can't trigger "Quit anyway" — which would brick mid-flash.
+            // Safe default, so a stray screen-reader tap can't trigger "Quit anyway"
             fwExitKeepOpenButton.forceActiveFocus()
             if (AccessibilityManager.enabled) {
                 AccessibilityManager.announce(trFwExitTitle.text + ". " + trFwExitMessage.text, true)
@@ -199,10 +167,7 @@ T.ApplicationWindow {
                 wrapMode: Text.Wrap
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                // Dialog announces title + message via
-                // AccessibilityManager.announce() in onOpened; ignore
-                // the visible Text nodes so TalkBack/VoiceOver doesn't
-                // re-read them on linear swipe.
+                // Announced in onOpened; ignored so screen readers don't re-read it on swipe
                 Accessible.ignored: true
             }
 
@@ -231,9 +196,8 @@ T.ApplicationWindow {
                     accessibleName: trFwExitQuitAnyway.text
                     onClicked: {
                         firmwareFlashExitDialog.close()
-                        // Skip the normal sleep-and-quit sequence — sleep is
-                        // already blocked in C++ mid-flash, and we don't want
-                        // any further BLE traffic either. Just exit.
+                        // No sleep sequence: sleep is blocked in C++ mid-flash, and no
+                        // further BLE traffic is wanted.
                         root.shuttingDown = true
                         Qt.quit()
                     }
@@ -242,10 +206,8 @@ T.ApplicationWindow {
         }
     }
 
-    // Firmware power-cycle prompt. Opens globally (not just on the Firmware
-    // tab) as soon as the flash verifies, and also if the DE1 reconnects
-    // still running the old firmware after a flash. Auto-dismisses once the
-    // updater transitions out of AwaitingReboot (success or failure).
+    // Firmware power-cycle prompt: global, opens once the flash verifies or when the
+    // DE1 reconnects still on the old firmware after a flash.
     Connections {
         target: MainController.firmwareUpdater
         function onNeedsManualRebootChanged() {
@@ -290,9 +252,7 @@ T.ApplicationWindow {
             spacing: Theme.spacingLarge
 
             Text {
-                // titleFont (24, bold) for emphasis — larger than the
-                // subtitleFont other dialogs use because the power-cycle
-                // instruction must be unmissable.
+                // Larger than other dialogs' titles: the power-cycle instruction must be unmissable
                 text: trFwRebootTitle.text
                 font: Theme.titleFont
                 color: Theme.warningColor
@@ -300,16 +260,10 @@ T.ApplicationWindow {
                 wrapMode: Text.Wrap
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                // Dialog announces title + message via
-                // AccessibilityManager.announce() in onOpened; ignore
-                // the visible Text nodes so TalkBack/VoiceOver doesn't
-                // re-read them on linear swipe.
-                Accessible.ignored: true
+                Accessible.ignored: true  // announced in onOpened
             }
 
             Text {
-                // subtitleFont (18, bold) for body — bolder than the
-                // plain bodyFont used in other dialogs.
                 text: trFwRebootMessage.text
                 wrapMode: Text.Wrap
                 width: parent.width
@@ -335,39 +289,30 @@ T.ApplicationWindow {
 
     Timer {
         id: scaleSleepTimer
-        interval: 150  // Give scale sleep command time to send
+        interval: 150  // lets the scale command go out before the DE1's sleep
         onTriggered: {
-            // Now send DE1 to sleep
             if (DE1Device && DE1Device.connected) {
                 WebDebugLogger.debug("DE1", "main", ["Sending DE1 to sleep on app close"].map(String).join(" "))
                 DE1Device.goToSleep()
             }
-            // Wait for DE1 command to complete
             closeTimer.start()
         }
     }
 
     Timer {
         id: closeTimer
-        interval: 300  // 300ms to allow BLE commands to complete
+        interval: 300  // lets BLE commands complete
         onTriggered: Qt.quit()
     }
 
-    // Auto-sleep inactivity timer (base setting from Preferences)
     property int autoSleepMinutes: {
         var val = Settings.value("autoSleepMinutes", 60)
         return (val === undefined || val === null) ? 60 : parseInt(val)
     }
 
-    // Sleep system:
-    // - sleepCountdownNormal: resets on user activity, counts down from autoSleepMinutes
-    // - the scheduled stay-awake window is evaluated continuously from the
-    //   schedule + wall clock via AutoWakeManager.isWithinStayAwakeWindow(),
-    //   so it survives app restarts / manual wakes / process suspension
-    //   (was previously a one-shot counter armed only on the wake event,
-    //   which silently failed whenever that exact tick wasn't observed —
-    //   #1203). Sleep only when the normal countdown has expired AND we are
-    //   not inside a scheduled stay-awake window.
+    // Sleep when sleepCountdownNormal (reset on user activity) has expired AND we are
+    // not inside a scheduled stay-awake window. The window is evaluated from the
+    // schedule and wall clock, so it survives restarts, manual wakes and suspension (#1203).
     onAutoSleepMinutesChanged: {
         if (autoSleepMinutes > 0 && sleepCountdownNormal < 0) {
             sleepCountdownNormal = autoSleepMinutes
@@ -376,50 +321,32 @@ T.ApplicationWindow {
         }
     }
     property int sleepCountdownNormal: -1      // Minutes remaining (-1 = not started)
-    // True once this stay-awake window's "staying awake" line has been said. The
-    // line reports a state that persists, so it is emitted on the edge into that
-    // state and not on every tick of the one-minute timer — see the call site.
-    // Cleared wherever the countdown restarts, which is what makes a LATER window
-    // report itself rather than inheriting this one's silence.
+    // Logs the "staying awake" line once per window, on the edge into it. Cleared
+    // wherever the countdown restarts, so a later window reports itself.
     property bool stayAwakeSuppressionLogged: false
 
-    // Active operation phases that should pause the sleep countdown
     property bool operationActive: {
         if (AppShell.screensaverInhibited) return true
-        // Treat an in-progress firmware flash as an active operation so the
-        // auto-sleep countdown can't fire mid-upload and cut BLE.
+        // A flash in progress counts, so auto-sleep can't cut BLE mid-upload
         var fw = MainController.firmwareUpdater
         if (fw && fw.isFlashing) return true
         return MachineState.isOperating
     }
 
-    // Sleep countdown timer - ticks every minute
     Timer {
         id: sleepCountdownTimer
-        interval: 60 * 1000  // 1 minute
+        interval: 60 * 1000
         running: !root.screensaverActive && !root.operationActive && root.autoSleepMinutes > 0
         repeat: true
         onTriggered: {
             if (root.sleepCountdownNormal > 0) root.sleepCountdownNormal--
 
-            // The schedule takes priority over auto-off: never sleep while
-            // inside a scheduled stay-awake window, regardless of the
-            // inactivity countdown.
+            // The schedule beats auto-off: never sleep inside a stay-awake window
             if (root.sleepCountdownNormal <= 0) {
                 if (AutoWakeManager.isWithinStayAwakeWindow()) {
-                    // ONCE per window, on the edge — not once a minute.
-                    //
-                    // sleepCountdownNormal stays <= 0 once it reaches zero, so this
-                    // branch is re-entered on every tick for as long as the window
-                    // lasts. It logged each time: 489 lines in one submitted log,
-                    // about eight hours of a timer saying the same thing, and the
-                    // single largest repeater in the whole buffer. The state is what
-                    // matters, so the transition into it is what gets reported.
-                    //
-                    // A flag rather than a collapse: this is not a periodic source
-                    // whose repeats need counting, it is one fact that stays true.
-                    // Cleared below and whenever the countdown is reset, so a later
-                    // window reports itself again.
+                    // Once per window, not per tick: this branch re-enters every minute
+                    // while the window lasts, and per-tick logging produced 489 lines
+                    // (~8 hours) in one submitted log.
                     if (!root.stayAwakeSuppressionLogged) {
                         root.stayAwakeSuppressionLogged = true
                         WebDebugLogger.info("AutoSleep", "main", ["Inactivity elapsed but inside scheduled stay-awake window — staying awake until it ends"].map(String).join(" "))
@@ -433,20 +360,13 @@ T.ApplicationWindow {
         }
     }
 
-    // Auto-load countdown (minutes remaining on the Idle page before reverting
-    // to the pinned profile). -1 means "not running" — either the feature is
-    // off, no profile is pinned, the revert-minutes is 0, or we're not on the
-    // Idle page.
+    // Minutes left on the Idle page before reverting to the pinned profile; -1 = not running
     property int autoLoadIdleCountdown: -1
 
-    // Auto-load idle-revert tick. Lives in its own timer (not the sleep
-    // countdown's) so the trigger keeps working when the user has set
-    // auto-sleep to "Never" — sleepCountdownTimer is gated on
-    // autoSleepMinutes > 0, which would otherwise silently kill this path.
-    // Allowed under CLAUDE.md's UI-behaviour-timer carve-out.
+    // Own timer, not the sleep countdown's, which stops when auto-sleep is "Never"
     Timer {
         id: autoLoadCountdownTimer
-        interval: 60 * 1000  // 1 minute
+        interval: 60 * 1000
         running: root.autoLoadIdleCountdown > 0 && !root.screensaverActive && !root.operationActive
         repeat: true
         onTriggered: {
@@ -465,10 +385,8 @@ T.ApplicationWindow {
 
     function autoLoadCountdownReload() {
         var pageName = pageStack.currentItem ? pageStack.currentItem.objectName : ""
-        // 0 disables the idle-revert trigger only — startup and wake-from-sleep
-        // still fire via their own paths. Nothing configured on EITHER side
-        // (recipe-auto-load: the two are mutually exclusive, so at most one
-        // of these is ever non-default) also disables it.
+        // 0 disables only the idle revert; startup and wake still fire. Profile and
+        // recipe auto-load are mutually exclusive (recipe-auto-load).
         if ((Settings.app.autoLoadProfileFilename === "" && Settings.dye.autoLoadRecipeId === -1)
             || Settings.app.autoLoadRevertMinutes <= 0
             || pageName !== "idlePage") {
@@ -492,16 +410,10 @@ T.ApplicationWindow {
         function onAutoLoadRecipeIdChanged() { root.autoLoadResetCountdown() }
     }
 
-    // Trigger: DE1 wake from Sleep → Idle. Tracks previous state in QML since
-    // DE1Device does not expose it. State values come from DE1::State (see
-    // src/ble/protocol/de1characteristics.h): Sleep = 0x00, Idle = 0x02.
-    //
-    // BLE reconnect handling: a reconnect can replay a Sleep → Idle transition
-    // even when the user didn't physically wake the machine. We reset the
-    // previous-state tracker on every connected-change so the first state
-    // notification after a (re)connect is treated as the initial state, not a
-    // transition. A real user wake-from-sleep produces a second notification
-    // while the machine stays connected; that one fires the auto-load.
+    // Trigger: DE1 wake from Sleep → Idle. DE1Device does not expose the previous
+    // state; values from DE1::State (src/ble/protocol/de1characteristics.h).
+    // A reconnect can replay Sleep → Idle, so the tracker resets on every connected
+    // change: the first notification after a (re)connect is the initial state.
     property int autoLoadPreviousDe1State: -1
     readonly property int de1StateSleep: 0x00
     readonly property int de1StateIdle: 0x02
@@ -521,9 +433,8 @@ T.ApplicationWindow {
         }
     }
 
-    // Trigger: stale-target toast surface — ProfileManager clears the setting
-    // and emits this signal when the pinned filename is no longer in the
-    // Selected list.
+    // Stale auto-load target: ProfileManager has cleared the setting because the
+    // pinned filename left the Selected list.
     Connections {
         target: ProfileManager
         function onAutoLoadStaleCleared() {
@@ -534,10 +445,8 @@ T.ApplicationWindow {
         }
     }
 
-    // Trigger: recipe-auto-load stale-target toast — MainController clears
-    // Settings.dye.autoLoadRecipeId and emits this signal when the pinned
-    // recipe no longer exists or was archived. Shares the toast surface
-    // below with the profile version (message property swapped per-trigger).
+    // recipe-auto-load stale target: MainController has cleared autoLoadRecipeId
+    // because the pinned recipe was deleted or archived.
     Connections {
         target: MainController
         function onHomeFlushStopRequested() { AppShell.userExitedFlush = true }
@@ -549,7 +458,7 @@ T.ApplicationWindow {
         }
     }
 
-    // Reset normal countdown on user activity (phase change)
+    // A phase change counts as user activity
     Connections {
         target: MachineState
         function onPhaseChanged() {
@@ -557,25 +466,20 @@ T.ApplicationWindow {
                 root.sleepCountdownNormal = root.autoSleepMinutes
                 root.stayAwakeSuppressionLogged = false
             }
-            // Phase change is also user activity for the auto-load countdown
             root.autoLoadResetCountdown()
         }
     }
 
-    // Detect when DE1 enters Steam state (even during heating/FinalHeating substate)
-    // This clears steamDisabled BEFORE applySteamSettings runs, so GHC-initiated
-    // steaming works correctly even if keepWarmWhenIdle is false
+    // Detect Steam entry even during the heating substates: clears steamDisabled
+    // BEFORE applySteamSettings runs, so GHC steaming works with keepWarmWhenIdle off
     Connections {
         target: DE1Device
         function onStateChanged() {
             // DE1::State::Steam = 5
             if (DE1Device.state === 5 && !DE1Device.isSteamPurgeActive()) {
-                // The DE1 enters Steam in firmware on a GHC press and the app
-                // cannot refuse it, so steam it: event permission outranks a
-                // "Heater off" selection. That entry carries no values of its
-                // own, so the live settings — the last real pitcher's duration,
-                // flow and temperature — are what get used. Say so rather than
-                // silently substituting them.
+                // A GHC press enters Steam in firmware and the app cannot refuse it, so
+                // it outranks "Heater off". The live settings (the last real pitcher's)
+                // are used, so say so.
                 WebDebugLogger.debug("Steam", "main", ["DE1 entered Steam state - starting heater, navigating to SteamPage"].map(String).join(" "))
                 MainController.startSteamHeating("de1-state-steam")
                 if (Settings.brew.isHeaterOffPitcher(Settings.brew.selectedSteamPitcher)) {
@@ -583,7 +487,7 @@ T.ApplicationWindow {
                     if (AccessibilityManager.enabled)
                         AccessibilityManager.announce(trSteamHeaterOffSteaming.text)
                 }
-                // Navigate to SteamPage immediately so user sees heating progress
+                // Immediately, so the user sees heating progress
                 if (!pageStack.busy)
                     navigation.showOperationPage(navigation.steamPage, "steamPage")
             }
@@ -596,15 +500,12 @@ T.ApplicationWindow {
         }
     }
 
-
-    // Handle settings changes
     Connections {
         target: Settings
         function onValueChanged(key) {
             if (key === "autoSleepMinutes") {
                 let val = Settings.value("autoSleepMinutes", 60)
                 root.autoSleepMinutes = (val === undefined || val === null) ? 60 : parseInt(val)
-                // Update normal countdown to new value
                 if (!root.screensaverActive && root.autoSleepMinutes > 0) {
                     root.sleepCountdownNormal = root.autoSleepMinutes
                     root.stayAwakeSuppressionLogged = false
@@ -622,60 +523,49 @@ T.ApplicationWindow {
         WebDebugLogger.debug("AutoSleep", "main", ["triggerAutoSleep called — DE1 connected=" +
                    (DE1Device ? DE1Device.connected : "null") +
                    ", scale connected=" + (ScaleDevice ? ScaleDevice.connected : "null")].map(String).join(" "))
-        // Put scale to LCD-off mode (keep connected for wake)
         if (ScaleDevice && ScaleDevice.connected) {
-            ScaleDevice.disableLcd()  // LCD off only, stay connected
+            ScaleDevice.disableLcd()  // LCD off only, stay connected for wake
         }
-        // Put DE1 to sleep
         if (DE1Device && DE1Device.connected) {
             DE1Device.goToSleep()
         }
-        // Show screensaver
         goToScreensaver()
     }
 
-    // Flag to prevent premature UI display
+    // Prevents premature UI display
     property bool appInitialized: false
 
     // Suppress screensaver until DE1 has been awake at least once since connecting
     // (on connect, MachineState sees default Sleep state before real state arrives)
     property bool startupGracePeriod: true
 
-    // Suppress screensaver during shutdown — we send DE1 to sleep which triggers Sleep phase
+    // Suppress screensaver during shutdown, whose DE1 sleep triggers the Sleep phase
     property bool shuttingDown: false
 
-
-    // True while a previously-connected scale is disconnected (a mid-session
-    // drop). Set on scaleDisconnected, cleared on scaleConnected. Lets us defer
-    // the "Scale Disconnected" notice until a reconnect actually FAILS
-    // (flowScaleFallback), so a transient drop that auto-reconnects never nags.
+    // A mid-session scale drop (set on scaleDisconnected, cleared on scaleConnected).
+    // Defers the "Scale Disconnected" notice until a reconnect actually FAILS
+    // (flowScaleFallback), so a drop that auto-reconnects never nags.
     property bool scaleDropPending: false
 
-    // Shared translation strings for dialog buttons
     Tr { id: trCommonOk; key: "common.button.ok"; fallback: "OK"; visible: false }
     Tr { id: trCommonDismissDialog; key: "common.accessibility.dismissDialog"; fallback: "Dismiss dialog"; visible: false }
 
-    // Popup queue: popups that arrived during screensaver, shown after wake
+    // Popups that arrived during screensaver, shown after wake
     property var pendingPopups: []
 
     function queuePopup(popupId, params) {
-        // Deduplicate by popupId
         for (let i = 0; i < pendingPopups.length; i++) {
             if (pendingPopups[i].id === popupId) return
         }
         pendingPopups = pendingPopups.concat([{id: popupId, params: params || {}}])
     }
 
-    // Is a blocking dialog already on screen? Used to QUEUE a popup rather than
-    // open it over one the user is currently reading. Deliberately enumerated:
-    // QML offers no "any Popup open" query, and a heuristic over children would
-    // sweep in inline popups, pickers and the brew dialog, which are not the
-    // same thing. Excludes globalBrewDialog and mcpConfirmDialog on purpose —
-    // the first is a working surface the user drives, the second is itself an
-    // approval prompt that must not be delayed behind an advisory message.
-    //
-    // Anything added here should also be added to a queue case in
-    // showNextPendingPopup below, or it can block a popup that never reappears.
+    // Used to QUEUE a popup rather than open it over one being read. Enumerated
+    // because QML has no "any Popup open" query and a heuristic over children would
+    // catch inline popups and pickers. Excludes globalBrewDialog (a working surface)
+    // and mcpConfirmDialog (an approval prompt that must not wait behind advice).
+    // A dialog added here needs a queue case in showNextPendingPopup, or it can block
+    // a popup that never reappears.
     function anyModalDialogVisible() {
         return flowScaleDialog.visible || scaleDisconnectedDialog.visible
             || updateDialog.visible || chargingMismatchDialog.visible
@@ -690,7 +580,7 @@ T.ApplicationWindow {
     }
 
     function showNextPendingPopup() {
-        if (screensaverActive) return  // Don't show popups during screensaver
+        if (screensaverActive) return
         if (pendingPopups.length === 0) return
 
         // While scale dialogs are deferred, skip scale popups and show others
@@ -721,13 +611,12 @@ T.ApplicationWindow {
             case "localNetworkDenied": localNetworkDeniedDialog.open(); break
             case "bagGrindNotice": bagGrindNoticeDialog.open(); break
             case "bleError":
-                // Skip a stale generic connection error if the DE1 has since
-                // reconnected (e.g. an overnight link drop that self-healed while
-                // the popup sat behind the screensaver queue, #1423). Permission
-                // and refractometer errors are not about the DE1, so they always show.
+                // Skip a stale connection error if the DE1 has since reconnected (an
+                // overnight drop that self-healed behind the screensaver, #1423).
+                // Permission and refractometer errors are not about the DE1.
                 if (!next.params.isLocationError && !next.params.isBluetoothError
                         && !next.params.isRefractometerError && DE1Device && DE1Device.connected) {
-                    showNextPendingPopup()  // Skip stale connection error, show next
+                    showNextPendingPopup()
                     break
                 }
                 bleErrorDialog.errorMessage = next.params.errorMessage || ""
@@ -737,18 +626,16 @@ T.ApplicationWindow {
                 bleErrorDialog.open()
                 break
             case "refill":
-                // Only show if machine is still in Refill phase
                 if (MachineState.phase === MachineState.Phase.Refill)
                     refillDialog.open()
                 else
-                    showNextPendingPopup()  // Skip stale refill, show next
+                    showNextPendingPopup()
                 break
             case "standbySwitch":
-                // Only show if the condition is still live
                 if (MachineState.standbySwitchOpen)
                     standbySwitchDialog.open()
                 else
-                    showNextPendingPopup()  // Skip stale warning, show next
+                    showNextPendingPopup()
                 break
             case "recipeActivationFailed":
                 recipeActivationFailedDialog.missingProfileTitle =
@@ -767,39 +654,26 @@ T.ApplicationWindow {
         })
     }
 
-    // Shows the Linux CAP_NET_ADMIN warning when the binary is missing the
-    // capability. Suppressed in simulator mode (BLE disabled) to avoid a
-    // spurious startup modal for devs running the simulator on Linux.
+    // Linux CAP_NET_ADMIN warning; not in simulator mode (BLE disabled)
     function maybeShowLinuxBleCapabilityDialog() {
         if (!BLEManager.disabled && BLEManager.linuxBleCapabilityMissing) {
             Qt.callLater(function() { linuxBleCapabilityDialog.open() })
         }
     }
 
-    // No timer needed — page transitions are instant (empty Transition{}),
-    // so Qt.callLater suffices to let the event loop finish the replace().
-
     ThemeViewport {
         viewportWidth: root.width
         viewportHeight: root.height
     }
-    // GHCSimulator has TWO independent ways of not being usable, and a guard for one does not
-    // cover the other. Both are live configurations, so both tests are required:
-    //
-    //   1. The TYPE is absent. Registration is inside `#ifdef DECENZA_SIMULATOR`
-    //      (src/core/contextsingletons_qml.h), which a production Android/iOS build does not
-    //      define — so the name resolves to nothing and reading a member off it throws
-    //      `ReferenceError: GHCSimulator is not defined`. Only `typeof` survives this: an
-    //      unresolvable identifier makes V4 clear the exception and answer "undefined"
+    // GHCSimulator is unusable in two independent, live ways, so both tests are required:
+    //   1. TYPE absent: registration is inside `#ifdef DECENZA_SIMULATOR`
+    //      (src/core/contextsingletons_qml.h), so a production Android/iOS build throws
+    //      ReferenceError on a member read. Only `typeof` survives
     //      (qtdeclarative/src/qml/jsruntime/qv4runtime.cpp:1750-1758, Runtime::TypeofName::call).
-    //   2. The type is registered but the INSTANCE is null — Linux any config, Windows/macOS
-    //      Release, Android/iOS Debug. Here the name is a TRUTHY wrapper and only member reads
-    //      come back undefined, so `typeof` alone passes and the call throws a TypeError. See
-    //      decenzaOptionalSingleton() in src/core/contextsingletons_qml.h for the Qt sources.
-    //
-    // The member-only guard shipped in 2.0.1 and threw case 1 three times on every tablet
-    // launch (two ReferenceErrors plus a dead Connections whose target never resolved). One
-    // property, so the two call sites below cannot drift apart again.
+    //   2. INSTANCE null (Linux any config, Windows/macOS Release, Android/iOS Debug): the
+    //      name is a TRUTHY wrapper, so `typeof` passes and the call throws a TypeError.
+    //      See decenzaOptionalSingleton() in src/core/contextsingletons_qml.h.
+    // A member-only guard shipped in 2.0.1 and threw case 1 on every tablet launch.
     readonly property bool ghcSimulatorLive: typeof GHCSimulator !== "undefined"
                                              && GHCSimulator.mainWindowActivated !== undefined
 
@@ -810,7 +684,6 @@ T.ApplicationWindow {
         }
     }
 
-    // Listen for GHC window activation to raise ourselves (simulator mode only).
     Connections {
         target: root.ghcSimulatorLive ? GHCSimulator : null
         function onRaiseMainWindow() {
@@ -819,7 +692,6 @@ T.ApplicationWindow {
     }
 
     Component.onCompleted: {
-        // Restore window position on desktop (not size - keep default to match real device)
         if (Qt.platform.os !== "android" && Qt.platform.os !== "ios") {
             let savedX = Settings.value("mainWindow/x", -1)
             let savedY = Settings.value("mainWindow/y", -1)
@@ -829,70 +701,48 @@ T.ApplicationWindow {
             }
         }
 
-        // Initialize per-page scale settings
         var configVal = Settings.value("ui/configurePageScale", false)
-        // Handle both boolean and string values from QSettings
+        // QSettings may hand back a boolean or a string
         Theme.configurePageScaleEnabled = (configVal === true || configVal === "true")
 
-        // Keep screen on while app is running (Android only)
-        // Prevent system screen timeout — the app has its own screensaver.
-        // On Android: FLAG_KEEP_SCREEN_ON. On iOS: idleTimerDisabled = true.
-        // Without this on iOS, the system auto-locks during screensaver,
-        // suspending the app and breaking BLE comms and smart charging.
+        // The app has its own screensaver. Without this, iOS auto-locks during it,
+        // suspending the app and breaking BLE and smart charging.
         ScreensaverManager.setKeepScreenOn(true)
 
-        // GlobalSupportDialogs opens a prior crash report when the shared
-        // service publishes its ready snapshot. Keep the host CrashReporter
-        // check below to preserve startup-prompt ordering.
-
-        // Check for first run and show welcome dialog or start scanning
         var firstRunComplete = Settings.value("firstRunComplete", false)
         if (!firstRunComplete) {
             firstRunDialog.open()
         } else {
-            // On subsequent launches, still check if storage setup is needed
-            // (e.g., after reinstall when QSettings was restored but SAF permission wasn't)
+            // e.g. after a reinstall that restored QSettings but not the storage permission
             checkStorageSetup()
 
-            // If a crash dialog is about to open, defer the capability
-            // warning until the shared crash prompt has been dismissed.
-            // so the two modals don't stack on the same frame.
+            // If the crash prompt is about to open, defer the capability warning
+            // so the two modals don't stack.
             if (!(CrashReporter.previousCrashLog && CrashReporter.previousCrashLog.length > 0)) {
                 maybeShowLinuxBleCapabilityDialog()
             }
 
-            // One-time prompt after a self-update where BAL blocked the
-            // auto-relaunch. Safe to call unconditionally — the function
-            // checks shouldShowAutoRelaunchPrompt and does nothing otherwise.
+            // One-time prompt after a self-update where BAL blocked the auto-relaunch
             maybeShowAutoRelaunchPrompt()
         }
 
-        // Initialize sleep countdown (fresh app start). The scheduled
-        // stay-awake window is derived live from AutoWakeManager, so there
-        // is nothing to arm here even if the app started mid-window.
+        // The stay-awake window is derived live, so there is nothing to arm here
         if (root.autoSleepMinutes > 0) {
             root.sleepCountdownNormal = root.autoSleepMinutes
             root.stayAwakeSuppressionLogged = false
         }
 
-        // (Bean preset auto-matching removed: bags replaced presets, and the
-        // legacy preset migration maps the selection to activeBagId in C++.
-        // Free-text bean state with no bag is a legitimate "no bag selected"
-        // condition now, not something to repair at startup.)
-
-        // Mark app as initialized
         root.appInitialized = true
         if (MainController.shotHistory.bagGrindNoticePending()) {
             root.queuePopup("bagGrindNotice")
             Qt.callLater(root.showNextPendingPopup)
         }
 
-        // startupGracePeriod is cleared by the phaseChanged handler when the
-        // machine first reaches a non-Sleep state (no timer needed)
+        // startupGracePeriod is cleared by the phaseChanged handler on the first
+        // non-Sleep state
 
-        // Trigger: app startup — invoke auto-load once after ProfileManager
-        // and Settings are ready. Q-callLater defers past initialItem mount
-        // so the load sees the fully-initialised profile catalog.
+        // Trigger: app startup. callLater defers past the initialItem mount so the
+        // load sees the full profile catalog.
         Qt.callLater(function() {
             ProfileManager.loadAutoLoadProfileIfNeeded()
             MainController.loadAutoLoadRecipeIfNeeded()
@@ -900,21 +750,19 @@ T.ApplicationWindow {
         })
     }
 
-    // Global tap handler for accessibility - announces any Text tapped
-    // Only announces text that is NOT inside an interactive element (buttons have their own announcements)
+    // Accessibility: announces a tapped Text unless it sits inside an interactive
+    // element (those announce themselves)
     MouseArea {
         id: accessibilityTapOverlay
         anchors.fill: parent
-        z: 10000  // Above everything
+        z: 10000
         enabled: typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled
         propagateComposedEvents: true
         Accessible.ignored: true
 
-        // Check if an item or any ancestor is interactive (Button, focusable, etc.)
         function isInsideInteractive(item) {
             var current = item
             while (current) {
-                // Check for common interactive types
                 if (current.Accessible && current.Accessible.focusable) return true
                 if (current.activeFocusOnTab) return true
                 if (current.toString().indexOf("Button") !== -1) return true
@@ -936,7 +784,6 @@ T.ApplicationWindow {
         onReleased: function(mouse) { mouse.accepted = false }
     }
 
-    // Floating "Done Editing" button - appears when translation edit mode is active
     Rectangle {
         id: doneEditingButton
         visible: typeof TranslationManager !== "undefined" && TranslationManager !== null && TranslationManager.editModeEnabled
@@ -976,7 +823,7 @@ T.ApplicationWindow {
                 Accessible.ignored: true
             }
 
-            // Show count of untranslated strings
+            // Untranslated-string count
             Rectangle {
                 visible: TranslationManager.untranslatedCount > 0
                 Layout.preferredWidth: untranslatedText.width + Theme.scaled(12)
@@ -1003,20 +850,12 @@ T.ApplicationWindow {
         }
     }
 
-    // QML compilation is cached at build time by qmlcachegen (enabled by
-    // default in qt_add_qml_module since Qt 6.5), so the previous "preload
-    // every page in a hidden Loader" pattern no longer warmed anything
-    // useful — it just instantiated the full QML object tree, ran every
-    // page's Component.onCompleted (firing real BLE/scale side effects
-    // before the user opened the page), then destroyed it. Removed.
-
     property bool pendingDisconnectNavigation: false
-    // Retry a disconnect deferred while the shared stack was transitioning.
+    // Retry a disconnect deferred while the shared stack was transitioning (#575)
     Connections {
         target: pageStack
         function onBusyChanged() {
             if (!pageStack.busy) {
-                // Retry deferred disconnect navigation (#575)
                 if (root.pendingDisconnectNavigation) {
                     root.pendingDisconnectNavigation = false
                     WebDebugLogger.debug("App", "main", ["Retrying deferred disconnect navigation off the operation page"].map(String).join(" "))
@@ -1039,7 +878,6 @@ T.ApplicationWindow {
         onPageScalePersistenceRequested: (pageName, scale) => Settings.setValue("pageScale/" + pageName, scale)
     }
 
-    // Update per-page scale when navigating between pages
     Connections {
         target: pageStack
         function onCurrentItemChanged() {
@@ -1047,12 +885,11 @@ T.ApplicationWindow {
             root.announceCurrentPage()
             if (root.themeColorsObserved)
                 pageColorTimer.restart()  // Detect colors after page settles
-            // Reset the auto-load countdown: clears off-Idle, full value back on Idle
+            // Clears off Idle, refills on Idle
             root.autoLoadResetCountdown()
-            // Every route off the screensaver ends here, not only
-            // goToIdleFromScreensaver(): navigation.goToIdle() and the phase handlers leave
-            // it directly, and a flag left set keeps auto-sleep stopped and the
-            // scale reconnect paused.
+            // Every route off the screensaver ends here, not only goToIdleFromScreensaver():
+            // navigation.goToIdle() and the phase handlers leave it directly, and a flag left
+            // set keeps auto-sleep stopped and the scale reconnect paused.
             if (root.screensaverActive && pageStack.currentItem
                     && pageStack.currentItem.objectName !== "screensaverPage")
                 root.leaveScreensaverState("page changed to " + (pageStack.currentItem.objectName || "unnamed page"))
@@ -1063,9 +900,8 @@ T.ApplicationWindow {
     readonly property bool themeColorsObserved: ThemeManagementService.editorObserved
     onThemeColorsObservedChanged: if (themeColorsObserved) pageColorTimer.restart()
 
-    // Delay color detection slightly so page content is fully loaded. The scan walks the
-    // whole page tree (~9 ms per page change on a Galaxy Tab A9+), so it runs only while
-    // a native/browser theme editor is open. Remote subscriptions end with the client.
+    // Delayed so page content has loaded. The scan walks the whole page tree (~9 ms per
+    // page change on a Galaxy Tab A9+), so it runs only while a theme editor is open.
     Timer {
         id: pageColorTimer
         interval: 300
@@ -1083,14 +919,12 @@ T.ApplicationWindow {
         CrashReporter.setPageStack(pages)
     }
 
-    // Announce page name for accessibility when page changes
     function announceCurrentPage() {
         if (typeof AccessibilityManager === "undefined" || AccessibilityManager === null || !AccessibilityManager.enabled) return
         var pageName = pageStack.currentItem ? (pageStack.currentItem.objectName || "") : ""
         if (!pageName) return
 
-        // Map objectNames to human-readable page names
-        // Use "screen" or "settings" suffix to distinguish from button names
+        // "screen" / "settings" suffixes distinguish pages from button names
         var pageNames = {
             "idlePage": TranslationManager.translate("main.pageHomeScreen", "Home screen"),
             "espressoPage": TranslationManager.translate("main.pageEspressoScreen", "Espresso screen"),
@@ -1127,8 +961,7 @@ T.ApplicationWindow {
         }
     }
 
-    // Detect which Theme colors are used on the current page
-    // Walks the QML item tree and matches resolved color values against Theme properties
+    // Theme colors used on the current page: matches resolved item colors against Theme
     function updatePageColors() {
         var page = pageStack.currentItem
         if (!page) {
@@ -1136,11 +969,9 @@ T.ApplicationWindow {
             return
         }
 
-        // Collect all unique color hex values from visible items
         var foundColors = {}
         function walkItem(item) {
             if (!item || !item.visible) return
-            // Check 'color' property (Rectangle, Text, etc.)
             if (item.color !== undefined) {
                 let c = ("" + item.color).substring(0, 7).toLowerCase()
                 if (c.charAt(0) === "#") foundColors[c] = true
@@ -1151,7 +982,6 @@ T.ApplicationWindow {
         }
         walkItem(page)
 
-        // Match against all Theme color properties
         const themeColorNames = Object.keys(ThemeManagementService.activeColors)
 
         var matched = []
@@ -1175,7 +1005,6 @@ T.ApplicationWindow {
         Component.onCompleted: start()
     }
 
-    // Global error dialog for BLE issues
     DecenzaDialog {
         id: bleErrorDialog
         logName: "Bluetooth error"
@@ -1202,8 +1031,6 @@ T.ApplicationWindow {
         // BLEManager identifies the denied permission, including on Android.
         Tr { id: trEnableLocation;     key: "main.dialog.enableLocation.title";  fallback: "Enable Location";    visible: false }
         Tr { id: trEnableBluetooth;    key: "main.dialog.enableBluetooth.title"; fallback: "Enable Bluetooth";   visible: false }
-        // Generic title for non-permission errors. The Location /
-        // Bluetooth-permission cases above keep their specific titles.
         Tr { id: trBleErrorGeneric;    key: "main.dialog.bleError.title";        fallback: "Connection Error";   visible: false }
         Tr { id: trRefractometerError; key: "main.dialog.refractometerError.title"; fallback: "Refractometer";    visible: false }
         Tr { id: trErrorPrefix;        key: "common.accessibility.errorPrefix";  fallback: "Error:";             visible: false }
@@ -1399,16 +1226,13 @@ T.ApplicationWindow {
             root.showBleError(message, location, !location, false)
         }
         function onFlowScaleFallback() {
-            // Only show "No Scale Found" if user has a saved scale.
-            // Users without a saved scale expect FlowScale — no need to nag them.
+            // Users without a saved scale expect FlowScale
             if (Settings.primaryScaleAddress === "") return
             if (!Settings.showScaleDialogs) return
-            // Don't nag if a USB scale is connected — it satisfies the requirement (not available on iOS)
+            // A USB scale satisfies the requirement (not available on iOS)
             if (Qt.platform.os !== "ios" && UsbScaleManager.scaleConnected) return
-            // This fires only after a (re)connect attempt has actually given up,
-            // so it's the right moment to notify. A mid-session drop
-            // (scaleDropPending) shows the "Scale Disconnected" notice; a
-            // never-connected startup shows "No scale detected".
+            // Fires only after a (re)connect has given up. A mid-session drop shows
+            // "Scale Disconnected"; a never-connected startup "No scale detected".
             var popupId = root.scaleDropPending ? "scaleDisconnected" : "flowScale"
             var dialog = root.scaleDropPending ? scaleDisconnectedDialog : flowScaleDialog
             if (root.screensaverActive) { root.queuePopup(popupId); return }
@@ -1416,28 +1240,22 @@ T.ApplicationWindow {
             dialog.open()
         }
         function onScaleDisconnected() {
-            // Don't nag on the disconnect itself — a transient drop (e.g. the
-            // WiFi WebSocket dropping on screensaver wake) auto-reconnects within
-            // seconds. Just record it; onFlowScaleFallback() surfaces the notice
-            // only if the reconnect actually gives up, and onScaleConnected()
-            // clears this + dismisses the notice once the scale is back.
+            // No notice on the drop itself: a transient one (the WiFi WebSocket on
+            // screensaver wake) reconnects within seconds. onFlowScaleFallback()
+            // surfaces it only if the reconnect gives up.
             root.scaleDropPending = true
         }
         function onScaleConnected() {
-            // Scale (re)connected — clear the pending-drop state and dismiss the
-            // open scale-disconnect / no-scale notice so a recovered drop leaves no
-            // trace. Queued-but-unshown popups are purged by the ScaleDevice
-            // reconnect handler ("Discard stale scale popups…" below), so we don't
-            // duplicate removeQueuedScalePopups() here.
+            // A recovered drop leaves no trace. Queued popups are purged by the
+            // ScaleDevice reconnect handler below, not here.
             root.scaleDropPending = false
             if (scaleDisconnectedDialog.opened) scaleDisconnectedDialog.close()
             if (flowScaleDialog.opened) flowScaleDialog.close()
         }
         function onDisconnectScaleRequested() {
-            // A deliberate scale switch/forget ends the mid-session-drop context, so
-            // the next FlowScale fallback isn't mislabeled "Scale Disconnected" for a
-            // freshly-selected (never-connected) scale. disconnectScaleRequested
-            // fires from connectToScale / clearSavedScale / setDisabled.
+            // A deliberate switch/forget (connectToScale / clearSavedScale / setDisabled)
+            // ends the drop context, so a never-connected new scale isn't labelled
+            // "Scale Disconnected".
             root.scaleDropPending = false
         }
     }
@@ -1485,7 +1303,6 @@ T.ApplicationWindow {
         }
     }
 
-    // FlowScale fallback dialog (no scale found at startup)
     DecenzaDialog {
         id: flowScaleDialog
         logName: "Using FlowScale"
@@ -1542,7 +1359,6 @@ T.ApplicationWindow {
         }
     }
 
-    // Scale disconnected dialog
     DecenzaDialog {
         id: scaleDisconnectedDialog
         logName: "Scale disconnected"
@@ -1679,7 +1495,6 @@ T.ApplicationWindow {
         }
     }
 
-    // Shot aborted: scale not connected
     Connections {
         target: MainController
         function onShotAbortedNoScale() {
@@ -1725,8 +1540,7 @@ T.ApplicationWindow {
             }
 
             Tr {
-                // A new key, so translations of the old path (a Bluetooth tab and a "Forget Scale"
-                // button, both since renamed) stop rendering instead of pointing nowhere.
+                // A new key, so translations naming the old, renamed path stop rendering
                 key: "main.dialog.noScale.messageConnections"
                 fallback: "Your saved scale is not connected.\n\nPlease turn on your scale and wait for it to connect before starting a shot.\n\nTo use the app without a scale, go to Settings \u2192 Connections and tap \u0022Forget\u0022 next to the scale."
                 wrapMode: Text.Wrap
@@ -1743,9 +1557,7 @@ T.ApplicationWindow {
         }
     }
 
-    // Charging mismatch warning dialog
-    // Shown when smart charging commands the DE1 USB port ON but Android still reports
-    // DISCHARGING — the port is not delivering power (DE1 asleep, BLE command failed, cable issue).
+    // Smart charging commanded the DE1 USB port ON but Android still reports DISCHARGING
     DecenzaDialog {
         id: chargingMismatchDialog
         logName: "Charging mismatch"
@@ -1813,13 +1625,11 @@ T.ApplicationWindow {
 
         function onChargingMismatchResolved() {
             chargingMismatchDialog.close()
-            // Remove any queued instance so it doesn't appear after screensaver wake
-            // when the condition has already cleared.
+            // Drop a queued instance, or it appears after wake for a cleared condition
             root.pendingPopups = root.pendingPopups.filter(function(p) { return p.id !== "chargingMismatch" })
         }
     }
 
-    // Water tank refill dialog
     DecenzaDialog {
         id: refillDialog
         logName: "Refill water tank"
@@ -1875,7 +1685,6 @@ T.ApplicationWindow {
         }
     }
 
-    // Show/hide refill dialog based on machine state
     Connections {
         target: MachineState
         function onPhaseChanged() {
@@ -1888,10 +1697,9 @@ T.ApplicationWindow {
         }
     }
 
-    // Standby switch (front AC) warning. Full-screen and tap-anywhere-dismiss, matching
-    // de1app's "Push the switch on" page: while it holds, the machine has no AC power and
-    // cannot do anything at all. Driven by MachineState.standbySwitchOpen, which is already
-    // false whenever disconnected or on old firmware — see machinestate.cpp.
+    // Standby switch (front AC) warning, full-screen like de1app's "Push the switch on"
+    // page: the machine has no AC power. standbySwitchOpen is already false when
+    // disconnected or on old firmware (machinestate.cpp).
     DecenzaDialog {
         id: standbySwitchDialog
         logName: "Standby switch"
@@ -1938,10 +1746,8 @@ T.ApplicationWindow {
         }
     }
 
-    // Show/hide the standby switch warning based on machine state. Reacts only to the
-    // CHANGE, not to standbySwitchOpen staying true — a tap-dismiss during one occurrence
-    // must not be immediately reopened by the same still-true condition; a fresh
-    // false->true transition (the condition recurring) opens it again.
+    // Reacts only to the CHANGE, so a tap-dismiss is not reopened by the same still-true
+    // condition; a fresh false->true transition opens it again.
     Connections {
         target: MachineState
         function onStandbySwitchOpenChanged() {
@@ -1954,8 +1760,6 @@ T.ApplicationWindow {
         }
     }
 
-
-    // Update notification dialog
     DecenzaDialog {
         id: updateDialog
         logName: "App update"
@@ -2037,7 +1841,6 @@ T.ApplicationWindow {
         }
     }
 
-    // Listen for update notification from UpdateChecker
     Connections {
         target: MainController.updateChecker
         enabled: MainController.updateChecker !== null
@@ -2048,11 +1851,10 @@ T.ApplicationWindow {
         }
     }
 
-    // Completion presentation/timing is shared with the Wasm shell. Navigation
-    // after completion still belongs to this shell's StackView.
+    // Completion presentation is shared with the Wasm shell; navigation after it
+    // belongs to this shell's StackView.
     readonly property bool completionPending: completionOverlay.pending
 
-    // Translatable completion messages
     Tr { id: trSteamComplete; key: "main.completion.steam"; fallback: "Steam Complete"; visible: false }
     Tr { id: trHotWaterComplete; key: "main.completion.hotwater"; fallback: "Hot Water Complete"; visible: false }
     Tr { id: trFlushComplete; key: "main.completion.flush"; fallback: "Flush Complete"; visible: false }
@@ -2062,19 +1864,13 @@ T.ApplicationWindow {
         onFinished: navigation.leaveOperationPage()
     }
 
-    // When a post-session dialog (e.g. SteamHealthTracker scaleBuildupWarning)
-    // takes over from the completion overlay, the shared overlay holds its timer.
-    // The page's Dialog.onClosed drives navigation explicitly.
-    // A new operation cancels the held completion; closing the post-session
-    // dialog finishes it and leaves the operation page.
     function showCompletion(message, type) {
         completionOverlay.showCompletion(message, type)
     }
 
-    // Hide the completion overlay and mark the timer's onTriggered as inert.
-    // Used when an operation page needs to hold the user on the page while a
-    // post-session modal dialog is up. The page is responsible for calling
-    // finishCompletion() from the dialog's onClosed.
+    // For a post-session dialog (e.g. SteamHealthTracker scaleBuildupWarning) that holds
+    // the user on the operation page. The page calls finishCompletion() from the dialog's
+    // onClosed; a new operation cancels the held completion.
     function suspendCompletionForDialog() {
         completionOverlay.suspend()
     }
@@ -2083,7 +1879,7 @@ T.ApplicationWindow {
         completionOverlay.finish()
     }
 
-    // SAW bypassed warning (untared cup detected during extraction)
+    // Untared cup detected during extraction
     property bool sawBypassedVisible: false
 
     Rectangle {
@@ -2180,13 +1976,8 @@ T.ApplicationWindow {
             root.maybeShowAutoRelaunchPrompt()
         }
     }
-    // A recipe that could not be activated. Same reasoning as the refusal
-    // dialog above: activation is reached from the recipe pills, the MCP
-    // recipe_activate tool, the web activate route and auto-load, so the
-    // failure has to be visible whichever surface asked.
-    //
-    // Before this, the only report was a pill that lit and reverted —
-    // recipeActivated(id, false) was emitted and nothing in QML handled it.
+    // Activation is reached from the recipe pills, MCP recipe_activate, the web route
+    // and auto-load, so the failure has to show whichever surface asked.
     Tr {
         id: trRecipeActivationFailedTitle
         key: "recipes.activationFailed.title"
@@ -2219,8 +2010,6 @@ T.ApplicationWindow {
         anchors.centerIn: parent
         width: Theme.dialogWidth + 2 * padding
         padding: Theme.dialogPadding
-        // Let a popup that queued behind this one through, like every other
-        // dialog here. Without it this dialog swallows the queue.
         onClosed: root.showNextPendingPopup()
 
         property string missingProfileTitle: ""
@@ -2254,8 +2043,7 @@ T.ApplicationWindow {
                 width: parent.width
                 wrapMode: Text.Wrap
                 horizontalAlignment: Text.AlignHCenter
-                // Announced together in onOpened; don't re-read on swipe.
-                Accessible.ignored: true
+                Accessible.ignored: true  // announced in onOpened
             }
 
             Text {
@@ -2280,27 +2068,11 @@ T.ApplicationWindow {
     Connections {
         target: MainController
         function onRecipeActivationFailed(recipeId, recipeName, missingProfileTitle) {
-            // Not queued for after the screensaver, unlike the update and
-            // refill prompts. Those stay true while asleep; this one reports a
-            // single failed attempt, and surfacing it minutes later next to
-            // whatever the user is doing then would be noise.
-            //
-            // Reaching here with the screensaver up means a REMOTE caller (MCP
-            // or web) — a pill tap needs the screen awake — and both of those
-            // report the failure through their own response, so nothing is lost
-            // for the requester. For the missing-profile case the recipe also
-            // keeps its marking in the list. The one gap is a recipe row that
-            // vanished concurrently: no durable marker exists for that, so a
-            // local user would never learn of it. Accepted — it needs a delete
-            // racing an in-flight remote activation.
+            // Not queued for after the screensaver: it reports one attempt, and minutes
+            // later it would be noise. With the screensaver up the caller is remote (MCP
+            // or web), which reports the failure in its own response.
             if (root.screensaverActive)
                 return
-            // Queue behind a dialog that is already up rather than opening on
-            // top of it. Draining the queue in onClosed is not enough on its
-            // own — that only helps popups already waiting, and this one would
-            // still stack over whatever the user is currently reading (it was
-            // landing over "No Scale Found"). Queued, it opens when that one is
-            // dismissed, via the same showNextPendingPopup path.
             if (root.anyModalDialogVisible()) {
                 root.queuePopup("recipeActivationFailed",
                                 {missingProfileTitle: missingProfileTitle})
@@ -2334,11 +2106,9 @@ T.ApplicationWindow {
         }
     }
 
-    // Linux BLE capability warning — shown on Linux when the binary lacks
-    // CAP_NET_ADMIN. Without it, BlueZ can't determine whether a BLE address
-    // is random or public and rejects connections to the DE1 (which uses a
-    // random static address) with UnknownRemoteDeviceError. The capability
-    // is granted via `sudo setcap` and is frequently cleared by OS updates.
+    // Without CAP_NET_ADMIN, BlueZ can't tell a random BLE address from a public one and
+    // rejects the DE1 (random static address) with UnknownRemoteDeviceError. OS updates
+    // often clear the setcap grant.
     DecenzaDialog {
         id: linuxBleCapabilityDialog
         logName: "Linux Bluetooth capability"
@@ -2429,12 +2199,8 @@ T.ApplicationWindow {
         }
     }
 
-    // Linux BLE BlueZ-cache recovery hint — shown when UnknownRemoteDeviceError
-    // fires on a DE1 or scale connection attempt while CAP_NET_ADMIN is
-    // effective. That combination almost always means the host-side BlueZ
-    // state is stale (cached address type, expired pairing) after an OS
-    // upgrade. Gated to Linux + caps-OK; the setcap dialog above covers the
-    // caps-missing case.
+    // UnknownRemoteDeviceError while CAP_NET_ADMIN is effective almost always means stale
+    // BlueZ state (cached address type, expired pairing) after an OS upgrade.
     Connections {
         target: BLEManager
         function onLinuxBlueZCacheHintNeeded() {
@@ -2537,7 +2303,6 @@ T.ApplicationWindow {
         }
     }
 
-    // First-run welcome dialog
     DecenzaDialog {
         id: firstRunDialog
         logName: "First run"
@@ -2591,7 +2356,7 @@ T.ApplicationWindow {
         }
     }
 
-    // Storage setup dialog (Android 11+ - request MANAGE_EXTERNAL_STORAGE permission)
+    // Android 11+: requests MANAGE_EXTERNAL_STORAGE
     DecenzaDialog {
         id: storageSetupDialog
         logName: "Storage setup"
@@ -2662,39 +2427,30 @@ T.ApplicationWindow {
                     accessibleName: trAllowStorage.text
                     onClicked: {
                         ProfileStorage.selectFolder()
-                        // Dialog stays open - will close when app resumes with permission granted
+                        // Stays open; closes when the app resumes with permission granted
                     }
                 }
             }
         }
     }
 
-    // Check permission when app becomes active (user returns from settings)
+    // Re-check permissions when the user returns from Android Settings
     Connections {
         target: Qt.application
         function onStateChanged(state) {
             if (state !== Qt.ApplicationActive) return
             if (storageSetupDialog.opened) {
-                // User returned from settings - check if permission was granted
                 ProfileStorage.checkPermissionAndNotify()
             }
             if (MainController.updateChecker.autoRelaunchSupported) {
-                // User may have just granted/revoked SAW in Android Settings.
-                // Refresh so subsequent calls to shouldShowAutoRelaunchPrompt
-                // see the current state. The prompt dialog does not auto-close
-                // on permission grant — the dialog's "Open Settings" button
-                // closes it explicitly before sending the user out, so on
-                // return the dialog is already gone.
+                // SAW may have just been granted or revoked
                 MainController.updateChecker.refreshAutoRelaunchPermission()
             }
         }
     }
 
-    // One-time post-update prompt: if the receiver fired on this startup but
-    // SAW wasn't granted (BAL blocked the auto-relaunch), offer to enable it
-    // so next week's update reopens automatically. Same pattern as the GPS /
-    // storage permission prompts: surfaced at the teachable moment, no
-    // permanent in-app UI. Dismissed permanently after either button.
+    // One-time post-update prompt: SAW wasn't granted, so BAL blocked the auto-relaunch.
+    // Dismissed permanently after either button.
     DecenzaDialog {
         id: autoRelaunchPromptDialog
         logName: "Auto relaunch prompt"
@@ -2716,10 +2472,8 @@ T.ApplicationWindow {
         Tr { id: trAutoRelaunchMessage; key: "main.dialog.autorelaunch.message"; fallback: "Decenza was updated, but Android didn’t bring the app back to the foreground. Grant the \"Display over other apps\" permission (Samsung calls this \"Appear on top\") and future updates will reopen Decenza automatically."; visible: false }
 
         onOpened: {
-            // Park focus on the safe default ("Not now") so screen-reader
-            // navigation lands on dismiss rather than the action button.
-            // ACCESSIBILITY.md Rule 3: Component.onCompleted fires before
-            // the dialog is open and is unreliable for focus.
+            // Safe default. Not in Component.onCompleted, which fires before the
+            // dialog opens (ACCESSIBILITY.md Rule 3).
             autoRelaunchNotNowButton.forceActiveFocus()
             if (AccessibilityManager.enabled) {
                 AccessibilityManager.announce(
@@ -2780,9 +2534,7 @@ T.ApplicationWindow {
         }
     }
 
-    // Shown when the DE1 enters Steam with the built-in "Heater off" entry
-    // selected. That entry carries no values, so the live settings — the last
-    // real pitcher's — are what run. Explaining beats silently substituting.
+    // Steam entered with "Heater off" selected (see the DE1 Steam handler above)
     Tr {
         id: trSteamHeaterOffSteaming
         key: "steam.toast.heaterOffSteaming"
@@ -2791,12 +2543,9 @@ T.ApplicationWindow {
     }
     StatusToast { id: steamHeaterOffToast }
 
-    // Auto flow calibration changed the multiplier the machine pours at. The
-    // signal existed and nothing listened to it, so the one setting that changes
-    // how much water a profile actually delivers moved silently — and since the
-    // DE1 servos its CALIBRATED flow, a shift here shifts shot times at the same
-    // grind. A courtesy toast, not a dialog: it is a correction working as
-    // designed, and the number is in Settings if anyone wants it.
+    // Auto flow calibration changed the multiplier. The DE1 servos its CALIBRATED flow,
+    // so this shifts shot times at the same grind. A toast, not a dialog: it is a
+    // correction working as designed.
     Tr {
         id: trFlowCalUpdated
         key: "calibration.toast.flowCalUpdated"
@@ -2816,15 +2565,12 @@ T.ApplicationWindow {
         }
     }
 
-    // Recipe relink toast (recipe-bag-lifecycle): every automatic recipe
-    // move — roll-on-finish or wake-on-restock — is silent (no dialog, no
-    // setting) but announced with a courtesy toast naming the count and the
-    // target bag. Cards and pills always show the current bag afterwards.
+    // recipe-bag-lifecycle: automatic recipe moves (roll-on-finish, wake-on-restock)
+    // have no dialog or setting, only this toast.
     Connections {
         target: MainController.recipeStorage
         function onRecipesRelinked(movedRecipeIds, targetBagId, targetBagName) {
-            // A bag with no roaster/coffee text would leave a dangling
-            // "moved to " — fall back to a generic phrase.
+            // A bag with no roaster/coffee text would leave a dangling "moved to "
             var bagName = targetBagName !== "" ? targetBagName : trRecipesRelinkBagFallback.text
             var relinkMessage = movedRecipeIds.length === 1
                 ? trRecipesRelinkOne.text.arg(bagName)
@@ -2856,16 +2602,13 @@ T.ApplicationWindow {
 
     function maybeShowAutoRelaunchPrompt() {
         if (!MainController.updateChecker.shouldShowAutoRelaunchPrompt) return
-        // Defer until any pre-empting modals resolve themselves, so we don't
-        // stack on top of the crash report or storage setup dialog. Each of
-        // those dialogs calls maybeShowAutoRelaunchPrompt() in its close
-        // handler, so the prompt eventually shows.
+        // Don't stack on the crash report or storage setup dialog; each calls
+        // maybeShowAutoRelaunchPrompt() when it closes.
         if (CrashReporter.previousCrashLog && CrashReporter.previousCrashLog.length > 0) return
         if (storageSetupDialog.opened) return
         autoRelaunchPromptDialog.open()
     }
 
-    // Handle permission result
     Connections {
         target: ProfileStorage
         function onFolderSelected(success) {
@@ -2877,7 +2620,7 @@ T.ApplicationWindow {
         }
     }
 
-    // Check if storage setup is needed (Android only)
+    // needsSetup is only ever true on Android
     function checkStorageSetup() {
         if (ProfileStorage.needsSetup) {
             storageSetupDialog.open()
@@ -2886,7 +2629,7 @@ T.ApplicationWindow {
         }
     }
 
-    // Check if database is empty but backups exist (e.g. after reinstall)
+    // Database empty but backups exist (e.g. after reinstall)?
     function checkFirstRunRestore() {
         if (MainController.backupManager) {
             MainController.backupManager.checkFirstRunRestore();
@@ -2906,34 +2649,31 @@ T.ApplicationWindow {
         }
     }
 
-    // Start BLE scanning (called after first-run dialog or on subsequent launches)
     function startBluetoothScan() {
-        // Try direct connect to DE1 if we have a saved address (this also starts scanning)
+        // Direct connects also start scanning
         if (BLEManager.hasSavedDE1) {
             BLEManager.tryDirectConnectToDE1()
         }
 
         if (Settings.primaryScaleAddress !== "") {
-            // Try direct connect if we have a saved scale (this also starts scanning)
             BLEManager.tryDirectConnectToScale()
         } else {
-            // First run or no saved scale - scan for scales so user can pair one
+            // Scan so the user can pair a scale
             BLEManager.scanForDevices()
         }
-        // Always start scanning after a delay (startScan is safe to call multiple times)
+        // Always scan after a delay (startScan is safe to call repeatedly)
         scanDelayTimer.start()
     }
 
     Timer {
         id: scanDelayTimer
-        interval: 1000  // Give direct connect time, then ensure scan is running
+        interval: 1000  // gives direct connect a head start
         onTriggered: BLEManager.startScan()
     }
 
-    // Track previous phase to detect operation starts
     property int previousPhase: MachineState.Phase.Disconnected
 
-    // Connection state handler - auto navigate based on machine state
+    // Phase-driven navigation
     Connections {
         target: MachineState
 
@@ -2945,9 +2685,7 @@ T.ApplicationWindow {
                           root.previousPhase === MachineState.Phase.Ready ||
                           root.previousPhase === MachineState.Phase.Heating)
 
-            // Suppress Sleep reactions until DE1 has been awake at least once.
-            // On connect, MachineState sees default Sleep state before real state arrives.
-            // Reset on disconnect so reconnections are also protected.
+            // startupGracePeriod resets on disconnect so reconnections are protected too
             if (phase === MachineState.Phase.Disconnected) {
                 root.startupGracePeriod = true
                 // An operation page cannot run without the machine (#575)
@@ -2960,8 +2698,7 @@ T.ApplicationWindow {
                     }
                 }
             } else {
-                // Clear deferred disconnect navigation on reconnect — machine is back,
-                // don't navigate away from whatever page the user is on now.
+                // Machine is back: don't navigate away from the page the user is on now
                 if (root.pendingDisconnectNavigation) root.pendingDisconnectNavigation = false
                 if (root.startupGracePeriod &&
                        phase !== MachineState.Phase.Sleep) {
@@ -2971,11 +2708,8 @@ T.ApplicationWindow {
 
             // Apply settings when entering operations (to handle GHC-initiated starts)
             if (phase === MachineState.Phase.Steaming && wasIdle) {
-                // Note: the DE1Device.onStateChanged handler above already called
-                // startSteamHeating when state reached Steam, which must happen before
-                // phase can reach Steaming — so we don't re-call it here. The dedup
-                // would elide the redundant BLE write, but the reason tags in the log
-                // showed it firing on every steam session for no benefit.
+                // Nothing: the DE1 Steam-state handler above already called
+                // startSteamHeating, and Steam always precedes Steaming.
             } else if (phase === MachineState.Phase.HotWater && wasIdle) {
                 MainController.applyHotWaterSettings()
                 WebDebugLogger.debug("DE1", "main", ["Applied hot water settings on phase change"].map(String).join(" "))
@@ -2984,12 +2718,10 @@ T.ApplicationWindow {
                 WebDebugLogger.debug("DE1", "main", ["Applied flush settings on phase change"].map(String).join(" "))
             }
 
-            // Update previous phase tracking
             root.previousPhase = phase
 
-            // Reset completion suspension too when a new operation starts. A
-            // post-session dialog may have hidden the overlay before the phase
-            // transition delivered its completion message.
+            // A new operation also resets a completion suspension: a post-session dialog
+            // may have hidden the overlay before the phase delivered its completion.
             if (phase === MachineState.Phase.Flushing ||
                 phase === MachineState.Phase.Steaming ||
                 phase === MachineState.Phase.HotWater ||
@@ -3002,7 +2734,6 @@ T.ApplicationWindow {
                 completionOverlay.cancel()
             }
 
-            // Clear scale dialog deferral when machine reaches Ready or an active phase
             if (AppShell.scaleDialogDeferred) {
                 if (phase === MachineState.Phase.Idle ||
                     phase === MachineState.Phase.Ready ||
@@ -3011,12 +2742,12 @@ T.ApplicationWindow {
                     phase === MachineState.Phase.HotWater ||
                     phase === MachineState.Phase.Flushing) {
                     AppShell.scaleDialogDeferred = false
-                    // If a real physical scale connected during warmup, discard queued scale popups
-                    // (FlowScale is always "connected" so don't let it suppress dialogs)
+                    // A real scale connected during warmup: discard queued scale popups
+                    // (FlowScale is always "connected", so it must not suppress them)
                     if (ScaleDevice.connected && !ScaleDevice.isFlowScale) {
                         root.removeQueuedScalePopups()
                     } else if (Settings.primaryScaleAddress !== "") {
-                        root.showNextPendingPopup()  // Show deferred dialog now
+                        root.showNextPendingPopup()
                     }
                 } else if (phase === MachineState.Phase.Sleep) {
                     AppShell.scaleDialogDeferred = false
@@ -3028,9 +2759,8 @@ T.ApplicationWindow {
             if (operationPage !== "") {
                 if (!pageStack.busy) navigation.showMachineOperation(phase)
             } else if (phase === MachineState.Phase.Sleep) {
-                // Machine was put to sleep (e.g. via GHC stop button hold) - show screensaver
-                // Skip if machine has never been awake since connecting (initial connect reports
-                // Sleep before the wake command takes effect)
+                // e.g. a GHC stop-button hold. startupGracePeriod skips the Sleep an initial
+                // connect reports before the wake command takes effect.
                 if (root.wakePending) {
                     // Woken before the machine got there: this is the sleep request finishing,
                     // and the wake already queued behind it brings it back to Idle.
@@ -3042,9 +2772,8 @@ T.ApplicationWindow {
                 }
             } else if (phase === MachineState.Phase.Idle || phase === MachineState.Phase.Ready) {
                 root.wakePending = false
-                // DE1 went to idle - if we're on an operation page, show completion.
-                // Don't check pageStack.busy: completion must be handled, except when
-                // the user explicitly exited a flush (userExitedFlush below).
+                // No pageStack.busy check: completion must be handled, except when the
+                // user explicitly exited a flush.
                 WebDebugLogger.debug("App", "main", ["Phase Idle/Ready: currentPage=" + currentPage + " completionOverlay.opacity=" + completionOverlay.opacity].map(String).join(" "))
 
                 if (currentPage === "steamPage") {
@@ -3064,10 +2793,8 @@ T.ApplicationWindow {
                     }
                 }
 
-                // Always clear the flag, even when currentPage is no longer flushPage
-                // (synchronous back-handler navigation typically changes the page
-                // before this async phase signal arrives). Without this, the flag
-                // would strand and suppress a later legitimate flush completion.
+                // Always cleared: the back handler usually changes the page before this
+                // async signal arrives, and a stranded flag would suppress a later completion.
                 AppShell.userExitedFlush = false
             }
         }
@@ -3106,10 +2833,9 @@ T.ApplicationWindow {
             ScreensaverManager.screensaverActive = false
             return
         }
-        // Already showing (the P shortcut is unguarded): replacing the page with
-        // itself would only restart the video. The flag is the one thing to check:
-        // left clear under a showing page, auto-sleep re-slept the machine every
-        // minute for four hours, since this early return never raised it again.
+        // Already showing (the P shortcut is unguarded): replacing the page would only
+        // restart the video. A flag left clear under a showing page let auto-sleep
+        // re-sleep the machine every minute (four hours in one log).
         if (pageStack.currentItem && pageStack.currentItem.objectName === "screensaverPage") {
             if (!screensaverActive) {
                 WebDebugLogger.warn("Screensaver", "main", "Screensaver showing with its flag clear - raising it")
@@ -3120,16 +2846,14 @@ T.ApplicationWindow {
         WebDebugLogger.debug("Screensaver", "main", ["goToScreensaver called, type:", ScreensaverManager.screensaverType].map(String).join(" "))
         // A new sleep supersedes an earlier wake the machine has not finished answering.
         root.wakePending = false
-        // Before raising the flag: onCurrentItemChanged treats any other page under a raised
-        // flag as having left the screensaver, so popping to home after it cleared the flag
-        // at once, leaving the status bar over the screensaver and auto-sleep re-firing.
+        // Before raising the flag: onCurrentItemChanged treats any other page under a
+        // raised flag as having left the screensaver.
         navigation.showHome()
         raiseScreensaverFlag()
 
-        // Close any open popups to prevent burn-in (Qt Popup renders above the
-        // StackView on the overlay layer, so the screensaver can't cover them).
-        // Re-queue so they show after wake. screensaverActive is already true,
-        // so showNextPendingPopup() (called by onClosed) is a no-op.
+        // Popups render on the overlay layer above the StackView, so close them against
+        // burn-in and re-queue for after wake. screensaverActive is already true, so the
+        // onClosed showNextPendingPopup() is a no-op.
         var popups = [
             { dialog: bagGrindNoticeDialog,      id: "bagGrindNotice" },
             { dialog: updateDialog,            id: "update" },
@@ -3148,12 +2872,12 @@ T.ApplicationWindow {
         for (let i = 0; i < popups.length; i++) {
             if (popups[i].dialog.visible) {
                 if (popups[i].id) {
-                    // Preserve bleError dialog state when re-queuing
                     if (popups[i].id === "bleError") {
                         queuePopup("bleError", {
                             errorMessage: bleErrorDialog.errorMessage,
                             isLocationError: bleErrorDialog.isLocationError,
-                            isBluetoothError: bleErrorDialog.isBluetoothError
+                            isBluetoothError: bleErrorDialog.isBluetoothError,
+                            isRefractometerError: bleErrorDialog.isRefractometerError
                         })
                     } else {
                         queuePopup(popups[i].id)
@@ -3163,17 +2887,13 @@ T.ApplicationWindow {
             }
         }
 
-        // Dismiss any in-app Safari view (iOS Claude Desktop discuss overlay)
-        // so the screensaver can render without being covered by a modal.
+        // An in-app Safari view (iOS discuss overlay) would cover the screensaver
         if (Qt.platform.os === "ios") Settings.network.dismissDiscussOverlay()
 
-        // Navigate to screensaver page for all modes (including "disabled")
-        // For "disabled" mode, ScreensaverPage dims the backlight to minimum
-        // and shows a black overlay. FLAG_KEEP_SCREEN_ON stays set because the app runs its
-        // own screensaver instead of letting the system turn the screen off.
-        // Pushed over the home screen, not replacing the stack, so waking is a pop rather
-        // than a rebuild (~190 ms per wake on a Galaxy Tab A9+, #1976). The home screen's
-        // own popups would stay above the screensaver, so they are closed too.
+        // All modes, "disabled" included: there ScreensaverPage dims the backlight and
+        // shows black. Pushed over home, not replacing the stack, so waking is a pop
+        // rather than a rebuild (~190 ms per wake on a Galaxy Tab A9+, #1976). Home's own
+        // popups would stay above the screensaver, so they are closed too.
         PopupCloser.closeAllUnder(pageStack.currentItem)
         pageStack.push(navigation.screensaverPage)
         // Seen cleared between the raise above and here (an Oct 2026 log: 20 ms
@@ -3187,18 +2907,15 @@ T.ApplicationWindow {
 
     function raiseScreensaverFlag() {
         screensaverActive = true
-        // Mirror to C++ so subsystems (BLE scan-reconnect loops) can pause work
-        // for the duration the user is away. See ScreensaverVideoManager::screensaverActive.
+        // Mirrored to C++ so BLE scan-reconnect loops can pause.
+        // See ScreensaverVideoManager::screensaverActive.
         ScreensaverManager.screensaverActive = true
-        // Reset sleep counter (stopped state)
         root.sleepCountdownNormal = 0
     }
 
-    // Both screensaver flags, the auto-sleep countdown and queued popups, cleared
-    // together. Brightness is restored in ScreensaverPage.StackView.onRemoved.
-    // The scheduled stay-awake window is evaluated live, so waking here
-    // (manually or via auto-wake) needs no separate arming.
-    // `reason` names the route out, so a log shows what cleared the flag.
+    // Resets both screensaver flags, the auto-sleep countdown and queued popups together.
+    // Brightness is restored in ScreensaverPage.StackView.onRemoved. `reason` names the
+    // route out, for the log.
     function leaveScreensaverState(reason) {
         screensaverActive = false
         ScreensaverManager.screensaverActive = false
@@ -3206,7 +2923,6 @@ T.ApplicationWindow {
         root.stayAwakeSuppressionLogged = false
         WebDebugLogger.debug("Screensaver", "main", "Waking from screensaver (" + reason + "): normal countdown="
                     + root.sleepCountdownNormal + " pendingPopups=" + pendingPopups.length)
-        // Show any popups that arrived during screensaver
         if (pendingPopups.length > 0) {
             Qt.callLater(root.showNextPendingPopup)
         }
@@ -3223,32 +2939,28 @@ T.ApplicationWindow {
         navigation.showHome()
     }
 
-    // Touch capture to reset sleep countdown (transparent, doesn't block input)
+    // Touch capture to reset the sleep countdown (doesn't block input)
     MouseArea {
         anchors.fill: parent
-        z: 1000  // Above everything
+        z: 1000
         propagateComposedEvents: true
         onPressed: function(mouse) {
-            // Reset the inactivity countdown on user touch (the scheduled
-            // stay-awake window is independent of activity)
             if (root.autoSleepMinutes > 0 && !root.screensaverActive) {
                 let prev = root.sleepCountdownNormal
                 root.sleepCountdownNormal = root.autoSleepMinutes
                 root.stayAwakeSuppressionLogged = false
                 if (prev <= 5) WebDebugLogger.debug("AutoSleep", "main", ["Reset by touch: " + prev + " -> " + root.sleepCountdownNormal].map(String).join(" "))
             }
-            // Touch also resets the auto-load countdown so reading on the
-            // Idle page doesn't silently swap the active profile.
+            // So reading on the Idle page doesn't silently swap the active profile
             root.autoLoadResetCountdown()
-            mouse.accepted = false  // Let the touch through
+            mouse.accepted = false
         }
         onReleased: function(mouse) { mouse.accepted = false }
         onClicked: function(mouse) { mouse.accepted = false }
     }
 
-    // Keyboard shortcut for simulation mode (Ctrl+D). Inert on builds with no
-    // simulator compiled in, so it can't strand a user in a mode that has no
-    // engine behind it and no Settings card to switch it back off.
+    // Simulation mode. Inert without a simulator compiled in, which would strand the
+    // user in a mode with no engine and no Settings card to switch it off.
     Shortcut {
         sequence: "Ctrl+D"
         enabled: Settings.app.simulatorAvailable
@@ -3263,7 +2975,6 @@ T.ApplicationWindow {
     }
 
     // Keyboard shortcuts for machine control (like original DE1 app)
-    // E = Espresso
     Shortcut {
         sequence: "E"
         onActivated: {
@@ -3276,7 +2987,6 @@ T.ApplicationWindow {
         }
     }
 
-    // S = Steam
     Shortcut {
         sequence: "S"
         onActivated: {
@@ -3289,7 +2999,6 @@ T.ApplicationWindow {
         }
     }
 
-    // W = Hot Water
     Shortcut {
         sequence: "W"
         onActivated: {
@@ -3302,7 +3011,6 @@ T.ApplicationWindow {
         }
     }
 
-    // F = Flush
     Shortcut {
         sequence: "F"
         onActivated: {
@@ -3330,12 +3038,10 @@ T.ApplicationWindow {
         }
     }
 
-    // P = Sleep
     Shortcut {
         sequence: "P"
         onActivated: {
             WebDebugLogger.info("Keyboard", "main", ["Going to sleep via 'P' key"].map(String).join(" "))
-            // Put scale to LCD-off mode (keep connected for wake)
             if (ScaleDevice && ScaleDevice.connected) {
                 ScaleDevice.disableLcd()
             }
@@ -3362,25 +3068,15 @@ T.ApplicationWindow {
         }
 
         onReleased: function(touchPoints) {
-            // Check for 2-finger swipe left (back gesture) when accessibility is on
             if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled &&
                 startPoints.length === 2 && touchPoints.length === 2) {
                 let deltaX1 = touchPoints[0].x - startPoints[0].x
                 let deltaX2 = touchPoints[1].x - startPoints[1].x
                 let avgDeltaX = (deltaX1 + deltaX2) / 2
 
-                // Swipe left threshold: -100 pixels
                 if (avgDeltaX < -100) {
-                    // Two-finger swipe left = go back
                     AccessibilityManager.announce(trAnnounceGoingBack.text)
-                    // Was `stackView.depth`/`stackView.pop()` — no such id exists in this file
-                    // (the StackView is `pageStack`), so this threw a ReferenceError and took the
-                    // whole handler with it, else-branch included. The two-finger back gesture has
-                    // never worked, and it only runs with a screen reader active, which is why
-                    // nobody hit it.
-                    //
-                    // Same idiom as onDismissRequested: at depth 1 navigation.goBack() alone would do
-                    // nothing after the announcement above had already said it went back.
+                    // At depth 1 goBack() would do nothing after the announcement said it went back
                     if (pageStack.depth > 1)
                         navigation.goBack()
                     else
@@ -3410,15 +3106,10 @@ T.ApplicationWindow {
             if (root.screensaverActive) {
                 root.goToIdleFromScreensaver()
             }
-            // No stay-awake arming here: the window is evaluated live from
-            // the schedule by AutoWakeManager.isWithinStayAwakeWindow(), so
-            // it applies even when this signal isn't observed (app started
-            // after the wake minute, manual wake, process suspended) — #1203.
         }
 
         function onShotDiscarded(durationSec, finalWeightG) {
-            // Aborted-shot classifier dropped the just-finished espresso shot.
-            // Notification only — the shot is gone for good.
+            // The aborted-shot classifier dropped the shot; it is gone for good
             discardedShotToast.show(trDiscardedShotToast.text)
             if (AccessibilityManager.enabled) {
                 AccessibilityManager.announce(trDiscardedShotToast.text, true)
@@ -3427,18 +3118,13 @@ T.ApplicationWindow {
     }
 
     // ============ PROFILE UPLOAD RETRY TOAST ============
-    // Reconnecting… toast shown while ProfileManager is retrying a failed
-    // profile upload. Bound reactively to ProfileManager.profileUploadRetrying
-    // so it appears within one frame of the first retry arming and clears
-    // immediately on success or when the communication-failure dialog takes
-    // over.
+    // While ProfileManager retries a failed profile upload, until the
+    // communication-failure dialog takes over
     Tr { id: trReconnectingToast; key: "main.toast.reconnecting"; fallback: "Reconnecting…"; visible: false }
     Tr { id: trShotStoppedReloading; key: "main.toast.shotStoppedReloading"; fallback: "Shot stopped while profile reloads…"; visible: false }
 
-    // Latched true when ProfileManager aborts a shot during the retry window;
-    // cleared when the retry state clears (success or exhaustion). Drives the
-    // toast text so the user knows *why* the shot stopped, not just that
-    // something is retrying.
+    // Latched when ProfileManager aborts a shot during the retry window, so the toast
+    // says why the shot stopped
     property bool shotStoppedForProfileRetry: false
 
     StatusToast {
@@ -3458,8 +3144,6 @@ T.ApplicationWindow {
                     AccessibilityManager.announce(reconnectingToast.message)
                 }
             } else {
-                // Retry window closed (either succeeded or exhausted) —
-                // reset the shot-stopped message for next time.
                 root.shotStoppedForProfileRetry = false
             }
         }
@@ -3472,17 +3156,14 @@ T.ApplicationWindow {
     }
 
     // ============ SHOT EXPORT BULK COMPLETION TOAST ============
-    // Shown once the initial "export all shots" pass triggered by enabling
-    // Settings.network.exportShotsToFile has finished writing files to the user
-    // history folder. Silent-until-done so the toggle behaves like a plain
-    // boolean preference.
+    // After the initial "export all shots" pass that enabling exportShotsToFile
+    // triggers. Silent until done, so the toggle behaves like a plain preference.
 
     StatusToast { id: shotExportToast }
 
     // ============ BAG PUSH REJECTED TOAST ============
-    // Shown when a bag edit's Visualizer sync is rejected by server validation
-    // (HTTP 422 — e.g. renamed bag collides with an existing roaster+name+
-    // roast_date). One-shot, not retried; the local edit is kept as-is
+    // A bag edit's Visualizer sync failed validation (HTTP 422, e.g. a rename colliding
+    // with an existing roaster+name+roast_date). Not retried; the local edit stays
     // (add-bag-detail-editing).
     Tr { id: trBagPushRejected; key: "main.toast.bagPushRejected"; fallback: "Visualizer did not accept the update for %1: %2"; visible: false }
 
@@ -3504,37 +3185,27 @@ T.ApplicationWindow {
     StatusToast { id: bagPushToast; durationMs: 5000 }
 
     // ============ DISCARDED ABORTED SHOT TOAST ============
-    // Shown when MainController's aborted-shot classifier drops a shot that did
-    // not start (rule in src/controllers/abortedshotclassifier.h). Notification
-    // only — there is no recovery path; the shot is intentionally not recorded.
+    // A shot that did not start (rule in src/controllers/abortedshotclassifier.h);
+    // intentionally not recorded.
     Tr { id: trDiscardedShotToast; key: "main.toast.shotDiscarded"; fallback: "Shot did not start — not recorded"; visible: false }
 
     StatusToast { id: discardedShotToast }
 
     // ============ AUTO-LOAD STALE TOAST ============
-    // Shown when ProfileManager.loadAutoLoadProfileIfNeeded() finds the pinned
-    // filename no longer resolves to a Selected-list profile (deleted, hidden,
-    // or imported from another device), or when MainController's recipe-side
-    // equivalent finds the pinned recipe no longer exists or was archived
-    // (recipe-auto-load). Setting is cleared automatically in both cases;
-    // this one toast surface is shared, with `message` swapped per-trigger.
+    // The pinned profile or recipe (recipe-auto-load) no longer resolves; the setting
+    // is already cleared. One toast, its `message` set per trigger.
     Tr { id: trAutoLoadStaleToast; key: "profileselector.toast.auto_load_stale"; fallback: "Auto-load profile is no longer available"; visible: false }
     Tr { id: trAutoLoadRecipeStaleToast; key: "recipes.toast.auto_load_stale"; fallback: "Auto-load recipe is no longer available"; visible: false }
 
     StatusToast { id: autoLoadStaleToast }
 
-    // Surface storage errors to the user. Both ShotHistoryStorage::errorOccurred
-    // and CoffeeBagStorage::errorOccurred previously had NO consumer, so every DB
-    // failure — failed shot save, failed metadata write (e.g. a taste tap or
-    // rating that never persisted), failed delete/import, failed bean edit — was
-    // silent: the user assumed their data was saved when it wasn't. One toast
-    // surfaces every emit site from both stores, non-blocking.
     StatusToast { id: homeActionError; error: true; durationMs: 5000 }
     Connections {
         target: HomePresetActions
         function onFailed(message) { homeActionError.show(message) }
     }
 
+    // Every ShotHistoryStorage and CoffeeBagStorage error, so a failed save is never silent
     StatusToast { id: storageErrorToast; error: true; durationMs: 5000 }
     function showStorageError(message) {
         storageErrorToast.show(message)
@@ -3545,13 +3216,9 @@ T.ApplicationWindow {
     Connections {
         target: MainController.shotHistory
         function onErrorOccurred(message) {
-            // An advisor metadata write emits errorOccurred ("please try again")
-            // and THEN shotMetadataCaptureFailed, both in the same block. Showing
-            // the first would be overwritten visually by the second, but
-            // showStorageError() also announces assertively — so a
-            // screen-reader user heard the wrong advice in full, spoken first, and
-            // "try again" cannot work for a shot that does not exist. Let the
-            // advisor handler below own that case.
+            // An advisor metadata write emits this ("please try again") and THEN
+            // shotMetadataCaptureFailed. Both announce assertively, and "try again"
+            // cannot fix a shot that does not exist, so the advisor handler below owns it.
             if (MainController.aiManager && MainController.aiManager.hasPendingShotMetadataWrite())
                 return
             root.showStorageError(message)
@@ -3565,11 +3232,8 @@ T.ApplicationWindow {
         }
     }
 
-    // The advisor's own metadata writes. ShotHistoryStorage::errorOccurred
-    // already toasts "Couldn't save your shot changes — please try again", which
-    // is the wrong advice for this failure: the usual cause is a conversation
-    // turn naming a shot that is not on this device, and retrying cannot fix
-    // that. Say what was lost instead of offering a remedy that does not work.
+    // The advisor's metadata writes. The usual cause is a turn naming a shot not on this
+    // device, which retrying cannot fix, so say what was lost.
     Tr {
         id: trAdvisorMetadataLost
         key: "ai.error.shotMetadataNotSaved"
@@ -3586,9 +3250,7 @@ T.ApplicationWindow {
     Connections {
         target: ShotHistoryExporter
         function onBulkExportFinished(written, skipped, failed) {
-            // Suppress the toast when nothing was actually written — a warm
-            // startup where every file is already current is the common case
-            // and a silent no-op is the honest signal there.
+            // The common case: a warm startup with every file already current
             if (written === 0 && failed === 0) {
                 return
             }
@@ -3608,7 +3270,6 @@ T.ApplicationWindow {
     }
 
     // ============ ACCESSIBILITY: Machine State Announcements ============
-    // Translatable accessibility announcements for machine state
     Tr { id: trAnnounceDisconnected; key: "main.accessibility.machineDisconnected"; fallback: "Machine disconnected"; visible: false }
     Tr { id: trAnnounceSleeping; key: "main.accessibility.machineSleeping"; fallback: "Machine sleeping"; visible: false }
     Tr { id: trAnnounceIdle; key: "main.accessibility.machineIdle"; fallback: "Machine idle"; visible: false }
@@ -3711,8 +3372,7 @@ T.ApplicationWindow {
 
     Connections {
         target: ScaleDevice
-        // Not `ScaleDevice !== null`: the singleton proxy always exists, so that test was always
-        // true and guarded nothing. Gate on the state, never on the object.
+        // Not `ScaleDevice !== null`: the singleton proxy always exists, so gate on state
         enabled: AccessibilityManager.enabled
 
         function onConnectedChanged() {
@@ -3735,13 +3395,11 @@ T.ApplicationWindow {
     }
 
     // ============ PER-PAGE SCALE CONFIGURATION OVERLAY ============
-    // Floating centered control for adjusting page scale
-    // Uses scaledBase() to maintain consistent size regardless of current page scale
+    // scaledBase() keeps its size independent of the page scale it adjusts
     Rectangle {
         id: pageScaleOverlay
         visible: root.appInitialized && Theme.configurePageScaleEnabled && !root.screensaverActive && Theme.currentPageObjectName !== ""
         z: 800  // Above most content, below dialogs
-
 
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
@@ -3774,7 +3432,7 @@ T.ApplicationWindow {
                 decimals: 2
                 suffix: "x"
                 valueColor: Theme.primaryColor
-                useBaseScale: true  // Use scaledBase() for consistent size
+                useBaseScale: true
                 accessibleName: TranslationManager.translate("main.pageScale", "Page scale")
 
                 onValueModified: function(newValue) {
@@ -3786,19 +3444,15 @@ T.ApplicationWindow {
     }
 
     // ============ GLOBAL HIDE KEYBOARD BUTTON ============
-    // Appears when a text input has focus (= keyboard should be showing).
-    // Keyboard.visible is unreliable on Android (goes false after 1s),
-    // so we check if the active focus item has a cursorPosition property
-    // (present on TextInput/TextArea but not on Text or Button).
+    // Shown while a text input has focus. Keyboard.visible is unreliable on Android
+    // (goes false after 1s), so test for cursorPosition (TextInput/TextArea only).
     property bool _textInputFocused: {
         var item = root.activeFocusItem
         if (!item) return false
         if (!("cursorPosition" in item)) return false
-        // Suppress when focus is inside a popup/dialog — the global button sits
-        // behind the modal overlay and can't be tapped. Dialogs with text inputs
-        // should provide their own hide-keyboard button (see HideKeyboardButton.qml).
-        // Walk the visual parent chain: popup content goes through the Overlay item,
-        // regular page content does not.
+        // Not inside a popup: the button sits behind the modal overlay, so dialogs
+        // bring their own (HideKeyboardButton.qml). Popup content is parented
+        // through the Overlay item; page content is not.
         var overlay = root.Overlay.overlay
         for (let p = item; p; p = p.parent) {
             if (p === overlay)
@@ -3817,7 +3471,7 @@ T.ApplicationWindow {
         height: Theme.scaled(36)
         radius: Theme.scaled(18)
         color: Theme.primaryColor
-        z: 9999  // Above everything
+        z: 9999
 
         Accessible.role: Accessible.Button
         Accessible.name: TranslationManager.translate("main.hidekeyboard", "Hide keyboard")
@@ -3837,8 +3491,8 @@ T.ApplicationWindow {
             id: hideKeyboardArea
             anchors.fill: parent
             onClicked: {
-                // Must clear focus BEFORE hiding keyboard, otherwise
-                // KeyboardAwareContainer sees focus + no keyboard and reopens it
+                // Clear focus BEFORE hiding, or KeyboardAwareContainer sees focus with
+                // no keyboard and reopens it
                 var window = globalHideKeyboardButton.Window.window
                 if (window && window.activeFocusItem)
                     window.activeFocusItem.focus = false
@@ -3905,8 +3559,7 @@ T.ApplicationWindow {
         var data = WidgetLibrary.getEntryData(entryId)
         if (!data || !data.type) return
 
-        // Theme entries generate their own color-grid thumbnail in C++;
-        // skip QML screenshot capture which would overwrite it
+        // Theme entries get a C++ color-grid thumbnail, which a capture would overwrite
         if (data.type === "theme") return
 
         libThumbFull.entryData = data
@@ -3918,7 +3571,6 @@ T.ApplicationWindow {
         libCaptureTimer.start()
     }
 
-    // Empty database + backups exist: ask user if they want to restore
     DecenzaDialog {
         id: emptyDatabaseDialog
         logName: "Empty database"

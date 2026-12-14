@@ -1,8 +1,7 @@
 import QtQuick
 import Decenza
 
-// Native data adapter for the shared equipment detail presentation. Existing
-// callers continue to use openFor(packageId).
+// Native data adapter for EquipmentInfoDialogView.
 EquipmentInfoDialogView {
     id: root
 

@@ -2,13 +2,6 @@ import QtQuick
 import Decenza
 
 // One tappable keyword chip in the Shot History search Keywords sheet.
-//
-// The keyword string is declared ONCE, on `keyword`, and from there feeds the
-// visible label, the accessible name, and whatever the handler inserts. This
-// used to be eleven hand-copied Rectangle blocks, each restating its keyword in
-// three separate places — a typo in any one of the three was invisible, because
-// nothing compared them.
-//
 // `picked` carries no parameter on purpose: a signal argument named `keyword`
 // would shadow the property inside the handler. Read `keyword` there instead.
 Rectangle {

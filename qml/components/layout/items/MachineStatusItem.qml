@@ -5,12 +5,9 @@ import Decenza
 LayoutWidgetItem {
     id: root
 
-    // Per-instance display mode (composable-status-bar): "text" (default, status
-    // dot + text) or "icon" (DE1 icon ahead of the text). Read from stored props.
+    // composable-status-bar: "text" (dot + text) or "icon".
     readonly property string displayMode: (modelData && modelData.displayMode) ? modelData.displayMode : "text"
 
-    // Per-instance color override. "default"/unset keeps the dynamic phase color
-    // (statusColor); a named choice forces a static tint over every phase.
     readonly property string colorChoice: (modelData && modelData.color) ? modelData.color : "default"
     readonly property color readoutColor: WidgetColor.resolve(colorChoice, root.statusColor)
 

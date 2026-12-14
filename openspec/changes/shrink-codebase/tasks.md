@@ -54,7 +54,7 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 - [x] 2.9 `src/network`
 - [x] 2.10 `src/ai`
 - [x] 2.11 `src/remote` and the remaining `src/` directories
-- [ ] 2.12 `qml/`, keeping labels on anonymous items
+- [x] 2.12 `qml/`, keeping labels on anonymous items
 
 ## 3. Dead code
 

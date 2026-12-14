@@ -1,8 +1,6 @@
-// The colour-category, colour-swatch and preset-theme Repeater delegates read this
-// file's ids (`themesTab`, `colorRepeater`, `presetRepeater`); Bound makes them
-// statically resolvable. Each declares every injected role it uses required in the
-// same edit -- without that, Bound stops role injection and the whole colour list and
-// preset row render blank at RUNTIME, silently.
+// Bound lets the colour-category, swatch and preset delegates resolve this file's ids.
+// Each must declare every injected role it uses required, or Bound stops role injection
+// and the colour list and preset row render blank at runtime, silently.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -193,7 +191,6 @@ KeyboardAwareContainer {
         }
     }
 
-    // Currently selected color for editing
     property string selectedColorName: "primaryColor"
     property color selectedColorValue: Theme.primaryColor
     property string editingPalette: ThemeManagementService.darkMode ? "dark" : "light"
@@ -205,7 +202,6 @@ KeyboardAwareContainer {
     property bool hasPaletteDraft: false
     property bool lastServiceDarkMode: ThemeManagementService.darkMode
 
-    // Color definitions with display names and categories
     property var colorDefinitions: [
         { category: TranslationManager.translate("settings.themes.category.coreui", "Core UI"), colors: [
             { name: "backgroundColor", display: TranslationManager.translate("settings.themes.color.backgroundColor", "Background") },
@@ -266,7 +262,7 @@ KeyboardAwareContainer {
         ]}
     ]
 
-    // Bumped when editing palette changes, to force swatch re-evaluation
+    // Bumped when the editing palette changes, to re-evaluate swatches
     property int _paletteVersion: 0
 
     function copyServicePalettes() {
@@ -336,11 +332,11 @@ KeyboardAwareContainer {
     }
 
     function getColorValue(colorName) {
-        var _v = _paletteVersion  // reactive dependency
+        var _v = _paletteVersion  // binding dependency
         return colorDraftValue(colorName)
     }
 
-    // Guard to prevent intermediate color changes during selection
+    // Suppresses onColorChanged while a colour is set programmatically
     property bool _selecting: false
 
     function selectColor(colorName) {
@@ -352,7 +348,7 @@ KeyboardAwareContainer {
         _selecting = false
     }
 
-    // Guard to prevent hex / colorEditor feedback loop
+    // Breaks the hex field / colorEditor feedback loop
     property bool _updatingFromHex: false
 
     function applyColorChange(newColor) {
@@ -376,7 +372,7 @@ KeyboardAwareContainer {
 
     readonly property string editorViewId: ThemeManagementService.newRequestId()
 
-    // Signal to request opening save theme dialog (handled by parent)
+    // Handled by the parent
     signal openSaveThemeDialog()
     signal themeOperationFailed(string message)
     onVisibleChanged: ThemeManagementService.setEditorVisible(editorViewId, visible)
@@ -441,7 +437,7 @@ KeyboardAwareContainer {
             Layout.topMargin: Theme.spacingSmall
             spacing: Theme.spacingMedium
 
-            // Left panel - Color list
+            // Left panel: colour list
             SettingsCard {
                 searchId: "themeColors"
                 title: TranslationManager.translate("settings.search.themeColorsTitle", "Theme Colors")
@@ -518,7 +514,7 @@ KeyboardAwareContainer {
 
             }
 
-            // Right panel - Color editor (flickable)
+            // Right panel: colour editor
             SettingsCard {
                 searchId: "saveTheme"
                 title: TranslationManager.translate("settings.search.saveThemeTitle", "Save Theme")
@@ -640,7 +636,7 @@ KeyboardAwareContainer {
                             Layout.fillWidth: true
                             Layout.preferredHeight: Theme.scaled(140)
 
-                            // Guard to prevent saving during initialization
+                            // Set a tick after onCompleted so the initial setColor() is not an edit
                             property bool initialized: false
 
                             Component.onCompleted: {
@@ -677,7 +673,7 @@ KeyboardAwareContainer {
                             onClicked: themesTab.discardPaletteDraft()
                         }
 
-                        // Preset themes - wrapping flow
+                        // Preset themes
                         Flow {
                             Layout.fillWidth: true
                             spacing: Theme.spacingSmall
@@ -732,7 +728,6 @@ KeyboardAwareContainer {
                                         }
                                     }
 
-                                    // Delete button for user themes
                                     Rectangle {
                                         id: deleteBtn
                                         visible: !presetChip.modelData.isBuiltIn
@@ -771,7 +766,7 @@ KeyboardAwareContainer {
                                 }
                             }
 
-                            // Save current theme button
+                            // Save current theme
                             Rectangle {
                                 height: Theme.scaled(36)
                                 width: saveText.width + 24
@@ -800,7 +795,6 @@ KeyboardAwareContainer {
                             }
                         }
 
-                        // Random theme button
                         AccessibleButton {
                             id: randomThemeBtn
                             Layout.fillWidth: true

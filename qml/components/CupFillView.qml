@@ -2,10 +2,6 @@ import QtQuick
 import QtCanvas2D
 import Decenza
 
-// Animated cup-fill visualization for espresso extraction.
-// Uses 3D-rendered cup images (background + overlay) with procedural coffee rendering.
-// Overlay composited with lighten (MAX) blend via GPU shader.
-//
 // Layer stack:
 //   1. BackGround.png — cup back, interior, handle
 //   2. Coffee Canvas (masked by Mask.png) — liquid fill, crema, waves
@@ -23,15 +19,12 @@ Item {
     property real currentPressure: 0
     property real goalPressure: 0
     property real goalFlow: 0
-    // An americano or long black's added water (recipe-drink-sequence). Non-zero
-    // only for a drink in the cup view; latched below so the drink keeps its full
-    // size after the flag that supplied it clears.
+    // An americano or long black's added water (recipe-drink-sequence); latched
+    // below so the drink keeps its full size after the source flag clears.
     property real waterTarget: 0
-    // The scale's flow: the DE1 reports no group flow while hot water pours, so
-    // the water's stream is driven by this.
+    // The scale's flow: the DE1 reports no group flow while hot water pours.
     property real waterFlow: 0
 
-    // Tracking color: green = on track, yellow = drifting, red = way off
     readonly property bool hasGoal: (goalPressure > 0 || goalFlow > 0) &&
         phase !== MachineState.Phase.EspressoPreheating
     readonly property color trackColor: {
@@ -44,23 +37,15 @@ Item {
     }
 
     // ---- Post-shot hold ----
-    // The cup keeps showing what it drew until this view is destroyed by
-    // navigation — the espresso page stays mounted for the stop-overlay window
-    // after the machine has already left the espresso cycle, and without the
-    // latch below the fill collapses to 0 the moment phase reaches Ready.
-    // The hold needs no expiry: StackView.replace() destroys the view, so
-    // "until the screen changes" is this instance's lifetime. Two things end it
-    // early, both deliberate — a *new* cycle on a surviving instance (handled
-    // below), and the user toggling to the chart and back, which destroys and
-    // recreates the view via EspressoPage's Loader and so starts a fresh
-    // instance with nothing latched.
-    // Phase predicates as functions, not bindings: onPhaseChanged below needs
-    // each one for two different phase values (the new one and the previous).
-    // Spelled out rather than tested as an ordinal range — every C++ site that
-    // asks the same question enumerates the four values (machinestate.cpp's
-    // isInEspresso, profilemanager.cpp, mcptools_control.cpp), and a range here
-    // would silently change meaning if a phase were ever inserted between
-    // EspressoPreheating and Ending, with nothing failing.
+    // The espresso page stays mounted for the stop-overlay window after the
+    // machine leaves the cycle; without this latch the fill collapses to 0 at
+    // Ready. No expiry is needed: navigation destroys the view. A new cycle on
+    // a surviving instance ends it, and so does toggling to the chart and back
+    // (EspressoPage's Loader recreates the view).
+    // Functions, not bindings: onPhaseChanged tests both the new and previous
+    // phase. Enumerated rather than an ordinal range, like every C++ site that
+    // asks this (machinestate.cpp's isInEspresso, profilemanager.cpp,
+    // mcptools_control.cpp), so an inserted phase cannot silently change it.
     function isExtractionPhase(p) {
         return p === MachineState.Phase.Preinfusion
             || p === MachineState.Phase.Pouring
@@ -77,12 +62,8 @@ Item {
     property bool extractionSeen: false
     property real heldWeight: 0
     readonly property bool holding: extractionSeen && !inEspressoCycle
-    // Everything drawn reads this, never currentWeight — it closes both blank
-    // paths at once (the phase gate in cupGeometry() and the weight guards in
-    // the two canvases), so the cup also survives being lifted off the scale.
-    // This is the only place that deliberately shows a weight the scale is no
-    // longer reporting, and only while holding: the cup is a picture of the
-    // shot, not a live instrument.
+    // Everything drawn derives from this, never currentWeight, so the held cup
+    // also survives being lifted off the scale.
     readonly property real displayWeight: holding ? heldWeight : currentWeight
 
     // ---- A drink's water ----
@@ -91,10 +72,9 @@ Item {
     // espresso (which tares again). Coffee is held at its peak while water pours.
     readonly property bool waterPhase: phase === MachineState.Phase.HotWater
     property real waterWeight: 0
-    // The hot-water tare lands ~200 ms into the pour and re-bases the reading to
-    // zero; until it does, the reading still carries what was in the cup before
-    // (an americano's shot), so the water is the rise above the reading at the
-    // water's start. A reading that drops below that start is the tare landing.
+    // The hot-water tare lands ~200 ms into the pour; until then the reading
+    // still carries an americano's shot, so the water is the rise above the
+    // start reading. A drop below that start is the tare landing.
     property real waterStartReading: 0
     property bool waterTared: false
     property real latchedWaterTarget: 0
@@ -105,9 +85,8 @@ Item {
     readonly property real drinkTarget: targetWeight + latchedWaterTarget
     readonly property real waterShare: liquidWeight > 0 ? waterWeight / liquidWeight : 0
     readonly property real streamFlow: waterPhase ? Math.max(currentFlow, waterFlow) : currentFlow
-    // How full the cup looks. By weight a shot is ~10% of an americano and would
-    // barely move, so a drink is drawn half coffee, half water, each filling its
-    // half by its own progress. The weight text still reports the real grams.
+    // By weight a shot is ~10% of an americano and would barely show, so a
+    // drink is drawn half coffee, half water, each by its own progress.
     readonly property real visualFill: {
         if (latchedWaterTarget <= 0)
             return drinkTarget > 0 ? Math.min(liquidWeight / drinkTarget, 1.0) : 0
@@ -117,21 +96,14 @@ Item {
     }
     onWaterTargetChanged: { if (waterTarget > 0) latchedWaterTarget = waterTarget }
 
-    // heldWeight tracks the peak weight seen since flow began, rather than
-    // being sampled once when the cycle ends. A single boundary sample had two
-    // defects, and peak-tracking removes both:
-    //   - The puck keeps dripping after the stop, and the saved yield includes
-    //     it (finalWeight in maincontroller.cpp comes from the post-settling
-    //     weight, and settling runs for up to ~10 s). A boundary sample froze
-    //     the cup several grams below the number the shot record, the review
-    //     page and the page's own live readout all report — visibly so, since
-    //     that readout sits beside the cup.
-    //   - Lifting the cup drives the scale negative. A boundary sample taken at
-    //     that instant froze a negative weight for the rest of the view's life,
-    //     turning a transient into a permanently empty cup that putting the cup
-    //     back could no longer fix.
-    // Tracking only once extraction has been seen keeps a pre-flow residual
-    // reading (an untared cup during preheat) out of the peak.
+    // heldWeight is the peak since flow began, not a sample at cycle end:
+    //   - the puck drips after the stop and the saved yield includes it
+    //     (finalWeight in maincontroller.cpp is post-settling, up to ~10 s), so
+    //     an end sample sits grams below the readout beside the cup;
+    //   - lifting the cup drives the scale negative, and an end sample taken
+    //     then would freeze an empty cup.
+    // Waiting for extraction keeps a pre-flow residual (an untared cup during
+    // preheat) out of the peak.
     onCurrentWeightChanged: {
         if (waterPhase) {
             if (!waterTared && currentWeight < waterStartReading - 0.5)
@@ -147,8 +119,7 @@ Item {
     property int previousPhase: -1
     onPhaseChanged: {
         if (isEspressoCycle(phase) && !isEspressoCycle(previousPhase)) {
-            // Entering a cycle — discard any frame held from the previous shot,
-            // unless this espresso joins a long black's water.
+            // Keep the water only when this espresso joins a long black's.
             extractionSeen = false
             heldWeight = 0
             if (!waterFirst || waterTarget <= 0) {
@@ -170,15 +141,13 @@ Item {
     }
 
     Component.onCompleted: {
-        // Seed the phase tracking, and latch immediately when the view is
-        // created mid-shot (switching from the chart view during extraction) —
-        // onPhaseChanged would otherwise not run until the next transition.
+        // Created mid-shot (switched from the chart): onPhaseChanged would not
+        // run until the next transition.
         previousPhase = phase
         if (isExtractionPhase(phase))
             extractionSeen = true
-        // Opened while water pours: a long black's first step (the espresso is
-        // still to come), or the user switching to the cup during an americano's
-        // water, whose finished shot is drawn at its target. Either way the
+        // Opened while water pours: a long black's first step, or an
+        // americano's water, whose finished shot is drawn at its target. The
         // reading is past its tare by now.
         if (waterPhase) {
             waterTared = true
@@ -199,12 +168,8 @@ Item {
         id: animTimer
         interval: 33
         repeat: true
-        // Stays false through the post-shot hold — inEspressoCycle is already
-        // false there — so nothing animates while the cup is held, rather than
-        // repainting for the whole post-shot window (the stop overlay, plus
-        // however long SAW settling delays the save behind it). The held cup
-        // can still redraw when late drip raises the peak; that is data
-        // arriving, not animation.
+        // False through the post-shot hold (inEspressoCycle is false there),
+        // so the held cup redraws only when late drip raises the peak.
         running: root.streamFlow > 0.1 ||
                  (root.liquidWeight > 0 && (root.inEspressoCycle || root.waterPhase))
         onTriggered: {
@@ -218,27 +183,23 @@ Item {
         }
     }
 
-    // Repaint on liquidWeight, not currentWeight: during a hold it changes only
-    // when late drip raises the held peak, not on every scale sample. While
-    // animTimer runs, its next tick (<= 33 ms) draws the new weight anyway.
+    // liquidWeight, not currentWeight: during a hold it changes only when late
+    // drip raises the peak, not on every scale sample.
     onLiquidWeightChanged: { if (!animTimer.running) { liquidCanvas.requestPaint(); effectsCanvas.requestPaint() } }
-    // Redraw once when the hold begins, so the frame comes from the held state
-    // rather than whatever the last live paint left behind.
     onHoldingChanged:       { liquidCanvas.requestPaint(); effectsCanvas.requestPaint() }
     onTargetWeightChanged:  { liquidCanvas.requestPaint(); effectsCanvas.requestPaint() }
     // Skipped while holding: the DE1 keeps streaming samples at idle, and
     // nothing the flow value feeds is drawn once the cup is held.
     onCurrentFlowChanged:   { if (!animTimer.running && !holding) { liquidCanvas.requestPaint(); effectsCanvas.requestPaint() } }
 
-    // Cup image dimensions (aspect ratio 701:432, scaled to 80%)
     readonly property real cupScale: 0.8
     readonly property real cupAspect: 701.0 / 432.0
     readonly property real cupDisplayW: Math.min(width, height * cupAspect) * cupScale
     readonly property real cupDisplayH: cupDisplayW / cupAspect
     readonly property real cupX: (width - cupDisplayW) / 2 + Theme.scaled(30)
-    readonly property real cupY: height - cupDisplayH  // bottom-anchored
+    readonly property real cupY: height - cupDisplayH
 
-    // Shared geometry (computed from cup image proportions, used by both canvases)
+    // Proportions of the cup image; shared by both canvases.
     function cupGeometry(w, h) {
         var cx = w * 0.44
         var rimCy = h * 0.06
@@ -249,13 +210,9 @@ Item {
         var botOvalH = h * 0.04
         var cupH = botCy - rimCy
 
-        // Only show fill during or after extraction. Pre-flow phases like
-        // EspressoPreheating render empty regardless of weight — the
-        // stale-residual case is solved at the source in MachineState
-        // (see m_hotWaterFrozenWeight clearing on cycle entry).
-        // extractionSeen carries the "after" half: once coffee has been drawn
-        // on this view, the fill survives the phase leaving the cycle. With
-        // nothing latched, a resting cup on the scale still renders empty.
+        // Fill only during or after extraction, so a resting cup on the scale
+        // renders empty. The stale-residual case is solved in MachineState
+        // (m_hotWaterFrozenWeight cleared on cycle entry).
         var hasExtraction = root.extractionPhase || root.extractionSeen
             || root.waterPhase || root.waterWeight > 0
         var fillRatio = hasExtraction ? root.visualFill : 0
@@ -274,9 +231,8 @@ Item {
         }
     }
 
-    // The liquid's vertical gradient, stop by stop. Pure coffee is the espresso
-    // palette; added water moves it toward a diluted brown by the water share, and
-    // water with no coffee yet (a long black's first step) is pale and clear.
+    // Added water moves the espresso palette toward the diluted one by the
+    // water share; water with no coffee yet (a long black's first step) is clear.
     readonly property var espressoStops: ["#140600", "#1E0A00", "#3A1808", "#5A2E14",
                                           "#7A4422", "#a86e3e", "#c08050"]
     readonly property var dilutedStops: ["#4A2610", "#5A3016", "#74421F", "#8E5A2E",
@@ -290,7 +246,7 @@ Item {
         return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1)
     }
 
-    // Helper: draw front half of an ellipse arc (PI to 2*PI)
+    // Front half of an ellipse (PI to 2*PI)
     function frontArc(ctx, cx, cy, rx, ry, steps, asMove) {
         for (let i = 0; i <= steps; i++) {
             let a = Math.PI + (Math.PI * i / steps)
@@ -301,10 +257,7 @@ Item {
         }
     }
 
-    // ================================================================
-    // Composite layer: background + masked coffee + effects
-    // Lighten-blended with overlay via GPU shader
-    // ================================================================
+    // Background + masked coffee, lighten-blended with the overlay
     Item {
         id: compositeLayer
         x: root.cupX
@@ -321,7 +274,6 @@ Item {
             fragmentShader: "qrc:/shaders/cup_lighten.frag.qsb"
         }
 
-        // Sub-layer 1: Cup background image
         Image {
             anchors.fill: parent
             source: "qrc:/CoffeeCup/BackGround.png"
@@ -329,7 +281,6 @@ Item {
             fillMode: Image.Stretch
         }
 
-        // Sub-layer 2: Coffee liquid (masked to cup interior)
         Item {
             id: maskedCoffee
             anchors.fill: parent
@@ -364,13 +315,8 @@ Item {
                     var g = root.cupGeometry(w, h)
                     var N = 36
 
-                    // Only show coffee once there is weight to show, AND only
-                    // once the gate above has allowed a fill. Without the
-                    // second test the +0.12 crema boost below turns a zero
-                    // fillRatio into a 12%-full cup, so a resting cup's weight
-                    // drew coffee in exactly the pre-flow case the gate exists
-                    // to prevent. Pre-existing; the gate was load-bearing but
-                    // never actually reached this far.
+                    // The fillRatio test matters: the +0.12 crema boost below
+                    // would turn a gated zero fill into a 12%-full cup.
                     if (root.liquidWeight <= 0 || g.fillRatio <= 0) return
 
                     // Shift fill forward so coffee appears with crema at first weight
@@ -384,7 +330,7 @@ Item {
                     var waveAmp = root.streamFlow > 0.1 ? h * 0.006 : 0
                     var wSteps = 36
 
-                    // Liquid body — uses same effectiveFillTopY as crema
+                    // Liquid body
                     var liqVertGrad = ctx.createLinearGradient(0, g.botCy + g.botOvalH, 0, effectiveFillTopY)
                     var stops = [0, 0.15, 0.35, 0.55, 0.75, 0.9, 1.0]
                     for (let si = 0; si < stops.length; si++)
@@ -560,11 +506,9 @@ Item {
 
     }
 
-    // ================================================================
-    // Effects layer (outside lighten blend — portafilter, stream, steam, glow)
-    // Extended above the cup so the stream can enter from off-screen
-    // ================================================================
-    readonly property real effectsExtra: root.cupY  // extra space above cup
+    // Effects, outside the lighten blend; extended above the cup so the stream
+    // enters from off-screen.
+    readonly property real effectsExtra: root.cupY
     Canvas2D {
         id: effectsCanvas
         contextType: "2d"
@@ -581,25 +525,24 @@ Item {
                 var w = effectsCanvas.width
                 var canvasH = effectsCanvas.height
                 var cupH = root.cupDisplayH
-                var yOff = root.effectsExtra  // offset: cup geometry starts at yOff
+                var yOff = root.effectsExtra
                 ctx.reset()
                 ctx.clearRect(0, 0, w, canvasH)
                 if (w < 1 || cupH < 1) return
 
                 var g = root.cupGeometry(w, cupH)
-                // Shift all geometry down by yOff to align with cup image
                 g.rimCy += yOff
                 g.botCy += yOff
-                // Match the visual fill level used by the liquid canvas (+0.12 boost)
+                // Same boost as liquidCanvas
                 var effectiveFillRatio = Math.min(g.fillRatio + 0.12, 1.0)
                 var effectiveFillH = effectiveFillRatio * g.interiorH
                 var effectiveFillTopY = g.botCy - effectiveFillH
                 var N = 36
 
-                // ---- Stream from above (during extraction) ----
+                // ---- Stream ----
                 if (g.isPouring && root.streamFlow > 0.3 && (root.liquidWeight > 0 || root.waterPhase)
                         && g.fillRatio < 1.0) {
-                    let streamTopY = 0  // enters from top of screen
+                    let streamTopY = 0
                     let cupFloorY = g.botCy - g.botOvalH - cupH * 0.02
                     let streamBot = root.liquidWeight > 0 ? Math.min(effectiveFillTopY, cupFloorY) : cupFloorY
                     let streamLen = Math.max(streamBot - streamTopY, cupH * 0.01)
@@ -627,7 +570,6 @@ Item {
                     ctx.closePath()
                     let stGrad = ctx.createLinearGradient(0, streamTopY, 0, streamBot)
                     if (root.waterPhase) {
-                        // Water: the espresso stream's column, in a pale glassy tint.
                         stGrad.addColorStop(0, Qt.rgba(0.82, 0.90, 0.97, 0.55))
                         stGrad.addColorStop(0.15, Qt.rgba(0.78, 0.87, 0.96, 0.65))
                         stGrad.addColorStop(0.4, Qt.rgba(0.74, 0.84, 0.94, 0.72))
@@ -734,27 +676,12 @@ Item {
                         }
                     }
                 }
-
-                // ---- Completion glow (disabled — tracking color still computed above) ----
-                // if (root.displayWeight >= root.targetWeight && root.targetWeight > 0) {
-                //     ctx.shadowColor = Theme.successColor
-                //     ctx.shadowBlur = cupH * 0.06
-                //     ctx.strokeStyle = Theme.successColor
-                //     ctx.lineWidth = Math.max(1, cupH * 0.005)
-                //     ctx.beginPath()
-                //     ctx.moveTo(g.cx - g.cupW, g.rimCy)
-                //     ctx.lineTo(g.cx + g.cupW, g.rimCy)
-                //     ctx.stroke()
-                //     ctx.shadowBlur = 0
-                // }
             }
         }
 
-    // ================================================================
-    // Weight text overlay
-    // ================================================================
+    // Weight text
     Column {
-        x: root.cupX + root.cupDisplayW * 0.44 - width / 2  // centered on cup's cx (44%)
+        x: root.cupX + root.cupDisplayW * 0.44 - width / 2  // cupGeometry's cx
         y: root.cupY + root.cupDisplayH * 0.55 - height / 2
         spacing: Theme.scaled(2)
 

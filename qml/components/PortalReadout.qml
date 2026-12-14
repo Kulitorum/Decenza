@@ -7,9 +7,8 @@ Rectangle {
     implicitHeight: valueText.implicitHeight + Theme.scaled(14)
     color: Theme.cardBackgroundColor
     radius: Theme.cardRadius
-    // The settings panel receives PORTAL state through the host-owned
-    // Connections service. Other existing native/remote readouts keep using
-    // the established BelkaPortal facade.
+    // Set by the settings panel, from the host-owned Connections service; other
+    // readouts use the BelkaPortal facade.
     property var portalState: null
     readonly property string sourceState: portalState ? portalState.state : BelkaPortal.state
     readonly property bool sourceHasReading: portalState ? portalState.hasReading : BelkaPortal.hasReading

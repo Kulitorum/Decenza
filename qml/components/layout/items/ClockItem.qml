@@ -2,20 +2,14 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Current-time readout. Like the other status readouts it supports a per-instance
-// display mode: "text" (default) or "icon" (a clock icon shown with the time —
-// beside it in a bar, above it in center zones).
-// Respects the 12/24-hour setting and updates every second.
+// Display mode "text" or "icon" (beside the time in a bar, above it in center zones).
 LayoutWidgetItem {
     id: root
 
     readonly property string displayMode: (modelData && modelData.displayMode) ? modelData.displayMode : "text"
 
-    // Per-instance color override; "default"/unset keeps the theme text color.
-    // See WidgetColor for the shared palette used by all readout widgets.
     readonly property string colorChoice: (modelData && modelData.color) ? modelData.color : "default"
 
-    // Re-evaluated each second by the timer below.
     property string timeText: ""
     function _refresh() {
         timeText = Theme.clockTime(new Date())

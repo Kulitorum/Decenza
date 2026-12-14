@@ -1,6 +1,5 @@
 // `layer.effect` declares an inline component, so ids from this file are not statically
-// resolvable inside it without this pragma. No delegate in this file takes model roles,
-// so no `required property` is needed — see PresetPillRow.qml for the case that does.
+// resolvable inside it without this pragma. No delegates here, so no `required property`.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -11,8 +10,7 @@ import Decenza
 LayoutWidgetItem {
     id: root
 
-    // Only ever rendered compact: in a centre zone LayoutItemDelegate compiles Sleep to a
-    // CustomItem tile (LayoutActions.compiledTile) instead of loading this file.
+    // Compact only: in a centre zone Sleep compiles to a CustomItem tile (LayoutActions.compiledTile).
     readonly property string longPressAction: LayoutActions.sleepLongPressAction(modelData)
     readonly property bool showIcon: LayoutActions.sleepOption(modelData, "showIcon")
     readonly property bool machineAsleep: LayoutActions.machineIsAsleep()

@@ -290,14 +290,8 @@ SharedDecenzaDialog {
 
     contentItem: Item {
         id: contentRoot
-        // Size to the active mode's inner ColumnLayout. NOTE: reference
-        // formColumn (the layout), not formContainer (the KeyboardAwareContainer)
-        // — the container's child fills it via anchors, so the container's own
-        // implicitHeight is 0 and the dialog would collapse to just the header.
-        //
-        // Form mode is CAPPED at a fraction of the screen and the fields scroll
-        // inside (a grinder+basket package has enough fields to overflow a short
-        // screen); the pinned header keeps Cancel/Save reachable without scrolling.
+        // Not formContainer's implicitHeight: its child fills it via anchors, so
+        // it is 0. Form mode is capped and its fields scroll under the pinned header.
         readonly property real formCap: (root.parent ? root.parent.height : root.equipmentStyle.dialogStyle.scaled(640)) * 0.85
         readonly property real formNatural: formHeader.implicitHeight + fieldsColumn.implicitHeight
                                             + 3 * root.equipmentStyle.spacingMedium
@@ -328,18 +322,14 @@ SharedDecenzaDialog {
                 model: root.packages
                 RowLayout {
                     id: pkgRow
-                    // Declare modelData required so the Repeater assigns the
-                    // QVariantMap element: inside this Dialog-content delegate the
-                    // implicit context modelData/index did NOT resolve (rows
-                    // rendered blank; index threw ReferenceError). A required
-                    // property is bound by the view, so pkg gets the real package.
+                    // Required: the implicit context modelData does not resolve
+                    // inside this Dialog-content delegate.
                     required property var modelData
                     readonly property var pkg: modelData || ({})
                     Layout.fillWidth: true
                     spacing: root.equipmentStyle.spacingSmall
 
-                    // Select-this-package row — shows the package NAME only
-                    // (burrs/grinder identity live in the info popup).
+                    // Select-this-package button
                     SharedEquipmentDialogButton {
                         equipmentStyle: root.equipmentStyle
                         Layout.fillWidth: true
@@ -352,7 +342,7 @@ SharedDecenzaDialog {
                         onClicked: root.selectPackage(pkgRow.modelData)
                     }
 
-                    // Info: show this package's full contents.
+                    // Info button
                     SharedEquipmentDialogButton {
                         equipmentStyle: root.equipmentStyle
                         Layout.preferredHeight: root.equipmentStyle.dialogStyle.scaled(44)
@@ -414,7 +404,6 @@ SharedDecenzaDialog {
                 anchors.margins: root.equipmentStyle.spacingMedium
                 spacing: root.equipmentStyle.spacingMedium
 
-                // The same responsive title/actions layout as the inventory page.
                 SharedSectionHeader {
                     id: formHeader
                     Layout.fillWidth: true
@@ -446,8 +435,6 @@ SharedDecenzaDialog {
                     }
                 }
 
-                // Explains the disabled Save when the entered gear already exists
-                // (e.g. the create form was pre-filled and nothing was changed yet).
                 Text {
                     Layout.fillWidth: true
                     visible: root.duplicateOfId > 0
@@ -459,9 +446,7 @@ SharedDecenzaDialog {
                     Accessible.name: text
                 }
 
-                // A save REFUSED by storage. Pinned with the header so it can't be
-                // scrolled out of sight, and the dialog stays open behind it so the
-                // user's input is preserved.
+                // A save refused by storage; outside the scroll area so it stays visible.
                 Text {
                     Layout.fillWidth: true
                     visible: root.saveError !== ""
@@ -473,8 +458,6 @@ SharedDecenzaDialog {
                     Accessible.name: text
                 }
 
-                // Scrollable field area — a grinder+basket package has enough fields
-                // to overflow a short screen.
                 ScrollView {
                     id: formScroll
                     Layout.fillWidth: true
@@ -488,8 +471,7 @@ SharedDecenzaDialog {
                         width: formScroll.availableWidth
                         spacing: root.equipmentStyle.spacingMedium
 
-                        // User-editable label (add-equipment-packages 4b.1). Blank uses the
-                        // derived "{brand} {model}"; set it to a kit name like "Espresso setup".
+                        // Package name (add-equipment-packages 4b.1). Blank = "{brand} {model}".
                         SharedEquipmentSuggestionField {
                             id: nameField
                             equipmentStyle: root.equipmentStyle
@@ -502,8 +484,7 @@ SharedDecenzaDialog {
                             onTextEdited: function(t) { root.fName = t }
                         }
 
-                        // Blocks Save when the entered name already belongs to another
-                        // in-inventory package (block-duplicate-active-names).
+                        // Duplicate-name warning (block-duplicate-active-names)
                         Text {
                             Layout.fillWidth: true
                             visible: root.nameDuplicateOfId > 0
@@ -515,8 +496,6 @@ SharedDecenzaDialog {
                             Accessible.name: text
                         }
 
-                        // Related fields share a row where space permits; narrow forms
-                        // keep each label and input at full width.
                         GridLayout {
                             objectName: "sharedEquipmentGrinderFields"
                             Layout.fillWidth: true
@@ -577,8 +556,7 @@ SharedDecenzaDialog {
                             onSuggestionSelected: function(t) { root.fBurrs = t }
                         }
 
-                        // --- Basket (optional) — vendor-first, two-level (add-basket-equipment).
-                        //     Brand + model share a row, mirroring the grinder pair above.
+                        // --- Basket (optional, add-basket-equipment) ---
                         GridLayout {
                             objectName: "sharedEquipmentBasketFields"
                             Layout.fillWidth: true
@@ -597,7 +575,6 @@ SharedDecenzaDialog {
                                 text: root.fBasketBrand
                                 suggestions: root.basketBrandSuggestions()
                                 onTextEdited: function(t) {
-                                    // Changing the brand invalidates the model (it belongs to a brand).
                                     if (t !== root.fBasketBrand) root.fBasketModel = ""
                                     root.fBasketBrand = t
                                 }
@@ -618,15 +595,13 @@ SharedDecenzaDialog {
                                 accessibleName: label
                                 text: root.fBasketModel
                                 suggestions: root.basketModelSuggestions()
-                                // Differentiator subtitle keeps similar models legible.
                                 descriptions: root.basketModelDescriptions()
                                 onTextEdited: function(t) { root.fBasketModel = t }
                                 onSuggestionSelected: function(t) { root.fBasketModel = t }
                             }
                         }
 
-                        // --- Puck prep (optional) — checkbox flags (add-puckprep-equipment).
-                        //     All unchecked = no puck prep. ---
+                        // --- Puck prep (optional, add-puckprep-equipment) ---
                         Text {
                             Layout.fillWidth: true
                             Layout.topMargin: root.equipmentStyle.spacingSmall
@@ -666,18 +641,16 @@ SharedDecenzaDialog {
         root.equipmentStyle.keyboardInteraction.commitRequested()
         if (!canSave) return
         var fields = {
-            // Blank name -> storage derives "{brand} {model}" on create, or clears
-            // the custom label (display falls back to brand+model) on edit.
+            // Blank: storage derives "{brand} {model}" on create, clears the label on edit.
             "name": fName.trim(),
             "grinderBrand": fBrand.trim(),
             "grinderModel": fModel.trim(),
             "grinderBurrs": fBurrs.trim(),
-            // Blank basket brand+model -> no basket (storage clears any existing one).
+            // Blank basket brand+model clears any existing basket.
             "basketBrand": fBasketBrand.trim(),
             "basketModel": fBasketModel.trim()
         }
-        // Puck-prep flags as namespaced keys (storage builds the canonical form;
-        // all-false clears any existing puck prep).
+        // All-false clears any existing puck prep.
         for (let i = 0; i < puckPrepRows.length; ++i)
             fields["puckPrep_" + puckPrepRows[i].key] = !!fPuck[puckPrepRows[i].key]
         if (formMode === "edit" && editPackageId > 0) {

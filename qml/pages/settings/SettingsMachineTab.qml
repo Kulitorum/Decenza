@@ -1,9 +1,6 @@
-// The extraction-view Repeater delegate reads this file's `extractionViewCard` id;
-// Bound makes it statically resolvable. It and the charging-mode and refill-kit
-// delegates each declare the injected role they use required in the same edit (`model`
-// for the ListModel-backed extraction-view list, `modelData` for the other two) --
-// without that, Bound stops role injection and all three option rows render blank at
-// RUNTIME, silently.
+// The extraction-view delegate reads `extractionViewCard`; Bound makes it resolvable.
+// It and the charging-mode and refill-kit delegates declare their injected role required
+// (`model` / `modelData`), or all three option lists render blank at RUNTIME, silently.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -16,7 +13,6 @@ KeyboardAwareContainer {
     textFields: [manualCityField]
     targetFlickable: contentFlickable
 
-    // Local properties
     readonly property int postShotReviewTimeout: Number(RecipeContext.preferences.postShotReviewTimeout ?? 31)
     readonly property bool configurePageScaleEnabled: appPreferenceWrite.displayedValue(
         "configurePageScale", machineTab.scalarPreference("app.configurePageScale", Theme.configurePageScaleEnabled))
@@ -29,9 +25,8 @@ KeyboardAwareContainer {
 
     property var pendingThemeRequests: ({})
 
-    // Maintenance card actions. Tabs load through a Loader, which breaks `root`
-    // id resolution, so we emit signals that SettingsPage forwards to the global
-    // navigation functions (mirrors the themes tab's openSaveThemeDialog).
+    // Tabs load through a Loader, which breaks `root` id resolution, so SettingsPage
+    // forwards these as AppShell signals.
     signal openDescaling()
     signal openTransport()
 
@@ -382,16 +377,10 @@ KeyboardAwareContainer {
                         font.pixelSize: Theme.scaled(12)
                     }
 
-                    // Two settings, not one three-way choice: they answer
-                    // different questions and compose. "Keep warm when idle"
-                    // is the baseline; "Let the recipe decide" is whether an
-                    // active recipe's pitcher may override it.
-                    //
-                    // Each carries a caption because neither name says what
-                    // it DOES to the boiler, and the pair's combined effect is
-                    // the part users get wrong. The captions are the same
-                    // sentences as the manual's four-state table, in the
-                    // reader's own two rows rather than as a grid.
+                    // Two settings, not one three-way choice: "Keep warm when idle" is the baseline; "Let
+                    // the recipe decide" is whether an active recipe's pitcher may override it. Each has a
+                    // caption because neither name says what it does to the boiler; the captions match the
+                    // manual's four-state table.
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: Theme.scaled(2)
@@ -417,8 +406,7 @@ KeyboardAwareContainer {
                                              machineTab.scalarPreference("brew.keepWarmWhenIdle", true))
                                 enabled: brewPreferenceWrite.ready
                                 accessibleName: TranslationManager.translate("settings.preferences.keepWarmWhenIdle", "Keep warm when idle")
-                                // Spoken after the name, so a screen-reader user
-                                // gets the same explanation the caption gives.
+                                // Spoken after the name, matching the caption.
                                 Accessible.description: keepWarmCaption.text
                                 onClicked: {
                                     brewPreferenceWrite.submit("keepWarmWhenIdle", checked)
@@ -488,10 +476,8 @@ KeyboardAwareContainer {
                         }
                     }
 
-                    // What the two settings resolve to RIGHT NOW. The pair is
-                    // where users get lost — the combination is not readable
-                    // off two independent switches — so state the outcome
-                    // rather than leaving it to be inferred.
+                    // What the two settings resolve to right now: the combination is not readable off
+                    // two independent switches.
                     Text {
                         Layout.fillWidth: true
                         text: {
@@ -546,9 +532,8 @@ KeyboardAwareContainer {
                         }
                     }
 
-                    // Two-tap stop: first tap puffs/soft-stops, second tap purges.
-                    // Drives both the GHC firmware (via MMR) and the headless
-                    // on-screen stop button. Default off (matches de1app firmware default).
+                    // Two-tap stop: first tap puffs/soft-stops, second purges. Drives the GHC firmware
+                    // (via MMR) and the headless stop button. Default off, matching de1app's firmware.
                     RowLayout {
                         Layout.fillWidth: true
 
@@ -863,9 +848,7 @@ KeyboardAwareContainer {
                         }
                     }
 
-                    // Glass chrome — an option rather than a theme, because
-                    // translucency is orthogonal to light/dark: any theme can be
-                    // glass. Works with the user's own colours, not just a built-in.
+                    // An option rather than a theme: translucency is orthogonal to light/dark.
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Theme.scaled(15)
@@ -911,11 +894,8 @@ KeyboardAwareContainer {
                         }
 
                         AccessibleButton {
-                            // "Change" once anything is set — colour, image or shot
-                            // chart; they are one choice made in one chooser. Asked of
-                            // the SOURCE, not the individual parameters: testing the
-                            // two legacy properties said "Choose…" while the shot-chart
-                            // background was active, because that source sets neither.
+                            // Asked of the SOURCE: the shot-chart background sets neither legacy property, so
+                            // testing those said "Choose…" while it was active.
                             text: ThemeManagementService.backgroundSource !== "none"
                                 ? TranslationManager.translate("settings.preferences.backgroundChange", "Change…")
                                 : TranslationManager.translate("settings.preferences.backgroundChoose", "Choose…")
@@ -1606,7 +1586,7 @@ KeyboardAwareContainer {
                                   && machineTab.scalarPreference("app.simulatorAvailable", false)
                             accessibleName: TranslationManager.translate("settings.machine.simulationMode", "Simulation Mode")
                             onToggled: {
-                                // Save to persistent Settings — takes effect on next launch
+                                // Takes effect on next launch
                                 appPreferenceWrite.submit("simulationMode", checked)
                             }
                         }
@@ -1628,12 +1608,10 @@ KeyboardAwareContainer {
 
             }
 
-                        // Spacer
             Item { Layout.fillWidth: true }
         }
     }
 
-    // Scroll indicator — shows when more content is below
     ScrollDownIndicator {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
@@ -1641,7 +1619,6 @@ KeyboardAwareContainer {
         flickable: contentFlickable
     }
 
-    // Map Test Popup
     DecenzaDialog {
         id: mapTestPopup
         parent: Overlay.overlay

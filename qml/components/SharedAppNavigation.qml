@@ -231,45 +231,33 @@ T.StackView {
         OperationNavigationPolicy.popIfPossible(root)
     }
 
+    function editorPageFor(editorType: string): Component {
+        if (editorType === "pressure") return pressureEditorPage
+        if (editorType === "flow") return flowEditorPage
+        if (editorType === "dflow" || editorType === "aflow") return dflowEditorPage
+        return profileEditorPage
+    }
+
     function goToProfileEditor(filename, requestedType) {
         if (!startNavigation()) return
-        // Route to appropriate editor based on editor type
         var editorType = requestedType || ProfileService.currentProfileSummary.editorType
-        const props = { editorEntryFilename: filename || "", editorEntryType: editorType }
-        if (editorType === "pressure") {
-            root.pushPage(pressureEditorPage, props)
-        } else if (editorType === "flow") {
-            root.pushPage(flowEditorPage, props)
-        } else if (editorType === "dflow" || editorType === "aflow") {
-            root.pushPage(dflowEditorPage, props)
-        } else {
-            root.pushPage(profileEditorPage, props)
-        }
+        root.pushPage(editorPageFor(editorType),
+                      { editorEntryFilename: filename || "", editorEntryType: editorType })
     }
 
     function goToNewProfileDraft(editorType, title) {
         if (!startNavigation()) return
         const requestedType = editorType || "advanced"
-        const props = {
+        root.pushPage(editorPageFor(requestedType), {
             editorEntryFilename: "",
             editorEntryType: requestedType,
             editorEntryTitle: title || TranslationManager.translate("profileEditor.title", "Profile Editor"),
             editorEntryIsNew: true
-        }
-        if (requestedType === "pressure") {
-            root.pushPage(pressureEditorPage, props)
-        } else if (requestedType === "flow") {
-            root.pushPage(flowEditorPage, props)
-        } else if (requestedType === "dflow" || requestedType === "aflow") {
-            root.pushPage(dflowEditorPage, props)
-        } else {
-            root.pushPage(profileEditorPage, props)
-        }
+        })
     }
 
     function goToDFlowEditor() {
         if (!startNavigation()) return
-        // Explicitly go to D-Flow editor
         root.pushPage(dflowEditorPage)
     }
 
@@ -500,13 +488,7 @@ T.StackView {
         case "profileInfo": return profileInfoPage
         case "recipeWizard": return recipeWizardPage
         case "profileEditor":
-            switch (entry.args.editorEntryType) {
-            case "pressure": return pressureEditorPage
-            case "flow": return flowEditorPage
-            case "dflow":
-            case "aflow": return dflowEditorPage
-            default: return profileEditorPage
-            }
+            return editorPageFor(entry.args.editorEntryType || "")
         }
         return null
     }

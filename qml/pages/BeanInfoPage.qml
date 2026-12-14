@@ -1,7 +1,6 @@
-// The bag-card Repeater delegate below reads this file's ids (`flickable`,
-// `changeBeansDialog`); Bound makes them statically resolvable. The delegate declares
-// its one injected model role required in the same edit -- without that, Bound stops
-// role injection and `modelData` goes undefined at RUNTIME, silently.
+// Bound lets the bag-card delegate resolve `flickable` and `changeBeansDialog`
+// statically. It declares `modelData` required: without it Bound stops role injection
+// and `modelData` goes undefined at runtime, silently.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -10,17 +9,10 @@ import QtQuick.Layouts
 import Decenza
 import "../components/RecipeSearch.js" as RecipeSearch
 
-// Bean bag inventory (bean-bag-inventory change): replaces the old editable
-// DYE-fields + presets page. Shows all bags with inInventory = true as cards;
-// tapping a card selects it (sets activeBagId), and the Change Beans dialog
-// handles Bean Base search and creation. A search field filters both shelves. Finished bags sit behind "Show finished (N)", as
-// archived recipes do on the Recipes page. There are no editable bean text fields here —
-// bag edits go through the dialog's Edit Bag form.
+// Bag inventory (bean-bag-inventory). Tapping a card sets activeBagId; Bean Base
+// search, creation and bag edits all go through the Change Beans dialog.
 T.Page {
     id: bagInventoryPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
     readonly property string pageTitle: TranslationManager.translate("beaninfo.title", "Beans")
 
     objectName: "bagInventoryPage"
@@ -28,19 +20,11 @@ T.Page {
 
 
     property var inventoryBags: []
-    // "No bags yet" is a fact about the DATABASE, and until the async read
-    // answers we do not have it. Rendering the empty state from the initial []
-    // told every user with bags that they had none, for as long as the read
-    // took — the page opened on its own failure message and then corrected
-    // itself.
-    // "loading" until the read terminates, then "ready" or "failed". A failed
-    // read is not an empty one: rendering the empty state for it would claim
-    // the user has no bags, and rendering nothing is worse still.
+    // "loading" until the async read answers, then "ready" or "failed". Only "ready"
+    // may show the empty state: the initial [] is not "no bags", nor is a failed read.
     property string inventoryState: "loading"
-    // Finished bags: the count drives the toggle; the list loads while shown or
-    // searched, and again after a bag change. finishedState is "idle" (not
-    // loaded, or stale), "loading", "ready" or "failed" -- as with the open
-    // bags, a failed read must not read as "no matches".
+    // finishedState is "idle" (not loaded, or stale), "loading", "ready" or "failed";
+    // a failed read must not read as "no matches".
     property int finishedCount: 0
     property string finishedCountState: "loading"
     property var finishedBags: []
@@ -58,9 +42,7 @@ T.Page {
         BagService.requestFinishedBagCount()
     }
 
-    // Search + sort, as on Recipes. A search covers every text value a bag holds
-    // (RecipeSearch.buildBagHaystack) and the finished bags too. The sort
-    // persists; the search resets on entry.
+    // Search covers the finished bags too. The sort persists; the search resets on entry.
     property string searchQuery: ""
     property bool retainSearchOnActivation: false
     readonly property var navigationContext: ({searchQuery: searchQuery, showFinished: showFinished})
@@ -209,8 +191,6 @@ T.Page {
         id: suggestionsDialog
     }
 
-    // The search field is the page's only text input; this gives it the
-    // keyboard handling (and tap-outside dismissal) every text page gets.
     KeyboardAwareContainer {
         anchors.fill: parent
         textFields: [searchBar.field]
@@ -248,12 +228,9 @@ T.Page {
 
                     Item { Layout.fillWidth: true }
 
-                    // Two creation entry points (add-recipe-wizard-tea): the kind
-                    // is stamped at creation, so coffee and tea get their own
-                    // buttons and flows — coffee keeps the Bean Base search-first
-                    // dialog; tea searches past tea bags only (straight to the
-                    // form when there are none). A matched pair after AddLabel, each
-                    // with its kind's icon.
+                    // The kind is stamped at creation, so each gets its own button
+                    // (add-recipe-wizard-tea): coffee opens the Bean Base search; tea
+                    // searches past tea bags only, or goes straight to the form.
                     AddLabel {}
 
                     AccessibleButton {

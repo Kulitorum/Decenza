@@ -1,6 +1,5 @@
 // `layer.effect` declares an inline component, so ids from this file are not statically
-// resolvable inside it without this pragma. No delegate in this file takes model roles,
-// so no `required property` is needed — see PresetPillRow.qml for the case that does.
+// resolvable inside it without this pragma. No delegates here, so no `required property`.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -13,9 +12,8 @@ LayoutWidgetItem {
 
     visible: ShotReviewActions.discussEnabled
 
-    // Claude Desktop mode needs a session URL pasted from `claude remote-control`.
-    // Keep the button visible but disabled until the URL is set, so the user sees
-    // where to tap after completing setup.
+    // Claude Desktop mode needs a session URL from `claude remote-control`. Until then the
+    // button stays visible but disabled, so the user sees where to tap after setup.
     readonly property bool isClaudeDesktopReady: ShotReviewActions.discussReady
 
     implicitWidth: isCompact ? compactContent.implicitWidth : fullContent.implicitWidth

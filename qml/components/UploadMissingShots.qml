@@ -2,15 +2,13 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Upload missing shots on a destination card (D14): shown while the destination
-// is missing shots, with how many and how many failed; while the run goes, its
-// progress in place of the button. While a 429 holds its uploads, when they resume.
+// Upload missing shots on a destination card (D14).
 ColumnLayout {
     id: root
 
     // ShotUploadDestination::name(): "visualizer" or "decent".
     property string destination
-    // A line under the button about where the shots go, if the destination needs one.
+    // Where the shots go, under the button, if the destination needs it.
     property string note
     property string pendingRequestId: ""
     property string errorReason: ""
@@ -45,7 +43,7 @@ ColumnLayout {
         color: root.failed > 0 && !root.running && root.resumesAt.length === 0 ? Theme.errorColor : Theme.textSecondaryColor
         Accessible.role: Accessible.StaticText
         Accessible.name: text
-        // Which line is ShotUploads' decision (missing().status), shared with the web page.
+        // ShotUploads decides (missing().status), shared with the web page.
         readonly property string status: root.entry !== undefined ? (root.entry.status ?? "") : ""
         text: status === "checkingHistory"
               ? TranslationManager.translate("settings.upload.missing.checking", "Checking Visualizer history…")

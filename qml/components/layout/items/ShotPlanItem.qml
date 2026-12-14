@@ -4,47 +4,27 @@ import QtQuick
 import Decenza
 import "../ShotPlanConfig.js" as ShotPlanConfig
 
-// The Shot Plan widget — page-aware: shows the brew/shot plan normally and, unless the
-// per-instance "Steam plan" option is off, the steam plan while in steam context (steam
-// selected on the idle screen, the steam page, or actively steaming). Page/mode state
-// comes from the Theme singleton (a separately-loaded widget cannot see the pageStack id
-// by scope; singleton properties bind reactively).
+// Shows the steam plan instead while in steam context, unless the "Steam plan" option is off.
+// Page/mode state comes from Theme: a separately-loaded widget cannot see the pageStack id.
 LayoutWidgetItem {
     id: root
 
-    // Ordered display items. New configs store `shotPlanItems` (a JSON array of
-    // item keys — order is display order); configs saved before the chip editor
-    // have at most the legacy shotPlanShow* booleans. The resolution rule (incl.
-    // the legacy compound Profile & temperature boolean expanding to the two
-    // independent items) is shared with the editor via ShotPlanConfig.js.
+    // Resolution of `shotPlanItems` and the legacy shotPlanShow* booleans is shared with the editor.
     readonly property var itemOrder: ShotPlanConfig.itemsFor(modelData)
     readonly property bool sentence: modelData.shotPlanSentence !== false
-    // Stacked details (sentence mode only): the tail renders on its own
-    // line(s) below the sentence. Compact bar placements ignore it — a bar is
-    // a single-line context.
+    // Sentence mode only: the detail tail renders below the sentence. Bars ignore it.
     readonly property bool stacked: modelData.shotPlanStacked === true
-    // Yield: show only the effective target (drop the "profileDefault →" arrow).
+    // Drops the "profileDefault →" arrow from the yield.
     readonly property bool yieldTargetOnly: modelData.shotPlanYieldTargetOnly === true
     readonly property bool showSteamPlan: modelData.shotPlanShowSteamPlan !== false
 
-    // The ACTIVE STORE's yield/temp are the BASELINE, not overrides of the
-    // profile (recipe-baseline-not-override, #1485): pass them to the
-    // ShotPlanText so a designed yield shows as a plain target ("40.0g", not
-    // "36.0 → 40.0g") and neither yield nor temp is tinted at the store's own
-    // values.
+    // The ACTIVE STORE's yield/temp are the BASELINE, not overrides of the profile
+    // (recipe-baseline-not-override, #1485), so a designed yield shows as "40.0g", not
+    // "36.0 → 40.0g", and neither is tinted at the store's own values.
     //
-    // The yield baseline is the whole LADDER (add-yield-ratio-anchor):
-    // activeBaselineYieldG folds recipe -> bag -> profile and resolves a ratio
-    // through the current dose. Passing it unconditionally is what keeps this
-    // widget agreeing with Brew Settings, whose Clear/Update gate on the same
-    // ladder: a BEAN's own anchor is its design too (it is button-protected
-    // now — it only exists because the user pressed Update Bag), so it must
-    // render un-highlighted exactly like a recipe's. Gating this on "a recipe
-    // is active" made the two surfaces disagree — the Shot Plan drew a
-    // spurious "36.0 -> 42.0g" arrow against the profile for a bean's own
-    // yield, and kept drawing it even right after Update Bag. When nothing
-    // anchors, the ladder bottoms out at the profile and this equals
-    // profileYield, so the no-store case is unchanged.
+    // The yield baseline is the whole recipe -> bag -> profile LADDER (add-yield-ratio-anchor),
+    // passed unconditionally: a bean's own anchor is its design too, and Brew Settings'
+    // Clear/Update gate on the same ladder.
     readonly property double _baselineYieldG: MainController.activeBaselineYieldG
     readonly property double _recipeBaselineTemp:
         (RecipeService.activeRecipeId >= 0
@@ -52,19 +32,12 @@ LayoutWidgetItem {
          && Math.abs(MainController.activeRecipeTempOffsetC || 0) > 0.05)
             ? ProfileManager.profileTargetTemperature + MainController.activeRecipeTempOffsetC : 0
 
-    // Steam context = steam selected on the idle screen, OR the full steam page, OR the
-    // machine actively steaming. Shared navigation publishes the page, and Theme
-    // derives its operation mode from the host preparation state.
     readonly property bool _steamContext: showSteamPlan && (
         Theme.currentOperationMode === "steam"
         || Theme.currentPageObjectName === "steamPage"
         || MachineState.phase === MachineState.Phase.Steaming)
-    // Only actually swap when the steam plan has something to say — with the "Off"
-    // pitcher its text is empty, and swapping then would blank the whole widget while
-    // leaving a phantom focusable a11y node. Fall back to the shot plan instead.
-    // (A stale preset index is NOT guaranteed empty: a remembered lastSteamMilkG still
-    // renders a milk-only fragment. Both SteamPlanText instances bind identically, so
-    // either text suffices; check both for safety.)
+    // Swap only when the steam plan has text: with the "Off" pitcher it is empty, and
+    // swapping would blank the widget and leave a phantom focusable a11y node.
     readonly property bool _steamMode: _steamContext
         && (compactSteamPlan.text !== "" || fullSteamPlan.text !== "")
 
@@ -91,7 +64,7 @@ LayoutWidgetItem {
     // qquickaccessibleattached.cpp:423-429). Wasm updates names by the current
     // role (qtbase/src/plugins/platforms/wasm/qwasmaccessibility.cpp:789-795,
     // 894-900), leaving an old button's aria-label behind after a role change.
-    // Replace only the semantic object; both modes keep the same visual UI.
+    // So the semantic object is replaced instead.
     Loader {
         id: planSemantics
         objectName: "planSemantics"
@@ -133,8 +106,6 @@ LayoutWidgetItem {
         ShotPlanText {
             id: compactShotPlan
             anchors.centerIn: parent
-            // Never wider than the zone grants — the text inside wraps/elides
-            // instead of painting past the widget bounds. Bars are single-line.
             width: Math.min(implicitWidth, parent.width)
             visible: !root._steamMode && text !== ""
             itemOrder: root.itemOrder
@@ -163,9 +134,6 @@ LayoutWidgetItem {
         ShotPlanText {
             id: fullShotPlan
             anchors.centerIn: parent
-            // Never wider than the zone grants; the full widget has vertical
-            // room in its normal (center-zone) position, so allow a second line
-            // before eliding.
             width: Math.min(implicitWidth, parent.width)
             visible: !root._steamMode && text !== ""
             itemOrder: root.itemOrder
@@ -174,11 +142,7 @@ LayoutWidgetItem {
             baselineYieldG: root._baselineYieldG
             recipeBaselineTemp: root._recipeBaselineTemp
             stacked: root.stacked
-            // Stacked spends a line on the detail tail — give the sentence +
-            // wrapped tail room before eliding. Gated on sentence so a stale
-            // stacked flag (saved on, Sentence later turned off) doesn't widen
-            // fragment mode's budget. (The profile-less recipe sentence needs
-            // this extra line too — its detail tail stacks the same way.)
+            // Gated on sentence: a stale stacked flag must not widen fragment mode's budget.
             maxLines: root.stacked && root.sentence ? 3 : 2
             onClicked: root.openBrewSettings()
         }

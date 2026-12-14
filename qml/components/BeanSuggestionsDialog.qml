@@ -3,8 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import Decenza
 
-// Bean Search for one bag: your history and the community's, opened from a bag
-// card's Suggestions button.
+// Bean Search for one bag, opened from a bag card's Suggestions button.
 DecenzaDialog {
     id: dialog
     logName: "beanSuggestions"

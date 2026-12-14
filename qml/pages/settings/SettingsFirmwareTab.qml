@@ -3,14 +3,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
-// DE1 firmware update tab. Surfaces the FirmwareUpdater state machine
-// from the shared UpdateService host projection — current vs.
-// available version, "Check now" + "Update now" buttons, a progress
-// bar, and an inline error / retry strip when the last attempt failed.
-//
-// Mount under SettingsMachineTab as a sub-section, or wire as its own
-// top-level tab in SettingsPage.qml.
-
 Item {
     id: firmwareTab
 
@@ -46,8 +38,7 @@ Item {
         onFailed: function(message) { AccessibilityManager.announce(message) }
     }
 
-    // FirmwareUpdater::State enum values (kept in sync with the C++ side
-    // — Q_ENUM exposes them but using the integer is the simplest binding)
+    // FirmwareUpdater::State values; must match the C++ enum order
     readonly property int stateIdle:           0
     readonly property int stateChecking:       1
     readonly property int stateDownloading:    2
@@ -159,13 +150,10 @@ Item {
                                 "firmware.tab.updateNow", "Update now")
                     }
                     accessibleName: text
-                    // No version gate — matches de1app, which flashes whatever
-                    // is in bootfwupdate.dat regardless of the installed
-                    // build. Same-build re-flash is warned about in the strip
-                    // below, not blocked: it is the only recovery for a bank
-                    // that verified but did not take. The requirement is a
-                    // known bundled version (i.e. a check has succeeded), not a
-                    // newer one.
+                    // No version gate, as in de1app, which flashes whatever is in
+                    // bootfwupdate.dat. A same-build re-flash is warned about below,
+                    // not blocked: it is the only recovery for a bank that verified
+                    // but did not take. Only a known bundled version is required.
                     enabled: UpdateService.ready && firmwareTab.fw && firmwareTab.fw.availableVersion > 0 && !firmwareTab.isWorking && firmwareTab.pendingRequest === ""
                     onClicked: firmwareTab.requestFirmware("startFirmware")
                 }
@@ -223,10 +211,9 @@ Item {
             }
         }
 
-        // ----- Downgrade warning strip -----------------------------
-        // Surfaced whenever the available blob is older than what's
-        // installed, so a user flipping the channel toggle (e.g. Early access
-        // → Stable) sees clearly that flashing will roll the DE1 back.
+        // ----- Downgrade / reflash warning strip -------------------
+        // So a user flipping the channel (e.g. Early access → Stable) sees
+        // that flashing will roll the DE1 back, or re-flash the same build.
 
         Rectangle {
             Layout.fillWidth: true
@@ -287,8 +274,7 @@ Item {
         }
 
         // ----- Simulator notice ------------------------------------
-        // Shown whenever the app is wired to the DE1 simulator. The page
-        // runs the same firmware workflow against an isolated protocol peer.
+        // The same firmware workflow runs against an isolated protocol peer.
 
         Rectangle {
             Layout.fillWidth: true
@@ -315,13 +301,12 @@ Item {
             }
         }
 
-        // ----- Status + progress strip (visible while working) -----
+        // ----- Status + progress strip ----------------------------
 
         Rectangle {
-            // Show only during the long flash phases (Erasing/Uploading/
-            // Verifying). Checking and Downloading can be sub-second,
-            // which would otherwise fire this 110px accent-bordered card
-            // every channel toggle and look like a red/pink flash.
+            // Flashing phases only: Checking and Downloading can be sub-second,
+            // so this 110px accent-bordered card would flash red/pink on every
+            // channel toggle.
             Layout.fillWidth: true
             Layout.preferredHeight: firmwareProgressContent.implicitHeight + 2 * Theme.spacingSmall
             Layout.fillHeight: false
@@ -393,7 +378,7 @@ Item {
             }
         }
 
-        // ----- Error strip with Retry (visible after a failure) ----
+        // ----- Error strip with Retry -----------------------------
 
         Rectangle {
             Layout.fillWidth: true
@@ -444,7 +429,7 @@ Item {
             }
         }
 
-        // ----- Success strip (visible briefly after Succeeded) -----
+        // ----- Success strip ---------------------------------------
 
         Rectangle {
             Layout.fillWidth: true
@@ -473,8 +458,8 @@ Item {
         }
 
         // ----- Awaiting-reboot strip ------------------------------
-        // Shown after verify succeeds, while we wait for the user to
-        // power-cycle the DE1 so it boots into the new firmware.
+        // Shown after a verified flash: the DE1 never auto-reboots, so the user must
+        // power-cycle it.
 
         Rectangle {
             Layout.fillWidth: true

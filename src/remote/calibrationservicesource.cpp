@@ -78,12 +78,14 @@ void NativeCalibrationSource::refresh() { publish(); }
 QVariantMap NativeCalibrationSource::capture() const
 {
     const QString profile = m_profiles.baseProfileName();
+    // The scale serving now, not the saved primary (WiFi primary, BLE serving).
     const QString scale = m_machineState.activeScaleType();
     const auto* cal = m_settings.calibration();
     const auto* hardware = m_settings.hardware();
     return {
         {QStringLiteral("revision"), m_revision},
         {QStringLiteral("profileFilename"), profile},
+        // Not currentProfileName(), which marks an edited profile.
         {QStringLiteral("profileTitle"), m_profiles.currentProfileTitle()},
         {QStringLiteral("activeScaleType"), scale},
         {QStringLiteral("activeScaleName"), m_machineState.activeScaleName()},

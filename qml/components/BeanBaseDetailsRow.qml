@@ -6,10 +6,8 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Compact Bean Base summary: bag thumbnail + "origin · variety · process"
-// one-liner + tap-to-open-details. Zero footprint when the blob is empty —
-// unlinked beans and legacy shots render nothing. Mounted on BeanInfoPage,
-// and PostShotReviewPage, each feeding its own blob source.
+// Compact Bean Base summary: thumbnail + "origin · variety · process" + tap for
+// details. Zero footprint when the blob is empty (unlinked beans, legacy shots).
 Item {
     id: root
 
@@ -28,7 +26,7 @@ Item {
         return parts
     }
     readonly property string summaryLine: _summaryParts.join("  ·  ")
-    // Display form: styled bold-dot separator, user data HTML-escaped by the helper.
+    // HTML-escaped by the helper.
     readonly property string summaryLineRich: Theme.joinWithBullet(_summaryParts)
 
     visible: hasData
@@ -39,9 +37,8 @@ Item {
         id: rowLayout
         anchors.fill: parent
         spacing: Theme.scaled(10)
-        // Intrinsically tied to hasData, not just the root's `visible`: a host
-        // may override root.visible (e.g. a recipe-gate), and without this the
-        // fallback text would paint into the zero-height (!hasData) box.
+        // A host may override root.visible; without this the fallback text would
+        // paint into the zero-height (!hasData) box.
         visible: root.hasData
 
         // Bag thumbnail — collapses when missing or failing to load
@@ -63,17 +60,9 @@ Item {
 
             Text {
                 Layout.fillWidth: true
-                // Both branches must be HTML-safe: this is StyledText, so whatever lands here
-                // is parsed as markup. summaryLineRich is escaped by joinWithBullet; the
-                // translated fallback is escaped here.
-                //
-                // Not theoretical for a translated string. Community translations are fetched
-                // from the backend and merged automatically, and uploading one is
-                // unauthenticated — so this value is attacker-influenceable, unlike the bean
-                // data above it. StyledText renders <img>, which the emoji pipeline relies on
-                // (Theme.replaceEmojiWithImg), so an unescaped remote img here would be fetched
-                // by every user of that language on opening this row. Escaping is the cheap end
-                // of that; the backend side was reviewed separately and accepted as-is.
+                // Both branches must be HTML-safe under StyledText. The translated fallback
+                // is escaped too: community translations are uploaded unauthenticated, and an
+                // unescaped remote <img> would be fetched by every user of that language.
                 text: root.summaryLine.length > 0
                     ? root.summaryLineRich
                     : Theme.escapeHtml(TranslationManager.translate("beanbase.row.linked", "Linked to Bean Base"))

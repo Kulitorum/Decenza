@@ -2,28 +2,18 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Layout widget: measured dose weight (composable-brew-bar).
-// Shows the host's current dyeBeanWeight; "—" when no dose recorded. While the idle
-// page's bean auto-capture is weighing a dose it shows the engine's live
-// virtual-zero net instead (Theme.doseLiveNetG, -1 when not weighing) in the
-// secondary color, and flashes the accent color at capture —
-// driven by the same capture engine and flash timing as the espresso panel's
-// readout (clamped at 0; reverts to the recorded dose once captured, where the
-// panel keeps ticking live).
+// Measured dose (composable-brew-bar). While the idle page's bean auto-capture weighs a
+// dose it shows the live net instead and flashes at capture, then reverts to the
+// recorded dose (the espresso panel keeps ticking live).
 LayoutWidgetItem {
     id: root
 
-    // Per-instance display mode ("text" default | "icon": beans icon in place
-    // of the label) and color override. See WidgetColor for the shared palette.
+    // "text" | "icon" (beans icon in place of the label)
     readonly property string displayMode: (modelData && modelData.displayMode) ? modelData.displayMode : "text"
     readonly property string colorChoice: (modelData && modelData.color) ? modelData.color : "default"
 
     readonly property string labelText: TranslationManager.translate("idle.status.beans", "Beans")
-    // Live dose state published on Theme by IdlePage's beanCapture engine; -1 = not
-    // weighing, so the widget falls back to the recorded dose. This used to be read off
-    // the window root through `Window.window` — a QQuickWindow, so neither side of the
-    // channel was checked and a one-sided rename could only be caught by a runtime
-    // warn-once probe, which is what stood here.
+    // Published on Theme by IdlePage's beanCapture engine; -1 = not weighing.
     readonly property real liveNetG: Theme.doseLiveNetG
     readonly property bool captureFlash: Theme.doseCaptureFlash
     readonly property bool isLive: liveNetG >= 0
@@ -70,9 +60,6 @@ LayoutWidgetItem {
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             text: root.valueText
-            // A named color override is static in all states; otherwise secondary
-            // while a live (unsettled) weight is showing, accent flash at capture,
-            // else the zone's configured color.
             color: WidgetColor.resolve(root.colorChoice,
                        root.captureFlash ? Theme.primaryColor
                      : root.isLive ? Theme.textSecondaryColor

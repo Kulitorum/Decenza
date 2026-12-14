@@ -1,5 +1,4 @@
-// The anchor Repeater delegate reads this file's `root`; Bound makes it resolvable. The
-// delegate declares its one injected role, `modelData`, required (QML_GOTCHAS.md).
+// Bound: the anchor delegate reads `root` and declares `modelData` required.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -59,8 +58,7 @@ ColumnLayout {
         }
     }
 
-    // Linux and Wasm use their external-browser boundary. Other platforms load
-    // the native guide dialog on demand, so WebView is never required by Wasm.
+    // Linux and Wasm open an external browser, so Wasm never needs WebView.
     function openUgsGuide() {
         var url = calib.ugsGuideUrl || ""
         if (url === "") return
@@ -69,9 +67,8 @@ ColumnLayout {
             if (reservation) guideUrlOpener.openReserved(reservation, url)
             return
         }
-        // A fresh dialog each time; it opens itself with the URL it is given, and is
-        // unloaded once closed so its native web view does not stay resident.
-        // Deferred: the dialog must not be destroyed inside its own closed handler.
+        // Unloaded once closed so its web view does not stay resident; deferred, since
+        // the dialog must not be destroyed inside its own closed handler.
         ugsGuideLoader.active = false
         ugsGuideLoader.setSource(Qt.resolvedUrl("UgsGuideDialog.qml"), {
             "initialUrl": url,

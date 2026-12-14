@@ -1,7 +1,6 @@
-// The language-grid delegate reads this file's ids (`addLanguagePage`, `languageGrid`);
-// Bound makes them statically resolvable. It declares its one injected role,
-// `modelData`, required in the same edit -- without that, Bound stops role injection
-// and every language card renders blank at RUNTIME, silently.
+// Bound lets the language-grid delegate resolve this file's ids. The delegate must
+// declare `modelData` required, or Bound stops role injection and every card renders
+// blank at runtime, silently.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -11,9 +10,7 @@ import Decenza
 
 Page {
     id: addLanguagePage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
+    // Declarative so it re-evaluates on a language change.
     readonly property string pageTitle: TranslationManager.translate("addLanguage.title", "Add Language")
 
     objectName: "addLanguagePage"
@@ -38,7 +35,7 @@ Page {
     }
 
 
-    // ISO 639-1 common languages (sorted by English name)
+    // ISO 639-1, sorted by English name
     property var isoLanguages: [
         { code: "ar", name: "Arabic", nativeName: "العربية" },
         { code: "bg", name: "Bulgarian", nativeName: "Български" },
@@ -221,7 +218,6 @@ Page {
         Accessible.name: text
     }
 
-    // Bottom bar
     BottomBar {
         id: bottomBar
         title: TranslationManager.translate("addLanguage.title", "Add Language")

@@ -1,8 +1,7 @@
 import QtQuick
 
-// Shared presentation layer for the live shot's custom scene-graph traces.
-// The native graph and the Wasm feasibility target use this same component; all
-// data, ranges, visibility, and palette values enter through typed properties.
+// The live shot's scene-graph traces, shared by the native graph and the Wasm target;
+// everything enters through typed properties.
 Item {
     id: traceLayer
 
@@ -73,8 +72,7 @@ Item {
         color: traceLayer.flowColor
         lineWidth: traceLayer.thickLineWidth
         minX: traceLayer.minX; maxX: traceLayer.maxX
-        // Flow-family traces intentionally use the caller's scaled range. Keep
-        // clipping here because values above that range must not escape the plot.
+        // The caller's scaled range; clipped, since values above it must not escape the plot.
         clip: true
         minY: traceLayer.flowMin; maxY: traceLayer.flowMax
         visible: traceLayer.showFlow

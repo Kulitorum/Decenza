@@ -1,35 +1,26 @@
-// The tick-label and frame Repeater delegates read this file's ids (`chart`,
-// `graphsView`, `tempAxis`, `rightAxisLabels`); Bound makes them statically resolvable.
-// Both already declare each injected role they use required, so Bound cannot break role
-// injection here.
+// The Repeater delegates read this file's ids; both declare their roles required.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtGraphs
 import Decenza
 
-// Profile editor preview. Pressure / flow live on the GraphsView's native left
-// axis; temperature is a series on its own hidden axis, labelled by hand on the right.
-//
-// Outer Item wraps the GraphsView so the frame-region rectangles and the custom
-// legend render as siblings — children of GraphsView would be swallowed by its
-// scene-graph paint.
+// Profile editor preview. The outer Item holds the frame overlays and legend as
+// siblings of the GraphsView: children of it would be swallowed by its paint.
 Item {
     id: chart
     Accessible.role: Accessible.Graphic
     Accessible.name: TranslationManager.translate("profileGraph.accessibleName", "Profile graph")
 
-    // Re-export the GraphsView's plot rect for parent pages that hit-test
-    // against it. Matches the legacy Qt Charts ChartView.plotArea API.
+    // For parent pages that hit-test against the plot.
     readonly property rect plotArea: graphsView.plotArea
 
-    // Properties
     property var frames: []
     property int selectedFrameIndex: -1
     property double targetWeight: 0
     property double targetVolume: 0
 
-    // Force refresh the graph (call when frame properties change in place)
+    // Call when frame properties change in place.
     function refresh() {
         recomputeFrameDurations()
         updateCurves()
@@ -38,22 +29,14 @@ Item {
         frameRepeater.model = savedFrames
     }
 
-    // === Profile graph simulation ===
-    // Produces realistic-looking graphs using normalized shape tables derived from
-    // de1app D-Flow demo_graph empirical data. Preinfusion frames use the absorption
-    // curve shape (flow spike then decay, pressure S-curve buildup). Subsequent
-    // pressure frames use smooth ramps. Flow-pump frames show pressure at the limiter
-    // (or 70% of current pressure if no limiter is set).
-
-    // Normalized preinfusion absorption shape — derived from de1app D-Flow demo_graph
-    // empirical data. Scaled to fit any pressure-pump preinfusion frame.
+    // Normalized preinfusion absorption shape, from de1app D-Flow demo_graph
+    // empirical data; scaled to each pressure-pump preinfusion frame.
     readonly property var simTimeFrac: [0, 0.066, 0.135, 0.201, 0.267, 0.333, 0.402, 0.469, 0.535, 0.600, 1.0]
     readonly property var simFlowFrac: [0, 0.675, 0.916, 1.000, 0.988, 0.723, 0.349, 0.157, 0.072, 0.048, 0.036]
     readonly property var simPresFrac: [0, 0,     0,     0,     0.700, 0.930, 1.000, 1.000, 1.000, 1.000, 1.000]
 
-    // Cached frame durations — recomputed explicitly when frames change.
-    // Using a plain property (not a binding) avoids QML binding-loop issues
-    // with var arrays that can fail to re-evaluate on frames assignment.
+    // A plain property, not a binding: a var-array binding can fail to
+    // re-evaluate on frames assignment.
     property var frameDurations: []
 
     function recomputeFrameDurations() {
@@ -69,21 +52,17 @@ Item {
         if (secs <= 0) return 0
         var pump = frame.pump || "pressure"
 
-        // First frame is preinfusion (pressure or flow pump) — use full simulation
-        // duration (up to 15s) regardless of exit conditions. De1app's demo_graph
-        // always shows 15s for preinfusion; the exit condition affects the real shot
-        // but the chart shows the idealized curve.
+        // Preinfusion: up to 15 s regardless of exit conditions, as de1app's
+        // demo_graph shows the idealized curve.
         if (index === 0 && secs > 2) {
             return Math.min(secs, 15)
         }
 
-        // Exit conditions on other frames: cap at realistic durations
         if (frame.exit_if) {
             if (pump === "flow" && secs > 8) return 8
             if (secs > 15) return 15
         }
 
-        // Long pour frames: estimate from target weight/volume
         if (secs >= 60 && pump === "flow") {
             let flowRate = frame.flow || 0
             if (flowRate > 0) {
@@ -106,25 +85,20 @@ Item {
         return Math.max(total, 5)
     }
 
-    // Signals
     signal frameSelected(int index)
     signal frameDoubleClicked(int index)
 
     GraphsView {
         id: graphsView
         anchors.fill: parent
-        // Reserve room for the bottom legend; tracks its (possibly wrapped) height
-        // so a second line pushes the plot up instead of overlapping it.
         anchors.bottomMargin: legendRow.height + Theme.scaled(6)
-        // Reserve room on the right for the temperature labels drawn below. The temperature
-        // series maps through a hidden axis, so Qt Graphs reserves no space for one.
+        // Room for the hand-drawn temperature labels.
         anchors.rightMargin: Theme.scaled(28)
         theme: DecenzaGraphsTheme {}
 
         axisX: timeAxis
         axisY: pressureAxis
 
-        // Time axis (X)
         ValueAxis {
             id: timeAxis
             min: 0
@@ -144,21 +118,18 @@ Item {
             labelFormat: "%.0f"
         }
 
-        // Pressure curve
         LineSeries {
             id: pressureSeries0
             color: Theme.pressureGoalColor
             width: Theme.graphLineWidth * 3
         }
 
-        // Flow curve
         LineSeries {
             id: flowSeries0
             color: Theme.flowGoalColor
             width: Theme.graphLineWidth * 3
         }
 
-        // Temperature curve
         LineSeries {
             id: temperatureSeries0
             axisY: tempAxis
@@ -167,8 +138,7 @@ Item {
         }
     }
 
-    // Temperature range, hidden: the right-axis labels below are drawn by hand. A hidden
-    // axis reserves no plot space (axisrenderer.cpp:1082).
+    // Hidden axes reserve no plot space (axisrenderer.cpp:1117/1144, 6.12.1).
     ValueAxis {
         id: tempAxis
         visible: false
@@ -176,10 +146,8 @@ Item {
         max: 100
     }
 
-    // Manual right-axis temperature labels — replaces what Qt Charts' axisYRight
-    // used to render automatically. Five evenly-spaced labels mirror the original
-    // tickCount: 5 on a 80-100 °C range; the axis scale stays Celsius and only the
-    // label text converts to the display unit (176-212 in Fahrenheit mode).
+    // Right-axis temperature labels. The scale stays Celsius; only the text
+    // converts to the display unit.
     Item {
         id: rightAxisLabels
         x: graphsView.plotArea.x + graphsView.plotArea.width + Theme.scaled(2)
@@ -202,7 +170,6 @@ Item {
         }
     }
 
-    // Frame region overlays
     Item {
         id: frameOverlays
         anchors.fill: parent
@@ -306,10 +273,6 @@ Item {
         }
     }
 
-    // Simulate extraction physics across all frames.
-    // Pressure-pump frames use the preinfusion absorption shape (scaled to frame params).
-    // Flow-pump frames show target flow with pressure at the limiter.
-    // Smooth transitions ramp between values.
     function updateCurves() {
         pressureSeries0.clear()
         flowSeries0.clear()
@@ -323,10 +286,9 @@ Item {
         var time = 0
         var currentPressure = 0
         var currentFlow = 0
-        var hadPreinfusion = false    // whether we've drawn the absorption curve
+        var hadPreinfusion = false
         var residualFlow = 0.3       // flow after preinfusion saturation
 
-        // Initial point
         pressureSeries0.append(0, 0)
         flowSeries0.append(0, 0)
 
@@ -344,15 +306,12 @@ Item {
                 continue
             }
 
-            // Flow-pump preinfusion: machine targets flow rate, pressure builds
-            // until exit condition triggers. Show flow holding at target with
-            // pressure ramping up (opposite of pressure-pump preinfusion).
+            // Flow-pump preinfusion: flow holds at target, pressure builds to the exit.
             if (pump === "flow" && !hadPreinfusion && i === 0 && frame.exit_if && duration >= 2) {
                 hadPreinfusion = true
                 let piFlow = frame.flow || 4.0
                 let piExitP = frame.exit_pressure_over || 4.0
 
-                // Find pour flow for residual
                 for (let jp = i + 1; jp < frames.length; jp++) {
                     if ((frames[jp].pump || "pressure") === "flow" && (frames[jp].flow || 0) > 0) {
                         residualFlow = frames[jp].flow
@@ -360,15 +319,12 @@ Item {
                     }
                 }
 
-                // Flow ramps from 0 to target, pressure builds gradually
                 let piSteps = Math.min(10, Math.max(4, Math.round(duration)))
                 for (let kp = 0; kp <= piSteps; kp++) {
                     let fracPI = kp / piSteps
                     let tPI = startTime + fracPI * duration
-                    // Flow: ramps up quickly then holds
-                    let flowFracPI = Math.min(1.0, fracPI * 3)  // reaches target at 1/3 through
+                    let flowFracPI = Math.min(1.0, fracPI * 3)
                     let flowPI = piFlow * flowFracPI
-                    // Pressure: builds with S-curve toward exit pressure
                     let pEase = fracPI * fracPI * (3 - 2 * fracPI)
                     let pressPI = pEase * piExitP
                     pressureSeries0.append(tPI, pressPI)
@@ -385,11 +341,9 @@ Item {
                 let targetP = frame.pressure || 0
 
                 if (!hadPreinfusion && duration >= 2) {
-                    // First significant pressure frame: draw absorption curve
                     hadPreinfusion = true
                     let peakFlow = Math.min(frame.flow || 8.0, 8.5)
 
-                    // Find pour flow from the next flow frame (for residual estimation)
                     for (let j = i + 1; j < frames.length; j++) {
                         if ((frames[j].pump || "pressure") === "flow" && (frames[j].flow || 0) > 0) {
                             residualFlow = frames[j].flow
@@ -397,11 +351,9 @@ Item {
                         }
                     }
 
-                    // Draw preinfusion using normalized shape scaled to this frame
                     for (let k = 0; k < simTimeFrac.length; k++) {
                         let t = startTime + simTimeFrac[k] * duration
                         let p = simPresFrac[k] * targetP
-                        // Scale flow: absorption peak, then decay toward residual
                         let rawFlow = simFlowFrac[k] * peakFlow
                         let f = Math.max(rawFlow, residualFlow * simPresFrac[k])
                         pressureSeries0.append(t, p)
@@ -411,22 +363,15 @@ Item {
                     currentPressure = targetP
                     currentFlow = residualFlow
                 } else {
-                    // Subsequent pressure frame: ramp/step pressure
-                    // For smooth transitions (e.g., A-Flow Pressure Up/Decline),
-                    // interpolate pressure over the full frame duration with multiple
-                    // points to produce a visible curve (not just start/end).
                     let startP = (isSmooth && currentPressure > 0) ? currentPressure : targetP
 
                     if (isSmooth && Math.abs(startP - targetP) > 0.5 && duration >= 2) {
-                        // Smooth ramp with intermediate points
                         let steps = Math.min(8, Math.max(3, Math.round(duration / 2)))
                         for (let s = 0; s <= steps; s++) {
                             let frac = s / steps
                             let tPt = startTime + frac * duration
-                            // Ease-in-out: cubic hermite for natural pressure ramp
                             let ease = frac * frac * (3 - 2 * frac)
                             let pPt = startP + ease * (targetP - startP)
-                            // Flow responds to changing pressure: higher pressure → more flow through puck
                             let flowPt = residualFlow + (pPt / Math.max(1, targetP)) * residualFlow * 0.5
                             pressureSeries0.append(tPt, pPt)
                             flowSeries0.append(tPt, flowPt)
@@ -448,19 +393,15 @@ Item {
                 let targetFlow = frame.flow || 0
                 let limiter = frame.max_flow_or_pressure || 0
 
-                // flow=0 with smooth = continue at previous rate (A-Flow pattern)
+                // flow=0 with smooth continues the previous rate (A-Flow)
                 let effectiveFlow = targetFlow
                 if (targetFlow <= 0 && isSmooth) {
                     effectiveFlow = currentFlow > 0 ? currentFlow : 0
                 }
 
-                // Pressure during flow: limiter if set, otherwise residual from peak
                 let flowPressure = limiter > 0 ? limiter : (currentPressure > 0 ? currentPressure * 0.7 : 0)
 
-                // Smooth transitions ramp over the full frame duration (matching machine
-                // behavior with transition=smooth). Fast transitions settle quickly (~2s).
                 if (isSmooth && duration >= 2) {
-                    // Smooth: interpolate over full duration with intermediate points
                     let steps2 = Math.min(8, Math.max(3, Math.round(duration / 2)))
                     for (let s2 = 0; s2 <= steps2; s2++) {
                         let frac2 = s2 / steps2
@@ -471,7 +412,7 @@ Item {
                         tempPts.push({ x: tPt2, y: temp })
                     }
                 } else {
-                    // Fast: ramp with ease-in-out curve over ~4s (matching machine PID settling)
+                    // Fast: ramp over up to 4 s, approximating machine PID settling
                     let rampTime = Math.min(4.0, duration * 0.4)
                     let rampEnd = startTime + rampTime
                     let rampSteps = Math.max(3, Math.round(rampTime * 2))
@@ -485,7 +426,6 @@ Item {
                         tempPts.push({ x: tR, y: temp })
                     }
 
-                    // Hold at target until end
                     pressureSeries0.append(endTime, flowPressure)
                     flowSeries0.append(endTime, effectiveFlow)
                     tempPts.push({ x: endTime, y: temp })
@@ -504,10 +444,7 @@ Item {
     onFramesChanged: { recomputeFrameDurations(); updateCurves() }
     Component.onCompleted: { recomputeFrameDurations(); updateCurves() }
 
-    // Custom legend — display-only (goal curves), rendered through the shared
-    // wrapping legend with line swatches. Bottom-anchored; the GraphsView's
-    // bottomMargin above tracks `legendRow.height`, so a wrapped line pushes the
-    // plot up instead of overlapping it.
+    // Legend (display-only)
     CustomLegend {
         id: legendRow
         anchors.bottom: parent.bottom

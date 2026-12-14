@@ -7,8 +7,7 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import Decenza
 
-// The tablet and scale battery widgets: a level icon, the reading, and in full
-// mode a label. Each widget sets the properties under "Set by each widget".
+// Shared by the tablet and scale battery widgets.
 LayoutWidgetItem {
     id: root
 

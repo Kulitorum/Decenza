@@ -1,30 +1,15 @@
-// The contract between a page and the application shell.
+// The contract between a page and the application shell, declared as a real type so
+// qmllint, qmlcachegen and the language server can check every page's use of it. A page
+// reaching main.qml's `root` by context lookup is invisible to all three.
 //
-// Pages used to reach main.qml's root object directly, by the names it happens to
-// declare — a bare "root dot goBack", "root dot stopReason". That works only because
-// StackView creates each page with main.qml's context, so the id is found at runtime
-// by name lookup. It made 120 call sites across 26 page files invisible to qmllint,
-// qmlcachegen and the language server: a misspelled member is indistinguishable from
-// a correct one until a user hits it, and a member main.qml does not have at all is
-// never flagged. ScreensaverPage's RSS ceiling sat broken that way for months,
-// comparing against `undefined` on every video transition.
+// NAVIGATION IS SIGNALS, NOT FUNCTIONS. A page states what it wants; the shell
+// (native or browser root) decides how to enter it.
 //
-// So the shell surface is declared here instead, where it is a real type.
+// STATE IS OWNED HERE, NOT MIRRORED. main.qml reads and writes these properties
+// rather than declaring its own copy.
 //
-// NAVIGATION IS SIGNALS, NOT FUNCTIONS. Each application instance mounts the same
-// SharedAppNavigation StackView, destination catalog and re-entrancy guard.
-// Native window/device lifecycle and browser history stay in their respective
-// roots. A page states what it wants; the shell decides how to enter it, without
-// coupling the page to either root or another client's stack.
-//
-// STATE IS OWNED HERE, NOT MIRRORED. The properties below have exactly one owner.
-// main.qml reads and writes them like any other participant, rather than declaring
-// its own copy — two owners of one flag is how they drift.
-//
-// What deliberately did NOT move here: `cleanForSpeech()` lives on
-// AccessibilityManager, where a screen-reader text helper belongs and where it can
-// be unit-tested. Do not let this file become the place everything global lands —
-// that is the flat-`Settings` mistake the project already had to reverse.
+// Do not let this file become the place everything global lands — that is the
+// flat-`Settings` mistake the project already had to reverse.
 pragma Singleton
 
 import QtQuick
@@ -34,11 +19,8 @@ QtObject {
 
     // ---- Shell state ---------------------------------------------------------
 
-    // Client-local modal ownership. SharedDecenzaDialog registers on opening,
-    // updates the two policy flags as its form changes, and unregisters on
-    // close/destruction. Order is opening order, so Back consumes only the
-    // topmost dialog and never closes unrelated dialogs underneath it. The
-    // callback is supplied by that shared base, not discovered on arbitrary QML.
+    // Client-local modal ownership, written only by SharedDecenzaDialog. Opening
+    // order, so Back consumes only the topmost dialog.
     property var _browserDialogs: []
     property bool browserDialogDraftsDirty: false
     // Client-local: an open firmware manager or reboot prompt must survive
@@ -79,9 +61,8 @@ QtObject {
         browserDialogDraftsDirty = _browserDialogs.some(function(entry) { return entry.dirty })
     }
 
-    // Returns true whenever a modal owns Back, including a non-dismissible
-    // host confirmation. The dialog itself applies its established reject
-    // semantics; a refusal/pending operation simply stays on top.
+    // True whenever a modal owns Back, including a non-dismissible one, which
+    // simply stays on top.
     function consumeBrowserBack(): bool {
         if (_browserDialogs.length === 0)
             return false
@@ -91,8 +72,7 @@ QtObject {
         return true
     }
 
-    // Why the espresso operation ended: "manual", "weight", "machine", or "".
-    // Drives the stop-reason overlay that draws above every page.
+    // "manual", "weight", "machine", or "".
     property string stopReason: ""
 
     // An americano or long black with the cup view: the Espresso page shows both
@@ -101,34 +81,28 @@ QtObject {
         && RecipeContext.preferences.espressoExtractionView === "cupFill"
 
     // Set by FlushPage's back-arrow / STOP handlers to suppress the 1.5 s "Flush
-    // Complete" overlay when the user explicitly chose to leave. Single-shot:
-    // cleared on the next Idle/Ready transition regardless of current page.
+    // Complete" overlay. Cleared on the next Idle/Ready transition.
     property bool userExitedFlush: false
 
-    // Development toggle: force operation pages into their live view without a
-    // machine attached.
+    // Development toggle: operation pages show their live view without a machine.
     property bool debugLiveView: false
 
-    // A scale dialog wanted to open while the screensaver was up. Held until the
-    // user wakes the app, so the dialog is not shown to an empty room.
+    // A scale dialog wanted to open under the screensaver; held until wake.
     property bool scaleDialogDeferred: false
 
-    // A brew was requested while something else still had to be confirmed.
+    // Open Brew Settings once the stack is back (an auto-favorite loaded with "open brew settings").
     property bool pendingBrewDialog: false
 
-    // The page currently on top of the stack, published by main.qml on every change. Read by
-    // widgets that live OUTSIDE the page stack — the persistent status bar — and so cannot find
-    // the page by walking their own parent chain. Null before the first page is shown.
+    // Published by SharedAppNavigation for widgets outside the page stack (the status bar), which
+    // cannot find the page through their parent chain. Null before the first page.
     property Item currentPage: null
 
     // ---- Navigation ----------------------------------------------------------
-    // Emitted by a page, handled by its local shell. Named for the request, not the
-    // action, because the page is not the thing that performs it.
+    // Emitted by a page, handled by its local shell.
 
     signal backRequested()
-    // A page's asynchronous leave guard explicitly declined the browser's
-    // pending route change. The browser shell uses this to discard only its
-    // own correlated pop request; native navigation ignores it.
+    // A page's async leave guard declined the browser's pending route change.
+    // Native navigation ignores it.
     signal browserBackCancelled()
     signal idleFromScreensaverRequested()
     signal profileEditorRequested()
@@ -139,24 +113,19 @@ QtObject {
     signal visualizerBrowserRequested()
     signal descalingRequested()
     signal transportRequested()
-    // sensor indexes the SensorCalibration table; the shell pushes the guided
-    // page with it, so one page serves both sensors.
+    // sensor indexes the SensorCalibration table.
     signal sensorCalibrationRequested(int sensor)
     signal brewSettingsRequested()
-    // A quit that asks first: Sleep's long-press with its "Ask before quitting" option on.
+    // A quit that asks first: Sleep's long-press with "Ask before quitting" on.
     signal quitRequested()
-    // The native shell handles application exit; browser shells ignore it.
+    // Browser shells ignore it.
     signal immediateQuitRequested()
 
-    // Destination requests. Named per destination rather than one generic
-    // `pageRequested(url, props)`, because a string page name is not checked by anything and the
-    // codebase had four different spellings of the same path plus one built by concatenation
-    // (`"../../../pages/" + page`). An emitter's signal name is checked at build time; main.qml's
-    // handler names are not (a Connections function matching no signal only warns at runtime,
-    // qqmlconnections.cpp:443), so tst_customwidgethtml pairs every signal here with a handler.
-    //
-    // These carry INTENT, not policy: the shell decides how the page is entered
-    // (QML_NAVIGATION.md).
+    // One signal per destination, not a generic `pageRequested(url, props)`: a string
+    // page name is checked by nothing. main.qml's handler names are not checked either (a
+    // Connections function matching no signal only warns at runtime,
+    // qqmlconnections.cpp:443), so tst_customwidgethtml pairs every signal with a handler.
+    // They carry INTENT, not policy (QML_NAVIGATION.md).
     signal espressoRequested()
     signal steamRequested()
     signal steamSettingRequested(string title)
@@ -185,14 +154,13 @@ QtObject {
     signal stringBrowserRequested()
     signal addLanguageRequested()
 
-    // "Leave this page, however you can." A pop, or home when nothing is underneath. The page
-    // says it wants out and the shell picks.
+    // A pop, or home when nothing is underneath.
     signal dismissRequested()
 
     // ---- Operation-completion handshake --------------------------------------
-    // A page that opens a dialog over a finishing operation suspends the
-    // "complete" overlay, then releases it when the dialog closes. Without the
-    // pair, the overlay suppression latches and every later operation is silent.
+    // A dialog over a finishing operation suspends the "complete" overlay and
+    // releases it on close. Always pair them, or the suppression latches and every
+    // later operation is silent.
 
     signal completionSuspendRequested()
     signal completionFinishRequested()

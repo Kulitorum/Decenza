@@ -14,7 +14,6 @@ Item {
     property color background: "#ffffff"
     property int quietZone: 4
 
-    // Internal: computed QR matrix
     property var _matrix: null
     property int _modules: 0
 
@@ -34,7 +33,6 @@ Item {
             return;
         }
         _modules = m.length;
-        // Flatten to a simple array for the Repeater
         var flat = [];
         for (let y = 0; y < m.length; y++)
             for (let x = 0; x < m.length; x++)
@@ -55,7 +53,7 @@ Item {
         columns: root._modules
         visible: root._matrix !== null && root._modules > 0
 
-        // Cell size: integer pixels for sharp edges
+        // Integer pixels for sharp edges.
         property int cellSize: {
             if (root._modules <= 0) return 1;
             var total = root._modules + root.quietZone * 2;

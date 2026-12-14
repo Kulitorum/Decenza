@@ -5,26 +5,18 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import Decenza
 
-// "Community & your history" (Bean Search): for the active COFFEE bag, YOUR OWN
-// profiles and last grind for this bean, what the Visualizer community liked
-// (Apply saves it as a new recipe and selects it; Create recipe opens the wizard
-// prefilled), a button that opens the filtered Visualizer Community page, and
-// opt-in web research.
-//
-// Both hosts use the shared bean, history and profile facades. Network/provider
-// work and recipe application stay on the native host.
+// "Community & your history" (Bean Search). Network/provider work and recipe
+// application stay on the native host.
 Rectangle {
     id: root
 
-    // Parametrized by the host, so the same
-    // card can serve the ACTIVE bag (BeanInfoPage) or a just-picked bag in a
-    // later phase. Community/canonical is coffee-only, so the host gates isCoffee.
+    // Community/canonical is coffee-only, so the host gates isCoffee.
     property string beanBrand: ""
     property string beanType: ""
     property string roastLevel: ""
     property bool isCoffee: true
-    // Canonical bag id (Visualizer UUID), when the active bag is linked — adds the
-    // exact-match community leg. Empty is fine (bean_brand/bean_type search only).
+    // Visualizer UUID when the bag is linked: adds the exact-match community leg.
+    // Empty searches by bean_brand/bean_type only.
     property string beanBaseId: ""
     // The bag Apply and Create recipe link (0 → the active bag).
     property int bagId: 0
@@ -43,10 +35,8 @@ Rectangle {
     readonly property real _temperatureOverride: Settings.brew.temperatureOverride
     readonly property int _recipeBagId: bagId > 0 ? bagId : Math.max(BagService.activeBagId, 0)
 
-    // --- Community (Bean Search phase 4): authenticated in-app community shots for
-    // this bean via BeanUiService, summarised by CommunityAggregator.
-    // Falls back to the Phase-1 deep link when the endpoint is absent (apiAvailable
-    // false) — then the community section renders nothing and only the button shows.
+    // --- Community: summarised by CommunityAggregator. With the endpoint absent
+    // (apiAvailable false) the section renders nothing and only the link shows.
     readonly property bool _commEnabled: SettingsPreferencesService.preferences["visualizer.communitySearchEnabled"] === true
                                          && BeanUiService.communityApiAvailable
     property string _commKey: ""
@@ -63,8 +53,7 @@ Rectangle {
     readonly property var _commShots: _summary.shots || []
     readonly property bool _commHasData: _commShotCount > 0
 
-    // Apply (phase 5): tap → fetch the top shot's profile (temperature + import JSON) →
-    // confirmation sheet → BeanUiService.applyCommunitySuggestion. Lazy — only on tap.
+    // --- Apply: the top shot's profile (temperature + import JSON) is fetched on tap only.
     property bool _applyFetching: false
     property string _applyRequestId: ""
     property string _applyShotId: ""
@@ -73,14 +62,14 @@ Rectangle {
     property string _applyFetchedTitle: ""   // the profile's REAL title (from the fetch), for lookup/import dedup
     property bool _applyTempAvailable: false
     property string _applyResult: ""   // "" | "failed" (Apply's outcome is a shared global toast)
-    property string _fetchFor: ""      // "apply" | "create": what the profile fetch is for
+    property string _fetchFor: ""      // "apply" | "create" | "pending": what the profile fetch is for
     property bool _applySubmitted: false // one recipe per confirmation, however fast the taps
     readonly property string _topShotId: root._topProfile ? String(root._topProfile.topShotId || "") : ""
     readonly property bool _canApply: BeanUiService.ready && root._commEnabled && !root._commLoading && root._commHasSuggestion
                                       && root._topProfile !== null && root._topShotId !== ""
 
-    // Web research (phase 6a): opt-in, uses the user's chosen AI provider to search the
-    // web; shown as CITED ADVICE, never applied, never mixed into the community numbers.
+    // --- Web research: shown as cited advice, never applied, never mixed into the
+    // community numbers.
     readonly property bool _webAvailable: BeanUiService.ready && BeanUiService.isConfigured
                                           && BeanUiService.currentProviderSupportsWebSearch
     property bool _webSearching: false
@@ -88,8 +77,6 @@ Rectangle {
     property string _webAdvice: ""
     property string _webError: ""
 
-    // History requests are correlated per card; changing the bean discards its
-    // old request IDs before issuing the next reads.
     property string _rankedRequestId: ""
     property string _grindRequestId: ""
     property bool _historyFailed: false
@@ -110,10 +97,8 @@ Rectangle {
     on_CommEnabledChanged: Qt.callLater(root.refresh)
     property var _ranked: ({})
     property var _grind: ({})
-    // Coffee card: show only coffee-drink profiles — exclude tea and maintenance
-    // (cleaning/descale) by their single-source beverage bucket
-    // (ProfileService.beverageBucketForTitle → BeverageType::bucket). An unknown
-    // bucket (a deleted profile we can't classify) is shown. Filter THEN cap at 3.
+    // Bucket comes from BeverageType::bucket. An unknown bucket (a deleted profile)
+    // is shown. Filter THEN cap at 3.
     readonly property var _profiles: {
         const out = []
         const src = _ranked.withBean || []
@@ -165,8 +150,7 @@ Rectangle {
         root._commLoading = false
         root._commRetried = false
         root._commKey = ""
-        // Drop any Apply in flight for the old bean so a late fetch can't open a
-        // franken-sheet over the new one.
+        // So a late fetch can't open a sheet over the new bean.
         root._applyRequestId = ""
         root._applyShotId = ""
         root._applyFetching = false
@@ -176,7 +160,6 @@ Rectangle {
         root.pendingAction = ""
         root._queuedRun = null
         applyDialog.close()
-        // Drop stale web research for the old bean.
         root._webSearching = false
         root._webToken = ""
         root._webAdvice = ""
@@ -204,9 +187,8 @@ Rectangle {
         return Number(v ?? 0).toFixed(1)
     }
 
-    // The title the profile is actually stored under: the fetched real title when we
-    // have it (the community row's modal title can differ, which would re-import a
-    // duplicate every Apply), else the modal title (the only one we have on fetch failure).
+    // The fetched real title when we have it: the community row's modal title can
+    // differ, which would re-import a duplicate every Apply.
     function _lookupTitle() {
         if (root._applyFetchedTitle !== "")
             return root._applyFetchedTitle
@@ -410,14 +392,11 @@ Rectangle {
         }
     }
 
-    // Community replies are keyed by searchKey(); drop any that aren't for the bean
-    // shown here (the client is a shared singleton). "unsupported" latches apiAvailable
-    // false (handled by _commEnabled) and needs no error paint. "superseded" means
-    // another consumer of the shared client (the MCP bean_search community action, the
-    // web /api/beans/community endpoint) displaced our in-flight search — the winner's
-    // reply carries a different key, so ours is never coming. We re-issue once
-    // (latest-wins + those consumers are one-shot, so it converges); a second
-    // supersession stops rather than loop.
+    // The client is a shared singleton, so replies are keyed by searchKey().
+    // "unsupported" latches apiAvailable false (via _commEnabled) and paints no error.
+    // "superseded": another consumer (MCP bean_search, /api/beans/community) displaced
+    // our search, so our reply is never coming. Re-issue once (those consumers are
+    // one-shot, so it converges); a second supersession stops rather than loop.
     Connections {
         target: BeanUiService
         function onCommunityResultsReady(key, summary) {
@@ -443,9 +422,8 @@ Rectangle {
             root._commLoading = false
             root._commStatus = status === "unsupported" ? "" : "network"
         }
-        // Apply's profile fetch. On success → open the sheet. On failure → the sheet
-        // can still open IF the profile is installed locally (temp just unavailable);
-        // otherwise there's nothing to apply onto, so fail honestly.
+        // On failure the sheet still opens if the profile is installed locally
+        // (temperature unavailable); otherwise there is nothing to apply onto.
         function onCommunityProfileReady(requestId, shotId, result) {
             if (requestId !== root._applyRequestId || shotId !== root._applyShotId)
                 return
@@ -509,8 +487,6 @@ Rectangle {
         }
     }
 
-    // Web-research replies (phase 6a), keyed by our token so a reply for a bean we no
-    // longer show is dropped.
     Connections {
         target: BeanUiService
         function onBeanResearchReady(token, advice) {
@@ -538,9 +514,6 @@ Rectangle {
 
         Text {
             Layout.fillWidth: true
-            // Re-titles toward "Community" only while the community lane is enabled AND
-            // real community data has rendered; disabled/loading/empty/error/absent keep
-            // the honest Phase-1 title.
             text: (root._commEnabled && root._commHasData)
                   ? TranslationManager.translate("beaninfo.community.titleCommunity", "Community & your history")
                   : TranslationManager.translate("beaninfo.community.title", "Your history & Visualizer")
@@ -597,7 +570,7 @@ Rectangle {
             Accessible.name: text
         }
 
-        // No local history yet — still offer the community link.
+        // No local history
         Text {
             visible: !root._hasLocal
             Layout.fillWidth: true
@@ -613,9 +586,7 @@ Rectangle {
             Accessible.name: text
         }
 
-        // ---- Community section (phase 4). One state at a time; hidden entirely
-        // when disabled or the endpoint is absent (apiAvailable false), leaving the
-        // Phase-1 card + deep link as the honest fallback.
+        // ---- Community section: one state at a time.
         Rectangle {
             visible: root._commEnabled
             Layout.fillWidth: true
@@ -651,7 +622,7 @@ Rectangle {
             Accessible.name: text
         }
 
-        // Top community profile summary (medians), shown when there's a suggestion.
+        // Top community profile
         Text {
             visible: root._commEnabled && !root._commLoading && root._commHasSuggestion && root._topProfile !== null
             Layout.fillWidth: true
@@ -768,10 +739,7 @@ Rectangle {
             }
         }
 
-        // Apply saves the top suggestion as a new recipe and selects it (after the
-        // sheet); Create recipe opens the wizard on it. Both fetch the top shot's
-        // profile first when it isn't installed. In the new-bag window they are a
-        // single choice the window carries out when it saves the bag.
+        // Apply / Create recipe
         Flow {
             visible: root._canApply
             Layout.fillWidth: true
@@ -850,9 +818,7 @@ Rectangle {
             onClicked: root.openExternal(BeanUiService.communityPageUrl(root.beanBrand, root.beanType))
         }
 
-        // ---- Web research (phase 6a): opt-in, uses the chosen AI provider. Hidden
-        // unless that provider can search the web. Advice is cited and SHOWN ONLY —
-        // never applied, never folded into the community numbers.
+        // ---- Web research
         Rectangle {
             visible: root._webAvailable
             Layout.fillWidth: true
@@ -882,10 +848,9 @@ Rectangle {
         Text {
             visible: root._webAvailable && root._webAdvice === "" && root._webError === "" && !root._webSearching
             Layout.fillWidth: true
-            // Translations are merged from the backend (unauthenticated upload), so this string is
-            // attacker-influenceable; escape it and render as StyledText — sitting beside the RichText
-            // web-advice renderer, an unescaped remote <img> in a translation would otherwise be
-            // fetched on render. Same guard as BeanBaseDetailsRow.
+            // Translations come from the backend (unauthenticated upload), so this string is
+            // attacker-influenceable: escaped, so a remote <img> in it is never fetched.
+            // Same guard as BeanBaseDetailsRow.
             text: Theme.escapeHtml(TranslationManager.translate("beaninfo.community.web.costHint",
                                                "Uses your AI provider — web search may cost extra"))
             textFormat: Text.StyledText
@@ -894,9 +859,8 @@ Rectangle {
             wrapMode: Text.WordWrap
             Accessible.ignored: true
         }
-        // Markdown → HTML → emoji-as-img → RichText (the app's safe AI-text path — a bare
-        // MarkdownText truncates at the first emoji and can crash the macOS render thread).
-        // RichText ignores elide, so WordWrap only; onLinkActivated opens the cited sources.
+        // The safe AI-text path: a bare MarkdownText truncates at the first emoji and can
+        // crash the macOS render thread. RichText ignores elide, so WordWrap only.
         Text {
             visible: root._webAvailable && root._webAdvice !== ""
             Layout.fillWidth: true
@@ -929,9 +893,8 @@ Rectangle {
         }
     }
 
-    // Confirmation sheet (phase 5). Lists what Apply will change (old → new), read from
-    // the current setup. Buttons live in the content (DecenzaDialog renders no footer
-    // unless standardButtons is set).
+    // Confirmation sheet. Buttons live in the content: DecenzaDialog renders no footer
+    // unless standardButtons is set.
     DecenzaDialog {
         id: applyDialog
         logName: "communityApply"
@@ -973,9 +936,8 @@ Rectangle {
             }
             Text {
                 Layout.fillWidth: true
-                // _lookupTitle() (not the family title _tp.title): aggregation merges
-                // version-suffixed titles into one family, and Apply installs/imports the
-                // concrete fetched title — so name the profile that will actually be applied.
+                // Not the family title _tp.title: aggregation merges version-suffixed
+                // titles, and Apply installs the concrete fetched title.
                 text: root._profileInstalled()
                       ? TranslationManager.translate("beaninfo.community.applySheet.profile", "Profile: %1")
                             .arg(root._lookupTitle())

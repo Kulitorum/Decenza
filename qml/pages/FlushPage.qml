@@ -162,11 +162,9 @@ T.Page {
 
     property string pageTitle: TranslationManager.translate("flush.title", "Flush")
 
-    // Use StackView.onActivated (not Component.onCompleted) so side effects
-    // run when the page is actually shown, not during construction. This
-    // also re-fires on pop-back if the page is ever pushed below another.
-    // Skip the preset-reset and settings push while flushing so a
-    // re-activation mid-session doesn't clobber in-progress state.
+    // StackView.onActivated, not Component.onCompleted, so side effects run when the
+    // page is shown (and again on pop-back). Skip the preset reset and settings push
+    // while flushing so a mid-session re-activation doesn't clobber in-progress state.
     StackView.onActivated: {
         if (openedFromSettingsSearch)
             return
@@ -182,16 +180,13 @@ T.Page {
     onIsFlushingChanged: WebDebugLogger.debug("App", "FlushPage",
                                               isFlushing ? "Showing the flushing view" : "Showing the flush settings view")
 
-    // Get current preset values
-    // Repeater.itemAt() is typed QQuickItem, so reaching the delegate's own `focusTarget`
-    // needs the cast to its declared root type. Guarded and kept to one place, matching
-    // SteamPage.pitcherFocusTarget() / HotWaterPage.vesselFocusTarget().
+    // Repeater.itemAt() is typed QQuickItem, so reaching the delegate's `focusTarget`
+    // needs the cast. Matches SteamPage.pitcherFocusTarget() / HotWaterPage.vesselFocusTarget().
     //
-    // The null check is not defensive padding: Repeater.count is the MODEL size and is
-    // emitted before the delegates exist — regenerate() returns early until
-    // componentComplete() (qquickrepeater.cpp:434-438) — so `count > 0` with a null
-    // itemAt() is the normal state while a creation-time KeyNavigation binding first
-    // evaluates. Dereferencing through the cast there threw on every page open.
+    // The null check is not padding: Repeater.count is the MODEL size and is emitted
+    // before the delegates exist — regenerate() returns early until componentComplete()
+    // (qquickrepeater.cpp:434-438) — so a creation-time KeyNavigation binding sees
+    // `count > 0` with a null itemAt(), and dereferencing it throws.
     function presetFocusTarget(i: int): Item {
         if (i < 0 || i >= presetRepeater.count) return null
         var it = presetRepeater.itemAt(i) as RepeaterDelegateItem
@@ -219,7 +214,6 @@ T.Page {
         return String(preset.name || "")
     }
 
-    // Save current preset with new values
     function saveCurrentPreset(flow, seconds) {
         presetDraft.setValue("flow", flow)
         presetDraft.setValue("seconds", seconds)
@@ -410,7 +404,6 @@ T.Page {
 
             Item { Layout.fillHeight: true }
 
-            // Stop button for headless machines
             Rectangle {
                 id: flushStopButton
                 Layout.alignment: Qt.AlignHCenter
@@ -594,7 +587,6 @@ T.Page {
                                         onReleased: {
                                             holdTimer.stop()
                                             if (!moved && !held) {
-                                                // Simple click - select the preset
                                                 flushPage.selectPreset(presetDelegate.itemIndex)
                                             }
                                             presetPill.Drag.drop()
@@ -630,11 +622,9 @@ T.Page {
                                 DropArea {
                                     anchors.fill: parent
                                     onEntered: function(drag) {
-                                        // Guarded like the DelegateModel drop targets in
-                                        // FavoritesListView / LayoutEditorZone. `itemIndex` is a
-                                        // SHARED property now, so a drag from an unrelated
-                                        // reorderable list would answer with a plausible integer
-                                        // instead of undefined and silently reorder this list.
+                                        // As in FavoritesListView / LayoutEditorZone: `itemIndex`
+                                        // is SHARED, so a drag from an unrelated list would answer
+                                        // a plausible integer and silently reorder this one.
                                         var src = drag.source as RepeaterDelegateItem
                                         if (!src || src === presetDelegate) return
                                         var fromIndex = src.itemIndex
@@ -647,7 +637,6 @@ T.Page {
                             }
                         }
 
-                        // Add button
                         Rectangle {
                             id: addPresetButton
                             width: Theme.scaled(36)
@@ -775,7 +764,6 @@ T.Page {
                             KeyNavigation.tab: flushPage.presetFocusTarget(0) || addPresetButton
                             KeyNavigation.backtab: secondsInput
 
-                            // Keep each tick in the local draft; commit the row once on release.
                             onValueModified: function(newValue) {
                                 flushPage.saveCurrentPreset(newValue, secondsInput.value)
                             }
@@ -816,7 +804,6 @@ T.Page {
     }
 
 
-    // Edit preset popup
     DecenzaDialog {
         id: editPresetPopup
         x: (parent.width - width) / 2
@@ -940,7 +927,6 @@ T.Page {
         }
     }
 
-    // Add preset dialog
     DecenzaDialog {
         id: addPresetDialog
         x: (parent.width - width) / 2

@@ -15,7 +15,6 @@ PresetWidgetItem {
     pager.pills: HomePresetActions.favoritePills
     pager.availWidth: profilesPillRow ? profilesPillRow.effectiveMaxWidth - 2 * profilesPillRow.ringOutset : Theme.scaled(600)
 
-    // Keep the current page in range when favorites change.
     Connections {
         target: ProfileService
         function onStateChanged() { root.pager.clamp() }

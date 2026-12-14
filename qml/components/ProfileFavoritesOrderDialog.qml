@@ -7,10 +7,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
-// profile-favorites-order: the Custom… reorder dialog, replacing the old
-// right-hand favorites panel. Drag handles + remove come from the shared
-// FavoritesListView (already used by bean presets) — this file only wires it
-// to ProfileService and commits the chosen order on confirm.
+// profile-favorites-order: the Custom… reorder dialog. Drag and remove come from
+// the shared FavoritesListView; this file wires it to ProfileService.
 DecenzaDialog {
     id: root
     // Sized to the WINDOW, not the picker it is declared in: a drag list needs
@@ -23,8 +21,7 @@ DecenzaDialog {
     modal: true
     closePolicy: Dialog.CloseOnEscape | Dialog.CloseOnPressOutside
 
-    // Staged working copy so drag reorders / deletes are local until Confirm,
-    // which commits them to Settings.app in one go alongside the mode switch.
+    // Reorders and deletes stay local until Done saves them with the mode.
     property var _order: []
     property string _saveRequestId: ""
     property string saveError: ""
@@ -169,8 +166,6 @@ DecenzaDialog {
 
             FavoritesListView {
                 width: parent ? parent.width : 0
-                // Drag only means something under Custom; the other modes show
-                // the order the app will keep.
                 enabled: root._mode === "custom"
                 model: root._preview
                 selectedIndex: -1

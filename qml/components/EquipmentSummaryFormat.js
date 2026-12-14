@@ -1,9 +1,7 @@
 .pragma library
 
-// Pure formatting for the normalized values shown by EquipmentSummary. Hosts
-// provide translated label templates and already translated puck-prep labels,
-// so this module can be shared without importing native application services.
-// Template strings use the same `%1` placeholder as the app translations.
+// Formatting for EquipmentSummary. Hosts pass translated templates (with `%1`
+// placeholders) and labels, so this imports no native services.
 function format(input, labels) {
     input = input || ({})
     labels = labels || ({})

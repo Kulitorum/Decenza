@@ -1,7 +1,6 @@
-// The shared-shot list delegate reads this file's ids (`multiImportPage`, `shotList`);
-// Bound makes them statically resolvable. It declares both injected roles it uses,
-// `modelData` and `index`, required in the same edit -- without that, Bound stops role
-// injection and every shot row renders blank at RUNTIME, silently.
+// Bound lets the shared-shot delegate resolve this file's ids. The delegate must
+// declare `modelData` and `index` required, or Bound stops role injection and every
+// row renders blank at runtime, silently.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -13,13 +12,9 @@ import "../components/BagName.js" as BagName
 
 T.Page {
     id: multiImportPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
+    // Declarative so it re-evaluates on a language change.
     readonly property string pageTitle: TranslationManager.translate("visualizerImport.pageTitle", "Import Shared Profiles")
-    // Drafts remain client-local, but the shared browser shell must be able to
-    // protect typed share codes, rename prompts, and imports awaiting a host
-    // response before navigating away or unloading the page.
+    // Read by the browser shell to guard navigation and unload; drafts stay client-local.
     readonly property bool browserHasUnsavedChanges:
         (showCodeInput && codeInput.text.length > 0)
         || showRenameDialog
@@ -37,7 +32,6 @@ T.Page {
             VisualizerProfileImportService.cancelPending(activeImportRequestId)
     }
     Component.onCompleted: {
-        // Auto-fetch shared profiles once the host facade is connected.
         if (VisualizerProfileImportService.ready)
             VisualizerProfileImportService.fetchSharedShots()
         else
@@ -46,10 +40,10 @@ T.Page {
 
     property var selectedShot: null
     property bool showCodeInput: false
-    property int selectionVersion: 0  // Increment to force binding updates
-    property var importedIds: ({})  // Track profiles imported in this session
+    property int selectionVersion: 0  // Bumped to re-evaluate bindings that read importedIds
+    property var importedIds: ({})  // This session only
 
-    // Rename dialog for D profiles
+    // Rename prompt for built-in profiles
     property bool showRenameDialog: false
     property string renameProfileId: ""
     property string renameProfileTitle: ""
@@ -63,16 +57,15 @@ T.Page {
     }
 
     function importProfile(shot) {
-        // Import immediately by shot ID
-        renameProfileId = shot.id  // Track for marking as imported on success
+        renameProfileId = shot.id  // Marked as imported on success
         activeImportRequestId = VisualizerProfileImportService.importFromShotId(shot.id)
     }
 
-    // Source badge colors (matching ProfileSelectorPage)
+    // Matches ProfileSelectorPage
     function sourceColor(source) {
-        if (source === "B") return Theme.sourceBadgeBlueColor  // Blue for Built-in/Decent
-        if (source === "D") return Theme.sourceBadgeGreenColor  // Green for Downloaded/Visualizer
-        return Theme.sourceBadgeOrangeColor  // Orange for User
+        if (source === "B") return Theme.sourceBadgeBlueColor
+        if (source === "D") return Theme.sourceBadgeGreenColor
+        return Theme.sourceBadgeOrangeColor
     }
 
     function sourceLetter(source) {
@@ -93,8 +86,8 @@ T.Page {
 
         function onSharedShotsChanged() {
             multiImportPage.selectedShot = null
-            // Don't clear importedIds - keep tracking what was imported this session
-            multiImportPage.selectionVersion++  // Force UI rebind to show updated checkmarks
+            // importedIds is kept: it spans the session, not one fetch
+            multiImportPage.selectionVersion++
         }
 
         function onDuplicateFound(requestId, profileTitle) {
@@ -147,7 +140,6 @@ T.Page {
         anchors.rightMargin: Theme.spacingMedium
         spacing: Theme.spacingMedium
 
-        // Result message
         Text {
             id: resultText
             Layout.fillWidth: true
@@ -258,7 +250,6 @@ T.Page {
 
             Item { Layout.fillWidth: true }
 
-            // Refresh button
             AccessibleButton {
                 id: refreshButton
                 text: TranslationManager.translate("visualizerImport.refresh", "Refresh")
@@ -308,7 +299,7 @@ T.Page {
                     }
                 }
 
-                // Code input field (shown when Add by Code is clicked)
+                // Code input
                 Row {
                     spacing: Theme.spacingSmall
                     visible: multiImportPage.showCodeInput
@@ -440,7 +431,7 @@ T.Page {
                                 color: multiImportPage.selectedShot === shotDelegate.modelData ? Theme.primaryColor.darker(1.5) :
                                        (shotDelegate.index % 2 === 0 ? "transparent" : Theme.backgroundColor)
 
-                                // Include selectionVersion to force re-evaluation when imports change
+                                // Reads selectionVersion so it re-evaluates when importedIds changes
                                 property bool isImported: multiImportPage.selectionVersion >= 0 && multiImportPage.importedIds[shotDelegate.modelData.id] === true
 
                                 RowLayout {
@@ -459,17 +450,11 @@ T.Page {
                                         property bool isIdentical: shotDelegate.modelData.identical === true
                                         property bool isInvalid: shotDelegate.modelData.invalid === true
 
-                                        // Can click to import:
-                                        // - Invalid profiles: no
-                                        // - New profiles: yes (import immediately)
-                                        // - Built-in with different frames: yes (shows rename dialog)
-                                        // - Already imported this session: no
-                                        // - Identical: no
                                         property bool canImport: {
-                                            if (isInvalid) return false  // Invalid profile
-                                            if (shotDelegate.isImported) return false  // Already imported
-                                            if (isIdentical) return false  // Already have same frames
-                                            return true  // New or different = can import
+                                            if (isInvalid) return false
+                                            if (shotDelegate.isImported) return false
+                                            if (isIdentical) return false
+                                            return true
                                         }
 
                                         Accessible.role: Accessible.Button
@@ -536,10 +521,9 @@ T.Page {
                                             enabled: VisualizerProfileImportService.ready && parent.canImport && !VisualizerProfileImportService.importing
                                             onClicked: {
                                                 if (parent.isBuiltIn && shotDelegate.modelData.exists) {
-                                                    // D profile with different frames - show rename dialog
+                                                    // Existing built-in with different frames: import under a new name
                                                     multiImportPage.showRenameForBuiltIn(shotDelegate.modelData)
                                                 } else {
-                                                    // Import immediately
                                                     multiImportPage.importProfile(shotDelegate.modelData)
                                                 }
                                             }
@@ -588,9 +572,7 @@ T.Page {
                                     }
                                 }
 
-                                // The row is the only way to select a shot; without these a
-                                // screen reader cannot reach it. The deselect target further
-                                // down already carries the same set.
+                                // The row is the only way to select a shot, so a screen reader needs these.
                                 Accessible.role: Accessible.Button
                                 Accessible.name: shotDelegate.modelData.profile_title
                                                  || TranslationManager.translate("visualizerImport.unknownProfile", "Unknown Profile")
@@ -604,7 +586,6 @@ T.Page {
                                     anchors.fill: parent
                                     anchors.leftMargin: Theme.scaled(40)  // Don't overlap star
                                     onClicked: {
-                                        // Toggle selection - clicking again deselects
                                         if (multiImportPage.selectedShot === shotDelegate.modelData) {
                                             multiImportPage.selectedShot = null
                                         } else {
@@ -629,7 +610,6 @@ T.Page {
                     Accessible.focusable: true
                     Accessible.onPressAction: detailsDeselectArea.clicked(null)
 
-                    // Click anywhere in details panel to deselect and show legend
                     MouseArea {
                         id: detailsDeselectArea
                         anchors.fill: parent
@@ -904,7 +884,7 @@ T.Page {
 
     }
 
-    // Rename dialog - flat bar at top for keyboard compatibility
+    // Rename dialog: a flat bar at the top for keyboard compatibility
     Rectangle {
         id: renameBar
         anchors.left: parent.left
@@ -983,7 +963,6 @@ T.Page {
         }
     }
 
-    // Bottom bar
     BottomBar {
         title: TranslationManager.translate("visualizerImport.visualizer", "Visualizer")
         rightText: TranslationManager.translate("visualizerImport.tapToImport", "Tap ☆ to import")

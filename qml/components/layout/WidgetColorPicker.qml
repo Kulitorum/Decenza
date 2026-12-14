@@ -1,6 +1,5 @@
-// The swatch Repeater delegate below reads this file's `picker` id; Bound makes it
-// statically resolvable. That delegate already declares its one injected role,
-// `modelData`, required, so Bound cannot break role injection here.
+// The swatch delegate reads `picker`; Bound makes it resolvable. The delegate declares
+// its one injected role, `modelData`, required, so Bound cannot break role injection.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -8,16 +7,14 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
-// Reusable "Color" section for the readout-widget option editors. Renders the
-// WidgetColor palette as labelled swatches and persists the choice per instance
-// via the shared LayoutService. Used by ReadoutOptionsPopup.
+// The "Color" section of ReadoutOptionsPopup.
 ColumnLayout {
     id: picker
 
     property string itemId: ""
     property string pendingItemId: ""
     readonly property bool writeBusy: layoutWrite.busy
-    // Current selection. The host popup assigns this in its openForItem().
+    // Assigned by the host popup's openForItem().
     property string colorChoice: "default"
 
     spacing: Theme.spacingMedium

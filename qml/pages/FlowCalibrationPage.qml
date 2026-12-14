@@ -7,9 +7,7 @@ import Decenza
 
 T.Page {
     id: calibrationPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
+    // Declarative so it re-evaluates on a language change.
     readonly property string pageTitle: TranslationManager.translate("flowCalibration.title", "Flow Calibration")
 
     objectName: "flowCalibrationPage"
@@ -47,8 +45,6 @@ T.Page {
             width: parent.width
             spacing: Theme.scaled(8)
 
-            // Graph area. Keep it large enough to read, while allowing the
-            // surrounding controls to scroll on short windows.
             GraphsView {
                 id: chart
                 Layout.fillWidth: true
@@ -63,9 +59,7 @@ T.Page {
                 ValueAxis {
                     id: timeAxis
                     min: 0
-                    // Round up to a whole second so the rightmost tick (placed by
-                    // tickInterval: 1) coincides with the right edge of the plot
-                    // — no dead space past the last tick.
+                    // Whole seconds, so the last tick sits on the plot's right edge.
                     max: Math.max(5, Math.ceil((calibrationPage.flowSnapshot.maxTime ?? 0) + 1))
                     tickInterval: 1
                     subTickCount: 0
@@ -215,13 +209,12 @@ T.Page {
                         }
                     }
 
-                    // What the displayed shot actually poured under. The flow curve
-                    // above is replayed from that value to the slider's, so when it
-                    // is unknown the overlay is an assumption and says so.
+                    // What the displayed shot poured under. The curve is replayed from
+                    // that value to the slider's, so when it is unknown the overlay is
+                    // an assumption and says so.
                     //
-                    // A sibling of the RowLayout above, not a child of it: inside the
-                    // row it would have competed with the row's fillWidth spacer and
-                    // wrapped this sentence into a narrow column beside the +/- buttons.
+                    // Outside the RowLayout: inside it, the row's fillWidth spacer would
+                    // wrap this into a narrow column beside the +/- buttons.
                     Text {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
@@ -302,7 +295,6 @@ T.Page {
         onBackClicked: AppShell.backRequested()
     }
 
-    // Reload chart data when model data changes
     Connections {
         target: FlowCalibrationService
         function onFlowSnapshotChanged() {

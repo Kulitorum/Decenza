@@ -45,10 +45,9 @@ T.Page {
         if (isPurging) wasPurging = true
     }
 
-    // If the page is created while a drain is already running (auto-nav on the
-    // Transport phase, or reopened mid-drain), onIsPurgingChanged won't fire for
-    // the initial binding value, so latch it here too — otherwise the end-of-
-    // drain handler would early-return on !wasPurging and skip the confirmation.
+    // onIsPurgingChanged doesn't fire for the initial value, so a page opened
+    // mid-drain latches here; otherwise the end-of-drain handler would
+    // early-return on !wasPurging and skip the confirmation.
     Component.onCompleted: {
         MaintenanceService.refresh()
         if (isPurging) wasPurging = true
@@ -59,9 +58,8 @@ T.Page {
             observedTransportStopped = true
     }
 
-    // When the drain ends, decide what to show. We only reach here after the
-    // machine actually entered the Transport phase (wasPurging), so a request
-    // the firmware refused outright never produces a false "complete".
+    // Completion requires wasPurging (the machine actually entered Transport),
+    // so a request the firmware refused never produces a false "complete".
     Connections {
         target: MaintenanceService
         function onStateChanged() {
@@ -91,19 +89,15 @@ T.Page {
             }
             if (!transportPage.wasPurging || transportPage.isPurging || !transportPage.visible)
                 return
-            // Only a settled landing means the drain actually ran to a stop:
-            // Idle/Ready normally, or Heating if the machine briefly reheats
-            // afterward. A lost connection (updatePhase() forces Disconnected on
-            // a BLE drop) or Sleep is NOT completion — the steam/espresso paths
-            // in machinestate.cpp warn that a dropped link must not be treated
-            // as a completion event. Whitelisting avoids that trap.
+            // Whitelist settled landings (Heating covers a brief reheat). A BLE
+            // drop (updatePhase() forces Disconnected) or Sleep is not completion,
+            // as the steam/espresso paths in machinestate.cpp also warn.
             if (!state.phaseIsIdle && !state.phaseIsReady && !state.phaseIsHeating)
                 return
             transportPage.wasPurging = false
-            // The drain left the Transport phase for a settled state. We cannot
-            // positively confirm the tank is empty — a physical GHC stop lands
-            // here too, indistinguishable from a natural end — so the completion
-            // view gives conditional guidance rather than asserting emptiness.
+            // A physical GHC stop lands here too, indistinguishable from a natural
+            // end, so the completion view gives conditional guidance rather than
+            // asserting the tank is empty.
             transportPage.showComplete = true
         }
         function onOperationCompleted(requestId, operation, success, result, reason, revision) {
@@ -203,7 +197,7 @@ T.Page {
 
                     Item { Layout.fillHeight: true }
 
-                    // Stop button (emergency only, for headless machines)
+                    // Emergency stop, for headless machines
                     Rectangle {
                         id: purgeStopButton
                         Layout.alignment: Qt.AlignHCenter
@@ -471,7 +465,6 @@ T.Page {
         }
     }
 
-    // Bottom bar
     BottomBar {
         title: transportPage.pageTitle
         onBackClicked: AppShell.dismissRequested()

@@ -4,8 +4,7 @@ import Decenza
 import "DateUtils.js" as DateUtils
 
 // The app's wording for CoffeeBag::lifecycleParts (Roasted · Thawed · Opened).
-// C++ decides which parts appear and their ages; BagCard and BeanSummary only
-// render this, and the web page words the same parts.
+// C++ decides which parts appear and their ages.
 QtObject {
     // Read once: Qt.locale() cost ~0.13 ms per call on a Mac (profiled, per date
     // on each Beans card), and nothing changes the default locale.

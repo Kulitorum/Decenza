@@ -1,9 +1,8 @@
 .pragma library
 
 // The sentence naming the shot a grind suggestion rests on
-// (DialingBlocks::grindSuggestionFor), shared by the Genius Grind popup and the recipe
-// wizard. `when` is the shot's local date and time; `translate` is
-// TranslationManager.translate, named so the string scan finds the calls.
+// (DialingBlocks::grindSuggestionFor). `when` is the shot's local date and time;
+// `translate` is TranslationManager.translate, named so the string scan finds the calls.
 function sourceLine(s, targetTitle, when, translate) {
     var profile = String(s.startProfileName || "")
     var setting = String(s.startShotSetting || "")

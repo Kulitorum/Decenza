@@ -20,8 +20,7 @@ DecenzaDialog {
     }
     parent: Overlay.overlay
     anchors.centerIn: parent
-    // 520 on tablets; caps to the viewport so it can't overflow a narrow phone
-    // (the content column and the height cap both track this width).
+    // The content column and the height cap both track this width.
     readonly property real _frameWidth: Math.min(Theme.scaled(520),
                                                   (root.parent ? root.parent.width : Theme.scaled(520)) * 0.95)
     width: _frameWidth
@@ -35,31 +34,24 @@ DecenzaDialog {
             && _lastDialogLoadedProfileFilename !== _originalProfileFilename))
     padding: 0
 
-    // Accessibility: Dialog is announced via onAboutToShow below
-    // Note: Don't set 'title' property - it creates a built-in header frame
-    // Note: Don't set Accessible properties on Dialog - it doesn't derive from Item
+    // Announced from onAboutToShow. Don't set 'title' (it creates a built-in
+    // header frame) or Accessible properties (Dialog doesn't derive from Item).
 
-    // Temperature override
     property double temperatureValue: 0
     property double profileTemperature: 0
 
-    // Empty-scale virtual zero, fed from IdlePage's bean capture. Lets "Weigh" store
-    // the cup as a delta (reading - virtualZero) so a non-zeroed scale doesn't bake an
-    // offset into the saved cup weight.
+    // Empty-scale virtual zero from the bean capture, so "Weigh" stores the cup as
+    // a delta and a non-zeroed scale doesn't bake an offset into the cup weight.
     property real scaleVirtualZero: 0
 
-    // Dose value (editable, default 18g)
     property double doseValue: 18.0
     property double ratio: Number(RecipeContext.preferences.lastUsedRatio || 2.0)
 
-    // Target (yield) value and the YIELD ANCHOR (add-yield-ratio-anchor):
-    // which of {ratio, stop-at} was last written. "ratio" = the ratio is the
-    // anchor and the stop-at derives (dose x ratio); "absolute" = the stop-at
-    // is the anchor and the ratio derives; "none" = neither is anchored (the
-    // profile answers) until the user edits a row. This is the permanent home
-    // of what targetManuallySet used to track per-dialog-session. Seeded from
-    // the persisted session anchor (RecipeContext.preferences.brewYieldMode); mutated
-    // ONLY by the user editing a row — never by a dose capture.
+    // anchorMode is the yield anchor (add-yield-ratio-anchor): which of {ratio,
+    // stop-at} was last written. "ratio": stop-at = dose x ratio; "absolute": the
+    // ratio derives; "none": the profile answers until the user edits a row.
+    // Seeded from the persisted session anchor (brewYieldMode); mutated ONLY by
+    // the user editing a row, never by a dose capture.
     property double targetValue: doseValue * ratio
     property double profileTargetWeight: 0
     property string anchorMode: "none"
@@ -102,15 +94,13 @@ DecenzaDialog {
     readonly property bool canWriteBrew: MachineControlService.ready && !hostWritePending
         && !brewSnapshotLoading && !staleBrewSettings && brewRevision.length === 64
 
-    // Equipment (read-only, resolved from the active package via SettingsDye) +
-    // the dial-in fields that live in Brew Settings (grind setting + rpm).
+    // Equipment is read-only (the active package); grind setting + rpm are editable.
     readonly property var preferences: RecipeContext.preferences
     readonly property var currentProfileSummary: ProfileService.currentProfileSummary
     readonly property var currentProfile: currentProfileSummary
     readonly property string equipmentBrand: preferences.dyeGrinderBrand || ""
     readonly property string equipmentModel: preferences.dyeGrinderModel || ""
-    // Show the package's display name (defaults to "{brand} {model}"), not the
-    // raw grinder identity (add-equipment-packages).
+    // The package's display name, not the raw grinder identity (add-equipment-packages).
     readonly property string equipmentLabel: preferences.dyeEquipmentName || ""
     property string grindSetting: ""
     property int grindRpm: 0
@@ -119,24 +109,19 @@ DecenzaDialog {
     property string selectedProfileTitle: ""
     property string originalProfileFilename: ""
 
-    // Recipe mode: when a recipe is active it owns the profile/beans/equipment,
-    // so those rows hide and a Recipe quick-switch row takes the Profile row's
-    // place. activeRecipeId is a NOTIFYing property, so this re-evaluates live
-    // (e.g. deactivation from another surface while the dialog is open).
+    // An active recipe owns the profile/beans/equipment, so those rows hide and a
+    // Recipe quick-switch row takes the Profile row's place.
     readonly property bool recipeActive: RecipeService.activeRecipeId >= 0
     readonly property var activeRecipe: recipeForId(RecipeService.activeRecipeId)
     // Baselines for Temp Delta and Stop-at: the active recipe, else bag, else profile
     // (MainController / core/brewbaseline.h). The highlight, the Temp Delta zero-point
     // and Clear measure against them.
     readonly property double recipeTempBaseline: Number(brewDialogSnapshot.activeBaselineTemperatureC || 0)
-    // Yield baseline as a TYPE-AWARE ANCHOR PAIR (add-yield-ratio-anchor):
-    // the active store's own {value, mode} resolved through the ladder
-    // (recipe -> bag -> profile; MainController folds that), with the OTHER
-    // row's baseline derived through the dialog's dose. Because the derived
-    // baseline moves with the dose exactly as the derived value does,
-    // neither row spuriously highlights on a dose change — in either mode.
-    // A ratio-anchored store never falls back to the profile's gram target
-    // (that fallthrough is the #1485 spurious-override bug).
+    // Yield baseline as an anchor pair (add-yield-ratio-anchor): the active
+    // store's {value, mode} from the ladder (recipe -> bag -> profile, folded by
+    // MainController), the other row's baseline derived through the dialog's dose
+    // so neither row spuriously highlights on a dose change. A ratio-anchored
+    // store never falls back to the profile's gram target (#1485).
     readonly property double baselineYieldValue: Number(brewDialogSnapshot.activeBaselineYieldValue || 0)
     readonly property string baselineYieldMode: brewDialogSnapshot.activeBaselineYieldMode || "absolute"
     // True when a recipe or bag actually designs a yield; false = the ladder
@@ -149,15 +134,11 @@ DecenzaDialog {
     readonly property double baselineRatio: baselineYieldMode === "ratio"
         ? baselineYieldValue
         : ((doseValue > 0 && baselineYieldValue > 0) ? baselineYieldValue / doseValue : 0)
-    // Non-archived MRU recipe inventory (same source as the pill row), for the
-    // quick-switch suggestions and the name→id resolution.
+    // Non-archived MRU recipe inventory (same source as the pill row).
     property var recipeChoices: []
     property string selectedRecipeName: ""
-    // Recipe id of an in-flight "Update Recipe" write, matched against the
-    // recipeUpdated(recipeId, success) result (RecipesPage's pending-id
-    // pattern) so a failure never looks like the tap was ignored.
-    // Failure banner for the fire-and-forget recipe operations (update /
-    // switch). Auto-dismisses — the allowed toast use of a timer.
+    // Failure banner; auto-dismisses unless the settings are stale (the allowed
+    // toast use of a timer).
     property string recipeErrorText: ""
     Timer {
         id: recipeErrorTimer
@@ -186,9 +167,6 @@ DecenzaDialog {
         return names
     }
 
-    // Resolve a chosen name to a recipe id. Names can collide; prefer a match
-    // whose id differs from the active one (so picking a duplicate name always
-    // switches). Returns -1 when nothing matches.
     function recipeForId(id) {
         for (let i = 0; i < recipeChoices.length; i++) {
             if (Number(recipeChoices[i].id) === Number(id))
@@ -197,6 +175,8 @@ DecenzaDialog {
         return brewDialogSnapshot.activeRecipe || ({})
     }
 
+    // Names can collide; prefer a match whose id differs from the active one, so
+    // picking a duplicate name always switches. -1 when nothing matches.
     function resolveRecipeId(name) {
         var fallback = -1
         for (let i = 0; i < recipeChoices.length; i++) {
@@ -212,23 +192,17 @@ DecenzaDialog {
     }
 
     // --- The single yield/ratio Update button (add-yield-ratio-anchor) ---
-    // One persist button for the yield/ratio pair. It sits on whichever row
-    // is anchored (its location IS the anchor indicator) and its destination
-    // follows the resolution ladder: the active recipe when it designs a
-    // yield (or has nothing to fall through to), else the active bag, else
-    // nothing (hidden — the session anchor still applies to the brew). A
-    // profile is never a destination: target_weight is absolute and profiles
-    // are shared/exported ("Update Profile" for yield lives in the profile
-    // editors now).
+    // It sits on whichever row is anchored (its location IS the anchor
+    // indicator). Destination: the active recipe when it designs a yield (or has
+    // nothing to fall through to), else the active bag, else hidden. Never a
+    // profile: target_weight is absolute and profiles are shared/exported.
     readonly property string yieldPersistTarget: brewDialogSnapshot.yieldPersistTarget || ""
     readonly property string yieldPersistLabel: yieldPersistTarget === "recipe"
         ? TranslationManager.translate("brewDialog.updateRecipe", "Update Recipe")
         : TranslationManager.translate("brewDialog.updateBag", "Update Bag")
-    // The DESTINATION store's own stored spec (not the ladder baseline) —
-    // the button gates on the shown anchor differing from what that store
-    // already holds, comparing like with like. A mode change alone enables
-    // it: persisting it genuinely changes behaviour on the next dose change
-    // even when the gram value is identical.
+    // The DESTINATION store's own spec (not the ladder baseline). A mode change
+    // alone enables the button: it changes behaviour on the next dose change even
+    // when the gram value is identical.
     readonly property double storedYieldValue: yieldPersistTarget === "recipe"
         ? Number(activeRecipe.yieldValue || 0)
         : Number(RecipeContext.preferences.activeBagYieldValue || 0)
@@ -295,10 +269,8 @@ DecenzaDialog {
         }
     }
 
-    // Seed every dial-in field from the current DYE/profile/override state.
-    // Called on open and after a recipe switch settles. Writes ONLY local
-    // root.* values — never Settings — so re-seeding can't trigger a
-    // dose/grind stamp on a just-activated recipe.
+    // Writes ONLY local root.* values, never Settings, so re-seeding can't stamp
+    // dose/grind on a just-activated recipe.
     function seedFromSnapshot(snapshot) {
         if (!snapshot || !snapshot.revision)
             return
@@ -581,7 +553,6 @@ DecenzaDialog {
         _applyPending = true
     }
 
-    // Low dose warning - shown when dose is low OR when scale read failed
     property bool showScaleWarning: false
     property bool lowDoseWarning: doseValue < 3 || showScaleWarning
 
@@ -623,10 +594,7 @@ DecenzaDialog {
         }
     }
 
-    // A dose change re-derives the NON-anchored quantity: under a ratio
-    // anchor the stop-at follows (dose x ratio); under an absolute anchor the
-    // stop-at holds and the displayed ratio drifts; unanchored, the stop-at
-    // is the profile's and the ratio display derives from it.
+    // A dose change re-derives the NON-anchored quantity.
     onDoseValueChanged: {
         if (anchorMode === "ratio") {
             targetValue = doseValue * ratio
@@ -639,9 +607,7 @@ DecenzaDialog {
     }
 
     onRejected: {
-        // Restore the original profile if the user changed it via the profile
-        // picker. Inert in recipe mode: the recipe owns the profile and the
-        // picker is hidden, so there is nothing of the user's to undo.
+        // Undo a profile picked here. Inert in recipe mode, where the picker is hidden.
         const currentFilename = ProfileService.currentProfileSummary.filename || ""
         if (!recipeActive && originalProfileFilename.length > 0
                 && _lastDialogLoadedProfileFilename.length > 0
@@ -654,7 +620,6 @@ DecenzaDialog {
 
     onAboutToShow: {
         scaleVirtualZero = PreparationService.state.bean.virtualZero
-        // Announce dialog for accessibility
         if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
             let announcement = TranslationManager.translate("brewDialog.dialogAnnouncement", "Brew Settings dialog. Profile: ") + (currentProfile.title || "")
             if ((preferences.dyeBeanBrand || "").length > 0)
@@ -697,7 +662,6 @@ DecenzaDialog {
         _profileLoadRequests = ({})
     }
 
-    // Keep the quick-switch list on the shared canonical recipe inventory.
     Connections {
         target: RecipeService
         function onInventoryReady(recipes) {
@@ -870,10 +834,8 @@ DecenzaDialog {
         }
     }
 
-    // The named-ratio chooser, opened from the Ratio row's 1:X.X readout.
-    // PICK-ONLY: it fills this dialog's local dial (anchoring the ratio, per
-    // the last-written rule) rather than arming the session — the session is
-    // armed by OK, like every other field here.
+    // PICK-ONLY: fills this dialog's local dial (anchoring the ratio) rather than
+    // arming the session; OK arms it, like every other field here.
     RatioPresetDialog {
         id: brewRatioPicker
         pickOnly: true
@@ -927,9 +889,7 @@ DecenzaDialog {
             width: root._frameWidth
             spacing: 0
 
-        // Header — title + the primary actions (Clear / Cancel / OK) pinned at
-        // the top next to the title. At standard size the fields fit without
-        // scrolling, so keeping the actions here means they never scroll off.
+        // Header: title + Clear / Cancel / OK, pinned so the actions never scroll off.
         Item {
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.scaled(50)
@@ -942,8 +902,6 @@ DecenzaDialog {
                 spacing: Theme.scaled(8)
 
                 Text {
-                    // Takes the slack (pushing the actions right) and elides so a
-                    // long localized title can't crowd or clip the buttons.
                     Layout.fillWidth: true
                     text: TranslationManager.translate("brewDialog.title", "Brew Settings")
                     font: Theme.titleFont
@@ -952,7 +910,6 @@ DecenzaDialog {
                     Accessible.ignored: true  // Dialog title announced on open
                 }
 
-                // Clear all overrides
                 AccessibleButton {
                     id: clearButton
                     Layout.preferredHeight: Theme.scaled(36)
@@ -962,20 +919,13 @@ DecenzaDialog {
                         // Reset to the latest host snapshot, not a stale open-time copy.
                         root.profileTemperature = Number(root.brewSnapshot.profileTemperatureC || 0)
                         root.profileTargetWeight = Number(root.brewSnapshot.profileTargetWeightG || 0)
-                        // Reset the dose to the active bag's dose (the bean's remembered
-                        // weight), otherwise default 18 g.
                         root.doseValue = Number(root.brewSnapshot.doseG) > 0 ? Number(root.brewSnapshot.doseG) : 18.0
                         root.selectedProfileTitle = root.currentProfile.title || ""
                         root.grindSetting = root.brewSnapshot.grindSetting || ""
                         root.grindRpm = Number(root.brewSnapshot.grindRpm || 0)
-                        // Clear returns each override field to the ACTIVE baseline —
-                        // the recipe's/bag's own spec when one designs a yield, the
-                        // profile default otherwise. It only strips per-brew
-                        // deviations; it never edits the stored values (that is the
-                        // Update button's job). The restore is MODE-AWARE: a ratio
-                        // store restores {ratio, mode ratio} — the old code restored
-                        // activeRecipe.yieldG and would restore nothing for a
-                        // ratio-anchored recipe.
+                        // Back to the ACTIVE baseline (the recipe's/bag's spec when one
+                        // designs a yield, else the profile), mode-aware. Never edits
+                        // stored values; that is the Update button's job.
                         root.temperatureValue = root.recipeTempBaseline
                         if (root.baselineIsStoreAnchor) {
                             root.anchorMode = root.baselineYieldMode
@@ -1011,7 +961,6 @@ DecenzaDialog {
                     }
                 }
 
-                // Cancel
                 AccessibleButton {
                     id: cancelButton
                     Layout.preferredHeight: Theme.scaled(36)
@@ -1035,7 +984,6 @@ DecenzaDialog {
                     }
                 }
 
-                // OK (primary)
                 AccessibleButton {
                     id: okButton
                     Layout.preferredHeight: Theme.scaled(36)
@@ -1073,8 +1021,7 @@ DecenzaDialog {
             }
         }
 
-        // Profile selector — hidden in recipe mode (the recipe owns the profile;
-        // an invisible layout child takes no vertical space, so the row collapses).
+        // Profile selector (hidden in recipe mode)
         RowLayout {
             visible: !root.recipeActive
             Layout.fillWidth: true
@@ -1102,18 +1049,15 @@ DecenzaDialog {
                 suggestions: root.getProfileSuggestions()
                 onTextEdited: function(t) {
                     root.selectedProfileTitle = t
-                    // Only load profile on exact match (e.g. suggestion selection),
-                    // not partial typing that might accidentally match a short title
+                    // Exact match only, so partial typing can't load a short title
                     if (root.getProfileSuggestions().indexOf(t) >= 0)
                         root.loadProfileByTitle(t)
                 }
             }
         }
 
-        // Recipe quick-switch — the Profile row's slot in recipe mode. Picking a
-        // different recipe re-activates through the single activation path
-        // (MainController.activateRecipe); the dial-in fields re-seed when
-        // activeRecipeId settles on the new recipe.
+        // Recipe quick-switch, the Profile row's slot in recipe mode. The fields
+        // re-seed from a fresh snapshot once the activation completes.
         RowLayout {
             visible: root.recipeActive
             Layout.fillWidth: true
@@ -1142,14 +1086,11 @@ DecenzaDialog {
                 onTextEdited: function(t) {
                     root.selectedRecipeName = t
                     // The field re-emits its unchanged text on blur, so the active
-                    // recipe's own name is never a switch — otherwise a stray tap
-                    // into the field would activate a same-named twin (the resolver
-                    // prefers a non-active id on duplicates). A twin sharing the
-                    // active name is unreachable from a name-only control anyway.
+                    // recipe's own name is never a switch; otherwise a stray tap would
+                    // activate a same-named twin (the resolver prefers a non-active id).
                     if (t === (root.activeRecipe.name || ""))
                         return
-                    // Only switch on an exact name match (suggestion selection or a
-                    // fully typed name); re-selecting the active recipe is a no-op.
+                    // Exact name match only
                     var id = root.resolveRecipeId(t)
                     if (id >= 0 && id !== RecipeService.activeRecipeId && !root._pendingRecipeSwitchId) {
                         const requestId = RecipeService.requestActivateRecipe(id)
@@ -1164,8 +1105,7 @@ DecenzaDialog {
             }
         }
 
-        // Beans: read-only summary of the active bag + Change Beans — hidden in
-        // recipe mode (the recipe owns the bean link).
+        // Beans: active bag summary + Change Beans (hidden in recipe mode)
         RowLayout {
             visible: !root.recipeActive
             Layout.fillWidth: true
@@ -1212,7 +1152,7 @@ DecenzaDialog {
             Layout.topMargin: Theme.scaled(8)
             spacing: Theme.scaled(8)
 
-            // Recipe operation failure banner (update/switch) — auto-dismisses.
+            // Failure banner
             Rectangle {
                 Layout.fillWidth: true
                 visible: root.recipeErrorText.length > 0
@@ -1265,12 +1205,10 @@ DecenzaDialog {
                 radius: Theme.scaled(8)
                 implicitHeight: warningText.implicitHeight + Theme.scaled(24)
 
-                // Accessibility: announce warning and make it focusable
                 Accessible.role: Accessible.AlertMessage
                 Accessible.name: warningText.text
                 Accessible.focusable: true
 
-                // Announce warning when it becomes visible
                 onVisibleChanged: {
                     if (visible && typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
                         AccessibilityManager.announce(TranslationManager.translate("brewDialog.warningPrefix", "Warning: ") + warningText.text)
@@ -1306,35 +1244,27 @@ DecenzaDialog {
                         font: Theme.bodyFont
                         color: Theme.textSecondaryColor
                         Layout.alignment: Qt.AlignVCenter
-                        // "Temp Delta:" is wider than the shared 75px column, so size
-                        // to content (with a 75px floor) like the Equipment label,
-                        // rather than a fixed 75px that clips it and lets the input
-                        // butt right against it. The RowLayout spacing adds the gap.
+                        // Wider than the shared 75px column: a floor, not a fixed
+                        // width, so the label isn't clipped.
                         Layout.minimumWidth: Theme.scaled(75)
                         Accessible.ignored: true  // Label for sighted users; input has accessibleName
                     }
 
-                    // The control is an OFFSET applied to the whole profile, not an
-                    // absolute temperature: it reads 0° at the active BASELINE and
-                    // +N°/-N° when adjusted. The baseline is the recipe's own
-                    // temperature when a recipe is active (its yield/temp are the
-                    // recipe's design, not a deviation), else the profile default —
-                    // recipeTempBaseline folds both. temperatureValue stays absolute
-                    // internally so the OK / Update paths are unchanged; only the
-                    // presentation is a delta. In no-recipe mode recipeTempBaseline ==
-                    // profileTemperature, so this is byte-identical to before.
+                    // An OFFSET over the whole profile, reading 0° at the active
+                    // baseline (recipeTempBaseline: the recipe's temperature when one
+                    // is active, else the profile default). temperatureValue stays
+                    // absolute; only the presentation is a delta.
                     ValueInput {
                         id: tempInput
                         SettingsSearch.route: "brew"
                         SettingsSearch.title: TranslationManager.translate("brewDialog.brewTempDelta", "Brew temperature offset")
                         SettingsSearch.keywords: ["brew", "temperature", "offset"]
                         Layout.fillWidth: true
-                        // The offset is entered/shown in the user's unit (a delta scales
-                        // ×9/5 for °F, no origin shift); stored back as a Celsius delta.
+                        // Shown in the user's unit (a delta scales ×9/5 for °F, no
+                        // origin shift); stored back as a Celsius delta.
                         readonly property real delta: root.temperatureValue - root.recipeTempBaseline
                         readonly property real displayDelta: Theme.cDeltaToDisplay(delta)
-                        // Overridden ⟺ Clear would change it (Clear restores delta 0
-                        // relative to the recipe baseline).
+                        // Overridden ⟺ Clear would change it.
                         readonly property bool overridden: Math.abs(delta) > 0.1
                         value: displayDelta
                         from: Theme.cDeltaToDisplay(70 - root.recipeTempBaseline)
@@ -1363,24 +1293,16 @@ DecenzaDialog {
                             ? TranslationManager.translate("brewDialog.saveTemperatureToRecipe", "Save temperature to recipe")
                             : TranslationManager.translate("brewDialog.saveTemperatureToProfile", "Save temperature to profile")
                         primary: true
-                        // Enabled ⟺ the value deviates from the active baseline —
-                        // exactly the field's override-highlight state. Reusing
-                        // `overridden` (which measures against recipeTempBaseline, so it
-                        // handles an unset offset by falling back to the profile,
-                        // and collapses to the profile in no-recipe mode) keeps the
-                        // invariant "Update enabled ⟺ value highlighted" and lets the
-                        // recipe baseline move to any value, including back to the
-                        // profile default (the reporter's "reset-to-default greyed out
-                        // Update Recipe" bug). Comparing against the raw stored value
-                        // instead wrongly enabled this at delta 0 when the override was
-                        // unset (stored 0 vs the profile temperature).
+                        // Enabled ⟺ highlighted. `overridden` measures against
+                        // recipeTempBaseline, which handles an unset offset and lets the
+                        // baseline return to the profile default; the raw stored offset
+                        // (0 when unset) would enable this at delta 0.
                         enabled: tempInput.overridden && root.canWriteBrew
                         onClicked: {
                             if (root.recipeActive) {
-                                // Persist the OFFSET (dialed − profile temp), never the
-                                // absolute (recipe-relative-temp-offset); activation
-                                // recomputes profileTemp + offset at apply time.
-                                // recipeUpdated → MainController refreshes m_activeRecipe.
+                                // Persist the OFFSET, never the absolute
+                                // (recipe-relative-temp-offset); activation recomputes
+                                // profileTemp + offset at apply time.
                                 let newOffset = root.temperatureValue - root.profileTemperature
                                 if (Math.abs(newOffset) < 0.05)
                                     newOffset = 0
@@ -1416,24 +1338,18 @@ DecenzaDialog {
                     }
                 }
 
-                // The temperature(s) the dial RESOLVES TO — the frames the machine
-                // will actually brew, updating live as the Temp Delta stepper moves
-                // (e.g. dialing -2° turns "Recipe: 81 · 91°C" into "Recipe: 79 · 89°C").
-                // NOT a signed offset tag: the stepper directly above already shows the
-                // "-2°", so repeating it here read as a doubled "-2°". The eventual temp
-                // stays useful because the numbers move; the stepper owns the offset.
+                // The temperatures the machine will actually brew (dialing -2° turns
+                // "Recipe: 81 · 91°C" into "Recipe: 79 · 89°C"). No signed offset
+                // tag: the stepper above already shows it.
                 Text {
                     id: tempSubtext
-                    // Highlighted when the dial deviates from the active baseline.
                     readonly property bool deviatesFromBaseline: Math.abs(root.temperatureValue - root.recipeTempBaseline) > 0.1
                     visible: root.profileTemperature > 0
                     text: {
                         // Read the unit in QML so this binding reacts to unit changes.
                         void(Settings.app.temperatureUnit)
-                        // Shift every profile frame by the FULL dialed offset from the
-                        // profile so the line shows the resulting brew temps; hasOverride
-                        // is false to suppress the redundant signed tag. The anchor is the
-                        // dialed value too, so a frame-less profile still shows the eventual.
+                        // hasOverride false suppresses the signed tag; the anchor is the
+                        // dialed value so a frame-less profile still shows the result.
                         var body = TemperatureDisplay.formatForSteps(
                             ProfileService.currentProfileSummary.stepTempsC || [],
                             root.temperatureValue, false, root.temperatureValue,
@@ -1474,8 +1390,7 @@ DecenzaDialog {
                     SettingsSearch.title: TranslationManager.translate("brewDialog.doseWeight", "Dose weight")
                     SettingsSearch.keywords: ["brew", "coffee", "dose", "beans"]
                     Layout.fillWidth: true
-                    // Overridden ⟺ Clear would change it (Clear restores the bag's
-                    // remembered dose, else 18 g).
+                    // Overridden ⟺ differs from the bag's remembered dose, else 18 g.
                     readonly property bool overridden: Math.abs(root.doseValue - (Number(root.preferences.dyeBeanWeight) > 0 ? Number(root.preferences.dyeBeanWeight) : 18)) > 0.05
                     value: root.doseValue
                     from: 1
@@ -1498,23 +1413,20 @@ DecenzaDialog {
 
                 AccessibleButton {
                     Layout.preferredHeight: Theme.scaled(44)
-                    // With a dose cup saved, beans auto-capture when stable, so the
-                    // manual grab is redundant — hide it. With no cup (tare 0) auto-
-                    // capture is off, so this is the only way to pull dose from scale.
+                    // With a dose cup saved, beans auto-capture; with none, auto-capture
+                    // is off and this is the only way to pull the dose from the scale.
                     visible: Number(root.preferences.doseCupTareWeight || 0) <= 0
                     text: TranslationManager.translate("brewDialog.getFromScale", "Get from scale")
                     accessibleName: TranslationManager.translate("brewDialog.getDoseFromScale", "Get dose from scale")
                     primary: true
                     onClicked: {
-                        // Net beans = reading minus the empty-scale virtual zero and the
-                        // stored cup tare (0 here, since this button only shows with no cup).
+                        // Cup tare is 0 here: this button only shows with no cup.
                         var net = MachineState.scaleWeight - root.scaleVirtualZero - Number(root.preferences.doseCupTareWeight || 0)
                         if (net >= 3) {
                             root.showScaleWarning = false
                             // A measurement never changes the anchor.
                             root.doseValue = net
                         } else {
-                            // Show warning but don't change dose
                             root.showScaleWarning = true
                         }
                     }
@@ -1536,11 +1448,8 @@ DecenzaDialog {
                 Accessible.name: TranslationManager.translate("brewDialog.profileRecommendedDose", "Profile recommended dose: %1 grams").arg(recommendedDose.toFixed(1))
             }
 
-            // Dose cup section: shows the stored empty-cup weight and lets you
-            // adjust it (type or +/-) or re-weigh it. With a cup saved, its weight is
-            // subtracted by the auto-capture detector (net = load − virtualZero −
-            // cupTare); "Get from scale" only appears when no cup is saved. Set once;
-            // no per-shot taring.
+            // Dose cup: the stored empty-cup weight, set once. Auto-capture
+            // subtracts it (net = load − virtualZero − cupTare).
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(8)
@@ -1580,14 +1489,12 @@ DecenzaDialog {
                     text: TranslationManager.translate("brewDialog.weighCup", "Weigh")
                     accessibleName: TranslationManager.translate("brewDialog.weighEmptyCup", "Weigh empty cup from scale")
                     primary: true
-                    // Store the cup as a delta from the empty-scale virtual zero, so a
-                    // non-zeroed scale doesn't inflate the saved weight. Disabled (dimmed)
-                    // until the cup is actually on the scale, so the button can't no-op.
+                    // Disabled until the cup is on the scale, so the button can't no-op.
                     enabled: MachineState.scaleWeight - root.scaleVirtualZero > 0
                     onClicked: root.queuePreferenceWrite("doseCupTareWeight", MachineState.scaleWeight - root.scaleVirtualZero)
                 }
 
-                // Bell toggle: enable/disable the confirmation ding on auto-capture.
+                // Bell toggle: the auto-capture confirmation ding
                 Item {
                     Layout.preferredWidth: Theme.scaled(36)
                     Layout.preferredHeight: Theme.scaled(36)
@@ -1637,19 +1544,10 @@ DecenzaDialog {
                     Accessible.ignored: true  // Label for sighted users; input has accessibleName
                 }
 
-                // The ratio is a STYLE choice, not a fine dial: tapping opens
-                // the named-ratio chooser (Ristretto / Normale / Lungo — the
-                // user's own configured presets, with the descriptions that
-                // explain them), which is where a ratio is actually decided.
-                // The +/- stepper is gone deliberately — the Stop-at row below
-                // is the precise-number control, and the two rows are two
-                // views of ONE anchor, so a second numeric dial here was
-                // redundant. A custom ratio still comes from the chooser's
-                // Edit mode, which tunes the presets themselves.
-                //
-                // Framed like the other fields so it reads as a value, with an
-                // edit icon so it reads as tappable (a bare colored number
-                // did not).
+                // The ratio is a STYLE choice: tapping opens the named-ratio
+                // chooser (the user's presets). No +/- stepper: the Stop-at row is
+                // the precise control, and the two rows are views of ONE anchor.
+                // A custom ratio comes from the chooser's Edit mode.
                 Rectangle {
                     id: ratioPick
                     SettingsSearch.route: "brew"
@@ -1657,14 +1555,9 @@ DecenzaDialog {
                     SettingsSearch.keywords: ["brew", "ratio", "yield"]
                     Layout.fillWidth: true
                     Layout.preferredHeight: Theme.scaled(44)
-                    // Overridden ≈ Clear would change it: the baseline ratio
-                    // derives from the anchor pair (baselineRatio — the
-                    // stored ratio verbatim when the store is ratio-anchored,
-                    // else the stored/profile grams ÷ the dose). The
-                    // tolerance is the stop-at row's 0.1 g converted through
-                    // the dose, so the two rows can never disagree about
-                    // whether the user has deviated. Baseline 0 (volume/
-                    // timer profile, no anchor) stays inert, as before.
+                    // Overridden ≈ Clear would change it. The tolerance is the
+                    // stop-at row's 0.1 g converted through the dose, so the two
+                    // rows never disagree. Baseline 0 (volume/timer profile) is inert.
                     readonly property bool overridden: root.baselineRatio > 0
                         && Math.abs(root.ratio - root.baselineRatio)
                            * (root.doseValue > 0 ? root.doseValue : 18) > 0.1
@@ -1713,9 +1606,7 @@ DecenzaDialog {
                     }
                 }
 
-                // The single yield/ratio persist button, shown HERE only when
-                // the ratio is the anchor — its location is the anchor
-                // indicator (editing the stop-at moves it there).
+                // The yield/ratio persist button, here only when the ratio is the anchor.
                 AccessibleButton {
                     Layout.preferredHeight: Theme.scaled(44)
                     visible: root.anchorMode === "ratio" && root.yieldPersistTarget !== ""
@@ -1753,16 +1644,9 @@ DecenzaDialog {
                         SettingsSearch.title: TranslationManager.translate("brewDialog.stopAtWeight", "Stop at weight")
                         SettingsSearch.keywords: ["brew", "yield", "weight", "target"]
                         Layout.fillWidth: true
-                        // Overridden ≈ Clear would change it. The baseline is
-                        // the anchor pair's stop-at (baselineStopAt): the
-                        // stored grams when the store is absolute-anchored,
-                        // the stored ratio x the dose when it is
-                        // ratio-anchored — so a ratio recipe sitting at its
-                        // designed yield reads at-baseline, and a dose change
-                        // moves value and baseline together (no spurious
-                        // highlight). Baseline 0 (volume/timer profile, no
-                        // anchor): any dialed stop-at reads as an override,
-                        // as before.
+                        // Overridden ≈ Clear would change it. Against baselineStopAt,
+                        // a dose change moves value and baseline together. Baseline 0
+                        // (volume/timer profile): any stop-at reads as an override.
                         readonly property bool overridden: Math.abs(root.targetValue - root.baselineStopAt) > 0.1
                         value: root.targetValue
                         from: 1
@@ -1777,12 +1661,8 @@ DecenzaDialog {
                                ? TranslationManager.translate("brewDialog.anchored", " (anchored)")
                                : TranslationManager.translate("brewDialog.derived", " (derived)"))
                         onValueModified: function(newValue) {
-                            // Editing the stop-at ANCHORS the absolute
-                            // (last-written rule): the ratio becomes the
-                            // derived quantity. Touching the number field is
-                            // the honest gesture for "I want this weight,
-                            // absolutely" — it also converts a ratio recipe
-                            // back to absolute via the Update button.
+                            // Editing the stop-at anchors the absolute (last-written
+                            // rule); via Update it converts a ratio recipe back too.
                             root.anchorMode = "absolute"
                             root.targetValue = newValue
                             if (root.doseValue > 0) {
@@ -1791,11 +1671,7 @@ DecenzaDialog {
                         }
                     }
 
-                    // The single yield/ratio persist button, shown HERE only
-                    // when the stop-at is the anchor (editing the ratio moves
-                    // it to the Ratio row). Destination follows the ladder —
-                    // recipe, else bag; never the profile ("Update Profile"
-                    // for yield lives in the profile editors now).
+                    // The yield/ratio persist button, here only when the stop-at is the anchor.
                     AccessibleButton {
                         Layout.preferredHeight: Theme.scaled(44)
                         visible: root.anchorMode === "absolute" && root.yieldPersistTarget !== ""
@@ -1809,13 +1685,9 @@ DecenzaDialog {
                     }
                 }
 
-                // Baseline reference, shown only while the stop-at deviates
-                // from the ACTIVE baseline (baselineStopAt via targetInput —
-                // the anchor pair's derived stop-at), so a recipe sitting at
-                // its own yield — ratio-anchored included — never shows a
-                // spurious amber "Profile: Xg" (#1485). A ratio baseline
-                // renders as its derived grams here; the anchored form
-                // ("1:2") is visible on the Ratio row itself.
+                // Baseline reference, shown only while the stop-at deviates from
+                // the ACTIVE baseline, so a recipe at its own yield (ratio-anchored
+                // included) never shows a spurious "Profile: Xg" (#1485).
                 Text {
                     visible: targetInput.overridden && root.baselineStopAt > 0
                     text: root.recipeActive
@@ -1838,9 +1710,7 @@ DecenzaDialog {
                 }
             }
 
-            // Equipment package (read-only) + Switch Equipment button. Identity
-            // is managed in the Equipment window / Switch dialog, not edited here.
-            // Hidden in recipe mode (the recipe owns the equipment package).
+            // Equipment package (read-only) + Switch (hidden in recipe mode)
             RowLayout {
                 visible: !root.recipeActive
                 Layout.fillWidth: true
@@ -1851,9 +1721,7 @@ DecenzaDialog {
                     font: Theme.bodyFont
                     color: Theme.textSecondaryColor
                     Layout.alignment: Qt.AlignVCenter
-                    // "Equipment:" is the widest label here, so let it size to its
-                    // content (min = the shared 75px column) rather than a fixed 75px
-                    // that clips it and lets the package name butt right against it.
+                    // Widest label: a 75px floor, not a fixed width, so it isn't clipped.
                     Layout.minimumWidth: Theme.scaled(75)
                     Accessible.ignored: true
                 }
@@ -1872,7 +1740,7 @@ DecenzaDialog {
                         : TranslationManager.translate("brewDialog.equipmentNotSet", "Not set"))
                 }
 
-                // Info: show the active package's full contents.
+                // Info: the active package's full contents
                 AccessibleButton {
                     Layout.preferredHeight: Theme.scaled(40)
                     visible: Number(root.brewSnapshot.activeEquipmentId || -1) > 0
@@ -1891,12 +1759,8 @@ DecenzaDialog {
                 }
             }
 
-            // Grind setting (+ rpm when the grinder is rpm-adjustable) — dial-in.
-            // One tap-to-open control for both halves ("grind · rpm"): tapping
-            // opens the grind picker (wheels + keyboard entry). Commits land on
-            // the dialog's PENDING grindSetting/grindRpm; the write-through to
-            // the active package happens on the dialog's own commit button.
-            // Context is the active grinder — this dialog edits the live dial-in.
+            // Grind (+ rpm when rpm-adjustable). Commits land on the PENDING
+            // grindSetting/grindRpm; the write-through happens on OK.
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(4)
@@ -1914,9 +1778,8 @@ DecenzaDialog {
                     SettingsSearch.route: "brew"
                     SettingsSearch.title: TranslationManager.translate("brewDialog.grinderSetting", "Grinder setting")
                     SettingsSearch.keywords: ["brew", "grinder", "grind", "rpm"]
-                    // Content-hugging, like the other value controls in this
-                    // dialog — a full-width box around a short grind value
-                    // reads wrong next to the steppers.
+                    // Content-hugging: a full-width box around a short value reads
+                    // wrong next to the steppers.
                     Layout.preferredWidth: implicitWidth
                     presentation: "field"
                     grinderBrand: root.equipmentBrand
@@ -1924,13 +1787,9 @@ DecenzaDialog {
                     grindSetting: root.grindSetting
                     rpmValue: root.grindRpm
                     accessibleName: TranslationManager.translate("brewDialog.grinderSetting", "Grinder setting")
-                    // Clears ARE applied here, unlike the pill. This dialog
-                    // edits PENDING state (root.grindSetting/grindRpm) that the
-                    // user still reviews before OK, and the inline RPM field
-                    // this replaced could be emptied to 0 — swallowing the
-                    // clear would silently regress a working operation. The
-                    // pill stays the sole exception: it writes the live dial-in
-                    // straight through with no review step.
+                    // Clears ARE applied here: this is pending state reviewed
+                    // before OK. Only the pill, which writes the live dial-in
+                    // straight through, swallows them.
                     onGrindCommitted: function(v) { root.grindSetting = v }
                     onRpmCommitted: function(rpm) { root.grindRpm = rpm }
                 }

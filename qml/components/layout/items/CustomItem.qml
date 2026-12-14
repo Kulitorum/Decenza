@@ -1,6 +1,5 @@
 // `layer.effect` declares an inline component, so ids from this file are not statically
-// resolvable inside it without this pragma. No Repeater/delegate in this file, so no
-// `required property` is needed — see PresetPillRow.qml for the case that does.
+// resolvable inside it without this pragma. No delegates here, so no `required property`.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -11,11 +10,8 @@ import Decenza
 LayoutWidgetItem {
     id: root
 
-    // %STEAM_TEMP% resolves to "Off" from the RESOLVED heater state, not from
-    // the measured temperature — a boiler switched off minutes ago still reads
-    // hot on its way down.
-    //
-    // Cache the policy result so formatting never resolves heater settings itself.
+    // %STEAM_TEMP% reads "Off" from the RESOLVED heater state, as SteamTemperatureItem
+    // does, not from the measured temperature: a boiler switched off minutes ago still reads hot.
     readonly property bool _steamHeaterOff:
         typeof MainController !== "undefined" && MainController !== null && !MainController.steamHeaterOn
 
@@ -31,47 +27,29 @@ LayoutWidgetItem {
     readonly property bool hasEmoji: emoji !== ""
     readonly property bool emojiIsSvg: hasEmoji && emoji.indexOf("qrc:") === 0
 
-    // Accessibility hint describing configured secondary actions (for TalkBack/VoiceOver).
-    // The sentence itself lives in LayoutActions, which is where the dedicated action
-    // widgets can reach it too -- they need the identical hint and cannot read a
-    // property on this file.
+    // Built in LayoutActions so the dedicated action widgets share the same hint.
     readonly property string _accessibleHint: LayoutActions.gestureHint(root.modelData)
 
-    // Action tiles use Theme.actionTileColor (neutral over a custom background
-    // image so they match the bars/cards, standard accent otherwise); an explicit
-    // per-widget bgColor still wins. (zoneFillOverride is inherited from LayoutWidgetItem;
-    // see there for who sets it.)
     readonly property color _themeTileColor: hasAction ? Theme.actionTileColor : Theme.surfaceColor
     readonly property color _parsedBgColor: bgColor !== "" ? bgColor
         : (zoneFillOverride.a > 0 ? zoneFillOverride : _themeTileColor)
 
-    // A brew-settings widget highlights (Theme.highlightColor) whenever a real
-    // brew override is in effect — temperature or target yield deviating from the
-    // ACTIVE baseline. When a recipe is active that baseline is the recipe's own
-    // yield/temp, so a recipe's designed values don't light this up
-    // (recipe-baseline-not-override, #1485); the shared MainController flags fold
-    // in the recipe-vs-profile choice, matching Brew Settings and the Shot Plan.
+    // Override means deviating from the ACTIVE baseline: with a recipe active that is the
+    // recipe's own yield/temp, so its designed values don't light this up
+    // (recipe-baseline-not-override, #1485).
     readonly property bool _isBrewSettingsWidget: action === "brewSettings"
         || longPressAction === "brewSettings" || doubleclickAction === "brewSettings"
     readonly property bool _brewOverrideActive:
         MainController.temperatureIsRealOverride || MainController.yieldIsRealOverride
     readonly property color _baseBackground:
         (_isBrewSettingsWidget && _brewOverrideActive) ? Theme.highlightColor : _parsedBgColor
-    // Idle-screen action tiles (Recipes/Beans/Steam/Hot Water/Flush/Equipment/
-    // etc. — all compiled to CustomItem, see LayoutActions.compiledTile)
-    // and user-authored Custom widgets share this rendering path; scrim
-    // uniformly like every other fill in the app when the glass chrome is on.
+    // The idle-screen action tiles compile to CustomItem too (LayoutActions.compiledTile).
     readonly property color _effectiveBackground:
         Theme.glassChrome ? Theme.chromeFill(_baseBackground) : _baseBackground
-    // Content color for text and icon tinting on the button background
     readonly property color _contentColor: Theme.contentColorOn(_effectiveBackground, Theme.primaryContrastColor)
 
-    // Active-mode highlight: a togglePreset:<mode> button shows a contrasting ring
-    // while its preset row is expanded, so you can see which mode is selected. In
-    // practice these are the compiled action buttons (Espresso/Steam/Hot Water/
-    // Flush/Beans/Equipment) — neither the in-app nor the web widget editor exposes
-    // togglePreset for hand-made custom widgets, though a raw action string in a
-    // layout config is honored the same way.
+    // A togglePreset:<mode> tile rings while its preset row is expanded. Only compiled
+    // action tiles use it: neither widget editor offers togglePreset.
     readonly property string _toggleMode:
         action.indexOf("togglePreset:") === 0 ? action.substring("togglePreset:".length) : ""
     property var idlePage: {
@@ -80,10 +58,8 @@ LayoutWidgetItem {
             if (p.objectName === "idlePage") return p
             p = p.parent
         }
-        // Hosts outside IdlePage (the persistent status bar lives beside the page
-        // stack in main.qml): fall back to the stack's current page. togglePreset
-        // and the active ring then work exactly while the home screen is showing —
-        // the only time the preset row exists — and stay inert elsewhere.
+        // Hosts outside IdlePage (the status bar beside the page stack in main.qml): use the
+        // current page, so togglePreset works only while the home screen, and its preset row, shows.
         if (AppShell.currentPage && AppShell.currentPage.objectName === "idlePage")
             return AppShell.currentPage
         return null
@@ -108,7 +84,6 @@ LayoutWidgetItem {
 
     UiWorkProbe { id: workProbe }
 
-    // Trigger counter to force re-evaluation of resolvedText (only used for %TIME%/%DATE%)
     property int _refreshTick: 0
 
     // Reads made by the selected token helpers establish the binding dependencies.
@@ -118,7 +93,6 @@ LayoutWidgetItem {
         return workProbe.finish(substituteVariables(content))
     }
 
-    // Timer to update time/date variables (and any other periodic refresh)
     Timer {
         id: refreshTimer
         interval: 1000
@@ -127,7 +101,7 @@ LayoutWidgetItem {
         onTriggered: root._refreshTick++
     }
 
-    // Detect malformed HTML (e.g. tags inside attribute values) and strip to plain text
+    // Malformed HTML (a tag inside an attribute value) is stripped to plain text.
     function sanitizeHtml(html) {
         if (!html || html.indexOf("<") < 0) return html
         var inTag = false
@@ -137,7 +111,6 @@ LayoutWidgetItem {
             if (inQuote) {
                 if (ch === '"') inQuote = false
                 else if (ch === '<') {
-                    // Tag inside a quoted attribute — HTML is broken, strip all tags
                     root._warn("Malformed HTML detected, stripping tags: " + html.substring(0, 80))
                     return html.replace(/<[^>]*>/g, "")
                 }
@@ -173,11 +146,7 @@ LayoutWidgetItem {
                 + "\" width=\"" + size + "\" height=\"" + size + "\" align=\"middle\" style=\"vertical-align: middle\">"
         }
         var values = {
-            // Machine
             TEMP: function() { return hasDevice ? Theme.cToDisplay(DE1Device.temperature).toFixed(1) : "—" },
-            // "Off" when the heater is off — same rule as SteamTemperatureItem, and for
-            // the same reason: the measured boiler temperature cannot tell a hot
-            // boiler from one that is cooling because the heater was switched off.
             STEAM_TEMP: function() {
                 return hasDevice ? (root._steamHeaterOff ? SteamLabels.offReadout
                                     : Theme.cToDisplay(DE1Device.steamTemperature).toFixed(0) + "\u00B0") : "—"
@@ -187,38 +156,30 @@ LayoutWidgetItem {
             WATER: function() { return hasDevice ? DE1Device.waterLevel.toFixed(0) : "—" },
             WATER_ML: function() { return hasDevice ? DE1Device.waterLevelMl.toFixed(0) : "—" },
             STATE: function() { return hasDevice ? DE1Device.stateString : "—" },
-            // Scale / Shot
             WEIGHT: function() { return hasState ? MachineState.scaleWeight.toFixed(1) : "—" },
             SHOT_TIME: function() { return hasState ? MachineState.shotTime.toFixed(1) : "—" },
             VOLUME: function() { return hasState ? MachineState.cumulativeVolume.toFixed(0) : "—" },
             POUR_VOLUME: function() { return hasState ? MachineState.pourVolume.toFixed(0) : "—" },
             PREINFUSION_VOLUME: function() { return hasState ? MachineState.preinfusionVolume.toFixed(0) : "—" },
-            // Profile (ProfileManager)
             TARGET_WEIGHT: function() { return hasProfiles ? ProfileManager.targetWeight.toFixed(1) : "—" },
             PROFILE: function() { return hasProfiles ? (ProfileService.currentProfileSummary.name || "—") : "—" },
-            // The EFFECTIVE brew temp — the per-brew override when set (which, with a
-            // recipe active, is the recipe's own temp), else the profile default. This
-            // matches %TARGET_WEIGHT% (which reads the effective ProfileManager.targetWeight)
-            // so temp and yield stay aligned (recipe-baseline-not-override, #1485).
+            // The EFFECTIVE temp (the override, which with a recipe active is the recipe's own),
+            // matching %TARGET_WEIGHT% (recipe-baseline-not-override, #1485).
             TARGET_TEMP: function() {
                 return hasSettings ? Theme.cToDisplay(Settings.brew.hasTemperatureOverride
                     ? Settings.brew.temperatureOverride : ProfileManager.profileTargetTemperature).toFixed(1) : "—"
             },
             RATIO: function() { return hasProfiles ? ProfileManager.brewByRatio.toFixed(1) : "—" },
             DOSE: function() { return hasProfiles ? ProfileManager.brewByRatioDose.toFixed(1) : "—" },
-            // Scale device
             SCALE: function() { return ScaleDevice.name || "—" },
-            // Grinder
             GRIND: function() { return hasSettings && RecipeContext.preferences.dyeGrinderSetting ? RecipeContext.preferences.dyeGrinderSetting : "—" },
             RPM: function() { return hasSettings && RecipeContext.preferences.dyeGrinderRpm > 0 ? String(RecipeContext.preferences.dyeGrinderRpm) : "—" },
             GRINDER: function() { return hasSettings && RecipeContext.preferences.dyeGrinderModel ? RecipeContext.preferences.dyeGrinderModel : "—" },
-            // Machine ready status
             MACHINE_READY: function() {
                 return machineReady() ? TranslationManager.translate("customitem.status.ready", "Ready")
                                       : TranslationManager.translate("customitem.status.notReady", "Not ready")
             },
             MACHINE_READY_COLOR: function() { return machineReady() ? Theme.successColor : Theme.errorColor },
-            // Connection status
             CONNECTED: function() {
                 return machineOn() ? TranslationManager.translate("customitem.status.online", "Online")
                                    : TranslationManager.translate("customitem.status.offline", "Offline")
@@ -231,10 +192,8 @@ LayoutWidgetItem {
                     return TranslationManager.translate("customitem.devices.machineSimScale", "Machine + Simulated Scale")
                 return TranslationManager.translate("customitem.devices.machine", "Machine")
             },
-            // Individual connection indicators (✅ = emoji/2705, ❌ = icons/cross-filled)
             MACHINE_CONNECTED: function() { return statusImg(machineOn()) },
             SCALE_CONNECTED: function() { return statusImg(ScaleDevice.connected && !ScaleDevice.isFlowScale) },
-            // Time
             TIME: function() { return Theme.clockTime(new Date()) },
             DATE: function() { return Qt.formatDate(new Date(), "yyyy-MM-dd") }
         }
@@ -242,21 +201,14 @@ LayoutWidgetItem {
             var value = values[name]
             return value ? value() : token
         })
-        // Convert any emoji Unicode in the result to <img> tags to avoid
-        // CoreText/ImageIO crash from Apple Color Emoji PNG decoding on render thread
-        // allowMarkup: user-authored widget templates may deliberately contain formatting.
+        // Emoji go out as <img>: Apple Color Emoji decoding on the render thread crashes.
+        // allowMarkup: user-authored templates may contain formatting.
         return Theme.replaceEmojiWithImg(result, Theme.bodyFont.pixelSize, true)
     }
 
 
-    // Dispatch lives in the LayoutActions singleton, not here: the built-in action
-    // widgets whose gestures a user can override need the same switch, and they
-    // cannot reach a function that lives on this component.
-    //
-    // The gesture handlers below go through LayoutActions.runGestureOrReserved, the
-    // same entry point the ten built-ins use — one read path for all eleven widget
-    // types. "custom" reserves no destination, so for this widget it is exactly
-    // "run the stored action if there is one", which is what it always did.
+    // Dispatch lives in LayoutActions so the built-in action widgets share it. "custom"
+    // reserves no destination, so runGestureOrReserved just runs the stored action.
     function executeActionString(actionStr) {
         LayoutActions.execute(actionStr, { idlePage: root.idlePage })
     }
@@ -265,7 +217,6 @@ LayoutWidgetItem {
         LayoutActions.runGestureOrReserved(root.modelData, gestureKey, { idlePage: root.idlePage })
     }
 
-    // The malformed-HTML path below is the one diagnostic this file still owns.
     function _warn(msg) {
         WebDebugLogger.warn("App", "CustomItem", ["" + msg].map(String).join(" "))
     }
@@ -286,10 +237,8 @@ LayoutWidgetItem {
             color: compactTap.isPressed ? Qt.darker(root._effectiveBackground, 1.2) : root._effectiveBackground
             radius: Theme.cardRadius
             opacity: root.hasAction && typeof DE1Device !== "undefined" && DE1Device !== null && !DE1Device.guiEnabled ? 0.5 : 1.0
-            // A hairline edge whenever the page is a flat preset colour. Fill contrast
-            // alone is not enough there: the tile is a lifted shade of the very colour
-            // behind it, so on the lighter colours it reads as a smudge rather than a
-            // button. Over an image the scrim and the photo already give the edge away.
+            // Hairline edge on a flat preset colour: the tile is a lifted shade of the colour
+            // behind it and reads as a smudge on the lighter ones. Over an image the scrim shows the edge.
             border.width: root.isActive ? Theme.scaled(3) : (Theme.hasBackgroundPreset ? 1 : 0)
             border.color: root.isActive ? root._activeRingColor : Theme.borderColor
         }
@@ -299,7 +248,6 @@ LayoutWidgetItem {
             anchors.centerIn: parent
             spacing: Theme.spacingSmall
 
-            // Emoji/icon in compact mode
             Image {
                 visible: root.hasEmoji
                 source: visible ? Theme.emojiToImage(root.emoji) : ""
@@ -311,23 +259,14 @@ LayoutWidgetItem {
 
             Text {
                 text: root.resolvedText
-                // RichText, because the editor saves per-range styling as CSS spans
+                // RichText, because the editor saves styling as CSS spans
                 // (`<span style="color:…; font-size:…px">`, documentformatter.cpp:449-462) and
-                // StyledText has no `<span>` handler and never reads a
-                // `style=` attribute. The only tag whose attributes reach the character format
-                // is `<font>` (qquickstyledtext.cpp:450-451); `<a>`, `<img>`, `<ol>` and `<ul>`
-                // attributes are parsed too but carry no styling — and `<img>` is why emoji
-                // (Theme.replaceEmojiWithImg) rendered correctly here all along.
-                // So the span was dropped and every custom widget rendered at the default
-                // colour and size no matter what was saved.
+                // StyledText never reads a `style=` attribute: only `<font>` attributes reach
+                // the character format (qquickstyledtext.cpp:450-451).
                 //
-                // Qt ignores BOTH `elide` and `maximumLineCount` on RichText — the rich path
-                // in QQuickTextPrivate::updateSize() never reaches setupTextLayout(), which is
-                // the only place either is consulted. So neither is declared here: a property
-                // that provably does nothing is the thing this branch is removing elsewhere.
-                // `clip` bounds the paint instead, and content with a line break grows the row
-                // rather than being clamped — the trade for rendering the styling the editor
-                // promises.
+                // Qt ignores BOTH `elide` and `maximumLineCount` on RichText: the rich path in
+                // QQuickTextPrivate::updateSize() never reaches setupTextLayout(), the only place
+                // either is read. `clip` bounds the paint; a line break grows the row.
                 textFormat: Text.RichText
                 clip: true
                 color: Theme.textColor
@@ -365,21 +304,17 @@ LayoutWidgetItem {
             color: fullTap.isPressed ? Qt.darker(root._effectiveBackground, 1.2) : root._effectiveBackground
             radius: Theme.cardRadius
             opacity: root.hasAction && typeof DE1Device !== "undefined" && DE1Device !== null && !DE1Device.guiEnabled ? 0.5 : 1.0
-            // A hairline edge whenever the page is a flat preset colour. Fill contrast
-            // alone is not enough there: the tile is a lifted shade of the very colour
-            // behind it, so on the lighter colours it reads as a smudge rather than a
-            // button. Over an image the scrim and the photo already give the edge away.
+            // Hairline edge: see the compact-mode background.
             border.width: root.isActive ? Theme.scaled(3) : (Theme.hasBackgroundPreset ? 1 : 0)
             border.color: root.isActive ? root._activeRingColor : Theme.borderColor
         }
 
-        // Layout with emoji: icon above text (like ActionButton)
+        // Emoji layout: icon above text
         Column {
             visible: root.hasEmoji
             anchors.centerIn: parent
             spacing: Theme.spacingSmall
 
-            // Emoji/icon
             Image {
                 source: Theme.emojiToImage(root.emoji)
                 sourceSize.width: Theme.scaled(48)
@@ -387,7 +322,6 @@ LayoutWidgetItem {
                 anchors.horizontalCenter: parent.horizontalCenter
                 opacity: root.hasAction && typeof DE1Device !== "undefined" && DE1Device !== null && !DE1Device.guiEnabled ? 0.5 : 1.0
                 Accessible.ignored: true
-                // Tint SVG icons to match text color in both modes
                 layer.enabled: root.emojiIsSvg
                 layer.smooth: true
                 layer.effect: MultiEffect {
@@ -399,8 +333,7 @@ LayoutWidgetItem {
             Text {
                 id: emojiText
                 text: root.resolvedText
-                // RichText — see the compact-mode Text above. Neither of these two centre
-                // renderings elides, so nothing is given up here.
+                // RichText — see the compact-mode Text above.
                 textFormat: Text.RichText
                 color: root._contentColor
                 font: Theme.bodyFont
@@ -410,7 +343,6 @@ LayoutWidgetItem {
             }
         }
 
-        // Layout without emoji: text only (original behavior)
         Text {
             id: fullText
             visible: !root.hasEmoji
@@ -418,7 +350,6 @@ LayoutWidgetItem {
             width: Math.max(0, parent.width - (root.hasAction ? Theme.scaled(24) : 0))
             text: root.resolvedText
             textFormat: Text.RichText
-            // On a drawn tile, the same content colour the icon layout uses (emojiText).
             color: fullBgRect.visible ? root._contentColor : Theme.textColor
             font: Theme.bodyFont
             horizontalAlignment: root.qtAlignment

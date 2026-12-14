@@ -10,8 +10,8 @@ Row {
     property bool charging: false
     property int textPixelSize: Theme.labelFont.pixelSize
 
-    // What a screen reader says for it; empty while hidden. A parent that ignores this
-    // item for accessibility speaks this in its own name.
+    // spokenText: empty while hidden. A parent that ignores this item for
+    // accessibility speaks it in its own name.
     readonly property bool known: level >= 0 && level <= 100
     readonly property string spokenText: !known ? ""
         : charging ? TranslationManager.translate("batteryIndicator.accessible.charging", "Battery charging")

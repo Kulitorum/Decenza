@@ -9,6 +9,8 @@ RatioChoiceDialog {
     SettingsSearch.route: "ratioPresets"
     SettingsSearch.title: TranslationManager.translate("settings.search.ratioPresets", "Brew ratio presets")
     SettingsSearch.keywords: ["ratio", "ristretto", "normale", "lungo", "preset"]
+    // Each standard is a RANGE in practice (ristretto ~1:1–1.5, normale ~1:2–2.5,
+    // lungo ~1:3+) that depends on the bean and machine, so the presets are editable.
     allowPresetEditing: true
     closeOnPick: false
     titleText: TranslationManager.translate("ratio.dialog.title", "Brew Ratio")
@@ -55,27 +57,16 @@ RatioChoiceDialog {
     }
 
     property bool showHelp: false
-    // Each standard is a RANGE in practice (ristretto ~1:1–1.5, normale ~1:2–2.5,
-    // lungo ~1:3+); the right point depends on the bean and the machine, so fixed
-    // 1:1/1:2/1:3 values need to be adjustable. Off by default; tapping a card
-    // still just applies it.
 
-
-    // Which ratio the "current" badge marks. Defaults to the live session:
-    // the stored anchor when ratio-anchored, else derived (target ÷ dose) —
-    // ProfileManager.brewByRatio folds both — so the highlighted preset
-    // reflects reality, not lastUsedRatio. With no dose recorded a derived
-    // ratio is unknowable (brewByRatio is 0): no card highlights, rather than
-    // faking one against an 18 g stand-in. A pick-only host overrides this
-    // with the value IT is editing (the wizard's field, the dialog's dial) —
-    // the badge must mark what the user is changing, not the live brew.
+    // The ratio the "current" badge marks: the live anchor, else target ÷ dose, not
+    // lastUsedRatio. With no dose it is 0 and no card highlights, rather than faking
+    // one against an 18 g stand-in. A pick-only host overrides it with the value IT
+    // is editing (the wizard's field, the dialog's dial).
     compareRatio: ProfileManager.brewByRatio > 0
         ? ProfileManager.brewByRatio
         : (ProfileManager.brewByRatioDose > 0
            ? ProfileManager.targetWeight / ProfileManager.brewByRatioDose : 0)
 
-
-    // The three presets (ratios are user-configurable, defaulting to 1/2/3).
     // `desc` are our own words, informed by the La Marzocco article credited below.
     presets: [
         { idx: 1, ratio: Number(RecipeContext.preferences.ratioPreset1 || 1.0), key: "ratio.ristretto", name: "Ristretto",
@@ -97,7 +88,7 @@ RatioChoiceDialog {
     helpContent: Component {
         ColumnLayout {
             spacing: Theme.spacingSmall
-            // --- Footnote: finer control lives in Espresso Setup ---
+            // --- Footnote ---
             Text {
                 Layout.fillWidth: true
                 Layout.leftMargin: Theme.spacingLarge
