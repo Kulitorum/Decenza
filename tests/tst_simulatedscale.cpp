@@ -294,18 +294,16 @@ private slots:
         SimFixture f;
         f.simulator.wakeUp();
 
-        // The old "SAW-HotWater" hyphenated family collapsed into the registered
-        // [SAW] marker with a [HotWater] source tag. Match the full new shape, not
-        // a bare "HotWater" substring — that would also swallow an unrelated
-        // warning from any other subsystem that mentions hot water, and
-        // ignoreMessage silently passing the wrong line is indistinguishable from
-        // it passing the right one.
-        QTest::ignoreMessage(QtWarningMsg,
-            QRegularExpression(R"(\[SAW\]\[HotWater\] Tare not completed)"));
+        // The tare goes out at flow start, so no sample reads as an untared pour; init()'s
+        // failOnWarning holds that.
+        QSignalSpy waterResult(&f.state, &MachineState::hotWaterResultReady);
         f.simulator.startHotWater();
         QTRY_VERIFY_WITH_TIMEOUT(f.scale.weight() > 50.0, 8000);
         f.simulator.stop();
         QTRY_VERIFY_WITH_TIMEOUT(!f.state.isFlowing(), 3000);
+        // The simulator sends no samples once stopped, so the pour's result must not wait
+        // for the scale to read steady.
+        QCOMPARE(waterResult.count(), 1);
 
         f.simulator.startEspresso();
         QTRY_VERIFY_WITH_TIMEOUT(f.state.scaleWeight() > 1.0, 25000);

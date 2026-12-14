@@ -232,10 +232,6 @@ private:
     int         m_chunkPumpIntervalMs  = 1;
     int         m_eraseTimeoutMs       = 30000;
     int         m_verifyTimeoutMs      = 60000;
-    // As in Kal Freese's reference Python (asyncio.sleep(1)): without it the
-    // verify request lands behind chunks still in flight and is ignored or
-    // races the timeout.
-    int         m_postUploadSettleMs   = 1500;
 
     std::function<uint32_t()> m_installedVersionProvider;
     std::function<bool()>     m_preconditionProvider;

@@ -141,7 +141,6 @@ private:
             // Fast timings so the test runs in milliseconds.
             updater.m_postEraseWaitMs = 0;
             updater.m_chunkPumpIntervalMs = 0;
-            updater.m_postUploadSettleMs = 0;
             updater.m_eraseTimeoutMs = 5000;
             updater.m_verifyTimeoutMs = 5000;
 
@@ -1149,9 +1148,8 @@ private slots:
             firmwareChunkWriteCount(f.transport) >= expectedChunksQueued, 5000);
 
         // Now simulate BLE ACKing each write. The updater counts
-        // WRITE_TO_MMR ACKs with length==16; after the last chunk's ACK
-        // it schedules beginVerifyPhase() after postUploadSettleMs (0 in
-        // test mode).
+        // WRITE_TO_MMR ACKs with length==16; the last chunk's ACK queues
+        // beginVerifyPhase().
         f.transport.ackAllWritesInOrder();
 
         QTRY_COMPARE_WITH_TIMEOUT(f.updater.state(), FirmwareUpdater::State::Verifying, 5000);

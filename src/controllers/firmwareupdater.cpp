@@ -710,11 +710,13 @@ void FirmwareUpdater::onFirmwareWriteAcked(const QBluetoothUuid& uuid,
         DIAG_CDEBUG(DE1, "Firmware", firmwareLog)
             << formatElapsed(m_updateTimer.isValid() ? m_updateTimer.elapsed() : -1)
             << "all" << m_chunksTotal
-            << "chunks ACKed, settling"
-            << m_postUploadSettleMs << "ms before verify";
-        QTimer::singleShot(m_postUploadSettleMs, this, [this]() {
+            << "chunks ACKed, starting verify";
+        // Every chunk is acknowledged, so nothing is left in flight for the verify request to
+        // land behind; decaid and de1app verify at this point too. Queued, to leave the
+        // write-complete handler before the next write.
+        QMetaObject::invokeMethod(this, [this]() {
             if (m_state == State::Uploading) beginVerifyPhase();
-        });
+        }, Qt::QueuedConnection);
     }
 }
 

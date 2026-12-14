@@ -432,9 +432,8 @@ didDiscoverCharacteristicsForService:(CBService *)service
             emit d->q->characteristicDiscovered(su, cu, info.props);
         }
 
-        // No auto-enable: each scale calls enableNotifications() when ready (like
-        // de1app's "after 200 xxx_enable_weight_notifications"). Enabling too early
-        // or twice confuses some scales (Bookoo).
+        // No auto-enable: each scale enables its own characteristics. Enabling twice
+        // confuses some scales (Bookoo).
 
         d->cache();
         emit d->q->characteristicsDiscoveryFinished(su);

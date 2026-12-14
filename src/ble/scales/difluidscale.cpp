@@ -1,7 +1,6 @@
 #include "difluidscale.h"
 #include "../protocol/de1characteristics.h"
 #include "scalelogging.h"
-#include <QTimer>
 
 #define DIFLUID_LOG(msg)  SCALE_LOG("DifluidScale", msg)
 #define DIFLUID_WARN(msg) SCALE_WARN("DifluidScale", msg)
@@ -139,19 +138,12 @@ void DifluidScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& serv
     m_characteristicsReady = true;
     setConnected(true);
 
-    // de1app uses 100ms delay for Difluid
-    DIFLUID_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(100));
-    QTimer::singleShot(100, this, [this]() {
-        // resetLinkState() clears m_characteristicsReady and m_serviceUuid together, so
-        // this one check covers a link that dropped inside the 100ms window.
-        if (!m_transport || !m_characteristicsReady) return;
-        DIFLUID_LOG("Enabling notifications (100ms)");
-        m_transport->enableNotifications(m_serviceUuid, Scale::DiFluid::CHARACTERISTIC);
+    DIFLUID_LOG("Enabling notifications");
+    m_transport->enableNotifications(m_serviceUuid, Scale::DiFluid::CHARACTERISTIC);
 
-        DIFLUID_LOG("Sending enable notifications and set grams commands");
-        enableNotifications();
-        setToGrams();
-    });
+    DIFLUID_LOG("Sending enable notifications and set grams commands");
+    enableNotifications();
+    setToGrams();
 }
 
 void DifluidScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,

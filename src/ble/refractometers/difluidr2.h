@@ -153,5 +153,4 @@ private:
     // REQUEST-side flag and stays false for device-initiated runs (Auto Test, the
     // physical button) — those need the empty-run check just as much.
     bool m_runInFlight = false;
-    QTimer m_initTimer;
 };

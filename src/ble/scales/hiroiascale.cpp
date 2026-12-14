@@ -1,7 +1,6 @@
 #include "hiroiascale.h"
 #include "../protocol/de1characteristics.h"
 #include "scalelogging.h"
-#include <QTimer>
 
 #define HIROIA_LOG(msg)  SCALE_LOG("HiroiaScale", msg)
 #define HIROIA_WARN(msg) SCALE_WARN("HiroiaScale", msg)
@@ -96,13 +95,8 @@ void HiroiaScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& servi
     m_characteristicsReady = true;
     setConnected(true);
 
-    // de1app uses 200ms delay before enabling Hiroia notifications
-    HIROIA_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(200));
-    QTimer::singleShot(200, this, [this]() {
-        if (!m_transport || !m_characteristicsReady) return;
-        HIROIA_LOG("Enabling notifications (200ms)");
-        m_transport->enableNotifications(Scale::HiroiaJimmy::SERVICE, Scale::HiroiaJimmy::STATUS);
-    });
+    HIROIA_LOG("Enabling notifications");
+    m_transport->enableNotifications(Scale::HiroiaJimmy::SERVICE, Scale::HiroiaJimmy::STATUS);
 }
 
 void HiroiaScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,

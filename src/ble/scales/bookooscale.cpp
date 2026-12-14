@@ -2,7 +2,6 @@
 #include "../bledeviceid.h"
 #include "../protocol/de1characteristics.h"
 #include "scalelogging.h"
-#include <QTimer>
 
 #define BOOKOO_LOG(msg)  SCALE_LOG("BookooScale", msg)
 #define BOOKOO_WARN(msg) SCALE_WARN("BookooScale", msg)
@@ -102,12 +101,8 @@ void BookooScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& servi
     m_characteristicsReady = true;
     setConnected(true);
 
-    // iOS CoreBluetooth needs time after discovery before a CCCD write.
-    QTimer::singleShot(300, this, [this]() {
-        if (!m_transport || !m_characteristicsReady) return;
-        BOOKOO_LOG("Enabling notifications");
-        m_transport->enableNotifications(Scale::Bookoo::SERVICE, Scale::Bookoo::STATUS);
-    });
+    BOOKOO_LOG("Enabling notifications");
+    m_transport->enableNotifications(Scale::Bookoo::SERVICE, Scale::Bookoo::STATUS);
 }
 
 void BookooScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,

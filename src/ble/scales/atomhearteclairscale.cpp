@@ -1,7 +1,6 @@
 #include "atomhearteclairscale.h"
 #include "../protocol/de1characteristics.h"
 #include "scalelogging.h"
-#include <QTimer>
 
 #define ECLAIR_LOG(msg)  SCALE_LOG("AtomheartEclairScale", msg)
 #define ECLAIR_INFO(msg) SCALE_INFO("AtomheartEclairScale", msg)
@@ -99,16 +98,9 @@ void AtomheartEclairScale::onCharacteristicsDiscoveryFinished(const QBluetoothUu
     ECLAIR_LOG("Characteristics discovered");
     m_characteristicsReady = true;
 
-    // de1app's settle time. The watchdog reports connected on the first weight frame.
-    ECLAIR_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(200));
-    QTimer::singleShot(200, this, [this]() {
-        if (!m_transport || !m_characteristicsReady) {
-            ECLAIR_WARN("Transport gone before notification enable");
-            return;
-        }
-        enableNotifications();
-        m_watchdog.start();
-    });
+    // The watchdog reports connected on the first weight frame.
+    enableNotifications();
+    m_watchdog.start();
 }
 
 bool AtomheartEclairScale::validateXor(const QByteArray& data) {

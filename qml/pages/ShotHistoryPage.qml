@@ -192,15 +192,14 @@ T.Page {
     function loadShots() {
         _restoringInitialViewport = false
         _historyViewport = null
-        loadMoreTimer.stop()
         isLoadingMore = false
         currentOffset = 0
         hasMoreShots = true
         // Discard a superseded reloadPreservingScroll()'s pending restore, or it
         // would apply to this result set once its own request is dropped.
         _pendingRestoreContentY = -1
-        shotListView.contentY = 0
         if (!HistoryService.ready) {
+            shotListView.contentY = 0
             _waitingForHistoryService = true
             historyError = TranslationManager.translate("shothistory.connecting", "Connecting to history…")
             return
@@ -209,6 +208,9 @@ T.Page {
         var filter = buildFilter()
         _pageRequestMode = "reset"
         _pageRequestId = HistoryService.requestPage(filter, 0, pageSize)
+        // After the request id is set: the scroll emits contentYChanged synchronously, and
+        // a load-more started now would be overwritten and leave isLoadingMore stuck.
+        shotListView.contentY = 0
     }
 
     function restoreInitialViewport() {
@@ -230,7 +232,6 @@ T.Page {
     // Re-queries every loaded row, not just the first page, so the model isn't
     // truncated.
     function reloadPreservingScroll() {
-        loadMoreTimer.stop()
         isLoadingMore = false
         currentOffset = 0
         hasMoreShots = true
@@ -776,16 +777,9 @@ T.Page {
                     shotHistoryPage.saveViewport()
                     if (!shotHistoryPage.isLoadingMore && shotHistoryPage.hasMoreShots && contentHeight > 0) {
                         let threshold = contentHeight - height - Theme.scaled(200)
-                        if (contentY > threshold) {
-                            loadMoreTimer.restart()
-                        }
+                        if (contentY > threshold)
+                            shotHistoryPage.loadMoreShots()
                     }
-                }
-
-                Timer {
-                    id: loadMoreTimer
-                    interval: 100
-                    onTriggered: shotHistoryPage.loadMoreShots()
                 }
 
                 delegate: Rectangle {

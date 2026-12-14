@@ -244,22 +244,27 @@ private:
     // either alone; the derivation is in onScaleWeightSample().
     static constexpr int kAutoTareSettleSamples = 4;
     static constexpr double kAutoTareSettleBandG = 1.0;
-    double m_autoTareWindow[kAutoTareSettleSamples] = {};
-    int m_autoTareCount = 0;  // total samples seen; index wraps via % kAutoTareSettleSamples
+    // The last kAutoTareSettleSamples readings, for a stillness verdict.
+    struct SettleWindow {
+        double samples[kAutoTareSettleSamples] = {};
+        int count = 0;  // total samples seen; index wraps via % kAutoTareSettleSamples
+        void push(double w) { samples[count++ % kAutoTareSettleSamples] = w; }
+        void reset() { count = 0; }
+        // max-min across the window, or -1 while it is still filling.
+        double spread() const;
+        bool still() const { const double s = spread(); return s >= 0.0 && s <= kAutoTareSettleBandG; }
+    };
+    SettleWindow m_autoTareWindow;
     bool m_settleWaitLogged = false;
-    // max-min across the window, or -1 while it is still filling.
-    double autoTareSpread() const;
+    double autoTareSpread() const { return m_autoTareWindow.spread(); }
     void resetAutoTareWindow();
 
     // Hot water fire-and-forget tare: SAW uses (scale_weight - baseline) so it works
     // whether or not the BLE tare executes.
     double m_hotWaterTareBaseline = 0.0;
     qint64 m_hotWaterTareTimeMs = 0;  // For burst logging first 2s after tare
-    // Between scheduling the delayed hot-water tare and running it, samples still carry
-    // the PREVIOUS pour's zero; without this SAW would log them as a failed tare.
-    bool m_hotWaterTarePending = false;
-    // Throttle anchor for the warning above it. Per-object and reset with the flag, so
-    // a pour's first genuinely-untared sample always gets a line.
+    // Throttles checkStopAtWeightHotWater()'s untared-sample warning; reset per pour so
+    // the pour's first such sample always gets a line.
     qint64 m_lastHotWaterTareWarnMs = 0;
     double m_hotWaterMaxEffectiveWeight = 0.0;  // Peak effective weight seen (guards baseline clearing)
     double m_hotWaterFrozenWeight = -1.0;       // Effective weight at SAW trigger (-1 = not frozen). Reset on every new flow cycle start.
@@ -269,7 +274,11 @@ private:
     void captureWaterWeight(double weight);
     void finishWaterCapture(bool interrupted = false, bool allowLearning = false);
     double hotWaterNetWeight(double raw) const { return raw - m_hotWaterTareBaseline; }
-    QTimer m_waterSettle;
+    // After hot water stops: the result is taken once the scale reads still, so the last
+    // drops are counted.
+    bool m_waterSettling = false;
+    SettleWindow m_waterSettleWindow;
+    void startWaterSettle();
     quint64 m_waterCycleId = 0;
     bool m_waterCapturing = false;
     bool m_waterScaleValid = false;

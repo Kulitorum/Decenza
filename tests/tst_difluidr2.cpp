@@ -1291,9 +1291,8 @@ private slots:
         QScopedPointer<DiFluidR2> r2(new DiFluidR2(transport));
         emit transport->characteristicDiscovered(Refractometer::DiFluidR2::SERVICE,
                                                  Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC, 0);
-        r2->m_characteristicsReady = true;
-        r2->m_initTimer.start(0);
-        QTRY_VERIFY(r2->isConnected());
+        emit transport->characteristicsDiscoveryFinished(Refractometer::DiFluidR2::SERVICE);
+        QVERIFY(r2->isConnected());
 
         QList<DiFluidFrame::Command> sent;
         for (const QByteArray& wire : std::as_const(transport->m_writes)) {
@@ -1317,9 +1316,8 @@ private slots:
     void droppedLinkIsNotReportedAsFailedConnect() {
         auto* transport = new MockScaleBleTransport;
         QScopedPointer<DiFluidR2> r2(new DiFluidR2(transport));
-        r2->m_characteristicsReady = true;
-        r2->m_initTimer.start(0);  // the real path to ready
-        QTRY_VERIFY(r2->isConnected());
+        emit transport->characteristicsDiscoveryFinished(Refractometer::DiFluidR2::SERVICE);
+        QVERIFY(r2->isConnected());
 
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Transport error: link lost$"));
         r2->onTransportError("link lost");
@@ -2208,9 +2206,8 @@ private slots:
         // An R2 on DF DF only: connected, but its link never becomes ready.
         auto* transport = new MockScaleBleTransport;
         DiFluidR2 r2(transport);
-        r2.m_characteristicsReady = true;
-        r2.m_initTimer.start(0);
-        QTRY_VERIFY(r2.isConnected());
+        emit transport->characteristicsDiscoveryFinished(Refractometer::DiFluidR2::SERVICE);
+        QVERIFY(r2.isConnected());
         QVERIFY(!r2.difluidUpdateLink()->isReady());
     }
 
