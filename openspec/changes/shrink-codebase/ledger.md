@@ -853,3 +853,7 @@ The survey estimated about 16,000 lines without a decision and up to 22,000 with
 - 4.5: `AndroidUsbHelper` and `AndroidUsbScaleHelper` are one `AndroidUsbBridge` holding the Java class name, with `androidUsbSerial` and `androidUsbScale` instances. The scale's extra exception check after `hasDevice` was unreachable: `QJniObject` clears a pending exception before returning (`qjniobject.h:146-149`), so its warning never printed. Its "context invalid" warning goes with it. The two Java classes differ in 310 of about 440 lines and stay separate.
 - Both: 22 files, +131/−479. The macOS build compiles the stub half and every caller; the JNI half and the iOS removals compile only on Android and iOS.
 
+
+## Launch check (task 3.9, 2026-12-14)
+
+Build 3709 on macOS: `main` at `24b21e003` plus this change's last commit. Opened through the web client: the home screen's shot plan, the recipe wizard (drink and bean steps, nothing saved) and the Settings Layout tab's widget library. Neither the app's log (session from 15:50 MT) nor the browser console has a QML warning or error.
