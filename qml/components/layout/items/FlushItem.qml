@@ -18,12 +18,8 @@ PresetWidgetItem {
 
     onTapped: togglePresets()
     function togglePresets(): void {
-        if (root.isCompact) {
-            if (root.popup.visible) root.popup.close()
-            else if (HomePresetActions.selectPreparationMode("flush")) root.popup.open()
-        } else if (root.idlePage) {
-            root.idlePage.togglePresetFunction("flush")
-        }
+        if (root.popup.visible) root.popup.close()
+        else if (HomePresetActions.selectPreparationMode("flush")) root.popup.open()
     }
 
     onPopupOpened: {

@@ -12,16 +12,12 @@ PresetWidgetItem {
 
     onTapped: togglePresets()
     function togglePresets(): void {
-        if (root.isCompact) {
-            if (root.popup.visible) {
-                root.popup.close()
-            } else if (HomePresetActions.selectPreparationMode("steam")) {
-                root.popup.open()
-                if (root.idlePage)
-                    HomePresetActions.offerMilkSample("idlePopup")
-            }
-        } else if (root.idlePage) {
-            root.idlePage.togglePresetFunction("steam")
+        if (root.popup.visible) {
+            root.popup.close()
+        } else if (HomePresetActions.selectPreparationMode("steam")) {
+            root.popup.open()
+            if (root.idlePage)
+                HomePresetActions.offerMilkSample("idlePopup")
         }
     }
 

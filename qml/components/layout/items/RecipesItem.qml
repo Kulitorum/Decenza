@@ -42,12 +42,10 @@ PresetWidgetItem {
     function togglePresets(): void {
         if (root.inventoryRecipes.length === 0) {
             AppShell.recipesRequested()
-        } else if (root.isCompact) {
+        } else {
             if (!root.popup.visible && !HomePresetActions.selectPreparationMode("espresso"))
                 return
             root.popup.visible ? root.popup.close() : root.popup.open()
-        } else if (root.idlePage) {
-            root.idlePage.togglePresetFunction("recipes")
         }
     }
 

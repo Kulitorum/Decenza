@@ -54,10 +54,8 @@ PresetWidgetItem {
         // Only a LOADED empty inventory means "nothing to pick".
         if (root.inventoryLoaded && root.inventoryBags.length === 0)
             AppShell.beanInfoRequested()
-        else if (root.isCompact)
+        else
             root.popup.visible ? root.popup.close() : root.popup.open()
-        else if (root.idlePage)
-            root.idlePage.activePresetFunction = (root.idlePage.activePresetFunction === "beans") ? "" : "beans"
     }
 
     onPopupClosed: {

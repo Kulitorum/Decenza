@@ -30,10 +30,6 @@ LayoutWidgetItem {
     // Pages the dropdown's pills. Unused by a widget that does not page.
     readonly property PillPager pager: PillPager {}
 
-    signal tapped()
-    signal popupOpened()
-    signal popupClosed()
-
     // `Window` is an ATTACHED property: read here on the item, because `root.Window.window`
     // from inside the popup is an attached lookup through an id that qmllint cannot see.
     readonly property var appWindow: Window.window
@@ -47,10 +43,13 @@ LayoutWidgetItem {
         return null
     }
 
-    // In compact mode a tap opens the popup instead of setting activePresetFunction.
     readonly property bool isActive:
         (idlePage ? idlePage.activePresetFunction : "") === presetMode || presetPopup.visible
     readonly property bool _enabled: !needsMachine || DE1Device.guiEnabled
+
+    signal tapped()
+    signal popupOpened()
+    signal popupClosed()
 
     implicitWidth: compactContent.implicitWidth
     implicitHeight: compactContent.implicitHeight

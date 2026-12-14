@@ -1341,14 +1341,10 @@ T.Page {
         session.loadCurrentProfile()
     }
 
-
     function announceProfileInfo() {
-        if (typeof AccessibilityManager === "undefined" || AccessibilityManager === null || !AccessibilityManager.enabled) return
-        if (!profile) return
-
-        var frameCount = profile.steps ? profile.steps.length : 0
-        var title = AccessibilityManager.cleanForSpeech(profile.title || "Untitled")
-        var announcement = title + " profile. " + frameCount + " frame" + (frameCount !== 1 ? "s" : "")
-        AccessibilityManager.announce(announcement)
+        if (!AccessibilityManager.enabled || !profile) return
+        AccessibilityManager.announce(TranslationManager.translate("profileEditor.accessible.profileInfo", "%1 profile, %2 frames")
+            .arg(AccessibilityManager.cleanForSpeech(profile.title || ""))
+            .arg(profile.steps ? profile.steps.length : 0))
     }
 }

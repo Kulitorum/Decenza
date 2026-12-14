@@ -337,8 +337,9 @@ T.Page {
     // capped to 5 with no paging); the full inventory also lives on the
     // Equipment page.
     property var inventoryEquipment: []
+    readonly property var _equipmentPills: inventoryEquipment.map(p => ({ name: idlePage.equipmentLabel(p) }))
     readonly property PillPager equipmentPager: PillPager {
-        pills: idlePage.inventoryEquipment.map(p => ({ name: idlePage.equipmentLabel(p) }))
+        pills: idlePage._equipmentPills
         availWidth: idlePage._pillAvail(equipmentPresetLoader.width)
     }
     readonly property var visibleEquipment: equipmentPager.slice(inventoryEquipment)
@@ -409,7 +410,7 @@ T.Page {
     }
 
     // Favorite-profile pills (the espresso row) page the same way (descriptive-
-    // recipe-names). selectedFavoriteProfile is an ABSOLUTE index into the full
+    // recipe-names). The selected favorite is an ABSOLUTE index into the full
     // favorites, so taps/selection map through profilePager.pageStart. The selected
     // pill may carry a modified marker that widens it — its width includes that.
     readonly property PillPager profilePager: PillPager {
@@ -1152,7 +1153,7 @@ T.Page {
                 visible: active
                 sourceComponent: PresetPillRow {
                     maxWidth: equipmentPresetLoader.width
-                    presets: idlePage.visibleEquipment.map(function(p) { return { name: idlePage.equipmentLabel(p) } })
+                    presets: idlePage.equipmentPager.slice(idlePage._equipmentPills)
                     selectedIndex: {
                         var list = idlePage.visibleEquipment
                         for (let i = 0; i < list.length; ++i) {

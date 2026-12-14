@@ -2178,42 +2178,41 @@ void TestCustomWidgetHtml::grindDialInUsesOneCombinedPreferenceRequest()
 void TestCustomWidgetHtml::profileEditorsRetainDraftsAcrossActivation()
 {
     // All three profile editors load through ProfileEditorSession.
-    {
-        const QString source = readSource(QStringLiteral("/qml/components/ProfileEditorSession.qml"));
-        const QString load = liftFunction(source, QStringLiteral("function loadCurrentProfile("));
-        QVERIFY(!load.isEmpty());
-        QJSEngine engine;
-        const QJSValue result = engine.evaluate(QStringLiteral(R"JS(
-            var profile = null, detailRequestId = "", sourceRouteFilename = "";
-            var editorEntryFilename = "", editorEntryIsNew = true;
-            var editorType = "advanced", editorEntryTitle = "Draft";
-            var creates = 0, requests = 0;
-            var TranslationManager = {translate: function(_key, fallback) { return fallback; }};
-            var draft = {
-                createNewProfile: function() { ++creates; this.profile = {title: "Draft", steps: []}; }
-            };
-            var ProfileService = {
-                requestCurrentProfile: function() { return "load-" + (++requests); },
-                requestProfileDetail: function() { return "load-" + (++requests); }
-            };
-            function loaded() {}
-            %1
-            loadCurrentProfile();
-            var retained = profile;
-            profile.title = "Unsaved local edit";
-            loadCurrentProfile();
-            var kept = profile === retained && profile.title === "Unsaved local edit";
-            profile = null;
-            editorEntryIsNew = false;
-            loadCurrentProfile();
-            loadCurrentProfile();
-            ({kept: kept, creates: creates, requests: requests})
-        )JS").arg(load));
-        QVERIFY2(!result.isError(), qPrintable(result.toString()));
-        QVERIFY(result.property(QStringLiteral("kept")).toBool());
-        QCOMPARE(result.property(QStringLiteral("creates")).toInt(), 1);
-        QCOMPARE(result.property(QStringLiteral("requests")).toInt(), 1);
-    }
+    const QString source = readSource(QStringLiteral("/qml/components/ProfileEditorSession.qml"));
+    const QString load = liftFunction(source, QStringLiteral("function loadCurrentProfile("));
+    QVERIFY(!load.isEmpty());
+    QJSEngine engine;
+    const QJSValue result = engine.evaluate(QStringLiteral(R"JS(
+        var profile = null, detailRequestId = "", sourceRouteFilename = "";
+        var editorEntryFilename = "", editorEntryIsNew = true;
+        var editorType = "advanced", editorEntryTitle = "Draft";
+        var creates = 0, requests = 0, loads = 0;
+        var TranslationManager = {translate: function(_key, fallback) { return fallback; }};
+        var draft = {
+            createNewProfile: function() { ++creates; this.profile = {title: "Draft", steps: []}; }
+        };
+        var ProfileService = {
+            requestCurrentProfile: function() { return "load-" + (++requests); },
+            requestProfileDetail: function() { return "load-" + (++requests); }
+        };
+        function loaded() { ++loads; }
+        %1
+        loadCurrentProfile();
+        var retained = profile;
+        profile.title = "Unsaved local edit";
+        loadCurrentProfile();
+        var kept = profile === retained && profile.title === "Unsaved local edit";
+        profile = null;
+        editorEntryIsNew = false;
+        loadCurrentProfile();
+        loadCurrentProfile();
+        ({kept: kept, creates: creates, requests: requests, loads: loads})
+    )JS").arg(load));
+    QVERIFY2(!result.isError(), qPrintable(result.toString()));
+    QVERIFY(result.property(QStringLiteral("kept")).toBool());
+    QCOMPARE(result.property(QStringLiteral("creates")).toInt(), 1);
+    QCOMPARE(result.property(QStringLiteral("requests")).toInt(), 1);
+    QCOMPARE(result.property(QStringLiteral("loads")).toInt(), 1);
 }
 
 void TestCustomWidgetHtml::qtSequenceSnapshotsRemainUsable()

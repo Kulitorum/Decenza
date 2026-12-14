@@ -47,10 +47,8 @@ PresetWidgetItem {
     function togglePresets(): void {
         if (root.inventoryEquipment.length === 0)
             AppShell.equipmentRequested()
-        else if (root.isCompact)
+        else
             root.popup.visible ? root.popup.close() : root.popup.open()
-        else if (root.idlePage)
-            root.idlePage.activePresetFunction = (root.idlePage.activePresetFunction === "equipment") ? "" : "equipment"
     }
 
     onPopupClosed: {

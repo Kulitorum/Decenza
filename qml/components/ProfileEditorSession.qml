@@ -89,6 +89,7 @@ Item {
 
     // The notes field commits on editingFinished, which navigation does not fire.
     function flushPendingEdits() {
+        Keyboard.commit()
         if (profile && notesInput.text !== (profile.profile_notes || "")) {
             profile.profile_notes = notesInput.text
             uploadProfile()
@@ -178,6 +179,7 @@ Item {
             spacing: 0
 
             Text {
+                id: saveErrorTitle
                 text: TranslationManager.translate("profileEditor.saveError", "Save Failed")
                 font: Theme.titleFont
                 color: Theme.textColor
@@ -189,6 +191,7 @@ Item {
             }
 
             Text {
+                id: saveErrorMessage
                 text: TranslationManager.translate("profileeditor.dialog.saveerror", "Could not save the profile. Please try again or use Save As with a different name.")
                     + (session.saveErrorDetail ? "\n" + session.saveErrorDetail : "")
                 font: Theme.bodyFont
@@ -203,6 +206,7 @@ Item {
             }
 
             AccessibleButton {
+                id: saveErrorOkButton
                 text: TranslationManager.translate("profileEditor.ok", "OK")
                 accessibleName: TranslationManager.translate("profileEditor.dismissError", "Dismiss error")
                 Layout.fillWidth: true
@@ -211,6 +215,11 @@ Item {
                 Layout.bottomMargin: Theme.scaled(20)
                 onClicked: saveErrorDialog.close()
             }
+        }
+        onOpened: {
+            saveErrorOkButton.forceActiveFocus()
+            if (AccessibilityManager.enabled)
+                AccessibilityManager.announce(saveErrorTitle.text + ". " + saveErrorMessage.text)
         }
         onClosed: {
             if (session.reopenExitAfterError && session.draft.modified) {

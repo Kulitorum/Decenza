@@ -10,8 +10,8 @@
 //
 //   widths:     array of pillWidth() results, in order
 //   spacing:    horizontal gap between pills in a row (PresetPillRow.pillSpacing)
-//   availWidth: usable width of the pill area (row effectiveMaxWidth minus any
-//               reserved arrow gutter)
+//   availWidth: usable width of the pill area (the row's width less its selection
+//               ring, and less the arrow gutter once the row pages)
 //   maxRows:    row cap per page (2 for the idle widgets)
 function packPageSizes(widths, spacing, availWidth, maxRows) {
     var n = widths.length
