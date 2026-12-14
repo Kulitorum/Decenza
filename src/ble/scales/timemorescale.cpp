@@ -103,6 +103,7 @@ void TimemoreScale::onTransportError(const QString& message) {
 
 void TimemoreScale::resetLinkState() {
     m_watchdog.stop();
+    m_watchdogArmPending = false;
     m_characteristicsReady = false;
     m_buffer.clear();
     m_unitIsOunces = false;
@@ -135,8 +136,11 @@ void TimemoreScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& ser
 
     TIMEMORE_LOG("Characteristics discovered");
     m_characteristicsReady = true;
+    // The watchdog starts once the enable reaches the radio: the shared queue can
+    // hold it past the watchdog's 1 s retry. An enable that never goes out leaves
+    // the scale unconnected, which BLEManager's connection timeout tears down.
+    m_watchdogArmPending = true;
     enableNotifications();
-    m_watchdog.start();  // reports connected on the first weight frame
 }
 
 void TimemoreScale::enableNotifications() {
@@ -151,6 +155,10 @@ void TimemoreScale::onNotificationsIssued(const QBluetoothUuid& characteristicUu
     sendCommand(CMD_UNIT_GRAMS);  // handleFrame() reads the weight field as grams
     sendCommand(CMD_MODE_STANDARD);
     sendCommand(CMD_READ_BATTERY);
+    if (m_watchdogArmPending) {
+        m_watchdogArmPending = false;
+        m_watchdog.start();  // reports connected on the first weight frame
+    }
 }
 
 void TimemoreScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,

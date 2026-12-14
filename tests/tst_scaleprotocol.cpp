@@ -1938,6 +1938,22 @@ private slots:
         QCOMPARE(transport->m_writes.at(3), QByteArray::fromHex("A55A030D000064D1"));  // tare
     }
 
+    // The shared GATT queue can hold the notification enable past the watchdog's
+    // 1 s retry, so counting must start when the enable is issued, not requested.
+    void timemoreWatchdogStartsWhenTheEnableIsIssued() {
+        auto* transport = new MockScaleBleTransport;
+        transport->m_suppressNotificationsIssued = true;
+        TimemoreScale scale(transport);
+        connectTimemore(transport);
+
+        QTest::qWait(1200);
+        QCOMPARE(transport->m_notifyEnableCount, 1);  // no retry while the enable is queued
+
+        emit transport->notificationsIssued(Scale::Generic::STATUS);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("No weight frames, re-enabling"));
+        QTRY_COMPARE_WITH_TIMEOUT(transport->m_notifyEnableCount, 2, 2000);
+    }
+
     void timemoreWeight_data() {
         QTest::addColumn<double>("grams");
         QTest::newRow("positive") << 18.4;

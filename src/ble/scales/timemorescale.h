@@ -43,6 +43,7 @@ private:
     QString m_name = "Timemore";
     bool m_serviceFound = false;
     bool m_characteristicsReady = false;
+    bool m_watchdogArmPending = false;  // until the first notification enable is issued
     QByteArray m_buffer;  // bytes of a frame still arriving
     bool m_unitIsOunces = false;  // set by the scale's unit button; weights are dropped until grams returns
     bool m_badBatteryLogged = false;
