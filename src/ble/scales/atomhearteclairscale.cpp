@@ -27,6 +27,10 @@ AtomheartEclairScale::AtomheartEclairScale(ScaleBleTransport* transport, QObject
                 this, &AtomheartEclairScale::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &AtomheartEclairScale::onCharacteristicChanged);
+        connect(m_transport, &ScaleBleTransport::notificationsIssued, this,
+                [this](const QBluetoothUuid& uuid) {
+                    if (uuid == Scale::AtomheartEclair::STATUS) m_watchdog.enableIssued();
+                });
     }
 }
 
@@ -98,9 +102,8 @@ void AtomheartEclairScale::onCharacteristicsDiscoveryFinished(const QBluetoothUu
     ECLAIR_LOG("Characteristics discovered");
     m_characteristicsReady = true;
 
-    // The watchdog reports connected on the first weight frame.
+    m_watchdog.armOnIssue();  // reports connected on the first weight frame
     enableNotifications();
-    m_watchdog.start();
 }
 
 bool AtomheartEclairScale::validateXor(const QByteArray& data) {
