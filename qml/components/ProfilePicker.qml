@@ -1,6 +1,5 @@
 // Every delegate below must declare each role it reads `required`: under Bound a
-// missed one renders a blank card at runtime, uncaught by the build. The `FilterChip`
-// inline component and the dialogs' ids also resolve statically only under Bound.
+// missed one renders a blank card at runtime, uncaught by the build.
 pragma ComponentBehavior: Bound
 
 import QtQuick

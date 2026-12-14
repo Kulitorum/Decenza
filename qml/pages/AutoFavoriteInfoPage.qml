@@ -51,7 +51,6 @@ T.Page {
         onFailed: message => actionError.show(message)
     }
 
-
     Component.onCompleted: {
         loadData()
     }

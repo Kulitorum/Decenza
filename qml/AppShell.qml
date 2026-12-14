@@ -90,7 +90,7 @@ QtObject {
     // A scale dialog wanted to open under the screensaver; held until wake.
     property bool scaleDialogDeferred: false
 
-    // A brew was requested while something else still had to be confirmed.
+    // Open Brew Settings once the stack is back (an auto-favorite loaded with "open brew settings").
     property bool pendingBrewDialog: false
 
     // Published by SharedAppNavigation for widgets outside the page stack (the status bar), which

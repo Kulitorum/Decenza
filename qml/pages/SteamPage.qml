@@ -1341,8 +1341,8 @@ T.Page {
                                 DropArea {
                                     anchors.fill: parent
                                     onEntered: function(drag) {
-                                        // Only a RepeaterDelegateItem carries `itemIndex`; any other
-                                        // drag source is ignored.
+                                        // The pitcher pills are this page's only drag source; the cast
+                                        // drops anything else.
                                         var src = drag.source as RepeaterDelegateItem
                                         if (!src || src === pitcherDelegate) return
                                         var fromIndex = src.itemIndex

@@ -458,7 +458,7 @@ Item {
         }
 
         // ----- Awaiting-reboot strip ------------------------------
-        // Shown when the DE1 came back on its old version after a flash: the user must
+        // Shown after a verified flash: the DE1 never auto-reboots, so the user must
         // power-cycle it.
 
         Rectangle {

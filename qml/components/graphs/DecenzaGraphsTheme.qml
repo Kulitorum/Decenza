@@ -23,7 +23,7 @@ GraphsTheme {
     axisX.mainColor: Qt.rgba(1, 1, 1, 0.85)
     axisY.mainColor: Qt.rgba(1, 1, 1, 0.85)
 
-    // Qt 6.11 GraphsTheme has no tickLength (QTBUG-151286); thin spines and a zero subWidth are
+    // GraphsTheme has no tickLength through 6.12.1 (QTBUG-151286); thin spines and a zero subWidth are
     // the closest lever against the long default tick protrusions.
     axisX.mainWidth: 1
     axisY.mainWidth: 1

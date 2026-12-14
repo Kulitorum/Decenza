@@ -33,7 +33,9 @@ def blank_comments_and_strings(src: str) -> str:
             j = n if j < 0 else j + 2
         elif src[i] in "\"'`":
             j = i + 1
-            while j < n and src[j] != src[i]:
+            # A quote string ends at a newline at the latest: a quote inside a regex literal
+            # must not swallow the rest of the file.
+            while j < n and src[j] != src[i] and (src[i] == "`" or src[j] != "\n"):
                 j += 2 if src[j] == "\\" else 1
             j = min(n, j + 1)
         else:
@@ -84,14 +86,15 @@ def main() -> int:
             m = element_text_binding(src, code, rich.start())
             if not m:
                 continue
-            expr = " ".join(m.group(1).split())
+            expr = " ".join(code[m.start(1):m.end(1)].split())
+            shown = " ".join(m.group(1).split())
             if "TranslationManager.translate" not in expr:
                 continue
             # Escaped, or routed through a helper that escapes.
             if ("escapeHtml" in expr or "joinWithBullet" in expr
-                    or re.search(r'replaceEmojiWithImg\([^)]*\)(?!\s*,\s*true)', expr)):
+                    or ("replaceEmojiWithImg(" in expr and not re.search(r',\s*true\s*\)', expr))):
                 continue
-            findings.append((path, i + 1, expr[:160]))
+            findings.append((path, i + 1, shown[:160]))
 
     print(f"Checked QML for translated strings bound to StyledText/RichText.")
     if not findings:

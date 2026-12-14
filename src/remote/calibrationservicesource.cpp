@@ -85,7 +85,7 @@ QVariantMap NativeCalibrationSource::capture() const
     return {
         {QStringLiteral("revision"), m_revision},
         {QStringLiteral("profileFilename"), profile},
-        // Not currentProfileName(), which prefixes "*" once the profile is edited.
+        // Not currentProfileName(), which marks an edited profile.
         {QStringLiteral("profileTitle"), m_profiles.currentProfileTitle()},
         {QStringLiteral("activeScaleType"), scale},
         {QStringLiteral("activeScaleName"), m_machineState.activeScaleName()},
