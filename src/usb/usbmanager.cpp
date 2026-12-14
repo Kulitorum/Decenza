@@ -95,6 +95,15 @@ void USBManager::onPermissionResult()
 #endif
 }
 
+void USBManager::onPeerReleasedDevice()
+{
+#ifdef Q_OS_ANDROID
+    if (!m_waitingForPeer) return;
+    m_waitingForPeer = false;
+    onPollTimerTick();
+#endif
+}
+
 void USBManager::stopPolling()
 {
     m_pollTimer.stop();
@@ -194,6 +203,13 @@ void USBManager::onPollTimerTickAndroid()
             USB_INFO(QStringLiteral("Requesting Android USB permission..."));
             androidUsbSerial.requestPermission();
         }
+        return;
+    }
+
+    if (androidUsbSerial.peerHasDeviceOpen()) {
+        if (!m_waitingForPeer)
+            USB_LOG(QStringLiteral("USB scale side holds the device — probing once it lets go"));
+        m_waitingForPeer = true;
         return;
     }
 
@@ -308,6 +324,7 @@ void USBManager::cleanupAndroidProbe(bool closeConnection)
 
     if (closeConnection) {
         androidUsbSerial.close();
+        emit androidDeviceReleased();
     }
 
     m_probeBuffer.clear();

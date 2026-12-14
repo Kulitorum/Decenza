@@ -1723,6 +1723,10 @@ int main(int argc, char *argv[])
 
     // Outside the setting: an idle receiver costs nothing.
     UsbHotplug::start(&usbScaleManager, &usbManager);
+    QObject::connect(&usbScaleManager, &UsbScaleManager::androidDeviceReleased,
+                     &usbManager, &USBManager::onPeerReleasedDevice);
+    QObject::connect(&usbManager, &USBManager::androidDeviceReleased,
+                     &usbScaleManager, &UsbScaleManager::onPeerReleasedDevice);
 
     // Hotplug only reports devices attached WHILE the app runs, so one plugged in
     // before launch is otherwise invisible until a replug or a Scan. Ungated: the

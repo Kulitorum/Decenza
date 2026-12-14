@@ -85,6 +85,12 @@ bool AndroidUsbBridge::isOpen() const
     return QJniObject::callStaticMethod<jboolean>(m_javaClass, "isOpen", "()Z");
 }
 
+bool AndroidUsbBridge::peerHasDeviceOpen() const
+{
+    const AndroidUsbBridge& peer = (this == &androidUsbSerial) ? androidUsbScale : androidUsbSerial;
+    return peer.isOpen() && peer.deviceInfo() == deviceInfo();
+}
+
 int AndroidUsbBridge::write(const QByteArray& data) const
 {
     QJniEnvironment env;
@@ -139,6 +145,7 @@ QString AndroidUsbBridge::deviceInfo() const   { return {}; }
 bool AndroidUsbBridge::open() const            { return false; }
 void AndroidUsbBridge::close() const           {}
 bool AndroidUsbBridge::isOpen() const          { return false; }
+bool AndroidUsbBridge::peerHasDeviceOpen() const { return false; }
 int AndroidUsbBridge::write(const QByteArray&) const { return -1; }
 QByteArray AndroidUsbBridge::readAvailable() const   { return {}; }
 QString AndroidUsbBridge::lastError() const    { return QStringLiteral("Not Android"); }

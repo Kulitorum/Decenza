@@ -214,6 +214,15 @@ void UsbScaleManager::onPermissionResult()
 #endif
 }
 
+void UsbScaleManager::onPeerReleasedDevice()
+{
+#ifdef Q_OS_ANDROID
+    if (!m_waitingForPeer) return;
+    m_waitingForPeer = false;
+    onPollTimerTick();
+#endif
+}
+
 void UsbScaleManager::probeNow()
 {
     log(QStringLiteral("On-demand probe requested (scan)"));
@@ -334,6 +343,13 @@ void UsbScaleManager::onPollTimerTickAndroid()
         return;
     }
 
+    if (androidUsbScale.peerHasDeviceOpen()) {
+        if (!m_waitingForPeer)
+            log(QStringLiteral("DE1 side holds the device — probing once it lets go"));
+        m_waitingForPeer = true;
+        return;
+    }
+
     probeAndroid();
 }
 
@@ -422,6 +438,7 @@ void UsbScaleManager::cleanupAndroidProbe(bool closeConnection)
 
     if (closeConnection) {
         androidUsbScale.close();
+        emit androidDeviceReleased();
     }
 
     m_probeBuffer.clear();

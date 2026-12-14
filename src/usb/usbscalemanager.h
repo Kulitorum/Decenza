@@ -44,6 +44,9 @@ public:
     // signal a denial produces.
     void onPermissionResult();
 
+    // The other USB manager closed a device it probed and rejected (Android).
+    void onPeerReleasedDevice();
+
     // Exists because "Scan for Devices" means find my devices, not find my
     // Bluetooth devices: USB detection is otherwise a background poll the scan
     // button does not touch.
@@ -65,6 +68,7 @@ signals:
     void usbScaleAvailable();
     void usbScaleUnavailable();
     void probeFinished();
+    void androidDeviceReleased();
 
 private slots:
     void onPollTimerTick();
@@ -99,6 +103,7 @@ private:
     void cleanupAndroidProbe(bool closeConnection);
 
     bool m_androidProbing = false;
+    bool m_waitingForPeer = false;  // skipped a probe while the other manager held the device
     bool m_androidPermissionRequested = false;
     QByteArray m_probeBuffer;
     QTimer* m_androidProbeTimer = nullptr;

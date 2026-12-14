@@ -31,6 +31,10 @@ public:
     void close() const;
     bool isOpen() const;
 
+    /** The other bridge has this same device open. The DE1 and the Half Decent Scale
+     *  share USB id 0x1A86:0x55D3, and each side force-claims what it opens. */
+    bool peerHasDeviceOpen() const;
+
     /** Returns bytes written or -1. */
     int write(const QByteArray& data) const;
 
