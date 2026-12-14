@@ -2580,6 +2580,10 @@ int main(int argc, char *argv[])
     QTimer scaleReconnectTimer;
     scaleReconnectTimer.setSingleShot(true);
     const std::vector<int> reconnectDelays = {5000, 30000, 60000};
+    // The scale and refractometer ladders walk the ramp, then hold on its last step.
+    const auto reconnectDelayMs = [&reconnectDelays](int attempt) {
+        return reconnectDelays[std::min<std::size_t>(attempt, reconnectDelays.size() - 1)];
+    };
 
     // Whether the ladder keeps running under the screensaver: with keepScaleOn,
     // for the ramp's first scans only. The tablet's stack drops a still-on Skale
@@ -2676,7 +2680,8 @@ int main(int argc, char *argv[])
 
     QObject::connect(&scaleReconnectTimer, &QTimer::timeout,
                      [&bleManager, &settings, &scaleReconnectAttempt, &scaleReconnectTimer,
-                      &reconnectDelays, &screensaverManager, scaleRampRunsUnderScreensaver]() {
+                      &reconnectDelays, &screensaverManager, scaleRampRunsUnderScreensaver,
+                      reconnectDelayMs]() {
         // Stopping the timer on screensaver entry was not enough: a scan already
         // in flight re-armed it on failure and scanned all night (#1976). Every
         // arming of this timer lands in this tick, so it is the backstop; the
@@ -2725,12 +2730,10 @@ int main(int argc, char *argv[])
         // (issue #1303). The saved scale auto-connects when seen in a scan.
         bleManager.tryDirectConnectToScale(/*allowDirectConnect=*/false);
         scaleReconnectAttempt++;
-        // Persistent reconnect: walk the ramp, then hold on the last (60s) delay.
-        // Stops naturally when the scale connects (connectedChanged), the user
-        // forgets it (scaleAddress empty, above), or the user scans for a
+        // Persistent reconnect. Stops when the scale connects (connectedChanged),
+        // the user forgets it (scaleAddress empty, above), or the user scans for a
         // different scale.
-        scaleReconnectTimer.start(reconnectDelays[
-            std::min(scaleReconnectAttempt, static_cast<int>(reconnectDelays.size()) - 1)]);
+        scaleReconnectTimer.start(reconnectDelayMs(scaleReconnectAttempt));
     });
 
     // Arm the scale retry timer when a startup direct-connect attempt times out.
@@ -2959,9 +2962,16 @@ int main(int argc, char *argv[])
     // the BLE-stack-wedge detector fed so its adapter power-cycle stays viable.
     constexpr int kDE1MaxReconnectAttempts = 12;     // 5s + 30s + 10*60s = ~10.5 min of fast retries
     constexpr int kDE1SlowReconnectMs = 5 * 60 * 1000;  // then every 5 min, forever
+    // The wait after a failed attempt. The 5 s before the first is set by connectedChanged.
+    const auto de1RetryDelayMs = [](int attempt) {
+        if (attempt >= kDE1MaxReconnectAttempts)
+            return kDE1SlowReconnectMs;
+        return attempt == 1 ? 30000 : 60000;
+    };
 
     QObject::connect(&de1ReconnectTimer, &QTimer::timeout,
-                     [&bleManager, &de1Device, &settings, &de1ReconnectAttempt, &de1ReconnectTimer]() {
+                     [&bleManager, &de1Device, &settings, &de1ReconnectAttempt, &de1ReconnectTimer,
+                      de1RetryDelayMs]() {
         if (settings.machineAddress().isEmpty()) {
             // de1ReconnectTimer is single-shot, so this return does not re-arm —
             // the ladder is permanently dead from here. Was a bare qDebug,
@@ -2990,25 +3000,18 @@ int main(int argc, char *argv[])
                              QStringLiteral("main"));
         bleManager.tryDirectConnectToDE1();
 
-        if (de1ReconnectAttempt < kDE1MaxReconnectAttempts) {
-            // 30s after first attempt, 60s for all subsequent
-            // (the initial 5s delay before attempt 1 is set by connectedChanged)
-            int delay = de1ReconnectAttempt == 1 ? 30000 : 60000;
-            de1ReconnectTimer.start(delay);
-        } else {
-            if (justHitCap) {
-                // Announce the one crossing, not every slow cycle — mirrors the
-                // scale ladder's identical crossing (main.cpp,
-                // scaleReconnectTimer handler). WARN is what makes the crossing
-                // findable in a submitted log — without it, a machine gone for
-                // 10+ minutes reads as a ladder that silently died.
-                bleManager.de1Warn(QStringLiteral(
-                    "DE1 still absent after %1 attempts — slowing retries to every %2 min")
-                        .arg(de1ReconnectAttempt).arg(kDE1SlowReconnectMs / 60000),
-                    QStringLiteral("main"));
-            }
-            de1ReconnectTimer.start(kDE1SlowReconnectMs);
+        if (justHitCap) {
+            // Announce the one crossing, not every slow cycle — mirrors the
+            // scale ladder's identical crossing (main.cpp,
+            // scaleReconnectTimer handler). WARN is what makes the crossing
+            // findable in a submitted log — without it, a machine gone for
+            // 10+ minutes reads as a ladder that silently died.
+            bleManager.de1Warn(QStringLiteral(
+                "DE1 still absent after %1 attempts — slowing retries to every %2 min")
+                    .arg(de1ReconnectAttempt).arg(kDE1SlowReconnectMs / 60000),
+                QStringLiteral("main"));
         }
+        de1ReconnectTimer.start(de1RetryDelayMs(de1ReconnectAttempt));
     });
 
     // When the DE1 starts connecting, mark it as active so that if the
@@ -3058,7 +3061,8 @@ int main(int argc, char *argv[])
     // (connecting→failed without ever reaching connected) also arm the retry
     // timer while spurious inactive→inactive emissions are still suppressed.
     QObject::connect(&de1Device, &DE1Device::connectedChanged,
-                     [&de1Device, &de1ReconnectTimer, &de1ReconnectAttempt, &settings, &de1WasActive, &bleManager
+                     [&de1Device, &de1ReconnectTimer, &de1ReconnectAttempt, &settings, &de1WasActive, &bleManager,
+                      de1RetryDelayMs
 #ifndef Q_OS_IOS
                      , &usbManager
 #endif
@@ -3105,16 +3109,11 @@ int main(int argc, char *argv[])
                 if (de1ReconnectAttempt == 0) {
                     de1ReconnectTimer.start(5000);  // Fresh disconnect — first retry after 5s
                     DIAG_DEBUG(DE1, "main") << "DE1 reconnect: scheduled first retry in 5000 ms";
-                } else if (de1ReconnectAttempt < kDE1MaxReconnectAttempts) {
-                    const int delay = de1ReconnectAttempt == 1 ? 30000 : 60000;
+                } else {
+                    const int delay = de1RetryDelayMs(de1ReconnectAttempt);
                     de1ReconnectTimer.start(delay);
                     DIAG_DEBUG(DE1, "main") << "DE1 reconnect: attempt" << de1ReconnectAttempt
                              << "failed, next retry in" << delay << "ms";
-                } else {
-                    // Don't give up permanently (#1309) — fall to the slow tier.
-                    de1ReconnectTimer.start(kDE1SlowReconnectMs);
-                    DIAG_DEBUG(DE1, "main") << "DE1 reconnect: fast retries exhausted — slow background retry in"
-                             << kDE1SlowReconnectMs << "ms";
                 }
             }
         }
@@ -3712,7 +3711,7 @@ int main(int argc, char *argv[])
 
     QObject::connect(&refractometerReconnectTimer, &QTimer::timeout,
                      [&bleManager, &settings, &refractometerReconnectAttempt,
-                      &refractometerReconnectTimer, &reconnectDelays]() {
+                      &refractometerReconnectTimer, &reconnectDelays, reconnectDelayMs]() {
         // Every reason this tick stops, decided in one place, reported in one
         // line. There were four `qDebug() << "Refractometer reconnect: …"` lines
         // here, none of them marked, so the reason a paired refractometer had
@@ -3810,13 +3809,8 @@ int main(int argc, char *argv[])
         }
         bleManager.tryDirectConnectToRefractometer();
         refractometerReconnectAttempt++;
-        // Persistent reconnect: walk the ramp, then hold on the 60s tail.
-        // Stops on any of the guards above.
-        if (refractometerReconnectAttempt < static_cast<int>(reconnectDelays.size())) {
-            refractometerReconnectTimer.start(reconnectDelays[refractometerReconnectAttempt]);
-        } else {
-            refractometerReconnectTimer.start(reconnectDelays.back());
-        }
+        // Persistent reconnect; stops on any of the guards above.
+        refractometerReconnectTimer.start(reconnectDelayMs(refractometerReconnectAttempt));
     });
 
     // Reconcile the same retry ladder on connection, hunt, BLE availability

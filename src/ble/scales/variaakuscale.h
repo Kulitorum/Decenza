@@ -2,7 +2,7 @@
 
 #include "../scaledevice.h"
 #include "../transport/scalebletransport.h"
-#include <QTimer>
+#include "weightfeedwatchdog.h"
 
 class VariaAkuScale : public ScaleDevice {
     Q_OBJECT
@@ -27,27 +27,17 @@ private slots:
     void onServicesDiscoveryFinished();
     void onCharacteristicsDiscoveryFinished(const QBluetoothUuid& serviceUuid);
     void onCharacteristicChanged(const QBluetoothUuid& characteristicUuid, const QByteArray& value);
-    void onWatchdogTimeout();
-    void onTickleTimeout();
 
 private:
     void sendCommand(const QByteArray& cmd);
     void enableNotifications();
-    void startWatchdog();
-    void tickleWatchdog();
-    void stopWatchdog();
 
     ScaleBleTransport* m_transport = nullptr;
     QString m_name = "Varia Aku";
     bool m_serviceFound = false;
     bool m_characteristicsReady = false;
 
-    // Watchdog to re-enable notifications if they stop arriving
-    QTimer* m_watchdogTimer = nullptr;
-    QTimer* m_tickleTimer = nullptr;
-    int m_watchdogRetries = 0;
-    bool m_updatesReceived = false;
-    static constexpr int WATCHDOG_TIMEOUT_MS = 1000;      // Retry interval
-    static constexpr int TICKLE_TIMEOUT_MS = 2000;        // No-update timeout
-    static constexpr int MAX_WATCHDOG_RETRIES = 10;
+    WeightFeedWatchdog m_watchdog{*this, QStringLiteral("BLE VariaAkuScale"), 10,
+                                  [this] { enableNotifications(); },
+                                  [this](bool connected) { setConnected(connected); }};
 };

@@ -28,20 +28,10 @@ VariaAkuScale::VariaAkuScale(ScaleBleTransport* transport, QObject* parent)
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &VariaAkuScale::onCharacteristicChanged);
     }
-
-    // Create watchdog timer (fires if no updates received after enable)
-    m_watchdogTimer = new QTimer(this);
-    m_watchdogTimer->setSingleShot(true);
-    connect(m_watchdogTimer, &QTimer::timeout, this, &VariaAkuScale::onWatchdogTimeout);
-
-    // Create tickle timer (fires if updates stop arriving)
-    m_tickleTimer = new QTimer(this);
-    m_tickleTimer->setSingleShot(true);
-    connect(m_tickleTimer, &QTimer::timeout, this, &VariaAkuScale::onTickleTimeout);
 }
 
 VariaAkuScale::~VariaAkuScale() {
-    stopWatchdog();
+    m_watchdog.stop();
     if (m_transport) {
         m_transport->disconnectFromDevice();
     }
@@ -71,12 +61,13 @@ void VariaAkuScale::onTransportConnected() {
 
 void VariaAkuScale::onTransportDisconnected() {
     VARIA_LOG(DECENZA_BLE_MSG_TRANSPORT_DISCONNECTED);  // ScaleDevice reports the drop
-    stopWatchdog();
+    m_watchdog.stop();
     setConnected(false);
 }
 
 void VariaAkuScale::onTransportError(const QString& message) {
     VARIA_WARN(QString("Transport error: %1").arg(message));
+    m_watchdog.stop();  // the next weight frame reports connected again
     setConnected(false);
 }
 
@@ -123,15 +114,8 @@ void VariaAkuScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& ser
 
         VARIA_LOG("200ms delay complete, enabling notifications...");
 
-        // Enable notifications and start watchdog
         enableNotifications();
-        startWatchdog();
-
-        // Don't call setConnected(true) here — wait until the first weight
-        // update actually arrives (in tickleWatchdog). This prevents the
-        // scale from appearing "connected" when notifications never work,
-        // which would fool the shot-abort-no-scale safety check.
-        VARIA_LOG("Notifications enabled, waiting for first weight data before reporting connected");
+        m_watchdog.start();  // reports connected on the first weight frame
     });
 }
 
@@ -143,70 +127,6 @@ void VariaAkuScale::enableNotifications() {
 
     VARIA_LOG("Enabling notifications on STATUS characteristic");
     m_transport->enableNotifications(Scale::VariaAku::SERVICE, Scale::VariaAku::STATUS);
-}
-
-void VariaAkuScale::startWatchdog() {
-    m_watchdogRetries = 0;
-    m_updatesReceived = false;
-    m_watchdogTimer->start(WATCHDOG_TIMEOUT_MS);
-    VARIA_LOG(QString("Started watchdog, waiting for first weight update (timeout: %1ms)").arg(WATCHDOG_TIMEOUT_MS));
-}
-
-void VariaAkuScale::tickleWatchdog() {
-    // First update received - watchdog succeeded
-    if (!m_updatesReceived) {
-        m_updatesReceived = true;
-        m_watchdogTimer->stop();
-        VARIA_LOG("First weight update received! Watchdog stopped.");
-
-        // NOW we can report connected — we have proof the scale is functional
-        if (!isConnected()) {
-            setConnected(true);
-            VARIA_INFO(DECENZA_BLE_MSG_CONNECTED("scale confirmed working"));
-        }
-    }
-
-    // Reset the tickle timer - if no updates for TICKLE_TIMEOUT_MS, log warning
-    m_tickleTimer->start(TICKLE_TIMEOUT_MS);
-}
-
-void VariaAkuScale::stopWatchdog() {
-    m_watchdogTimer->stop();
-    m_tickleTimer->stop();
-    m_updatesReceived = false;
-    m_watchdogRetries = 0;
-}
-
-void VariaAkuScale::onWatchdogTimeout() {
-    if (m_updatesReceived) {
-        return;  // Updates started arriving, no need to retry
-    }
-
-    m_watchdogRetries++;
-
-    if (m_watchdogRetries >= MAX_WATCHDOG_RETRIES) {
-        VARIA_WARN(QString("No weight updates after %1 retries, giving up").arg(MAX_WATCHDOG_RETRIES));
-        setConnected(false);
-        return;
-    }
-
-    VARIA_WARN(QString("No weight updates, retry %1 of %2").arg(m_watchdogRetries).arg(MAX_WATCHDOG_RETRIES));
-
-    // Re-enable notifications
-    enableNotifications();
-
-    // Schedule next retry
-    m_watchdogTimer->start(WATCHDOG_TIMEOUT_MS);
-}
-
-void VariaAkuScale::onTickleTimeout() {
-    VARIA_WARN(QString("No weight updates for %1ms! Re-enabling notifications...").arg(TICKLE_TIMEOUT_MS));
-
-    // Try re-enabling notifications
-    m_updatesReceived = false;
-    m_watchdogRetries = 0;
-    enableNotifications();
-    m_watchdogTimer->start(WATCHDOG_TIMEOUT_MS);
 }
 
 void VariaAkuScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid, const QByteArray& value) {
@@ -221,8 +141,7 @@ void VariaAkuScale::onCharacteristicChanged(const QBluetoothUuid& characteristic
 
             // Weight notification
             if (command == 0x01 && length == 0x03 && value.size() >= 7) {
-                // Tickle watchdog on every weight update
-                tickleWatchdog();
+                m_watchdog.feed();
 
                 uint8_t w1 = d[3];
                 uint8_t w2 = d[4];
