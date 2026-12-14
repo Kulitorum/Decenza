@@ -38,36 +38,33 @@ T.Page {
     required property string profileType
     readonly property bool isFlow: profileType === "flow"
 
-    property var profile: null
+    property alias profile: session.profile
+    property alias editorEntryType: session.editorEntryType
+    property alias editorEntryTitle: session.editorEntryTitle
+    property alias editorEntryFilename: session.editorEntryFilename
+    property alias editorEntryIsNew: session.editorEntryIsNew
     ProfileEditorDraft { id: editorDraft }
     property var params: ({})
     readonly property bool profileModified: editorDraft.modified
-    property string originalProfileName: editorDraft.sourceFilename
-    property string sourceRouteFilename: ""
-    property string detailRequestId: ""
-    property string pendingWriteRequestId: ""
-    property string pendingWriteKind: ""
-    property bool reopenExitAfterError: false
-    property string saveErrorDetail: ""
-    property string editorEntryType: ""
-    property string editorEntryTitle: ""
-    property string editorEntryFilename: ""
-    property bool editorEntryIsNew: false
-    property string pendingSaveAsTitle: ""
-    property string pendingOverwriteRevision: ""
-    readonly property bool sourceReadOnly: !!profile && Number(profile.read_only || 0) === 1
+
+    ProfileEditorSession {
+        id: session
+        draft: editorDraft
+        notesInput: notesField
+        defaultEditorType: editorPage.isFlow ? "flow" : "pressure"
+        saveAsDefaultTitle: editorPage.profile ? editorPage.profile.title
+            : editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.newFlowProfile", "New Flow Profile")
+            : TranslationManager.translate("simpleProfileEditor.newPressureProfile", "New Pressure Profile")
+        onLoaded: {
+            editorPage.params = editorDraft.getOrConvertProfileParams()
+            editorPage.updateGraph()
+        }
+    }
 
     property int selectedFrameIndex: -1
     property bool scrollingFromSelection: false
 
-    function handleBack() {
-        flushPendingEdits()
-        if (profileModified) {
-            exitDialog.open()
-        } else {
-            AppShell.backRequested()
-        }
-    }
+    function handleBack(): void { session.handleBack() }
 
     // Intercept Android system back button / Escape key
     focus: true
@@ -87,14 +84,6 @@ T.Page {
     // Helper: get value with fallback, safe for 0 values (avoids JS falsy coercion)
     function val(v, fallback) {
         return (v !== undefined && v !== null) ? v : fallback
-    }
-
-    // Commit any text fields that use onEditingFinished (which won't fire on navigation)
-    function flushPendingEdits() {
-        if (profile && notesField.text !== (profile.profile_notes || "")) {
-            profile.profile_notes = notesField.text
-            uploadProfile()
-        }
     }
 
     // Helper: get display temp for a step
@@ -171,52 +160,6 @@ T.Page {
         profileGraph.frames = profile && profile.steps ? profile.steps.slice() : []
     }
 
-    function loadCurrentProfile() {
-        if (profile || detailRequestId) return
-        profile = null
-        sourceRouteFilename = editorEntryFilename || ""
-        if (editorEntryIsNew) {
-            const type = editorEntryType || (isFlow ? "flow" : "pressure")
-            const title = editorEntryTitle || (isFlow
-                ? TranslationManager.translate("simpleProfileEditor.newFlowProfile", "New Flow Profile")
-                : TranslationManager.translate("simpleProfileEditor.newPressureProfile", "New Pressure Profile"))
-            editorDraft.createNewProfile(type, title)
-            profile = editorDraft.profile
-            params = editorDraft.getOrConvertProfileParams()
-            updateGraph()
-            return
-        }
-        detailRequestId = sourceRouteFilename
-            ? ProfileService.requestProfileDetail(sourceRouteFilename)
-            : ProfileService.requestCurrentProfile()
-    }
-
-    function handleProfileDetail(requestId, filename, detail, reason) {
-        if (requestId !== detailRequestId) return
-        detailRequestId = ""
-        if (reason || !detail || !detail.steps) {
-            saveErrorDetail = reason || ""
-            saveErrorDialog.open()
-            return
-        }
-        sourceRouteFilename = filename
-        const sourceName = detail._sourceFilename || ""
-        const revision = detail._sourceRevision || ""
-        const expectedType = editorEntryType || (isFlow ? "flow" : "pressure")
-        if (detail.editorType !== expectedType) {
-            const title = detail.title || editorPage.editorTitle
-            editorDraft.createNewProfile(expectedType, title)
-            editorDraft.load(editorDraft.profile, sourceName, revision)
-        } else if (!editorDraft.load(detail, sourceName, revision)) {
-            saveErrorDetail = "invalidProfile"
-            saveErrorDialog.open()
-            return
-        }
-        profile = editorDraft.profile
-        params = editorDraft.getOrConvertProfileParams()
-        updateGraph()
-    }
-
     function updateParam(key, value) {
         var newParams = Object.assign({}, params)
         newParams[key] = value
@@ -240,76 +183,10 @@ T.Page {
         updateGraph()
     }
 
-    function uploadProfile() {
-        if (!profile) return
-        editorDraft.setProfile(profile)
-        profile = editorDraft.profile
-    }
-
-    function beginWrite(kind, title, overwriteRevision) {
-        if (!profile || pendingWriteRequestId) return false
-        flushPendingEdits()
-        uploadProfile()
-        pendingWriteKind = kind
-        pendingSaveAsTitle = title
-        pendingWriteRequestId = kind === "try"
-            ? ProfileService.tryDraft(sourceRouteFilename, editorDraft.profile, editorDraft.sourceRevision)
-            : ProfileService.saveDraft(sourceRouteFilename, editorDraft.profile, editorDraft.sourceRevision,
-                                       title, overwriteRevision || "")
-        if (pendingWriteRequestId) return true
-        pendingWriteKind = ""
-        saveErrorDetail = ProfileService.operationError || ""
-        saveErrorDialog.open()
-        return false
-    }
-
-    function handleProfileOperation(requestId, operation, filename, success, reason, result) {
-        if (requestId !== pendingWriteRequestId) return
-        pendingWriteRequestId = ""
-        if (!success) {
-            reopenExitAfterError = pendingWriteKind !== "saveAs"
-            if (reason === "alreadyExists" && pendingWriteKind === "saveAs") {
-                pendingOverwriteRevision = result ? result.overwriteRevision || "" : ""
-                overwriteDialog.open()
-                pendingWriteKind = ""
-                return
-            }
-            pendingWriteKind = ""
-            saveErrorDetail = reason || ""
-            saveErrorDialog.open()
-            return
-        }
-        if (result && result.detail) {
-            sourceRouteFilename = result.filename || sourceRouteFilename
-            editorDraft.load(result.detail, result.detail._sourceFilename || "", result.sourceRevision || "")
-            profile = editorDraft.profile
-            params = editorDraft.getOrConvertProfileParams()
-            updateGraph()
-        } else {
-            editorDraft.markClean()
-        }
-        if (pendingWriteKind === "saveAs") saveAsDialog.close()
-        pendingWriteKind = ""
-        pendingOverwriteRevision = ""
-        saveErrorDetail = ""
-        AppShell.backRequested()
-    }
-
-    Connections {
-        target: ProfileService
-        function onProfileDetailReady(requestId, filename, detail, reason) {
-            editorPage.handleProfileDetail(requestId, filename, detail, reason)
-        }
-        function onOperationCompleted(requestId, operation, filename, success, reason, result) {
-            if (operation === "saveDraft" || operation === "tryDraft")
-                editorPage.handleProfileOperation(requestId, operation, filename, success, reason, result)
-        }
-    }
-
     KeyboardAwareContainer {
         id: keyboardContainer
         anchors.fill: parent
-        textFields: [notesField.textField, saveAsTitleField]
+        textFields: [notesField.textField]
 
     // Editor mode header
     Rectangle {
@@ -397,7 +274,7 @@ T.Page {
                     onEditingFinished: {
                         if (editorPage.profile) {
                             editorPage.profile.profile_notes = text
-                            editorPage.uploadProfile()
+                            session.uploadProfile()
                         }
                     }
                 }
@@ -511,7 +388,7 @@ T.Page {
 
                             // Dose
                             Text { text: TranslationManager.translate("simpleProfile.dose", "Dose"); font: Theme.captionFont; color: Theme.weightColor }
-                            ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("simpleProfileEditor.dose", "Dose"); from: 3; to: 40; stepSize: 0.1; suffix: " g"; value: (editorPage.profile ? (editorPage.profile.recommended_dose || 0) : 0); onValueModified: function(newValue) { if (editorPage.profile) { editorPage.profile.recommended_dose = Math.round(newValue * 10) / 10; editorPage.profile.has_recommended_dose = true; editorPage.uploadProfile() } } }
+                            ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("simpleProfileEditor.dose", "Dose"); from: 3; to: 40; stepSize: 0.1; suffix: " g"; value: (editorPage.profile ? (editorPage.profile.recommended_dose || 0) : 0); onValueModified: function(newValue) { if (editorPage.profile) { editorPage.profile.recommended_dose = Math.round(newValue * 10) / 10; editorPage.profile.has_recommended_dose = true; session.uploadProfile() } } }
                         }
 
                         // Separator
@@ -734,21 +611,21 @@ T.Page {
         id: bottomBar
         transform: Translate { y: keyboardContainer.keyboardOffset }
         title: editorPage.profile ? editorPage.profile.title : (editorPage.isFlow ? editorPage.tr("flow", "Flow") : editorPage.tr("pressure", "Pressure"))
-        onBackClicked: editorPage.handleBack()
+        onBackClicked: session.handleBack()
 
         // Read-only indicator
         Text {
             text: TranslationManager.translate("profileEditor.readOnly", "Read-Only")
             color: Theme.warningColor
             font: Theme.bodyFont
-            visible: editorPage.sourceReadOnly
+            visible: session.sourceReadOnly
         }
 
         Text {
             text: "\u2022 " + TranslationManager.translate("simpleProfileEditor.modified", "Modified")
             color: Theme.warningColor
             font: Theme.bodyFont
-            visible: editorPage.profileModified && !editorPage.sourceReadOnly
+            visible: editorPage.profileModified && !session.sourceReadOnly
         }
 
         Rectangle { width: 1; height: Theme.scaled(30); color: bottomBar.contentColor; opacity: 0.3 }
@@ -774,14 +651,7 @@ T.Page {
             id: accessibleButton
             text: editorPage.tr("done", "Done")
             accessibleName: editorPage.isFlow ? editorPage.tr("finishEditing", "Finish editing flow profile") : editorPage.tr("finishEditing", "Finish editing pressure profile")
-            onClicked: {
-                editorPage.flushPendingEdits()
-                if (editorPage.profileModified) {
-                    exitDialog.open()
-                } else {
-                    AppShell.backRequested()
-                }
-            }
+            onClicked: session.handleBack()
             background: Rectangle {
                 implicitWidth: Math.max(Theme.scaled(80), doneText.implicitWidth + Theme.scaled(32))
                 implicitHeight: Theme.scaled(36)
@@ -953,278 +823,8 @@ T.Page {
         }
     }
 
-    // Save error dialog
-    DecenzaDialog {
-        id: saveErrorDialog
-        anchors.centerIn: parent
-        width: Theme.scaled(350)
-        modal: true
-        padding: 0
-
-        background: Rectangle {
-            color: Theme.surfaceColor
-            radius: Theme.cardRadius
-            border.width: 1
-            border.color: Theme.primaryContrastColor
-        }
-
-        contentItem: ColumnLayout {
-            spacing: 0
-
-            Item {
-                Layout.fillWidth: true
-                Layout.preferredHeight: Theme.scaled(50)
-                Layout.topMargin: Theme.scaled(10)
-
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: Theme.scaled(20)
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: editorPage.tr("saveError", "Save Failed")
-                    font: Theme.titleFont
-                    color: Theme.textColor
-                }
-
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    height: 1
-                    color: Theme.borderColor
-                }
-            }
-
-            Text {
-                text: editorPage.tr("saveErrorMessage", "Could not save the profile. Please try again or use Save As with a different name.")
-                    + (editorPage.saveErrorDetail ? "\n" + editorPage.saveErrorDetail : "")
-                font: Theme.bodyFont
-                color: Theme.textColor
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-                Layout.margins: Theme.scaled(20)
-            }
-
-            AccessibleButton {
-                id: okButton
-                Layout.fillWidth: true
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-                Layout.bottomMargin: Theme.scaled(20)
-                text: TranslationManager.translate("common.button.ok", "OK")
-                accessibleName: TranslationManager.translate("common.button.ok", "OK")
-                onClicked: saveErrorDialog.close()
-                background: Rectangle {
-                    implicitHeight: Theme.scaled(44)
-                    radius: Theme.buttonRadius
-                    color: okButton.down || okButton.isPressed ? Qt.darker(Theme.primaryColor, 1.2) : Theme.primaryColor
-                }
-                contentItem: Text {
-                    text: okButton.text
-                    font: Theme.bodyFont
-                    color: Theme.primaryContrastColor
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-            }
-        }
-        onClosed: {
-            if (editorPage.reopenExitAfterError && editorPage.profileModified) {
-                editorPage.reopenExitAfterError = false
-                exitDialog.open()
-            }
-        }
-    }
-
-    // Exit dialog for unsaved changes
-    UnsavedChangesDialog {
-        id: exitDialog
-        itemType: "profile"
-        canSave: editorPage.originalProfileName !== "" && !editorPage.sourceReadOnly
-        showTry: true
-        onLeaveCancelled: AppShell.browserBackCancelled()
-        onDiscardClicked: AppShell.backRequested()
-        onTryClicked: editorPage.beginWrite("try", "")
-        onSaveAsClicked: saveAsDialog.open()
-        onSaveClicked: editorPage.beginWrite("save", "")
-    }
-
-    // Save As dialog
-    DecenzaDialog {
-        id: saveAsDialog
-        anchors.centerIn: parent
-        width: Math.min(parent.width - Theme.scaled(40), Theme.scaled(400))
-        modal: true
-        padding: 0
-
-        background: Rectangle {
-            color: Theme.surfaceColor
-            radius: Theme.cardRadius
-            border.width: 1
-            border.color: Theme.primaryContrastColor
-        }
-
-        contentItem: ColumnLayout {
-            spacing: 0
-
-            Item {
-                Layout.fillWidth: true
-                Layout.preferredHeight: Theme.scaled(50)
-                Layout.topMargin: Theme.scaled(10)
-
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: Theme.scaled(20)
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: editorPage.tr("saveAs", "Save Profile As")
-                    font: Theme.titleFont
-                    color: Theme.textColor
-                }
-
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    height: 1
-                    color: Theme.borderColor
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.margins: Theme.scaled(20)
-                spacing: Theme.scaled(10)
-
-                Text {
-                    text: editorPage.tr("profileTitle", "Profile Title")
-                    font: Theme.captionFont
-                    color: Theme.textSecondaryColor
-                }
-
-                StyledTextField {
-                    id: saveAsTitleField
-                    Accessible.name: TranslationManager.translate("simpleProfileEditor.profileName", "Profile name")
-                    Layout.fillWidth: true
-                    text: editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.newFlowProfile", "New Flow Profile") : TranslationManager.translate("simpleProfileEditor.newPressureProfile", "New Pressure Profile")
-                    font: Theme.bodyFont
-                    color: Theme.textColor
-                    placeholder: editorPage.tr("namePlaceholder", "Enter profile name")
-                    leftPadding: Theme.scaled(12)
-                    rightPadding: Theme.scaled(12)
-                    topPadding: Theme.scaled(12)
-                    bottomPadding: Theme.scaled(12)
-                    background: Rectangle {
-                        color: Theme.backgroundColor
-                        radius: Theme.scaled(4)
-                        border.color: saveAsTitleField.activeFocus ? Theme.primaryColor : Theme.borderColor
-                        border.width: 1
-                    }
-                    onAccepted: saveAsDialog.doSave()
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.scaled(10)
-
-                    AccessibleButton {
-                        id: cancelButton
-                        Layout.fillWidth: true
-                        text: TranslationManager.translate("common.cancel", "Cancel")
-                        accessibleName: TranslationManager.translate("common.cancel", "Cancel")
-                        onClicked: saveAsDialog.close()
-                        background: Rectangle {
-                            implicitHeight: Theme.scaled(44)
-                            radius: Theme.buttonRadius
-                            color: "transparent"
-                            border.width: 1
-                            border.color: Theme.textSecondaryColor
-                        }
-                        contentItem: Text {
-                            text: cancelButton.text
-                            font: Theme.bodyFont
-                            color: Theme.textColor
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                    }
-
-                    AccessibleButton {
-                        id: saveButton
-                        Layout.fillWidth: true
-                        text: TranslationManager.translate("common.save", "Save")
-                        accessibleName: TranslationManager.translate("common.save", "Save")
-                        onClicked: saveAsDialog.doSave()
-                        background: Rectangle {
-                            implicitHeight: Theme.scaled(44)
-                            radius: Theme.buttonRadius
-                            color: saveButton.down || saveButton.isPressed ? Qt.darker(Theme.primaryColor, 1.2) : Theme.primaryColor
-                        }
-                        contentItem: Text {
-                            text: saveButton.text
-                            font: Theme.bodyFont
-                            color: Theme.primaryContrastColor
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                    }
-                }
-            }
-        }
-
-        function doSave() {
-            Keyboard.commit()
-            const title = saveAsTitleField.text.trim()
-            if (!title || editorPage.pendingWriteRequestId) return
-            editorPage.beginWrite("saveAs", title)
-        }
-
-        onOpened: {
-            var defaultName = editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.newFlowProfile", "New Flow Profile") : TranslationManager.translate("simpleProfileEditor.newPressureProfile", "New Pressure Profile")
-            saveAsTitleField.text = editorPage.profile ? editorPage.profile.title : defaultName
-            saveAsTitleField.forceActiveFocus()
-        }
-    }
-
-    DecenzaDialog {
-        id: overwriteDialog
-        anchors.centerIn: parent
-        width: Math.min(parent.width - Theme.scaled(40), Theme.scaled(400))
-        modal: true
-        title: editorPage.tr("profileExists", "Profile Exists")
-        standardButtons: Dialog.NoButton
-        contentItem: ColumnLayout {
-            spacing: Theme.scaled(12)
-            Text {
-                text: editorPage.tr("overwriteConfirm", "A profile with this name already exists.\nDo you want to overwrite it?")
-                font: Theme.bodyFont
-                color: Theme.textColor
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                AccessibleButton {
-                    text: TranslationManager.translate("common.no", "No")
-                    accessibleName: text
-                    Layout.fillWidth: true
-                    onClicked: overwriteDialog.close()
-                }
-                AccessibleButton {
-                    text: TranslationManager.translate("common.yes", "Yes")
-                    accessibleName: text
-                    destructive: true
-                    Layout.fillWidth: true
-                    onClicked: {
-                        overwriteDialog.close()
-                        editorPage.beginWrite("saveAs", editorPage.pendingSaveAsTitle,
-                                              editorPage.pendingOverwriteRevision)
-                    }
-                }
-            }
-        }
-    }
-
     StackView.onActivated: {
-        loadCurrentProfile()
+        session.loadCurrentProfile()
         Qt.callLater(function() { editorPage.updateGraph() })
     }
 }

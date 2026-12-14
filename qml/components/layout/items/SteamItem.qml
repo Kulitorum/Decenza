@@ -1,219 +1,42 @@
-// `layer.effect` declares an inline component, so this file's ids are not statically
-// resolvable inside it without this pragma. No delegate in this file takes an injected
-// model role, so no `required property` is needed -- see ThemedIcon.qml for the same case.
-pragma ComponentBehavior: Bound
-
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import QtQuick.Effects
-import QtQuick.Window
 import Decenza
 
-LayoutWidgetItem {
+PresetWidgetItem {
     id: root
 
-    // `Window` is an ATTACHED property: it resolves against the current scope, so it is read here
-    // on the item itself rather than as `root.appWindow` from inside the popup below. That
-    // spelling works at runtime but is an attached lookup through an id, which qmllint cannot see
-    // — it reports `Member "Window" not found on type "SteamItem"`. Reading it once also removes the
-    // duplicate lookups.
-    readonly property var appWindow: Window.window
+    presetMode: "steam"
+    needsMachine: true
+    iconSource: "qrc:/icons/steam.svg"
+    label: TranslationManager.translate("idle.button.steam", "Steam")
+    hint: TranslationManager.translate("idle.accessible.steam.hint", "Tap to toggle presets. Double-tap or long-press to configure steam.")
 
-    property var idlePage: {
-        var p = root.parent
-        while (p) {
-            if (p.objectName === "idlePage") return p
-            p = p.parent
-        }
-        return null
-    }
-
-    // Highlight this button while its mode is selected on the home screen (the
-    // centre preset row is expanded), or — in compact mode, where tapping opens
-    // presetPopup instead of setting activePresetFunction — while its popup is open.
-    readonly property bool isActive:
-        (idlePage ? idlePage.activePresetFunction : "") === "steam" || presetPopup.visible
-
-    // Compact (bar) rendering only: full-size placements of this type compile to
-    // CustomItem in LayoutItemDelegate (isCompiled), so this item never loads
-    // non-compact and carries no full-mode rendering.
-    implicitWidth: compactContent.implicitWidth
-    implicitHeight: compactContent.implicitHeight
-
-    function togglePresets() {
-        if (root.isCompact) {
-            if (presetPopup.visible) {
-                presetPopup.close()
-            } else if (HomePresetActions.selectPreparationMode("steam")) {
-                presetPopup.open()
-                if (root.idlePage)
-                    HomePresetActions.offerMilkSample("idlePopup")
-            }
-        } else if (root.idlePage) {
-            root.idlePage.togglePresetFunction("steam")
+    onTapped: togglePresets()
+    function togglePresets(): void {
+        if (root.popup.visible) {
+            root.popup.close()
+        } else if (HomePresetActions.selectPreparationMode("steam")) {
+            root.popup.open()
+            if (root.idlePage)
+                HomePresetActions.offerMilkSample("idlePopup")
         }
     }
 
     // Leaving the idle page ends the popup's milk offer, so the popup closes with it.
-    onVisibleChanged: if (!visible) presetPopup.close()
+    onVisibleChanged: if (!visible) popup.close()
 
-    function goToSteam() {
-            AppShell.steamRequested()
+    onPopupClosed: HomePresetActions.withdrawMilkSample("idlePopup")
+    onPopupOpened: {
+        var presets = SteamService.state.steamPitcherPresets
+        // Resolve the selection through the helper, not by position: the built-in
+        // "Heater off" pitcher is stored as a sentinel, which a `>= 0` index test misses.
+        announce(presets.map(p => SteamLabels.pitcherName(p)),
+                 SteamLabels.pitcherName(SteamService.getSteamPitcherPreset(SteamService.state.selectedSteamPitcher)),
+                 TranslationManager.translate("idle.accessible.presets", "presets"))
     }
 
-    // --- COMPACT MODE ---
-    Item {
-        id: compactContent
-        visible: root.isCompact
-        anchors.fill: parent
-        implicitWidth: compactSteamRow.implicitWidth + Theme.scaled(16)
-        implicitHeight: Theme.bottomBarHeight
-
-        RowLayout {
-            id: compactSteamRow
-            anchors.centerIn: parent
-            spacing: Theme.spacingSmall
-
-            Image {
-                source: "qrc:/icons/steam.svg"
-                sourceSize.height: Theme.scaled(20)
-                fillMode: Image.PreserveAspectFit
-                opacity: DE1Device.guiEnabled ? 1.0 : 0.5
-                Accessible.ignored: true
-                layer.enabled: true
-                layer.smooth: true
-                layer.effect: MultiEffect {
-                    colorization: 1.0
-                    colorizationColor: root.isActive ? Theme.accentColor : Theme.textColor
-                }
-            }
-            Tr {
-                key: "idle.button.steam"
-                fallback: "Steam"
-                font: Theme.bodyFont
-                color: !DE1Device.guiEnabled ? Theme.textSecondaryColor
-                       : (root.isActive ? Theme.accentColor : Theme.textColor)
-                Accessible.ignored: true
-            }
-        }
-
-        AccessibleTapHandler {
-            anchors.fill: parent
-            enabled: DE1Device.guiEnabled
-            supportLongPress: true
-            supportDoubleClick: LayoutActions.hasGesture(root.modelData, "doubleclickAction")
-            accessibleName: TranslationManager.translate("idle.button.steam", "Steam")
-                            + (root.isActive ? ", " + TranslationManager.translate("accessibility.selected", "selected") : "")
-            accessibleDescription: TranslationManager.translate("idle.accessible.steam.hint", "Tap to toggle presets. Double-tap or long-press to configure steam.")
-            onAccessibleClicked: root.togglePresets()
-            onAccessibleDoubleClicked: LayoutActions.runGestureOrReserved(root.modelData, "doubleclickAction", { idlePage: root.idlePage })
-            onAccessibleLongPressed: LayoutActions.runGestureOrReserved(root.modelData, "longPressAction", { idlePage: root.idlePage })
-        }
-    }
-
-    // --- PRESET POPUP ---
-    // Dialog (not Popup) so TalkBack/VoiceOver scope traversal to the pill list,
-    // matching BeansItem/EquipmentItem/RecipesItem: Dialog carries the accessible
-    // dialog role that screen readers use to trap focus, which `Popup { modal }`
-    // alone (already set below) does not provide. header/footer null strip the
-    // Dialog chrome so it still renders as the same bare dropdown.
-    DecenzaDialog {
-        id: presetPopup
-        modal: true
-        dim: false
-        header: null
-        footer: null
-        padding: Theme.spacingMedium
-        closePolicy: Popup.CloseOnPressOutside
-
-        onClosed: {
-            HomePresetActions.withdrawMilkSample("idlePopup")
-            if (root.idlePage) root.idlePage.releasePanelClearance()
-        }
-        function updatePanelClearance(): void {
-            if (!root.idlePage || !visible)
-                return
-            let rootTopInPage = root.mapToItem(root.idlePage, 0, 0).y
-            root.idlePage.requestPanelClearance(rootTopInPage + presetPopup.y, presetPopup.height)
-        }
-        // The placement prompt appears after the popup opens and makes it taller.
-        onHeightChanged: updatePanelClearance()
-        onYChanged: updatePanelClearance()
-        onOpened: {
-            updatePanelClearance()
-
-            // Full-mode steam path runs IdlePage.onActivePresetFunctionChanged which
-            // announces the preset list to TalkBack. The compact-mode popup bypasses
-            // that path, so announce here directly to keep feature parity.
-            if (typeof AccessibilityManager === "undefined" || AccessibilityManager === null || !AccessibilityManager.enabled) return
-            var presets = SteamService.state.steamPitcherPresets
-            var names = []
-            for (let i = 0; i < presets.length; ++i) {
-                names.push(SteamLabels.pitcherName(presets[i]))
-            }
-            // Resolve through the helper, not by position: the built-in
-            // "Heater off" pitcher is stored as a sentinel, so a `>= 0` index
-            // test announced an empty name for a perfectly valid selection.
-            // Same fix as the full-mode path in IdlePage.
-            var selectedName = SteamLabels.pitcherName(
-                SteamService.getSteamPitcherPreset(SteamService.state.selectedSteamPitcher))
-            var announcement = presets.length + " " + TranslationManager.translate("idle.accessible.presets", "presets") + ": " + names.join(", ")
-            if (selectedName !== "") {
-                announcement += ". " + selectedName + " " + TranslationManager.translate("idle.accessible.isSelected", "is selected")
-            }
-            AccessibilityManager.announce(announcement)
-        }
-
-        width: {
-            var win = root.appWindow
-            var w = Theme.scaled(600) + 2 * padding
-            return win ? Math.min(w, win.width) : w
-        }
-
-        y: {
-            var _v = visible // Force re-evaluation when popup opens (mapToItem is not reactive)
-            var win = root.appWindow
-            if (win) {
-                let globalY = root.mapToItem(null, 0, 0).y
-                let spaceBelow = win.height - globalY - root.height - Theme.spacingSmall
-                let spaceAbove = globalY - Theme.spacingSmall
-                if (height > spaceBelow && spaceAbove > spaceBelow)
-                    return -height - Theme.spacingSmall
-            }
-            return parent.height + Theme.spacingSmall
-        }
-
-        x: {
-            var _v = visible // Force re-evaluation when popup opens (mapToItem is not reactive)
-            var win = root.appWindow
-            if (win) {
-                let globalX = root.mapToItem(null, 0, 0).x
-                let centered = -width / 2 + parent.width / 2
-                if (globalX + centered + width > win.width)
-                    centered = win.width - globalX - width
-                if (globalX + centered < 0)
-                    centered = -globalX
-                return centered
-            }
-            return -width / 2 + parent.width / 2
-        }
-
-        background: Rectangle {
-            // With the glass chrome on, float the pills directly (matching
-            // the center inline preset rows) instead of showing a panel; keep the
-            // opaque surface panel when the glass chrome is off.
-            readonly property bool hasGlassChrome: Theme.glassChrome
-            color: hasGlassChrome ? "transparent" : Theme.surfaceColor
-            radius: Theme.cardRadius
-            border.color: Theme.borderColor
-            border.width: hasGlassChrome ? 0 : 1
-        }
-
-        contentItem: SteamPitcherPicker {
-            maxWidth: Theme.scaled(600)
-            milkSurface: root.idlePage ? "idlePopup" : ""
-            onOperationStarted: presetPopup.close()
-        }
+    popupContent: SteamPitcherPicker {
+        maxWidth: Theme.scaled(600)
+        milkSurface: root.idlePage ? "idlePopup" : ""
+        onOperationStarted: root.popup.close()
     }
 }

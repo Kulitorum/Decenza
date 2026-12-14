@@ -98,7 +98,7 @@ set(shared_qml_files
     ProfileFavoritesOrderDialog.qml ProfileGraph.qml ProfileInfoButton.qml ProfileKnowledgeDialog.qml ProfilePicker.qml
     ProfilePreviewPopup.qml RatioPresetDialog.qml RatioChoiceDialog.qml WaterRatioDialog.qml WaterVesselDialog.qml WaterAmountModeSelector.qml RecipeDrinkCard.qml SearchField.qml ShotPlanText.qml
     SortControls.qml StyledComboBox.qml StyledIconButton.qml StyledTextField.qml SwitchEquipmentDialog.qml
-    UnsavedChangesDialog.qml BagLifecycleLabels.qml ComparisonText.qml
+    UnsavedChangesDialog.qml ProfileEditorSession.qml BagLifecycleLabels.qml ComparisonText.qml
     BeanBaseDetailsRow.qml
     BeanSummary.qml
     BagCard.qml
@@ -148,6 +148,8 @@ set(shared_qml_files
     StatusBar.qml PortalStatusIndicator.qml PresetPillRow.qml SteamPitcherPicker.qml PromptPulse.qml TempPickerDialog.qml
     layout/ShotPlanConfig.js layout/LayoutWrite.qml
     layout/LayoutWidgetItem.qml
+    layout/PresetWidgetItem.qml
+    layout/PillPager.qml
     layout/LayoutItemDelegate.qml
     layout/LayoutBarZone.qml
     layout/LayoutCenterZone.qml

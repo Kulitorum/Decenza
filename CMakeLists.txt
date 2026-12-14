@@ -1702,6 +1702,8 @@ set(QML_FILES
     qml/components/RepeaterDelegateItem.qml
     qml/components/StatusToast.qml
     qml/components/layout/LayoutWidgetItem.qml
+    qml/components/layout/PresetWidgetItem.qml
+    qml/components/layout/PillPager.qml
     qml/components/PresetPillRow.qml
     qml/components/SteamPitcherPicker.qml
     qml/components/PromptPulse.qml
@@ -1850,6 +1852,7 @@ set(QML_FILES
     qml/components/ConversationArchiveDialog.qml
     qml/components/Tr.qml
     qml/components/ProfileEditorSection.qml
+    qml/components/ProfileEditorSession.qml
     qml/components/RecipeDrinkCard.qml
     qml/components/RecipeDrinkCardView.qml
     qml/components/RecipeDrinkCardStyle.qml
