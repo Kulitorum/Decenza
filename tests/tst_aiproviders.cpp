@@ -51,11 +51,6 @@
 //
 // Provider-agnostic: every provider here speaks JSON over POST, so only the
 // canned response body differs.
-//
-// NOTE: no RAW string literals (R"(...)") in this file. Ordinary escaped
-// literals are fine and are used throughout — including brace-heavy JSON in
-// the canned bodies below, which is why the rule has to name the raw form
-// specifically rather than "string literals".
 class FakeProviderServer : public QObject {
     Q_OBJECT
 public:
@@ -99,6 +94,7 @@ public:
 
                     *responded = true;
                     m_requestBodies.append(body);
+                    m_requestHeaders.append(headers.toLower());
                     const int status = m_nextStatus;
                     m_nextStatus = 200;
                     const QByteArray resp =
@@ -135,11 +131,14 @@ public:
         return QJsonDocument::fromJson(m_requestBodies.last()).object();
     }
     qsizetype requestCount() const { return m_requestBodies.size(); }
+    // Lower-cased, as header names are case-insensitive.
+    QByteArray lastHeaders() const { return m_requestHeaders.isEmpty() ? QByteArray() : m_requestHeaders.last(); }
 
 private:
     QTcpServer m_server;
     QByteArray m_responseBody = "{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"stop_reason\":\"end_turn\"}";
     QList<QByteArray> m_requestBodies;
+    QList<QByteArray> m_requestHeaders;
     int m_nextStatus = 200;
 };
 
@@ -572,6 +571,7 @@ private slots:
         QJsonObject body = server.lastRequest();
         QCOMPARE(body["thinking"].toObject()["type"].toString(), QStringLiteral("between_tools"));
         QCOMPARE(body["max_tokens"].toInt(), 4096);
+        QVERIFY(!server.lastHeaders().contains("anthropic-beta"));
 
         // analyzeConversation() is the path the in-app advisor uses
         // (AIConversation::sendRequest).
@@ -587,10 +587,13 @@ private slots:
         QCOMPARE(body["thinking"].toObject()["type"].toString(), QStringLiteral("between_tools"));
         QCOMPARE(body["max_tokens"].toInt(), 4096);
 
-        // analyzeUrl() — the recipe-wizard stage-2 extraction path.
+        // analyzeUrl() — the recipe-wizard stage-2 extraction path. Its web_fetch
+        // tool is rejected without the beta header, and a retry once dropped it.
+        server.failNextRequest(503);
         p.analyzeUrl(QStringLiteral("system"), QStringLiteral("https://example.com/bag"));
         QVERIFY(complete.wait(5000));
-        QCOMPARE(server.requestCount(), 3);
+        QCOMPARE(server.requestCount(), 4);
+        QVERIFY(server.lastHeaders().contains("anthropic-beta: web-fetch-2025-09-10"));
         body = server.lastRequest();
         QCOMPARE(body["thinking"].toObject()["type"].toString(), QStringLiteral("between_tools"));
         QCOMPARE(body["max_tokens"].toInt(), 4096);
@@ -777,6 +780,47 @@ private slots:
         QVERIFY(complete.wait(5000));
         QCOMPARE(complete.first().first().toString(), QStringLiteral("Grind finer."));
         QCOMPARE(failed.size(), 0);
+    }
+
+    // Every provider's error replies go through AIProvider's one reply handler,
+    // and the cloud providers' through one connection-test handler: the API's own
+    // words must reach the user, in both of the shapes vendors send them, and
+    // never the log.
+    void apiErrorsReachTheUser()
+    {
+        DiagnosticCapture logs;
+        QNetworkAccessManager nam;
+        FakeProviderServer server;
+        server.respondWith(R"({"error":{"message":"model is retired"}})");
+
+        OpenRouterProvider cloud(&nam, QStringLiteral("key"));
+        cloud.setBaseUrl(server.baseUrl());
+        QSignalSpy failed(&cloud, &AIProvider::analysisFailed);
+        server.failNextRequest(400);
+        cloud.analyze(QStringLiteral("system"), QStringLiteral("user"));
+        QVERIFY(failed.wait(5000));
+        QCOMPARE(failed.first().first().toString(), QStringLiteral("OpenRouter error: model is retired"));
+        cloud.analyze(QStringLiteral("system"), QStringLiteral("user"));  // the same error on a 200
+        QVERIFY(failed.wait(5000));
+        QCOMPARE(failed.last().first().toString(), QStringLiteral("OpenRouter error: model is retired"));
+        const QString logged = logs.lines().join('\n');
+        QVERIFY(logged.contains("API error 400"));
+        QVERIFY(!logged.contains("model is retired"));
+
+        QSignalSpy tested(&cloud, &AIProvider::testResult);
+        server.failNextRequest(401);
+        cloud.testConnection();
+        QVERIFY(tested.wait(5000));
+        QCOMPARE(tested.first().at(0).toBool(), false);
+        QCOMPARE(tested.first().at(1).toString(), QStringLiteral("Authentication failed: model is retired"));
+
+        OllamaProvider local(&nam, server.baseUrl(), QStringLiteral("llama3"));
+        QSignalSpy localFailed(&local, &AIProvider::analysisFailed);
+        server.respondWith(R"({"error":"model 'llama3' not found"})");
+        server.failNextRequest(404);
+        local.analyze(QStringLiteral("system"), QStringLiteral("user"));
+        QVERIFY(localFailed.wait(5000));
+        QCOMPARE(localFailed.first().first().toString(), QStringLiteral("Ollama error: model 'llama3' not found"));
     }
 
     // The other four providers' truncation detection, which shipped untested —

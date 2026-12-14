@@ -150,6 +150,9 @@ public:
     void analyzeConversation(const QString&, const QJsonArray&) override { ++calls; }
     void searchWeb(const QString& s, const QString& u) override { analyze(s, u); }
     void testConnection() override {}
+protected:
+    QString notConfiguredMessage() const override { return {}; }
+    QString apiErrorText(const QString& message) const override { return message; }
 };
 
 // A page fetch with an explicitly released response; no socket or provider call.

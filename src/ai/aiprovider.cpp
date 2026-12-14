@@ -109,6 +109,115 @@ QJsonArray AIProvider::buildOpenAIMessages(const QString& systemPrompt, const QJ
     return apiMessages;
 }
 
+QJsonObject AIProvider::userMessage(const QString& text)
+{
+    return {{"role", QStringLiteral("user")}, {"content", text}};
+}
+
+bool AIProvider::beginAnalysis(TruncationPolicy policy)
+{
+    if (!isConfigured()) {
+        emit analysisFailed(notConfiguredMessage());
+        return false;
+    }
+    setStatus(Status::Busy);
+    m_retryCount = 0;
+    ++m_reqGen;
+    m_truncationPolicy = policy;
+    return true;
+}
+
+QNetworkRequest AIProvider::jsonRequest(const QUrl& url, int timeoutMs)
+{
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    req.setTransferTimeout(timeoutMs);
+    return req;
+}
+
+QString AIProvider::apiErrorMessage(const QJsonObject& root)
+{
+    const QJsonValue error = root.value(QLatin1String("error"));
+    return error.isObject() ? error.toObject().value(QLatin1String("message")).toString()
+                            : error.toString();
+}
+
+void AIProvider::postAnalysis(const QNetworkRequest& request, const QJsonObject& body,
+                              const ReplyParser& parse)
+{
+    m_retryFn = [this, request, body, parse]() { postAnalysis(request, body, parse); };
+
+    QNetworkReply* reply = m_networkManager->post(request, QJsonDocument(body).toJson());
+    connect(reply, &QNetworkReply::finished, this, [this, reply, parse]() {
+        reply->deleteLater();
+        if (tryScheduleRetry(reply))
+            return;
+        setStatus(Status::Ready);
+
+        const QByteArray bytes = reply->readAll();
+        const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QJsonObject root = QJsonDocument::fromJson(bytes).object();
+        if (const QString apiError = apiErrorMessage(root); !apiError.isEmpty()) {
+            PROVIDER_DEBUG("AIProvider") << name() << "API error" << httpStatus << "remoteErrorContentOmitted";
+            emit analysisFailed(apiErrorText(apiError));
+        } else if (reply->error() != QNetworkReply::NoError) {
+            // Bounded/classified, never the raw body — see logSafeErrorBody().
+            if (!bytes.isEmpty())
+                PROVIDER_DEBUG("AIProvider") << name() << "request failed" << httpStatus << "-" << logSafeErrorBody(bytes);
+            emit analysisFailed(friendlyNetworkError(reply));
+        } else {
+            parse(root);
+        }
+    });
+}
+
+void CloudAIProvider::sendConnectionTest(QNetworkRequest request, const QJsonObject& body,
+                                    const QString& connectedMessage, bool forbiddenMeansBadKey)
+{
+    if (!isConfigured()) {
+        emit testResult(false, tr_("ai.test.keyNotConfigured", "API key not configured"));
+        return;
+    }
+    // Disable HTTP/2 -- Qt's HTTP/2 layer intercepts 401 as an auth challenge
+    // instead of passing the response body through, breaking custom auth schemes
+    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
+    QNetworkReply* reply = body.isEmpty() ? m_networkManager->get(request)
+                                          : m_networkManager->post(request, QJsonDocument(body).toJson());
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, connectedMessage, forbiddenMeansBadKey]() {
+        reportConnectionTest(reply, connectedMessage, forbiddenMeansBadKey);
+    });
+}
+
+void CloudAIProvider::reportConnectionTest(QNetworkReply* reply, const QString& connectedMessage,
+                                      bool forbiddenMeansBadKey)
+{
+    reply->deleteLater();
+    const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QJsonObject root = QJsonDocument::fromJson(reply->readAll()).object();
+    const QString apiError = apiErrorMessage(root);
+
+    if (httpStatus == 401 || (forbiddenMeansBadKey && httpStatus == 403)) {
+        emit testResult(false, apiError.isEmpty()
+            ? tr_("ai.test.invalidKey", "Invalid API key")
+            : tr_("ai.test.authFailed", "Authentication failed: %1").arg(apiError));
+    } else if (reply->error() != QNetworkReply::NoError) {
+        emit testResult(false, apiError.isEmpty()
+            ? tr_("ai.test.connectionFailed", "Connection failed: %1").arg(reply->errorString())
+            : tr_("ai.test.apiError", "API error: %1").arg(apiError));
+    } else if (root.contains(QLatin1String("error"))) {
+        emit testResult(false, tr_("ai.test.apiError", "API error: %1")
+            .arg(apiError.isEmpty() ? tr_("ai.test.unknownError", "Unknown API error") : apiError));
+    } else {
+        emit testResult(true, connectedMessage);
+    }
+}
+
+QUrl CloudAIProvider::endpoint(const char* host, const QString& path) const
+{
+    return QUrl((m_baseUrl.isEmpty() ? QString::fromLatin1(host) : m_baseUrl) + path);
+}
+
 bool AIProvider::isRetryableHttpStatus(int httpStatus, int retryCount)
 {
     // Primary transient codes: retry up to MAX_RETRIES times
@@ -156,7 +265,7 @@ bool AIProvider::tryScheduleRetry(QNetworkReply* reply)
     const int gen = m_reqGen;
     QTimer::singleShot(delay, this, [this, gen]() {
         if (gen != m_reqGen) return;
-        // sendRequest replaces m_retryFn. Keep this callable and its captured
+        // postAnalysis replaces m_retryFn. Keep this callable and its captured
         // request alive until the resend has finished reading that request.
         const auto retry = m_retryFn;
         retry();
@@ -257,27 +366,6 @@ void AIProvider::selectCatalogModel(QString& model, const QString& modelId)
     PROVIDER_WARN("AIProvider") << name() << "ignoring unknown model id:" << modelId;
 }
 
-void AIProvider::analyzeConversation(const QString& systemPrompt, const QJsonArray& messages)
-{
-    // Default fallback: flatten messages into a single string and call analyze()
-    // This loses multi-turn context — providers should override for native support
-    PROVIDER_WARN("AIProvider") << "analyzeConversation: Using flatten fallback for provider"
-               << name() << "- consider implementing native multi-turn support";
-    QString flatPrompt;
-    for (int i = 0; i < messages.size(); i++) {
-        QJsonObject msg = messages[i].toObject();
-        QString role = msg["role"].toString();
-        QString content = msg["content"].toString();
-
-        if (role == "user") {
-            if (i > 0) flatPrompt += "\n\n[User follow-up]:\n";
-            flatPrompt += content;
-        } else if (role == "assistant") {
-            flatPrompt += "\n\n[Your previous response]:\n" + content;
-        }
-    }
-    analyze(systemPrompt, flatPrompt);
-}
 
 // ============================================================================
 // OpenAI Provider
@@ -286,8 +374,7 @@ void AIProvider::analyzeConversation(const QString& systemPrompt, const QJsonArr
 OpenAIProvider::OpenAIProvider(QNetworkAccessManager* networkManager,
                                const QString& apiKey,
                                QObject* parent)
-    : AIProvider(networkManager, parent)
-    , m_apiKey(apiKey)
+    : CloudAIProvider(networkManager, apiKey, parent)
 {
     m_model = defaultCatalogModel();
 }
@@ -311,50 +398,27 @@ QString OpenAIProvider::modelHint() const
                "GPT-6.1 Terra costs half as much per token as Sol.");
 }
 
-void OpenAIProvider::sendRequest(const QJsonObject& requestBody)
+QString OpenAIProvider::notConfiguredMessage() const
 {
-    QString urlStr = m_baseUrl.isEmpty()
-        ? QString::fromLatin1(API_URL)
-        : m_baseUrl + QStringLiteral("/v1/chat/completions");
-    QUrl url(urlStr);
-    QNetworkRequest req;
-    req.setUrl(url);
-    req.setHeader(QNetworkRequest::ContentTypeHeader, QVariant(QString("application/json")));
-    req.setRawHeader("Authorization", ("Bearer " + m_apiKey).toUtf8());
-    req.setTransferTimeout(ANALYSIS_TIMEOUT_MS);
-
-    m_retryFn = [this, requestBody]() { sendRequest(requestBody); };
-
-    QByteArray body = QJsonDocument(requestBody).toJson();
-    QNetworkReply* reply = m_networkManager->post(req, body);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        onAnalysisReply(reply);
-    });
+    return tr_("ai.openai.keyMissing", "OpenAI API key not configured");
 }
 
-void OpenAIProvider::analyze(const QString& systemPrompt, const QString& userPrompt)
+QString OpenAIProvider::apiErrorText(const QString& message) const
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.openai.keyMissing", "OpenAI API key not configured"));
-        return;
-    }
+    return tr_("ai.openai.error", "OpenAI error: %1").arg(message);
+}
 
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    m_truncationPolicy = TruncationPolicy::Fail;
+QNetworkRequest OpenAIProvider::request(const QString& path, int timeoutMs) const
+{
+    QNetworkRequest req = jsonRequest(endpoint("https://api.openai.com", path), timeoutMs);
+    req.setRawHeader("Authorization", ("Bearer " + m_apiKey).toUtf8());
+    return req;
+}
 
+void OpenAIProvider::sendChat(const QJsonArray& messages)
+{
     QJsonObject requestBody;
     requestBody["model"] = m_model;
-    QJsonArray messages;
-    QJsonObject sysMsg;
-    sysMsg["role"] = QString("system");
-    sysMsg["content"] = systemPrompt;
-    messages.append(sysMsg);
-    QJsonObject userMsg;
-    userMsg["role"] = QString("user");
-    userMsg["content"] = userPrompt;
-    messages.append(userMsg);
     requestBody["messages"] = messages;
     // gpt-5-family reasoning models REJECT the legacy max_tokens parameter on
     // chat/completions ("Unsupported parameter") — max_completion_tokens is
@@ -364,20 +428,25 @@ void OpenAIProvider::analyze(const QString& systemPrompt, const QString& userPro
     // Advisor settings use Terra low and Luna medium, separate from translation.
     AIRequestShape::setOpenAIAdvisorReasoning(requestBody, m_model);
 
-    sendRequest(requestBody);
+    postAnalysis(request(QStringLiteral("/v1/chat/completions"), ANALYSIS_TIMEOUT_MS), requestBody,
+                 [this](const QJsonObject& root) { onChatReply(root); });
+}
+
+void OpenAIProvider::analyze(const QString& systemPrompt, const QString& userPrompt)
+{
+    if (!beginAnalysis(TruncationPolicy::Fail)) return;
+    sendChat(buildOpenAIMessages(systemPrompt, QJsonArray{userMessage(userPrompt)}));
+}
+
+void OpenAIProvider::analyzeConversation(const QString& systemPrompt, const QJsonArray& messages)
+{
+    if (!beginAnalysis(TruncationPolicy::ShowPartial)) return;
+    sendChat(buildOpenAIMessages(systemPrompt, messages));
 }
 
 void OpenAIProvider::analyzeUrl(const QString& systemPrompt, const QString& userPrompt)
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.openai.keyMissing", "OpenAI API key not configured"));
-        return;
-    }
-
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    m_truncationPolicy = TruncationPolicy::Fail;
+    if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
     // The web_search tool lives on the Responses API, not chat/completions.
     // Its open_page action lets the model retrieve the specific URL named in
@@ -400,7 +469,8 @@ void OpenAIProvider::analyzeUrl(const QString& systemPrompt, const QString& user
     requestBody["reasoning"] = reasoning;
     requestBody["max_output_tokens"] = MAX_OUTPUT_TOKENS;
 
-    sendResponsesRequest(requestBody);
+    postAnalysis(request(QStringLiteral("/v1/responses"), ANALYSIS_TIMEOUT_MS), requestBody,
+                 [this](const QJsonObject& root) { onResponsesReply(root); });
 }
 
 void OpenAIProvider::searchWeb(const QString& systemPrompt, const QString& userPrompt)
@@ -412,65 +482,8 @@ void OpenAIProvider::searchWeb(const QString& systemPrompt, const QString& userP
     analyzeUrl(systemPrompt, userPrompt);
 }
 
-
-void OpenAIProvider::sendResponsesRequest(const QJsonObject& requestBody)
+void OpenAIProvider::onResponsesReply(const QJsonObject& root)
 {
-    QString urlStr = m_baseUrl.isEmpty()
-        ? QString::fromLatin1(RESPONSES_API_URL)
-        : m_baseUrl + QStringLiteral("/v1/responses");
-    QUrl url(urlStr);
-    QNetworkRequest req;
-    req.setUrl(url);
-    req.setHeader(QNetworkRequest::ContentTypeHeader, QVariant(QString("application/json")));
-    req.setRawHeader("Authorization", ("Bearer " + m_apiKey).toUtf8());
-    req.setTransferTimeout(ANALYSIS_TIMEOUT_MS);
-
-    m_retryFn = [this, requestBody]() { sendResponsesRequest(requestBody); };
-
-    QByteArray body = QJsonDocument(requestBody).toJson();
-    QNetworkReply* reply = m_networkManager->post(req, body);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        onResponsesReply(reply);
-    });
-}
-
-void OpenAIProvider::onResponsesReply(QNetworkReply* reply)
-{
-    if (tryScheduleRetry(reply)) { reply->deleteLater(); return; }
-    reply->deleteLater();
-    setStatus(Status::Ready);
-
-    if (reply->error() != QNetworkReply::NoError) {
-        QByteArray body = reply->readAll();
-        if (!body.isEmpty()) {
-            QJsonDocument bodyDoc = QJsonDocument::fromJson(body);
-            QString apiError = bodyDoc.object()["error"].toObject()["message"].toString();
-            if (!apiError.isEmpty()) {
-                int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                PROVIDER_DEBUG("AIProvider") << "OpenAI Responses API error" << status << "remoteErrorContentOmitted";
-                emit analysisFailed(tr_("ai.openai.error", "OpenAI error: %1").arg(apiError));
-                return;
-            }
-            // Bounded/classified, never the raw body — see logSafeErrorBody().
-            PROVIDER_DEBUG("AIProvider") << "AI request failed"
-                       << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()
-                       << "-" << logSafeErrorBody(body);
-        }
-        emit analysisFailed(friendlyNetworkError(reply));
-        return;
-    }
-
-    QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-    QJsonObject root = doc.object();
-
-    if (root.contains("error") && root["error"].isObject()) {
-        QString errorMsg = root["error"].toObject()["message"].toString();
-        if (!errorMsg.isEmpty()) {
-            emit analysisFailed(tr_("ai.openai.error", "OpenAI error: %1").arg(errorMsg));
-            return;
-        }
-    }
-
     // The Responses output array interleaves reasoning/web_search_call items
     // with message items; the answer is the message items' output_text parts.
     // Collect the part types too: when the answer is missing, WHAT came back
@@ -518,67 +531,8 @@ void OpenAIProvider::onResponsesReply(QNetworkReply* reply)
     emit analysisComplete(text);
 }
 
-void OpenAIProvider::analyzeConversation(const QString& systemPrompt, const QJsonArray& messages)
+void OpenAIProvider::onChatReply(const QJsonObject& root)
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.openai.keyMissing", "OpenAI API key not configured"));
-        return;
-    }
-
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    // A conversation turn is prose the user reads, so a cut-off reply still has
-    // value — show it with a notice rather than discarding it (see
-    // TruncationPolicy). The one-shot analyze()/analyzeUrl() paths keep Fail:
-    // their result is machine-parsed.
-    m_truncationPolicy = TruncationPolicy::ShowPartial;
-
-    QJsonObject requestBody;
-    requestBody["model"] = m_model;
-    requestBody["messages"] = buildOpenAIMessages(systemPrompt, messages);
-    requestBody["max_completion_tokens"] = MAX_OUTPUT_TOKENS;
-    // Match one-shot analysis, including Terra low and Luna medium.
-    AIRequestShape::setOpenAIAdvisorReasoning(requestBody, m_model);
-
-    sendRequest(requestBody);
-}
-
-void OpenAIProvider::onAnalysisReply(QNetworkReply* reply)
-{
-    if (tryScheduleRetry(reply)) { reply->deleteLater(); return; }
-    reply->deleteLater();
-    setStatus(Status::Ready);
-
-    if (reply->error() != QNetworkReply::NoError) {
-        QByteArray body = reply->readAll();
-        if (!body.isEmpty()) {
-            QJsonDocument bodyDoc = QJsonDocument::fromJson(body);
-            QString apiError = bodyDoc.object()["error"].toObject()["message"].toString();
-            if (!apiError.isEmpty()) {
-                int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                PROVIDER_DEBUG("AIProvider") << "OpenAI API error" << status << "remoteErrorContentOmitted";
-                emit analysisFailed(tr_("ai.openai.error", "OpenAI error: %1").arg(apiError));
-                return;
-            }
-            // Bounded/classified, never the raw body — see logSafeErrorBody().
-            PROVIDER_DEBUG("AIProvider") << "AI request failed"
-                       << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()
-                       << "-" << logSafeErrorBody(body);
-        }
-        emit analysisFailed(friendlyNetworkError(reply));
-        return;
-    }
-
-    QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-    QJsonObject root = doc.object();
-
-    if (root.contains("error")) {
-        QString errorMsg = root["error"].toObject()["message"].toString();
-        emit analysisFailed(tr_("ai.openai.error", "OpenAI error: %1").arg(errorMsg));
-        return;
-    }
-
     QJsonArray choices = root["choices"].toArray();
     if (choices.isEmpty()) {
         emit analysisFailed(tr_("ai.openai.noResponse", "OpenAI returned no response"));
@@ -615,79 +569,9 @@ void OpenAIProvider::onAnalysisReply(QNetworkReply* reply)
 
 void OpenAIProvider::testConnection()
 {
-    if (!isConfigured()) {
-        emit testResult(false, tr_("ai.test.keyNotConfigured", "API key not configured"));
-        return;
-    }
-
-    // Simple test: list models
-    QString urlStr = m_baseUrl.isEmpty()
-        ? QStringLiteral("https://api.openai.com/v1/models")
-        : m_baseUrl + QStringLiteral("/v1/models");
-    QUrl url(urlStr);
-    QNetworkRequest req;
-    req.setUrl(url);
-    req.setRawHeader("Authorization", ("Bearer " + m_apiKey).toUtf8());
-    req.setTransferTimeout(TEST_TIMEOUT_MS);
-    // Disable HTTP/2 -- Qt's HTTP/2 layer intercepts 401 as an auth challenge
-    // instead of passing the response body through, breaking custom auth schemes
-    req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-
-    QNetworkReply* reply = m_networkManager->get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        onTestReply(reply);
-    });
-}
-
-void OpenAIProvider::onTestReply(QNetworkReply* reply)
-{
-    reply->deleteLater();
-
-    QByteArray responseBody = reply->readAll();
-    int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-
-    // Handle errors in priority order: explicit 401 with response body context,
-    // then network errors with JSON error parsing, then success-with-error-body,
-    // then fall back to Qt's generic error string.
-    if (httpStatus == 401) {
-        QJsonDocument doc = QJsonDocument::fromJson(responseBody);
-        if (doc.isObject() && doc.object().contains("error")) {
-            QJsonValue errVal = doc.object()["error"];
-            QString errorMsg = errVal.isObject() ? errVal.toObject()["message"].toString() : errVal.toString();
-            if (!errorMsg.isEmpty()) {
-                emit testResult(false, tr_("ai.test.authFailed", "Authentication failed: %1").arg(errorMsg));
-                return;
-            }
-        }
-        emit testResult(false, tr_("ai.test.invalidKey", "Invalid API key"));
-        return;
-    }
-
-    if (reply->error() != QNetworkReply::NoError) {
-        QJsonDocument doc = QJsonDocument::fromJson(responseBody);
-        if (doc.isObject() && doc.object().contains("error")) {
-            QJsonValue errVal = doc.object()["error"];
-            QString errorMsg = errVal.isObject() ? errVal.toObject()["message"].toString() : errVal.toString();
-            if (!errorMsg.isEmpty()) {
-                emit testResult(false, tr_("ai.test.apiError", "API error: %1").arg(errorMsg));
-                return;
-            }
-        }
-        emit testResult(false, tr_("ai.test.connectionFailed", "Connection failed: %1").arg(reply->errorString()));
-        return;
-    }
-
-    QJsonDocument doc = QJsonDocument::fromJson(responseBody);
-    if (doc.object().contains("error")) {
-        QJsonValue errVal = doc.object()["error"];
-        QString errorMsg = errVal.isObject() ? errVal.toObject()["message"].toString() : errVal.toString();
-        if (errorMsg.isEmpty())
-            errorMsg = tr_("ai.test.unknownError", "Unknown API error");
-        emit testResult(false, tr_("ai.test.apiError", "API error: %1").arg(errorMsg));
-        return;
-    }
-
-    emit testResult(true, tr_("ai.openai.connected", "Connected to OpenAI successfully"));
+    // Lists models: a GET, so no tokens are spent.
+    sendConnectionTest(request(QStringLiteral("/v1/models"), TEST_TIMEOUT_MS), {},
+                       tr_("ai.openai.connected", "Connected to OpenAI successfully"), false);
 }
 
 // ============================================================================
@@ -701,8 +585,7 @@ using AIRequestShape::setAnthropicAdvisorThinking;
 AnthropicProvider::AnthropicProvider(QNetworkAccessManager* networkManager,
                                      const QString& apiKey,
                                      QObject* parent)
-    : AIProvider(networkManager, parent)
-    , m_apiKey(apiKey)
+    : CloudAIProvider(networkManager, apiKey, parent)
 {
     m_model = defaultCatalogModel();
 }
@@ -723,96 +606,68 @@ QString AnthropicProvider::modelHint() const
                "replies. Haiku 5.5 costs about a twentieth as much, with shorter replies.");
 }
 
-void AnthropicProvider::sendRequest(const QJsonObject& requestBody, const QByteArray& betaFeature)
+QString AnthropicProvider::notConfiguredMessage() const
 {
-    QString urlStr = m_baseUrl.isEmpty()
-        ? QString::fromLatin1(API_URL)
-        : m_baseUrl + QStringLiteral("/v1/messages");
-    QUrl url(urlStr);
-    QNetworkRequest req;
-    req.setUrl(url);
-    req.setHeader(QNetworkRequest::ContentTypeHeader, QVariant(QString("application/json")));
+    return tr_("ai.anthropic.keyMissing", "Anthropic API key not configured");
+}
+
+QString AnthropicProvider::apiErrorText(const QString& message) const
+{
+    return tr_("ai.anthropic.error", "Anthropic error: %1").arg(message);
+}
+
+QNetworkRequest AnthropicProvider::request(int timeoutMs) const
+{
+    QNetworkRequest req = jsonRequest(endpoint("https://api.anthropic.com", QStringLiteral("/v1/messages")),
+                                      timeoutMs);
     req.setRawHeader("x-api-key", m_apiKey.toUtf8());
     req.setRawHeader("anthropic-version", "2023-06-01");
+    // Caching is per block in the body: see ephemeralCache().
+    return req;
+}
+
+QJsonObject AnthropicProvider::requestBody(const QString& systemPrompt, const QJsonArray& messages,
+                                           bool advisorThinking) const
+{
+    QJsonObject body;
+    body["model"] = m_model;
+    body["max_tokens"] = MAX_OUTPUT_TOKENS;
+    if (advisorThinking)
+        setAnthropicAdvisorThinking(body, m_model);
+    else
+        disableAnthropicThinking(body, m_model);
+    body["system"] = buildCachedSystemPrompt(systemPrompt);
+    body["messages"] = messages;
+    return body;
+}
+
+void AnthropicProvider::sendRequest(const QJsonObject& requestBody, const QByteArray& betaFeature)
+{
+    QNetworkRequest req = request(ANALYSIS_TIMEOUT_MS);
     // Beta opt-in, for the request bodies that carry a beta tool. Empty for
     // everything else — the header is per-feature, not a blanket flag.
     if (!betaFeature.isEmpty())
         req.setRawHeader("anthropic-beta", betaFeature);
-    // Caching is per block in the body: see ephemeralCache().
-    req.setTransferTimeout(ANALYSIS_TIMEOUT_MS);
-
-    m_retryFn = [this, requestBody]() { sendRequest(requestBody); };
-
-    QByteArray body = QJsonDocument(requestBody).toJson();
-    QNetworkReply* reply = m_networkManager->post(req, body);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        onAnalysisReply(reply);
-    });
+    postAnalysis(req, requestBody, [this](const QJsonObject& root) { onAnalysisReply(root); });
 }
 
 void AnthropicProvider::analyze(const QString& systemPrompt, const QString& userPrompt)
 {
-    sendOneShot(systemPrompt, userPrompt, true);
+    if (!beginAnalysis(TruncationPolicy::Fail)) return;
+    sendRequest(requestBody(systemPrompt, QJsonArray{userMessage(userPrompt)}, true));
 }
 
 void AnthropicProvider::extract(const QString& systemPrompt, const QString& userPrompt)
 {
-    sendOneShot(systemPrompt, userPrompt, false);
-}
-
-void AnthropicProvider::sendOneShot(const QString& systemPrompt, const QString& userPrompt, bool advisor)
-{
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.anthropic.keyMissing", "Anthropic API key not configured"));
-        return;
-    }
-
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    m_truncationPolicy = TruncationPolicy::Fail;
-
-    QJsonObject requestBody;
-    requestBody["model"] = m_model;
-    requestBody["max_tokens"] = MAX_OUTPUT_TOKENS;
-    if (advisor)
-        setAnthropicAdvisorThinking(requestBody, m_model);
-    else
-        disableAnthropicThinking(requestBody, m_model);
-    requestBody["system"] = buildCachedSystemPrompt(systemPrompt);
-    QJsonArray messages;
-    QJsonObject userMsg;
-    userMsg["role"] = QString("user");
-    userMsg["content"] = userPrompt;
-    messages.append(userMsg);
-    requestBody["messages"] = messages;
-
-    sendRequest(requestBody);
+    if (!beginAnalysis(TruncationPolicy::Fail)) return;
+    sendRequest(requestBody(systemPrompt, QJsonArray{userMessage(userPrompt)}, false));
 }
 
 void AnthropicProvider::analyzeUrl(const QString& systemPrompt, const QString& userPrompt)
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.anthropic.keyMissing", "Anthropic API key not configured"));
-        return;
-    }
+    if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    m_truncationPolicy = TruncationPolicy::Fail;
-
-    QJsonObject requestBody;
-    requestBody["model"] = m_model;
-    requestBody["max_tokens"] = MAX_OUTPUT_TOKENS;
-    disableAnthropicThinking(requestBody, m_model);
-    requestBody["system"] = buildCachedSystemPrompt(systemPrompt);
-    QJsonArray messages;
-    QJsonObject userMsg;
-    userMsg["role"] = QString("user");
-    userMsg["content"] = userPrompt;
-    messages.append(userMsg);
-    requestBody["messages"] = messages;
+    QJsonObject body = requestBody(systemPrompt, QJsonArray{userMessage(userPrompt)}, false);
     // The web_fetch server tool (add-recipe-wizard-tea stage-2 extraction):
     // the API fetches the URL named in the user prompt during the request.
     // max_uses 2 allows one retry; max_content_tokens bounds the token cost
@@ -822,37 +677,19 @@ void AnthropicProvider::analyzeUrl(const QString& systemPrompt, const QString& u
     fetchTool["name"] = QString("web_fetch");
     fetchTool["max_uses"] = 2;
     fetchTool["max_content_tokens"] = 20000;
-    requestBody["tools"] = QJsonArray{fetchTool};
+    body["tools"] = QJsonArray{fetchTool};
 
     // web_fetch is a BETA tool: without the opt-in header the API rejects the
     // request outright, so stage-2 extraction on Anthropic could never have
     // worked. (web_search, used by searchWeb, is GA and needs no header.)
-    sendRequest(requestBody, QByteArrayLiteral("web-fetch-2025-09-10"));
+    sendRequest(body, QByteArrayLiteral("web-fetch-2025-09-10"));
 }
 
 void AnthropicProvider::searchWeb(const QString& systemPrompt, const QString& userPrompt)
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.anthropic.keyMissing", "Anthropic API key not configured"));
-        return;
-    }
+    if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    m_truncationPolicy = TruncationPolicy::Fail;
-
-    QJsonObject requestBody;
-    requestBody["model"] = m_model;
-    requestBody["max_tokens"] = MAX_OUTPUT_TOKENS;
-    disableAnthropicThinking(requestBody, m_model);
-    requestBody["system"] = buildCachedSystemPrompt(systemPrompt);
-    QJsonArray messages;
-    QJsonObject userMsg;
-    userMsg["role"] = QString("user");
-    userMsg["content"] = userPrompt;
-    messages.append(userMsg);
-    requestBody["messages"] = messages;
+    QJsonObject body = requestBody(systemPrompt, QJsonArray{userMessage(userPrompt)}, false);
     // web_search, NOT web_fetch: this path has no URL to fetch — finding one is
     // the whole question. web_fetch validates that the URL appears in the
     // message, so it cannot serve a search at all.
@@ -860,35 +697,15 @@ void AnthropicProvider::searchWeb(const QString& systemPrompt, const QString& us
     searchTool["type"] = QString("web_search_20250305");
     searchTool["name"] = QString("web_search");
     searchTool["max_uses"] = 3;
-    requestBody["tools"] = QJsonArray{searchTool};
+    body["tools"] = QJsonArray{searchTool};
 
-    sendRequest(requestBody);
+    sendRequest(body);
 }
 
 void AnthropicProvider::analyzeConversation(const QString& systemPrompt, const QJsonArray& messages)
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.anthropic.keyMissing", "Anthropic API key not configured"));
-        return;
-    }
-
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    // A conversation turn is prose the user reads, so a cut-off reply still has
-    // value — show it with a notice rather than discarding it (see
-    // TruncationPolicy). The one-shot analyze()/analyzeUrl() paths keep Fail:
-    // their result is machine-parsed.
-    m_truncationPolicy = TruncationPolicy::ShowPartial;
-
-    QJsonObject requestBody;
-    requestBody["model"] = m_model;
-    requestBody["max_tokens"] = MAX_OUTPUT_TOKENS;
-    setAnthropicAdvisorThinking(requestBody, m_model);
-    requestBody["system"] = buildCachedSystemPrompt(systemPrompt);
-    requestBody["messages"] = messagesWithCachedFirstUser(messages);
-
-    sendRequest(requestBody);
+    if (!beginAnalysis(TruncationPolicy::ShowPartial)) return;
+    sendRequest(requestBody(systemPrompt, messagesWithCachedFirstUser(messages), true));
 }
 
 // The cache_control every cached block carries. 5 minutes, not 1 hour: a
@@ -945,41 +762,8 @@ QJsonArray AnthropicProvider::buildCachedSystemPrompt(const QString& systemPromp
     return systemArray;
 }
 
-void AnthropicProvider::onAnalysisReply(QNetworkReply* reply)
+void AnthropicProvider::onAnalysisReply(const QJsonObject& root)
 {
-    if (tryScheduleRetry(reply)) { reply->deleteLater(); return; }
-    reply->deleteLater();
-    setStatus(Status::Ready);
-
-    if (reply->error() != QNetworkReply::NoError) {
-        QByteArray body = reply->readAll();
-        if (!body.isEmpty()) {
-            QJsonDocument bodyDoc = QJsonDocument::fromJson(body);
-            QString apiError = bodyDoc.object()["error"].toObject()["message"].toString();
-            if (!apiError.isEmpty()) {
-                int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                PROVIDER_DEBUG("AIProvider") << "Anthropic API error" << status << "remoteErrorContentOmitted";
-                emit analysisFailed(tr_("ai.anthropic.error", "Anthropic error: %1").arg(apiError));
-                return;
-            }
-            // Bounded/classified, never the raw body — see logSafeErrorBody().
-            PROVIDER_DEBUG("AIProvider") << "AI request failed"
-                       << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()
-                       << "-" << logSafeErrorBody(body);
-        }
-        emit analysisFailed(friendlyNetworkError(reply));
-        return;
-    }
-
-    QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-    QJsonObject root = doc.object();
-
-    if (root.contains("error")) {
-        QString errorMsg = root["error"].toObject()["message"].toString();
-        emit analysisFailed(tr_("ai.anthropic.error", "Anthropic error: %1").arg(errorMsg));
-        return;
-    }
-
     // Read stop_reason BEFORE any content gate. An early return above it makes
     // the truncation branch unreachable for exactly the case that matters —
     // the reply that stopped with nothing to show. That ordering bug shipped
@@ -1036,108 +820,38 @@ void AnthropicProvider::onAnalysisReply(QNetworkReply* reply)
 
 void AnthropicProvider::testConnection()
 {
-    if (!isConfigured()) {
-        emit testResult(false, tr_("ai.test.keyNotConfigured", "API key not configured"));
-        return;
-    }
-
     // Send a minimal request to test the API key. Thinking off for the same
     // reason as the analysis paths — with thinking on, a 10-token budget
     // produces a reply with no text block. This check only looks for an error,
     // so it PASSED while every real request failed (#1691): the user's key
     // tested fine and the advisor was unusable.
-    QJsonObject requestBody;
-    requestBody["model"] = m_model;
-    requestBody["max_tokens"] = 10;
-    disableAnthropicThinking(requestBody, m_model);
-    QJsonArray messages;
-    QJsonObject userMsg;
-    userMsg["role"] = QString("user");
-    userMsg["content"] = QString("Hi");
-    messages.append(userMsg);
-    requestBody["messages"] = messages;
+    QJsonObject body;
+    body["model"] = m_model;
+    body["max_tokens"] = 10;
+    disableAnthropicThinking(body, m_model);
+    body["messages"] = QJsonArray{userMessage(QStringLiteral("Hi"))};
 
-    QString urlStr = m_baseUrl.isEmpty()
-        ? QString::fromLatin1(API_URL)
-        : m_baseUrl + QStringLiteral("/v1/messages");
-    QUrl url(urlStr);
-    QNetworkRequest req;
-    req.setUrl(url);
-    req.setHeader(QNetworkRequest::ContentTypeHeader, QVariant(QString("application/json")));
-    req.setRawHeader("x-api-key", m_apiKey.toUtf8());
-    req.setRawHeader("anthropic-version", "2023-06-01");
-    req.setTransferTimeout(TEST_TIMEOUT_MS);
-    // Disable HTTP/2 — Qt's HTTP/2 layer intercepts 401 as an auth challenge
-    // instead of passing the response body through, breaking custom auth schemes
-    req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-
-    QByteArray body = QJsonDocument(requestBody).toJson();
-    QNetworkReply* reply = m_networkManager->post(req, body);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        onTestReply(reply);
-    });
-}
-
-void AnthropicProvider::onTestReply(QNetworkReply* reply)
-{
-    reply->deleteLater();
-
-    QByteArray responseBody = reply->readAll();
-    int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-
-    // Handle errors in priority order: explicit 401 with response body context,
-    // then network errors with JSON error parsing, then success-with-error-body,
-    // then fall back to Qt's generic error string.
-    if (httpStatus == 401) {
-        QJsonDocument doc = QJsonDocument::fromJson(responseBody);
-        if (doc.isObject() && doc.object().contains("error")) {
-            QJsonValue errVal = doc.object()["error"];
-            QString errorMsg = errVal.isObject() ? errVal.toObject()["message"].toString() : errVal.toString();
-            if (!errorMsg.isEmpty()) {
-                emit testResult(false, tr_("ai.test.authFailed", "Authentication failed: %1").arg(errorMsg));
-                return;
-            }
-        }
-        emit testResult(false, tr_("ai.test.invalidKey", "Invalid API key"));
-        return;
-    }
-
-    if (reply->error() != QNetworkReply::NoError) {
-        QJsonDocument doc = QJsonDocument::fromJson(responseBody);
-        if (doc.isObject() && doc.object().contains("error")) {
-            QJsonValue errVal = doc.object()["error"];
-            QString errorMsg = errVal.isObject() ? errVal.toObject()["message"].toString() : errVal.toString();
-            if (!errorMsg.isEmpty()) {
-                emit testResult(false, tr_("ai.test.apiError", "API error: %1").arg(errorMsg));
-                return;
-            }
-        }
-        emit testResult(false, tr_("ai.test.connectionFailed", "Connection failed: %1").arg(reply->errorString()));
-        return;
-    }
-
-    QJsonDocument doc = QJsonDocument::fromJson(responseBody);
-    if (doc.object().contains("error")) {
-        QJsonValue errVal = doc.object()["error"];
-        QString errorMsg = errVal.isObject() ? errVal.toObject()["message"].toString() : errVal.toString();
-        if (errorMsg.isEmpty())
-            errorMsg = tr_("ai.test.unknownError", "Unknown API error");
-        emit testResult(false, tr_("ai.test.apiError", "API error: %1").arg(errorMsg));
-        return;
-    }
-
-    emit testResult(true, tr_("ai.anthropic.connected", "Connected to Anthropic successfully"));
+    sendConnectionTest(request(TEST_TIMEOUT_MS), body,
+                       tr_("ai.anthropic.connected", "Connected to Anthropic successfully"), false);
 }
 
 // ============================================================================
 // Gemini Provider
 // ============================================================================
 
+// Gemini's shape for a system instruction (no role) and for a turn.
+static QJsonObject geminiText(const QString& text, const QString& role = {})
+{
+    QJsonObject content{{"parts", QJsonArray{QJsonObject{{"text", text}}}}};
+    if (!role.isEmpty())
+        content["role"] = role;
+    return content;
+}
+
 GeminiProvider::GeminiProvider(QNetworkAccessManager* networkManager,
                                const QString& apiKey,
                                QObject* parent)
-    : AIProvider(networkManager, parent)
-    , m_apiKey(apiKey)
+    : CloudAIProvider(networkManager, apiKey, parent)
 {
     m_model = defaultCatalogModel();
 }
@@ -1158,185 +872,80 @@ QString GeminiProvider::modelHint() const
                "3.8 Flash: Google's newest Flash, sound advice at a low price.");
 }
 
-QString GeminiProvider::apiUrl() const
+QString GeminiProvider::notConfiguredMessage() const
 {
-    // Use URL without key - key is passed via header for better security
-    const QString host = m_baseUrl.isEmpty()
-        ? QStringLiteral("https://generativelanguage.googleapis.com")
-        : m_baseUrl;
-    return host + QStringLiteral("/v1beta/models/%1:generateContent").arg(m_model);
+    return tr_("ai.gemini.keyMissing", "Gemini API key not configured");
 }
 
-void GeminiProvider::sendRequest(const QJsonObject& requestBody)
+QString GeminiProvider::apiErrorText(const QString& message) const
 {
-    QUrl url(apiUrl());
-    QNetworkRequest req;
-    req.setUrl(url);
-    req.setHeader(QNetworkRequest::ContentTypeHeader, QVariant(QString("application/json")));
+    return tr_("ai.gemini.error", "Gemini error: %1").arg(message);
+}
+
+QNetworkRequest GeminiProvider::request(int timeoutMs) const
+{
+    // The key goes in a header, not the URL.
+    QNetworkRequest req = jsonRequest(
+        endpoint("https://generativelanguage.googleapis.com",
+                 QStringLiteral("/v1beta/models/%1:generateContent").arg(m_model)),
+        timeoutMs);
     req.setRawHeader("x-goog-api-key", m_apiKey.toUtf8());
-    req.setTransferTimeout(ANALYSIS_TIMEOUT_MS);
+    return req;
+}
 
-    QJsonObject bodyWithConfig = requestBody;
-    bodyWithConfig["generationConfig"] = AIRequestShape::geminiGenerationConfig(m_model);
+void GeminiProvider::sendRequest(QJsonObject requestBody)
+{
+    requestBody["generationConfig"] = AIRequestShape::geminiGenerationConfig(m_model);
+    postAnalysis(request(ANALYSIS_TIMEOUT_MS), requestBody,
+                 [this](const QJsonObject& root) { onAnalysisReply(root); });
+}
 
-    m_retryFn = [this, requestBody]() { sendRequest(requestBody); };
-
-    QByteArray body = QJsonDocument(bodyWithConfig).toJson();
-    QNetworkReply* reply = m_networkManager->post(req, body);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        onAnalysisReply(reply);
-    });
+QJsonObject GeminiProvider::oneShotBody(const QString& systemPrompt, const QString& userPrompt) const
+{
+    QJsonObject body;
+    body["system_instruction"] = geminiText(systemPrompt);
+    body["contents"] = QJsonArray{geminiText(userPrompt, QStringLiteral("user"))};
+    return body;
 }
 
 void GeminiProvider::analyze(const QString& systemPrompt, const QString& userPrompt)
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.gemini.keyMissing", "Gemini API key not configured"));
-        return;
-    }
-
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    m_truncationPolicy = TruncationPolicy::Fail;
-
-    // Gemini uses a different format
-    QJsonObject requestBody;
-
-    // system_instruction
-    QJsonObject sysInstruction;
-    QJsonArray sysParts;
-    QJsonObject sysTextPart;
-    sysTextPart["text"] = systemPrompt;
-    sysParts.append(sysTextPart);
-    sysInstruction["parts"] = sysParts;
-    requestBody["system_instruction"] = sysInstruction;
-
-    // contents
-    QJsonArray contents;
-    QJsonObject userContent;
-    userContent["role"] = QString("user");
-    QJsonArray userParts;
-    QJsonObject userTextPart;
-    userTextPart["text"] = userPrompt;
-    userParts.append(userTextPart);
-    userContent["parts"] = userParts;
-    contents.append(userContent);
-    requestBody["contents"] = contents;
-
-    sendRequest(requestBody);
+    if (!beginAnalysis(TruncationPolicy::Fail)) return;
+    sendRequest(oneShotBody(systemPrompt, userPrompt));
 }
 
 void GeminiProvider::analyzeUrl(const QString& systemPrompt, const QString& userPrompt)
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.gemini.keyMissing", "Gemini API key not configured"));
-        return;
-    }
+    if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    m_truncationPolicy = TruncationPolicy::Fail;
-
-    // Same body as analyze() plus the url_context server tool: the API
-    // fetches the URL named in the user prompt during generateContent
-    // (add-recipe-wizard-tea stage-2 extraction).
-    QJsonObject requestBody;
-    QJsonObject sysInstruction;
-    QJsonArray sysParts;
-    QJsonObject sysTextPart;
-    sysTextPart["text"] = systemPrompt;
-    sysParts.append(sysTextPart);
-    sysInstruction["parts"] = sysParts;
-    requestBody["system_instruction"] = sysInstruction;
-
-    QJsonArray contents;
-    QJsonObject userContent;
-    userContent["role"] = QString("user");
-    QJsonArray userParts;
-    QJsonObject userTextPart;
-    userTextPart["text"] = userPrompt;
-    userParts.append(userTextPart);
-    userContent["parts"] = userParts;
-    contents.append(userContent);
-    requestBody["contents"] = contents;
-
+    // The url_context server tool: the API fetches the URL named in the user
+    // prompt during generateContent (add-recipe-wizard-tea stage-2 extraction).
+    QJsonObject body = oneShotBody(systemPrompt, userPrompt);
     QJsonObject urlContextTool;
     urlContextTool["url_context"] = QJsonObject{};
-    requestBody["tools"] = QJsonArray{urlContextTool};
+    body["tools"] = QJsonArray{urlContextTool};
 
-    sendRequest(requestBody);
+    sendRequest(body);
 }
 
 void GeminiProvider::searchWeb(const QString& systemPrompt, const QString& userPrompt)
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.gemini.keyMissing", "Gemini API key not configured"));
-        return;
-    }
+    if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    m_truncationPolicy = TruncationPolicy::Fail;
-
-    QJsonObject requestBody;
-    QJsonObject sysInstruction;
-    QJsonArray sysParts;
-    QJsonObject sysTextPart;
-    sysTextPart["text"] = systemPrompt;
-    sysParts.append(sysTextPart);
-    sysInstruction["parts"] = sysParts;
-    requestBody["system_instruction"] = sysInstruction;
-
-    QJsonArray contents;
-    QJsonObject userContent;
-    userContent["role"] = QString("user");
-    QJsonArray userParts;
-    QJsonObject userTextPart;
-    userTextPart["text"] = userPrompt;
-    userParts.append(userTextPart);
-    userContent["parts"] = userParts;
-    contents.append(userContent);
-    requestBody["contents"] = contents;
-
+    QJsonObject body = oneShotBody(systemPrompt, userPrompt);
     // google_search grounding, NOT url_context: url_context only fetches URLs
     // the prompt already names, so asked to FIND a page the model answers from
     // memory — a hallucinated URL wearing a tool's credibility.
     QJsonObject searchTool;
     searchTool["google_search"] = QJsonObject{};
-    requestBody["tools"] = QJsonArray{searchTool};
+    body["tools"] = QJsonArray{searchTool};
 
-    sendRequest(requestBody);
+    sendRequest(body);
 }
 
 void GeminiProvider::analyzeConversation(const QString& systemPrompt, const QJsonArray& messages)
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.gemini.keyMissing", "Gemini API key not configured"));
-        return;
-    }
-
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    // A conversation turn is prose the user reads, so a cut-off reply still has
-    // value — show it with a notice rather than discarding it (see
-    // TruncationPolicy). The one-shot analyze()/analyzeUrl() paths keep Fail:
-    // their result is machine-parsed.
-    m_truncationPolicy = TruncationPolicy::ShowPartial;
-
-    QJsonObject requestBody;
-
-    // system_instruction
-    QJsonObject sysInstruction;
-    QJsonArray sysParts;
-    QJsonObject sysTextPart;
-    sysTextPart["text"] = systemPrompt;
-    sysParts.append(sysTextPart);
-    sysInstruction["parts"] = sysParts;
-    requestBody["system_instruction"] = sysInstruction;
+    if (!beginAnalysis(TruncationPolicy::ShowPartial)) return;
 
     // contents — map from OpenAI roles to Gemini roles
     QJsonArray contents;
@@ -1347,55 +956,18 @@ void GeminiProvider::analyzeConversation(const QString& systemPrompt, const QJso
             PROVIDER_WARN("GeminiProvider") << "Skipping message with unexpected role:" << role;
             continue;
         }
-        QJsonObject content;
-        content["role"] = (role == "assistant") ? QString("model") : role;
-        QJsonArray parts;
-        QJsonObject textPart;
-        textPart["text"] = m["content"].toString();
-        parts.append(textPart);
-        content["parts"] = parts;
-        contents.append(content);
+        contents.append(geminiText(m["content"].toString(),
+                                   role == "assistant" ? QStringLiteral("model") : role));
     }
-    requestBody["contents"] = contents;
 
-    sendRequest(requestBody);
+    QJsonObject body;
+    body["system_instruction"] = geminiText(systemPrompt);
+    body["contents"] = contents;
+    sendRequest(body);
 }
 
-void GeminiProvider::onAnalysisReply(QNetworkReply* reply)
+void GeminiProvider::onAnalysisReply(const QJsonObject& root)
 {
-    if (tryScheduleRetry(reply)) { reply->deleteLater(); return; }
-    reply->deleteLater();
-    setStatus(Status::Ready);
-
-    if (reply->error() != QNetworkReply::NoError) {
-        QByteArray body = reply->readAll();
-        if (!body.isEmpty()) {
-            QJsonDocument bodyDoc = QJsonDocument::fromJson(body);
-            QString apiError = bodyDoc.object()["error"].toObject()["message"].toString();
-            if (!apiError.isEmpty()) {
-                int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                PROVIDER_DEBUG("AIProvider") << "Gemini API error" << status << "remoteErrorContentOmitted";
-                emit analysisFailed(tr_("ai.gemini.error", "Gemini error: %1").arg(apiError));
-                return;
-            }
-            // Bounded/classified, never the raw body — see logSafeErrorBody().
-            PROVIDER_DEBUG("AIProvider") << "AI request failed"
-                       << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()
-                       << "-" << logSafeErrorBody(body);
-        }
-        emit analysisFailed(friendlyNetworkError(reply));
-        return;
-    }
-
-    QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-    QJsonObject root = doc.object();
-
-    if (root.contains("error")) {
-        QString errorMsg = root["error"].toObject()["message"].toString();
-        emit analysisFailed(tr_("ai.gemini.error", "Gemini error: %1").arg(errorMsg));
-        return;
-    }
-
     const QJsonObject usage = root["usageMetadata"].toObject();
     PROVIDER_DEBUG("AIProvider") << "Gemini usage — prompt:" << usage["promptTokenCount"].toInt()
             << "thoughts:" << usage["thoughtsTokenCount"].toInt()
@@ -1416,8 +988,8 @@ void GeminiProvider::onAnalysisReply(QNetworkReply* reply)
     }
 
     // Read finishReason BEFORE the parts gate. When Gemini stops on MAX_TOKENS
-    // *while still thinking* — and gemini-3.5-flash runs thinkingLevel
-    // "minimal", which is on, not off — the candidate comes back carrying a
+    // *while still thinking* — and the catalog runs thinkingLevel "low",
+    // which is on, not off — the candidate comes back carrying a
     // finishReason and NO content key at all. Reading it after an
     // `parts.isEmpty()` early return made this branch unreachable for exactly
     // the #1691-shaped failure it exists to catch: budget eaten by hidden
@@ -1441,7 +1013,7 @@ void GeminiProvider::onAnalysisReply(QNetworkReply* reply)
     if (text.isEmpty() || truncated) {
         // thoughtsTokenCount is the field that names a thinking-ate-the-budget
         // failure on sight, so log it next to the reason rather than only in
-        // the qInfo line above.
+        // the usage line above.
         PROVIDER_DEBUG("Gemini") << "model" << diagnosticModel() << "finishReason" << diagnosticCode(finishReason)
                    << "parts" << parts.size() << "text chars" << text.size()
                    << "thought tokens" << usage["thoughtsTokenCount"].toInt()
@@ -1458,87 +1030,10 @@ void GeminiProvider::onAnalysisReply(QNetworkReply* reply)
 
 void GeminiProvider::testConnection()
 {
-    if (!isConfigured()) {
-        emit testResult(false, tr_("ai.test.keyNotConfigured", "API key not configured"));
-        return;
-    }
-
-    // Send a minimal request
-    QJsonObject requestBody;
-    QJsonArray contents;
-    QJsonObject userContent;
-    userContent["role"] = QString("user");
-    QJsonArray userParts;
-    QJsonObject userTextPart;
-    userTextPart["text"] = QString("Hi");
-    userParts.append(userTextPart);
-    userContent["parts"] = userParts;
-    contents.append(userContent);
-    requestBody["contents"] = contents;
-
-    QUrl url(apiUrl());
-    QNetworkRequest req;
-    req.setUrl(url);
-    req.setHeader(QNetworkRequest::ContentTypeHeader, QVariant(QString("application/json")));
-    req.setRawHeader("x-goog-api-key", m_apiKey.toUtf8());
-    req.setTransferTimeout(TEST_TIMEOUT_MS);
-    // Disable HTTP/2 -- Qt's HTTP/2 layer intercepts 401 as an auth challenge
-    // instead of passing the response body through, breaking custom auth schemes
-    req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-
-    QByteArray body = QJsonDocument(requestBody).toJson();
-    QNetworkReply* reply = m_networkManager->post(req, body);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        onTestReply(reply);
-    });
-}
-
-void GeminiProvider::onTestReply(QNetworkReply* reply)
-{
-    reply->deleteLater();
-
-    QByteArray responseBody = reply->readAll();
-    int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-
-    if (httpStatus == 401 || httpStatus == 403) {
-        QJsonDocument doc = QJsonDocument::fromJson(responseBody);
-        if (doc.isObject() && doc.object().contains("error")) {
-            QJsonValue errVal = doc.object()["error"];
-            QString errorMsg = errVal.isObject() ? errVal.toObject()["message"].toString() : errVal.toString();
-            if (!errorMsg.isEmpty()) {
-                emit testResult(false, tr_("ai.test.authFailed", "Authentication failed: %1").arg(errorMsg));
-                return;
-            }
-        }
-        emit testResult(false, tr_("ai.test.invalidKey", "Invalid API key"));
-        return;
-    }
-
-    if (reply->error() != QNetworkReply::NoError) {
-        QJsonDocument doc = QJsonDocument::fromJson(responseBody);
-        if (doc.isObject() && doc.object().contains("error")) {
-            QJsonValue errVal = doc.object()["error"];
-            QString errorMsg = errVal.isObject() ? errVal.toObject()["message"].toString() : errVal.toString();
-            if (!errorMsg.isEmpty()) {
-                emit testResult(false, tr_("ai.test.apiError", "API error: %1").arg(errorMsg));
-                return;
-            }
-        }
-        emit testResult(false, tr_("ai.test.connectionFailed", "Connection failed: %1").arg(reply->errorString()));
-        return;
-    }
-
-    QJsonDocument doc = QJsonDocument::fromJson(responseBody);
-    if (doc.object().contains("error")) {
-        QJsonValue errVal = doc.object()["error"];
-        QString errorMsg = errVal.isObject() ? errVal.toObject()["message"].toString() : errVal.toString();
-        if (errorMsg.isEmpty())
-            errorMsg = tr_("ai.test.unknownError", "Unknown API error");
-        emit testResult(false, tr_("ai.test.apiError", "API error: %1").arg(errorMsg));
-        return;
-    }
-
-    emit testResult(true, tr_("ai.gemini.connected", "Connected to Gemini successfully"));
+    QJsonObject body;
+    body["contents"] = QJsonArray{geminiText(QStringLiteral("Hi"), QStringLiteral("user"))};
+    sendConnectionTest(request(TEST_TIMEOUT_MS), body,
+                       tr_("ai.gemini.connected", "Connected to Gemini successfully"), true);
 }
 
 // ============================================================================
@@ -1548,8 +1043,7 @@ void GeminiProvider::onTestReply(QNetworkReply* reply)
 OpenRouterProvider::OpenRouterProvider(QNetworkAccessManager* networkManager,
                                          const QString& apiKey,
                                          QObject* parent)
-    : AIProvider(networkManager, parent)
-    , m_apiKey(apiKey)
+    : CloudAIProvider(networkManager, apiKey, parent)
 {
     m_model = defaultCatalogModel();
 }
@@ -1580,124 +1074,54 @@ QString OpenRouterProvider::modelHint() const
                "testing behind them. OpenRouter adds a 5.5% fee when you buy credits.");
 }
 
-QUrl OpenRouterProvider::chatCompletionsUrl() const
+QString OpenRouterProvider::notConfiguredMessage() const
 {
-    return QUrl(m_baseUrl.isEmpty()
-        ? QString::fromLatin1(API_URL)
-        : m_baseUrl + QStringLiteral("/api/v1/chat/completions"));
+    return tr_("ai.openrouter.keyMissing", "OpenRouter API key not configured");
 }
 
-void OpenRouterProvider::sendRequest(const QJsonObject& requestBody)
+QString OpenRouterProvider::apiErrorText(const QString& message) const
 {
-    QNetworkRequest req;
-    req.setUrl(chatCompletionsUrl());
-    req.setHeader(QNetworkRequest::ContentTypeHeader, QVariant(QString("application/json")));
+    return tr_("ai.openrouter.error", "OpenRouter error: %1").arg(message);
+}
+
+QNetworkRequest OpenRouterProvider::request(int timeoutMs) const
+{
+    QNetworkRequest req = jsonRequest(endpoint("https://openrouter.ai", QStringLiteral("/api/v1/chat/completions")),
+                                      timeoutMs);
     req.setRawHeader("Authorization", ("Bearer " + m_apiKey).toUtf8());
     // Attribution headers for OpenRouter leaderboard
     req.setRawHeader("HTTP-Referer", "https://github.com/Kulitorum/Decenza");
     req.setRawHeader("X-Title", "Decenza");
-    req.setTransferTimeout(ANALYSIS_TIMEOUT_MS);
-
-    m_retryFn = [this, requestBody]() { sendRequest(requestBody); };
-
-    QByteArray body = QJsonDocument(requestBody).toJson();
-    QNetworkReply* reply = m_networkManager->post(req, body);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        onAnalysisReply(reply);
-    });
+    return req;
 }
 
-void OpenRouterProvider::analyze(const QString& systemPrompt, const QString& userPrompt)
+void OpenRouterProvider::sendChat(const QJsonArray& messages)
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.openrouter.keyMissing", "OpenRouter API key not configured"));
-        return;
-    }
-
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    m_truncationPolicy = TruncationPolicy::Fail;
-
     // OpenRouter uses OpenAI-compatible format
     QJsonObject requestBody;
     requestBody["model"] = m_model;
-    QJsonArray messages;
-    QJsonObject sysMsg;
-    sysMsg["role"] = QString("system");
-    sysMsg["content"] = systemPrompt;
-    messages.append(sysMsg);
-    QJsonObject userMsg;
-    userMsg["role"] = QString("user");
-    userMsg["content"] = userPrompt;
-    messages.append(userMsg);
     requestBody["messages"] = messages;
     requestBody["max_tokens"] = MAX_OUTPUT_TOKENS;
     AIRequestShape::setOpenRouterAdvisorReasoning(requestBody, m_model);
 
-    sendRequest(requestBody);
+    postAnalysis(request(ANALYSIS_TIMEOUT_MS), requestBody,
+                 [this](const QJsonObject& root) { onAnalysisReply(root); });
+}
+
+void OpenRouterProvider::analyze(const QString& systemPrompt, const QString& userPrompt)
+{
+    if (!beginAnalysis(TruncationPolicy::Fail)) return;
+    sendChat(buildOpenAIMessages(systemPrompt, QJsonArray{userMessage(userPrompt)}));
 }
 
 void OpenRouterProvider::analyzeConversation(const QString& systemPrompt, const QJsonArray& messages)
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.openrouter.keyMissing", "OpenRouter API key not configured"));
-        return;
-    }
-
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    // A conversation turn is prose the user reads, so a cut-off reply still has
-    // value — show it with a notice rather than discarding it (see
-    // TruncationPolicy). The one-shot analyze()/analyzeUrl() paths keep Fail:
-    // their result is machine-parsed.
-    m_truncationPolicy = TruncationPolicy::ShowPartial;
-
-    QJsonObject requestBody;
-    requestBody["model"] = m_model;
-    requestBody["messages"] = buildOpenAIMessages(systemPrompt, messages);
-    requestBody["max_tokens"] = MAX_OUTPUT_TOKENS;
-    AIRequestShape::setOpenRouterAdvisorReasoning(requestBody, m_model);
-
-    sendRequest(requestBody);
+    if (!beginAnalysis(TruncationPolicy::ShowPartial)) return;
+    sendChat(buildOpenAIMessages(systemPrompt, messages));
 }
 
-void OpenRouterProvider::onAnalysisReply(QNetworkReply* reply)
+void OpenRouterProvider::onAnalysisReply(const QJsonObject& root)
 {
-    if (tryScheduleRetry(reply)) { reply->deleteLater(); return; }
-    reply->deleteLater();
-    setStatus(Status::Ready);
-
-    if (reply->error() != QNetworkReply::NoError) {
-        QByteArray body = reply->readAll();
-        if (!body.isEmpty()) {
-            QJsonDocument bodyDoc = QJsonDocument::fromJson(body);
-            QString apiError = bodyDoc.object()["error"].toObject()["message"].toString();
-            if (!apiError.isEmpty()) {
-                int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                PROVIDER_DEBUG("AIProvider") << "OpenRouter API error" << status << "remoteErrorContentOmitted";
-                emit analysisFailed(tr_("ai.openrouter.error", "OpenRouter error: %1").arg(apiError));
-                return;
-            }
-            // Bounded/classified, never the raw body — see logSafeErrorBody().
-            PROVIDER_DEBUG("AIProvider") << "AI request failed"
-                       << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()
-                       << "-" << logSafeErrorBody(body);
-        }
-        emit analysisFailed(friendlyNetworkError(reply));
-        return;
-    }
-
-    QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-    QJsonObject root = doc.object();
-
-    if (root.contains("error")) {
-        QString errorMsg = root["error"].toObject()["message"].toString();
-        emit analysisFailed(tr_("ai.openrouter.error", "OpenRouter error: %1").arg(errorMsg));
-        return;
-    }
-
     QJsonArray choices = root["choices"].toArray();
     if (choices.isEmpty()) {
         emit analysisFailed(tr_("ai.openrouter.noResponse", "OpenRouter returned no response"));
@@ -1707,15 +1131,14 @@ void OpenRouterProvider::onAnalysisReply(QNetworkReply* reply)
     const QJsonObject choice = choices[0].toObject();
 
     // OpenRouter reports an upstream provider failure as a 200 carrying an
-    // error object on the CHOICE, which the top-level root["error"] check above
-    // does not see.
+    // error object on the CHOICE, which the shared root-level error check does
+    // not see.
     const QJsonObject choiceError = choice["error"].toObject();
     if (!choiceError.isEmpty()) {
         const QString message = choiceError["message"].toString();
         PROVIDER_DEBUG("OpenRouter") << "model" << diagnosticModel() << "upstream error"
                    << "remoteErrorContentOmitted";
-        emit analysisFailed(tr_("ai.openrouter.error", "OpenRouter error: %1")
-            .arg(message.isEmpty() ? tr_("ai.error.unknown", "unknown error") : message));
+        emit analysisFailed(apiErrorText(message.isEmpty() ? tr_("ai.error.unknown", "unknown error") : message));
         return;
     }
 
@@ -1746,87 +1169,15 @@ void OpenRouterProvider::onAnalysisReply(QNetworkReply* reply)
 
 void OpenRouterProvider::testConnection()
 {
-    if (!isConfigured()) {
-        emit testResult(false, tr_("ai.openrouter.testKey", "API key not configured"));
-        return;
-    }
-
     // Send a minimal request to test the API key and model
-    QJsonObject requestBody;
-    requestBody["model"] = m_model;
-    QJsonArray messages;
-    QJsonObject userMsg;
-    userMsg["role"] = QString("user");
-    userMsg["content"] = QString("Hi");
-    messages.append(userMsg);
-    requestBody["messages"] = messages;
-    requestBody["max_tokens"] = 10;
-    AIRequestShape::setOpenRouterReasoning(requestBody, m_model);
+    QJsonObject body;
+    body["model"] = m_model;
+    body["messages"] = QJsonArray{userMessage(QStringLiteral("Hi"))};
+    body["max_tokens"] = 10;
+    AIRequestShape::setOpenRouterReasoning(body, m_model);
 
-    QNetworkRequest req;
-    req.setUrl(chatCompletionsUrl());
-    req.setHeader(QNetworkRequest::ContentTypeHeader, QVariant(QString("application/json")));
-    req.setRawHeader("Authorization", ("Bearer " + m_apiKey).toUtf8());
-    req.setRawHeader("HTTP-Referer", "https://github.com/Kulitorum/Decenza");
-    req.setRawHeader("X-Title", "Decenza");
-    req.setTransferTimeout(TEST_TIMEOUT_MS);
-    // Disable HTTP/2 -- Qt's HTTP/2 layer intercepts 401 as an auth challenge
-    // instead of passing the response body through, breaking custom auth schemes
-    req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-
-    QByteArray body = QJsonDocument(requestBody).toJson();
-    QNetworkReply* reply = m_networkManager->post(req, body);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        onTestReply(reply);
-    });
-}
-
-void OpenRouterProvider::onTestReply(QNetworkReply* reply)
-{
-    reply->deleteLater();
-
-    QByteArray responseBody = reply->readAll();
-    int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-
-    if (httpStatus == 401) {
-        QJsonDocument doc = QJsonDocument::fromJson(responseBody);
-        if (doc.isObject() && doc.object().contains("error")) {
-            QJsonValue errVal = doc.object()["error"];
-            QString errorMsg = errVal.isObject() ? errVal.toObject()["message"].toString() : errVal.toString();
-            if (!errorMsg.isEmpty()) {
-                emit testResult(false, tr_("ai.test.authFailed", "Authentication failed: %1").arg(errorMsg));
-                return;
-            }
-        }
-        emit testResult(false, tr_("ai.test.invalidKey", "Invalid API key"));
-        return;
-    }
-
-    if (reply->error() != QNetworkReply::NoError) {
-        QJsonDocument doc = QJsonDocument::fromJson(responseBody);
-        if (doc.isObject() && doc.object().contains("error")) {
-            QJsonValue errVal = doc.object()["error"];
-            QString errorMsg = errVal.isObject() ? errVal.toObject()["message"].toString() : errVal.toString();
-            if (!errorMsg.isEmpty()) {
-                emit testResult(false, tr_("ai.test.apiError", "API error: %1").arg(errorMsg));
-                return;
-            }
-        }
-        emit testResult(false, tr_("ai.test.connectionFailed", "Connection failed: %1").arg(reply->errorString()));
-        return;
-    }
-
-    QJsonDocument doc = QJsonDocument::fromJson(responseBody);
-    if (doc.object().contains("error")) {
-        QJsonValue errVal = doc.object()["error"];
-        QString errorMsg = errVal.isObject() ? errVal.toObject()["message"].toString() : errVal.toString();
-        if (errorMsg.isEmpty())
-            errorMsg = tr_("ai.test.unknownError", "Unknown API error");
-        emit testResult(false, tr_("ai.test.apiError", "API error: %1").arg(errorMsg));
-        return;
-    }
-
-    emit testResult(true, tr_("ai.openrouter.connected", "Connected to OpenRouter successfully"));
+    sendConnectionTest(request(TEST_TIMEOUT_MS), body,
+                       tr_("ai.openrouter.connected", "Connected to OpenRouter successfully"), false);
 }
 
 // ============================================================================
@@ -1843,100 +1194,56 @@ OllamaProvider::OllamaProvider(QNetworkAccessManager* networkManager,
 {
 }
 
-void OllamaProvider::sendRequest(const QUrl& url, const QJsonObject& requestBody)
+QString OllamaProvider::notConfiguredMessage() const
 {
-    QNetworkRequest req;
-    req.setUrl(url);
-    req.setHeader(QNetworkRequest::ContentTypeHeader, QVariant(QString("application/json")));
-    req.setTransferTimeout(LOCAL_ANALYSIS_TIMEOUT_MS);
+    return tr_("ai.ollama.notConfigured", "Ollama not configured (need endpoint and model)");
+}
 
-    m_retryFn = [this, url, requestBody]() { sendRequest(url, requestBody); };
+QString OllamaProvider::apiErrorText(const QString& message) const
+{
+    return tr_("ai.ollama.error", "Ollama error: %1").arg(message);
+}
 
-    QByteArray body = QJsonDocument(requestBody).toJson();
-    QNetworkReply* reply = m_networkManager->post(req, body);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        onAnalysisReply(reply);
-    });
+QUrl OllamaProvider::url(const char* path) const
+{
+    QString base = m_endpoint;
+    if (!base.endsWith(QLatin1Char('/')))
+        base += QLatin1Char('/');
+    return QUrl(base + QLatin1String(path));
+}
+
+void OllamaProvider::sendRequest(const char* path, const QJsonObject& requestBody)
+{
+    postAnalysis(jsonRequest(url(path), LOCAL_ANALYSIS_TIMEOUT_MS), requestBody,
+                 [this](const QJsonObject& root) { onAnalysisReply(root); });
 }
 
 void OllamaProvider::analyze(const QString& systemPrompt, const QString& userPrompt)
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.ollama.notConfigured", "Ollama not configured (need endpoint and model)"));
-        return;
-    }
-
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    m_truncationPolicy = TruncationPolicy::Fail;
+    if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
     QJsonObject requestBody;
     requestBody["model"] = m_model;
     requestBody["prompt"] = userPrompt;
     requestBody["system"] = systemPrompt;
     requestBody["stream"] = false;
-
-    QString urlStr = m_endpoint;
-    if (!urlStr.endsWith(QString("/"))) urlStr += QString("/");
-    urlStr += QString("api/generate");
-
-    sendRequest(QUrl(urlStr), requestBody);
+    sendRequest("api/generate", requestBody);
 }
 
 void OllamaProvider::analyzeConversation(const QString& systemPrompt, const QJsonArray& messages)
 {
-    if (!isConfigured()) {
-        emit analysisFailed(tr_("ai.ollama.notConfigured", "Ollama not configured (need endpoint and model)"));
-        return;
-    }
-
-    setStatus(Status::Busy);
-    m_retryCount = 0;
-    ++m_reqGen;
-    // A conversation turn is prose the user reads, so a cut-off reply still has
-    // value — show it with a notice rather than discarding it (see
-    // TruncationPolicy). The one-shot analyze()/analyzeUrl() paths keep Fail:
-    // their result is machine-parsed.
-    m_truncationPolicy = TruncationPolicy::ShowPartial;
+    if (!beginAnalysis(TruncationPolicy::ShowPartial)) return;
 
     // Use /api/chat which supports messages array natively
     QJsonObject requestBody;
     requestBody["model"] = m_model;
     requestBody["stream"] = false;
     requestBody["messages"] = buildOpenAIMessages(systemPrompt, messages);
-
-    QString urlStr = m_endpoint;
-    if (!urlStr.endsWith(QString("/"))) urlStr += QString("/");
-    urlStr += QString("api/chat");
-
-    sendRequest(QUrl(urlStr), requestBody);
+    sendRequest("api/chat", requestBody);
 }
 
-void OllamaProvider::onAnalysisReply(QNetworkReply* reply)
+void OllamaProvider::onAnalysisReply(const QJsonObject& root)
 {
-    if (tryScheduleRetry(reply)) { reply->deleteLater(); return; }
-    reply->deleteLater();
-    setStatus(Status::Ready);
-
-    if (reply->error() != QNetworkReply::NoError) {
-        QByteArray body = reply->readAll();
-        if (!body.isEmpty())
-            PROVIDER_DEBUG("AIProvider") << "Ollama request failed"
-                       << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()
-                       << "-" << logSafeErrorBody(body);
-        emit analysisFailed(friendlyNetworkError(reply));
-        return;
-    }
-
-    QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-    QJsonObject root = doc.object();
-
-    if (root.contains("error")) {
-        emit analysisFailed(tr_("ai.ollama.error", "Ollama error: %1").arg(root["error"].toString()));
-        return;
-    }
-
     // Support both /api/chat (message.content) and /api/generate (response) formats
     const QJsonObject message = root["message"].toObject();
     QString response = message["content"].toString();
@@ -1988,27 +1295,9 @@ void OllamaProvider::testConnection()
     refreshModels();
 }
 
-void OllamaProvider::onTestReply(QNetworkReply* reply)
-{
-    reply->deleteLater();
-
-    if (reply->error() != QNetworkReply::NoError) {
-        emit testResult(false, tr_("ai.ollama.cannotConnect", "Cannot connect to Ollama: %1").arg(reply->errorString()));
-        return;
-    }
-
-    emit testResult(true, tr_("ai.ollama.connected", "Connected to Ollama successfully"));
-}
-
 void OllamaProvider::refreshModels()
 {
-    QString urlStr = m_endpoint;
-    if (!urlStr.endsWith(QString("/"))) urlStr += QString("/");
-    urlStr += QString("api/tags");
-
-    QUrl url(urlStr);
-    QNetworkRequest req;
-    req.setUrl(url);
+    QNetworkRequest req(url("api/tags"));
     req.setTransferTimeout(TEST_TIMEOUT_MS);
     QNetworkReply* reply = m_networkManager->get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
