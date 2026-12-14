@@ -779,6 +779,39 @@ private slots:
         QCOMPARE(failed.size(), 0);
     }
 
+    // Every provider's error replies go through AIProvider's one reply handler
+    // and one connection-test handler: the API's own words must reach the user,
+    // in both of the shapes vendors send them.
+    void apiErrorsReachTheUser()
+    {
+        QNetworkAccessManager nam;
+        FakeProviderServer server;
+        server.respondWith(R"({"error":{"message":"model is retired"}})");
+
+        OpenRouterProvider cloud(&nam, QStringLiteral("key"));
+        cloud.setBaseUrl(server.baseUrl());
+        QSignalSpy failed(&cloud, &AIProvider::analysisFailed);
+        server.failNextRequest(400);
+        cloud.analyze(QStringLiteral("system"), QStringLiteral("user"));
+        QVERIFY(failed.wait(5000));
+        QCOMPARE(failed.first().first().toString(), QStringLiteral("OpenRouter error: model is retired"));
+
+        QSignalSpy tested(&cloud, &AIProvider::testResult);
+        server.failNextRequest(401);
+        cloud.testConnection();
+        QVERIFY(tested.wait(5000));
+        QCOMPARE(tested.first().at(0).toBool(), false);
+        QCOMPARE(tested.first().at(1).toString(), QStringLiteral("Authentication failed: model is retired"));
+
+        OllamaProvider local(&nam, server.baseUrl(), QStringLiteral("llama3"));
+        QSignalSpy localFailed(&local, &AIProvider::analysisFailed);
+        server.respondWith(R"({"error":"model 'llama3' not found"})");
+        server.failNextRequest(404);
+        local.analyze(QStringLiteral("system"), QStringLiteral("user"));
+        QVERIFY(localFailed.wait(5000));
+        QCOMPARE(localFailed.first().first().toString(), QStringLiteral("Ollama error: model 'llama3' not found"));
+    }
+
     // The other four providers' truncation detection, which shipped untested —
     // and on Gemini, broken: its finishReason was read AFTER an
     // `parts.isEmpty()` early return, so a candidate that stopped with nothing

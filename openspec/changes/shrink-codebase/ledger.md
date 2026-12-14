@@ -619,6 +619,20 @@ Tests +52/−990 across 19 files. Removed: 24 test functions (with their `_data`
 - Fixed from the gate audit: signals declared above properties in `PresetWidgetItem.qml` (the AOT check); the save-error dialog now announces itself and takes focus; the notes field commits its pre-edit text before a save reads it; the advanced editor's profile announcement is translated; the widgets' toggle branch for the non-bar mode, which cannot render, is removed.
 - Left for task 4.6, all in files this PR touched, none blocking: the bag, equipment and recipe "keep order while open" inventory block, written in each of those three widgets and again in `IdlePage.qml`; the favourite-pill list with its modified marker and `equipmentLabel()`, each in a widget and in `IdlePage.qml`; the pill-list announcement, shared by the widgets but hand-built in `IdlePage.qml` with "presets" where the widgets say "bags", "recipes" or "equipment packages"; and the pill font, spacing, arrow gutter and selection ring, which `PillPager.qml` and its callers repeat from `PresetPillRow.qml`.
 
+### AI providers (task 4.3, 2026-12-13)
+
+- The five providers' request and reply handling is on `AIProvider`. `beginAnalysis()` opens every `analyze*()`; `postAnalysis()` posts, retries, and reports transport and API errors, so each provider's handler only parses a good reply; `sendConnectionTest()` replaces the four copies of the connection-test reply. The four key-based providers share `CloudAIProvider` (key, base URL, catalog model, and `endpoint()`), which replaces four copies of those members and setters. Request bodies repeated within a provider are one function each (Anthropic's `requestBody()`, Gemini's `oneShotBody()`, OpenAI's and OpenRouter's `sendChat()`).
+- Removed: `OllamaProvider::onTestReply`, which nothing connected (Ollama's test goes through `refreshModels()`); the base `analyzeConversation()` flatten fallback, which every provider overrides; and the `API_URL` constants.
+- Selected provider and model only: each provider posts only to its own host, with its own `m_model`, and nothing selects another provider. A retry now resends the request it retries, where it used to rebuild it from current settings.
+- Behaviour:
+  - A retried Anthropic URL fetch keeps its `anthropic-beta` header. The rebuilt retry dropped it, so the API rejected the retry.
+  - Ollama shows its own error text ("Ollama error: model … not found") on an HTTP error, where it showed Qt's "Request failed".
+  - An `error` value with no message is parsed as an ordinary reply, rather than failing as "<Provider> error: " with nothing after it.
+  - OpenRouter's "API key not configured" test message uses the shared `ai.test.keyNotConfigured` key; the English is unchanged.
+- Test added: `tst_aiproviders::apiErrorsReachTheUser`, for the shared error path and the connection-test verdict, which no test sent an error reply to. It goes red when the plain-string error branch is broken.
+- Clone survey: `aiprovider.cpp` had 420 of 1,266 code lines in a repeated window and `aiprovider.h` 52 of 246. Neither is listed now.
+- Net: `src` +436/−1,132; tests +36. Build clean; `tst_aimanager` and `tst_aiproviders` pass; full suite 202/202.
+
 ## Totals and order (task 1.6)
 
 What the survey found, against 380,272 lines in `src/` and `qml/`:
