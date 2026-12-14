@@ -857,3 +857,17 @@ The survey estimated about 16,000 lines without a decision and up to 22,000 with
 ## Launch check (task 3.9, 2026-12-14)
 
 Build 3709 on macOS: `main` at `24b21e003` plus this change's last commit. Opened through the web client: the home screen's shot plan, the recipe wizard (drink and bean steps, nothing saved) and the Settings Layout tab's widget library. Neither the app's log (session from 15:50 MT) nor the browser console has a QML warning or error.
+
+## Device builds (tasks 3.7, 3.10 and 4.5, 2026-12-14)
+
+`release.yml` run 49414181300 on `5a61f2876`, `platforms=android,ios`: both builds succeeded. That compiles 3.7's removals and 4.5's JNI half, and, with no reference to `SettingsNetwork::openDiscussUrl` or `ShotHistoryStorage::performDatabaseCopy` left, is the iOS and Android compile 3.10 waited for.
+
+On the DE1 tablet (that build, log session 16) a Half Decent Scale plugged into USB exercised both bridge instances: `androidUsbSerial` probed it, got no DE1 answer and closed it; `androidUsbScale` confirmed it and connected, firmware 3.1.2.
+
+The same session found three older Android USB bugs, fixed in this pull request:
+
+- Switching from the USB scale to another scale and back did not reconnect until a replug: `disconnectScale()` closes the bridge and `connectToScale()` assumed the probe's connection was still open. It now reopens it.
+- Turning off "Scan for USB devices" closed the bridge under a connected scale or DE1. `stopPolling()` now ends only a running probe.
+- Both probes opened the shared `0x1A86:0x55D3` device at once on every HDS plug-in, and the DE1 probe logged "too many consecutive errors". A manager now waits while the other holds the device.
+
+Held: these three fixes have not run on a tablet. Jeff checks the USB → Bluetooth → USB switch and a clean plug-in on the next beta.
