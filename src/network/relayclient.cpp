@@ -1,4 +1,3 @@
-#include "core/backoff.h"
 #include "core/diagnosticlogging.h"
 #include "core/logcollapse.h"
 #include "core/settings_app.h"
@@ -175,8 +174,10 @@ void RelayClient::onDisconnected()
     emit connectedChanged();
 
     if (m_enabled) {
-        // Exponential backoff: 5s, 10s, 20s, 40s, max 60s.
-        const int delayMs = cappedBackoffMs(kReconnectBaseMs, m_reconnectAttempts, kReconnectMaxMs);
+        // Exponential backoff: 5s, 10s, 20s, 40s, max 60s. The shift is capped
+        // because the attempt count keeps growing while offline, and an
+        // unbounded one overflowed into negative delays (#1965).
+        const int delayMs = qMin(kReconnectBaseMs << qMin(m_reconnectAttempts, 4), kReconnectMaxMs);
         m_reconnectAttempts++;
         // Changes-only: offline, this repeats unchanged every minute.
         const QString text = QStringLiteral("WebSocket disconnected%1 — reconnecting in %2 ms")

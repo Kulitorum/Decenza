@@ -1,6 +1,5 @@
 #pragma once
 
-#include "core/backoff.h"
 #include "core/logcollapse.h"
 #include <QAbstractSocket>
 #include <QByteArray>
@@ -11,6 +10,7 @@
 #include <QSslError>
 #include <QStringList>
 #include <QTimer>
+#include <algorithm>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 class DE1Device;
@@ -237,7 +237,8 @@ private:
     int reconnectDelayMs() const {
         if (m_reconnectAttempts >= MAX_FAST_RECONNECT_ATTEMPTS)
             return IDLE_RECONNECT_DELAY_MS;
-        return cappedBackoffMs(INITIAL_RECONNECT_DELAY_MS, m_reconnectAttempts, MAX_RECONNECT_DELAY_MS);
+        return std::min(INITIAL_RECONNECT_DELAY_MS * (1 << std::min(m_reconnectAttempts, 20)),
+                        MAX_RECONNECT_DELAY_MS);
     }
     bool m_slowRetryAnnounced = false;
 

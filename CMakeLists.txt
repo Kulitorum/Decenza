@@ -1138,7 +1138,6 @@ set(HEADERS
     src/core/memorymonitor.h
     src/core/fddiagnostics.h
     src/core/logcollapse.h
-    src/core/backoff.h
     src/core/logpaths.h
     src/core/sanitizers.h
     src/core/accessibilitymanager.h
