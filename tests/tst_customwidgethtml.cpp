@@ -171,21 +171,25 @@ const auto kFlushPage      = QStringLiteral("/qml/pages/FlushPage.qml");
 const auto kBrowserDisplay = QStringLiteral("/src/remote/browserdisplay.cpp");
 const auto kBrowserEntry = QStringLiteral("/resources/webclient/index.html");
 const auto kGrindQuickSelect = QStringLiteral("/qml/components/layout/items/GrindQuickSelectItem.qml");
+const auto kPresetWidgetItem = QStringLiteral("/qml/components/layout/PresetWidgetItem.qml");
 inline QString widgetItem(const QString &name) {
     return QStringLiteral("/qml/components/layout/items/%1.qml").arg(name);
 }
 }
 
-// The ten action widgets whose gestures a user can override, as their dedicated
-// items/<Type>Item.qml render format. One declaration, because two slots need it and
-// two hand-kept copies of the same ten names is the drift this file exists to prevent.
-// (kOneSlot/kTwoSlot below split the same set by whether the type RESERVES a
-// destination, which is a different question about the same widgets.)
-static const QStringList kGestureWidgetFiles{
+// The ten action widgets whose gestures a user can override, as the files that carry
+// their dedicated render format's tap handler: seven inherit it from PresetWidgetItem.
+// One declaration, because two slots need it and two hand-kept copies of the same names
+// is the drift this file exists to prevent. (kOneSlot/kTwoSlot below split the same set
+// by whether the type RESERVES a destination, a different question about the widgets.)
+static const QStringList kPresetWidgets{
     QStringLiteral("RecipesItem"), QStringLiteral("BeansItem"), QStringLiteral("SteamItem"),
     QStringLiteral("HotWaterItem"), QStringLiteral("FlushItem"), QStringLiteral("EspressoItem"),
-    QStringLiteral("EquipmentItem"), QStringLiteral("HistoryItem"),
-    QStringLiteral("AutoFavoritesItem"), QStringLiteral("SettingsItem") };
+    QStringLiteral("EquipmentItem") };
+static const QStringList kGestureWidgetFiles{
+    SrcPath::kPresetWidgetItem, SrcPath::widgetItem(QStringLiteral("HistoryItem")),
+    SrcPath::widgetItem(QStringLiteral("AutoFavoritesItem")),
+    SrcPath::widgetItem(QStringLiteral("SettingsItem")) };
 
 
 void TestCustomWidgetHtml::customWidgetFormattingDependsOnlyOnUsedValues()
@@ -942,7 +946,7 @@ void TestCustomWidgetHtml::everyGestureCapableTypeRoutesThroughTheSharedHelper()
 
     QStringList problems;
     for (const QString &f : kFiles) {
-        const QString src = readSource(SrcPath::widgetItem(f));
+        const QString src = readSource(f);
         if (src.isEmpty()) { problems << f + QStringLiteral(" (unreadable)"); continue; }
         for (const QString &handler : { QStringLiteral("onAccessibleLongPressed"),
                                         QStringLiteral("onAccessibleDoubleClicked") }) {
@@ -954,6 +958,13 @@ void TestCustomWidgetHtml::everyGestureCapableTypeRoutesThroughTheSharedHelper()
                                 .arg(f, handler);
         }
     }
+    // A preset widget that re-roots elsewhere would drop out of these scans unnoticed.
+    for (const QString &w : kPresetWidgets) {
+        const QString src = readSource(SrcPath::widgetItem(w));
+        if (!src.contains(QStringLiteral("\nPresetWidgetItem {"))
+            || src.contains(QStringLiteral("AccessibleTapHandler")))
+            problems << w + QStringLiteral(" does not take its tap handler from PresetWidgetItem");
+    }
     QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QStringLiteral("; "))));
 
     // Double-click support comes from ONE rule, on every widget and in both render
@@ -963,8 +974,8 @@ void TestCustomWidgetHtml::everyGestureCapableTypeRoutesThroughTheSharedHelper()
     // per-widget condition is how CustomItem once left its compiled form deaf until
     // configured. This pins the shared rule so neither can creep back.
     QStringList hardcoded;
-    for (const QString &f : kFiles + QStringList{ QStringLiteral("CustomItem") }) {
-        const QString src = readSource(SrcPath::widgetItem(f));
+    for (const QString &f : kFiles + QStringList{ SrcPath::kCustomItem }) {
+        const QString src = readSource(f);
         if (src.isEmpty()) { hardcoded << f + QStringLiteral(" (unreadable)"); continue; }
         qsizetype at = 0;
         while ((at = src.indexOf(QStringLiteral("supportDoubleClick:"), at)) >= 0) {
@@ -1014,8 +1025,8 @@ void TestCustomWidgetHtml::everyGestureHandlerCanActuallyFire()
     // CustomItem included: it is the render format EVERY one of these widgets takes in
     // a centre zone, so deleting either of its two flags kills the gesture for all ten
     // at once.
-    for (const QString &f : kGestureWidgetFiles + QStringList{ QStringLiteral("CustomItem") }) {
-        const QString src = readSource(SrcPath::widgetItem(f));
+    for (const QString &f : kGestureWidgetFiles + QStringList{ SrcPath::kCustomItem }) {
+        const QString src = readSource(f);
         if (src.isEmpty()) { problems << f + QStringLiteral(" (unreadable)"); continue; }
         for (const Gesture &g : kGestures) {
             const QString handler = QLatin1String(g.handler);
@@ -2166,29 +2177,26 @@ void TestCustomWidgetHtml::grindDialInUsesOneCombinedPreferenceRequest()
 
 void TestCustomWidgetHtml::profileEditorsRetainDraftsAcrossActivation()
 {
-    for (const QString& page : {QStringLiteral("ProfileEditorPage"),
-                               QStringLiteral("SimpleProfileEditorPage"),
-                               QStringLiteral("DFlowEditorPage")}) {
-        const QString source = readSource(QStringLiteral("/qml/pages/%1.qml").arg(page));
+    // All three profile editors load through ProfileEditorSession.
+    {
+        const QString source = readSource(QStringLiteral("/qml/components/ProfileEditorSession.qml"));
         const QString load = liftFunction(source, QStringLiteral("function loadCurrentProfile("));
-        QVERIFY2(!load.isEmpty(), qPrintable(page));
+        QVERIFY(!load.isEmpty());
         QJSEngine engine;
         const QJSValue result = engine.evaluate(QStringLiteral(R"JS(
             var profile = null, detailRequestId = "", sourceRouteFilename = "";
-            var sourceRevision = "", originalProfileName = "", selectedStepIndex = -1;
             var editorEntryFilename = "", editorEntryIsNew = true;
-            var editorEntryType = "advanced", editorEntryTitle = "Draft", isFlow = false, params = {};
+            var editorType = "advanced", editorEntryTitle = "Draft";
             var creates = 0, requests = 0;
             var TranslationManager = {translate: function(_key, fallback) { return fallback; }};
-            var editorDraft = {
-                createNewProfile: function() { ++creates; this.profile = {title: "Draft", steps: []}; },
-                getOrConvertProfileParams: function() { return {}; }
+            var draft = {
+                createNewProfile: function() { ++creates; this.profile = {title: "Draft", steps: []}; }
             };
             var ProfileService = {
                 requestCurrentProfile: function() { return "load-" + (++requests); },
                 requestProfileDetail: function() { return "load-" + (++requests); }
             };
-            function updateGraph() {}
+            function loaded() {}
             %1
             loadCurrentProfile();
             var retained = profile;
@@ -2201,7 +2209,7 @@ void TestCustomWidgetHtml::profileEditorsRetainDraftsAcrossActivation()
             loadCurrentProfile();
             ({kept: kept, creates: creates, requests: requests})
         )JS").arg(load));
-        QVERIFY2(!result.isError(), qPrintable(page + QStringLiteral(": ") + result.toString()));
+        QVERIFY2(!result.isError(), qPrintable(result.toString()));
         QVERIFY(result.property(QStringLiteral("kept")).toBool());
         QCOMPARE(result.property(QStringLiteral("creates")).toInt(), 1);
         QCOMPARE(result.property(QStringLiteral("requests")).toInt(), 1);
@@ -3217,7 +3225,7 @@ void TestCustomWidgetHtml::compactWorkflowPickerSelectsTheHostMode()
                 %1
                 %2
             }
-            property QtObject picker: QtObject {
+            property QtObject popup: QtObject {
                 id: presetPopup
                 property bool visible: false
                 function open() { root.events = root.events.concat(["open"]); visible = true }

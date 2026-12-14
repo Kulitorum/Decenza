@@ -64,8 +64,8 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 
 ## 4. Duplication clusters
 
-- [ ] 4.1 The seven layout items (`FlushItem`, `HotWaterItem`, `SteamItem`, `EspressoItem`, `BeansItem`, `EquipmentItem`, `RecipesItem`) onto one shared base; verify `tst_customwidgethtml` passes and each widget is opened in the running app
-- [ ] 4.2 `DFlowEditorPage.qml` and `SimpleProfileEditorPage.qml` shared blocks into a component; verify `tst_profileeditorparity` passes and both editors are opened in the running app
+- [x] 4.1 The seven layout items (`FlushItem`, `HotWaterItem`, `SteamItem`, `EspressoItem`, `BeansItem`, `EquipmentItem`, `RecipesItem`) onto one shared base; verify `tst_customwidgethtml` passes and each widget is opened in the running app
+- [x] 4.2 `DFlowEditorPage.qml` and `SimpleProfileEditorPage.qml` shared blocks into a component, with `ProfileEditorPage.qml`'s copy of them (maintainer, 2026-12-13); verify `tst_profileeditorparity` passes and all three editors are opened in the running app
 - [ ] 4.3 The five providers in `aiprovider.cpp` onto shared request and reply handling; verify `tst_aimanager` passes and the selected provider and model are still the only ones called
 - [ ] 4.4 `flowcalibrationservice` with `sensorcalibrationservice`, and the backup, update, import and data-migration service headers; verify their service tests pass
 - [ ] 4.5 `androidusbhelper.cpp` with `androidusbscalehelper.cpp`; hold the merge for an Android build, since the macOS build does not compile them

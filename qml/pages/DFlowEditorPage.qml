@@ -22,33 +22,30 @@ T.Page {
     // background would put a second set of curves behind it.
     background: ThemedPageBackground { suppressShotChart: true }
 
-    property var profile: null
+    property alias profile: session.profile
+    property alias editorEntryType: session.editorEntryType
+    property alias editorEntryTitle: session.editorEntryTitle
+    property alias editorEntryFilename: session.editorEntryFilename
+    property alias editorEntryIsNew: session.editorEntryIsNew
     ProfileEditorDraft { id: editorDraft }
     property var params: ({})
     readonly property bool profileModified: editorDraft.modified
-    property string originalProfileName: editorDraft.sourceFilename
-    property string sourceRouteFilename: ""
-    property string detailRequestId: ""
-    property string pendingWriteRequestId: ""
-    property string pendingWriteKind: ""
-    property bool reopenExitAfterError: false
-    property string saveErrorDetail: ""
-    property string editorEntryType: ""
-    property string editorEntryTitle: ""
-    property string editorEntryFilename: ""
-    property bool editorEntryIsNew: false
-    property string pendingSaveAsTitle: ""
-    property string pendingOverwriteRevision: ""
-    readonly property bool sourceReadOnly: !!profile && Number(profile.read_only || 0) === 1
 
-    function handleBack() {
-        flushPendingEdits()
-        if (profileModified) {
-            exitDialog.open()
-        } else {
-            AppShell.backRequested()
+    ProfileEditorSession {
+        id: session
+        draft: editorDraft
+        notesInput: profileNotesField
+        defaultEditorType: "dflow"
+        titlePrefix: dflowEditorPage.editorPrefix()
+        saveAsDefaultTitle: dflowEditorPage.stripPrefix(dflowEditorPage.profile ? dflowEditorPage.profile.title
+            : TranslationManager.translate("profileselector.newProfile.title", "New Profile"))
+        onLoaded: {
+            dflowEditorPage.params = editorDraft.getOrConvertProfileParams()
+            dflowEditorPage.updateGraph()
         }
     }
+
+    function handleBack(): void { session.handleBack() }
 
     // Intercept Android system back button / Escape key
     focus: true
@@ -62,14 +59,6 @@ T.Page {
     // Helper: get value with fallback, safe for 0 values (avoids JS falsy coercion)
     function val(v, fallback) {
         return (v !== undefined && v !== null) ? v : fallback
-    }
-
-    // Commit any text fields that use onEditingFinished (which won't fire on navigation)
-    function flushPendingEdits() {
-        if (profile && profileNotesField.text !== (profile.profile_notes || "")) {
-            profile.profile_notes = profileNotesField.text
-            uploadProfile()
-        }
     }
 
     // Track selected frame for scroll synchronization
@@ -169,49 +158,6 @@ T.Page {
         profileGraph.frames = profile && profile.steps ? profile.steps.slice() : []
     }
 
-    function loadCurrentProfile() {
-        if (profile || detailRequestId) return
-        profile = null
-        sourceRouteFilename = editorEntryFilename || ""
-        if (editorEntryIsNew) {
-            const type = editorEntryType || "dflow"
-            const title = editorEntryTitle || TranslationManager.translate("profileEditor.title", "Profile Editor")
-            editorDraft.createNewProfile(type, title)
-            profile = editorDraft.profile
-            params = editorDraft.getOrConvertProfileParams()
-            updateGraph()
-            return
-        }
-        detailRequestId = sourceRouteFilename
-            ? ProfileService.requestProfileDetail(sourceRouteFilename)
-            : ProfileService.requestCurrentProfile()
-    }
-
-    function handleProfileDetail(requestId, filename, detail, reason) {
-        if (requestId !== detailRequestId) return
-        detailRequestId = ""
-        if (reason || !detail || !detail.steps) {
-            saveErrorDetail = reason || ""
-            saveErrorDialog.open()
-            return
-        }
-        sourceRouteFilename = filename
-        const sourceName = detail._sourceFilename || ""
-        const revision = detail._sourceRevision || ""
-        const expectedType = editorEntryType || "dflow"
-        if (detail.editorType !== expectedType) {
-            editorDraft.createNewProfile(expectedType, detail.title || "New Profile")
-            editorDraft.load(editorDraft.profile, sourceName, revision)
-        } else if (!editorDraft.load(detail, sourceName, revision)) {
-            saveErrorDetail = "invalidProfile"
-            saveErrorDialog.open()
-            return
-        }
-        profile = editorDraft.profile
-        params = editorDraft.getOrConvertProfileParams()
-        updateGraph()
-    }
-
     function updateParam(key, value) {
         var newParams = Object.assign({}, params)
         newParams[key] = value
@@ -219,78 +165,6 @@ T.Page {
         editorDraft.applyParams(params)
         profile = editorDraft.profile
         updateGraph()
-    }
-
-    function uploadProfile() {
-        if (!profile) return
-        editorDraft.setProfile(profile)
-        profile = editorDraft.profile
-    }
-
-    function beginWrite(kind, title, overwriteRevision) {
-        if (!profile || pendingWriteRequestId) return false
-        flushPendingEdits()
-        uploadProfile()
-        pendingWriteKind = kind
-        pendingSaveAsTitle = title
-        pendingWriteRequestId = kind === "try"
-            ? ProfileService.tryDraft(sourceRouteFilename, editorDraft.profile, editorDraft.sourceRevision)
-            : ProfileService.saveDraft(sourceRouteFilename, editorDraft.profile, editorDraft.sourceRevision,
-                                       title, overwriteRevision || "")
-        if (pendingWriteRequestId) return true
-        reopenExitAfterError = kind !== "saveAs"
-        pendingWriteKind = ""
-        saveErrorDetail = ProfileService.operationError || ""
-        saveErrorDialog.open()
-        return false
-    }
-
-    function handleProfileOperation(requestId, operation, filename, success, reason, result) {
-        if (requestId !== pendingWriteRequestId) return
-        pendingWriteRequestId = ""
-        if (!success) {
-            reopenExitAfterError = pendingWriteKind !== "saveAs"
-            if (reason === "alreadyExists" && pendingWriteKind === "saveAs") {
-                pendingOverwriteRevision = result ? result.overwriteRevision || "" : ""
-                pendingWriteKind = ""
-                overwriteDialog.open()
-                return
-            }
-            pendingWriteKind = ""
-            saveErrorDetail = reason || ""
-            saveErrorDialog.open()
-            return
-        }
-        if (result && result.detail) {
-            sourceRouteFilename = result.filename || sourceRouteFilename
-            if (!editorDraft.load(result.detail, result.detail._sourceFilename || "", result.sourceRevision || "")) {
-                saveErrorDetail = "invalidProfile"
-                saveErrorDialog.open()
-                pendingWriteKind = ""
-                return
-            }
-            profile = editorDraft.profile
-            params = editorDraft.getOrConvertProfileParams()
-            updateGraph()
-        } else {
-            editorDraft.markClean()
-        }
-        if (pendingWriteKind === "saveAs") saveAsDialog.close()
-        pendingWriteKind = ""
-        pendingOverwriteRevision = ""
-        saveErrorDetail = ""
-        AppShell.backRequested()
-    }
-
-    Connections {
-        target: ProfileService
-        function onProfileDetailReady(requestId, filename, detail, reason) {
-            dflowEditorPage.handleProfileDetail(requestId, filename, detail, reason)
-        }
-        function onOperationCompleted(requestId, operation, filename, success, reason, result) {
-            if (operation === "saveDraft" || operation === "tryDraft")
-                dflowEditorPage.handleProfileOperation(requestId, operation, filename, success, reason, result)
-        }
     }
 
     KeyboardAwareContainer {
@@ -388,7 +262,7 @@ T.Page {
                     onEditingFinished: {
                         if (dflowEditorPage.profile) {
                             dflowEditorPage.profile.profile_notes = text
-                            dflowEditorPage.uploadProfile()
+                            session.uploadProfile()
                         }
                     }
                 }
@@ -441,7 +315,7 @@ T.Page {
 
                             // Dose
                             Text { text: TranslationManager.translate("dflowEditor.dose", "Dose"); font: Theme.captionFont; color: Theme.weightColor }
-                            ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("dflowEditor.dose", "Dose"); from: 3; to: 40; stepSize: 0.1; suffix: " g"; value: (dflowEditorPage.profile ? (dflowEditorPage.profile.recommended_dose || 0) : 0); onValueModified: function(newValue) { if (dflowEditorPage.profile) { dflowEditorPage.profile.recommended_dose = Math.round(newValue * 10) / 10; dflowEditorPage.profile.has_recommended_dose = true; dflowEditorPage.uploadProfile() } } }
+                            ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("dflowEditor.dose", "Dose"); from: 3; to: 40; stepSize: 0.1; suffix: " g"; value: (dflowEditorPage.profile ? (dflowEditorPage.profile.recommended_dose || 0) : 0); onValueModified: function(newValue) { if (dflowEditorPage.profile) { dflowEditorPage.profile.recommended_dose = Math.round(newValue * 10) / 10; dflowEditorPage.profile.has_recommended_dose = true; session.uploadProfile() } } }
 
                             // Display ratio (weight is set in Pour section)
                             Text {
@@ -664,14 +538,14 @@ T.Page {
         id: bottomBar
         transform: Translate { y: keyboardContainer.keyboardOffset }
         title: (dflowEditorPage.profile ? dflowEditorPage.profile.title : TranslationManager.translate("profileEditor.profile", "Profile"))
-        onBackClicked: dflowEditorPage.handleBack()
+        onBackClicked: session.handleBack()
 
         // Read-only indicator
         Text {
             text: TranslationManager.translate("profileEditor.readOnly", "Read-Only")
             color: Theme.warningColor
             font: Theme.bodyFont
-            visible: dflowEditorPage.sourceReadOnly
+            visible: session.sourceReadOnly
         }
 
         // Modified indicator
@@ -679,7 +553,7 @@ T.Page {
             text: "\u2022 " + TranslationManager.translate("dflowEditor.modified", "Modified")
             color: Theme.warningColor
             font: Theme.bodyFont
-            visible: dflowEditorPage.profileModified && !dflowEditorPage.sourceReadOnly
+            visible: dflowEditorPage.profileModified && !session.sourceReadOnly
         }
 
         Rectangle { width: 1; height: Theme.scaled(30); color: bottomBar.contentColor; opacity: 0.3 }
@@ -709,14 +583,7 @@ T.Page {
             id: doneButton
             text: TranslationManager.translate("dflowEditor.done", "Done")
             accessibleName: TranslationManager.translate("profileEditor.finishEditing", "Finish editing profile")
-            onClicked: {
-                dflowEditorPage.flushPendingEdits()
-                if (dflowEditorPage.profileModified) {
-                    exitDialog.open()
-                } else {
-                    AppShell.backRequested()
-                }
-            }
+            onClicked: session.handleBack()
             // White button with primary text for bottom bar
             background: Rectangle {
                 implicitWidth: Math.max(Theme.scaled(80), doneText.implicitWidth + Theme.scaled(32))
@@ -738,82 +605,6 @@ T.Page {
 
     } // KeyboardAwareContainer
 
-    // Save error dialog
-    DecenzaDialog {
-        id: saveErrorDialog
-        parent: Overlay.overlay
-        x: (parent.width - width) / 2
-        y: Theme.scaled(80)
-        width: Theme.scaled(350)
-        modal: true
-        padding: 0
-
-        background: Rectangle {
-            color: Theme.surfaceColor
-            radius: Theme.cardRadius
-            border.width: 1
-            border.color: Theme.borderColor
-        }
-
-        contentItem: ColumnLayout {
-            spacing: 0
-
-            Text {
-                text: TranslationManager.translate("dflowEditor.saveError", "Save Failed")
-                font: Theme.titleFont
-                color: Theme.textColor
-                Accessible.ignored: true
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.scaled(20)
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-            }
-
-            Text {
-                text: TranslationManager.translate("dflowEditor.saveErrorMessage", "Could not save the profile. Please try again or use Save As with a different name.")
-                    + (dflowEditorPage.saveErrorDetail ? "\n" + dflowEditorPage.saveErrorDetail : "")
-                font: Theme.bodyFont
-                color: Theme.textSecondaryColor
-                wrapMode: Text.Wrap
-                Accessible.ignored: true
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.scaled(10)
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-                Layout.bottomMargin: Theme.scaled(20)
-            }
-
-            AccessibleButton {
-                text: TranslationManager.translate("dflowEditor.ok", "OK")
-                accessibleName: TranslationManager.translate("dflowEditor.dismissError", "Dismiss error")
-                Layout.fillWidth: true
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-                Layout.bottomMargin: Theme.scaled(20)
-                onClicked: saveErrorDialog.close()
-            }
-        }
-        onClosed: {
-            if (dflowEditorPage.reopenExitAfterError && dflowEditorPage.profileModified) {
-                dflowEditorPage.reopenExitAfterError = false
-                exitDialog.open()
-            }
-        }
-    }
-
-    // Exit dialog for unsaved changes
-    UnsavedChangesDialog {
-        id: exitDialog
-        itemType: "profile"
-        canSave: dflowEditorPage.originalProfileName !== "" && !dflowEditorPage.sourceReadOnly
-        showTry: true
-        onLeaveCancelled: AppShell.browserBackCancelled()
-        onDiscardClicked: AppShell.backRequested()
-        onTryClicked: dflowEditorPage.beginWrite("try", "")
-        onSaveAsClicked: saveAsDialog.open()
-        onSaveClicked: dflowEditorPage.beginWrite("save", "")
-    }
-
     // Helper: get the prefix for the current editor type
     function editorPrefix() {
         return (params.editorType === "aflow") ? "A-Flow / " : "D-Flow / "
@@ -830,179 +621,8 @@ T.Page {
         return t
     }
 
-    // Save As dialog
-    DecenzaDialog {
-        id: saveAsDialog
-        parent: Overlay.overlay
-        x: (parent.width - width) / 2
-        y: Theme.scaled(80)
-        width: Math.min(parent.width - Theme.scaled(40), Theme.scaled(400))
-        modal: true
-        padding: 0
-
-        background: Rectangle {
-            color: Theme.surfaceColor
-            radius: Theme.cardRadius
-            border.width: 1
-            border.color: Theme.borderColor
-        }
-
-        contentItem: ColumnLayout {
-            spacing: 0
-
-            Text {
-                text: TranslationManager.translate("profileEditor.saveProfileAs", "Save Profile As")
-                font: Theme.titleFont
-                color: Theme.textColor
-                Accessible.ignored: true
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.scaled(20)
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-            }
-
-            Text {
-                text: TranslationManager.translate("profileeditor.label.profiletitle", "Profile Title")
-                font: Theme.captionFont
-                color: Theme.textSecondaryColor
-                Accessible.ignored: true
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.scaled(10)
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-                Layout.topMargin: Theme.scaled(6)
-                spacing: Theme.scaled(4)
-
-                Text {
-                    text: dflowEditorPage.editorPrefix()
-                    font: Theme.bodyFont
-                    color: Theme.textSecondaryColor
-                    verticalAlignment: Text.AlignVCenter
-                    Accessible.ignored: true
-                }
-
-                StyledTextField {
-                    id: saveAsTitleField
-                    Accessible.name: TranslationManager.translate("dflowEditor.profileName", "Profile name")
-                    Layout.fillWidth: true
-                    text: TranslationManager.translate("profileselector.newProfile.title", "New Profile")
-                    font: Theme.bodyFont
-                    color: Theme.textColor
-                    placeholder: TranslationManager.translate("profileEditor.enterProfileName", "Enter profile name")
-                    leftPadding: Theme.scaled(12)
-                    rightPadding: Theme.scaled(12)
-                    topPadding: Theme.scaled(12)
-                    bottomPadding: Theme.scaled(12)
-                    background: Rectangle {
-                        color: Theme.backgroundColor
-                        radius: Theme.scaled(4)
-                        border.color: saveAsTitleField.activeFocus ? Theme.primaryColor : Theme.textSecondaryColor
-                        border.width: 1
-                    }
-                    onAccepted: saveAsDialog.doSave()
-                }
-            }
-
-            RowLayout {
-                spacing: Theme.scaled(10)
-                Layout.fillWidth: true
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-                Layout.topMargin: Theme.scaled(20)
-                Layout.bottomMargin: Theme.scaled(20)
-
-                AccessibleButton {
-                    text: TranslationManager.translate("dflowEditor.cancel", "Cancel")
-                    accessibleName: TranslationManager.translate("dflowEditor.cancelSave", "Cancel save")
-                    Layout.fillWidth: true
-                    onClicked: saveAsDialog.close()
-                }
-
-                AccessibleButton {
-                    text: TranslationManager.translate("dflowEditor.save", "Save")
-                    accessibleName: TranslationManager.translate("profileEditor.saveProfile", "Save profile")
-                    Layout.fillWidth: true
-                    onClicked: saveAsDialog.doSave()
-                }
-            }
-        }
-
-        function doSave() {
-            Keyboard.commit()
-            const title = dflowEditorPage.editorPrefix() + saveAsTitleField.text.trim()
-            if (!saveAsTitleField.text.trim() || dflowEditorPage.pendingWriteRequestId) return
-            dflowEditorPage.beginWrite("saveAs", title)
-        }
-
-        onOpened: {
-            var currentName = dflowEditorPage.profile ? dflowEditorPage.profile.title : "New Profile"
-            saveAsTitleField.text = dflowEditorPage.stripPrefix(currentName)
-            saveAsTitleField.forceActiveFocus()
-        }
-    }
-
-    DecenzaDialog {
-        id: overwriteDialog
-        parent: Overlay.overlay
-        x: (parent.width - width) / 2
-        y: Theme.scaled(80)
-        width: Math.min(parent.width - Theme.scaled(40), Theme.scaled(400))
-        modal: true
-        title: TranslationManager.translate("dflowEditor.profileExists", "Profile Exists")
-        standardButtons: Dialog.NoButton
-        contentItem: ColumnLayout {
-            spacing: Theme.scaled(12)
-            Text {
-                text: TranslationManager.translate("dflowEditor.overwriteConfirm", "A profile with this name already exists.\nDo you want to overwrite it?")
-                font: Theme.bodyFont
-                color: Theme.textColor
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                AccessibleButton {
-                    text: TranslationManager.translate("dflowEditor.no", "No")
-                    accessibleName: text
-                    Layout.fillWidth: true
-                    onClicked: overwriteDialog.close()
-                }
-                AccessibleButton {
-                    text: TranslationManager.translate("dflowEditor.yes", "Yes")
-                    accessibleName: text
-                    destructive: true
-                    Layout.fillWidth: true
-                    onClicked: {
-                        overwriteDialog.close()
-                        dflowEditorPage.beginWrite("saveAs", dflowEditorPage.pendingSaveAsTitle,
-                                                  dflowEditorPage.pendingOverwriteRevision)
-                    }
-                }
-            }
-        }
-    }
-
-    // Deferred graph refresh function (replaces timer guard per CLAUDE.md)
-    function deferredGraphRefresh() {
-        if (profile && profile.steps) {
-            profileGraph.frames = profile.steps.slice()
-        }
-    }
-
-    // Load params when page is actually navigated to (not just instantiated)
-    Component.onCompleted: {
-        // Don't create a profile here - wait for StackView.onActivated
-        // Component.onCompleted fires during instantiation which may happen at app startup
-    }
-
     StackView.onActivated: {
-        loadCurrentProfile()
-        Qt.callLater(deferredGraphRefresh)
+        session.loadCurrentProfile()
+        Qt.callLater(updateGraph)
     }
 }

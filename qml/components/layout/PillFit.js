@@ -5,13 +5,8 @@
 // Returns an array of per-page pill COUNTS — the count varies with the names'
 // widths and may differ from page to page (a page of long names holds fewer).
 //
-// Used by every idle pill row — RecipesItem, BeansItem, EspressoItem,
-// EquipmentItem, FlushItem, HotWaterItem, and IdlePage's center-zone loaders —
-// replacing three prior behaviors (recipes/beans: fixed 5 per page; equipment:
-// fixed cap of 5; profiles/flush/hot-water: unbounded wrap) so the longer
-// bean+type+profile names never spill past two rows. Callers build each width
-// with pillWidth() below, measuring the label in PresetPillRow's pill font
-// (16 bold); the available width is the row's real effectiveMaxWidth.
+// Every idle pill row reaches it through PillPager.qml, which measures each label with
+// pillWidth() below in PresetPillRow's pill font (16 bold).
 //
 //   widths:     array of pillWidth() results, in order
 //   spacing:    horizontal gap between pills in a row (PresetPillRow.pillSpacing)

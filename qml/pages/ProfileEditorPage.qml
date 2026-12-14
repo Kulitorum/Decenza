@@ -18,35 +18,29 @@ T.Page {
     // background would put a second set of curves behind it.
     background: ThemedPageBackground { suppressShotChart: true }
 
-    property var profile: null
+    property alias profile: session.profile
+    property alias editorEntryType: session.editorEntryType
+    property alias editorEntryTitle: session.editorEntryTitle
+    property alias editorEntryFilename: session.editorEntryFilename
+    property alias editorEntryIsNew: session.editorEntryIsNew
     ProfileEditorDraft { id: editorDraft }
     property int selectedStepIndex: -1
     property bool profileModified: editorDraft.modified
-    property string originalProfileName: ""
-    property string sourceRouteFilename: ""
-    property string sourceRevision: ""
-    property string detailRequestId: ""
-    property string pendingWriteRequestId: ""
-    property string pendingWriteKind: ""
-    property bool pendingWriteReturnsToPage: false
-    property bool reopenExitAfterError: false
-    property string saveErrorDetail: ""
-    property string pendingSaveAsTitle: ""
-    property string pendingOverwriteRevision: ""
-    property string editorEntryType: "advanced"
-    property string editorEntryTitle: ""
-    property string editorEntryFilename: ""
-    property bool editorEntryIsNew: false
-    readonly property bool sourceReadOnly: !!profile && Number(profile.read_only || 0) === 1
 
-    function handleBack() {
-        flushPendingEdits()
-        if (profileModified) {
-            exitDialog.open()
-        } else {
-            AppShell.backRequested()
+    ProfileEditorSession {
+        id: session
+        draft: editorDraft
+        notesInput: profileNotesFieldInline
+        defaultEditorType: "advanced"
+        convertsType: false
+        saveAsDefaultTitle: profileEditorPage.profile ? profileEditorPage.profile.title : ""
+        onLoaded: {
+            profileEditorPage.selectedStepIndex = -1
+            profileEditorPage.announceProfileInfo()
         }
     }
+
+    function handleBack(): void { session.handleBack() }
 
     // Intercept Android system back button / Escape key
     focus: true
@@ -124,139 +118,12 @@ T.Page {
         AccessibilityManager.announce(parts.join(". "))
     }
 
-    // Commit any text fields that use onEditingFinished (which won't fire on navigation)
-    function flushPendingEdits() {
-        if (profile) {
-            if (profileNotesFieldInline.text !== (profile.profile_notes || "")) {
-                profile.profile_notes = profileNotesFieldInline.text
-                uploadProfile()
-            }
-        }
-    }
-
     // Bindings read the profile through this property, and a var property notifies only
     // when it is assigned a different object (qtdeclarative/src/qml/qml/qqmlvmemetaobject.cpp:1357-1358),
     // so an edit made in place is published by assigning a copy. A deep one, so `step` and
     // the graph's frames are new objects too.
     function publishProfile() {
         profile = JSON.parse(JSON.stringify(profile))
-    }
-
-    // Update profile state and refresh UI (BLE upload deferred to editor exit, see #557)
-    function uploadProfile() {
-        if (profile) {
-            editorDraft.setProfile(profile)
-            profile = editorDraft.profile
-        }
-    }
-
-    function saveProfile() {
-        return beginSave("save", "")
-    }
-
-    function saveProfileAs(title, overwriteRevision) {
-        return beginSave("saveAs", title, overwriteRevision)
-    }
-
-    function tryProfile() {
-        return beginSave("try", "")
-    }
-
-    function beginSave(kind, title, overwriteRevision) {
-        if (!profile || pendingWriteRequestId) return false
-        flushPendingEdits()
-        uploadProfile()
-        pendingWriteKind = kind
-        pendingSaveAsTitle = title
-        pendingWriteReturnsToPage = true
-        pendingWriteRequestId = kind === "try"
-            ? ProfileService.tryDraft(sourceRouteFilename, editorDraft.profile, sourceRevision)
-            : ProfileService.saveDraft(sourceRouteFilename, editorDraft.profile, sourceRevision,
-                                       title, overwriteRevision || "")
-        if (pendingWriteRequestId) return true
-        reopenExitAfterError = kind !== "saveAs"
-        pendingWriteKind = ""
-        pendingWriteReturnsToPage = false
-        saveErrorDetail = ProfileService.operationError || ""
-        saveErrorDialog.open()
-        return false
-    }
-
-    function handleProfileDetail(requestId, filename, detail, reason) {
-        if (requestId !== detailRequestId) return
-        detailRequestId = ""
-        if (reason || !detail || !detail.steps) {
-            profile = null
-            saveErrorDetail = reason || ""
-            saveErrorDialog.open()
-            return
-        }
-        sourceRouteFilename = filename
-        sourceRevision = detail._sourceRevision || ""
-        originalProfileName = detail._sourceFilename || ""
-        if (!editorDraft.load(detail, originalProfileName, sourceRevision)) {
-            profile = null
-            saveErrorDetail = "invalidProfile"
-            saveErrorDialog.open()
-            return
-        }
-        profile = editorDraft.profile
-        selectedStepIndex = -1
-        announceProfileInfo()
-    }
-
-    function handleProfileOperation(requestId, operation, filename, success, reason, result) {
-        if (requestId !== pendingWriteRequestId) return
-        pendingWriteRequestId = ""
-        if (!success) {
-            reopenExitAfterError = pendingWriteKind !== "saveAs"
-            if (reason === "alreadyExists" && pendingWriteKind === "saveAs") {
-                pendingOverwriteRevision = result ? result.overwriteRevision || "" : ""
-                pendingWriteKind = ""
-                pendingWriteReturnsToPage = false
-                overwriteDialog.open()
-                return
-            }
-            saveErrorDetail = reason || ""
-            pendingWriteKind = ""
-            pendingWriteReturnsToPage = false
-            saveErrorDialog.open()
-            return
-        }
-        if (result && result.detail) {
-            sourceRouteFilename = result.filename || sourceRouteFilename
-            sourceRevision = result.sourceRevision || ""
-            originalProfileName = result.detail._sourceFilename || originalProfileName
-            if (!editorDraft.load(result.detail, originalProfileName, sourceRevision)) {
-                saveErrorDetail = "invalidProfile"
-                saveErrorDialog.open()
-                pendingWriteKind = ""
-                pendingWriteReturnsToPage = false
-                return
-            }
-            profile = editorDraft.profile
-        } else {
-            editorDraft.markClean()
-        }
-        const shouldReturn = pendingWriteReturnsToPage
-        const completedKind = pendingWriteKind
-        pendingWriteReturnsToPage = false
-        pendingWriteKind = ""
-        saveErrorDetail = ""
-        if (completedKind === "saveAs") saveAsDialog.close()
-        pendingOverwriteRevision = ""
-        if (shouldReturn) AppShell.backRequested()
-    }
-
-    Connections {
-        target: ProfileService
-        function onProfileDetailReady(requestId, filename, detail, reason) {
-            profileEditorPage.handleProfileDetail(requestId, filename, detail, reason)
-        }
-        function onOperationCompleted(requestId, operation, filename, success, reason, result) {
-            if (operation === "saveDraft" || operation === "tryDraft")
-                profileEditorPage.handleProfileOperation(requestId, operation, filename, success, reason, result)
-        }
     }
 
     KeyboardAwareContainer {
@@ -437,7 +304,7 @@ T.Page {
                         onEditingFinished: {
                             if (profileEditorPage.profile && text !== (profileEditorPage.profile.profile_notes || "")) {
                                 profileEditorPage.profile.profile_notes = text
-                                profileEditorPage.uploadProfile()
+                                session.uploadProfile()
                             }
                         }
                     }
@@ -585,7 +452,7 @@ T.Page {
                     onEditingFinished: {
                         if (profileEditorPage.profile && text.length > 0 && text !== profileEditorPage.profile.title) {
                             profileEditorPage.profile.title = text
-                            profileEditorPage.uploadProfile()
+                            session.uploadProfile()
                         }
                     }
                 }
@@ -625,7 +492,7 @@ T.Page {
                         var newType = beverageTypeCombo.values[index]
                         if (profileEditorPage.profile && profileEditorPage.profile.beverage_type !== newType) {
                             profileEditorPage.profile.beverage_type = newType
-                            profileEditorPage.uploadProfile()
+                            session.uploadProfile()
                         }
                     }
                     accessibleLabel: TranslationManager.translate("profileEditor.beverageType", "Beverage type")
@@ -662,7 +529,7 @@ T.Page {
                             profileEditorPage.profile.espresso_temperature = rounded
                         }
                     }
-                    onValueCommitted: profileEditorPage.uploadProfile()
+                    onValueCommitted: session.uploadProfile()
                 }
             }
 
@@ -678,7 +545,7 @@ T.Page {
                     StyledSwitch {
                         id: recommendedDoseSwitch
                         checked: profileEditorPage.profile ? !!profileEditorPage.profile.has_recommended_dose : false
-                        onToggled: { if (profileEditorPage.profile) { profileEditorPage.profile.has_recommended_dose = checked; profileEditorPage.uploadProfile() } }
+                        onToggled: { if (profileEditorPage.profile) { profileEditorPage.profile.has_recommended_dose = checked; session.uploadProfile() } }
                         accessibleName: TranslationManager.translate("profileEditor.toggleRecommendedDose", "Toggle recommended dose")
                     }
                 }
@@ -691,7 +558,7 @@ T.Page {
                         accessibleName: TranslationManager.translate("profileEditor.recommendedDose", "Recommended dose"); from: 5; to: 100; stepSize: 0.1; suffix: " g"
                         value: profileEditorPage.profile ? (profileEditorPage.profile.recommended_dose ?? 18) : 18
                         onValueModified: function(newValue) { if (profileEditorPage.profile) { profileEditorPage.profile.recommended_dose = Math.round(newValue * 10) / 10 } }
-                        onValueCommitted: profileEditorPage.uploadProfile()
+                        onValueCommitted: session.uploadProfile()
                     }
                 }
             }
@@ -763,7 +630,7 @@ T.Page {
                             profileEditorPage.profile.tank_desired_water_temperature = Math.round(Theme.displayToC(newValue))
                         }
                     }
-                    onValueCommitted: profileEditorPage.uploadProfile()
+                    onValueCommitted: session.uploadProfile()
                 }
             }
 
@@ -782,7 +649,7 @@ T.Page {
                             profileEditorPage.profile.preinfuse_frame_count = Math.round(newValue)
                         }
                     }
-                    onValueCommitted: profileEditorPage.uploadProfile()
+                    onValueCommitted: session.uploadProfile()
                 }
             }
 
@@ -808,7 +675,7 @@ T.Page {
                             profileEditorPage.publishProfile()
                         }
                     }
-                    onValueCommitted: profileEditorPage.uploadProfile()
+                    onValueCommitted: session.uploadProfile()
                 }
             }
 
@@ -834,7 +701,7 @@ T.Page {
                             profileEditorPage.publishProfile()
                         }
                     }
-                    onValueCommitted: profileEditorPage.uploadProfile()
+                    onValueCommitted: session.uploadProfile()
                 }
             }
 
@@ -855,7 +722,7 @@ T.Page {
                             profileEditorPage.applyRangeToAllSteps()
                         }
                     }
-                    onValueCommitted: profileEditorPage.uploadProfile()
+                    onValueCommitted: session.uploadProfile()
                 }
             }
 
@@ -876,7 +743,7 @@ T.Page {
                             profileEditorPage.applyRangeToAllSteps()
                         }
                     }
-                    onValueCommitted: profileEditorPage.uploadProfile()
+                    onValueCommitted: session.uploadProfile()
                 }
             }
 
@@ -896,14 +763,14 @@ T.Page {
         id: bottomBar
         transform: Translate { y: keyboardContainer.keyboardOffset }
         title: profileEditorPage.profile ? profileEditorPage.profile.title : TranslationManager.translate("profileEditor.profile", "Profile")
-        onBackClicked: profileEditorPage.handleBack()
+        onBackClicked: session.handleBack()
 
         // Read-only indicator
         Text {
             text: TranslationManager.translate("profileEditor.readOnly", "Read-Only")
             color: Theme.warningColor
             font: Theme.bodyFont
-            visible: profileEditorPage.sourceReadOnly
+            visible: session.sourceReadOnly
         }
 
         // Modified indicator
@@ -912,7 +779,7 @@ T.Page {
             fallback: "\u2022 Modified"
             color: Theme.modifiedIndicatorColor
             font: Theme.bodyFont
-            visible: profileEditorPage.profileModified && !profileEditorPage.sourceReadOnly
+            visible: profileEditorPage.profileModified && !session.sourceReadOnly
         }
         Rectangle { width: 1; height: Theme.scaled(30); color: bottomBar.contentColor; opacity: 0.3; visible: profileEditorPage.profile }
         Text {
@@ -943,14 +810,7 @@ T.Page {
             id: doneButton2
             text: TranslationManager.translate("profileEditor.doneButton", "Done")
             accessibleName: TranslationManager.translate("profileEditor.finishEditing", "Finish editing profile")
-            onClicked: {
-                profileEditorPage.flushPendingEdits()
-                if (profileEditorPage.profileModified) {
-                    exitDialog.open()
-                } else {
-                    AppShell.backRequested()
-                }
-            }
+            onClicked: session.handleBack()
             // White button with primary text for bottom bar
             background: Rectangle {
                 implicitWidth: Math.max(Theme.scaled(80), doneText.implicitWidth + Theme.scaled(32))
@@ -971,227 +831,6 @@ T.Page {
     }
 
     } // KeyboardAwareContainer
-
-    // Save As dialog - just title input, filename derived automatically
-    DecenzaDialog {
-        id: saveAsDialog
-        parent: Overlay.overlay
-        x: (parent.width - width) / 2
-        y: Theme.scaled(80)
-        width: Theme.scaled(400)
-        modal: true
-        padding: 0
-
-        background: Rectangle {
-            color: Theme.surfaceColor
-            radius: Theme.cardRadius
-            border.width: 1
-            border.color: Theme.borderColor
-        }
-
-        contentItem: ColumnLayout {
-            spacing: 0
-
-            Text {
-                text: TranslationManager.translate("profileEditor.saveProfileAs", "Save Profile As")
-                font: Theme.titleFont
-                color: Theme.textColor
-                Accessible.ignored: true
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.scaled(20)
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-            }
-
-            Text {
-                text: TranslationManager.translate("profileeditor.label.profiletitle", "Profile Title")
-                font: Theme.captionFont
-                color: Theme.textSecondaryColor
-                Accessible.ignored: true
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.scaled(10)
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-            }
-
-            StyledTextField {
-                id: saveAsTitleField
-                Accessible.name: TranslationManager.translate("profileEditor.profileName", "Profile name")
-                Layout.fillWidth: true
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-                Layout.topMargin: Theme.scaled(6)
-                text: profileEditorPage.profile ? profileEditorPage.profile.title : ""
-                font: Theme.bodyFont
-                color: Theme.textColor
-                leftPadding: Theme.scaled(12)
-                rightPadding: Theme.scaled(12)
-                topPadding: Theme.scaled(12)
-                bottomPadding: Theme.scaled(12)
-                background: Rectangle {
-                    color: Theme.backgroundColor
-                    radius: Theme.scaled(4)
-                    border.color: saveAsTitleField.activeFocus ? Theme.primaryColor : Theme.textSecondaryColor
-                    border.width: 1
-                }
-                onAccepted: saveAsDialog.doSave()
-            }
-
-            RowLayout {
-                spacing: Theme.scaled(10)
-                Layout.fillWidth: true
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-                Layout.topMargin: Theme.scaled(20)
-                Layout.bottomMargin: Theme.scaled(20)
-
-                AccessibleButton {
-                    text: TranslationManager.translate("profileEditor.cancel", "Cancel")
-                    accessibleName: TranslationManager.translate("profileEditor.cancelSave", "Cancel save")
-                    Layout.fillWidth: true
-                    onClicked: saveAsDialog.close()
-                }
-
-                AccessibleButton {
-                    text: TranslationManager.translate("profileEditor.save", "Save")
-                    accessibleName: TranslationManager.translate("profileEditor.saveProfile", "Save profile")
-                    primary: true
-                    Layout.fillWidth: true
-                    onClicked: saveAsDialog.doSave()
-                }
-            }
-        }
-
-        function doSave() {
-            Keyboard.commit()
-            const title = saveAsTitleField.text.trim()
-            if (!title || profileEditorPage.pendingWriteRequestId) return
-            profileEditorPage.saveProfileAs(title)
-        }
-
-        onOpened: {
-            saveAsTitleField.text = profileEditorPage.profile ? profileEditorPage.profile.title : ""
-            saveAsTitleField.forceActiveFocus()
-        }
-    }
-
-    DecenzaDialog {
-        id: overwriteDialog
-        parent: Overlay.overlay
-        x: (parent.width - width) / 2
-        y: Theme.scaled(80)
-        width: Math.min(parent.width - Theme.scaled(40), Theme.scaled(400))
-        modal: true
-        title: TranslationManager.translate("profileEditor.profileExists", "Profile Exists")
-        standardButtons: Dialog.NoButton
-        contentItem: ColumnLayout {
-            spacing: Theme.scaled(12)
-            Text {
-                text: TranslationManager.translate("profileeditor.dialog.overwriteconfirm", "A profile with this name already exists.\\nDo you want to overwrite it?")
-                font: Theme.bodyFont
-                color: Theme.textSecondaryColor
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                AccessibleButton {
-                    text: TranslationManager.translate("profileEditor.no", "No")
-                    accessibleName: text
-                    Layout.fillWidth: true
-                    onClicked: overwriteDialog.close()
-                }
-                AccessibleButton {
-                    text: TranslationManager.translate("profileEditor.yes", "Yes")
-                    accessibleName: text
-                    destructive: true
-                    Layout.fillWidth: true
-                    onClicked: {
-                        overwriteDialog.close()
-                        profileEditorPage.saveProfileAs(profileEditorPage.pendingSaveAsTitle,
-                                                         profileEditorPage.pendingOverwriteRevision)
-                    }
-                }
-            }
-        }
-    }
-
-    // Save error dialog
-    DecenzaDialog {
-        id: saveErrorDialog
-        parent: Overlay.overlay
-        x: (parent.width - width) / 2
-        y: Theme.scaled(80)
-        width: Theme.scaled(350)
-        modal: true
-        padding: 0
-
-        background: Rectangle {
-            color: Theme.surfaceColor
-            radius: Theme.cardRadius
-            border.width: 1
-            border.color: Theme.borderColor
-        }
-
-        contentItem: ColumnLayout {
-            spacing: 0
-
-            Text {
-                text: TranslationManager.translate("profileEditor.saveError", "Save Failed")
-                font: Theme.titleFont
-                color: Theme.textColor
-                Accessible.ignored: true
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.scaled(20)
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-            }
-
-            Text {
-                text: profileEditorPage.saveErrorDetail
-                    ? TranslationManager.translate("profileeditor.dialog.saveerror", "Could not save the profile. Please try again or use Save As with a different name.") + "\n" + profileEditorPage.saveErrorDetail
-                    : TranslationManager.translate("profileeditor.dialog.saveerror", "Could not save the profile. Please try again or use Save As with a different name.")
-                font: Theme.bodyFont
-                color: Theme.textSecondaryColor
-                wrapMode: Text.Wrap
-                Accessible.ignored: true
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.scaled(10)
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-                Layout.bottomMargin: Theme.scaled(20)
-            }
-
-            AccessibleButton {
-                text: TranslationManager.translate("profileEditor.ok", "OK")
-                accessibleName: TranslationManager.translate("profileEditor.dismissError", "Dismiss error")
-                Layout.fillWidth: true
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-                Layout.bottomMargin: Theme.scaled(20)
-                onClicked: saveErrorDialog.close()
-            }
-        }
-        onClosed: {
-            if (profileEditorPage.reopenExitAfterError && profileEditorPage.profileModified) {
-                profileEditorPage.reopenExitAfterError = false
-                exitDialog.open()
-            }
-        }
-    }
-
-    // Exit dialog for unsaved changes
-    UnsavedChangesDialog {
-        id: exitDialog
-        itemType: "profile"
-        canSave: profileEditorPage.originalProfileName !== "" && !profileEditorPage.sourceReadOnly
-        showTry: true
-        onLeaveCancelled: AppShell.browserBackCancelled()
-        onDiscardClicked: AppShell.backRequested()
-        onTryClicked: profileEditorPage.tryProfile()
-        onSaveAsClicked: saveAsDialog.open()
-        onSaveClicked: profileEditorPage.saveProfile()
-    }
 
     // No selection placeholder
     Component {
@@ -1254,7 +893,7 @@ T.Page {
                         color: Theme.textColor
                         leftPadding: Theme.scaled(12); rightPadding: Theme.scaled(12); topPadding: Theme.scaled(10); bottomPadding: Theme.scaled(10)
                         background: Rectangle { color: Theme.backgroundColor; radius: Theme.scaled(4); border.color: parent.activeFocus ? Theme.primaryColor : Theme.borderColor; border.width: 1 }
-                        onEditingFinished: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0 && profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].name !== text) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].name = text; profileEditorPage.uploadProfile() } }
+                        onEditingFinished: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0 && profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].name !== text) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].name = text; session.uploadProfile() } }
                     }
                 }
 
@@ -1269,7 +908,7 @@ T.Page {
                 }
 
                 // Temperature
-                ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("profileEditor.stepTemperature", "Step temperature"); from: Theme.cToDisplay(70); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(stepEditorScroll.step ? stepEditorScroll.step.temperature : 93); onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].temperature = Math.round(Theme.displayToC(newValue) * 10) / 10 } }; onValueCommitted: profileEditorPage.uploadProfile() }
+                ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("profileEditor.stepTemperature", "Step temperature"); from: Theme.cToDisplay(70); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(stepEditorScroll.step ? stepEditorScroll.step.temperature : 93); onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].temperature = Math.round(Theme.displayToC(newValue) * 10) / 10 } }; onValueCommitted: session.uploadProfile() }
 
                 // Sensor toggle
                 Text { text: TranslationManager.translate("profileEditor.sensor", "Sensor"); font: Theme.captionFont; color: Theme.textSecondaryColor }
@@ -1284,7 +923,7 @@ T.Page {
                         Accessible.role: Accessible.Button; Accessible.name: "Sensor: Coffee"; Accessible.focusable: true
                         Accessible.onPressAction: sensorCoffeeArea.clicked(null)
                         Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.coffee", "Coffee"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.sensor !== "water" ? Theme.primaryContrastColor : Theme.textSecondaryColor; Accessible.ignored: true }
-                        MouseArea { id: sensorCoffeeArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].sensor = "coffee"; profileEditorPage.uploadProfile() } } }
+                        MouseArea { id: sensorCoffeeArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].sensor = "coffee"; session.uploadProfile() } } }
                     }
                     Rectangle {
                         Layout.fillWidth: true; Layout.preferredHeight: Theme.scaled(28)
@@ -1294,7 +933,7 @@ T.Page {
                         Accessible.role: Accessible.Button; Accessible.name: "Sensor: Water"; Accessible.focusable: true
                         Accessible.onPressAction: sensorWaterArea.clicked(null)
                         Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.water", "Water"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.sensor === "water" ? Theme.primaryContrastColor : Theme.textSecondaryColor; Accessible.ignored: true }
-                        MouseArea { id: sensorWaterArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].sensor = "water"; profileEditorPage.uploadProfile() } } }
+                        MouseArea { id: sensorWaterArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].sensor = "water"; session.uploadProfile() } } }
                     }
                 }
 
@@ -1325,7 +964,7 @@ T.Page {
                         // across would hand the user a limit they never chose, in a unit they never
                         // chose — 6 bar silently becoming 6 mL/s. Reset to the step's own default
                         // (de1app enforce_pressure_step_flow_limit, de1_skin_settings.tcl:797).
-                        MouseArea { id: goalPressureArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { let s = profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex]; if (s.pump !== "pressure") { s.pump = "pressure"; s.max_flow_or_pressure = editorDraft.defaultPressureFlowLimit } profileEditorPage.uploadProfile() } } }
+                        MouseArea { id: goalPressureArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { let s = profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex]; if (s.pump !== "pressure") { s.pump = "pressure"; s.max_flow_or_pressure = editorDraft.defaultPressureFlowLimit } session.uploadProfile() } } }
                     }
                     Rectangle {
                         Layout.fillWidth: true; Layout.preferredHeight: Theme.scaled(28)
@@ -1338,7 +977,7 @@ T.Page {
                         // Mirror of the pressure handler above: a flow step's limiter is a PRESSURE
                         // limit, and off is legal there, so the carried-over flow limit clears
                         // rather than being reinterpreted as bar.
-                        MouseArea { id: goalFlowArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { let s = profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex]; if (s.pump !== "flow") { s.pump = "flow"; s.max_flow_or_pressure = 0 } profileEditorPage.uploadProfile() } } }
+                        MouseArea { id: goalFlowArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { let s = profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex]; if (s.pump !== "flow") { s.pump = "flow"; s.max_flow_or_pressure = 0 } session.uploadProfile() } } }
                     }
                 }
 
@@ -1360,7 +999,7 @@ T.Page {
                             }
                         }
                     }
-                    onValueCommitted: profileEditorPage.uploadProfile()
+                    onValueCommitted: session.uploadProfile()
                 }
 
                 // Transition toggle
@@ -1376,7 +1015,7 @@ T.Page {
                         Accessible.role: Accessible.Button; Accessible.name: "Transition: Fast"; Accessible.focusable: true
                         Accessible.onPressAction: transitionFastArea.clicked(null)
                         Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.fast", "Fast"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.transition !== "smooth" ? Theme.primaryContrastColor : Theme.textSecondaryColor; Accessible.ignored: true }
-                        MouseArea { id: transitionFastArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].transition = "fast"; profileEditorPage.uploadProfile() } } }
+                        MouseArea { id: transitionFastArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].transition = "fast"; session.uploadProfile() } } }
                     }
                     Rectangle {
                         Layout.fillWidth: true; Layout.preferredHeight: Theme.scaled(28)
@@ -1386,7 +1025,7 @@ T.Page {
                         Accessible.role: Accessible.Button; Accessible.name: "Transition: Smooth"; Accessible.focusable: true
                         Accessible.onPressAction: transitionSmoothArea.clicked(null)
                         Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.smooth", "Smooth"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.transition === "smooth" ? Theme.primaryContrastColor : Theme.textSecondaryColor; Accessible.ignored: true }
-                        MouseArea { id: transitionSmoothArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].transition = "smooth"; profileEditorPage.uploadProfile() } } }
+                        MouseArea { id: transitionSmoothArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].transition = "smooth"; session.uploadProfile() } } }
                     }
                 }
 
@@ -1402,15 +1041,15 @@ T.Page {
 
                 // Max duration
                 Text { text: TranslationManager.translate("profileEditor.maxDuration", "Max duration"); font: Theme.captionFont; color: Theme.textSecondaryColor }
-                ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("profileEditor.maxDuration", "Max duration"); from: 0; to: 120; stepSize: 1; suffix: " s"; displayText: stepEditorScroll.step && stepEditorScroll.step.seconds === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: stepEditorScroll.step ? stepEditorScroll.step.seconds : 30; onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].seconds = Math.round(newValue) } }; onValueCommitted: profileEditorPage.uploadProfile() }
+                ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("profileEditor.maxDuration", "Max duration"); from: 0; to: 120; stepSize: 1; suffix: " s"; displayText: stepEditorScroll.step && stepEditorScroll.step.seconds === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: stepEditorScroll.step ? stepEditorScroll.step.seconds : 30; onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].seconds = Math.round(newValue) } }; onValueCommitted: session.uploadProfile() }
 
                 // Max volume
                 Text { text: TranslationManager.translate("profileEditor.maxVolume", "Volume"); font: Theme.captionFont; color: Theme.flowColor }
-                ValueInput { Layout.fillWidth: true; valueColor: Theme.flowColor; accessibleName: TranslationManager.translate("profileEditor.maxVolume.accessible", "Max volume"); from: 0; to: 500; stepSize: 1; suffix: " mL"; displayText: stepEditorScroll.step && (stepEditorScroll.step.volume || 0) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: stepEditorScroll.step ? (stepEditorScroll.step.volume || 0) : 0; onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].volume = Math.round(newValue) } }; onValueCommitted: profileEditorPage.uploadProfile() }
+                ValueInput { Layout.fillWidth: true; valueColor: Theme.flowColor; accessibleName: TranslationManager.translate("profileEditor.maxVolume.accessible", "Max volume"); from: 0; to: 500; stepSize: 1; suffix: " mL"; displayText: stepEditorScroll.step && (stepEditorScroll.step.volume || 0) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: stepEditorScroll.step ? (stepEditorScroll.step.volume || 0) : 0; onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].volume = Math.round(newValue) } }; onValueCommitted: session.uploadProfile() }
 
                 // Max weight (independent, app-side exit)
                 Text { text: TranslationManager.translate("profileEditor.maxWeight", "Weight"); font: Theme.captionFont; color: Theme.weightColor }
-                ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("profileEditor.maxWeight.accessible", "Max weight"); from: 0; to: 500; stepSize: 0.1; suffix: " g"; displayText: stepEditorScroll.step && (stepEditorScroll.step.exit_weight || 0) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: stepEditorScroll.step ? (stepEditorScroll.step.exit_weight || 0) : 0; onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_weight = Math.round(newValue * 10) / 10 } }; onValueCommitted: profileEditorPage.uploadProfile() }
+                ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("profileEditor.maxWeight.accessible", "Max weight"); from: 0; to: 500; stepSize: 0.1; suffix: " g"; displayText: stepEditorScroll.step && (stepEditorScroll.step.exit_weight || 0) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: stepEditorScroll.step ? (stepEditorScroll.step.exit_weight || 0) : 0; onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_weight = Math.round(newValue * 10) / 10 } }; onValueCommitted: session.uploadProfile() }
 
                 // Flow/Pressure limit (opposite of goal in section 2)
                 Text { text: stepEditorScroll.step && stepEditorScroll.step.pump === "pressure" ? TranslationManager.translate("profileEditor.maxFlow", "Flow limit") : TranslationManager.translate("profileEditor.maxPressure", "Pressure limit"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.pump === "pressure" ? Theme.flowColor : Theme.pressureColor }
@@ -1427,7 +1066,7 @@ T.Page {
                     displayText: { var val = stepEditorScroll.step ? (stepEditorScroll.step.max_flow_or_pressure || 0) : 0; return (val === 0 && !(stepEditorScroll.step && stepEditorScroll.step.pump === "pressure")) ? TranslationManager.translate("profileEditor.off", "off") : "" }
                     value: stepEditorScroll.step ? (stepEditorScroll.step.max_flow_or_pressure || 0) : 0
                     onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].max_flow_or_pressure = Math.round(newValue * 100) / 100 } }
-                    onValueCommitted: profileEditorPage.uploadProfile()
+                    onValueCommitted: session.uploadProfile()
                 }
 
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderColor }
@@ -1442,7 +1081,7 @@ T.Page {
                     StyledSwitch {
                         id: exitIfSwitch
                         checked: stepEditorScroll.step ? stepEditorScroll.step.exit_if : false
-                        onToggled: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_if = checked; profileEditorPage.uploadProfile() } }
+                        onToggled: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_if = checked; session.uploadProfile() } }
                         accessibleName: TranslationManager.translate("profileEditor.moveOnIfConditionMet", "Move on if condition met")
                     }
                 }
@@ -1461,7 +1100,7 @@ T.Page {
                         contentItem: Text { text: exitTypeCombo.displayText; font: Theme.bodyFont; color: Theme.textColor; leftPadding: Theme.scaled(10); verticalAlignment: Text.AlignVCenter }
                         background: Rectangle { implicitHeight: Theme.scaled(36); color: Theme.backgroundColor; radius: Theme.scaled(6); border.width: 1; border.color: Theme.borderColor }
                         currentIndex: { if (!stepEditorScroll.step) return 0; switch (stepEditorScroll.step.exit_type) { case "pressure_over": return 0; case "pressure_under": return 1; case "flow_over": return 2; case "flow_under": return 3; default: return 0 } }
-                        onActivated: function(index) { if (!profileEditorPage.profile || profileEditorPage.selectedStepIndex < 0) return; var types = ["pressure_over", "pressure_under", "flow_over", "flow_under"]; profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_type = types[index]; profileEditorPage.uploadProfile() }
+                        onActivated: function(index) { if (!profileEditorPage.profile || profileEditorPage.selectedStepIndex < 0) return; var types = ["pressure_over", "pressure_under", "flow_over", "flow_under"]; profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_type = types[index]; session.uploadProfile() }
                     }
 
                     // Exit value slider
@@ -1484,7 +1123,7 @@ T.Page {
                                 case "flow_under": profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_flow_under = val; break
                             }
                         }
-                        onValueCommitted: profileEditorPage.uploadProfile()
+                        onValueCommitted: session.uploadProfile()
                     }
                 }
 
@@ -1504,7 +1143,7 @@ T.Page {
                         placeholder: TranslationManager.translate("profileEditor.popupMessagePlaceholder", "e.g., Swirl now, $weight")
                         leftPadding: Theme.scaled(12); rightPadding: Theme.scaled(12); topPadding: Theme.scaled(10); bottomPadding: Theme.scaled(10)
                         background: Rectangle { color: Theme.backgroundColor; radius: Theme.scaled(4); border.color: parent.activeFocus ? Theme.primaryColor : Theme.borderColor; border.width: 1 }
-                        onEditingFinished: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].popup = text; profileEditorPage.uploadProfile() } }
+                        onEditingFinished: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].popup = text; session.uploadProfile() } }
                     }
                 }
 
@@ -1594,7 +1233,7 @@ T.Page {
             Keyboard.commit()
             if (profileEditorPage.profile && nameField.text.length > 0) {
                 profileEditorPage.profile.title = nameField.text
-                profileEditorPage.uploadProfile()
+                session.uploadProfile()
             }
             profileNameDialog.close()
         }
@@ -1652,7 +1291,7 @@ T.Page {
         // Insert after selected frame, or at end
         var insertIndex = selectedStepIndex >= 0 ? selectedStepIndex + 1 : profile.steps.length
         profile.steps.splice(insertIndex, 0, newStep)
-        uploadProfile()
+        session.uploadProfile()
         selectedStepIndex = insertIndex
     }
 
@@ -1665,7 +1304,7 @@ T.Page {
         copy.name = original.name + " (copy)"
 
         profile.steps.splice(index + 1, 0, copy)
-        uploadProfile()
+        session.uploadProfile()
         selectedStepIndex = index + 1
     }
 
@@ -1677,7 +1316,7 @@ T.Page {
         if (selectedStepIndex >= profile.steps.length) {
             selectedStepIndex = profile.steps.length - 1
         }
-        uploadProfile()
+        session.uploadProfile()
     }
 
     function moveStep(fromIndex, toIndex) {
@@ -1686,7 +1325,7 @@ T.Page {
 
         var step = profile.steps.splice(fromIndex, 1)[0]
         profile.steps.splice(toIndex, 0, step)
-        uploadProfile()
+        session.uploadProfile()
         selectedStepIndex = toIndex
 
         // Announce the move for screen readers
@@ -1697,28 +1336,11 @@ T.Page {
         }
     }
 
-    function loadCurrentProfile() {
-        if (profile || detailRequestId) return
-        profile = null
-        sourceRouteFilename = editorEntryFilename || ""
-        sourceRevision = ""
-        originalProfileName = ""
-        if (editorEntryIsNew) {
-            const title = editorEntryTitle || TranslationManager.translate("profileEditor.title", "Profile Editor")
-            editorDraft.createNewProfile(editorEntryType || "advanced", title)
-            profile = editorDraft.profile
-            selectedStepIndex = -1
-            return
-        }
-        detailRequestId = sourceRouteFilename
-            ? ProfileService.requestProfileDetail(sourceRouteFilename)
-            : ProfileService.requestCurrentProfile()
-    }
-
     StackView.onActivated: {
         lastAnnouncedFrame = null  // Reset for fresh announcements
-        loadCurrentProfile()
+        session.loadCurrentProfile()
     }
+
 
     function announceProfileInfo() {
         if (typeof AccessibilityManager === "undefined" || AccessibilityManager === null || !AccessibilityManager.enabled) return
