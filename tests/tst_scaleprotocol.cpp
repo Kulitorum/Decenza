@@ -1930,9 +1930,9 @@ private slots:
         for (const QByteArray& frame : std::as_const(transport->m_writes)) {
             const QByteArray hex = frame.toHex(' ');
             QVERIFY2(frame.size() >= 8 && frame.startsWith(QByteArray::fromHex("A55A")), hex);
-            const auto* d = reinterpret_cast<const uint8_t*>(frame.constData());
-            QVERIFY2(((d[4] << 8) | d[5]) == frame.size() - 8, hex);
-            const quint16 sent = static_cast<quint16>((d[frame.size() - 2] << 8) | d[frame.size() - 1]);
+            const auto byte = [&frame](qsizetype i) { return quint8(frame.at(i)); };
+            QVERIFY2(((byte(4) << 8) | byte(5)) == frame.size() - 8, hex);
+            const quint16 sent = static_cast<quint16>((byte(frame.size() - 2) << 8) | byte(frame.size() - 1));
             QVERIFY2(sent == timemoreCrc(frame.chopped(2)), hex);
         }
         QCOMPARE(transport->m_writes.at(3), QByteArray::fromHex("A55A030D000064D1"));  // tare
