@@ -30,6 +30,11 @@ namespace {
     // Cmd 0x08 is not in the published table. Timemore's own app writes it (HCI
     // snoop) and the Dot accepts it (Sofronio/decaid-timemore-dot, on hardware).
     const QByteArray CMD_MODE_STANDARD = QByteArray::fromHex("A55A030800020100EB31");
+
+    // Not constData()[i]: that can point at QByteArray's 1-byte _empty
+    // (qbytearray.h:663-670), and GCC under ASan then rejects a constant index
+    // past it as -Werror=array-bounds. at() reads the buffer itself (:646-647).
+    quint8 byteAt(const QByteArray& bytes, qsizetype i) { return quint8(bytes.at(i)); }
 }
 
 TimemoreScale::TimemoreScale(ScaleBleTransport* transport, QObject* parent)
@@ -172,9 +177,8 @@ void TimemoreScale::onCharacteristicChanged(const QBluetoothUuid& characteristic
     // partial frame over and take every complete one.
     m_buffer.append(value);
     while (m_buffer.size() >= kHeaderSize) {
-        const auto* d = reinterpret_cast<const uint8_t*>(m_buffer.constData());
-        const qsizetype payloadSize = (d[4] << 8) | d[5];
-        if (d[0] != 0xA5 || d[1] != 0x5A || payloadSize > kMaxPayload) {
+        const qsizetype payloadSize = (byteAt(m_buffer, 4) << 8) | byteAt(m_buffer, 5);
+        if (byteAt(m_buffer, 0) != 0xA5 || byteAt(m_buffer, 1) != 0x5A || payloadSize > kMaxPayload) {
             // Once before the first frame, where joining mid-frame is harmless, and
             // once after it, where a skip means frames that differ from the spec.
             const bool afterFirstFrame = !m_seenFrameKinds.isEmpty();
@@ -202,29 +206,30 @@ void TimemoreScale::onCharacteristicChanged(const QBluetoothUuid& characteristic
 // The CRC is not checked: the Dot sends 00 00 there on notifications
 // (Sofronio/decaid-timemore-dot, observed on hardware).
 void TimemoreScale::handleFrame(const QByteArray& frame) {
-    const auto* d = reinterpret_cast<const uint8_t*>(frame.constData());
-    const uint8_t* payload = d + kHeaderSize;
+    const quint8 opcode = byteAt(frame, 2);
+    const quint8 cmd = byteAt(frame, 3);
+    const auto payload = [&frame](qsizetype i) { return byteAt(frame, kHeaderSize + i); };
     const qsizetype payloadSize = frame.size() - kHeaderSize - kCrcSize;
 
     // The first frame of each kind, once per connection, records what this Dot
     // really sends, the commands the driver ignores included.
-    const quint16 kind = quint16(d[2] << 8 | d[3]);
+    const quint16 kind = quint16(opcode << 8 | cmd);
     if (!m_seenFrameKinds.contains(kind)) {
         m_seenFrameKinds.insert(kind);
         TIMEMORE_LOG(QString("First frame of opcode %1 cmd %2: %3")
-                         .arg(d[2], 2, 16, QChar('0')).arg(d[3], 2, 16, QChar('0'))
+                         .arg(opcode, 2, 16, QChar('0')).arg(cmd, 2, 16, QChar('0'))
                          .arg(QString::fromLatin1(frame.toHex(' '))));
     }
 
     // Weight and battery by cmd alone: battery comes as a notify and as a read
     // reply, and neither has a write.
-    if (d[3] == kCmdWeight && payloadSize >= 4) {
+    if (cmd == kCmdWeight && payloadSize >= 4) {
         if (m_unitIsOunces) return;  // unfed: the watchdog re-enables, and init sends grams again
         m_watchdog.feed();
-        const qint32 tenthsOfGram = qFromBigEndian<qint32>(payload);
+        const qint32 tenthsOfGram = qFromBigEndian<qint32>(frame.cbegin() + kHeaderSize);
         setWeight(tenthsOfGram / 10.0);
-    } else if (d[3] == kCmdBattery && payloadSize >= 2) {
-        const uint8_t percent = payload[1];  // payload[0] is the bar count
+    } else if (cmd == kCmdBattery && payloadSize >= 2) {
+        const quint8 percent = payload(1);  // payload(0) is the bar count
         if (percent <= 100) {
             setBatteryLevel(percent);
         } else if (!m_badBatteryLogged) {
@@ -232,10 +237,10 @@ void TimemoreScale::handleFrame(const QByteArray& frame) {
             TIMEMORE_WARN(QString("Battery byte out of range: %1 (frame %2)")
                               .arg(percent).arg(QString::fromLatin1(frame.toHex(' '))));
         }
-    } else if (d[3] == kCmdUnit && payloadSize >= 1) {
+    } else if (cmd == kCmdUnit && payloadSize >= 1) {
         // A write's reply is 01 on success, and the only unit write sent is grams.
-        const bool isWriteReply = d[2] == kOpWrite;
-        const bool inGrams = isWriteReply ? payload[0] == 0x01 : payload[0] == 0x00;
+        const bool isWriteReply = opcode == kOpWrite;
+        const bool inGrams = isWriteReply ? payload(0) == 0x01 : payload(0) == 0x00;
         if (inGrams && m_unitIsOunces) {
             TIMEMORE_INFO("Scale back in grams");
             m_unitIsOunces = false;
