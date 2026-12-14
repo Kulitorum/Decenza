@@ -1911,6 +1911,10 @@ private slots:
         TimemoreScale scale(transport);
         connectTimemore(transport);
         QCOMPARE(transport->m_writes.size(), 3);  // grams, mode, battery read
+        // Not connected until weight flows, so the no-scale shot abort still sees a dead feed.
+        QVERIFY(!scale.isConnected());
+        transport->fakeCharacteristicChanged(Scale::Generic::STATUS, buildTimemoreWeight(0.0));
+        QVERIFY(scale.isConnected());
 
         scale.tare();
         scale.startTimer();
@@ -1954,8 +1958,33 @@ private slots:
         // A read reply (opcode 02): 3 bars, 64 %.
         transport->fakeCharacteristicChanged(Scale::Generic::STATUS,
                                              buildTimemoreFrame(0x02, 0x05, QByteArray::fromHex("0340")));
-
         QCOMPARE(scale.batteryLevel(), 64);
+
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Battery byte out of range: 120"));
+        transport->fakeCharacteristicChanged(Scale::Generic::STATUS,
+                                             buildTimemoreFrame(0x01, 0x05, QByteArray::fromHex("0378")));
+        QCOMPARE(scale.batteryLevel(), 64);
+    }
+
+    // The unit button on the scale changes what the weight field means, and an
+    // ounce value read as grams never reaches a stop-at-weight target.
+    void timemoreOuncesAreNeverReadAsGrams() {
+        auto* transport = new MockScaleBleTransport;
+        TimemoreScale scale(transport);
+        connectTimemore(transport);
+        auto feed = [transport](const QByteArray& frame) {
+            transport->fakeCharacteristicChanged(Scale::Generic::STATUS, frame);
+        };
+        feed(buildTimemoreWeight(36.0));
+
+        feed(buildTimemoreFrame(0x01, 0x06, QByteArray::fromHex("01")));  // unit notify: oz
+        QCOMPARE(transport->m_writes.last(), QByteArray::fromHex("A55A0306000100E8A7"));
+        feed(buildTimemoreWeight(1.3));
+        QCOMPARE(scale.weight(), 36.0);
+
+        feed(buildTimemoreFrame(0x03, 0x06, QByteArray::fromHex("01")));  // grams write succeeded
+        feed(buildTimemoreWeight(36.4));
+        QCOMPARE(scale.weight(), 36.4);
     }
 
     void timemoreFramesAreFoundAcrossNotificationBoundaries() {

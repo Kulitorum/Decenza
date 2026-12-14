@@ -4,6 +4,7 @@
 #include <QtEndian>
 
 #define TIMEMORE_LOG(msg)  SCALE_LOG("TimemoreScale", msg)
+#define TIMEMORE_INFO(msg) SCALE_INFO("TimemoreScale", msg)
 #define TIMEMORE_WARN(msg) SCALE_WARN("TimemoreScale", msg)
 
 // Timemore's published protocol, "Black Mirror SCALE BLE Protocol" v1.0.3
@@ -15,8 +16,10 @@ namespace {
     constexpr qsizetype kCrcSize = 2;
     constexpr qsizetype kMaxPayload = 64;  // the longest documented payload is 16 bytes
 
+    constexpr uint8_t kOpWrite = 0x03;
     constexpr uint8_t kCmdWeight = 0x01;
     constexpr uint8_t kCmdBattery = 0x05;
+    constexpr uint8_t kCmdUnit = 0x06;
 
     const QByteArray CMD_TARE         = QByteArray::fromHex("A55A030D000064D1");
     const QByteArray CMD_TIMER_START  = QByteArray::fromHex("A55A03020001011867");
@@ -56,6 +59,7 @@ TimemoreScale::TimemoreScale(ScaleBleTransport* transport, QObject* parent)
 }
 
 TimemoreScale::~TimemoreScale() {
+    m_watchdog.stop();
     if (m_transport) {
         m_transport->disconnectFromDevice();
     }
@@ -69,8 +73,7 @@ void TimemoreScale::connectToDevice(const QBluetoothDeviceInfo& device) {
 
     m_name = device.name();
     m_serviceFound = false;
-    m_characteristicsReady = false;
-    m_buffer.clear();
+    resetLinkState();
 
     TIMEMORE_LOG(QString("Connecting to %1 (%2)")
                  .arg(device.name())
@@ -86,12 +89,22 @@ void TimemoreScale::onTransportConnected() {
 
 void TimemoreScale::onTransportDisconnected() {
     TIMEMORE_LOG(DECENZA_BLE_MSG_TRANSPORT_DISCONNECTED);  // ScaleDevice reports the drop
+    resetLinkState();
     setConnected(false);
 }
 
 void TimemoreScale::onTransportError(const QString& message) {
     TIMEMORE_WARN(QString("Transport error: %1").arg(message));
+    resetLinkState();
     setConnected(false);
+}
+
+void TimemoreScale::resetLinkState() {
+    m_watchdog.stop();
+    m_characteristicsReady = false;
+    m_buffer.clear();
+    m_unitIsOunces = false;
+    m_badBatteryLogged = false;
 }
 
 void TimemoreScale::onServiceDiscovered(const QBluetoothUuid& uuid) {
@@ -118,9 +131,15 @@ void TimemoreScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& ser
         return;
     }
 
-    TIMEMORE_LOG("Characteristics discovered, enabling notifications");
+    TIMEMORE_LOG("Characteristics discovered");
     m_characteristicsReady = true;
-    setConnected(true);
+    enableNotifications();
+    m_watchdog.start();  // reports connected on the first weight frame
+}
+
+void TimemoreScale::enableNotifications() {
+    if (!m_transport || !m_characteristicsReady) return;
+    TIMEMORE_LOG("Enabling notifications");
     m_transport->enableNotifications(Scale::Generic::SERVICE, Scale::Generic::STATUS);
 }
 
@@ -163,12 +182,34 @@ void TimemoreScale::handleFrame(const QByteArray& frame) {
     const uint8_t* payload = d + kHeaderSize;
     const qsizetype payloadSize = frame.size() - kHeaderSize - kCrcSize;
 
-    // By cmd alone: battery comes as a notify and as a read reply, and neither cmd has a write.
+    // Weight and battery by cmd alone: battery comes as a notify and as a read
+    // reply, and neither has a write.
     if (d[3] == kCmdWeight && payloadSize >= 4) {
+        if (m_unitIsOunces) return;  // unfed: the watchdog re-enables, and init sends grams again
+        m_watchdog.feed();
         const qint32 tenthsOfGram = qFromBigEndian<qint32>(payload);
         setWeight(tenthsOfGram / 10.0);
-    } else if (d[3] == kCmdBattery && payloadSize >= 2 && payload[1] <= 100) {
-        setBatteryLevel(payload[1]);  // payload[0] is the bar count
+    } else if (d[3] == kCmdBattery && payloadSize >= 2) {
+        const uint8_t percent = payload[1];  // payload[0] is the bar count
+        if (percent <= 100) {
+            setBatteryLevel(percent);
+        } else if (!m_badBatteryLogged) {
+            m_badBatteryLogged = true;
+            TIMEMORE_WARN(QString("Battery byte out of range: %1 (frame %2)")
+                              .arg(percent).arg(QString::fromLatin1(frame.toHex(' '))));
+        }
+    } else if (d[3] == kCmdUnit && payloadSize >= 1) {
+        // A write's reply is 01 on success, and the only unit write sent is grams.
+        const bool isWriteReply = d[2] == kOpWrite;
+        const bool inGrams = isWriteReply ? payload[0] == 0x01 : payload[0] == 0x00;
+        if (inGrams && m_unitIsOunces) {
+            TIMEMORE_INFO("Scale back in grams");
+            m_unitIsOunces = false;
+        } else if (!inGrams && !isWriteReply && !m_unitIsOunces) {
+            TIMEMORE_INFO("Scale switched to ounces, setting it back to grams");
+            m_unitIsOunces = true;
+            sendCommand(CMD_UNIT_GRAMS);
+        }
     }
 }
 
