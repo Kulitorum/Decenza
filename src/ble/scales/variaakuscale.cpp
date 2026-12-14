@@ -27,6 +27,10 @@ VariaAkuScale::VariaAkuScale(ScaleBleTransport* transport, QObject* parent)
                 this, &VariaAkuScale::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &VariaAkuScale::onCharacteristicChanged);
+        connect(m_transport, &ScaleBleTransport::notificationsIssued, this,
+                [this](const QBluetoothUuid& uuid) {
+                    if (uuid == Scale::VariaAku::STATUS) m_watchdog.enableIssued();
+                });
     }
 }
 
@@ -102,8 +106,8 @@ void VariaAkuScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& ser
 
     m_characteristicsReady = true;
 
+    m_watchdog.armOnIssue();  // reports connected on the first weight frame
     enableNotifications();
-    m_watchdog.start();  // reports connected on the first weight frame
 }
 
 void VariaAkuScale::enableNotifications() {

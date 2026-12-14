@@ -88,11 +88,13 @@ MouseArea {
         }
     }
 
-    onReleased: {
+    onReleased: (mouse) => {
         longPressTimer.stop()
         _isPressed = false
 
-        if (_longPressTriggered) {
+        // A press that slid off the area is not a tap: isClick is false once it left
+        // (qquickmousearea.cpp:1254, the same test clicked() uses).
+        if (_longPressTriggered || !mouse.isClick) {
             return
         }
 

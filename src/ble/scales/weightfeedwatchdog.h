@@ -22,7 +22,16 @@ public:
         QObject::connect(&m_stallTimer, &QTimer::timeout, &m_stallTimer, [this] { onStall(); });
     }
 
-    // Call after the notification enable.
+    // Call when the enable is submitted; the watchdog starts once it reaches the radio
+    // (enableIssued()). The shared GATT queue can hold an enable past the 1 s retry, which
+    // would then send a second CCCD write. An enable that never goes out leaves the scale
+    // unconnected, which BLEManager's connection timeout tears down.
+    void armOnIssue() { m_armPending = true; }
+    void enableIssued() {
+        if (!m_armPending) return;
+        m_armPending = false;
+        start();
+    }
     void start() {
         m_retries = 0;
         m_framesSeen = false;
@@ -46,6 +55,7 @@ public:
     }
 
     void stop() {
+        m_armPending = false;
         m_retryTimer.stop();
         m_stallTimer.stop();
         m_framesSeen = false;
@@ -53,6 +63,7 @@ public:
     }
 
 private:
+    bool m_armPending = false;
     static constexpr int kRetryMs = 1000;
     static constexpr int kStallMs = 2000;
 
