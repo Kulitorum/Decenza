@@ -113,14 +113,17 @@ LayoutWidgetItem {
         padding: Theme.spacingMedium
         closePolicy: Popup.CloseOnPressOutside
 
-        // Open on the first (most recent) page.
-        onAboutToShow: root.pager.pageIndex = 0
+        onAboutToShow: {
+            HomePresetActions.barPopupOpening(presetPopup)
+            root.pager.pageIndex = 0 // Open on the first (most recent) page.
+        }
         onOpened: {
             updatePanelClearance()
             root.popupOpened()
         }
         onClosed: {
-            if (root.idlePage) root.idlePage.releasePanelClearance()
+            if (HomePresetActions.barPopupClosed(presetPopup) && root.idlePage)
+                root.idlePage.releasePanelClearance()
             root.popupClosed()
         }
         // The content can grow after opening (Steam's placement prompt, a page turn).

@@ -22,6 +22,22 @@ QtObject {
         return -1
     }
 
+    // The bar's dropdowns open one at a time. A bar item that takes a double-tap holds
+    // its tap for that window, so two items tapped in quick succession both open.
+    property var _openBarPopup: null
+    function barPopupOpening(popup: var): void {
+        if (_openBarPopup && _openBarPopup !== popup)
+            _openBarPopup.close()
+        _openBarPopup = popup
+    }
+    // False for a popup another one replaced: its exit ends after the new one opens.
+    function barPopupClosed(popup: var): bool {
+        if (_openBarPopup !== popup)
+            return false
+        _openBarPopup = null
+        return true
+    }
+
     // With an active GHC the group head starts operations, so a second tap on the
     // selected entry is ignored rather than sent to be refused (#2256).
     function secondTapMayStart(): bool {
