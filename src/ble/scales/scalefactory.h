@@ -2,6 +2,7 @@
 
 #include "scaletypeids.h"  // enum class ScaleType + ScaleTypeIds helpers
 #include "../refractometers/refractometermodel.h"
+#include "../protocol/de1characteristics.h"
 
 #include <QObject>
 #include <QBluetoothDeviceInfo>
@@ -44,6 +45,14 @@ public:
         return name.contains(QLatin1String("difluid")) ||
                name.contains(QLatin1String("microbalance")) ||
                name.contains(QLatin1String("mb ti"));
+    }
+
+    // A Dot whose name lacks "timemore". "dot" alone is too loose to claim a
+    // device, so it must also advertise the service; the pair is the match rule
+    // Sofronio/decaid-timemore-dot verified on hardware.
+    static bool isTimemoreDot(const QString& name, const QList<QBluetoothUuid>& advertisedServices) {
+        return name.contains(QLatin1String("dot")) &&
+               advertisedServices.contains(Scale::Generic::SERVICE);
     }
 
 private:

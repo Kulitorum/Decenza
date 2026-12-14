@@ -1506,13 +1506,14 @@ add_decenza_test(tst_decentshotupload
 target_link_libraries(tst_decentshotupload PRIVATE decenza_shotlib ZLIB::ZLIB)
 target_include_directories(tst_decentshotupload PRIVATE ${CMAKE_BINARY_DIR})
 
-# --- tst_scaleprotocol: Scale BLE packet parsing (Decent, Bookoo, DiFluid, Acaia) ---
+# --- tst_scaleprotocol: Scale BLE packet parsing (Decent, Bookoo, DiFluid, Acaia, Timemore) ---
 add_decenza_test(tst_scaleprotocol
     tst_scaleprotocol.cpp
     ${CMAKE_SOURCE_DIR}/src/ble/scales/decentscale.cpp
     ${CMAKE_SOURCE_DIR}/src/ble/scales/bookooscale.cpp
     ${CMAKE_SOURCE_DIR}/src/ble/scales/difluidscale.cpp
     ${CMAKE_SOURCE_DIR}/src/ble/scales/acaiascale.cpp
+    ${CMAKE_SOURCE_DIR}/src/ble/scales/timemorescale.cpp
 )
 
 if(NOT IOS)
