@@ -1,5 +1,6 @@
 #include <QSet>
 #include <QCryptographicHash>
+#include "core/backoff.h"
 #include "core/diagnosticlogging.h"
 #include <optional>
 #include "core/settings_app.h"
@@ -221,8 +222,8 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
             }
             // Exponential backoff capped at kUploadRetryMaxMs.
             // attempts=1 -> 1000ms, 2 -> 2000ms, 3 -> 4000ms, 4 -> 8000ms.
-            const int shift = qMin(m_profileUploadRetryAttempts - 1, 20);
-            const int delayMs = qMin(kUploadRetryBaseMs * (1 << shift), kUploadRetryMaxMs);
+            const int delayMs = cappedBackoffMs(kUploadRetryBaseMs, m_profileUploadRetryAttempts - 1,
+                                                kUploadRetryMaxMs);
             DIAG_DEBUG(PROFILES, "ProfileManager").noquote() << QStringLiteral(
                 "profile upload failed (%1); retrying in %2 ms "
                 "(attempt %3 of %4)")

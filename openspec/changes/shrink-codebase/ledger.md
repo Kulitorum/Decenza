@@ -673,6 +673,24 @@ Tests +52/−990 across 19 files. Removed: 24 test functions (with their `_data`
 - Clone survey: no QML pair above 40 shared lines remains. At or below 40 and left: `ConversationOverlay`/`SettingsAITab` 36, `AccessibleMouseArea`/`AccessibleTapHandler` 31, `DescalingPage`/`TransportPage` 30, `FlushPage`/`HotWaterPage` 27.
 - Net: `qml` +1,209/−1,833. Build clean; QML gates clean (native 386/386, Wasm 389/389); full suite 202/202.
 
+### Retry shapes and unreachable branches (tasks 4.9 and 5.1, 2026-12-14)
+
+Retry shapes, sized against the tree as it stands after 5.3:
+
+| Shape | Copies found | Result |
+|---|---|---|
+| Capped exponential backoff | 4 (MQTT, relay, profile upload, AI provider) | Extracted: `cappedBackoffMs()` in `core/backoff.h`, 64-bit with a bounded shift. Same delay at every attempt count each caller can reach, checked numerically. |
+| Weight-feed watchdog | 2 identical (Varia Aku, Eclair) | Extracted: `WeightFeedWatchdog` in `ble/scales/weightfeedwatchdog.h`, the two drivers lose 196 lines and gain 22, against 93 in the helper. The two drivers now log the same words, and a feed that resumes logs at INFO. |
+| Weight-feed watchdog, Decent Scale | 1 | Kept separate, which narrows the 5.2 answer "fold the three into one". Its timer is armed when the enable reaches the radio, a stall counts as a retry, it retries every 2 s once streaming, and it disconnects the transport at the end. A class covering both would need a setting for each, and the Decent's timings are the ones that fixed #1519. |
+| Reconnect ladder delay | DE1: one rule written twice; scale and refractometer: one hold-on-tail step written twice | Each written once (`de1RetryDelayMs`, `reconnectDelayMs` in `main.cpp`). The three ladders stay separate: they share no guard, suppression or logging. |
+| Upload retry in `visualizerimporter` | 1 | Kept. Its download treats a 404 as final (the shot was deleted), while the upload classifier retries a 404 (wrong endpoint), so they only share the attempt count. |
+| SQLite lock retry | 2 shapes (the reopen-once shape is gone) | Kept. `DbWriteTxn::begin` retries the begin. The shot save retries COMMIT on the staged transaction and then the whole insert, which `DbWriteTxn::commit()` deliberately does not do. |
+| Translation 429 retry | 0 | Removed in 5.3. |
+
+Unreachable branches (5.1): both rows classed unreachable, the simulator guard at `de1device.cpp:526` and the empty-`kind` fallback in `ScaleSkipHighLatch::set`, were removed in 5.3 with their callers read (see Caller reads above). The three candidate mechanisms were read there too and are not unreachable. Nothing is left for 5.1.
+
+Net: `src` +171/−247. Build clean; full suite 202/202.
+
 ## Totals and order (task 1.6)
 
 What the survey found, against 380,272 lines in `src/` and `qml/`:

@@ -1,3 +1,4 @@
+#include "core/backoff.h"
 #include "core/diagnosticlogging.h"
 
 #define PROVIDER_DEBUG(tag) DECENZA_SUBSYS_VALUE_STREAM(diagnosticOwner(), tag, qDebug) << diagnosticFields()
@@ -228,7 +229,7 @@ int AIProvider::computeRetryDelayMs(int retryCount, QNetworkReply* reply)
                 return qMin(seconds * 1000, 30000);
         }
     }
-    return 1000 << (retryCount - 1);  // 1s, 2s, 4s for retries 1, 2, 3
+    return cappedBackoffMs(1000, retryCount - 1, 30000);  // 1s, 2s, 4s for retries 1, 2, 3
 }
 
 bool AIProvider::tryScheduleRetry(QNetworkReply* reply)
