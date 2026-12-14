@@ -568,7 +568,7 @@ private slots:
             {{QStringLiteral("serverUrl"), peer.url()}});
         QTRY_COMPARE(peer.count("/api/backup/manifest"), 1);
         fixture.service->setNode(nullptr);
-        QCOMPARE(completed.count(), 1);
+        QTRY_COMPARE(completed.count(), 1);
         QCOMPARE(completed.first().at(0).toString(), id);
         QCOMPARE(completed.first().at(4).toString(), QStringLiteral("disconnected"));
         peer.release("/api/backup/manifest", QStringLiteral("{\"deviceName\":\"Late peer\",\"shotSchemaVersion\":%1}")

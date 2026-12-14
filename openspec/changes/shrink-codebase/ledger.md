@@ -635,6 +635,20 @@ Tests +52/−990 across 19 files. Removed: 24 test functions (with their `_data`
 - Fixed from the gate audit: the fake server records request headers, and `anthropicRequestsDisableThinkingAndUseTheRaisedCap` now checks the beta header on a retried URL fetch (red when the retry rebuilds its request) and its absence elsewhere; `apiErrorsReachTheUser` also checks a root-level error on a 200 and that the error text stays out of the log; the shared request-failed log line names its provider again; the connection test moved to `CloudAIProvider`, since Ollama does not use it; four stale comments.
 - Left for task 4.6: `AIManager::createProviders()` and `onSettingsChanged()` apply each provider's key, model and base URL twice, now one helper over `CloudAIProvider` (pre-existing); the bulk translator in `translationmanager.cpp` builds each provider's URL and headers a third time, which needs those builders somewhere `decenza_testlib` can compile (pre-existing). Kept apart on purpose: OpenAI's and OpenRouter's chat reply parsers, which differ in the choice-level error, the finish reasons, the logged fields and every message key.
 
+### Request facades (task 4.4, 2026-12-13)
+
+- The flow calibration, sensor calibration, backup, update, import and data-migration facades share `RequestService` (`requestservice.h`): the `busy` property, `busyChanged`, `operationCompleted`, `newRequestId()`, failing pending requests on disconnect, reporting a reply, and admitting and dispatching a request to the replica that admitted it. Their six copies of each are gone; flow and sensor calibration also share the caller-supplied-id admission (`request()`).
+- Behaviour:
+  - A disconnect now reports each pending request on a later turn for all six, as flow and sensor calibration already did and as every refused request already was. The four transfer facades reported it inside `setNode()`. `tst_datamigrationcommandpolicy::transportDetachFailsPendingConnectWithoutReplayingHostWork` now waits for it.
+  - The four transfer facades now ignore a reply queued from a replica that has since been replaced, which flow and sensor calibration already did, as `SHARED_UI.md` requires.
+  - Flow calibration sets its snapshot from its own `operationCompleted`, connected before any QML handler, so `busyChanged` now comes before `flowSnapshotChanged`. `FlowCalibrationPage` reads the snapshot in its completion handler and depends on no other order.
+- Negative control: dropping the replica check from the shared reply handler turns `queuedReplyFromRetiredReplicaCannotCompleteAReusedId` red in both calibration tests.
+- Clone survey: `backupservice.h` shared 8 windows with `updateservice.h` and 7 with each of the other transfer headers, and the two calibration sources shared 7. None of these files is listed now. The remaining 14 shared windows between `tst_flowcalibrationservice` and `tst_sensorcalibration` are each suite's own source-host fixture.
+- Kept per facade: the typed node, replica and connection members, `connected()`, `create()` and the destructor, which differ by replica type; each facade's admission order and refusal reasons.
+- Left: the MQTT, GHC simulator and system log facades also use `ServiceRequests`, but their `operationCompleted` signals carry different arguments, so `RequestService` does not fit them as is.
+- Left for task 4.6: about twenty other `RemoteService` facades each define their own `Q_INVOKABLE newRequestId()` around `ServiceOperation::newId()` (`profileservice` and `calibrationservice` call `QUuid` directly, to the same effect). One definition on `RemoteService` would replace them (pre-existing; found by the PR 2432 audit).
+- Net: `src` and `cmake` +199/−355; tests +6/−3. Build clean; the QML diagnostics gate passes 382/382 with the inherited members; the six facades' suites pass; full suite 202/202.
+
 ## Totals and order (task 1.6)
 
 What the survey found, against 380,272 lines in `src/` and `qml/`:

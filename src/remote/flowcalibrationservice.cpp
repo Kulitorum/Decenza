@@ -4,12 +4,9 @@
 
 #include <QJSEngine>
 #include <QQmlEngine>
-#include <QMetaObject>
-#include <QUuid>
 #include <QVariantMap>
 
 #include <cmath>
-#include <functional>
 
 
 FlowCalibrationService* FlowCalibrationService::create(QQmlEngine* engine)
@@ -20,8 +17,17 @@ FlowCalibrationService* FlowCalibrationService::create(QQmlEngine* engine)
 }
 
 FlowCalibrationService::FlowCalibrationService(QRemoteObjectNode* node, QObject* parent)
-    : RemoteService(parent)
+    : RequestService(parent)
 {
+    // Connected before any QML handler, so the page reads the new snapshot.
+    connect(this, &RequestService::operationCompleted, this,
+            [this](const QString&, const QString& operation, bool success, const QVariantMap& result) {
+        if (success && (operation == QLatin1String("loadRecentShots")
+                        || operation == QLatin1String("loadShot"))) {
+            m_flowSnapshot = result;
+            emit flowSnapshotChanged();
+        }
+    });
     setNode(node);
 }
 
@@ -46,19 +52,7 @@ void FlowCalibrationService::setNode(QRemoteObjectNode* node)
     connect(m_state, &FlowCalibrationStateReplica::calibrationRevisionChanged, this, &FlowCalibrationService::stateChanged);
     connect(m_state, &FlowCalibrationStateReplica::shotListRevisionChanged, this, &FlowCalibrationService::stateChanged);
     connect(m_state, &FlowCalibrationStateReplica::errorMessageChanged, this, &FlowCalibrationService::stateChanged);
-    connect(m_state, &FlowCalibrationStateReplica::operationCompleted, this,
-            [this, replica = m_state](const QString& id, const QString& operation, bool success,
-                   const QVariantMap& result, const QString& reason) {
-        if (m_state != replica) return;
-        if (!m_pending.finish(id, operation)) return;
-        if (success && (operation == QLatin1String("loadRecentShots")
-                        || operation == QLatin1String("loadShot"))) {
-            m_flowSnapshot = result;
-            emit flowSnapshotChanged();
-        }
-        emit busyChanged();
-        emit operationCompleted(id, operation, success, result, reason);
-    }, Qt::QueuedConnection);
+    connectReplies(m_state);
     emit stateChanged();
 }
 
@@ -76,64 +70,32 @@ QString FlowCalibrationService::errorMessage() const
     return connected() ? m_state->errorMessage() : QStringLiteral("Flow calibration is unavailable");
 }
 
-QString FlowCalibrationService::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
-}
-
 void FlowCalibrationService::refresh()
 {
     if (connected()) m_state->refresh();
 }
 
-QString FlowCalibrationService::send(
-    const QString& operation,
-    const std::function<void(FlowCalibrationStateReplica*, const QString&)>& call,
-    const QString& suppliedId)
-{
-    const QString id = suppliedId.isEmpty() ? newRequestId() : suppliedId;
-    const auto fail = [this, id, operation](const QString& reason) {
-        QMetaObject::invokeMethod(this, [this, id, operation, reason] {
-            emit operationCompleted(id, operation, false, {}, reason);
-        }, Qt::QueuedConnection);
-    };
-    if (id.isEmpty() || m_pending.contains(id)) { fail(QStringLiteral("invalidRequestId")); return id; }
-    if (!ready()) { fail(QStringLiteral("unavailable")); return id; }
-    if (m_pending.size() >= 32) { fail(QStringLiteral("tooManyRequests")); return id; }
-    const QPointer<FlowCalibrationStateReplica> replica = m_state;
-    const quint64 ticket = m_pending.insert(id, operation);
-    emit busyChanged();
-    m_pending.dispatch(this, id, ticket,
-                       [this, replica] { return replica && m_state == replica && ready(); },
-                       [replica, call, id] { call(replica, id); },
-                       [this, id, operation] {
-        emit busyChanged();
-        emit operationCompleted(id, operation, false, {}, QStringLiteral("disconnected"));
-    });
-    return id;
-}
-
 QString FlowCalibrationService::loadRecentShots(const QString& requestId)
 {
-    return send(QStringLiteral("loadRecentShots"), [](auto* state, const QString& id) {
+    return send(QStringLiteral("loadRecentShots"), requestId, [](auto* state, const QString& id) {
         state->loadRecentShots(id);
-    }, requestId);
+    });
 }
 
 QString FlowCalibrationService::loadShot(int index, quint64 expectedShotListRevision,
                                          const QString& requestId)
 {
-    return send(QStringLiteral("loadShot"), [index, expectedShotListRevision](auto* state, const QString& id) {
+    return send(QStringLiteral("loadShot"), requestId, [index, expectedShotListRevision](auto* state, const QString& id) {
         state->loadShot(id, index, expectedShotListRevision);
-    }, requestId);
+    });
 }
 
 QString FlowCalibrationService::save(double multiplier, qint64 expectedCalibrationRevision,
                                      const QString& requestId)
 {
-    return send(QStringLiteral("save"), [multiplier, expectedCalibrationRevision](auto* state, const QString& id) {
+    return send(QStringLiteral("save"), requestId, [multiplier, expectedCalibrationRevision](auto* state, const QString& id) {
         state->save(id, multiplier, expectedCalibrationRevision);
-    }, requestId);
+    });
 }
 
 QVariantList FlowCalibrationService::replayFlowData(const QVariantList& original,
@@ -159,14 +121,4 @@ QVariantList FlowCalibrationService::replayFlowData(const QVariantList& original
         result.append(QVariantMap{{QStringLiteral("x"), point.x()},
                                   {QStringLiteral("y"), point.y()}});
     return result;
-}
-
-void FlowCalibrationService::failPending(const QString& reason)
-{
-    m_pending.failAll([this] { emit busyChanged(); },
-                      [this, reason](const QString& id, const QString& operation) {
-        QMetaObject::invokeMethod(this, [this, id, operation, reason] {
-            emit operationCompleted(id, operation, false, {}, reason);
-        }, Qt::QueuedConnection);
-    });
 }

@@ -1,18 +1,16 @@
 #pragma once
 
-#include "remoteservice.h"
+#include "requestservice.h"
 #include "rep_flowcalibrationservice_replica.h"
 
-#include "serviceoperation.h"
 #include <QPointer>
 #include <QVariantList>
 #include <QVariantMap>
-#include <functional>
 
 class QRemoteObjectNode;
 class QQmlEngine;
 
-class FlowCalibrationService final : public RemoteService
+class FlowCalibrationService final : public RequestService
 {
     Q_OBJECT
     Q_PROPERTY(bool ready READ ready NOTIFY stateChanged FINAL)
@@ -22,22 +20,19 @@ class FlowCalibrationService final : public RemoteService
     Q_PROPERTY(quint64 shotListRevision READ shotListRevision NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY stateChanged FINAL)
     Q_PROPERTY(QVariantMap flowSnapshot READ flowSnapshot NOTIFY flowSnapshotChanged FINAL)
-    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged FINAL)
 public:
     ~FlowCalibrationService() override;
-    bool ready() const;
+    bool ready() const override;
     bool loading() const;
     double savedMultiplier() const;
     qint64 calibrationRevision() const;
     quint64 shotListRevision() const;
     QString errorMessage() const;
     QVariantMap flowSnapshot() const { return m_flowSnapshot; }
-    bool busy() const { return !m_pending.isEmpty(); }
 
     void setNode(QRemoteObjectNode* node) override;
     static FlowCalibrationService* create(QQmlEngine* engine);
 
-    Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE QString loadRecentShots(const QString& requestId = QString());
     Q_INVOKABLE QString loadShot(int index, quint64 expectedShotListRevision,
@@ -52,21 +47,18 @@ public:
 signals:
     void stateChanged();
     void flowSnapshotChanged();
-    void busyChanged();
-    void operationCompleted(const QString& requestId, const QString& operation,
-                            bool success, const QVariantMap& result, const QString& reason);
 
 private:
     friend struct FlowCalibrationServiceForeign;
     explicit FlowCalibrationService(QRemoteObjectNode* node, QObject* parent);
     bool connected() const;
-    QString send(const QString& operation, const std::function<void(FlowCalibrationStateReplica*, const QString&)>& call,
-                 const QString& requestId);
-    void failPending(const QString& reason);
+    template<class Call> QString send(const QString& operation, const QString& requestId, Call call)
+    {
+        return request(operation, requestId, 32, m_state, call);
+    }
 
     QPointer<QRemoteObjectNode> m_node;
     QPointer<FlowCalibrationStateReplica> m_state;
     QMetaObject::Connection m_nodeDestroyed;
-    ServiceRequests m_pending;
     QVariantMap m_flowSnapshot;
 };
