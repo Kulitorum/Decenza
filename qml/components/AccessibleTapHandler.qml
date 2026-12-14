@@ -91,7 +91,8 @@ MouseArea {
         longPressTimer.stop()
         _isPressed = false
 
-        if (_longPressTriggered) {
+        // A press that slid off the area is not a tap (see AccessibleMouseArea).
+        if (_longPressTriggered || !mouse.isClick) {
             return
         }
 
