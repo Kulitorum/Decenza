@@ -146,9 +146,6 @@ protected:
     // does not offer is logged and ignored, so a stale stored value can't break a request.
     void selectCatalogModel(QString& model, const QString& modelId);
 
-    // Map Qt network errors to user-friendly messages (localized via tr_).
-    QString friendlyNetworkError(QNetworkReply* reply) const;
-
     // Translate a user-visible string via the injected TranslationManager,
     // falling back to the English source when none is set.
     QString tr_(const char* key, const char* fallback) const;
@@ -179,16 +176,11 @@ protected:
 
     static QNetworkRequest jsonRequest(const QUrl& url, int timeoutMs);
 
-    // Posts an analysis request; a retry resends this same request. The
-    // transport and API errors are reported here, so parse only ever sees a
-    // reply that carries no error.
+    // Posts an analysis request; a retry resends this same request, with the
+    // key, endpoint and model it was first sent with. Transport errors and a
+    // root-level API error are reported here, so parse never sees either.
     using ReplyParser = std::function<void(const QJsonObject& root)>;
     void postAnalysis(const QNetworkRequest& request, const QJsonObject& body, const ReplyParser& parse);
-
-    // An empty body sends a GET. Gemini answers a bad key with 403, the others
-    // with 401, hence forbiddenMeansBadKey.
-    void sendConnectionTest(QNetworkRequest request, const QJsonObject& body,
-                            const QString& connectedMessage, bool forbiddenMeansBadKey);
 
     // User-visible error for a reply that hit MAX_OUTPUT_TOKENS. Shared across
     // providers: every one of them can truncate, and the user's remedy is the
@@ -209,10 +201,6 @@ protected:
     bool dispatchTruncatedOrEmpty(const QString& text, bool truncated,
                                   const QString& emptyMessage);
 
-    // Error bodies can echo prompts and secrets in any field. Log only shape
-    // and byte count; numeric HTTP/network status is carried by the operation.
-    static QString logSafeErrorBody(const QByteArray& body);
-
     static constexpr int ANALYSIS_TIMEOUT_MS = 60000;   // 60s for cloud AI analysis
     static constexpr int TEST_TIMEOUT_MS = 15000;        // 15s for connection tests
     static constexpr int MAX_RETRIES = 3;                // max retries for 429/502/503/504
@@ -225,7 +213,7 @@ protected:
     // emitted as if complete, silently missing the JSON block.
     //
     // #1691 was the acute form, on Anthropic; the mechanism is recorded once at
-    // disableAnthropicThinking() in aiprovider.cpp rather than restated here.
+    // disableAnthropicThinking() in airequestshape.h rather than restated here.
     //
     // Raising the cap is close to free: it is a ceiling, not a reservation —
     // billing is on tokens actually produced.
@@ -233,12 +221,16 @@ protected:
 
     QNetworkAccessManager* m_networkManager = nullptr;
 
-private:
-    // The API's own error text: an object carrying `message` on the cloud APIs,
-    // a plain string on Ollama. Empty when the reply carries none.
+    // The API's own error text: an object carrying `message`, or a plain
+    // string as Ollama sends. Empty when the reply carries none.
     static QString apiErrorMessage(const QJsonObject& root);
-    void reportConnectionTest(QNetworkReply* reply, const QString& connectedMessage,
-                              bool forbiddenMeansBadKey);
+
+private:
+    // Map Qt network errors to user-friendly messages (localized via tr_).
+    QString friendlyNetworkError(QNetworkReply* reply) const;
+    // Error bodies can echo prompts and secrets in any field. Log only shape
+    // and byte count; numeric HTTP/network status is carried by the operation.
+    static QString logSafeErrorBody(const QByteArray& body);
     bool tryScheduleRetry(QNetworkReply* reply);  // returns true if retry was scheduled
     static bool isRetryableHttpStatus(int httpStatus, int retryCount);
     static int computeRetryDelayMs(int retryCount, QNetworkReply* reply);
@@ -272,11 +264,20 @@ protected:
     // m_baseUrl, else the provider's own host, followed by path.
     QUrl endpoint(const char* host, const QString& path) const;
 
+    // An empty body sends a GET. Gemini answers a bad key with 403, the others
+    // with 401, hence forbiddenMeansBadKey.
+    void sendConnectionTest(QNetworkRequest request, const QJsonObject& body,
+                            const QString& connectedMessage, bool forbiddenMeansBadKey);
+
     QString m_apiKey;
     QString m_baseUrl;
     // Each constructor sets defaultCatalogModel(): this one cannot, since a base
     // constructor does not see the derived catalog.
     QString m_model;
+
+private:
+    void reportConnectionTest(QNetworkReply* reply, const QString& connectedMessage,
+                              bool forbiddenMeansBadKey);
 };
 
 // OpenAI provider
@@ -380,8 +381,7 @@ public:
     void analyze(const QString& systemPrompt, const QString& userPrompt) override;
     void analyzeConversation(const QString& systemPrompt, const QJsonArray& messages) override;
     // Gemini url_context server tool: the API fetches URLs named in the
-    // prompt during generateContent (supported by every catalog model —
-    // 2.5 and 3.5 families).
+    // prompt during generateContent.
     bool supportsUrlAnalysis() const override { return true; }
     void analyzeUrl(const QString& systemPrompt, const QString& userPrompt) override;
     bool supportsWebSearch() const override { return true; }

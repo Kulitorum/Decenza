@@ -163,7 +163,7 @@ void AIProvider::postAnalysis(const QNetworkRequest& request, const QJsonObject&
         } else if (reply->error() != QNetworkReply::NoError) {
             // Bounded/classified, never the raw body — see logSafeErrorBody().
             if (!bytes.isEmpty())
-                PROVIDER_DEBUG("AIProvider") << "AI request failed" << httpStatus << "-" << logSafeErrorBody(bytes);
+                PROVIDER_DEBUG("AIProvider") << name() << "request failed" << httpStatus << "-" << logSafeErrorBody(bytes);
             emit analysisFailed(friendlyNetworkError(reply));
         } else {
             parse(root);
@@ -171,7 +171,7 @@ void AIProvider::postAnalysis(const QNetworkRequest& request, const QJsonObject&
     });
 }
 
-void AIProvider::sendConnectionTest(QNetworkRequest request, const QJsonObject& body,
+void CloudAIProvider::sendConnectionTest(QNetworkRequest request, const QJsonObject& body,
                                     const QString& connectedMessage, bool forbiddenMeansBadKey)
 {
     if (!isConfigured()) {
@@ -181,7 +181,6 @@ void AIProvider::sendConnectionTest(QNetworkRequest request, const QJsonObject& 
     // Disable HTTP/2 -- Qt's HTTP/2 layer intercepts 401 as an auth challenge
     // instead of passing the response body through, breaking custom auth schemes
     request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-    request.setTransferTimeout(TEST_TIMEOUT_MS);
     QNetworkReply* reply = body.isEmpty() ? m_networkManager->get(request)
                                           : m_networkManager->post(request, QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this,
@@ -190,7 +189,7 @@ void AIProvider::sendConnectionTest(QNetworkRequest request, const QJsonObject& 
     });
 }
 
-void AIProvider::reportConnectionTest(QNetworkReply* reply, const QString& connectedMessage,
+void CloudAIProvider::reportConnectionTest(QNetworkReply* reply, const QString& connectedMessage,
                                       bool forbiddenMeansBadKey)
 {
     reply->deleteLater();
@@ -989,8 +988,8 @@ void GeminiProvider::onAnalysisReply(const QJsonObject& root)
     }
 
     // Read finishReason BEFORE the parts gate. When Gemini stops on MAX_TOKENS
-    // *while still thinking* — and gemini-3.5-flash runs thinkingLevel
-    // "minimal", which is on, not off — the candidate comes back carrying a
+    // *while still thinking* — and the catalog runs thinkingLevel "low",
+    // which is on, not off — the candidate comes back carrying a
     // finishReason and NO content key at all. Reading it after an
     // `parts.isEmpty()` early return made this branch unreachable for exactly
     // the #1691-shaped failure it exists to catch: budget eaten by hidden
@@ -1014,7 +1013,7 @@ void GeminiProvider::onAnalysisReply(const QJsonObject& root)
     if (text.isEmpty() || truncated) {
         // thoughtsTokenCount is the field that names a thinking-ate-the-budget
         // failure on sight, so log it next to the reason rather than only in
-        // the qInfo line above.
+        // the usage line above.
         PROVIDER_DEBUG("Gemini") << "model" << diagnosticModel() << "finishReason" << diagnosticCode(finishReason)
                    << "parts" << parts.size() << "text chars" << text.size()
                    << "thought tokens" << usage["thoughtsTokenCount"].toInt()
