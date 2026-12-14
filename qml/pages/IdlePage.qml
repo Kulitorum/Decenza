@@ -10,6 +10,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import Decenza
 import "../components/BagName.js" as BagName
+import "../components/EquipmentSummaryFormat.js" as EquipmentSummaryFormat
 import "../components/layout/PillFit.js" as PillFit
 
 T.Page {
@@ -630,7 +631,9 @@ T.Page {
         else if (activePresetFunction === "flush") flushPager.pageIndex = 0
         else if (activePresetFunction === "hotwater") hotWaterPager.pageIndex = 0
         // Announce the row's first page, which it has just reset to.
-        if (AccessibilityManager.enabled && activePresetFunction !== "") {
+        if (activePresetFunction === "steam") {
+            HomePresetActions.announceSteamPitchers()
+        } else if (AccessibilityManager.enabled && activePresetFunction !== "") {
             let names = []
             let selectedName = ""
             let noun = TranslationManager.translate("idle.accessible.presets", "presets")
@@ -639,13 +642,6 @@ T.Page {
                 case "espresso":
                     names = idlePage.visibleProfiles.map(p => p.name)
                     selectedName = pick(names, idlePage.profilePager.onPage(HomePresetActions.selectedFavoriteIndex))
-                    break
-                case "steam":
-                    // Resolve the selection through the helper, not by position: the built-in
-                    // "Heater off" pitcher is stored as a sentinel, which a `>= 0` test misses.
-                    names = SteamService.state.steamPitcherPresets.map(p => SteamLabels.pitcherName(p))
-                    selectedName = SteamLabels.pitcherName(
-                        SteamService.getSteamPitcherPreset(SteamService.state.selectedSteamPitcher))
                     break
                 case "hotwater":
                     names = idlePage.visibleWaterVessels.map(p => p.name)
@@ -661,7 +657,7 @@ T.Page {
                     noun = TranslationManager.translate("idle.accessible.bags", "bags")
                     break
                 case "equipment":
-                    names = idlePage.visibleEquipment.map(p => HomePresetActions.equipmentName(p))
+                    names = idlePage.visibleEquipment.map(p => EquipmentSummaryFormat.packageTitle(p))
                     selectedName = pick(names, idlePage.visibleEquipment.findIndex(p => p.id === EquipmentService.activePackageId))
                     noun = TranslationManager.translate("idle.accessible.equipmentPackages", "equipment packages")
                     break

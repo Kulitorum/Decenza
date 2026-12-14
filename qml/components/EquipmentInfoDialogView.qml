@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "EquipmentSummaryFormat.js" as EquipmentSummaryFormat
 
 // Service-free package detail dialog shared by native and browser hosts.
 SharedDecenzaDialog {
@@ -21,10 +22,7 @@ SharedDecenzaDialog {
     padding: 0
     dialogStyle: equipmentStyle.dialogStyle
 
-    readonly property string pkgName: (packageData && packageData.name && String(packageData.name).length > 0)
-        ? String(packageData.name)
-        : [(packageData && packageData.grinderBrand) || "", (packageData && packageData.grinderModel) || ""]
-              .filter(function(value) { return value.length > 0 }).join(" ")
+    readonly property string pkgName: EquipmentSummaryFormat.packageTitle(packageData)
     readonly property string puckPrepSummary: {
         var canonical = String(packageData && packageData.puckPrepCanonical || "").split(",")
         var labels = []

@@ -54,7 +54,6 @@ LayoutWidgetItem {
     implicitWidth: compactContent.implicitWidth
     implicitHeight: compactContent.implicitHeight
 
-
     Item {
         id: compactContent
         visible: root.isCompact

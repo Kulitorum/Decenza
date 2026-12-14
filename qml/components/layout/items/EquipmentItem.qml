@@ -1,5 +1,6 @@
 import QtQuick
 import Decenza
+import "../../EquipmentSummaryFormat.js" as EquipmentSummaryFormat
 
 // Equipment quick-switch (add-equipment-packages): recently used packages as pills, paged.
 PresetWidgetItem {
@@ -44,8 +45,8 @@ PresetWidgetItem {
     }
     onPopupOpened: {
         var active = visibleEquipment.find(p => p.id === EquipmentService.activePackageId)
-        HomePresetActions.announcePills(visibleEquipment.map(p => HomePresetActions.equipmentName(p)),
-                 active ? HomePresetActions.equipmentName(active) : "",
+        HomePresetActions.announcePills(visibleEquipment.map(p => EquipmentSummaryFormat.packageTitle(p)),
+                 active ? EquipmentSummaryFormat.packageTitle(active) : "",
                  TranslationManager.translate("idle.accessible.equipmentPackages", "equipment packages"))
     }
 

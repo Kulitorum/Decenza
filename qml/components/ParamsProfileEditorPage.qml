@@ -23,6 +23,7 @@ T.Page {
     property var frameSection: function(frameIndex) { return "" }
     property string defaultSection
     property alias sectionSpacing: sectionsColumn.spacing
+    property alias doneAccessibleName: bottomBar.doneAccessibleName
     default property alias sectionContent: sectionsColumn.data
 
     readonly property string pageTitle: profile ? profile.title : editorTitle

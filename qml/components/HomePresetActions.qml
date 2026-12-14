@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Decenza
 import "BagName.js" as BagName
+import "EquipmentSummaryFormat.js" as EquipmentSummaryFormat
 
 // One select/second-tap policy for Home rows and compact layout pickers.
 QtObject {
@@ -120,14 +121,8 @@ QtObject {
                 : "*" + name
         return { name: name }
     })
-    // A package's name, or its grinder when it has none.
-    function equipmentName(pkg: var): string {
-        if (!pkg) return ""
-        if (pkg.name && String(pkg.name).length > 0) return String(pkg.name)
-        return [pkg.grinderBrand || "", pkg.grinderModel || ""].filter(s => s.length > 0).join(" ")
-    }
     function equipmentPill(pkg: var): var {
-        return { name: equipmentName(pkg) }
+        return { name: EquipmentSummaryFormat.packageTitle(pkg) }
     }
     // Announces a pill list as it opens: "3 bags: A, B, C. B is selected".
     function announcePills(names: var, selectedName: string, noun: string): void {
@@ -137,6 +132,13 @@ QtObject {
         if (selectedName !== "")
             text += ". " + selectedName + " " + TranslationManager.translate("idle.accessible.isSelected", "is selected")
         AccessibilityManager.announce(text)
+    }
+    function announceSteamPitchers(): void {
+        // Resolve the selection through the helper, not by position: the built-in
+        // "Heater off" pitcher is stored as a sentinel, which a `>= 0` index test misses.
+        announcePills(SteamService.state.steamPitcherPresets.map(p => SteamLabels.pitcherName(p)),
+                      SteamLabels.pitcherName(SteamService.getSteamPitcherPreset(SteamService.state.selectedSteamPitcher)),
+                      TranslationManager.translate("idle.accessible.presets", "presets"))
     }
     function bagPill(bag: var): var {
         return { name: BagName.shortName(bag),

@@ -69,3 +69,11 @@ function format(input, labels) {
         accessibleSummary: accessibleParts.join(", ")
     }
 }
+
+// A package's name, or its grinder when it has none.
+function packageTitle(pkg) {
+    if (!pkg) return ""
+    if (pkg.name && String(pkg.name).length > 0) return String(pkg.name)
+    return [pkg.grinderBrand || "", pkg.grinderModel || ""]
+        .filter(function(value) { return value.length > 0 }).join(" ")
+}

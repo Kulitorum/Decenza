@@ -10,6 +10,7 @@ BottomBar {
     property bool modified: false
     // Counteracts the keyboard shift, so the bar stays at the screen bottom.
     property real keyboardOffset: 0
+    property string doneAccessibleName: TranslationManager.translate("profileEditor.finishEditing", "Finish editing profile")
 
     readonly property var profile: session.profile
 
@@ -62,7 +63,7 @@ BottomBar {
     AccessibleButton {
         id: doneButton
         text: TranslationManager.translate("profileEditor.doneButton", "Done")
-        accessibleName: TranslationManager.translate("profileEditor.finishEditing", "Finish editing profile")
+        accessibleName: bar.doneAccessibleName
         onClicked: bar.session.handleBack()
         background: Rectangle {
             implicitWidth: Math.max(Theme.scaled(80), doneText.implicitWidth + Theme.scaled(32))

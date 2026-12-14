@@ -15,6 +15,7 @@ import QtQuick.Layouts
 import Decenza
 import "../components/BagName.js" as BagName
 import "../components/DateUtils.js" as DateUtils
+import "../components/EquipmentSummaryFormat.js" as EquipmentSummaryFormat
 import "../components/GrindSuggestionText.js" as GrindSuggestionText
 
 // Recipe wizard (add-recipe-wizard-tea): ONE page for all recipe creation and
@@ -98,6 +99,12 @@ T.Page {
     // the blocks the drink has). Equipment comes first because the grinder's
     // rpm capability gates the rpm field on the numbers window.
     property string _detailsPage: "equipment"
+
+    // A package's name, else its grinder, else its basket.
+    function equipmentName(pkg) {
+        return EquipmentSummaryFormat.packageTitle(pkg)
+            || ((pkg.basketBrand || "") + " " + (pkg.basketModel || "")).trim()
+    }
 
     // The ordered details windows for the current drink — equipment and the
     // numbers always; steam/water only when the recipe carries that block.
@@ -1256,9 +1263,7 @@ T.Page {
             return
         }
         fEquipmentId = pkg.id
-        fEquipmentName = pkg.name
-            || ((pkg.grinderBrand || "") + " " + (pkg.grinderModel || "")).trim()
-            || ((pkg.basketBrand || "") + " " + (pkg.basketModel || "")).trim()
+        fEquipmentName = equipmentName(pkg)
         fEquipmentGrinderBrand = pkg.grinderBrand || ""
         fEquipmentGrinderModel = pkg.grinderModel || ""
         _selectedPackage = pkg
@@ -2172,9 +2177,7 @@ T.Page {
             if (wizardPage.fEquipmentId > 0) {
                 for (let i = 0; i < packages.length; ++i) {
                     if (packages[i].id === wizardPage.fEquipmentId) {
-                        wizardPage.fEquipmentName = packages[i].name
-                            || ((packages[i].grinderBrand || "") + " " + (packages[i].grinderModel || "")).trim()
-                            || ((packages[i].basketBrand || "") + " " + (packages[i].basketModel || "")).trim()
+                        wizardPage.fEquipmentName = wizardPage.equipmentName(packages[i])
                         wizardPage.fEquipmentGrinderBrand = packages[i].grinderBrand || ""
                         wizardPage.fEquipmentGrinderModel = packages[i].grinderModel || ""
                         wizardPage._selectedPackage = packages[i]

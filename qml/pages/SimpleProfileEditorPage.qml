@@ -25,6 +25,7 @@ ParamsProfileEditorPage {
     saveAsDefaultTitle: editorPage.profile ? editorPage.profile.title
         : editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.newFlowProfile", "New Flow Profile")
         : TranslationManager.translate("simpleProfileEditor.newPressureProfile", "New Pressure Profile")
+    doneAccessibleName: isFlow ? tr("finishEditing", "Finish editing flow profile") : tr("finishEditing", "Finish editing pressure profile")
     sectionSpacing: Theme.scaled(14)
     sections: [
         { name: "preinfusion", item: preinfusionSection },

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "EquipmentSummaryFormat.js" as EquipmentSummaryFormat
 
 // The one equipment picker/editor presentation shared by native and browser
 // hosts. All persistence and registry access crosses the typed backend boundary.
@@ -168,12 +169,6 @@ SharedDecenzaDialog {
             basketModel: fBasketModel,
             puckPrepCanonical: puckCanonical()
         })
-    }
-    function packageTitle(pkg) {
-        if (!pkg) return ""
-        if (pkg.name && String(pkg.name).length > 0) return String(pkg.name)
-        return [pkg.grinderBrand || "", pkg.grinderModel || ""]
-                .filter(function(value) { return value.length > 0 }).join(" ")
     }
     function normalizedName(value) { return String(value || "").trim().toLowerCase() }
     function nameFor(pkg) { return String(pkg && pkg.name || "") }
@@ -350,7 +345,7 @@ SharedDecenzaDialog {
                         Layout.fillWidth: true
                         Layout.preferredHeight: root.equipmentStyle.dialogStyle.scaled(44)
                         primary: !!pkgRow.modelData && pkgRow.pkg.id === root.backend.activePackageId
-                        text: root.packageTitle(pkgRow.pkg)
+                        text: EquipmentSummaryFormat.packageTitle(pkgRow.pkg)
                         accessibleName: text + (primary
                                                 ? ", " + root.strings.accessibilitySelected : "")
                         enabled: !root.backend.loading && root.backend.errorMessage.length === 0

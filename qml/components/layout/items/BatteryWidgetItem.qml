@@ -45,8 +45,8 @@ LayoutWidgetItem {
             sourceSize.width: parent.font.pixelSize
             sourceSize.height: parent.font.pixelSize
             Accessible.ignored: true
-            // The icons are white strokes: tint them on a light theme, and to the override colour.
-            layer.enabled: root.hasColorOverride || !Settings.theme.isDarkMode
+            // The icons are white strokes: tint them to the text colour, or the override colour.
+            layer.enabled: true
             layer.smooth: true
             layer.effect: MultiEffect {
                 colorization: 1.0
