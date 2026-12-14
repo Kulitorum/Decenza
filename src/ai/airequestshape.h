@@ -130,7 +130,7 @@ inline void setOpenRouterAdvisorReasoning(QJsonObject& requestBody, const QStrin
         requestBody["reasoning"] = QJsonObject{{QStringLiteral("effort"), QStringLiteral("medium")}};
 }
 // Each provider's URL and auth headers. baseUrl is the user's custom endpoint,
-// which replaces the provider's own host when set. timeoutMs 0 sets none.
+// which replaces the provider's own host when set. timeoutMs 0 defers to the network manager's timeout.
 inline QNetworkRequest jsonRequest(const QUrl& url, int timeoutMs)
 {
     QNetworkRequest req(url);

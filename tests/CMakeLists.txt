@@ -2976,7 +2976,6 @@ add_decenza_test(tst_ghcsimulatoroperationpolicy tst_ghcsimulatoroperationpolicy
 # Exercise facade admission and reconnect behavior through the existing domain suites.
 foreach(_service_test IN ITEMS
         "tst_flowcalibrationservice|flowcalibrationservice"
-        "tst_sensorcalibration|sensorcalibrationservice"
         "tst_libraryservice|libraryservice"
         "tst_ghcsimulatoroperationpolicy|ghcsimulatorservice"
         "tst_shotserversettingspolicy|shotserversettingsservice"

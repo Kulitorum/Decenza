@@ -4,7 +4,6 @@
 #include <QMetaObject>
 #include <QQmlEngine>
 #include <QRemoteObjectNode>
-#include <QUuid>
 
 namespace {
 constexpr qsizetype MaxPendingRequests = 8;
@@ -65,8 +64,7 @@ void DebugConversionService::observeConnectionState()
 QString DebugConversionService::execute(const QString& operation, const QVariantMap& arguments,
                                         const QString& requestId)
 {
-    const QString id = requestId.isEmpty()
-        ? QUuid::createUuid().toString(QUuid::WithoutBraces).toLower() : requestId;
+    const QString id = requestId.isEmpty() ? newRequestId() : requestId;
     if (id.isEmpty() || id.size() > 128 || m_pending.contains(id) || m_pending.size() >= MaxPendingRequests) {
         QMetaObject::invokeMethod(this, [this, id, operation] {
             emit operationCompleted(id, operation, false, {}, QStringLiteral("invalidRequest"));

@@ -3551,7 +3551,7 @@ void TranslationManager::translateAndUploadAllLanguages()
     m_batchProviderQueue = getConfiguredProviders();
     if (m_batchProviderQueue.isEmpty()) {
         m_lastError = QStringLiteral("%1 is selected as the AI provider but is not configured. "
-                                     "Add its API key in Settings, or select a provider that has one.")
+                                     "Set it up in Settings, or select another provider.")
                           .arg(selectedProviderLabel());
         emit lastErrorChanged();
         emit batchTranslateUploadFinished(false, m_lastError);

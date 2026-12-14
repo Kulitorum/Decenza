@@ -1729,18 +1729,18 @@ qint64 ShotHistoryStorage::saveShotStatic(const QString& dbPath, const ShotSaveD
             // multiplier and 1.0 is, so "unknown" needs its own value.
             query.bindValue(":flow_calibration",
                             data.flowCalibration > 0 ? QVariant(data.flowCalibration) : QVariant());
-            query.bindValue(":profile_kb_id", data.profileKbId.isEmpty() ? QVariant() : data.profileKbId);
+            query.bindValue(":profile_kb_id", nullIfEmpty(data.profileKbId));
             query.bindValue(":channeling_detected", data.channelingDetected ? 1 : 0);
             query.bindValue(":grind_issue_detected", data.grindIssueDetected ? 1 : 0);
             query.bindValue(":skip_first_frame_detected", data.skipFirstFrameDetected ? 1 : 0);
             query.bindValue(":pour_truncated_detected", data.pourTruncatedDetected ? 1 : 0);
             query.bindValue(":stopped_by", data.stoppedBy);
             query.bindValue(":recipe_id", data.recipeId > 0 ? QVariant(data.recipeId) : QVariant());
-            query.bindValue(":steam_json", data.steamJson.isEmpty() ? QVariant() : data.steamJson);
+            query.bindValue(":steam_json", nullIfEmpty(data.steamJson));
             const QString waterSpec = ShotWaterResult::fromJson(data.hotWaterResultJson)
                 .specWithCapturedTarget(data.hotWaterJson);
-            query.bindValue(":hot_water_json", waterSpec.isEmpty() ? QVariant() : waterSpec);
-            query.bindValue(":hot_water_result_json", data.hotWaterResultJson.isEmpty() ? QVariant() : data.hotWaterResultJson);
+            query.bindValue(":hot_water_json", nullIfEmpty(waterSpec));
+            query.bindValue(":hot_water_result_json", nullIfEmpty(data.hotWaterResultJson));
             bindPortalColumns(query, data.portalSummary, data.portalMountingMode, data.weightSource,
                               data.portalPresent);
 
@@ -5130,7 +5130,7 @@ qint64 ShotHistoryStorage::importShotRecordStatic(QSqlDatabase& db, const ShotRe
         )
     )");
 
-    query.bindValue(":hot_water_result_json", record.hotWaterResultJson.isEmpty() ? QVariant() : record.hotWaterResultJson);
+    query.bindValue(":hot_water_result_json", nullIfEmpty(record.hotWaterResultJson));
     query.bindValue(":uuid", record.summary.uuid);
     query.bindValue(":timestamp", record.summary.timestamp);
     query.bindValue(":profile_name", record.summary.profileName);
@@ -5180,7 +5180,7 @@ qint64 ShotHistoryStorage::importShotRecordStatic(QSqlDatabase& db, const ShotRe
         query.bindValue(":flow_calibration",
                         record.flowCalibration > 0 ? QVariant(record.flowCalibration) : QVariant());
     }
-    query.bindValue(":profile_kb_id", record.profileKbId.isEmpty() ? QVariant() : record.profileKbId);
+    query.bindValue(":profile_kb_id", nullIfEmpty(record.profileKbId));
     query.bindValue(":channeling_detected", record.channelingDetected ? 1 : 0);
     query.bindValue(":grind_issue_detected", record.grindIssueDetected ? 1 : 0);
     query.bindValue(":skip_first_frame_detected", record.skipFirstFrameDetected ? 1 : 0);

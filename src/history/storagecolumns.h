@@ -18,9 +18,9 @@
 // come from it, so none of them can drift from the others. The physical schema
 // (CREATE TABLE and migrations) is the one thing not generated from it.
 //
-// Each factory is pinned to its member's type, so a row built with the wrong
-// kind (a double column on a qint64 member, which would truncate) does not
-// compile.
+// Each factory and setter is pinned to its member's type, so a row built with
+// the wrong kind (a double column on a qint64 member, which would truncate)
+// does not compile.
 namespace StorageColumns {
 
 template<class P> struct MemberOf;
@@ -40,9 +40,21 @@ template<class Row> struct Column {
 };
 
 template<auto M> QVariant get(const RowOf<M>& r) { return QVariant::fromValue(r.*M); }
-template<auto M> void setString(RowOf<M>& r, const QVariant& v) { r.*M = v.toString(); }
-template<auto M> void setI64(RowOf<M>& r, const QVariant& v) { r.*M = v.toLongLong(); }
-template<auto M> void setDouble(RowOf<M>& r, const QVariant& v) { r.*M = v.toDouble(); }
+template<auto M> void setString(RowOf<M>& r, const QVariant& v)
+{
+    static_assert(std::is_same_v<TypeOf<M>, QString>);
+    r.*M = v.toString();
+}
+template<auto M> void setI64(RowOf<M>& r, const QVariant& v)
+{
+    static_assert(std::is_same_v<TypeOf<M>, qint64>);
+    r.*M = v.toLongLong();
+}
+template<auto M> void setDouble(RowOf<M>& r, const QVariant& v)
+{
+    static_assert(std::is_same_v<TypeOf<M>, double>);
+    r.*M = v.toDouble();
+}
 
 // Empty string binds as NULL.
 template<auto M> constexpr Column<RowOf<M>> str(const char* sql, const char* key)
@@ -81,7 +93,7 @@ template<auto M> constexpr Column<RowOf<M>> boolean(const char* sql, const char*
              [](RowOf<M>& r, const QVariant& v) { r.*M = v.toBool(); } };
 }
 
-// A positive id or epoch; 0 or negative binds as NULL.
+// A positive value (an id, epoch or RPM); 0 or negative binds as NULL.
 template<auto M> constexpr Column<RowOf<M>> positive(const char* sql, const char* key)
 {
     static_assert(std::is_same_v<TypeOf<M>, qint64>);
@@ -101,8 +113,7 @@ template<auto M> constexpr Column<RowOf<M>> yieldMode(const char* sql, const cha
              &get<M>, normalize };
 }
 
-// Read but never written: the autoincrement id, or a column the schema's
-// DEFAULT fills at insert.
+// Read, but never written by INSERT or the update map.
 template<auto M> constexpr Column<RowOf<M>> readOnly(const char* sql, const char* key)
 {
     static_assert(std::is_same_v<TypeOf<M>, qint64>);
