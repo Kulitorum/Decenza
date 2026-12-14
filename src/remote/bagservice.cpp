@@ -119,8 +119,6 @@ void BagService::setNode(QRemoteObjectNode* node)
     changed();
 }
 
-QString BagService::newRequestId() const { return ServiceOperation::newId(); }
-
 void BagService::changed()
 {
     if (!connected())

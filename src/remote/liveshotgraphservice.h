@@ -97,7 +97,6 @@ private:
     friend struct LiveShotGraphServiceForeign;
     friend class tst_LiveShotGraphService;
     explicit LiveShotGraphService(QRemoteObjectNode* node, QObject* parent);
-    QString newRequestId() const;
     bool connected() const;
     void changed();
     void clearGraph(const QString& error = {});

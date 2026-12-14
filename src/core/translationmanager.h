@@ -570,6 +570,7 @@ private:
     // one entry. It used to return every provider holding a key, which is how a user with
     // OpenAI selected got billed on Anthropic. The list shape is kept because callers iterate.
     QStringList getConfiguredProviders() const;
+    bool selectedProviderConfigured() const;
 
     // Merge a download into the on-disk file of a language that is NOT currently loaded.
     // Returns false if it refused or failed, having already warned and emitted

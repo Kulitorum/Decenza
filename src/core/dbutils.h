@@ -21,6 +21,10 @@ inline QVariant nullIfZero(double v) {
     return v > 0 ? QVariant(v) : QVariant();
 }
 
+inline QVariant nullIfEmpty(const QString& s) {
+    return s.isEmpty() ? QVariant() : QVariant(s);
+}
+
 // True when a statement failed because someone else holds the lock rather than
 // for a reason retrying cannot fix. This is what separates "wait and try again"
 // from "give up": a constraint violation must never be retried.

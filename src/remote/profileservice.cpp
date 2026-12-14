@@ -5,7 +5,6 @@
 #include "../profile/beveragetype.h"
 
 #include <QRemoteObjectNode>
-#include <QUuid>
 #include <utility>
 
 
@@ -145,8 +144,6 @@ void ProfileService::failPending()
         }, Qt::QueuedConnection);
     }
 }
-
-QString ProfileService::newRequestId() const { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 
 void ProfileService::refresh()
 {

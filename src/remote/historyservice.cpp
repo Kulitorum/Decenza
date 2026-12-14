@@ -5,7 +5,6 @@
 #include <QQmlEngine>
 #include <QMetaObject>
 #include <QRemoteObjectNode>
-#include <QUuid>
 
 HistoryService* HistoryService::create(QQmlEngine* engine, QJSEngine*)
 {
@@ -110,11 +109,6 @@ QVariantMap HistoryService::preferences() const
 quint64 HistoryService::preferencesRevision() const
 {
     return connected() ? m_state->preferencesRevision() : 0;
-}
-
-QString HistoryService::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
 }
 
 void HistoryService::refresh()

@@ -121,11 +121,6 @@ void SettingsConnectionsService::failPending(const QString& reason)
     }
 }
 
-QString SettingsConnectionsService::newRequestId() const
-{
-    return ServiceOperation::newId();
-}
-
 void SettingsConnectionsService::refresh()
 {
     if (connected())

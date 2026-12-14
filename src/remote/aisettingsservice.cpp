@@ -4,7 +4,6 @@
 #include <QMetaObject>
 #include <QRemoteObjectPendingCallWatcher>
 #include <QQmlEngine>
-#include <QUuid>
 
 #include <utility>
 
@@ -51,11 +50,6 @@ QVariantMap AISettingsService::snapshot() const
 }
 
 bool AISettingsService::ready() const { return connected() && m_state->ready(); }
-
-QString AISettingsService::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
-}
 
 void AISettingsService::refresh()
 {

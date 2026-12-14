@@ -147,8 +147,6 @@ void ShotUploadService::failPending(const QString& reason)
     }
 }
 
-QString ShotUploadService::newRequestId() const { return ServiceOperation::newId(); }
-
 QString ShotUploadService::execute(const QString& operation, const QVariantMap& arguments)
 {
     const QString id = newRequestId();

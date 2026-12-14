@@ -24,7 +24,6 @@ public:
     bool ready() const;
     QString errorMessage() const { return m_errorMessage; }
     void setNode(QRemoteObjectNode* node) override;
-    Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE QString request(const QString& operation);
 

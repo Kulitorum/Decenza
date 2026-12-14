@@ -140,54 +140,41 @@ QString AIManager::savedModelFor(const AIProvider* provider)
 
 void AIManager::createProviders()
 {
-    // Create OpenAI provider
-    QString openaiKey = m_settings->ai()->openaiApiKey();
-    auto* openai = new OpenAIProvider(m_networkManager, openaiKey, this);
-    openai->setModel(savedModelFor(openai));  // empty → default
-    openai->setBaseUrl(m_settings->ai()->openaiEndpoint());
-    connect(openai, &AIProvider::analysisComplete, this, &AIManager::onAnalysisComplete);
-    connect(openai, &AIProvider::analysisFailed, this, &AIManager::onAnalysisFailed);
-    connect(openai, &AIProvider::testResult, this, &AIManager::onTestResult);
-    m_openaiProvider.reset(openai);
-
-    // Create Anthropic provider
-    QString anthropicKey = m_settings->ai()->anthropicApiKey();
-    auto* anthropic = new AnthropicProvider(m_networkManager, anthropicKey, this);
-    anthropic->setModel(savedModelFor(anthropic));  // empty → default
-    anthropic->setBaseUrl(m_settings->ai()->anthropicEndpoint());
-    connect(anthropic, &AIProvider::analysisComplete, this, &AIManager::onAnalysisComplete);
-    connect(anthropic, &AIProvider::analysisFailed, this, &AIManager::onAnalysisFailed);
-    connect(anthropic, &AIProvider::testResult, this, &AIManager::onTestResult);
-    m_anthropicProvider.reset(anthropic);
-
-    // Create Gemini provider
-    QString geminiKey = m_settings->ai()->geminiApiKey();
-    auto* gemini = new GeminiProvider(m_networkManager, geminiKey, this);
-    gemini->setModel(savedModelFor(gemini));  // empty → default
-    connect(gemini, &AIProvider::analysisComplete, this, &AIManager::onAnalysisComplete);
-    connect(gemini, &AIProvider::analysisFailed, this, &AIManager::onAnalysisFailed);
-    connect(gemini, &AIProvider::testResult, this, &AIManager::onTestResult);
-    m_geminiProvider.reset(gemini);
-
-
-    // Create OpenRouter provider
-    QString openrouterKey = m_settings->ai()->openrouterApiKey();
-    auto* openrouter = new OpenRouterProvider(m_networkManager, openrouterKey, this);
-    openrouter->setModel(savedModelFor(openrouter));  // empty → default
-    connect(openrouter, &AIProvider::analysisComplete, this, &AIManager::onAnalysisComplete);
-    connect(openrouter, &AIProvider::analysisFailed, this, &AIManager::onAnalysisFailed);
-    connect(openrouter, &AIProvider::testResult, this, &AIManager::onTestResult);
-    m_openrouterProvider.reset(openrouter);
-
-    // Create Ollama provider
-    QString ollamaEndpoint = m_settings->ai()->ollamaEndpoint();
-    QString ollamaModel = m_settings->ai()->ollamaModel();
-    auto* ollama = new OllamaProvider(m_networkManager, ollamaEndpoint, ollamaModel, this);
-    connect(ollama, &AIProvider::analysisComplete, this, &AIManager::onAnalysisComplete);
-    connect(ollama, &AIProvider::analysisFailed, this, &AIManager::onAnalysisFailed);
-    connect(ollama, &AIProvider::testResult, this, &AIManager::onTestResult);
-    connect(ollama, &OllamaProvider::modelsRefreshed, this, &AIManager::onOllamaModelsRefreshed);
+    m_openaiProvider.reset(new OpenAIProvider(m_networkManager, QString(), this));
+    m_anthropicProvider.reset(new AnthropicProvider(m_networkManager, QString(), this));
+    m_geminiProvider.reset(new GeminiProvider(m_networkManager, QString(), this));
+    m_openrouterProvider.reset(new OpenRouterProvider(m_networkManager, QString(), this));
+    auto* ollama = new OllamaProvider(m_networkManager, QString(), QString(), this);
     m_ollamaProvider.reset(ollama);
+    for (AIProvider* p : { m_openaiProvider.get(), m_anthropicProvider.get(), m_geminiProvider.get(),
+                           m_openrouterProvider.get(), m_ollamaProvider.get() }) {
+        connect(p, &AIProvider::analysisComplete, this, &AIManager::onAnalysisComplete);
+        connect(p, &AIProvider::analysisFailed, this, &AIManager::onAnalysisFailed);
+        connect(p, &AIProvider::testResult, this, &AIManager::onTestResult);
+    }
+    connect(ollama, &OllamaProvider::modelsRefreshed, this, &AIManager::onOllamaModelsRefreshed);
+    applyProviderSettings();
+}
+
+// A provider a test has swapped for a fake is skipped.
+void AIManager::applyProviderSettings()
+{
+    const auto* ai = m_settings->ai();
+    const auto cloud = [this](AIProvider* provider, const QString& key, const QString& baseUrl) {
+        auto* p = dynamic_cast<CloudAIProvider*>(provider);
+        if (!p) return;
+        p->setApiKey(key);
+        p->setModel(savedModelFor(p));  // empty -> default
+        p->setBaseUrl(baseUrl);
+    };
+    cloud(m_openaiProvider.get(), ai->openaiApiKey(), ai->openaiEndpoint());
+    cloud(m_anthropicProvider.get(), ai->anthropicApiKey(), ai->anthropicEndpoint());
+    cloud(m_geminiProvider.get(), ai->geminiApiKey(), QString());
+    cloud(m_openrouterProvider.get(), ai->openrouterApiKey(), QString());
+    if (auto* ollama = dynamic_cast<OllamaProvider*>(m_ollamaProvider.get())) {
+        ollama->setEndpoint(ai->ollamaEndpoint());
+        ollama->setModel(ai->ollamaModel());
+    }
 }
 
 void AIManager::setTranslationManager(TranslationManager* tm)
@@ -1657,39 +1644,7 @@ void AIManager::onOllamaModelsRefreshed(const QStringList& models)
 
 void AIManager::onSettingsChanged()
 {
-    // Update providers with new settings
-    auto* openai = dynamic_cast<OpenAIProvider*>(m_openaiProvider.get());
-    if (openai) {
-        openai->setApiKey(m_settings->ai()->openaiApiKey());
-        openai->setModel(savedModelFor(openai));  // empty → default
-        openai->setBaseUrl(m_settings->ai()->openaiEndpoint());
-    }
-
-    auto* anthropic = dynamic_cast<AnthropicProvider*>(m_anthropicProvider.get());
-    if (anthropic) {
-        anthropic->setApiKey(m_settings->ai()->anthropicApiKey());
-        anthropic->setModel(savedModelFor(anthropic));  // empty → default
-        anthropic->setBaseUrl(m_settings->ai()->anthropicEndpoint());
-    }
-
-    auto* gemini = dynamic_cast<GeminiProvider*>(m_geminiProvider.get());
-    if (gemini) {
-        gemini->setApiKey(m_settings->ai()->geminiApiKey());
-        gemini->setModel(savedModelFor(gemini));  // empty → default
-    }
-
-    auto* openrouter = dynamic_cast<OpenRouterProvider*>(m_openrouterProvider.get());
-    if (openrouter) {
-        openrouter->setApiKey(m_settings->ai()->openrouterApiKey());
-        openrouter->setModel(savedModelFor(openrouter));  // empty → default
-    }
-
-    auto* ollama = dynamic_cast<OllamaProvider*>(m_ollamaProvider.get());
-    if (ollama) {
-        ollama->setEndpoint(m_settings->ai()->ollamaEndpoint());
-        ollama->setModel(m_settings->ai()->ollamaModel());
-    }
-
+    applyProviderSettings();
     emit configurationChanged();
 }
 

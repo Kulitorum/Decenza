@@ -110,11 +110,6 @@ void LibraryService::failPending(const QString& reason)
     }
 }
 
-QString LibraryService::newRequestId() const
-{
-    return ServiceOperation::newId();
-}
-
 void LibraryService::refresh()
 {
     if (connected()) m_state->refresh();

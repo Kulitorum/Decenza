@@ -6,7 +6,6 @@
 #include <QMetaObject>
 #include <QRemoteObjectNode>
 #include <QQmlEngine>
-#include <QUuid>
 
 
 GHCSimulatorService* GHCSimulatorService::create(QQmlEngine* engine, QJSEngine*)
@@ -96,7 +95,7 @@ void GHCSimulatorService::complete(const QString& requestId, const QString& oper
 
 QString GHCSimulatorService::execute(const QString& operation)
 {
-    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
+    const QString id = newRequestId();
     const auto rejectLater = [this, id, operation](const QString& reason) {
         QMetaObject::invokeMethod(this, [this, id, operation, reason] {
             emit operationCompleted(id, operation, false, reason);

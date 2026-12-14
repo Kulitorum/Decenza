@@ -84,14 +84,14 @@ static Recipe sampleRecipe() {
     r.name = "Morning capp";
     r.profileTitle = "D-Flow / default";
     r.profileJson = "{\"title\":\"D-Flow / default\"}";
-    r.drinkType = "latte";  // migration-28 field; round-trips through COL_STR
+    r.drinkType = "latte";  // migration-28 field; round-trips as a str column
     r.equipmentId = 7;
     r.doseG = 18.0;
     r.yieldValue = 40.0;   // yield spec (add-yield-ratio-anchor)
     r.yieldMode = "absolute";
     r.tempOffsetC = -2.5;  // SIGNED: negative offsets must survive the bind
     r.grindPinned = "";  // no grind recorded (a valid state)
-    r.rpmPinned = 90;    // migration-26 field; round-trips through COL_EPOCH
+    r.rpmPinned = 90;    // migration-26 field; round-trips as a positive column
     // Real steam-block key shape (see MainController::currentSteamSpecJson).
     r.steamJson = "{\"hasMilk\":true,\"milkWeightG\":150,\"pitcherName\":\"Small\","
                   "\"durationSec\":40,\"flow\":120,\"temperatureC\":140}";
@@ -1167,11 +1167,11 @@ private slots:
             QCOMPARE(loaded.rpmPinned, (qint64)90);
             QCOMPARE(loaded.steamJson, sampleRecipe().steamJson);
             QCOMPARE(loaded.createdFromShotId, (qint64)42);
-            // created_at is read-only (COL_EPOCH_RO): the SQL DEFAULT stamped it
+            // created_at is a readOnly column: the SQL DEFAULT stamped it
             // at insert and it surfaces on load, even though the struct's value
             // was never bound.
             QVERIFY(loaded.createdEpoch > 0);
-            // rpm_pinned is COL_EPOCH: updating to 0 clears it to NULL (the
+            // rpm_pinned is a positive column: updating to 0 clears it to NULL (the
             // pin-clearing path MainController relies on when the override is
             // turned off), and it reloads as 0.
             QVERIFY(RecipeStorage::updateRecipeFieldsStatic(db, id, {{"rpmPinned", 0}}));
@@ -2204,9 +2204,9 @@ private slots:
     // Clearing an offset through the normal update path must write an
     // EXPLICIT 0, never NULL — NULL is the migration's "unconverted" marker,
     // and a NULL here would let the conversion pass resurrect the dead
-    // absolute the user deliberately cleared. This pins bindDblSigned being
-    // wired to temp_offset_c (COL_DBL_SIGNED): "harmonizing" it back to the
-    // null-collapsing COL_DBL is exactly the refactor this test fails on.
+    // absolute the user deliberately cleared. This pins the signedDbl bind being
+    // wired to temp_offset_c: "harmonizing" it back to the
+    // null-collapsing dbl column is exactly the refactor this test fails on.
     void clearingOffsetWritesExplicitZeroNeverNull() {
         withRawDb(freshDbPath(), "clr0", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));

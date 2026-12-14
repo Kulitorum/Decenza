@@ -6,6 +6,7 @@
 #include "core/puckprep.h"
 #include "editableprecondition.h"
 #include "referenceddelete.h"
+#include "storagecolumns.h"
 
 #include <QSet>
 #include <QSqlQuery>
@@ -23,113 +24,43 @@
 #include <algorithm>
 #include <tuple>
 
-#include <iterator>
-#include <type_traits>
 #include <utility>
 
 namespace {
 
-QVariant nullIfEmpty(const QString& s) {
-    return s.isEmpty() ? QVariant() : QVariant(s);
-}
+// The equipment_packages columns (see storagecolumns.h). The calib_* anchor
+// columns are kept out on purpose: see CalibrationAnchors in the header.
+using PkgCol = StorageColumns::Column<EquipmentPackage>;
+#define COL(kind, sqlName, member) StorageColumns::kind<&EquipmentPackage::member>(sqlName, #member)
 
-// -------------------------------------------------------------------------
-// Single source of truth for the equipment_packages column set, mirroring
-// CoffeeBagStorage::kCols: the SELECT list, positional read, INSERT list/binds,
-// the camelCase->column update map, and the QVariantMap round-trip are all
-// DERIVED from this one ordered table so they can't drift. The physical schema
-// (CREATE TABLE in ensureTablesStatic + the created_at/updated_at bookkeeping
-// columns) is the one thing NOT generated here — adding a column is a kCols row
-// PLUS a matching schema/migration edit. The calib_* anchor columns are the one
-// exception, kept out on purpose: see CalibrationAnchors in the header.
-// -------------------------------------------------------------------------
-template<auto M> using PkgMemberT = std::remove_reference_t<decltype(std::declval<EquipmentPackage&>().*M)>;
-
-template<auto M> void readStr (EquipmentPackage& p, const QVariant& v) { static_assert(std::is_same_v<PkgMemberT<M>, QString>); p.*M = v.toString(); }
-template<auto M> void readI64 (EquipmentPackage& p, const QVariant& v) { static_assert(std::is_same_v<PkgMemberT<M>, qint64>);  p.*M = v.toLongLong(); }
-template<auto M> void readBool(EquipmentPackage& p, const QVariant& v) { static_assert(std::is_same_v<PkgMemberT<M>, bool>);    p.*M = v.toInt() != 0; }
-
-template<auto M> QVariant bindStr  (const EquipmentPackage& p) { static_assert(std::is_same_v<PkgMemberT<M>, QString>); return nullIfEmpty(p.*M); }
-template<auto M> QVariant bindBool (const EquipmentPackage& p) { static_assert(std::is_same_v<PkgMemberT<M>, bool>);    return (p.*M) ? 1 : 0; }
-template<auto M> QVariant bindPos  (const EquipmentPackage& p) { static_assert(std::is_same_v<PkgMemberT<M>, qint64>);  return (p.*M) > 0 ? QVariant(p.*M) : QVariant(); }
-
-template<auto M> QVariant getMember(const EquipmentPackage& p) { return QVariant::fromValue(p.*M); }
-template<auto M> void setStr (EquipmentPackage& p, const QVariant& v) { static_assert(std::is_same_v<PkgMemberT<M>, QString>); p.*M = v.toString(); }
-template<auto M> void setI64 (EquipmentPackage& p, const QVariant& v) { static_assert(std::is_same_v<PkgMemberT<M>, qint64>);  p.*M = v.toLongLong(); }
-template<auto M> void setBool(EquipmentPackage& p, const QVariant& v) { static_assert(std::is_same_v<PkgMemberT<M>, bool>);    p.*M = v.toBool(); }
-
-struct PkgCol {
-    const char* sql;
-    const char* key;
-    bool writable;
-    void (*read)(EquipmentPackage&, const QVariant&);
-    QVariant (*bind)(const EquipmentPackage&);
-    QVariant (*get)(const EquipmentPackage&);
-    void (*set)(EquipmentPackage&, const QVariant&);
-};
-
-#define COL_STR(sqlName, member) \
-    PkgCol{ sqlName, #member, true, \
-            &readStr<&EquipmentPackage::member>, &bindStr<&EquipmentPackage::member>, \
-            &getMember<&EquipmentPackage::member>, &setStr<&EquipmentPackage::member> }
-#define COL_BOOL(sqlName, member) \
-    PkgCol{ sqlName, #member, true, \
-            &readBool<&EquipmentPackage::member>, &bindBool<&EquipmentPackage::member>, \
-            &getMember<&EquipmentPackage::member>, &setBool<&EquipmentPackage::member> }
-#define COL_POS(sqlName, member) \
-    PkgCol{ sqlName, #member, true, \
-            &readI64<&EquipmentPackage::member>, &bindPos<&EquipmentPackage::member>, \
-            &getMember<&EquipmentPackage::member>, &setI64<&EquipmentPackage::member> }
-#define COL_ID(sqlName, member) \
-    PkgCol{ sqlName, #member, false, \
-            &readI64<&EquipmentPackage::member>, nullptr, \
-            &getMember<&EquipmentPackage::member>, &setI64<&EquipmentPackage::member> }
-
-const PkgCol kCols[] = {
-    COL_ID  ("id",                 id),
-    COL_STR ("name",               name),
-    COL_BOOL("in_inventory",       inInventory),
-    COL_STR ("last_grind_setting", lastGrindSetting),
-    COL_POS ("last_rpm",           lastRpm),
-    COL_POS ("last_used",          lastUsedEpoch),
+constexpr PkgCol kCols[] = {
+    COL(readOnly, "id",                 id),
+    COL(str,      "name",               name),
+    COL(boolean,  "in_inventory",       inInventory),
+    COL(str,      "last_grind_setting", lastGrindSetting),
+    COL(positive, "last_rpm",           lastRpm),
+    COL(positive, "last_used",          lastUsedEpoch),
     // Non-writable: set only by the copy-on-write path's raw UPDATE (paired with
     // in_inventory=0), never via INSERT or the generic field-update map, so the
     // superseded_by / in_inventory coupling can't be half-set.
-    COL_ID  ("superseded_by",      supersededBy),
+    COL(readOnly, "superseded_by",      supersededBy),
 };
 
-#undef COL_STR
-#undef COL_BOOL
-#undef COL_POS
-#undef COL_ID
-
-constexpr int kColCount = static_cast<int>(std::size(kCols));
+#undef COL
 
 const QString& packageColumnList() {
-    static const QString cols = []() {
-        QStringList names;
-        for (const PkgCol& c : kCols)
-            names << QLatin1String(c.sql);
-        return names.join(QStringLiteral(", "));
-    }();
+    static const QString cols = StorageColumns::sqlList(kCols);
     return cols;
 }
 
 const QHash<QString, const PkgCol*>& packageColumnForKey() {
-    static const QHash<QString, const PkgCol*> map = []() {
-        QHash<QString, const PkgCol*> m;
-        for (const PkgCol& c : kCols)
-            if (c.writable)
-                m.insert(QString::fromLatin1(c.key), &c);
-        return m;
-    }();
+    static const auto map = StorageColumns::writableByKey(kCols);
     return map;
 }
 
 EquipmentPackage packageFromQueryRow(const QSqlQuery& query) {
     EquipmentPackage pkg;
-    for (int i = 0; i < kColCount; ++i)
-        kCols[i].read(pkg, query.value(i));
+    StorageColumns::readRow(pkg, query, kCols);
     return pkg;
 }
 
@@ -202,20 +133,13 @@ void EquipmentItem::setAttrsFromJson(const QString& json)
 // ---------------------------------------------------------------------------
 QVariantMap EquipmentPackage::toVariantMap() const
 {
-    QVariantMap map;
-    for (const PkgCol& c : kCols)
-        map.insert(QString::fromLatin1(c.key), c.get(*this));
-    return map;
+    return StorageColumns::toMap(*this, kCols);
 }
 
 EquipmentPackage EquipmentPackage::fromVariantMap(const QVariantMap& map)
 {
     EquipmentPackage pkg;
-    for (const PkgCol& c : kCols) {
-        const QString key = QString::fromLatin1(c.key);
-        if (map.contains(key))
-            c.set(pkg, map.value(key));
-    }
+    StorageColumns::fromMap(pkg, map, kCols);
     return pkg;
 }
 
@@ -881,20 +805,8 @@ bool EquipmentStorage::ensureTablesStatic(QSqlDatabase& db)
 
 qint64 EquipmentStorage::insertPackageStatic(QSqlDatabase& db, const EquipmentPackage& pkg)
 {
-    QStringList columns, placeholders;
-    QVariantList binds;
-    for (const PkgCol& c : kCols) {
-        if (!c.writable)
-            continue;
-        columns << QString::fromLatin1(c.sql);
-        placeholders << QStringLiteral("?");
-        binds << c.bind(pkg);
-    }
     QSqlQuery query(db);
-    query.prepare(QString("INSERT INTO equipment_packages (%1) VALUES (%2)")
-                      .arg(columns.join(QStringLiteral(", ")), placeholders.join(QStringLiteral(", "))));
-    for (qsizetype i = 0; i < binds.size(); ++i)
-        query.bindValue(static_cast<int>(i), binds.at(i));
+    StorageColumns::prepareInsert(query, QStringLiteral("equipment_packages"), pkg, kCols);
     if (!query.exec()) {
         EQUIP_WARN_STDERR("Store",
                           QString("package insert failed: %1")

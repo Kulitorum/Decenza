@@ -24,124 +24,6 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
 class tst_McpToolsProfiles : public QObject {
     Q_OBJECT
 
-private:
-    // Load a minimal D-Flow profile into the fixture's ProfileManager
-    static void loadDFlowProfile(McpTestFixture& f, const QString& title = "D-Flow / Test") {
-        QJsonObject json;
-        json["title"] = title;
-        json["author"] = "test";
-        json["notes"] = "";
-        json["beverage_type"] = "espresso";
-        json["version"] = "2";
-        json["legacy_profile_type"] = "settings_2c";
-        json["target_weight"] = 36.0;
-        json["target_volume"] = 0.0;
-        json["espresso_temperature"] = 93.0;
-        json["maximum_pressure"] = 12.0;
-        json["maximum_flow"] = 6.0;
-        json["minimum_pressure"] = 0.0;
-        ProfileParams params;
-        params.editorType = EditorType::DFlow;
-        params.targetWeight = 36.0;
-        params.fillTemperature = 93.0;
-        params.pourTemperature = 93.0;
-        params.pourFlow = 2.0;
-        json["recipe"] = params.toJson();
-
-        // Build a single preinfusion + pour frame
-        QJsonArray steps;
-        QJsonObject frame1;
-        frame1["name"] = "fill";
-        frame1["temperature"] = 93.0;
-        frame1["sensor"] = "coffee";
-        frame1["pump"] = "flow";
-        frame1["transition"] = "fast";
-        frame1["pressure"] = 6.0;
-        frame1["flow"] = 4.0;
-        frame1["seconds"] = 25.0;
-        frame1["volume"] = 0.0;
-        frame1["exit"] = QJsonObject{{"type", "pressure"}, {"condition", "over"}, {"value", 4.0}};
-        frame1["limiter"] = QJsonObject{{"value", 0.0}, {"range", 0.6}};
-        steps.append(frame1);
-
-        // A D-Flow profile is ALWAYS three frames — Filling / Infusing / Pouring —
-        // because that is what the plugin's `prep` indexes (0/1/2, no pattern
-        // matching). A two-frame fixture is not a D-Flow profile, and since
-        // parameters are now derived from the frames it has no pour frame to
-        // read from.
-        QJsonObject frameSoak;
-        frameSoak["name"] = "infuse";
-        frameSoak["temperature"] = 93.0;
-        frameSoak["sensor"] = "coffee";
-        frameSoak["pump"] = "pressure";
-        frameSoak["transition"] = "fast";
-        frameSoak["pressure"] = 3.0;
-        frameSoak["flow"] = 8.0;
-        frameSoak["seconds"] = 20.0;
-        frameSoak["volume"] = 100.0;
-        frameSoak["weight"] = 4.0;
-        frameSoak["exit"] = QJsonObject{{"type", "pressure"}, {"condition", "over"}, {"value", 3.0}};
-        frameSoak["limiter"] = QJsonObject{{"value", 0.0}, {"range", 0.6}};
-        steps.append(frameSoak);
-
-        QJsonObject frame2;
-        frame2["name"] = "pour";
-        frame2["temperature"] = 93.0;
-        frame2["sensor"] = "coffee";
-        frame2["pump"] = "flow";
-        frame2["transition"] = "smooth";
-        frame2["pressure"] = 6.0;
-        frame2["flow"] = 2.0;
-        frame2["seconds"] = 60.0;
-        frame2["volume"] = 0.0;
-        frame2["exit"] = QJsonObject{{"type", "pressure"}, {"condition", "over"}, {"value", 11.0}};
-        frame2["limiter"] = QJsonObject{{"value", 0.0}, {"range", 0.6}};
-        steps.append(frame2);
-
-        json["steps"] = steps;
-        json["number_of_preinfuse_frames"] = 1;
-
-        QString jsonStr = QJsonDocument(json).toJson(QJsonDocument::Compact);
-        f.profileManager.loadProfileFromJson(jsonStr);
-        emit f.device.profileUploaded(true, QString());
-    }
-
-    // Load a minimal advanced profile
-    static void loadAdvancedProfile(McpTestFixture& f, const QString& title = "Test Advanced") {
-        QJsonObject json;
-        json["title"] = title;
-        json["author"] = "test";
-        json["notes"] = "";
-        json["beverage_type"] = "espresso";
-        json["version"] = "2";
-        json["legacy_profile_type"] = "settings_2c";
-        json["target_weight"] = 36.0;
-        json["target_volume"] = 0.0;
-        json["espresso_temperature"] = 93.0;
-        json["maximum_pressure"] = 12.0;
-        json["maximum_flow"] = 6.0;
-        json["minimum_pressure"] = 0.0;
-        json["number_of_preinfuse_frames"] = 1;
-
-        QJsonObject frame;
-        frame["name"] = "preinfusion";
-        frame["temperature"] = 93.0;
-        frame["sensor"] = "coffee";
-        frame["pump"] = "flow";
-        frame["transition"] = "fast";
-        frame["pressure"] = 1.0;
-        frame["flow"] = 4.0;
-        frame["seconds"] = 20.0;
-        frame["volume"] = 0.0;
-        frame["exit"] = QJsonObject{{"type", "pressure"}, {"condition", "over"}, {"value", 4.0}};
-        frame["limiter"] = QJsonObject{{"value", 0.0}, {"range", 0.6}};
-        json["steps"] = QJsonArray{frame};
-
-        QString jsonStr = QJsonDocument(json).toJson(QJsonDocument::Compact);
-        f.profileManager.loadProfileFromJson(jsonStr);
-        emit f.device.profileUploaded(true, QString());
-    }
-
 private slots:
     // `dose` has always been an accepted edit_params field. It used to write
     // ProfileParams::dose, which lived in the recipe block and was read by nothing.
@@ -150,7 +32,7 @@ private slots:
     void editParamsDoseWritesTheRecommendedDose() {
         McpTestFixture f;
         registerProfileTools(&f.registry, &f.profileManager);
-        loadDFlowProfile(f, "D-Flow / Dose");
+        loadDFlowProfile(f, "D-Flow / Dose", 36.0, 93.0, /*withInfuse=*/true);
 
         const QJsonObject r = f.callTool("profiles_edit_params",
                                          QJsonObject{{"dose", 20.5}, {"confirmed", true}});
@@ -230,7 +112,7 @@ private slots:
     void aRetiredSpellingIsReportedOnParamsEditorsToo() {
         McpTestFixture f;
         registerProfileTools(&f.registry, &f.profileManager);
-        loadDFlowProfile(f, "D-Flow / Retired Reported");
+        loadDFlowProfile(f, "D-Flow / Retired Reported", 36.0, 93.0, /*withInfuse=*/true);
 
         const QJsonObject r = f.callTool(
             "profiles_edit_params",
@@ -252,7 +134,7 @@ private slots:
     void aNonNumericDoseIsRejectedRatherThanClearingTheRecommendation() {
         McpTestFixture f;
         registerProfileTools(&f.registry, &f.profileManager);
-        loadDFlowProfile(f, "D-Flow / String Dose");
+        loadDFlowProfile(f, "D-Flow / String Dose", 36.0, 93.0, /*withInfuse=*/true);
         f.profileManager.setCurrentProfileRecommendedDose(19.0);
 
         const QJsonObject r = f.callTool(
@@ -276,7 +158,7 @@ private slots:
     void anOutOfRangeDoseIsClampedAndSaidSo() {
         McpTestFixture f;
         registerProfileTools(&f.registry, &f.profileManager);
-        loadDFlowProfile(f, "D-Flow / Clamped Dose");
+        loadDFlowProfile(f, "D-Flow / Clamped Dose", 36.0, 93.0, /*withInfuse=*/true);
 
         const QJsonObject r = f.callTool(
             "profiles_edit_params", QJsonObject{{"dose", 150.0}, {"confirmed", true}});
@@ -291,7 +173,7 @@ private slots:
     void doseStillAppliesAlongsideARetiredSpelling() {
         McpTestFixture f;
         registerProfileTools(&f.registry, &f.profileManager);
-        loadDFlowProfile(f, "D-Flow / One Spelling");
+        loadDFlowProfile(f, "D-Flow / One Spelling", 36.0, 93.0, /*withInfuse=*/true);
 
         const QJsonObject r = f.callTool(
             "profiles_edit_params",
@@ -314,7 +196,7 @@ private slots:
         // reaches dialing_get_context and the AI advisor and contradicts the .tcl
         // importer's reading of de1app's 0 as "not set".
         McpTestFixture f;
-        loadDFlowProfile(f, "D-Flow / Zero Dose");
+        loadDFlowProfile(f, "D-Flow / Zero Dose", 36.0, 93.0, /*withInfuse=*/true);
 
         f.profileManager.setCurrentProfileRecommendedDose(19.0);
         QVERIFY(f.profileManager.profileHasRecommendedDose());
@@ -330,7 +212,7 @@ private slots:
         // would tell an AI there is a recommendation when there is not.
         McpTestFixture f;
         registerProfileTools(&f.registry, &f.profileManager);
-        loadDFlowProfile(f, "D-Flow / Dose Read");
+        loadDFlowProfile(f, "D-Flow / Dose Read", 36.0, 93.0, /*withInfuse=*/true);
 
         QJsonObject r = f.callTool("profiles_get_params", QJsonObject{});
         QVERIFY(r.contains("recommendedDoseG"));
@@ -382,7 +264,7 @@ private slots:
     {
         McpTestFixture f;
         registerProfileTools(&f.registry, &f.profileManager);
-        loadDFlowProfile(f);
+        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
 
         QJsonObject result = f.callTool("profiles_get_active", {});
         QVERIFY(!result.contains("error"));
@@ -397,7 +279,7 @@ private slots:
     {
         McpTestFixture f;
         registerProfileTools(&f.registry, &f.profileManager);
-        loadDFlowProfile(f);
+        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
 
         QJsonObject result = f.callTool("profiles_get_params", {});
         QCOMPARE(result["editorType"].toString(), QString("dflow"));
@@ -425,7 +307,7 @@ private slots:
         // PR Kulitorum/Decenza#561 was a regression where this path silently stopped uploading.
         McpTestFixture f;
         registerProfileTools(&f.registry, &f.profileManager);
-        loadDFlowProfile(f);
+        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
         f.transport.clearWrites();
 
         QJsonObject args;
@@ -510,7 +392,7 @@ private slots:
     {
         McpTestFixture f;
         registerProfileTools(&f.registry, &f.profileManager);
-        loadDFlowProfile(f);
+        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
 
         QJsonObject args;
         args["targetWeight"] = 42.0;
@@ -601,7 +483,7 @@ private slots:
     {
         McpTestFixture f;
         registerProfileTools(&f.registry, &f.profileManager);
-        loadDFlowProfile(f, "Mcp Temperature Save");  // a title that is a valid filename
+        loadDFlowProfile(f, "Mcp Temperature Save", 36.0, 93.0, /*withInfuse=*/true);  // a title that is a valid filename
         f.settings.brew()->setTemperatureOverride(90.0);
         const double profileTemp = f.profileManager.profileTargetTemperature();
 

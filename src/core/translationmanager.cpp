@@ -2418,12 +2418,18 @@ bool TranslationManager::canAutoTranslate() const
     if (m_currentLanguage == "en") return false;
     if (m_autoTranslating) return false;
 
-    QString provider = m_settings->ai()->aiProvider();
-    if (provider == "openai" && !m_settings->ai()->openaiApiKey().isEmpty()) return true;
-    if (provider == "anthropic" && !m_settings->ai()->anthropicApiKey().isEmpty()) return true;
-    if (provider == "gemini" && !m_settings->ai()->geminiApiKey().isEmpty()) return true;
-    if (provider == "ollama" && !m_settings->ai()->ollamaEndpoint().isEmpty() && !m_settings->ai()->ollamaModel().isEmpty()) return true;
+    return selectedProviderConfigured();
+}
 
+// The same test as each provider's isConfigured(), which this file cannot reach.
+bool TranslationManager::selectedProviderConfigured() const
+{
+    const auto* ai = m_settings->ai();
+    const QString provider = ai->aiProvider();
+    if (provider == QLatin1String("openai")) return !ai->openaiApiKey().isEmpty();
+    if (provider == QLatin1String("anthropic")) return !ai->anthropicApiKey().isEmpty();
+    if (provider == QLatin1String("gemini")) return !ai->geminiApiKey().isEmpty();
+    if (provider == QLatin1String("ollama")) return !ai->ollamaEndpoint().isEmpty() && !ai->ollamaModel().isEmpty();
     return false;
 }
 
@@ -2551,9 +2557,8 @@ void TranslationManager::sendNextAutoTranslateBatch()
     QByteArray postData;
 
     if (provider == "openai") {
-        request.setUrl(QUrl("https://api.openai.com/v1/chat/completions"));
-        request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-        request.setRawHeader("Authorization", ("Bearer " + m_settings->ai()->openaiApiKey()).toUtf8());
+        request = AIRequestShape::openAIRequest(m_settings->ai()->openaiEndpoint(), m_settings->ai()->openaiApiKey(),
+                                                QStringLiteral("/v1/chat/completions"), 0);
 
         QJsonObject json;
         const QString openaiModel = translationModelFor(provider, QString());
@@ -2567,19 +2572,13 @@ void TranslationManager::sendNextAutoTranslateBatch()
         msg["content"] = prompt;
         messages.append(msg);
         json["messages"] = messages;
-        // Same reasoning-off rule the advisor applies. This body is hand-built
-        // rather than routed through OpenAIProvider (decenza_testlib compiles
-        // this file but not the AI stack), which is exactly how it came to be
-        // missing — the model id was kept in step with the catalog by
-        // tst_aiproviders, the request SHAPE was not.
+        // Same reasoning-off rule the advisor applies.
         AIRequestShape::disableOpenAIReasoning(json, openaiModel);
         postData = QJsonDocument(json).toJson();
 
     } else if (provider == "anthropic") {
-        request.setUrl(QUrl("https://api.anthropic.com/v1/messages"));
-        request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-        request.setRawHeader("x-api-key", m_settings->ai()->anthropicApiKey().toUtf8());
-        request.setRawHeader("anthropic-version", "2023-06-01");
+        request = AIRequestShape::anthropicRequest(m_settings->ai()->anthropicEndpoint(),
+                                                   m_settings->ai()->anthropicApiKey(), 0);
 
         QJsonObject json;
         const QString anthropicModel = translationModelFor(provider, QString());
@@ -2596,14 +2595,8 @@ void TranslationManager::sendNextAutoTranslateBatch()
         postData = QJsonDocument(json).toJson();
 
     } else if (provider == "gemini") {
-        QString apiKey = m_settings->ai()->geminiApiKey();
-        // Gemini carries the model in the PATH rather than the body, which is why it was the
-        // easiest one to leave stale — "gemini-2.0-flash" is not in the app's own model list.
         const QString geminiModel = translationModelFor(provider, QString());
-        request.setUrl(QUrl("https://generativelanguage.googleapis.com/v1beta/models/"
-                            + geminiModel + ":generateContent"));
-        request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-        request.setRawHeader("x-goog-api-key", apiKey.toUtf8());
+        request = AIRequestShape::geminiRequest(QString(), m_settings->ai()->geminiApiKey(), geminiModel, 0);
 
         QJsonObject json;
         QJsonArray contents;
@@ -3530,14 +3523,8 @@ QStringList TranslationManager::getConfiguredProviders() const
     // Substituting a provider the user did not choose is not resilience when it is silent.
     // A translation run that cannot use the configured provider now stops and says so.
     QStringList providers;
-    const QString selected = m_settings->ai()->aiProvider();
-    const bool configured =
-        (selected == QLatin1String("anthropic") && !m_settings->ai()->anthropicApiKey().isEmpty())
-        || (selected == QLatin1String("openai") && !m_settings->ai()->openaiApiKey().isEmpty())
-        || (selected == QLatin1String("gemini") && !m_settings->ai()->geminiApiKey().isEmpty())
-        || (selected == QLatin1String("ollama") && !m_settings->ai()->ollamaEndpoint().isEmpty());
-    if (configured)
-        providers << selected;
+    if (selectedProviderConfigured())
+        providers << m_settings->ai()->aiProvider();
     // Gemini and Ollama are no longer "excluded": nothing is auto-discovered any more, so if
     // the user selected one, that is what runs.
     return providers;
@@ -3564,7 +3551,7 @@ void TranslationManager::translateAndUploadAllLanguages()
     m_batchProviderQueue = getConfiguredProviders();
     if (m_batchProviderQueue.isEmpty()) {
         m_lastError = QStringLiteral("%1 is selected as the AI provider but is not configured. "
-                                     "Add its API key in Settings, or select a provider that has one.")
+                                     "Set it up in Settings, or select another provider.")
                           .arg(selectedProviderLabel());
         emit lastErrorChanged();
         emit batchTranslateUploadFinished(false, m_lastError);

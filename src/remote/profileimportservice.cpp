@@ -2,7 +2,6 @@
 
 #include <QMetaObject>
 #include <QRemoteObjectNode>
-#include <QUuid>
 #include <utility>
 
 ProfileImportService::ProfileImportService(QRemoteObjectNode* node, QObject* parent)
@@ -103,11 +102,6 @@ void ProfileImportService::failPending()
             emit operationCompleted(id, operation, false, {}, QStringLiteral("disconnected"));
         }, Qt::QueuedConnection);
     }
-}
-
-QString ProfileImportService::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces);
 }
 
 QString ProfileImportService::execute(const QString& operation, const QVariantMap& arguments)

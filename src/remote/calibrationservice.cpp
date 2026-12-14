@@ -4,7 +4,6 @@
 #include <QMetaObject>
 #include <QQmlEngine>
 #include <QRemoteObjectNode>
-#include <QUuid>
 #include <type_traits>
 
 
@@ -48,7 +47,6 @@ QVariantMap CalibrationService::snapshot() const
 }
 QString CalibrationService::errorMessage() const
 { return connected() ? m_error : tr("Calibration settings are disconnected."); }
-QString CalibrationService::newRequestId() const { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 void CalibrationService::setNode(QRemoteObjectNode* node)
 {
     if (!RemoteServiceReplica::replace(this, node, m_node, m_state, m_nodeDestroyed,

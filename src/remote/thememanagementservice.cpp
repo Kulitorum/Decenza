@@ -158,8 +158,6 @@ void ThemeManagementService::failPending(const QString& reason)
     }
 }
 
-QString ThemeManagementService::newRequestId() const { return ServiceOperation::newId(); }
-
 void ThemeManagementService::refresh()
 {
     if (connected()) m_state->refresh();

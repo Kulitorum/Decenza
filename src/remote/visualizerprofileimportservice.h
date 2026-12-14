@@ -36,7 +36,6 @@ public:
 
     void setNode(QRemoteObjectNode* node) override;
 
-    Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE QString execute(const QString& operation,
                                 const QVariantMap& arguments = {},
                                 const QString& requestId = {});

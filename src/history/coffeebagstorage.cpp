@@ -5,6 +5,7 @@
 #include "core/yieldspec.h"
 #include "network/beanbase_blob.h"
 #include "network/roastdate.h"
+#include "storagecolumns.h"
 
 #include <QSqlQuery>
 #include <QSqlError>
@@ -24,164 +25,60 @@
 #include <iterator>
 #include <limits>
 #include <optional>
-#include <type_traits>
 #include <utility>
 
 namespace {
 
-QVariant nullIfEmpty(const QString& s) {
-    return s.isEmpty() ? QVariant() : QVariant(s);
-}
+// The coffee_bags columns (see storagecolumns.h); a shot-visible one lives on
+// the bag's current bean_values row instead (isValueCol). `shotCount` is not a
+// column: it is a per-query aggregate carried by InventoryBag.
+// synced(): Visualizer stores the column on its bean record, so an edit to it
+// is pushed (touchesVisualizerFields).
+using BagCol = StorageColumns::Column<CoffeeBag>;
+using StorageColumns::synced;
+#define COL(kind, sqlName, member) StorageColumns::kind<&CoffeeBag::member>(sqlName, #member)
 
-// -------------------------------------------------------------------------
-// Single source of truth for the coffee_bags column set.
-//
-// Every per-column code representation — the SELECT list, the positional read
-// in bagFromQueryRow, the INSERT list + binds, the camelCase->column update
-// map, the Visualizer-stored subset, and the QVariantMap round-trip — is
-// DERIVED from this one ordered table, so those can't drift out of sync, and
-// bagFromQueryRow can no longer read the wrong column positionally because it
-// indexes the SAME array the SELECT is built from.
-//
-// The one thing NOT generated from this table is the physical schema: the
-// CREATE TABLE in ensureTableStatic (plus its created_at/updated_at bookkeeping
-// columns, which kCols does not model) and the migrations. Adding a column is a
-// kCols row here PLUS a matching schema/migration edit there. A `values` row
-// lives on the bag's current bean_values row, not on coffee_bags.
-//
-// `shotCount` is intentionally NOT in this table, and not a CoffeeBag field at
-// all: it is a per-query aggregate fed by loadInventoryStatic's subquery alias.
-// It rides on InventoryBag (the inventory loader's return type) and is injected
-// into the variant map by InventoryBag::toVariantMap, so the CoffeeBag maps stay
-// pure column round-trips.
-//
-// Per-column behaviour is parameterised on the CoffeeBag member pointer so the
-// member is named exactly once per row (via the COL_* macros below). The
-// static_asserts pin each hook to the member type its conversion expects, so a
-// future row built with the wrong COL_* macro (e.g. COL_DBL on a qint64 member,
-// which would silently truncate) is a compile error rather than silent
-// data corruption.
-template<auto M> using BagMemberT = std::remove_reference_t<decltype(std::declval<CoffeeBag&>().*M)>;
-
-template<auto M> void readStr (CoffeeBag& b, const QVariant& v) { static_assert(std::is_same_v<BagMemberT<M>, QString>); b.*M = v.toString(); }
-template<auto M> void readDbl (CoffeeBag& b, const QVariant& v) { static_assert(std::is_same_v<BagMemberT<M>, double>);  b.*M = v.toDouble(); }
-template<auto M> void readI64 (CoffeeBag& b, const QVariant& v) { static_assert(std::is_same_v<BagMemberT<M>, qint64>);  b.*M = v.toLongLong(); }
-template<auto M> void readBool(CoffeeBag& b, const QVariant& v) { static_assert(std::is_same_v<BagMemberT<M>, bool>);    b.*M = v.toInt() != 0; }
-
-template<auto M> QVariant bindStr  (const CoffeeBag& b) { static_assert(std::is_same_v<BagMemberT<M>, QString>); return nullIfEmpty(b.*M); }
-template<auto M> QVariant bindDbl  (const CoffeeBag& b) { static_assert(std::is_same_v<BagMemberT<M>, double>);  return nullIfZero(b.*M); }
-template<auto M> QVariant bindBool (const CoffeeBag& b) { static_assert(std::is_same_v<BagMemberT<M>, bool>);    return (b.*M) ? 1 : 0; }
-template<auto M> QVariant bindEpoch(const CoffeeBag& b) { static_assert(std::is_same_v<BagMemberT<M>, qint64>);  return (b.*M) > 0 ? QVariant(b.*M) : QVariant(); }
-
-template<auto M> QVariant getMember(const CoffeeBag& b) { return QVariant::fromValue(b.*M); }
-template<auto M> void setStr (CoffeeBag& b, const QVariant& v) { static_assert(std::is_same_v<BagMemberT<M>, QString>); b.*M = v.toString(); }
-template<auto M> void setDbl (CoffeeBag& b, const QVariant& v) { static_assert(std::is_same_v<BagMemberT<M>, double>);  b.*M = v.toDouble(); }
-template<auto M> void setI64 (CoffeeBag& b, const QVariant& v) { static_assert(std::is_same_v<BagMemberT<M>, qint64>);  b.*M = v.toLongLong(); }
-template<auto M> void setBool(CoffeeBag& b, const QVariant& v) { static_assert(std::is_same_v<BagMemberT<M>, bool>);    b.*M = v.toBool(); }
-
-struct BagCol {
-    const char* sql;                              // SQLite column name
-    const char* key;                              // camelCase CoffeeBag / QVariantMap key
-    bool visualizer;                              // Visualizer stores this on its bean record
-    bool writable;                                // in INSERT + the update map (false only for autoincrement id)
-    void (*read)(CoffeeBag&, const QVariant&);    // SELECT row value -> field (read positionally)
-    QVariant (*bind)(const CoffeeBag&);           // field -> INSERT bind (NULL-collapsing); null when !writable
-    QVariant (*get)(const CoffeeBag&);            // field -> QVariantMap value
-    void (*set)(CoffeeBag&, const QVariant&);     // QVariantMap value -> field
-};
-
-// kind is NOT NULL DEFAULT 'coffee', but the kCols INSERT names every column,
-// so the SQL default never applies — and bindStr's empty->NULL collapse would
-// violate the constraint for a CoffeeBag read from a pre-28 source (backup /
-// device-transfer import reads the missing column as ""). Normalize at bind
-// time instead so stored kinds are always uniform.
+// kind is NOT NULL DEFAULT 'coffee', but the INSERT names every column, so
+// the default never applies, and an empty kind (a pre-28 source read by a
+// backup or device-transfer import) would bind as NULL. Normalize instead.
 QVariant bindKind(const CoffeeBag& b) {
     return b.kind.isEmpty() ? QStringLiteral("coffee") : b.kind;
 }
 
-// yield_mode hooks (add-yield-ratio-anchor): NULL / junk normalizes to
-// "none" on every path, and "none" is stored explicitly — the normalized
-// mode is never empty, so bindStr's empty->NULL collapse never applies.
-void readYieldMode(CoffeeBag& b, const QVariant& v) { b.yieldMode = YieldSpec::normalizedMode(v.toString()); }
-QVariant bindYieldMode(const CoffeeBag& b) { return YieldSpec::normalizedMode(b.yieldMode); }
-void setYieldMode(CoffeeBag& b, const QVariant& v) { b.yieldMode = YieldSpec::normalizedMode(v.toString()); }
-
-// String columns carry an explicit Visualizer flag (the identity/lifecycle
-// strings sync; storage_hint/opened_date and the visualizer_* strings do not).
-// The numeric/bool columns are local-only, except in_inventory, spelled out below.
-#define COL_STR(sqlName, member, viz) \
-    BagCol{ sqlName, #member, viz, true, \
-            &readStr<&CoffeeBag::member>, &bindStr<&CoffeeBag::member>, \
-            &getMember<&CoffeeBag::member>, &setStr<&CoffeeBag::member> }
-#define COL_DBL(sqlName, member) \
-    BagCol{ sqlName, #member, false, true, \
-            &readDbl<&CoffeeBag::member>, &bindDbl<&CoffeeBag::member>, \
-            &getMember<&CoffeeBag::member>, &setDbl<&CoffeeBag::member> }
-#define COL_BOOL(sqlName, member) \
-    BagCol{ sqlName, #member, false, true, \
-            &readBool<&CoffeeBag::member>, &bindBool<&CoffeeBag::member>, \
-            &getMember<&CoffeeBag::member>, &setBool<&CoffeeBag::member> }
-#define COL_EPOCH(sqlName, member) \
-    BagCol{ sqlName, #member, false, true, \
-            &readI64<&CoffeeBag::member>, &bindEpoch<&CoffeeBag::member>, \
-            &getMember<&CoffeeBag::member>, &setI64<&CoffeeBag::member> }
-#define COL_ID(sqlName, member) \
-    BagCol{ sqlName, #member, false, false, \
-            &readI64<&CoffeeBag::member>, nullptr, \
-            &getMember<&CoffeeBag::member>, &setI64<&CoffeeBag::member> }
-
-const BagCol kCols[] = {
-    COL_ID   ("id",                    id),
-    COL_STR  ("roaster_name",          roasterName,         true),
-    COL_STR  ("coffee_name",           coffeeName,          true),
-    COL_STR  ("roast_date",            roastDate,           true),
-    COL_STR  ("roast_level",           roastLevel,          true),
-    BagCol   { "kind", "kind", false, true,
-               &readStr<&CoffeeBag::kind>, &bindKind,
-               &getMember<&CoffeeBag::kind>, &setStr<&CoffeeBag::kind> },
-    COL_STR  ("beanbase_id",           beanBaseId,          true),
-    COL_STR  ("beanbase_json",         beanBaseData,        true),
-    COL_STR  ("frozen_date",           frozenDate,          true),
-    COL_STR  ("defrost_date",          defrostDate,         true),
-    // Non-frozen storage lifecycle (bean-freshness-followup). Local-only
-    // (visualizer=false): the AI reads them, but Visualizer's coffee-bag
-    // record has no equivalent field, so an edit touching only these two
-    // must NOT trigger a bag PATCH (touchesVisualizerFields stays false).
-    // Unlike frozen_date/defrost_date above (visualizer=true — they map to
-    // Visualizer's frozen_date/defrosted_date), these have no remote home.
-    COL_STR  ("storage_hint",          storageHint,         false),
-    COL_STR  ("opened_date",           openedDate,          false),
-    COL_STR  ("notes",                 notes,               true),
-    COL_DBL  ("start_weight_g",        startWeightG),
-    // Visualizer-synced since its API takes archived_at: finishing a bag
-    // archives it there (VisualizerSync::bagArchiveForPush).
-    BagCol   { "in_inventory", "inInventory", true, true,
-               &readBool<&CoffeeBag::inInventory>, &bindBool<&CoffeeBag::inInventory>,
-               &getMember<&CoffeeBag::inInventory>, &setBool<&CoffeeBag::inInventory> },
-    COL_DBL  ("dose_weight_g",         doseWeightG),
-    // Yield spec (add-yield-ratio-anchor). Local-only like the dose
-    // (visualizer=false on both columns — Visualizer's bag record
-    // has no yield concept, so an anchor edit must never trigger a PATCH).
-    // Plain COL_DBL is safe for yield_value (strictly positive in both
-    // modes); yield_mode normalizes through YieldSpec so NULL/junk reads as
-    // "none". The legacy yield_override_g column is dead in place
-    // (migration 34).
-    COL_DBL  ("yield_value",           yieldValue),
-    BagCol   { "yield_mode", "yieldMode", false, true,
-               &readYieldMode, &bindYieldMode,
-               &getMember<&CoffeeBag::yieldMode>, &setYieldMode },
-    COL_STR  ("visualizer_bag_id",     visualizerBagId,     false),
-    COL_STR  ("visualizer_roaster_id", visualizerRoasterId, false),
-    COL_BOOL ("visualizer_sync_pending", visualizerSyncPending),
-    COL_STR  ("visualizer_seen",       visualizerSeen,      false),
-    COL_EPOCH("last_used",             lastUsedEpoch),
+constexpr BagCol kCols[] = {
+    COL(readOnly, "id",                      id),
+    synced(COL(str, "roaster_name",          roasterName)),
+    synced(COL(str, "coffee_name",           coffeeName)),
+    synced(COL(str, "roast_date",            roastDate)),
+    synced(COL(str, "roast_level",           roastLevel)),
+    BagCol{ "kind", "kind", true, &StorageColumns::setString<&CoffeeBag::kind>, &bindKind,
+            &StorageColumns::get<&CoffeeBag::kind>, &StorageColumns::setString<&CoffeeBag::kind> },
+    synced(COL(str, "beanbase_id",           beanBaseId)),
+    synced(COL(str, "beanbase_json",         beanBaseData)),
+    synced(COL(str, "frozen_date",           frozenDate)),
+    synced(COL(str, "defrost_date",          defrostDate)),
+    // Local-only: Visualizer's bag record has nothing for them, unlike the
+    // frozen and defrost dates above.
+    COL(str,      "storage_hint",            storageHint),
+    COL(str,      "opened_date",             openedDate),
+    synced(COL(str, "notes",                 notes)),
+    COL(dbl,      "start_weight_g",          startWeightG),
+    // Visualizer takes archived_at: finishing a bag archives it there
+    // (VisualizerSync::bagArchiveForPush).
+    synced(COL(boolean, "in_inventory",      inInventory)),
+    COL(dbl,      "dose_weight_g",           doseWeightG),
+    // Local-only like the dose: Visualizer's bag has no yield. The legacy
+    // yield_override_g column is dead in place (migration 34).
+    COL(dbl,      "yield_value",             yieldValue),
+    COL(yieldMode, "yield_mode",             yieldMode),
+    COL(str,      "visualizer_bag_id",       visualizerBagId),
+    COL(str,      "visualizer_roaster_id",   visualizerRoasterId),
+    COL(boolean,  "visualizer_sync_pending", visualizerSyncPending),
+    COL(str,      "visualizer_seen",         visualizerSeen),
+    COL(positive, "last_used",               lastUsedEpoch),
 };
 
-#undef COL_STR
-#undef COL_DBL
-#undef COL_BOOL
-#undef COL_EPOCH
-#undef COL_ID
+#undef COL
 
 constexpr int kColCount = static_cast<int>(std::size(kCols));
 
@@ -293,13 +190,7 @@ bool sameBlob(const QString& a, const QString& b)
 // reaches through the descriptor to the column's sql name and its set/bind
 // hooks so update-time value coercion is the SAME logic as insert.
 const QHash<QString, const BagCol*>& bagColumnForKey() {
-    static const QHash<QString, const BagCol*> map = []() {
-        QHash<QString, const BagCol*> m;
-        for (const BagCol& c : kCols)
-            if (c.writable)
-                m.insert(QString::fromLatin1(c.key), &c);
-        return m;
-    }();
+    static const auto map = StorageColumns::writableByKey(kCols);
     return map;
 }
 
@@ -548,23 +439,13 @@ struct Savepoint {
 
 QVariantMap CoffeeBag::toVariantMap() const
 {
-    QVariantMap map;
-    for (const BagCol& c : kCols)
-        map.insert(QString::fromLatin1(c.key), c.get(*this));
-    return map;
+    return StorageColumns::toMap(*this, kCols);
 }
 
 CoffeeBag CoffeeBag::fromVariantMap(const QVariantMap& map)
 {
-    // Absent keys keep the struct's member defaults, which match the previous
-    // map.value(key, <default>) defaults exactly (inInventory = true, the rest
-    // 0 / empty string) — so the round-trip behaviour is unchanged.
     CoffeeBag bag;
-    for (const BagCol& c : kCols) {
-        const QString key = QString::fromLatin1(c.key);
-        if (map.contains(key))
-            c.set(bag, map.value(key));
-    }
+    StorageColumns::fromMap(bag, map, kCols);
     return bag;
 }
 
@@ -1807,8 +1688,7 @@ CoffeeBag CoffeeBagStorage::bagFromQueryRow(const QSqlQuery& query)
     // Positional, from the table bagSelectList() is built from; the markers
     // column follows the kCols columns.
     CoffeeBag bag;
-    for (int i = 0; i < kColCount; ++i)
-        kCols[i].read(bag, query.value(i));
+    StorageColumns::readRow(bag, query, kCols);
     bag.beanBaseData = mergeMarkers(bag.beanBaseData, query.value(kColCount).toString());
     return bag;
 }

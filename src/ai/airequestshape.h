@@ -1,13 +1,15 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QNetworkRequest>
 #include <QString>
+#include <QUrl>
 
 // Request-shape rules every caller of a cloud AI provider must apply: the
 // advisor (aiprovider.cpp) and the bulk translator (translationmanager.cpp),
 // which once hand-rolled its own bodies and missed them.
 //
-// Header-only, depending on nothing but QJsonObject, on purpose:
+// Header-only, depending on nothing but Qt types, on purpose:
 // decenza_testlib compiles translationmanager.cpp but not the AI stack, and
 // aiprovider.h would drag the provider classes into every test target that
 // links it (count: `grep -c "^add_decenza_test(" tests/CMakeLists.txt`).
@@ -126,5 +128,50 @@ inline void setOpenRouterAdvisorReasoning(QJsonObject& requestBody, const QStrin
     setOpenRouterReasoning(requestBody, model);
     if (model == kOpenRouterDefaultModel)
         requestBody["reasoning"] = QJsonObject{{QStringLiteral("effort"), QStringLiteral("medium")}};
+}
+// Each provider's URL and auth headers. baseUrl is the user's custom endpoint,
+// which replaces the provider's own host when set. timeoutMs 0 defers to the network manager's timeout.
+inline QNetworkRequest jsonRequest(const QUrl& url, int timeoutMs)
+{
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    req.setTransferTimeout(timeoutMs);
+    return req;
+}
+
+inline QUrl endpointUrl(const char* host, QString baseUrl, const QString& path)
+{
+    if (baseUrl.isEmpty()) baseUrl = QString::fromLatin1(host);
+    if (baseUrl.endsWith(QLatin1Char('/'))) baseUrl.chop(1);
+    return QUrl(baseUrl + path);
+}
+
+inline QNetworkRequest openAIRequest(const QString& baseUrl, const QString& apiKey, const QString& path,
+                                     int timeoutMs)
+{
+    QNetworkRequest req = jsonRequest(endpointUrl("https://api.openai.com", baseUrl, path), timeoutMs);
+    req.setRawHeader("Authorization", ("Bearer " + apiKey).toUtf8());
+    return req;
+}
+
+inline QNetworkRequest anthropicRequest(const QString& baseUrl, const QString& apiKey, int timeoutMs)
+{
+    QNetworkRequest req = jsonRequest(
+        endpointUrl("https://api.anthropic.com", baseUrl, QStringLiteral("/v1/messages")), timeoutMs);
+    req.setRawHeader("x-api-key", apiKey.toUtf8());
+    req.setRawHeader("anthropic-version", "2023-06-01");
+    return req;
+}
+
+// The key goes in a header, not the URL. Gemini carries the model in the path.
+inline QNetworkRequest geminiRequest(const QString& baseUrl, const QString& apiKey, const QString& model,
+                                     int timeoutMs)
+{
+    QNetworkRequest req = jsonRequest(
+        endpointUrl("https://generativelanguage.googleapis.com", baseUrl,
+                    QStringLiteral("/v1beta/models/%1:generateContent").arg(model)),
+        timeoutMs);
+    req.setRawHeader("x-goog-api-key", apiKey.toUtf8());
+    return req;
 }
 }  // namespace AIRequestShape

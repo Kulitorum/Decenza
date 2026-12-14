@@ -127,14 +127,6 @@ bool AIProvider::beginAnalysis(TruncationPolicy policy)
     return true;
 }
 
-QNetworkRequest AIProvider::jsonRequest(const QUrl& url, int timeoutMs)
-{
-    QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    req.setTransferTimeout(timeoutMs);
-    return req;
-}
-
 QString AIProvider::apiErrorMessage(const QJsonObject& root)
 {
     const QJsonValue error = root.value(QLatin1String("error"));
@@ -211,11 +203,6 @@ void CloudAIProvider::reportConnectionTest(QNetworkReply* reply, const QString& 
     } else {
         emit testResult(true, connectedMessage);
     }
-}
-
-QUrl CloudAIProvider::endpoint(const char* host, const QString& path) const
-{
-    return QUrl((m_baseUrl.isEmpty() ? QString::fromLatin1(host) : m_baseUrl) + path);
 }
 
 bool AIProvider::isRetryableHttpStatus(int httpStatus, int retryCount)
@@ -410,9 +397,7 @@ QString OpenAIProvider::apiErrorText(const QString& message) const
 
 QNetworkRequest OpenAIProvider::request(const QString& path, int timeoutMs) const
 {
-    QNetworkRequest req = jsonRequest(endpoint("https://api.openai.com", path), timeoutMs);
-    req.setRawHeader("Authorization", ("Bearer " + m_apiKey).toUtf8());
-    return req;
+    return AIRequestShape::openAIRequest(m_baseUrl, m_apiKey, path, timeoutMs);
 }
 
 void OpenAIProvider::sendChat(const QJsonArray& messages)
@@ -618,12 +603,8 @@ QString AnthropicProvider::apiErrorText(const QString& message) const
 
 QNetworkRequest AnthropicProvider::request(int timeoutMs) const
 {
-    QNetworkRequest req = jsonRequest(endpoint("https://api.anthropic.com", QStringLiteral("/v1/messages")),
-                                      timeoutMs);
-    req.setRawHeader("x-api-key", m_apiKey.toUtf8());
-    req.setRawHeader("anthropic-version", "2023-06-01");
     // Caching is per block in the body: see ephemeralCache().
-    return req;
+    return AIRequestShape::anthropicRequest(m_baseUrl, m_apiKey, timeoutMs);
 }
 
 QJsonObject AnthropicProvider::requestBody(const QString& systemPrompt, const QJsonArray& messages,
@@ -884,13 +865,7 @@ QString GeminiProvider::apiErrorText(const QString& message) const
 
 QNetworkRequest GeminiProvider::request(int timeoutMs) const
 {
-    // The key goes in a header, not the URL.
-    QNetworkRequest req = jsonRequest(
-        endpoint("https://generativelanguage.googleapis.com",
-                 QStringLiteral("/v1beta/models/%1:generateContent").arg(m_model)),
-        timeoutMs);
-    req.setRawHeader("x-goog-api-key", m_apiKey.toUtf8());
-    return req;
+    return AIRequestShape::geminiRequest(m_baseUrl, m_apiKey, m_model, timeoutMs);
 }
 
 void GeminiProvider::sendRequest(QJsonObject requestBody)
@@ -1086,8 +1061,9 @@ QString OpenRouterProvider::apiErrorText(const QString& message) const
 
 QNetworkRequest OpenRouterProvider::request(int timeoutMs) const
 {
-    QNetworkRequest req = jsonRequest(endpoint("https://openrouter.ai", QStringLiteral("/api/v1/chat/completions")),
-                                      timeoutMs);
+    QNetworkRequest req = AIRequestShape::jsonRequest(
+        AIRequestShape::endpointUrl("https://openrouter.ai", m_baseUrl, QStringLiteral("/api/v1/chat/completions")),
+        timeoutMs);
     req.setRawHeader("Authorization", ("Bearer " + m_apiKey).toUtf8());
     // Attribution headers for OpenRouter leaderboard
     req.setRawHeader("HTTP-Referer", "https://github.com/Kulitorum/Decenza");
@@ -1214,7 +1190,7 @@ QUrl OllamaProvider::url(const char* path) const
 
 void OllamaProvider::sendRequest(const char* path, const QJsonObject& requestBody)
 {
-    postAnalysis(jsonRequest(url(path), LOCAL_ANALYSIS_TIMEOUT_MS), requestBody,
+    postAnalysis(AIRequestShape::jsonRequest(url(path), LOCAL_ANALYSIS_TIMEOUT_MS), requestBody,
                  [this](const QJsonObject& root) { onAnalysisReply(root); });
 }
 

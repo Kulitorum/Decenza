@@ -65,7 +65,6 @@ public:
 
     void setNode(QRemoteObjectNode* node) override;
 
-    Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE QString requestProfileDetail(const QString& filename);
     Q_INVOKABLE QString requestCurrentProfile() { return requestProfileDetail({}); }

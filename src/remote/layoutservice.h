@@ -31,7 +31,6 @@ public:
 
     void setNode(QRemoteObjectNode* node) override;
 
-    Q_INVOKABLE QString newRequestId() const { return ServiceOperation::newId(); }
     // Pass a revision captured when an editor opened to avoid applying a stale
     // multi-field draft over another client's intervening layout change. The
     // default captures the current revision for immediate one-shot actions.

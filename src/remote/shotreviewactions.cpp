@@ -6,7 +6,6 @@
 #include <QMetaObject>
 #include <QRemoteObjectNode>
 #include <QRemoteObjectPendingCallWatcher>
-#include <QUuid>
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QDesktopServices>
@@ -214,11 +213,6 @@ QString ShotReviewActions::refractometerOwnerReviewId() const { return ready() ?
 int ShotReviewActions::decentUploadedResult() const
 {
     return ready() ? m_state->decentUploadedResult() : 1;
-}
-
-QString ShotReviewActions::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
 }
 
 QString ShotReviewActions::send(const QString& operation, const QVariantMap& arguments)
