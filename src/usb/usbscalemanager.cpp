@@ -71,7 +71,6 @@ void UsbScaleManager::connectToScale()
     }
 
 #ifdef Q_OS_ANDROID
-    // The JNI side still holds the probe-opened connection.
     if (!androidUsbScale.hasDevice()) {
         warn(QStringLiteral("connectToScale(): device no longer present"));
         setScaleAvailable(false);
@@ -79,6 +78,13 @@ void UsbScaleManager::connectToScale()
     }
     if (!androidUsbScale.hasPermission()) {
         warn(QStringLiteral("connectToScale(): no USB permission"));
+        return;
+    }
+
+    // Open from the probe, unless disconnectScale() closed it on a switch away.
+    if (!androidUsbScale.isOpen() && !androidUsbScale.open()) {
+        warn(QStringLiteral("connectToScale(): reopen failed: %1").arg(androidUsbScale.lastError()));
+        setScaleAvailable(false);
         return;
     }
 
@@ -259,7 +265,9 @@ void UsbScaleManager::stopPolling()
 {
     m_pollTimer.stop();
 #ifdef Q_OS_ANDROID
-    cleanupAndroidProbe(true);
+    // Only a probe: the bridge may be holding a connected device.
+    if (m_androidProbing)
+        cleanupAndroidProbe(true);
 #else
     cleanupProbe();
 #endif

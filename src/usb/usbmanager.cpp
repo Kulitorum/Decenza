@@ -99,7 +99,9 @@ void USBManager::stopPolling()
 {
     m_pollTimer.stop();
 #ifdef Q_OS_ANDROID
-    cleanupAndroidProbe(true);
+    // Only a probe: the bridge may be holding a connected device.
+    if (m_androidProbing)
+        cleanupAndroidProbe(true);
 #else
     cleanupProbe();
 #endif
