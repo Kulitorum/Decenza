@@ -130,7 +130,6 @@ public:
     QString claudeRcSessionUrl() const;
     void setClaudeRcSessionUrl(const QString& url);
     Q_INVOKABLE QString discussShotUrl() const;
-    Q_INVOKABLE void dismissDiscussOverlay();
 
     // mDNS resilience. Keyed by bare hostname (no "wifi:" prefix); empty means
     // no entry, so resolve the hostname.

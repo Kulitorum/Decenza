@@ -3,7 +3,7 @@
 #include "ble/scales/scalelogging.h"
 
 #ifdef Q_OS_ANDROID
-#include "usb/androidusbscalehelper.h"
+#include "usb/androidusbbridge.h"
 #endif
 
 #include <QDateTime>
@@ -129,11 +129,11 @@ void UsbDecentScale::open(const QString& portName)
 
 #ifdef Q_OS_ANDROID
     Q_UNUSED(portName);
-    // UsbScaleManager already opened AndroidUsbScaleHelper.
+    // UsbScaleManager already opened androidUsbScale.
     // Log-only: errorOccurred on a ScaleDevice reaches a MODAL (main.cpp wires it
     // to BLEManager::errorOccurred), and UsbScaleManager::connectToScale() handles
     // every failure below by checking isConnected() after open(). (#1658)
-    if (!AndroidUsbScaleHelper::isOpen()) {
+    if (!androidUsbScale.isOpen()) {
         USB_SCALE_WARN(QStringLiteral("Android USB connection not open — open aborted"));
         return;
     }
@@ -182,7 +182,7 @@ void UsbDecentScale::close()
 
 #ifdef Q_OS_ANDROID
     m_readTimer.stop();
-    // UsbScaleManager owns AndroidUsbScaleHelper's lifecycle.
+    // UsbScaleManager owns androidUsbScale's lifecycle.
 #else
     if (m_port && m_port->isOpen()) {
         m_port->close();
@@ -217,14 +217,14 @@ void UsbDecentScale::close()
 
 void UsbDecentScale::onReadTimer()
 {
-    if (!AndroidUsbScaleHelper::isOpen()) {
+    if (!androidUsbScale.isOpen()) {
         // Log-only: UsbScaleManager's poll emits scaleLost() and the UI follows. (#1658)
         USB_SCALE_WARN(QStringLiteral("Android USB connection lost"));
         close();
         return;
     }
 
-    QByteArray data = AndroidUsbScaleHelper::readAvailable();
+    QByteArray data = androidUsbScale.readAvailable();
     if (data.isEmpty()) return;
 
     m_buffer.append(data);
@@ -400,7 +400,7 @@ void UsbDecentScale::sendCommand(const QByteArray& commandData)
 void UsbDecentScale::writeRaw(const QByteArray& data)
 {
 #ifdef Q_OS_ANDROID
-    int written = AndroidUsbScaleHelper::write(data);
+    int written = androidUsbScale.write(data);
     if (written < 0) {
         USB_SCALE_WARN(QStringLiteral("Android USB write failed"));
     }

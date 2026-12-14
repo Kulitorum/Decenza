@@ -1,16 +1,14 @@
-#include "usb/androidusbscalehelper.h"
+#include "usb/androidusbbridge.h"
 
 #ifdef Q_OS_ANDROID
 
-#include "ble/scales/scalelogging.h"
-
 #include <QJniObject>
 #include <QJniEnvironment>
-#include <QCoreApplication>
+
+// A missing class or a Java exception yields false/empty: QJniObject clears any pending
+// exception before returning (qjniobject.h:146-149, Qt 6.12.1).
 
 namespace {
-const char* JAVA_CLASS = "io/github/kulitorum/decenza_de1/AndroidUsbScale";
-
 QJniObject getContext()
 {
     return QJniObject::callStaticObjectMethod(
@@ -20,87 +18,74 @@ QJniObject getContext()
 }
 } // anonymous namespace
 
-bool AndroidUsbScaleHelper::hasDevice()
-{
-    QJniObject ctx = getContext();
-    if (!ctx.isValid()) {
-        SCALE_WARN_TAGGED("USB Scale", QStringLiteral("JNI: context invalid"));
-        return false;
-    }
-
-    QJniEnvironment env;
-    jboolean result = QJniObject::callStaticMethod<jboolean>(
-        JAVA_CLASS, "hasDevice",
-        "(Landroid/content/Context;)Z",
-        ctx.object());
-
-    if (env.checkAndClearExceptions()) {
-        SCALE_WARN_TAGGED("USB Scale",
-            QStringLiteral("JNI: EXCEPTION in hasDevice — class %1 not found?")
-                .arg(QLatin1String(JAVA_CLASS)));
-        return false;
-    }
-
-    return result;
-}
-
-bool AndroidUsbScaleHelper::hasPermission()
+bool AndroidUsbBridge::hasDevice() const
 {
     QJniObject ctx = getContext();
     if (!ctx.isValid()) return false;
 
     return QJniObject::callStaticMethod<jboolean>(
-        JAVA_CLASS, "hasPermission",
+        m_javaClass, "hasDevice",
         "(Landroid/content/Context;)Z",
         ctx.object());
 }
 
-void AndroidUsbScaleHelper::requestPermission()
+bool AndroidUsbBridge::hasPermission() const
+{
+    QJniObject ctx = getContext();
+    if (!ctx.isValid()) return false;
+
+    return QJniObject::callStaticMethod<jboolean>(
+        m_javaClass, "hasPermission",
+        "(Landroid/content/Context;)Z",
+        ctx.object());
+}
+
+void AndroidUsbBridge::requestPermission() const
 {
     QJniObject ctx = getContext();
     if (!ctx.isValid()) return;
 
     QJniObject::callStaticMethod<void>(
-        JAVA_CLASS, "requestPermission",
+        m_javaClass, "requestPermission",
         "(Landroid/content/Context;)V",
         ctx.object());
 }
 
-QString AndroidUsbScaleHelper::deviceInfo()
+QString AndroidUsbBridge::deviceInfo() const
 {
     QJniObject ctx = getContext();
     if (!ctx.isValid()) return {};
 
     QJniObject result = QJniObject::callStaticObjectMethod(
-        JAVA_CLASS, "getDeviceInfo",
+        m_javaClass, "getDeviceInfo",
         "(Landroid/content/Context;)Ljava/lang/String;",
         ctx.object());
 
     return result.isValid() ? result.toString() : QString();
 }
 
-bool AndroidUsbScaleHelper::open()
+bool AndroidUsbBridge::open() const
 {
     QJniObject ctx = getContext();
     if (!ctx.isValid()) return false;
 
     return QJniObject::callStaticMethod<jboolean>(
-        JAVA_CLASS, "open",
+        m_javaClass, "open",
         "(Landroid/content/Context;)Z",
         ctx.object());
 }
 
-void AndroidUsbScaleHelper::close()
+void AndroidUsbBridge::close() const
 {
-    QJniObject::callStaticMethod<void>(JAVA_CLASS, "close", "()V");
+    QJniObject::callStaticMethod<void>(m_javaClass, "close", "()V");
 }
 
-bool AndroidUsbScaleHelper::isOpen()
+bool AndroidUsbBridge::isOpen() const
 {
-    return QJniObject::callStaticMethod<jboolean>(JAVA_CLASS, "isOpen", "()Z");
+    return QJniObject::callStaticMethod<jboolean>(m_javaClass, "isOpen", "()Z");
 }
 
-int AndroidUsbScaleHelper::write(const QByteArray& data)
+int AndroidUsbBridge::write(const QByteArray& data) const
 {
     QJniEnvironment env;
 
@@ -111,18 +96,18 @@ int AndroidUsbScaleHelper::write(const QByteArray& data)
                             reinterpret_cast<const jbyte*>(data.constData()));
 
     jint result = QJniObject::callStaticMethod<jint>(
-        JAVA_CLASS, "write", "([B)I", jarray);
+        m_javaClass, "write", "([B)I", jarray);
 
     env->DeleteLocalRef(jarray);
     return static_cast<int>(result);
 }
 
-QByteArray AndroidUsbScaleHelper::readAvailable()
+QByteArray AndroidUsbBridge::readAvailable() const
 {
     QJniEnvironment env;
 
     QJniObject result = QJniObject::callStaticObjectMethod(
-        JAVA_CLASS, "readAvailable", "()[B");
+        m_javaClass, "readAvailable", "()[B");
     if (!result.isValid()) return {};
 
     jbyteArray jarray = result.object<jbyteArray>();
@@ -137,25 +122,25 @@ QByteArray AndroidUsbScaleHelper::readAvailable()
     return data;
 }
 
-QString AndroidUsbScaleHelper::lastError()
+QString AndroidUsbBridge::lastError() const
 {
     QJniObject result = QJniObject::callStaticObjectMethod(
-        JAVA_CLASS, "getLastError", "()Ljava/lang/String;");
+        m_javaClass, "getLastError", "()Ljava/lang/String;");
 
     return result.isValid() ? result.toString() : QStringLiteral("JNI error");
 }
 
 #else // !Q_OS_ANDROID — stub implementations
 
-bool AndroidUsbScaleHelper::hasDevice()      { return false; }
-bool AndroidUsbScaleHelper::hasPermission()  { return false; }
-void AndroidUsbScaleHelper::requestPermission() {}
-QString AndroidUsbScaleHelper::deviceInfo()  { return {}; }
-bool AndroidUsbScaleHelper::open()           { return false; }
-void AndroidUsbScaleHelper::close()          {}
-bool AndroidUsbScaleHelper::isOpen()         { return false; }
-int AndroidUsbScaleHelper::write(const QByteArray&) { return -1; }
-QByteArray AndroidUsbScaleHelper::readAvailable()   { return {}; }
-QString AndroidUsbScaleHelper::lastError()   { return QStringLiteral("Not Android"); }
+bool AndroidUsbBridge::hasDevice() const       { return false; }
+bool AndroidUsbBridge::hasPermission() const   { return false; }
+void AndroidUsbBridge::requestPermission() const {}
+QString AndroidUsbBridge::deviceInfo() const   { return {}; }
+bool AndroidUsbBridge::open() const            { return false; }
+void AndroidUsbBridge::close() const           {}
+bool AndroidUsbBridge::isOpen() const          { return false; }
+int AndroidUsbBridge::write(const QByteArray&) const { return -1; }
+QByteArray AndroidUsbBridge::readAvailable() const   { return {}; }
+QString AndroidUsbBridge::lastError() const    { return QStringLiteral("Not Android"); }
 
 #endif // Q_OS_ANDROID

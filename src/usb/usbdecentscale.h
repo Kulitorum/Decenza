@@ -19,7 +19,7 @@
  * Init command:   type 0x20
  * LED command:    type 0x0A
  *
- * On Android, polls AndroidUsbScaleHelper (20ms) instead of QSerialPort.
+ * On Android, polls androidUsbScale (20ms) instead of QSerialPort.
  */
 class UsbDecentScale : public ScaleDevice {
     Q_OBJECT

@@ -194,61 +194,6 @@ public class StorageHelper {
     }
 
     /**
-     * Copy a file from source to destination using Java file I/O.
-     * This works with Android scoped storage where Qt's QFile::copy() might fail.
-     * Returns true on success, false on error.
-     */
-    public static boolean copyFile(String sourcePath, String destPath) {
-        java.io.FileInputStream fis = null;
-        java.io.FileOutputStream fos = null;
-
-        try {
-            java.io.File sourceFile = new java.io.File(sourcePath);
-            java.io.File destFile = new java.io.File(destPath);
-
-            if (!sourceFile.exists()) {
-                DiagnosticLog.e("Storage", TAG, "Source file does not exist: " + sourcePath);
-                return false;
-            }
-
-            // Delete destination if it exists
-            if (destFile.exists()) {
-                destFile.delete();
-            }
-
-            fis = new java.io.FileInputStream(sourceFile);
-            fos = new java.io.FileOutputStream(destFile);
-
-            byte[] buffer = new byte[4096];
-            int length;
-            while ((length = fis.read(buffer)) > 0) {
-                fos.write(buffer, 0, length);
-            }
-
-            fos.flush();
-
-            DiagnosticLog.i("Storage", TAG, "Copied file: " + sourcePath + " -> " + destPath);
-            return true;
-
-        } catch (Exception e) {
-            DiagnosticLog.e("Storage", TAG, "Failed to copy file: " + e.getMessage());
-            return false;
-        } finally {
-            // Ensure streams are always closed
-            try {
-                if (fos != null) fos.close();
-            } catch (Exception e) {
-                DiagnosticLog.w("Storage", TAG, "Failed to close output stream: " + e.getMessage());
-            }
-            try {
-                if (fis != null) fis.close();
-            } catch (Exception e) {
-                DiagnosticLog.w("Storage", TAG, "Failed to close input stream: " + e.getMessage());
-            }
-        }
-    }
-
-    /**
      * Extract a ZIP file to a destination path.
      * Returns the path to the extracted file, or empty string on error.
      */

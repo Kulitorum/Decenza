@@ -95,12 +95,12 @@ Each task: trim to design.md decision 4; verify the comment-stripped diff is emp
 
 ## 6. HTTP server spike
 
-- [ ] 6.1 Write the finding from design.md decision 7 into the ledger: platform support, feature gaps and lines removable; no code changes
+- [x] 6.1 Write the finding from design.md decision 7 into the ledger: platform support, feature gaps and lines removable; no code changes
 
 ## 7. Close-out
 
-- [ ] 7.1 Re-run the survey scripts and record the final counts against the baseline in the ledger
-- [ ] 7.2 Take the findings that are outside this change to the maintainer for a decision each, and record it in the ledger as its own change, an issue, or declined: the 38 delay-guard timers and 10 debounces that stand against the no-timers-as-guards rule (`survey/findings/timers.md`)
+- [x] 7.1 Re-run the survey scripts and record the final counts against the baseline in the ledger
+- [x] 7.2 Take the findings that are outside this change to the maintainer for a decision each, and record it in the ledger as its own change, an issue, or declined: the 38 delay-guard timers and 10 debounces that stand against the no-timers-as-guards rule (`survey/findings/timers.md`)
 
 ## Workflow follow-up
 

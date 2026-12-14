@@ -1,0 +1,46 @@
+#pragma once
+
+#include <QByteArray>
+#include <QString>
+
+/**
+ * JNI bridge to one of the Android USB Host Java classes: AndroidUsbSerial (the DE1)
+ * or AndroidUsbScale (the Half Decent Scale). Both share this static interface.
+ *
+ * On Android, QSerialPort/QSerialPortInfo cannot access USB serial devices:
+ * - QSerialPortInfo reports VID=0 (sysfs paths restricted)
+ * - QSerialPort can't open /dev/ttyACM0 (owned by radio:radio)
+ *
+ * On non-Android platforms, all methods are no-ops returning failure.
+ */
+class AndroidUsbBridge {
+public:
+    explicit constexpr AndroidUsbBridge(const char* javaClass) : m_javaClass(javaClass) {}
+
+    bool hasDevice() const;
+    bool hasPermission() const;
+
+    /** Shows the system dialog. Non-blocking. */
+    void requestPermission() const;
+
+    /** "vendorId:productId:serialNumber"; the serial may be empty on some Android versions. */
+    QString deviceInfo() const;
+
+    /** Configures CDC-ACM serial (115200 8N1) and starts a Java read thread. */
+    bool open() const;
+    void close() const;
+    bool isOpen() const;
+
+    /** Returns bytes written or -1. */
+    int write(const QByteArray& data) const;
+
+    /** Everything the read thread accumulated since the last call. Thread-safe. */
+    QByteArray readAvailable() const;
+    QString lastError() const;
+
+private:
+    [[maybe_unused]] const char* m_javaClass;  // read only by the Android half
+};
+
+inline constexpr AndroidUsbBridge androidUsbSerial{"io/github/kulitorum/decenza_de1/AndroidUsbSerial"};
+inline constexpr AndroidUsbBridge androidUsbScale{"io/github/kulitorum/decenza_de1/AndroidUsbScale"};

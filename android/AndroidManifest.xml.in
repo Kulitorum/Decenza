@@ -154,17 +154,6 @@
             android:foregroundServiceType="connectedDevice"
             android:exported="false" />
 
-        <!-- FileProvider for APK installation -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
-
         <!--
             Auto-relaunch after a self-update. The receiver is fired in the
             NEW process by the system on ACTION_MY_PACKAGE_REPLACED and tries

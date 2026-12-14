@@ -38,7 +38,6 @@
 
 #ifdef Q_OS_IOS
 #include "screensaver/iosbrightness.h"
-#include "SafariViewHelper.h"
 #endif
 
 #ifdef Q_OS_ANDROID

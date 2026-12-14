@@ -2887,9 +2887,6 @@ T.ApplicationWindow {
             }
         }
 
-        // An in-app Safari view (iOS discuss overlay) would cover the screensaver
-        if (Qt.platform.os === "ios") Settings.network.dismissDiscussOverlay()
-
         // All modes, "disabled" included: there ScreensaverPage dims the backlight and
         // shows black. Pushed over home, not replacing the stack, so waking is a pop
         // rather than a rebuild (~190 ms per wake on a Galaxy Tab A9+, #1976). Home's own

@@ -12,7 +12,7 @@
 class SerialTransport;
 
 /**
- * USB discovery for the DE1. On Android it goes through AndroidUsbHelper, since
+ * USB discovery for the DE1. On Android it goes through androidUsbSerial, since
  * Qt's serial classes cannot reach USB devices there.
  */
 class USBManager : public QObject {
