@@ -108,6 +108,8 @@ void TimemoreScale::resetLinkState() {
     m_buffer.clear();
     m_unitIsOunces = false;
     m_badBatteryLogged = false;
+    m_resyncLogged = false;
+    m_seenFrameKinds.clear();
 }
 
 void TimemoreScale::onServiceDiscovered(const QBluetoothUuid& uuid) {
@@ -172,6 +174,13 @@ void TimemoreScale::onCharacteristicChanged(const QBluetoothUuid& characteristic
         const auto* d = reinterpret_cast<const uint8_t*>(m_buffer.constData());
         const qsizetype payloadSize = (d[4] << 8) | d[5];
         if (d[0] != 0xA5 || d[1] != 0x5A || payloadSize > kMaxPayload) {
+            if (!m_resyncLogged) {
+                // Once per connection: a Dot whose frames differ from the spec
+                // otherwise just looks like a scale sending no weight.
+                m_resyncLogged = true;
+                TIMEMORE_LOG(QString("Skipping bytes that do not start a frame: %1")
+                                 .arg(QString::fromLatin1(m_buffer.left(24).toHex(' '))));
+            }
             m_buffer.remove(0, 1);  // resync on the next header
             continue;
         }
@@ -191,6 +200,16 @@ void TimemoreScale::handleFrame(const QByteArray& frame) {
     const auto* d = reinterpret_cast<const uint8_t*>(frame.constData());
     const uint8_t* payload = d + kHeaderSize;
     const qsizetype payloadSize = frame.size() - kHeaderSize - kCrcSize;
+
+    // The first frame of each kind, once per connection, records what this Dot
+    // really sends, the commands the driver ignores included.
+    const quint16 kind = quint16(d[2] << 8 | d[3]);
+    if (!m_seenFrameKinds.contains(kind)) {
+        m_seenFrameKinds.insert(kind);
+        TIMEMORE_LOG(QString("First frame of opcode %1 cmd %2: %3")
+                         .arg(d[2], 2, 16, QChar('0')).arg(d[3], 2, 16, QChar('0'))
+                         .arg(QString::fromLatin1(frame.toHex(' '))));
+    }
 
     // Weight and battery by cmd alone: battery comes as a notify and as a read
     // reply, and neither has a write.
