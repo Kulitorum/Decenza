@@ -1126,6 +1126,7 @@ private slots:
 
     void noPathArmsTheWatchdogBeforeTheEnableIsIssued() {
         auto* transport = new MockScaleBleTransport;
+        transport->m_suppressNotificationsIssued = true;  // the enable is still queued
         DecentScale scale(transport);
 
         scale.m_serviceFound = true;
@@ -1138,6 +1139,7 @@ private slots:
 
         // And after a sleep, where no enable is pending, wake() must still
         // restore it — the two callers have opposite needs.
+        transport->m_suppressNotificationsIssued = false;
         scale.enableWeightNotifications(QStringLiteral("test"));
         QVERIFY(scale.m_watchdogTimer && scale.m_watchdogTimer->isActive());
         scale.stopWatchdog();
@@ -1147,6 +1149,7 @@ private slots:
 
     void theWatchdogDoesNotArmUntilTheEnableReachesTheRadio() {
         auto* transport = new MockScaleBleTransport;
+        transport->m_suppressNotificationsIssued = true;  // the enable is still queued
         DecentScale scale(transport);
 
         scale.m_serviceFound = true;
@@ -1164,6 +1167,7 @@ private slots:
         // The weight stream's enable reaching the radio is the event it waits
         // for. Issued through the production call, which the mock answers the
         // way the real transports do.
+        transport->m_suppressNotificationsIssued = false;
         scale.enableWeightNotifications(QStringLiteral("test"));
         QVERIFY(scale.m_watchdogTimer && scale.m_watchdogTimer->isActive());
     }
@@ -1544,14 +1548,6 @@ private slots:
 
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("DISCONNECTED"));
         transport->fakeDisconnected();
-
-        // The 100ms notification-enable timer armed by characteristic discovery is
-        // still pending. It must not enable notifications on a dropped link — and it
-        // returns on the characteristicsReady check before reaching the m_serviceUuid
-        // guard, so it does so silently. Let it fire to prove it stays quiet.
-        QTest::qWait(200);
-        QVERIFY2(transport->m_notifyEnableCount == 0,
-                 "notifications were enabled after the link dropped");
 
         // Without the reset, sendCommand's guards still pass and every later write
         // goes to a torn-down transport.

@@ -69,6 +69,8 @@ private slots:
     void onCharacteristicRead(const QBluetoothUuid& characteristicUuid, const QByteArray& value);
 
 private:
+    // Enables notifications once characteristics are discovered; the GATT queue orders the writes.
+    void initLink();
     // Link lifecycle, monotonic. m_measuring is orthogonal.
     enum class Phase {
         Disconnected,
@@ -97,6 +99,5 @@ private:
     bool m_measuring = false;
     std::array<uint8_t, 16> m_key{};
     QTimer m_measurementTimer;
-    QTimer m_initTimer;
     QTimer m_saltWatchdog;
 };

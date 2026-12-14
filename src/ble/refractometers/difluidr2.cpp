@@ -134,51 +134,6 @@ DiFluidR2::DiFluidR2(ScaleBleTransport* transport, QObject* parent)
         finishMeasurement(/*complete=*/false);
     });
 
-    // The 100 ms before the first CCCD write is device timing inherited from de1app, not a
-    // Qt limitation.
-    m_initTimer.setSingleShot(true);
-    m_initTimer.setInterval(100);
-    connect(&m_initTimer, &QTimer::timeout, this, [this]() {
-        if (!m_transport || !m_characteristicsReady) return;
-        m_transport->enableNotifications(Refractometer::DiFluidR2::SERVICE,
-                                         Refractometer::DiFluidR2::CHARACTERISTIC);
-        if (m_encrypted)
-            m_transport->enableNotifications(Refractometer::DiFluidR2::SERVICE,
-                                             Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC);
-
-        // Identify the unit: per DiFluid's protocolR2.md a genuine R2 Extract ("DFT-R102")
-        // reports coffee *TDS*, while Brix-only variants and clones report Brix in the same
-        // field. Then read Auto Test, so the setting below is written only if it differs.
-        R2_LOG("Querying device info and Auto Test");
-        if (m_encrypted) {
-            sendEncrypted(DiFluidFrame::DEVICE_PROPS);
-            sendEncrypted(DiFluidFrame::R2_AUTO_TEST);  // no value: a read
-        } else {
-            sendCommand(QByteArray::fromHex("DFDF000000BE"));  // Get SN (Func 0, Cmd 0)
-            sendCommand(QByteArray::fromHex("DFDF000100BF"));  // Get Device Model (Func 0, Cmd 1)
-            sendCommand(QByteArray::fromHex("DFDF000200C0"));  // Get Firmware Version (Func 0, Cmd 2)
-            sendCommand(QByteArray::fromHex("DFDF010100C0"));  // Get Auto Test Status
-        }
-
-        m_connected = true;
-        m_linkReachedReady = true;
-        // Synchronously runs main.cpp's applyAutoTest, which records Decenza's setting;
-        // it is written once the status query above has answered and only if it differs.
-        emit connectedChanged();
-        R2_INFO(QString("Connected and ready for measurements (%1)")
-                    .arg(m_encrypted ? QStringLiteral("encrypted FF01 channel")
-                                     : QStringLiteral("DF DF channel")));
-
-        // Celsius: doubles as the init handshake (it confirms the link and may wake
-        // the R2), and stops the device reporting in whatever unit it was left in.
-        R2_LOG("Setting device temperature unit to Celsius");
-        if (m_encrypted) {
-            sendEncrypted(DiFluidFrame::R2_TEMP_UNIT, QByteArray(1, '\0'));
-            requestHeartbeat();
-        } else {
-            sendCommand(QByteArray::fromHex("DFDF01000100C0"));  // Set Temperature Unit = °C
-        }
-    });
 
     if (m_transport) {
         m_transport->setParent(this);
@@ -257,7 +212,6 @@ void DiFluidR2::disconnectFromDevice() {
 
 void DiFluidR2::resetLinkState() {
     m_measurementTimer.stop();
-    m_initTimer.stop();
     m_ff01.clear();
     m_connected = false;
     m_characteristicsReady = false;
@@ -409,6 +363,48 @@ void DiFluidR2::onServicesDiscoveryFinished() {
     m_transport->discoverCharacteristics(Refractometer::DiFluidR2::SERVICE);
 }
 
+void DiFluidR2::initLink() {
+    if (!m_transport || !m_characteristicsReady) return;
+    m_transport->enableNotifications(Refractometer::DiFluidR2::SERVICE,
+                                     Refractometer::DiFluidR2::CHARACTERISTIC);
+    if (m_encrypted)
+        m_transport->enableNotifications(Refractometer::DiFluidR2::SERVICE,
+                                         Refractometer::DiFluidR2::ENCRYPTED_CHARACTERISTIC);
+
+    // Identify the unit: per DiFluid's protocolR2.md a genuine R2 Extract ("DFT-R102")
+    // reports coffee *TDS*, while Brix-only variants and clones report Brix in the same
+    // field. Then read Auto Test, so the setting below is written only if it differs.
+    R2_LOG("Querying device info and Auto Test");
+    if (m_encrypted) {
+        sendEncrypted(DiFluidFrame::DEVICE_PROPS);
+        sendEncrypted(DiFluidFrame::R2_AUTO_TEST);  // no value: a read
+    } else {
+        sendCommand(QByteArray::fromHex("DFDF000000BE"));  // Get SN (Func 0, Cmd 0)
+        sendCommand(QByteArray::fromHex("DFDF000100BF"));  // Get Device Model (Func 0, Cmd 1)
+        sendCommand(QByteArray::fromHex("DFDF000200C0"));  // Get Firmware Version (Func 0, Cmd 2)
+        sendCommand(QByteArray::fromHex("DFDF010100C0"));  // Get Auto Test Status
+    }
+
+    m_connected = true;
+    m_linkReachedReady = true;
+    // Synchronously runs main.cpp's applyAutoTest, which records Decenza's setting;
+    // it is written once the status query above has answered and only if it differs.
+    emit connectedChanged();
+    R2_INFO(QString("Connected and ready for measurements (%1)")
+                .arg(m_encrypted ? QStringLiteral("encrypted FF01 channel")
+                                 : QStringLiteral("DF DF channel")));
+
+    // Celsius: doubles as the init handshake (it confirms the link and may wake
+    // the R2), and stops the device reporting in whatever unit it was left in.
+    R2_LOG("Setting device temperature unit to Celsius");
+    if (m_encrypted) {
+        sendEncrypted(DiFluidFrame::R2_TEMP_UNIT, QByteArray(1, '\0'));
+        requestHeartbeat();
+    } else {
+        sendCommand(QByteArray::fromHex("DFDF01000100C0"));  // Set Temperature Unit = °C
+    }
+}
+
 void DiFluidR2::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& serviceUuid) {
     if (serviceUuid != Refractometer::DiFluidR2::SERVICE) return;
     if (m_characteristicsReady) {
@@ -418,7 +414,7 @@ void DiFluidR2::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& service
 
     R2_LOG("Characteristics discovered, enabling notifications");
     m_characteristicsReady = true;
-    m_initTimer.start();
+    initLink();
 }
 
 void DiFluidR2::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,

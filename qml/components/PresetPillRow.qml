@@ -138,7 +138,7 @@ FocusScope {
     readonly property real pillSpacing: Theme.scaled(PillFit.spacing)
     readonly property real pillPadding: Theme.scaled(PillFit.pillPadding)  // Horizontal
 
-    // Populated by recalcTimer, not a binding
+    // Populated by applyRows(), not a binding
     property var rowsModel: []
 
     signal pageChangeRequested(int delta)  // -1 or +1
@@ -156,21 +156,18 @@ FocusScope {
         return textMetrics.width
     }
 
-    // Deferred via the timer so Repeater delegates are not destroyed mid signal-handler chain.
-    onPresetsChanged: recalcTimer.restart()
-    onPillsAvailableWidthChanged: recalcTimer.restart()
-    onPillSuffixFnChanged: recalcTimer.restart()
-    onPillLabelFnChanged: recalcTimer.restart()
+    // Deferred so Repeater delegates are not destroyed mid signal-handler chain; Qt.callLater
+    // coalesces repeat requests for the same function (qqmldelayedcallqueue.cpp:115-121).
+    function scheduleRecalc(): void { Qt.callLater(root.applyRows) }
+    function applyRows(): void { root.rowsModel = root.calculateRows() }
+    onPresetsChanged: scheduleRecalc()
+    onPillsAvailableWidthChanged: scheduleRecalc()
+    onPillSuffixFnChanged: scheduleRecalc()
+    onPillLabelFnChanged: scheduleRecalc()
     // "*Name" / " (modified)" change pill widths.
-    onModifiedChanged: recalcTimer.restart()
-    onModifiedIsReadOnlyChanged: recalcTimer.restart()
-
-    Timer {
-        id: recalcTimer
-        interval: 1
-        onTriggered: root.rowsModel = root.calculateRows()
-    }
-    Component.onCompleted: recalcTimer.start()
+    onModifiedChanged: scheduleRecalc()
+    onModifiedIsReadOnlyChanged: scheduleRecalc()
+    Component.onCompleted: scheduleRecalc()
 
     // Group presets into rows, balanced BY WIDTH rather than count
     function calculateRows() {

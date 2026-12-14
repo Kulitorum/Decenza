@@ -235,7 +235,6 @@ private slots:
         r1.m_phase = DiFluidR1::Phase::Ready;
         r1.m_measuring = true;
         r1.m_measurementTimer.start(60000);
-        r1.m_initTimer.start(60000);
         r1.m_saltWatchdog.start(60000);
         QSignalSpy connSpy(&r1, &RefractometerDevice::connectedChanged);
         QSignalSpy measSpy(&r1, &RefractometerDevice::measuringChanged);
@@ -245,7 +244,6 @@ private slots:
         QCOMPARE(r1.m_phase, DiFluidR1::Phase::Disconnected);
         QVERIFY(!r1.isMeasuring());
         QVERIFY(!r1.m_measurementTimer.isActive());
-        QVERIFY(!r1.m_initTimer.isActive());
         QVERIFY(!r1.m_saltWatchdog.isActive());
         QCOMPARE(connSpy.count(), 1);
         QCOMPARE(measSpy.count(), 1);
@@ -256,7 +254,6 @@ private slots:
         r1.m_phase = DiFluidR1::Phase::Ready;
         r1.m_measuring = true;
         r1.m_measurementTimer.start(60000);
-        r1.m_initTimer.start(60000);
         r1.m_saltWatchdog.start(60000);
         QSignalSpy connSpy(&r1, &RefractometerDevice::connectedChanged);
 
@@ -265,7 +262,6 @@ private slots:
         QCOMPARE(r1.m_phase, DiFluidR1::Phase::Disconnected);
         QVERIFY(!r1.isMeasuring());
         QVERIFY(!r1.m_measurementTimer.isActive());
-        QVERIFY(!r1.m_initTimer.isActive());
         QVERIFY(!r1.m_saltWatchdog.isActive());
         QCOMPARE(connSpy.count(), 1);
     }
@@ -274,7 +270,6 @@ private slots:
         DiFluidR1 r1(nullptr);
         r1.m_phase = DiFluidR1::Phase::Ready;
         r1.m_measurementTimer.start(60000);
-        r1.m_initTimer.start(60000);
         r1.m_saltWatchdog.start(60000);
 
         // onTransportError logs the reason — expected.
@@ -283,7 +278,6 @@ private slots:
 
         QCOMPARE(r1.m_phase, DiFluidR1::Phase::Disconnected);
         QVERIFY(!r1.m_measurementTimer.isActive());
-        QVERIFY(!r1.m_initTimer.isActive());
         QVERIFY(!r1.m_saltWatchdog.isActive());
     }
 

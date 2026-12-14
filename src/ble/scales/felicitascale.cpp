@@ -1,7 +1,6 @@
 #include "felicitascale.h"
 #include "../protocol/de1characteristics.h"
 #include "scalelogging.h"
-#include <QTimer>
 
 #define FELICITA_LOG(msg)  SCALE_LOG("FelicitaScale", msg)
 #define FELICITA_WARN(msg) SCALE_WARN("FelicitaScale", msg)
@@ -96,13 +95,8 @@ void FelicitaScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& ser
     m_characteristicsReady = true;
     setConnected(true);
 
-    // de1app waits 2000ms before enabling Felicita notifications
-    FELICITA_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(2000));
-    QTimer::singleShot(2000, this, [this]() {
-        if (!m_transport || !m_characteristicsReady) return;
-        FELICITA_LOG("Enabling notifications (2000ms)");
-        m_transport->enableNotifications(Scale::Felicita::SERVICE, Scale::Felicita::CHARACTERISTIC);
-    });
+    FELICITA_LOG("Enabling notifications");
+    m_transport->enableNotifications(Scale::Felicita::SERVICE, Scale::Felicita::CHARACTERISTIC);
 }
 
 void FelicitaScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,

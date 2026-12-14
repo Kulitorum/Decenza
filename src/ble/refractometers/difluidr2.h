@@ -60,6 +60,8 @@ private slots:
     void onCharacteristicChanged(const QBluetoothUuid& characteristicUuid, const QByteArray& value);
 
 private:
+    // Enables notifications once characteristics are discovered; the GATT queue orders the writes.
+    void initLink();
     // The one teardown for every way the link ends: user disconnect, drop, transport error.
     void resetLinkState();
     void handlePacket(const QByteArray& packet);
@@ -153,5 +155,4 @@ private:
     // REQUEST-side flag and stays false for device-initiated runs (Auto Test, the
     // physical button) — those need the empty-run check just as much.
     bool m_runInFlight = false;
-    QTimer m_initTimer;
 };

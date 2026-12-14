@@ -192,7 +192,6 @@ T.Page {
     function loadShots() {
         _restoringInitialViewport = false
         _historyViewport = null
-        loadMoreTimer.stop()
         isLoadingMore = false
         currentOffset = 0
         hasMoreShots = true
@@ -230,7 +229,6 @@ T.Page {
     // Re-queries every loaded row, not just the first page, so the model isn't
     // truncated.
     function reloadPreservingScroll() {
-        loadMoreTimer.stop()
         isLoadingMore = false
         currentOffset = 0
         hasMoreShots = true
@@ -776,16 +774,9 @@ T.Page {
                     shotHistoryPage.saveViewport()
                     if (!shotHistoryPage.isLoadingMore && shotHistoryPage.hasMoreShots && contentHeight > 0) {
                         let threshold = contentHeight - height - Theme.scaled(200)
-                        if (contentY > threshold) {
-                            loadMoreTimer.restart()
-                        }
+                        if (contentY > threshold)
+                            shotHistoryPage.loadMoreShots()
                     }
-                }
-
-                Timer {
-                    id: loadMoreTimer
-                    interval: 100
-                    onTriggered: shotHistoryPage.loadMoreShots()
                 }
 
                 delegate: Rectangle {

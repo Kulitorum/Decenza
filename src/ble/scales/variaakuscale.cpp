@@ -102,19 +102,8 @@ void VariaAkuScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& ser
 
     m_characteristicsReady = true;
 
-    // As de1app does: the scale needs time to settle after discovery.
-    VARIA_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(200));
-    QTimer::singleShot(200, this, [this]() {
-        if (!m_transport || !m_characteristicsReady) {
-            VARIA_WARN("Transport gone before notification enable!");
-            return;
-        }
-
-        VARIA_LOG("200ms delay complete, enabling notifications...");
-
-        enableNotifications();
-        m_watchdog.start();  // reports connected on the first weight frame
-    });
+    enableNotifications();
+    m_watchdog.start();  // reports connected on the first weight frame
 }
 
 void VariaAkuScale::enableNotifications() {

@@ -153,7 +153,7 @@ void DecentScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& servi
     // BEFORE setConnected(), whose connectedChanged() is SYNCHRONOUS
     // (scaledevice.cpp): main.cpp's handler re-enters wake() when
     // scaleLcdRestorePending is set. With the flag still false, wake() would
-    // arm the watchdog ~300 ms before the notify-enable is even submitted; at
+    // arm the watchdog before the notify-enable is even submitted; at
     // 1000 ms it expires, re-enables — the duplicate CCCD write #1885 removed
     // the 400 ms repeat to avoid — and ten of those force-disconnect a healthy
     // scale.
@@ -163,48 +163,20 @@ void DecentScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& servi
 
     startHeartbeat();
 
-    // de1app's wake sequence; the second LCD command covers a dropped first.
-    // de1app also re-enables notifications at 400ms "for reliability". Not
-    // here: under the shared GATT queue it is a second CCCD write behind an
-    // undispatched first. Measured on a tablet with the DE1 connecting
-    // concurrently, the two enables dispatched 1161 ms and 1097 ms after
-    // queuing — the session's only Bluetooth warning. An enable the scale
-    // ignored is caught by the watchdog, which re-enables on each retry.
-
+    // de1app's wake sequence without its delays: the shared GATT queue sends each write only after
+    // the previous one completes, and these writes are WithResponse, so a lost one fails visibly.
+    // de1app's second LCD command (500 ms) and extra heartbeat (2000 ms) are covered by the 1 s
+    // heartbeat timer, which re-sends LCD-on with each battery poll. Its 400 ms notification
+    // re-enable is a duplicate CCCD write (#1885); the watchdog re-enables an ignored one.
     DECENT_LOG("Starting de1app-style wake sequence");
-
     sendHeartbeat();
-
-    // Both LCD steps are skipped while displayHeldOff() (a connect under the
-    // screensaver).
-    QTimer::singleShot(200, this, [this]() {
-        if (!m_transport || !m_characteristicsReady || displayHeldOff()) return;
-        DECENT_LOG("Sending wake/LCD command (200ms)");
+    // Skipped while displayHeldOff() (a connect under the screensaver).
+    if (!displayHeldOff())
         wake();
-    });
-
-    QTimer::singleShot(300, this, [this]() {
-        if (!m_transport || !m_characteristicsReady) return;
-        enableWeightNotifications("300ms");
-        armWatchdogIfEnableNeverIssues();
-    });
-
-    QTimer::singleShot(500, this, [this]() {
-        if (!m_transport || !m_characteristicsReady || displayHeldOff()) return;
-        DECENT_LOG("Sending wake/LCD command again (500ms)");
-        wake();
-    });
-
-    // The watchdog is NOT armed here but in onNotificationsIssued(): with the
-    // DE1 connecting, the enable queues behind its connect burst (measured:
-    // called at 7.221 s, dispatched at 8.483 s), so a watchdog armed here
-    // expired 50 ms BEFORE the scale was asked anything.
-
-    QTimer::singleShot(2000, this, [this]() {
-        if (!m_transport || !m_characteristicsReady) return;
-        DECENT_LOG("Sending heartbeat (2000ms)");
-        sendHeartbeat();
-    });
+    enableWeightNotifications("connect");
+    // The watchdog is armed in onNotificationsIssued(), not here: with the DE1 connecting the
+    // enable queues behind its connect burst (measured: called at 7.221 s, dispatched at 8.483 s).
+    armWatchdogIfEnableNeverIssues();
 }
 
 // An enable that fails BEFORE dispatch arms nothing: m_watchdogArmPending stays
@@ -215,8 +187,8 @@ void DecentScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& servi
 // characteristic invalid, no CCCD; CoreBluetooth likewise), plus an operation
 // the queue never dispatches.
 //
-// TIMED FROM SUBMISSION, and generous: submitted at 300 ms with up to 1161 ms
-// of queue wait means dispatch at ~1461 ms, and tripping early WARNs falsely
+// TIMED FROM SUBMISSION, and generous: up to 1161 ms of queue wait has been
+// measured before dispatch, and tripping early WARNs falsely
 // and queues a second CCCD write. Past the transport's own operation clock
 // (OPERATION_TIMEOUT_MS, 5 s) plus margin, the queue has abandoned the
 // operation or is wedged.
@@ -403,7 +375,7 @@ void DecentScale::enableWeightNotifications(const QString& reason) {
 void DecentScale::startWatchdog() {
     // Already running: leave it alone. A second arm would restore the whole
     // retry budget and forget weight had been seen. Build 3574's log shows two
-    // arms 198 ms apart: the enable issued at 5.040 s, then the 500 ms wake()
+    // arms 198 ms apart: the enable issued at 5.040 s, then a connect-time wake()
     // armed again at 5.238 s (reachable since #1885). Guarded here, not per
     // caller, because there are three callers.
     if (m_watchdogTimer && m_watchdogTimer->isActive()) return;
@@ -553,10 +525,10 @@ void DecentScale::wake() {
 
     if (m_characteristicsReady) {
         startHeartbeat();
-        // Not while an enable is still on its way: in the CONNECT sequence
-        // (200 ms and 500 ms) that clock would time an LCD command. Measured on
-        // a tablet: armed at 6.412 by the 500 ms wake, expired at 7.412, the
-        // enable reached the radio at 7.690 — 278 ms too early.
+        // Not while an enable is still on its way: in the CONNECT sequence that
+        // clock would time an LCD command. Measured on a tablet: armed at 6.412
+        // by a connect-time wake, expired at 7.412, the enable reached the radio
+        // at 7.690 — 278 ms too early.
         if (!m_watchdogArmPending) startWatchdog();
     }
 }
@@ -575,8 +547,8 @@ void DecentScale::sendHeartbeat() {
 }
 
 void DecentScale::startHeartbeat() {
-    // The connect sequence also calls this from each wake() (200 ms, 500 ms);
-    // restarting would falsely log and reset the battery-poll count.
+    // The connect sequence also calls this from wake(); restarting would falsely
+    // log and reset the battery-poll count.
     if (m_heartbeatTimer && m_heartbeatTimer->isActive()) return;
 
     if (!m_heartbeatTimer) {

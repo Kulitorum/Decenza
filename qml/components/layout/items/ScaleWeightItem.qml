@@ -77,7 +77,9 @@ LayoutWidgetItem {
         ? TranslationManager.translate("idle.accessible.scale.hint", "Long-press for brew settings.")
         : ""
     Accessible.focusable: true
-    Accessible.onPressAction: {
+    Accessible.onPressAction: root.activate()
+
+    function activate(): void {
         if (root.showScaleWarning)
             HomePresetActions.scanForDevices()
         else if (root.isComputedMode)
@@ -150,10 +152,12 @@ LayoutWidgetItem {
                 }
             }
 
-            MouseArea {
+            AccessibleMouseArea {
                 anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: HomePresetActions.scanForDevices()
+                accessibleName: root._accessibleName
+                accessibleItem: root
+                Accessible.ignored: true  // root carries the node
+                onAccessibleClicked: root.activate()
             }
         }
 
@@ -197,89 +201,20 @@ LayoutWidgetItem {
             Accessible.ignored: true
         }
 
-        MouseArea {
+        // Tap tares, double-tap opens brew settings. While flowing a tap tares at once.
+        AccessibleMouseArea {
             id: scaleMouseArea
             anchors.fill: parent
             anchors.margins: -Theme.spacingSmall
             visible: root.showValue
-            cursorShape: Qt.PointingHandCursor
-
-            property int tapCount: 0
-            property var lastTapTime: 0
-            property bool longPressTriggered: false
-
-            onPressed: {
-                longPressTriggered = false
-                if (root.accessibilityEnabled && !MachineState.isFlowing) {
-                    longPressTimer.start()
-                }
-            }
-
-            onReleased: {
-                longPressTimer.stop()
-                if (longPressTriggered) {
-                    longPressTriggered = false
-                    return
-                }
-            }
-
-            onCanceled: {
-                longPressTimer.stop()
-                longPressTriggered = false
-            }
-
-            onClicked: {
-                if (longPressTriggered) return
-
-                // Taring a computed target would no-op or mark a phantom tare complete.
-                if (root.isComputedMode) {
-                    AppShell.brewSettingsRequested()
-                    return
-                }
-
-                if (MachineState.isFlowing) {
-                    SteamService.request("tare", {}, SteamService.state.controlContextId)
-                    return
-                }
-
-                var now = Date.now()
-                var timeSinceLast = now - lastTapTime
-
-                if (timeSinceLast < 300) {
-                    tapCount++
-                } else {
-                    tapCount = 1
-                }
-                lastTapTime = now
-
-                if (tapCount >= 2) {
-                    tapCount = 0
-                    singleTapTimer.stop()
-                    AppShell.brewSettingsRequested()
-                } else {
-                    singleTapTimer.restart()
-                }
-            }
-        }
-
-        Timer {
-            id: longPressTimer
-            interval: 600
-            onTriggered: {
-                scaleMouseArea.longPressTriggered = true
-                AppShell.brewSettingsRequested()
-            }
-        }
-
-        Timer {
-            id: singleTapTimer
-            interval: 300
-            onTriggered: {
-                if (scaleMouseArea.tapCount === 1) {
-                    SteamService.request("tare", {}, SteamService.state.controlContextId)
-                }
-                scaleMouseArea.tapCount = 0
-            }
+            accessibleName: root._accessibleName
+            accessibleItem: root
+            Accessible.ignored: true  // root carries the node
+            supportDoubleClick: !root.isComputedMode && !MachineState.isFlowing
+            supportLongPress: root.accessibilityEnabled && !MachineState.isFlowing
+            onAccessibleClicked: root.activate()
+            onAccessibleDoubleClicked: AppShell.brewSettingsRequested()
+            onAccessibleLongPressed: AppShell.brewSettingsRequested()
         }
     }
 
@@ -353,18 +288,14 @@ LayoutWidgetItem {
             }
         }
 
-        MouseArea {
+        AccessibleMouseArea {
             id: fullTapArea
             anchors.fill: parent
             cursorShape: (root.showScaleWarning || root.isComputedMode) ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: {
-                if (root.showScaleWarning)
-                    HomePresetActions.scanForDevices()
-                else if (root.isComputedMode)
-                    AppShell.brewSettingsRequested()
-                else if (root.scaleConnected)
-                    SteamService.request("tare", {}, SteamService.state.controlContextId)
-            }
+            accessibleName: root._accessibleName
+            accessibleItem: root
+            Accessible.ignored: true  // root carries the node
+            onAccessibleClicked: root.activate()
         }
     }
 }

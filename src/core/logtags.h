@@ -263,8 +263,6 @@
 // status frame), because that part legitimately differs.
 #define DECENZA_BLE_MSG_CONNECTED(trigger) \
     QStringLiteral("Reporting connected (%1)").arg(trigger)
-#define DECENZA_BLE_MSG_NOTIFY_SCHEDULED(ms) \
-    QStringLiteral("Scheduling notification enable in %1 ms").arg(ms)
 // For a disconnect/error callback that fires both on a link that worked and then
 // dropped and on a connect attempt that never became usable: two diagnoses the
 // canonical line cannot tell apart. Appends only when `ready` is false.

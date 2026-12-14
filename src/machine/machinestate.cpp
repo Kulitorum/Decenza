@@ -28,9 +28,6 @@ MachineState::MachineState(DE1Device* device, QObject* parent)
     , m_device(device)
     , m_controlContextId(QUuid::createUuid().toString(QUuid::WithoutBraces))
 {
-    m_waterSettle.setSingleShot(true);
-    m_waterSettle.setInterval(1500);
-    connect(&m_waterSettle, &QTimer::timeout, this, [this] { finishWaterCapture(false, true); });
     m_weightEmitTimer.start();
     m_flowRateEmitTimer.start();
 
@@ -160,7 +157,7 @@ void MachineState::setScale(ScaleDevice* scale) {
     }
 
     if (m_waterCapturing) {
-        if (m_waterSettle.isActive()) finishWaterCapture();
+        if (m_waterSettling) finishWaterCapture();
         else m_waterScaleValid = false;
     }
     if (m_scale) {
@@ -197,9 +194,13 @@ void MachineState::setScale(ScaleDevice* scale) {
                 this, &MachineState::activeScaleTypeChanged);
         connect(m_scale, &ScaleDevice::connectedChanged, this, [this] {
             if (m_waterCapturing && !m_scale->isConnected()) {
-                if (m_waterSettle.isActive()) m_waterWeightClosed = true;
-                else m_waterScaleValid = false;
                 m_waterSawLearningEligible = false;
+                if (m_waterSettling) {
+                    m_waterWeightClosed = true;
+                    finishWaterCapture();  // no more samples are coming
+                } else {
+                    m_waterScaleValid = false;
+                }
             }
         });
         emit scaleWeightChanged();
@@ -363,7 +364,7 @@ void MachineState::updatePhase() {
     // apply against a later raw DE1 state/substate or connection.
     updateControlContextId();
     if (!m_device || !m_device->isConnected()) {
-        if (m_waterCapturing) finishWaterCapture(!m_waterSettle.isActive());
+        if (m_waterCapturing) finishWaterCapture(!m_waterSettling);
         // Disarm WITHOUT emitting: a drop is not a completion, and a stale flag would
         // ghost-fire on a later steam.
         m_steamFlowStopPending = false;
@@ -591,7 +592,7 @@ void MachineState::updatePhase() {
         if (oldPhase == Phase::HotWater && m_waterCapturing) {
             m_waterVolume = m_cumulativeVolume;
             if (m_phase == Phase::Idle || m_phase == Phase::Ready || m_phase == Phase::Heating)
-                m_waterSettle.start();
+                startWaterSettle();
             else
                 finishWaterCapture(true);
         }
@@ -630,7 +631,7 @@ void MachineState::updatePhase() {
 
                 m_tareCompleted = false;
                 m_waitingForTare = false;
-                m_hotWaterTarePending = false;
+                m_hotWaterTareUnconfirmed = false;
                 m_lastHotWaterTareWarnMs = 0;
                 if (m_tareTimeoutTimer)
                     m_tareTimeoutTimer->stop();
@@ -645,21 +646,16 @@ void MachineState::updatePhase() {
                 if (m_phase == Phase::HotWater)
                     beginWaterCapture();
 
-                // Espresso tares at cycle start via MainController. Delayed 200ms after the
-                // timer commands: WriteWithoutResponse silently drops packets sent in rapid
-                // succession.
+                // Espresso tares at cycle start via MainController.
                 if (m_phase == Phase::HotWater) {
                     // An espresso may still be settling; end that before the tare zeroes it.
                     if (m_timingController)
                         m_timingController->endSettlingForHotWater();
-                    m_hotWaterTarePending = true;
-                    QTimer::singleShot(200, this, [this]() {
-                        // Cleared on both paths, or the warning stays silenced all pour.
-                        m_hotWaterTarePending = false;
-                        if (m_phase != Phase::HotWater) return;
-                        tareScale();
-                        DIAG_DEBUG(SCALE, "MachineState") << "TARE: Hot Water started (200ms after timer cmds)";
-                    });
+                    tareScale();
+                    m_hotWaterTareFromWeight = m_hotWaterTareBaseline;
+                    m_hotWaterTareUnconfirmed = m_tareCompleted && qAbs(m_hotWaterTareFromWeight) >= 1.0;
+                    m_hotWaterTareSamplesSeen = 0;
+                    DIAG_DEBUG(SCALE, "MachineState") << "TARE: Hot Water started";
                 }
             } else {
                 bool startingExtraction = (oldPhase == Phase::EspressoPreheating);
@@ -796,22 +792,28 @@ void MachineState::updatePhase() {
     }
 }
 
-double MachineState::autoTareSpread() const {
-    if (m_autoTareCount < kAutoTareSettleSamples)
+double MachineState::SettleWindow::spread() const {
+    if (count < kAutoTareSettleSamples)
         return -1.0;
-    const auto [lo, hi] = std::minmax_element(m_autoTareWindow,
-                                              m_autoTareWindow + kAutoTareSettleSamples);
+    const auto [lo, hi] = std::minmax_element(samples, samples + kAutoTareSettleSamples);
     return *hi - *lo;
 }
 
 void MachineState::resetAutoTareWindow() {
-    m_autoTareCount = 0;
+    m_autoTareWindow.reset();
     m_settleWaitLogged = false;
 }
 
 // Every sample, including repeats of an identical reading, which the settle window needs.
 void MachineState::onScaleWeightSample(double weight) {
     captureWaterWeight(weight);
+    if (m_hotWaterTareUnconfirmed)
+        confirmHotWaterTare(weight);
+    if (m_waterSettling) {
+        m_waterSettleWindow.push(weight);
+        if (!m_waterScaleValid || m_waterWeightClosed || m_waterSettleWindow.still())
+            finishWaterCapture(false, true);
+    }
     // Forgotten-cup auto-tare before water flows (like de1app), espresso and hot water.
     constexpr double AUTO_TARE_THRESHOLD = 2.0;  // grams (de1app uses 0.04g, 2g avoids noise)
     constexpr qint64 AUTO_TARE_HOLDOFF_MS = 1000;  // 1s between tares (matches de1app)
@@ -838,7 +840,7 @@ void MachineState::onScaleWeightSample(double weight) {
         return;
     }
 
-    m_autoTareWindow[m_autoTareCount++ % kAutoTareSettleSamples] = weight;
+    m_autoTareWindow.push(weight);
 
     if (!m_tareCompleted || weight <= AUTO_TARE_THRESHOLD)
         return;
@@ -976,18 +978,52 @@ void MachineState::captureWaterWeight(double weight)
     const double net = weight - m_waterWeightReference + m_waterWeightOffset;
     if (net < -2.0 || (m_waterLastWeight && net < *m_waterLastWeight - 2.0)) {
         m_waterSawLearningEligible = false;
-        if (m_waterSettle.isActive()) m_waterWeightClosed = true;
+        if (m_waterSettling) m_waterWeightClosed = true;
         else m_waterScaleValid = false;
         return;
     }
     m_waterLastWeight = qMax(0.0, net);
 }
 
+// Stop-at-weight subtracts the baseline whether or not the scale zeroed, so a lost tare
+// only leaves the scale's own display unzeroed. Re-send it once, and only while the scale
+// still reads what it read when the tare went out: once the reading moves, water is in the
+// cup and a zero would discard it.
+void MachineState::confirmHotWaterTare(double weight)
+{
+    if (m_phase != Phase::HotWater || qAbs(weight) < 1.0
+        || qAbs(weight - m_hotWaterTareFromWeight) > 1.0) {
+        m_hotWaterTareUnconfirmed = false;
+        return;
+    }
+    if (++m_hotWaterTareSamplesSeen < kAutoTareSettleSamples)
+        return;
+    m_hotWaterTareUnconfirmed = false;
+    if (!m_scale || !m_scale->isConnected())
+        return;
+    SCALE_INFO_TAGGED("HotWaterTare",
+        QStringLiteral("Scale still reads %1 g after the tare — sending it again")
+            .arg(weight, 0, 'f', 1));
+    m_hotWaterTareTimeMs = QDateTime::currentMSecsSinceEpoch();
+    m_scale->tare();
+}
+
+void MachineState::startWaterSettle()
+{
+    // Without a weight to watch there is nothing to wait for.
+    if (!m_waterScaleValid || !m_scale || !m_scale->isConnected() || m_scale->isFlowScale()) {
+        finishWaterCapture(false, true);
+        return;
+    }
+    m_waterSettling = true;
+    m_waterSettleWindow.reset();
+}
+
 void MachineState::finishWaterCapture(bool interrupted, bool allowLearning)
 {
     if (!m_waterCapturing) return;
-    const bool settled = m_waterSettle.isActive();
-    m_waterSettle.stop();
+    const bool settled = m_waterSettling;
+    m_waterSettling = false;
     m_waterCapturing = false;
     if (!settled && m_phase == Phase::HotWater) m_waterVolume = m_cumulativeVolume;
     m_waterResult.status = interrupted ? QStringLiteral("interrupted") : QStringLiteral("dispensed");
@@ -1018,18 +1054,14 @@ void MachineState::finishWaterCapture(bool interrupted, bool allowLearning)
 void MachineState::checkStopAtWeightHotWater(double weight) {
     if (m_stopAtWeightTriggered) return;
     if (!m_tareCompleted) {
-        // Not yet SENT is not failed: samples before the scheduled tare carry the last
-        // pour's zero (a logged one read -138.40 g, 56 ms before its tare fired).
-        if (!m_hotWaterTarePending) {
-            // Every 5s rather than at 5Hz. A member, not a function-local static, so one
-            // test cannot silence another's expected warning.
-            qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-            if (nowMs - m_lastHotWaterTareWarnMs >= 5000) {
-                SAW_WARN_STDERR("HotWater",
-                    QStringLiteral("Tare not completed — skipping stop-at-weight check, weight=%1 g")
-                        .arg(weight, 0, 'f', 2));
-                m_lastHotWaterTareWarnMs = nowMs;
-            }
+        // Every 5s rather than at 5Hz. A member, not a function-local static, so one
+        // test cannot silence another's expected warning.
+        qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (nowMs - m_lastHotWaterTareWarnMs >= 5000) {
+            SAW_WARN_STDERR("HotWater",
+                QStringLiteral("Tare not completed — skipping stop-at-weight check, weight=%1 g")
+                    .arg(weight, 0, 'f', 2));
+            m_lastHotWaterTareWarnMs = nowMs;
         }
         return;
     }
@@ -1282,7 +1314,7 @@ void MachineState::updateCachedFlowRates(double flowRate) {
 }
 
 void MachineState::tareScale() {
-    if (m_waterSettle.isActive()) finishWaterCapture();
+    if (m_waterSettling) finishWaterCapture();
     if (m_timingController && m_phase != Phase::HotWater) {
         m_timingController->tare();
         return;

@@ -31,32 +31,6 @@ DiFluidR1::DiFluidR1(ScaleBleTransport* transport, QObject* parent)
         }
     });
 
-    // 100ms init delay mirrors R2 (and de1app) — Qt's BLE layer has no
-    // "ready after characteristic discovery" signal and CCCD writes need
-    // a brief settling period on Android/iOS before they reliably take.
-    m_initTimer.setSingleShot(true);
-    m_initTimer.setInterval(100);
-    connect(&m_initTimer, &QTimer::timeout, this, [this]() {
-        if (!m_transport || m_phase != Phase::CharacteristicsReady) return;
-
-        // Logged per UUID so a dropped CCCD write is identifiable from the log.
-        using namespace Refractometer::DiFluidR1;
-        const std::array<std::pair<QBluetoothUuid, const char*>, 5> notifyChars = {{
-            { DATA,    "1E01 (data)" },
-            { BATTERY, "1E02 (battery)" },
-            { STATUS,  "1E06 (status)" },
-            { STATUS2, "1E07 (status2)" },
-            { CMD,     "1E08 (cmd ack)" },
-        }};
-        for (const auto& [uuid, label] : notifyChars) {
-            R1_LOG(QString("Enabling notify %1").arg(QString::fromLatin1(label)));
-            m_transport->enableNotifications(SERVICE, uuid);
-        }
-
-        R1_LOG("Reading salt (1E03)");
-        m_transport->readCharacteristic(SERVICE, SALT);
-        m_saltWatchdog.start();
-    });
 
     // Without this the UI sits at "Reading salt" forever.
     m_saltWatchdog.setSingleShot(true);
@@ -171,7 +145,6 @@ void DiFluidR1::connectToDevice(const QBluetoothDeviceInfo& device) {
 
 void DiFluidR1::resetLinkState() {
     m_measurementTimer.stop();
-    m_initTimer.stop();
     m_saltWatchdog.stop();
     const bool wasReady = (m_phase == Phase::Ready);
     const bool wasMeasuring = m_measuring;
@@ -248,6 +221,28 @@ void DiFluidR1::onServicesDiscoveryFinished() {
     m_transport->discoverCharacteristics(SERVICE);
 }
 
+void DiFluidR1::initLink() {
+    if (!m_transport || m_phase != Phase::CharacteristicsReady) return;
+
+    // Logged per UUID so a dropped CCCD write is identifiable from the log.
+    using namespace Refractometer::DiFluidR1;
+    const std::array<std::pair<QBluetoothUuid, const char*>, 5> notifyChars = {{
+        { DATA,    "1E01 (data)" },
+        { BATTERY, "1E02 (battery)" },
+        { STATUS,  "1E06 (status)" },
+        { STATUS2, "1E07 (status2)" },
+        { CMD,     "1E08 (cmd ack)" },
+    }};
+    for (const auto& [uuid, label] : notifyChars) {
+        R1_LOG(QString("Enabling notify %1").arg(QString::fromLatin1(label)));
+        m_transport->enableNotifications(SERVICE, uuid);
+    }
+
+    R1_LOG("Reading salt (1E03)");
+    m_transport->readCharacteristic(SERVICE, SALT);
+    m_saltWatchdog.start();
+}
+
 void DiFluidR1::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& serviceUuid) {
     if (serviceUuid != Refractometer::DiFluidR1::SERVICE) return;
     if (m_phase >= Phase::CharacteristicsReady) {
@@ -256,7 +251,7 @@ void DiFluidR1::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& service
     }
     R1_LOG("Characteristics discovered, enabling notifications");
     m_phase = Phase::CharacteristicsReady;
-    m_initTimer.start();
+    initLink();
 }
 
 void DiFluidR1::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,

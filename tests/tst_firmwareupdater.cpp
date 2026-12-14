@@ -141,7 +141,6 @@ private:
             // Fast timings so the test runs in milliseconds.
             updater.m_postEraseWaitMs = 0;
             updater.m_chunkPumpIntervalMs = 0;
-            updater.m_postUploadSettleMs = 0;
             updater.m_eraseTimeoutMs = 5000;
             updater.m_verifyTimeoutMs = 5000;
 
