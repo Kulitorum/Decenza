@@ -57,8 +57,6 @@ void ImportService::changed()
     emit stateChanged();
 }
 
-
-
 QString ImportService::execute(const QString& operation, const QVariantMap& arguments)
 {
     const QString id = newRequestId();

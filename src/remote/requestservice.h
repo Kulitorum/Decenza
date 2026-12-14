@@ -69,7 +69,7 @@ protected:
                     const QPointer<Replica>& current, Call call)
     {
         const QString id = suppliedId.isEmpty() ? newRequestId() : suppliedId;
-        if (id.isEmpty() || m_pending.contains(id)) failLater(id, operation, QStringLiteral("invalidRequestId"));
+        if (m_pending.contains(id)) failLater(id, operation, QStringLiteral("invalidRequestId"));
         else if (!ready()) failLater(id, operation, QStringLiteral("unavailable"));
         else if (m_pending.size() >= limit) failLater(id, operation, QStringLiteral("tooManyRequests"));
         else dispatch(id, operation, current, call);

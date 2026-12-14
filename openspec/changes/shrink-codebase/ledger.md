@@ -646,6 +646,7 @@ Tests +52/−990 across 19 files. Removed: 24 test functions (with their `_data`
 - Clone survey: `backupservice.h` shared 8 windows with `updateservice.h` and 7 with each of the other transfer headers, and the two calibration sources shared 7. None of these files is listed now. The remaining 14 shared windows between `tst_flowcalibrationservice` and `tst_sensorcalibration` are each suite's own source-host fixture.
 - Kept per facade: the typed node, replica and connection members, `connected()`, `create()` and the destructor, which differ by replica type; each facade's admission order and refusal reasons.
 - Left: the MQTT, GHC simulator and system log facades also use `ServiceRequests`, but their `operationCompleted` signals carry different arguments, so `RequestService` does not fit them as is.
+- Left for task 4.6: about twenty other `RemoteService` facades each define their own `Q_INVOKABLE newRequestId()` around `ServiceOperation::newId()` (`profileservice` and `calibrationservice` call `QUuid` directly, to the same effect). One definition on `RemoteService` would replace them (pre-existing; found by the PR 2432 audit).
 - Net: `src` and `cmake` +199/−355; tests +6/−3. Build clean; the QML diagnostics gate passes 382/382 with the inherited members; the six facades' suites pass; full suite 202/202.
 
 ## Totals and order (task 1.6)

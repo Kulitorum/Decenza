@@ -59,8 +59,6 @@ void DataMigrationService::changed()
     emit stateChanged();
 }
 
-
-
 QString DataMigrationService::execute(const QString& operation, const QVariantMap& arguments)
 {
     const QString id = newRequestId();
