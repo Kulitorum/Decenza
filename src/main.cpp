@@ -1731,8 +1731,9 @@ int main(int argc, char *argv[])
     // Hotplug only reports devices attached WHILE the app runs, so one plugged in
     // before launch is otherwise invisible until a replug or a Scan. Ungated: the
     // setting bounds a per-tick cost, and this is one hasDevice() per launch.
-    usbScaleManager.onHotplugEvent();
+    // DE1 first, as in UsbHotplug: on the shared id the second waits for the first.
     usbManager.onHotplugEvent();
+    usbScaleManager.onHotplugEvent();
     QObject::connect(&app, &QCoreApplication::aboutToQuit, []() { UsbHotplug::stop(); });
 #endif
 
