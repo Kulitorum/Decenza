@@ -1,5 +1,6 @@
 // Every delegate below must declare each role it reads `required`: under Bound a
-// missed one renders a blank card at runtime, uncaught by the build.
+// missed one renders a blank card at runtime, uncaught by the build. The `FilterChip`
+// inline component and the dialogs' ids also resolve statically only under Bound.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -223,7 +224,7 @@ Item {
                 pushWithReason(e, TranslationManager.translate(
                     "recipes.wizard.profiles.similarBeans", "used with similar beans"))
         }
-        // recipe-wizard spec
+        // A handful, not the whole set (recipe-wizard spec).
         return out.slice(0, 5)
     }
 

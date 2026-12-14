@@ -263,7 +263,6 @@ T.Page {
                 shotHistoryPage.hasMoreShots = offset + results.length < totalCount
                 shotHistoryPage.isLoadingMore = false
             } else {
-                // reset or restore
                 let j
                 for (j = 0; j < results.length; j++) {
                     if (j < shotListModel.count) {

@@ -13,7 +13,7 @@ LayoutWidgetItem {
         : (ProfileManager.brewByRatioDose > 0
            ? ProfileManager.targetWeight / ProfileManager.brewByRatioDose : 0)
     readonly property string ratioText: activeRatio > 0 ? "1:" + activeRatio.toFixed(1) : "1:—"
-    // Against the recipe's/bag's stored spec, not the profile.
+    // Against the active baseline (recipe -> bag -> profile).
     readonly property bool overridden: MainController.yieldIsRealOverride
 
     implicitWidth: col.implicitWidth

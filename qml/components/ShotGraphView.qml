@@ -157,7 +157,6 @@ Item {
             titleText: chart.graphStyle.timeAxisTitle
         }
 
-        // Labels at 0, 3, 6, 9, 12.
         ValueAxis {
             id: pressureAxis
             min: 0
@@ -255,7 +254,7 @@ Item {
     // === HIDDEN RIGHT-AXIS RANGES ===
     // Native series map through these (a per-series axisY exists since Qt 6.10),
     // FastLineRenderer reads their min/max, GraphRightAxisLabels draws the labels. A hidden
-    // axis reserves no plot space (axisrenderer.cpp:1082).
+    // axis reserves no plot space (axisrenderer.cpp:1117/1144, 6.12.1).
     ValueAxis {
         id: tempRange
         visible: false

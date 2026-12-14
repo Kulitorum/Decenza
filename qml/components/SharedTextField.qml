@@ -41,6 +41,7 @@ TextField {
     Accessible.onPressAction: {
         if (control._accessibilityMode)
             control._a11yActivated = true
+        // Outside accessibility mode too, so VoiceOver and switch access still activate it.
         control.forceActiveFocus()
         control.keyboardShowRequested()
     }

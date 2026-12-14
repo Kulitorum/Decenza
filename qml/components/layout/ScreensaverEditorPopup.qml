@@ -50,7 +50,6 @@ DecenzaDialog {
     }
 
     function planItemLabel(key) {
-        var _ = TranslationManager.translationVersion
         switch (key) {
         // New keys so stale translations of the old combined profile/temperature
         // label can't mislabel them.

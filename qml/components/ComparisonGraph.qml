@@ -52,7 +52,7 @@ Item {
 
     readonly property var phaseColors: ["#FFD600", "#E91E63", "#00E5FF", "#76FF03", "#FF6D00"]
 
-    // {label: true}
+    // {label: true} means hidden
     property var hiddenPhaseLabels: ({})
     function togglePhaseLabel(label) {
         hiddenPhaseLabels = GraphUtils.toggledPhaseLabels(hiddenPhaseLabels, label)
@@ -352,7 +352,7 @@ Item {
 
     // === HIDDEN RIGHT-AXIS RANGES ===
     // A series may carry its own axisY since Qt 6.10; a hidden axis reserves no plot
-    // space (axisrenderer.cpp:1082).
+    // space (axisrenderer.cpp:1117/1144, 6.12.1).
 
     // Tracks the pressure axis so one multiplier drives both. It also inherits the
     // expansion to 20 under advanced curves, which shrinks the flow trace by 40%.

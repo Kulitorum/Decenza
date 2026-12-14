@@ -217,7 +217,7 @@ DecenzaDialog {
         return Theme.replaceEmojiWithImg(result, Theme.bodyFont.pixelSize, true)  // user-authored template may contain markup
     }
 
-    // Built once per popup, not per lookup: getActionLabel() is read from six bindings.
+    // Built once per popup, not per lookup: getActionLabel() is read from three bindings.
     // The table is a compile-time constant, so there is nothing to invalidate.
     readonly property var _actionLabels: LayoutService.layoutActionLabels()
 

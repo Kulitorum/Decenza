@@ -1055,7 +1055,7 @@ Item {
         closePolicy: LanguageService.autoTranslating ? Dialog.NoAutoClose
                                                         : (Dialog.CloseOnEscape | Dialog.CloseOnPressOutside)
 
-        // Set in maybeOfferAiTranslation() before open(); deliberately NOT bindings on invokables.
+        // Set in showAiTranslationOffer() before open(); deliberately NOT bindings on invokables.
         property bool aiAvailable: false
         property int missingCount: 0
         property var targetContext: ({})

@@ -361,7 +361,7 @@ Item {
     // === HIDDEN RIGHT-AXIS RANGES ===
     // Invisible axes the right-axis series map through (a series may carry its own axisY
     // since Qt 6.10); GraphRightAxisLabels draws the visible labels. A hidden axis
-    // reserves no plot space (axisrenderer.cpp:1082).
+    // reserves no plot space (axisrenderer.cpp:1117/1144, 6.12.1).
 
     // The multiplier shrinks this range, so the flow traces and their goal grow without
     // touching the data, and the right-axis labels read the same numbers.

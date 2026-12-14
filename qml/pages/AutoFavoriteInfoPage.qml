@@ -51,8 +51,6 @@ T.Page {
         onFailed: message => actionError.show(message)
     }
 
-    StackView.onActivated: {
-    }
 
     Component.onCompleted: {
         loadData()

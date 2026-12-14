@@ -351,7 +351,6 @@ Item {
             }
         }
 
-        // Divider line
         Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right

@@ -215,7 +215,7 @@ DecenzaDialog {
 
             // Empty state
             Text {
-                // `parent` is the ListView's contentItem (qquickflickable.cpp:2462), which
+                // `parent` is the ListView's contentItem (qquickflickable.cpp:2476, 6.12.1), which
                 // is zero-high when the list is empty, so centring vertically on it clips.
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: (resultsList.height - height) / 2

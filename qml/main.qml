@@ -2671,7 +2671,6 @@ T.ApplicationWindow {
         onTriggered: BLEManager.startScan()
     }
 
-    // Detects operation starts
     property int previousPhase: MachineState.Phase.Disconnected
 
     // Phase-driven navigation

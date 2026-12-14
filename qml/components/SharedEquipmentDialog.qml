@@ -484,7 +484,7 @@ SharedDecenzaDialog {
                             onTextEdited: function(t) { root.fName = t }
                         }
 
-                        // block-duplicate-active-names
+                        // Duplicate-name warning (block-duplicate-active-names)
                         Text {
                             Layout.fillWidth: true
                             visible: root.nameDuplicateOfId > 0

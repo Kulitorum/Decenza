@@ -380,8 +380,8 @@ T.Page {
                 }
 
                 // Qt's FFmpeg/VideoToolbox backend leaks ~5-10 MB per video transition
-                // on macOS (CVPixelBufferPool not fully released). Restart the screensaver
-                // when RSS grows too high to prevent eventual SIGBUS crash.
+                // on macOS (CVPixelBufferPool not fully released). Stop video playback once RSS
+                // passes the ceiling, before it reaches a SIGBUS crash.
                 if (liveRss > screensaverPage.videoRssCeilingMB && screensaverPage.videoTransitionCount > 5) {
                     WebDebugLogger.warn("Screensaver", "ScreensaverPage", ["RSS ceiling exceeded (" + liveRss.toFixed(0) +
                                  " MB of " + screensaverPage.videoRssCeilingMB +

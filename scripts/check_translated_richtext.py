@@ -21,21 +21,69 @@ import glob, io, re, sys
 RICH = re.compile(r'textFormat\s*:\s*Text\.(StyledText|RichText)')
 TEXT_BINDING = re.compile(r'\btext\s*:\s*(.+?)(?:\n\s*[a-zA-Z_.]+\s*:|\n\s*\})', re.S)
 
+def blank_comments_and_strings(src: str) -> str:
+    """Same length, with comments and string contents spaced out, so braces in them do not count."""
+    out, i, n = list(src), 0, len(src)
+    while i < n:
+        if src.startswith("//", i):
+            j = src.find("\n", i)
+            j = n if j < 0 else j
+        elif src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+        elif src[i] in "\"'`":
+            j = i + 1
+            while j < n and src[j] != src[i]:
+                j += 2 if src[j] == "\\" else 1
+            j = min(n, j + 1)
+        else:
+            i += 1
+            continue
+        for k in range(i, j):
+            if out[k] != "\n":
+                out[k] = " "
+        i = j
+    return "".join(out)
+
+def element_text_binding(src: str, code: str, pos: int):
+    """The `text:` binding of the element enclosing pos, ignoring child elements."""
+    depth, open_at = 0, -1
+    for k in range(pos - 1, -1, -1):
+        if code[k] == "}":
+            depth += 1
+        elif code[k] == "{":
+            if depth == 0:
+                open_at = k
+                break
+            depth -= 1
+    if open_at < 0:
+        return None
+    depth = 0
+    for k in range(open_at + 1, len(code)):
+        c = code[k]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            if depth == 0:
+                return None
+            depth -= 1
+        elif depth == 0 and code.startswith("text", k) and (k == 0 or not (code[k - 1].isalnum() or code[k - 1] in "_.")):
+            m = TEXT_BINDING.match(src, k)
+            if m:
+                return m
+    return None
+
 def main() -> int:
     findings = []
     for path in sorted(glob.glob("qml/**/*.qml", recursive=True)):
-        lines = io.open(path, encoding="utf-8").read().split("\n")
-        for i, line in enumerate(lines):
-            if not RICH.search(line):
+        src = io.open(path, encoding="utf-8").read()
+        code = blank_comments_and_strings(src)
+        for rich in RICH.finditer(code):
+            i = src.count("\n", 0, rich.start())
+            # The element's own binding: a sibling's text can sit a line away.
+            m = element_text_binding(src, code, rich.start())
+            if not m:
                 continue
-            start = max(0, i - 14)
-            block = "\n".join(lines[start:min(len(lines), i + 14)])
-            here = len("\n".join(lines[start:i]))
-            # The nearest binding, not the first: a neighbouring element's text can sit in the window.
-            matches = list(TEXT_BINDING.finditer(block))
-            if not matches:
-                continue
-            m = min(matches, key=lambda m: abs(m.start() - here))
             expr = " ".join(m.group(1).split())
             if "TranslationManager.translate" not in expr:
                 continue

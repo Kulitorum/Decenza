@@ -99,7 +99,7 @@ Item {
             titleText: TranslationManager.translate("graph.axis.time", "Time (s)")
         }
 
-        // Steam pressure is typically 0–4 bar. Labels at 0, 2, 4, 6.
+        // Steam pressure is typically 0–4 bar.
         ValueAxis {
             id: pressureAxis
             min: 0

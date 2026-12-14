@@ -80,7 +80,6 @@ Item {
 
     // For the accessibility label (no markup).
     readonly property string summaryText: {
-        var _ = TranslationManager.translationVersion
         if (!hasBeans)
             return TranslationManager.translate("beans.summary.noBeans", "No beans selected")
         return _parts.join("  ·  ")

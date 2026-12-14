@@ -26,7 +26,7 @@ KeyboardAwareContainer {
     property var pendingThemeRequests: ({})
 
     // Tabs load through a Loader, which breaks `root` id resolution, so SettingsPage
-    // forwards these to the global navigation functions.
+    // forwards these as AppShell signals.
     signal openDescaling()
     signal openTransport()
 

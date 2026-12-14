@@ -90,9 +90,10 @@ QtObject {
     // A scale dialog wanted to open under the screensaver; held until wake.
     property bool scaleDialogDeferred: false
 
+    // A brew was requested while something else still had to be confirmed.
     property bool pendingBrewDialog: false
 
-    // Published by main.qml for widgets outside the page stack (the status bar), which
+    // Published by SharedAppNavigation for widgets outside the page stack (the status bar), which
     // cannot find the page through their parent chain. Null before the first page.
     property Item currentPage: null
 

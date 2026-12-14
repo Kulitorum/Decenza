@@ -213,7 +213,7 @@ Item {
 
         // ----- Downgrade / reflash warning strip -------------------
         // So a user flipping the channel (e.g. Early access → Stable) sees
-        // that flashing will roll the DE1 back.
+        // that flashing will roll the DE1 back, or re-flash the same build.
 
         Rectangle {
             Layout.fillWidth: true
@@ -458,7 +458,8 @@ Item {
         }
 
         // ----- Awaiting-reboot strip ------------------------------
-        // The DE1 never auto-reboots; the user must power-cycle it.
+        // Shown when the DE1 came back on its old version after a flash: the user must
+        // power-cycle it.
 
         Rectangle {
             Layout.fillWidth: true

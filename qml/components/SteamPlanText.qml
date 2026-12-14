@@ -32,7 +32,6 @@ Item {
 
     // One renderer for both `text` and `_rich`, so they can't drift. Disabled preset ⇒ "" ⇒ hidden.
     function _build(fmt, sep) {
-        var _ = TranslationManager.translationVersion
         if (_presetOff) return ""
         if (_milkStr !== "" && _pitcherName !== "" && _durStr !== "") {
             // Users name presets "Large Pitcher"; avoid "…Large Pitcher pitcher". A full

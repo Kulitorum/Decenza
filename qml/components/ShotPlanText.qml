@@ -64,7 +64,6 @@ Item {
     }
 
     readonly property string _beverage: {
-        void(TranslationManager.translationVersion)
         if (beverageType === "espresso") return TranslationManager.translate("idle.button.espresso", "Espresso")
         if (beverageType.indexOf("tea") === 0) return TranslationManager.translate("shotplan.beverage.tea", "tea")
         return TranslationManager.translate("shotplan.beverage.coffee", "coffee")
@@ -101,7 +100,6 @@ Item {
 
     readonly property string _hlHex: Theme.colorToHex(Theme.highlightColor)
     readonly property var _formatted: {
-        void(TranslationManager.translationVersion)
         return ShotPlanFormat.format(_formatInput,
             function(key, fallback) { return TranslationManager.translate(key, fallback) },
             {

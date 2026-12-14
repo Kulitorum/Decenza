@@ -430,7 +430,7 @@ T.Page {
             event.accepted = true
             handleBack()
         } else if (Window.activeFocusItem instanceof TextInput || Window.activeFocusItem instanceof TextEdit) {
-            // Text items never accept a key release (qquickitem.cpp:4197-4200), so it reaches the page.
+            // Text items never accept a key release (qquickitem.cpp:4207-4210, 6.12.1), so it reaches the page.
             return
         } else if (event.key === Qt.Key_Left && canGoNewer) {
             // Same order as the Newer/Older buttons.

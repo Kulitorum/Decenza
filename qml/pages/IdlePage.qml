@@ -1,4 +1,4 @@
-// Loader sourceComponents reference outer ids. No Repeater or delegate here, so no
+// Bound: Loader sourceComponents reference outer ids. No Repeater or delegate here, so no
 // `required property` is needed.
 pragma ComponentBehavior: Bound
 
@@ -28,8 +28,6 @@ T.Page {
                 && AccessibilityManager.enabled)
             AccessibilityManager.announce(text, true)
     }
-    // Read by the Brew Settings dialog in main.qml.
-    readonly property real scaleVirtualZero: beanCapture.virtualZero
     background: ThemedPageBackground {}
 
     StackView.onActivated: {

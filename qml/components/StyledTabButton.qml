@@ -67,6 +67,6 @@ TabButton {
 
     FocusIndicator {
         targetItem: root
-        targetRadius: Theme.scaled(4)
+        targetRadius: Theme.scaled(4)  // matches the checked-tab background
     }
 }

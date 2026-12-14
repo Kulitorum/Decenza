@@ -25,7 +25,7 @@ Item {
     property string grindSetting: ""
     property int rpmValue: 0
 
-    // grind-value-entry
+    // Capability for this surface (grind-value-entry).
     readonly property bool rpmCapable: rowSource.rpmCapable
 
     // pill-only

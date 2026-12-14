@@ -299,7 +299,6 @@ T.Page {
                 }
             }
 
-            // Bottom spacer
             Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.scaled(20)

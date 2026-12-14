@@ -488,13 +488,7 @@ T.StackView {
         case "profileInfo": return profileInfoPage
         case "recipeWizard": return recipeWizardPage
         case "profileEditor":
-            switch (entry.args.editorEntryType) {
-            case "pressure": return pressureEditorPage
-            case "flow": return flowEditorPage
-            case "dflow":
-            case "aflow": return dflowEditorPage
-            default: return profileEditorPage
-            }
+            return editorPageFor(entry.args.editorEntryType || "")
         }
         return null
     }

@@ -18,7 +18,7 @@ Item {
 
     Row {
         // Beside the field, not in it: Qt maps EditableText to an HTML input
-        // (qtbase/src/plugins/platforms/wasm/qwasmaccessibility.cpp:528-535), whose
+        // (qtbase/src/plugins/platforms/wasm/qwasmaccessibility.cpp:563-566, 6.12.1), whose
         // nested buttons vanish from the browser accessibility tree (QTBUG-152558).
         parent: root.field
         visible: !root.accessibilityMode

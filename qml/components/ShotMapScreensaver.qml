@@ -1,3 +1,4 @@
+// Bound: the delegates read `root` and its projection helpers.
 // Each delegate declares `modelData` required: without it Bound stops role injection
 // and every marker loses its position at RUNTIME, silently.
 pragma ComponentBehavior: Bound

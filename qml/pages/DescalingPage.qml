@@ -791,7 +791,8 @@ T.Page {
                             Item { Layout.fillHeight: true }
 
                             // No enable/disable control on purpose: the page turns the heater
-                            // off on open and restores it on exit, and switching it back on
+                            // off on open, the host restores it when the descale finishes or
+                            // is cancelled, and switching it back on
                             // before a descale is exactly what must not happen.
                         }
                     }

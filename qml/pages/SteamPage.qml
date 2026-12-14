@@ -1341,8 +1341,8 @@ T.Page {
                                 DropArea {
                                     anchors.fill: parent
                                     onEntered: function(drag) {
-                                        // `itemIndex` is shared by every RepeaterDelegateItem, so a
-                                        // drag from an unrelated list would silently reorder this one.
+                                        // Only a RepeaterDelegateItem carries `itemIndex`; any other
+                                        // drag source is ignored.
                                         var src = drag.source as RepeaterDelegateItem
                                         if (!src || src === pitcherDelegate) return
                                         var fromIndex = src.itemIndex
@@ -2169,7 +2169,6 @@ T.Page {
     }
 
 
-    // Rename/delete
     DecenzaDialog {
         id: editPitcherPopup
         closePolicy: steamPage.pendingEditorRequestId.length > 0

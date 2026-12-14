@@ -884,7 +884,7 @@ Item {
                         }
                     }
 
-                    // `parent` here is the ListView's contentItem (qquickflickable.cpp:2462), not the
+                    // `parent` here is the ListView's contentItem (qquickflickable.cpp:2476, 6.12.1), not the
                     // ListView, so count comes from categoryList.
                     Tr {
                         anchors.horizontalCenter: parent.horizontalCenter

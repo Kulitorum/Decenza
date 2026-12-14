@@ -32,7 +32,6 @@ QtObject {
 
     // id -> localized tab name.
     readonly property var tabLabels: {
-        var _ = TranslationManager.translationVersion
         var out = {}
         for (let i = 0; i < tabs.length; i++) {
             out[tabs[i].id] = TranslationManager.translate(tabs[i].key, tabs[i].fallback)

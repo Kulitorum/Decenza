@@ -7,7 +7,7 @@ QtObject {
     readonly property real refWidth: 960
     readonly property real refHeight: 600
 
-    // Set by main.qml from the window size
+    // Set by ThemeViewport (both shells) from the viewport size
     property real scale: 1.0
 
     property real windowWidth: 960
@@ -331,8 +331,8 @@ QtObject {
     // Math is in C++ (TemperatureDisplay). Reading Settings.app.temperatureUnit here in JS
     // is what makes bindings re-evaluate on a unit toggle; reads inside C++ are invisible.
     // The type annotations are safe: an "Unable to assign [undefined] to QString" at
-    // DFlowEditorPage.qml:435 was a stale cross-file qmlcachegen build
-    // (docs/CLAUDE_MD/BUILD_PERFORMANCE.md), not this code; unitSuffix returns QString
+    // DFlowEditorPage.qml:435 (reproduced against 6.11.1) was a stale cross-file qmlcachegen
+    // build (docs/CLAUDE_MD/BUILD_PERFORMANCE.md), not this code; unitSuffix returns QString
     // (src/profile/temperaturedisplay.h:71). Six of seven AOT-compile (formatTemperature
     // skips on `.toFixed`; coverage 60.6% -> 60.7%).
     // A time of day as the app shows it: 12-hour or 24-hour, by the system setting.
@@ -455,7 +455,7 @@ QtObject {
 
     // Whether the top page actually shows a last-shot chart render (none on a fresh
     // install; ThemedPageBackground.suppressShotChart refuses it on pages with their own
-    // graph). Set by main.qml; per-page because a page that refuses it paints flat colour.
+    // graph). Set by CurrentPageBackground; per-page because a page that refuses it paints flat colour.
     // Not read from LastShotChartSource: a file in qml/ cannot see a type in
     // qml/components/, and that compiled clean and threw a ReferenceError at runtime.
     property bool shotChartOnCurrentPage: false
@@ -724,7 +724,6 @@ QtObject {
     readonly property int spacingMedium: scaled(16)
     readonly property int spacingLarge: scaled(24)
 
-    // Dialogs
     readonly property int dialogWidth: Math.max(scaled(280), windowWidth * 0.4)
     readonly property int dialogPadding: scaled(24)
 

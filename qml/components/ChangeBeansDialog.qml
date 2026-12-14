@@ -1,6 +1,6 @@
 // The results delegate and the manual-entry Component read `root`, `resultsList` and
 // `canonicalPreviewPopup`; Bound makes them resolvable. The delegate must declare its
-// injected roles (`model`, `index`) required, or every result renders blank at runtime.
+// injected roles (`modelData`, `index`) required, or every result renders blank at runtime.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -972,7 +972,6 @@ DecenzaDialog {
         return fields
     }
 
-    // Revert confirmation.
     DecenzaDialog {
         id: revertConfirmDialog
         parent: Overlay.overlay
@@ -1164,7 +1163,6 @@ DecenzaDialog {
                     anchors.leftMargin: Theme.scaled(20)
                     anchors.verticalCenter: parent.verticalCenter
                     text: {
-                        var _ = TranslationManager.translationVersion
                         if (root.mode === "search")
                             return root.context === "inventory"
                                 ? TranslationManager.translate("changebeans.title.addBag", "Add Bag")

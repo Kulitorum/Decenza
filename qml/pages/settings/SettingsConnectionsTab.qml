@@ -1919,7 +1919,6 @@ Item {
         }
         function onManualWifiMdnsDiscovered(requestId, hostname, ip) {
             if (requestId !== connectionsTab.manualWifiProbeRequestId) return
-            // Don't pop the banner in under a user who has started typing an address.
             if (!addWifiScaleDialog.opened) {
                 addWifiScaleDialog.mdnsHostname = hostname
                 addWifiScaleDialog.mdnsIp = ip
@@ -2638,7 +2637,7 @@ Item {
                         }
 
                         // A ListView's visual child is reparented to its contentItem
-                        // (qquickflickable.cpp:2462), so `parent` is not the list: read count
+                        // (qquickflickable.cpp:2476, 6.12.1), so `parent` is not the list: read count
                         // by id, and centre on the list's height (contentItem is zero-high when empty).
                         Tr {
                             anchors.horizontalCenter: parent.horizontalCenter

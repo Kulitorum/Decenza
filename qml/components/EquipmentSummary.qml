@@ -30,12 +30,10 @@ ColumnLayout {
     spacing: 0
 
     function translated(key, fallback) {
-        var _ = TranslationManager.translationVersion
         return TranslationManager.translate(key, fallback)
     }
 
     function translatedPuckPrepLabels(canonical) {
-        var _ = TranslationManager.translationVersion
         return PuckPrepLabels.labelsFor(canonical)
     }
 

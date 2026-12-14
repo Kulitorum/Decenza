@@ -138,7 +138,7 @@ Item {
         }
     }
 
-    // Hidden axes reserve no plot space (axisrenderer.cpp:1082).
+    // Hidden axes reserve no plot space (axisrenderer.cpp:1117/1144, 6.12.1).
     ValueAxis {
         id: tempAxis
         visible: false

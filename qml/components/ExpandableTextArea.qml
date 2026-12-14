@@ -113,7 +113,6 @@ Rectangle {
         }
     }
 
-    // Placeholder
     Text {
         anchors.fill: parent
         anchors.margins: Theme.scaled(6)
