@@ -1,6 +1,5 @@
-// The video/image Loader sourceComponents below are nested components, so `screensaverPage`
-// and the other ids in this file are not statically resolvable inside them without this
-// pragma. No Repeater or delegate in this file, so no `required property` is needed.
+// The Loader sourceComponents below need this to resolve the page's ids. No delegates
+// here, so no `required property` is needed.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -9,24 +8,16 @@ import QtQuick.Templates as T
 import QtMultimedia
 import Decenza
 
-// Screensaver modes:
-// "disabled"  - Dims backlight to minimum with black overlay (keeps screen on to avoid EGL surface issues)
-// "videos"    - Video/image slideshow from catalog
-// "pipes"     - Classic 3D pipes animation
-// "flipclock" - Classic flip clock display
-// "attractor" - Strange attractor visualization
-// "shotmap"   - Shot location map
+// "disabled" dims the backlight under a black overlay rather than blanking: the screen stays
+// on to avoid EGL surface issues.
 
 T.Page {
     id: screensaverPage
     objectName: "screensaverPage"
     background: Rectangle { color: "black" }
 
-    // Current screensaver mode
-    // A disconnected replica can briefly expose its empty default snapshot.
-    // Keep the local display in a visible fallback mode until the host has
-    // published a fresh snapshot; in particular, an empty type must not be
-    // interpreted as the configured disabled/black-screen mode.
+    // A disconnected replica can briefly expose an empty snapshot; an empty type
+    // must not read as the disabled/black-screen mode.
     property string screensaverType: ScreensaverService.ready && ScreensaverService.state
                                      ? ScreensaverService.state.screensaverType : "videos"
     property bool isVideosMode: screensaverType === "videos"
@@ -36,16 +27,14 @@ T.Page {
     property bool isDisabledMode: screensaverType === "disabled"
     property bool isShotMapMode: screensaverType === "shotmap"
 
-    // Anti-burn-in: nudges the fixed overlay anchors (clock, readout row, link
-    // button) a few px on a slow cycle so no pixel stays lit at exactly the
-    // same position indefinitely. Matters on OLED/AMOLED tablets, harmless on
-    // LCD. No user-facing setting — just built-in behavior.
+    // Anti-burn-in for OLED tablets: drift the fixed overlays (clock, readout row,
+    // link button) a few px on a slow cycle.
     property real driftX: 0
     property real driftY: 0
     Behavior on driftX { NumberAnimation { duration: 4000; easing.type: Easing.InOutQuad } }
     Behavior on driftY { NumberAnimation { duration: 4000; easing.type: Easing.InOutQuad } }
     Timer {
-        interval: 4 * 60 * 1000  // 4 minutes — slow enough to be imperceptible
+        interval: 4 * 60 * 1000  // slow enough to be imperceptible
         running: !screensaverPage.appSuspended
         repeat: true
         triggeredOnStart: true
@@ -65,7 +54,7 @@ T.Page {
     property string pendingMediaRequestId: ""
     property bool screensaverServiceWasReady: ScreensaverService.ready
     property bool componentReady: false
-    property bool useFirstImage: true  // Toggle for cross-fade between two images
+    property bool useFirstImage: true  // which cross-fade slot is shown
     // No hardware video decoder (e.g. Android emulator) — skip all videos
     property bool videoDecoderBroken: !ScreensaverService.hasHardwareVideoDecoder
 
@@ -119,7 +108,7 @@ T.Page {
                     ScreensaverService.state.dimDelayMinutes, "min)"].map(String).join(" "))
         dimOverlay.opacity = ScreensaverService.state.dimPercent / 100.0
         ScreensaverService.setScreenDimming(ScreensaverService.state.dimPercent)
-        // Stop gradient animation (only relevant in videos fallback mode)
+        // The gradient only runs in videos fallback mode
         gradientAnimation.running = false
     }
 
@@ -133,7 +122,6 @@ T.Page {
         }
     }
 
-    // Listen for new media becoming available (downloaded) and screen dimming changes
     Connections {
         target: ScreensaverService
         function onStateChanged() {
@@ -156,9 +144,8 @@ T.Page {
                 return
             }
             if (!screensaverPage.visible || !screensaverPage.isVideosMode || screensaverPage.appSuspended) {
-                // The request is still correlated even if the display changed
-                // mode while it was in flight. Release its newly-created host
-                // ticket instead of dropping an unreachable lease.
+                // Still correlated after a mode change mid-flight: release the
+                // new host ticket rather than drop an unreachable lease.
                 ScreensaverService.markPlayed(result.ticket)
                 return
             }
@@ -174,9 +161,9 @@ T.Page {
         screensaverServiceWasReady = ready
         refreshDimming(true)
         if (!ready) {
-            // Media tickets are host-owned and revoked with the connection.
-            // Drop all client references without reporting them as played or
-            // corrupt; any queued completion is ignored after clearing its ID.
+            // Tickets are host-owned and revoked with the connection: drop them
+            // without reporting played or corrupt. Clearing the ID ignores any
+            // queued completion.
             pendingMediaRequestId = ""
             stopVideoPlayer()
             mediaPlaying = false
@@ -189,8 +176,7 @@ T.Page {
             return
         }
 
-        // Fetch a new ticket only after the replica is ready and this retained
-        // page is visible. Never replay a request or reuse the revoked ticket.
+        // Never replay a request or reuse the revoked ticket.
         if (visible && !appSuspended && isVideosMode)
             playNextMedia()
     }
@@ -210,7 +196,6 @@ T.Page {
         }
         function onDimDelayMinutesChanged() {
             if (!ScreensaverService.ready) return
-            // Only restart if dim hasn't triggered yet
             if (dimOverlay.opacity === 0 && ScreensaverService.state.dimPercent > 0 && !screensaverPage.isDisabledMode) {
                 screensaverPage.refreshDimming(false)
             }
@@ -218,25 +203,20 @@ T.Page {
     }
 
     property int videoSkipCount: 0  // Guard against deep recursion when skipping broken videos
-    property int videoTransitionCount: 0  // Track transitions for memory leak monitoring
+    property int videoTransitionCount: 0  // for leak monitoring
 
-    // RSS at which video playback is abandoned (see the ceiling check below).
-    // 500 MB suits a Release build, which starts around 180 MB. An instrumented
-    // build does not: ASan+UBSan Debug starts at ~463 MB on macOS and plateaus
-    // near 1280 MB after the decoder's buffers reach their high-water mark —
-    // so the Release threshold is breached from launch and the guard fires on
-    // essentially every screensaver session, stopping videos when nothing is
-    // actually wrong. Scaled rather than disabled: a real runaway still gets
-    // caught well before it reaches SIGBUS territory.
+    // RSS (MB) at which video playback is abandoned. 500 MB suits Release, which
+    // starts around 180 MB. ASan+UBSan Debug starts at ~463 MB on macOS and
+    // plateaus near 1280 MB, so it would fire every session. Scaled, not
+    // disabled: a real runaway is still caught before SIGBUS.
     readonly property real videoRssCeilingMB: ScreensaverService.instrumentedBuild() ? 2000 : 500
     property string pendingVideoSource: ""  // Source queued for next video after decoder teardown
     property bool currentVideoLoaded: false
     property real preDestroyRss: 0  // RSS at the last transition line PRINTED (for delta logging)
     property int videoTransitionsSinceLog: 0  // transitions folded into the next line that speaks
 
-    // Stop playback while suspended: decoding video to a screen that is off
-    // only spends battery. (It once also avoided an Android ANR on the dead
-    // EGL surface, QTBUG-118231, fixed in Qt 6.9.)
+    // Stop playback while suspended: decoding to a screen that is off only spends
+    // battery. (It also avoided an Android ANR, QTBUG-118231, fixed in Qt 6.9.)
     property bool appSuspended: false
 
     onVisibleChanged: {
@@ -245,9 +225,8 @@ T.Page {
             playNextMedia()
     }
 
-    // The screensaver page can stay mounted while another display changes the
-    // shared mode preference. Entering Videos therefore cannot rely on page
-    // creation or visibility changing to start playback.
+    // The page can stay mounted while another display changes the shared mode,
+    // so entering Videos cannot rely on creation or visibility to start playback.
     onIsVideosModeChanged: {
         if (!componentReady)
             return
@@ -258,9 +237,8 @@ T.Page {
             return
         }
 
-        // Stop a retained video/image presentation. Keep an in-flight request
-        // correlated: its completion either supplies media if Videos is
-        // selected again, or releases the ticket if another mode remains active.
+        // Keep an in-flight request correlated: its completion supplies media if
+        // Videos is selected again, or releases the ticket otherwise.
         imageDisplayTimer.stop()
         if (ScreensaverService.ready && currentMediaTicket.length > 0)
             ScreensaverService.markPlayed(currentMediaTicket)
@@ -277,16 +255,15 @@ T.Page {
     Connections {
         target: Qt.application
         // qmllint disable missing-property
-        // `Qt.application.state` is real: in a QtQuick app the object is a QQuickApplication
-        // (qtdeclarative/src/quick/util/qquickglobal.cpp:239-241), which declares `state`
-        // (qtdeclarative/src/quick/util/qquickapplication_p.h:38). qmllint types it as the
-        // qtqml base class QQmlApplication, which does not — a tool limitation, not a
-        // missing property.
+        // `state` exists: the object is a QQuickApplication
+        // (qtdeclarative/src/quick/util/qquickglobal.cpp:239-241,
+        // qtdeclarative/src/quick/util/qquickapplication_p.h:38). qmllint types it as
+        // the base QQmlApplication, which lacks it.
         function onStateChanged() {
             if (Qt.application.state === Qt.ApplicationSuspended) {
                 screensaverPage.appSuspended = true
                 WebDebugLogger.debug("Screensaver", "ScreensaverPage", ["App suspended — pausing all rendering"].map(String).join(" "))
-                // Destroy video decoder to stop rendering to dead EGL surface
+                // Stop rendering to the dead EGL surface
                 if (mediaPlayerLoader.active) {
                     screensaverPage.stopVideoPlayer()
                 }
@@ -301,12 +278,10 @@ T.Page {
                     // don't touch animation state on a page being torn down
                     if (!screensaverPage.visible) return
                 }
-                // Restart gradient animation if in fallback mode (no playable media)
                 if (screensaverPage.isVideosMode && !screensaverPage.mediaPlaying) {
                     gradientAnimation.running = true
                 }
-                // Restart image rotation if an image was already loaded pre-suspend
-                // (onStatusChanged won't re-fire for an already-loaded source)
+                // onStatusChanged won't re-fire for an image loaded pre-suspend
                 if (screensaverPage.isVideosMode && screensaverPage.isCurrentItemImage && screensaverPage.mediaPlaying) {
                     imageDisplayTimer.restart()
                 }
@@ -344,8 +319,7 @@ T.Page {
         }
 
         if (isCurrentItemImage) {
-            // Display image with cross-fade transition
-            // Destroy video decoder while showing images to free memory
+            // Free the video decoder's memory while showing images
             stopVideoPlayer()
             mediaPlaying = true
             videoSkipCount = 0
@@ -353,8 +327,8 @@ T.Page {
             const slot = useFirstImage ? imageDisplay1 : imageDisplay2
             currentImageSource = source
             // A native source is the file's own URL, so a random pick can hand a
-            // slot the image it already holds. An unchanged url emits no
-            // statusChanged, which stopped the rotation for good.
+            // slot the image it already holds; an unchanged url emits no
+            // statusChanged, so restart the countdown here.
             if (slot.source.toString() === source) {
                 WebDebugLogger.debug("Screensaver", "ScreensaverPage", ["Image slot already holds the next pick, restarting its countdown:", source].map(String).join(" "))
                 imageSlotSettled(slot)
@@ -362,8 +336,7 @@ T.Page {
                 slot.source = source
             }
         } else if (videoDecoderBroken) {
-            // Native decoder capability is host-local. A browser attempts its
-            // own decoder and skips failed media without changing the host cache.
+            // Decoder capability is host-local; a browser tries its own decoder.
             videoSkipCount++
             if (videoSkipCount > ScreensaverService.state.itemCount + 5) {
                 WebDebugLogger.warn("Screensaver", "ScreensaverPage", ["No playable content (no hardware decoder) — auto-waking"].map(String).join(" "))
@@ -378,42 +351,18 @@ T.Page {
             playNextMedia()
             return
         } else {
-                // Play video — destroy and recreate MediaPlayer + VideoOutput to fully
-                // release FFmpeg decoder resources and VideoToolbox frame pool. Both
-                // must be destroyed together; a persistent VideoOutput retains the last
-                // decoded frame's CVPixelBuffer/IOSurface on macOS.
                 videoTransitionCount++
                 let liveRss = ScreensaverService.liveRssMB()
 
-                // Speak only when RSS has MOVED 5 MB from the last line printed.
-                //
-                // This logged every transition, and a screensaver left running
-                // overnight put 116 and 84 lines into two runs of a single session
-                // (3,190 across a real tablet's whole 24,000-line buffer — the
-                // largest subsystem in it) to report that memory was flat. Flat is
-                // the expected outcome, so it is the one thing not worth 200 lines.
-                // What the line exists to catch is RSS CLIMBING across transitions,
-                // i.e. the Qt FFmpeg/VideoToolbox leak handled below.
-                //
-                // HYSTERESIS AGAINST THE LAST LINE PRINTED, NOT A FIXED BUCKET. The
-                // first version of this bucketed on Math.floor(rss/5), the same
-                // shape as MemoryMonitor's own gate, and measuring it against the
-                // real log showed why that is wrong here: RSS sits at ~135 MB and
-                // jitters ±3 MB, which straddles a bucket edge, so it would have
-                // re-logged on every crossing — 36 lines of 116 rather than 2.
-                // MemoryMonitor gets away with buckets because it samples once a
-                // minute; this fires on every transition. Measuring against the last
-                // PRINTED value has no edge to oscillate across: on the same real
-                // data it prints 2 lines per run, and a genuine leak still prints
-                // one line per 5 MB climbed.
-                //
-                // Hand-rolled because no QML-side LogCollapse helper exists yet. If
-                // one is added, this is a caller — but it would need this
-                // magnitude-threshold mode, not just the identical-text collapse.
-                //
-                // Suppressed transitions are counted and reported on the next line
-                // that speaks, so the record never implies the screensaver stopped
-                // cycling.
+                // Speak only when RSS has MOVED 5 MB from the last line printed: flat
+                // is expected, and the line exists to catch RSS climbing (the leak
+                // below). Logging every transition put 116 and 84 lines into two
+                // overnight runs (3,190 of a real tablet's 24,000-line buffer).
+                // Hysteresis, not a Math.floor(rss/5) bucket: RSS sits at ~135 MB
+                // and jitters ±3 MB across a bucket edge, which re-logged 36 of 116
+                // transitions; this prints 2 per run. MemoryMonitor's buckets work
+                // because it samples once a minute. Suppressed transitions are
+                // counted into the next line, so cycling never looks stopped.
                 if (liveRss >= 0)
                     videoTransitionsSinceLog++
                 let movedMB = liveRss >= 0 ? liveRss - preDestroyRss : 0
@@ -441,16 +390,13 @@ T.Page {
                                  (ScreensaverService.instrumentedBuild()
                                     ? " [instrumented build: ceiling scaled up, so this is a real"
                                       + " runaway rather than sanitizer overhead]" : "")].map(String).join(" "))
-                    // Qt's FFmpeg/VideoToolbox backend leaks Metal/IOSurface memory
-                    // that survives both Loader destruction and full page teardown.
-                    // Stop playing videos to prevent the leak from reaching SIGBUS.
-                    // The screensaver stays visible with the fallback gradient.
+                    // The leaked Metal/IOSurface memory survives Loader destruction
+                    // and page teardown. The fallback gradient stays visible.
                     stopVideoPlayer()
                     mediaPlaying = false
                     return
                 }
 
-                // Reset image state
                 imageDisplayTimer.stop()
                 currentImageSource = ""
                 useFirstImage = true
@@ -459,12 +405,11 @@ T.Page {
                 mediaPlaying = true
                 videoSkipCount = 0
 
-                // Destroy old decoder, then create fresh one with new source.
-                // Setting active=false destroys the MediaPlayer; onItemChanged
-                // fires when item becomes null, then re-activates the Loader.
+                // active=false destroys the old decoder; onItemChanged re-activates
+                // the Loader once item is null.
                 pendingVideoSource = source
                 mediaPlayerLoader.active = false
-                // If no previous item existed (first play), activate directly
+                // First play: no old item to wait for
                 if (!mediaPlayerLoader.item) {
                     mediaPlayerLoader.active = true
                 }
@@ -475,14 +420,10 @@ T.Page {
         // Ignore stale signals from a destroyed MediaPlayer
         if (!mediaPlayerLoader.item || currentMediaTicket.length === 0) return
 
-        // The video surface is an inline sourceComponent, so `mediaPlayerLoader.item` has no type
-        // name to cast to and every read of its `player`/`output` aliases is a QObject member
-        // access. Extracting it to a file is the real fix and is deliberately NOT done here: the
-        // component reaches back into this page for seven things (playNextMedia,
-        // handleVideoFailure, videoFailCount, lastFailedSource, isVideosMode, mediaPlaying,
-        // isCurrentItemImage), so the extraction is an interface design, and this screen carries
-        // the Qt FFmpeg MediaCodec leak history that makes an untested change here expensive.
-        // Left as a marked debt rather than a silent one.
+        // The video surface is an inline sourceComponent, so `mediaPlayerLoader.item` is untyped
+        // and its `player`/`output` reads are QObject member accesses. Extracting it is the real
+        // fix, deferred: it reaches back into this page for seven members, so it is an interface
+        // design, on a screen with a Qt FFmpeg leak history that makes untested change costly.
         // qmllint disable missing-property
         // An old decoder can finish an event after a replacement was requested.
         if (mediaPlayerLoader.item.player !== failedPlayer) return
@@ -495,10 +436,8 @@ T.Page {
         videoFailCount++
         WebDebugLogger.warn("Screensaver", "ScreensaverPage", ["Media failed (" + videoFailCount + "/5):", playerSource].map(String).join(" "))
 
-        // Only a native client can identify a local host file as corrupt.
-        // A browser's decoder or media request can fail because of browser
-        // codec support, networking, or access policy; none of those failures
-        // may evict the host's cached copy.
+        // Only a native client can call a local host file corrupt. A browser
+        // failure (codecs, network, access policy) must not evict the host's copy.
         if (!ScreensaverService.isRemoteClient && formatError === true
                 && playerSource.indexOf("file://") === 0 && currentMediaTicket.length > 0) {
             ScreensaverService.markCorrupt(currentMediaTicket)
@@ -514,7 +453,6 @@ T.Page {
             return
         }
 
-        // Try next cached media
         playNextMedia()
     }
 
@@ -556,35 +494,30 @@ T.Page {
         playNextMedia()
     }
 
-    // Timer for image display duration
     Timer {
         id: imageDisplayTimer
         interval: ScreensaverService.state.imageDisplayDuration * 1000
         repeat: false
         onTriggered: {
-            // Mark current image as played for LRU tracking
+            // LRU tracking
             if (screensaverPage.currentMediaTicket.length > 0)
                 ScreensaverService.markPlayed(screensaverPage.currentMediaTicket)
             screensaverPage.currentMediaTicket = ""
             screensaverPage.videoFailCount = 0
             screensaverPage.lastFailedSource = ""
-            // Toggle to other image for cross-fade effect
             screensaverPage.useFirstImage = !screensaverPage.useFirstImage
             screensaverPage.playNextMedia()
         }
     }
 
-    // MediaPlayer + VideoOutput wrapped in Loader — destroyed and recreated
-    // between videos to fully release FFmpeg decoder resources (including the
-    // VideoToolbox CVPixelBufferPool on macOS). Both must be co-located so that
-    // the VideoOutput's retained last frame is released with the decoder.
+    // Destroyed and recreated between videos to fully release FFmpeg decoder
+    // resources (including the VideoToolbox CVPixelBufferPool on macOS). The
+    // VideoOutput is inside so its retained last frame goes with the decoder.
     Loader {
         id: mediaPlayerLoader
         anchors.fill: parent
         active: false
 
-        // Event-driven recreation: when the old component is destroyed (item
-        // becomes null), re-activate the Loader to create a fresh decoder.
         onItemChanged: {
             if (item === null && screensaverPage.pendingVideoSource.length > 0) {
                 mediaPlayerLoader.active = true
@@ -618,18 +551,16 @@ T.Page {
                         screensaverPage.lastFailedSource = ""
                         screensaverPage.playNextMedia()
                     } else if (mediaStatus === MediaPlayer.InvalidMedia) {
-                        // InvalidMedia is the parser's verdict that the bytes
-                        // aren't valid media — treat as a format error so the
-                        // cached file gets evicted and re-fetched.
+                        // The parser's verdict on the bytes: a format error, so
+                        // the cached file is evicted and re-fetched.
                         screensaverPage.handleVideoFailure(mediaPlayer, true)
                     }
                 }
 
                 onErrorOccurred: function(error, errorString) {
                     WebDebugLogger.warn("Screensaver", "ScreensaverPage", ["MediaPlayer error:", error, errorString].map(String).join(" "))
-                    // Only Qt's FormatError implies the on-disk bytes are
-                    // bad. Other codes (ResourceError, NetworkError,
-                    // AccessDeniedError) are transient — leave the file alone.
+                    // Only FormatError implies bad on-disk bytes; the other
+                    // codes are transient.
                     screensaverPage.handleVideoFailure(mediaPlayer, error === MediaPlayer.FormatError)
                 }
 
@@ -665,13 +596,11 @@ T.Page {
         }
     }
 
-    // Image display with cross-fade transition
     Item {
         id: imageContainer
         anchors.fill: parent
         visible: screensaverPage.isVideosMode && screensaverPage.mediaPlaying && screensaverPage.isCurrentItemImage
 
-        // Two images for cross-fade effect (2 second dissolve)
         Image {
             id: imageDisplay1
             anchors.fill: parent
@@ -701,7 +630,6 @@ T.Page {
         }
     }
 
-    // 3D Pipes screensaver (requires Quick3D)
     Loader {
         id: pipesLoader
         anchors.fill: parent
@@ -717,7 +645,6 @@ T.Page {
         }
     }
 
-    // Flip Clock screensaver
     Loader {
         id: flipClockLoader
         anchors.fill: parent
@@ -729,7 +656,6 @@ T.Page {
         }
     }
 
-    // Strange Attractor screensaver
     Loader {
         id: attractorLoader
         anchors.fill: parent
@@ -741,7 +667,7 @@ T.Page {
         }
     }
 
-    // Shot Map screensaver (flat map works without Quick3D, globe loaded conditionally)
+    // The flat map works without Quick3D; the globe loads conditionally
     Loader {
         id: shotMapLoader
         anchors.fill: parent
@@ -754,7 +680,6 @@ T.Page {
         }
     }
 
-    // Fallback: show a subtle animation while no cached media (videos mode only)
     Rectangle {
         id: fallbackBackground
         anchors.fill: parent
@@ -767,14 +692,8 @@ T.Page {
         Rectangle {
             id: gradientRect
             anchors.fill: parent
-            // No initialiser: `NumberAnimation on gradientHue` below is a value source WITH AN EXPLICIT
-            // `from: 0`, so it starts there and the initialiser is discarded immediately.
-            // (A value source with no `from` DOES start from the property's current value —
-            // qquickanimation.cpp:1324. The rule is about the explicit `from`, not about
-            // value sources in general.) The `: 0.6` that
-            // used to be here was dead — the gradient has always started at 0, not at 0.6. Removed
-            // rather than honoured, so the rendering is unchanged; set the animation's `from` if a
-            // different start hue is ever wanted.
+            // No initialiser: the animation's explicit `from: 0` would discard it. (A value
+            // source with no `from` starts from the current value, qquickanimation.cpp:1324.)
             property real gradientHue
 
             gradient: Gradient {
@@ -798,8 +717,7 @@ T.Page {
         }
     }
 
-    // Credits display at bottom (one-liner for current media)
-    // For personal media with showDateOnPersonal enabled, shows upload date instead
+    // Credits bar
     Rectangle {
         z: 2
         anchors.left: parent.left
@@ -824,8 +742,8 @@ T.Page {
             anchors.centerIn: parent
             textFormat: Text.StyledText
             text: {
-                // Sanitize author name — Pexels usernames can contain emoji
-                // which triggers CoreText CopyEmojiImage crash on render thread
+                // Pexels usernames can contain emoji, which crash CoreText
+                // (CopyEmojiImage) on the render thread
                 var author = Theme.replaceEmojiWithImg(screensaverPage.currentMedia.author || "", Theme.scaled(14))
                 if (parent.showDate) {
                     return Theme.replaceEmojiWithImg(screensaverPage.currentMedia.mediaDate || "", Theme.scaled(14))
@@ -843,12 +761,9 @@ T.Page {
         }
     }
 
-    // Clock display (controlled per-screensaver type via settings)
     Text {
         id: clockDisplay
         z: 2
-        // Show clock based on screensaver type and user preference
-        // Flip clock and disabled modes never show the clock
         visible: (screensaverPage.isVideosMode && ScreensaverService.state.videosShowClock) ||
                  (screensaverPage.isPipesMode && ScreensaverService.state.pipesShowClock) ||
                  (screensaverPage.isAttractorMode && ScreensaverService.state.attractorShowClock)
@@ -868,20 +783,14 @@ T.Page {
             interval: 1000
             running: clockDisplay.visible
             repeat: true
-            // clockDisplay, not `parent`: Timer is a QObject, not an Item, so it has no parent
-            // of its own. Unqualified `parent` walked past it to the document scope and resolved
-            // to screensaverPage.parent — the StackView content item — so the write landed on an
-            // object with no currentTime and the clock never ticked. qmllint does not flag this:
-            // `parent` is a known identifier, not an unqualified one.
+            // clockDisplay, not `parent`: a Timer is not an Item, so `parent` resolves to
+            // screensaverPage.parent and the clock never ticks. qmllint does not flag it.
             onTriggered: clockDisplay.currentTime = new Date()
         }
     }
 
-    // Overlay readout row — Water Level / Shot Plan / Battery, whichever are
-    // enabled (each a single global toggle, shared across every background).
-    // Reuses the same compact rendering as the home screen's persistent
-    // StatusBar. A semi-opaque background band (matching the credits bar
-    // below) keeps it legible over bright video content regardless of theme.
+    // Each readout is one global toggle shared across every background. The band
+    // behind it keeps it legible over bright video.
     Item {
         id: overlayReadoutRow
         z: 2
@@ -922,18 +831,14 @@ T.Page {
         }
     }
 
-    // Link Button — interactive, must NOT wake the machine on tap. Stacked above
-    // the full-screen wake-on-tap MouseArea below so it captures its own taps
-    // first; its handler opens the URL only and never calls wake(). (That wake
-    // MouseArea must stay below this button's z — see the comment there.)
+    // Must NOT wake the machine on tap: stacked above the wake MouseArea so it
+    // takes its own taps, and its handler never calls wake().
     Rectangle {
         id: linkButton
         z: 4
         visible: !screensaverPage.isDisabledMode && ScreensaverService.state.overlayLinkButtonEnabled
                  && ScreensaverService.state.overlayLinkButtonLabel !== ""
-        // Dims along with the rest of the screen, same as everything below the
-        // dim overlay — otherwise it'd be the one static element that never
-        // dims, defeating the point of the anti-burn-in drift above.
+        // Above the dim overlay, so dim it by hand or it never dims (burn-in).
         opacity: 1.0 - dimOverlay.opacity
         anchors.left: parent.left
         anchors.bottom: parent.bottom
@@ -963,7 +868,7 @@ T.Page {
         }
     }
 
-    // Download progress indicator (subtle, videos mode only)
+    // Download progress
     Rectangle {
         z: 2
         anchors.top: parent.top
@@ -987,7 +892,6 @@ T.Page {
         }
     }
 
-    // Screen dimming overlay - fades in after configured delay
     Timer {
         id: dimTimer
         interval: Math.max(1, ScreensaverService.state.dimDelayMinutes) * 60 * 1000
@@ -996,7 +900,7 @@ T.Page {
         onTriggered: screensaverPage.applyDim()
     }
 
-    // z:2.5 positions this above clock/credits (z:2) but below the touch MouseArea (z:3)
+    // Above clock/credits (z:2), below the touch MouseArea (z:3)
     Rectangle {
         id: dimOverlay
         anchors.fill: parent
@@ -1011,8 +915,7 @@ T.Page {
         }
     }
 
-    // Touch hint (fades out) - shown briefly so users know to tap
-    // z:2.75 positions above dimOverlay (z:2.5) but below touch MouseArea (z:3)
+    // Above dimOverlay (z:2.5), below the touch MouseArea (z:3)
     Tr {
         id: touchHint
         z: 2.75
@@ -1032,8 +935,8 @@ T.Page {
         }
     }
 
-    // Touch anywhere to wake. Must stay below linkButton's z (currently 4) so
-    // that button can capture its own taps instead of also waking the machine.
+    // Touch anywhere to wake. Must stay below linkButton's z so that button
+    // keeps its own taps.
     MouseArea {
         z: 3
         anchors.fill: parent
@@ -1044,12 +947,10 @@ T.Page {
         onPressed: screensaverPage.wake()
     }
 
-    // Also wake on key press
     Keys.onPressed: wake()
 
-    // Adds a scheme if the configured Link Button URL is missing one (e.g. a
-    // user typing "example.com") — Qt.openUrlExternally may not resolve a
-    // bare host on every platform.
+    // Qt.openUrlExternally may not resolve a bare host ("example.com") on every
+    // platform.
     function normalizedLinkUrl(url) {
         if (!url) return url
         return url.indexOf("://") === -1 ? "https://" + url : url
@@ -1059,7 +960,6 @@ T.Page {
         HomePresetActions.wakeMachine()
     }
 
-    // Clean up media when page is being removed
     StackView.onRemoved: {
         WebDebugLogger.debug("Screensaver", "ScreensaverPage", ["Waking: restoring brightness and cleaning up"].map(String).join(" "))
         stopVideoPlayer()
@@ -1073,13 +973,12 @@ T.Page {
         dimBehavior.enabled = false
         dimOverlay.opacity = 0
         dimBehavior.enabled = true
-        // Restore screen brightness and keep-screen-on when leaving screensaver
         ScreensaverService.restoreScreenBrightness()
         ScreensaverService.setKeepScreenOn(true)
     }
 
-    // Auto-wake when DE1 wakes up externally (button press on machine).
-    // Device state is shared; native-only scale behavior stays behind the facade.
+    // Auto-wake when the DE1 wakes externally (button on the machine). Scale
+    // behaviour is native-only, behind the facade.
     Connections {
         target: DE1Device
         function onStateChanged() {

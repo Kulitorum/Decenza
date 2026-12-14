@@ -11,8 +11,6 @@ QtObject {
 
     // Order here defines the visible tab order in SettingsPage.
     // id        — symbolic name used by navigation callers and the search index
-    // key       — TranslationManager key for the localized tab label
-    // fallback  — English fallback used when no translation is available
     // source    — QML source loaded into the tab's StackLayout page
     // loadSync  — if true, the tab is activated immediately when the page opens rather than on first visit (asynchronous: false is enforced globally in SettingsPage.qml)
     // debugOnly — shown only when the connected native host is a debug build.
@@ -32,12 +30,8 @@ QtObject {
         { id: "debug",          key: "settings.tab.debug",          fallback: "Debug",             source: "settings/SettingsDebugTab.qml",           loadSync: false, debugOnly: false  }
     ]
 
-    // Map of id -> localized tab name. Rebuilt whenever the translation set
-    // changes so that bindings using `SettingsTabs.tabLabels[id]` re-evaluate.
+    // id -> localized tab name.
     readonly property var tabLabels: {
-        // Read translationVersion to establish a binding dependency on the
-        // current language — TranslationManager.translate() is a function and
-        // would not create a dependency on its own.
         var _ = TranslationManager.translationVersion
         var out = {}
         for (let i = 0; i < tabs.length; i++) {
@@ -56,7 +50,7 @@ QtObject {
         return out
     }
 
-    // Returns the index into visibleTabs() for the given id, or -1 if unknown/hidden.
+    // -1 if unknown or hidden.
     function indexOf(id) {
         var vis = visibleTabs()
         for (let i = 0; i < vis.length; i++) {
@@ -65,12 +59,11 @@ QtObject {
         return -1
     }
 
-    // Returns the localized name for a tab id, or "" if unknown.
     function tabName(id) {
         return tabLabels[id] || ""
     }
 
-    // Ordered localized names for visible tabs (for the accessibility announcer).
+    // For the accessibility announcer.
     function visibleTabNames() {
         var vis = visibleTabs()
         var names = []

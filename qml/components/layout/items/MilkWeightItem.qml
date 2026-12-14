@@ -2,20 +2,15 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Layout widget: measured milk weight (composable-brew-bar).
-// Shows the host's live in-session milk while steaming and falls back to the last committed session weight
-// (SteamService.state.lastSteamMilkG); "—" when neither is available.
+// Measured milk weight (composable-brew-bar).
 LayoutWidgetItem {
     id: root
 
-    // Per-instance display mode ("text" default | "icon": the shared steam icon
-    // in place of the label) and color override. See WidgetColor for the palette.
+    // "text" | "icon" (the steam icon in place of the label)
     readonly property string displayMode: (modelData && modelData.displayMode) ? modelData.displayMode : "text"
     readonly property string colorChoice: (modelData && modelData.color) ? modelData.color : "default"
 
     readonly property string labelText: TranslationManager.translate("idle.status.milk", "Milk")
-    // Live in-session milk from the preparation service. Fall back to the last
-    // committed session value when there is no current measurement.
     readonly property double liveMilkG:
         PreparationService.state.sessionMeasuredMilkG > 0 ? PreparationService.state.sessionMeasuredMilkG : 0
     readonly property double milkG: liveMilkG > 0 ? liveMilkG

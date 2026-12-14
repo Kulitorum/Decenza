@@ -3,14 +3,8 @@ import QtQuick
 import Decenza
 import "DrinkTypeCatalog.js" as DrinkTypeCatalog
 
-// Drink-type presentation helpers (recipes-bag-links-ui-polish): the single
-// QML source for drink-type labels and icons.
-//
-// Long labels are the wizard drink-type picker's descriptive forms ("Latte /
-// Cappuccino", "Tea (hot water)"). Short labels are for every OTHER surface —
-// cards, pills, the wizard summary hero, and auto-suggested recipe names —
-// where a slash or parenthetical reads as noise, and where americano / long
-// black need text beside their shared water icon to stay distinguishable.
+// Drink-type labels and icons (recipes-bag-links-ui-polish). Long labels ("Latte /
+// Cappuccino") are only for the wizard's drink-type picker; every other surface uses short ones.
 QtObject {
 
     function shortLabel(t) {
@@ -27,27 +21,21 @@ QtObject {
 
     function icon(t) { return DrinkTypeCatalog.icon(t) }
 
-    // Icon set for surfaces that can show more than one glyph (the wizard's
-    // drink-type picker). Latte + Water is the milk drink WITH added hot water,
-    // so it carries both the steam and water glyphs; every other type is a
-    // single-element list matching icon().
+    // For surfaces that show more than one glyph; only Latte + Water has two.
     function icons(t) {
         if (t === "latte_hotwater")
             return ["qrc:/icons/steam.svg", "qrc:/icons/water.svg"]
         return [icon(t)]
     }
 
-    // Cheap block-derived fallback for legacy rows without a stored
-    // drinkType (no profile lookup — milk/water are the available signals;
-    // the storage layer derives the full precedence on writes).
+    // Fallback for legacy rows with no stored drinkType, from the milk/water blocks only;
+    // the storage layer derives the full precedence on writes.
     function fromRecipeMap(r) {
         var t = (r && r.drinkType) || ""
         if (t !== "")
             return t
         var milk = false, water = false, order = ""
-        // Parse failures are WARNED: the derived type feeds behavior (the
-        // stale card's re-point picker chooses tea vs coffee bags on it),
-        // not just display.
+        // Warned, not ignored: the stale card's re-point picker chooses tea vs coffee bags on it.
         try {
             if (r && r.steamJson) milk = !!JSON.parse(r.steamJson).hasMilk
         } catch (e) { WebDebugLogger.warn("Recipes", "DrinkType", ["bad steam JSON on recipe", (r && r.name) || "?", e].map(String).join(" ")) }

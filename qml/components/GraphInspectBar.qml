@@ -1,13 +1,11 @@
-// Delegates below declare their model roles with `required property`; ids from this file then
-// resolve statically inside them. See PresetPillRow.qml for the full rationale.
+// Bound: delegates declare their roles required and read this file's ids.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Displays inspect-crosshair values (time + colored dots) when user taps the graph.
-// Uses opacity (not visible) to prevent layout shift.
+// Inspect-crosshair values. Hidden by opacity, not visible, to avoid a layout shift.
 Flow {
     id: inspectBar
 
@@ -27,19 +25,13 @@ Flow {
     }
 
     Repeater {
-        // Visibility comes from Settings.graph, which is where it lives for every graph.
-        // Reading each flag also makes it a binding dependency, so toggling a curve on
-        // updates the bar without the user re-tapping the graph — the hand-rolled `_deps`
-        // array that used to force that is unnecessary now these are real properties.
-        //
-        // The VALUES come from the graph's inspectValues, which is computed from the
-        // unscaled source arrays — so these read true mL/s and g/s at any flow multiplier.
+        // inspectValues comes from the unscaled source arrays, so these read true mL/s and
+        // g/s at any flow multiplier.
         model: {
             var g = inspectBar.graph
             var advanced = Settings.graph.advancedMode
             var vals = g.inspectValues
-            // Order matches the legend: temperature pair, scale pair, resistance
-            // pair, conductance pair.
+            // Order matches the legend (GraphSeries).
             var entries = [
                 { key: "portalEc",        show: Settings.graph.showPortalEc && advanced },
                 { key: "portalTemperature", show: Settings.graph.showPortalTemperature && advanced },

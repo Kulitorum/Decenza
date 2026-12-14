@@ -6,15 +6,12 @@ import Decenza
 
 T.Page {
     id: visualizerPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
+    // Declarative so it re-evaluates on a language change.
     readonly property string pageTitle: trPageTitle.text
 
     objectName: "visualizerBrowserPage"
     background: ThemedPageBackground {}
 
-    // Translatable strings for page title
     Tr { id: trPageTitle; key: "visualizer.title"; fallback: "Import from Visualizer"; visible: false }
 
 
@@ -29,7 +26,6 @@ T.Page {
             VisualizerProfileImportService.cancelPending(activeImportRequestId)
     }
 
-    // Import success/failure handling
     Connections {
         target: VisualizerProfileImportService
 
@@ -80,7 +76,6 @@ T.Page {
         anchors.bottomMargin: Theme.bottomBarHeight
         spacing: Theme.scaled(0)
 
-        // Status message
         Rectangle {
             id: importStatus
             Layout.fillWidth: true
@@ -137,7 +132,6 @@ T.Page {
                         font: Theme.bodyFont
                     }
 
-                    // Share code input field
                     StyledTextField {
                         id: shareCodeInput
                         width: parent.width
@@ -150,7 +144,6 @@ T.Page {
                         accessibleName: TranslationManager.translate("visualizerBrowser.accessible.shareCode", "Share code")
                         inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
 
-                        // Auto-uppercase
                         onTextChanged: {
                             var upper = text.toUpperCase()
                             if (text !== upper) {
@@ -158,13 +151,9 @@ T.Page {
                             }
                         }
 
-                        // Submit on both Return and Enter (numeric keypad). This used to read
-                        // `Keys.onEnterPressed: Keys.onReturnPressed(event)`, which is not a
-                        // callable — the keypad Enter key threw a TypeError instead of submitting.
                         function submitShareCode() {
-                            // Before reading .text — on Android the IME's in-progress word is
-                            // not in `text` until committed, so a genuinely 4-character code
-                            // would read as 3 and fall through silently (CLAUDE.md IME rule).
+                            // On Android the in-progress IME word is not in `text` until
+                            // committed, so a 4-character code would read as 3.
                             Keyboard.commit()
                             if (VisualizerProfileImportService.ready && shareCodeInput.text.length === 4) {
                                 visualizerPage.activeImportRequestId = VisualizerProfileImportService.importFromShareCode(shareCodeInput.text)
@@ -182,7 +171,6 @@ T.Page {
                         anchors.horizontalCenter: parent.horizontalCenter
                         spacing: Theme.spacingMedium
 
-                        // Import Profile button (requires 4-char code)
                         AccessibleButton {
                             id: importButton
                             primary: true
@@ -199,7 +187,6 @@ T.Page {
                             }
                         }
 
-                        // Import Shared button (opens multi-import page)
                         AccessibleButton {
                             id: importSharedButton
                             primary: true
@@ -211,7 +198,6 @@ T.Page {
                         }
                     }
 
-                    // Loading indicator
                     BusyIndicator {
                         running: VisualizerProfileImportService.importing
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -285,11 +271,9 @@ T.Page {
         }
     }
 
-    // Translatable strings for bottom bar
     Tr { id: trBottomTitle; key: "visualizer.bottomBar.title"; fallback: "Visualizer"; visible: false }
     Tr { id: trBottomHint; key: "visualizer.bottomBar.hint"; fallback: "Enter share code to import"; visible: false }
 
-    // Bottom bar
     BottomBar {
         title: trBottomTitle.text
         rightText: trBottomHint.text

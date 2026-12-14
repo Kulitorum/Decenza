@@ -42,13 +42,13 @@ void NumericAccessibilityRegression::hostEchoesAndCommittedSteps()
     QFile file(QFINDTESTDATA("../qml/components/ValueInput.qml"));
     QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
     const QString source = QString::fromUtf8(file.readAll());
-    const qsizetype headerStart = source.indexOf(QStringLiteral("    // Value properties"));
-    const qsizetype headerEnd = source.indexOf(QStringLiteral("    // Enable keyboard focus"), headerStart);
-    const qsizetype semanticsStart = source.indexOf(QStringLiteral("    // Accessibility - expose"));
-    const qsizetype semanticsEnd = source.indexOf(QStringLiteral("    // Keyboard handling."), semanticsStart);
+    const qsizetype headerStart = source.indexOf(QStringLiteral("    property real value: 0"));
+    const qsizetype headerEnd = source.indexOf(QStringLiteral("    activeFocusOnTab: true"), headerStart);
+    const qsizetype semanticsStart = source.indexOf(QStringLiteral("    Accessible.role: Accessible.Slider"));
+    const qsizetype semanticsEnd = source.indexOf(QStringLiteral("    Keys.onUpPressed:"), semanticsStart);
     const qsizetype popupStart = source.lastIndexOf(QStringLiteral("                            Item {"),
         source.indexOf(QStringLiteral("id: popupValueContainer")));
-    const qsizetype popupEnd = source.indexOf(QStringLiteral("                                // Keyboard navigation"), popupStart);
+    const qsizetype popupEnd = source.indexOf(QStringLiteral("Keys.onEscapePressed: scrubberPopup.close()"), popupStart);
     QVERIFY(headerStart >= 0 && headerEnd > headerStart);
     QVERIFY(semanticsStart >= 0 && semanticsEnd > semanticsStart);
     QVERIFY(popupStart >= 0 && popupEnd > popupStart);

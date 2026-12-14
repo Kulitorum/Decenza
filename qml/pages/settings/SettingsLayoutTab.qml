@@ -7,64 +7,50 @@ Item {
     id: layoutTab
     enabled: !layoutWrite.busy
 
-    // Currently selected item for move operations
     property string selectedItemId: ""
     property string selectedFromZone: ""
 
-    // Currently selected zone for library operations
     property string selectedZoneName: ""
     property string pendingLayoutOperation: ""
     property string pendingLayoutItemId: ""
 
-    // Helper to get zone items from settings
-    // Reading layoutConfiguration establishes a QML binding dependency
-    // so that callers re-evaluate when the layout changes
+    // Reading layoutConfiguration makes callers re-evaluate when the layout changes.
     function getZoneItems(zoneName) {
         var _dep = LayoutService.layoutConfiguration
         return LayoutService.getZoneItems(zoneName)
     }
 
-    // Helper to get zone Y offset (also depends on layoutConfiguration)
     function getZoneYOffset(zoneName) {
         var _dep = LayoutService.layoutConfiguration
         return LayoutService.getZoneYOffset(zoneName)
     }
 
-    // Helper to get zone scale (also depends on layoutConfiguration)
     function getZoneScale(zoneName) {
         var _dep = LayoutService.layoutConfiguration
         return LayoutService.getZoneScale(zoneName)
     }
 
-    // Handle item tap: select or deselect
     function onItemTapped(itemId, zoneName) {
         if (selectedItemId === itemId) {
-            // Deselect
             selectedItemId = ""
             selectedFromZone = ""
         } else {
             selectedItemId = itemId
             selectedFromZone = zoneName
         }
-        // Clear zone selection when an item is selected
         selectedZoneName = ""
     }
 
-    // Handle zone tap: toggle zone selection or clear item selection
     function onZoneTapped(targetZone) {
         selectedItemId = ""
         selectedFromZone = ""
-        // Toggle zone selection
         selectedZoneName = (selectedZoneName === targetZone) ? "" : targetZone
     }
 
-    // Pending removal awaiting confirmation (configured widgets only)
     property string pendingRemoveId: ""
     property string pendingRemoveZone: ""
 
-    // Handle item removal. A configured widget (one with options or non-default
-    // settings) asks for confirmation so an accidental tap can't discard a
-    // set-up widget; a bare widget is removed directly.
+    // A configured widget (options or non-default settings) asks for confirmation first.
     function onItemRemoved(itemId, zoneName) {
         if (LayoutService.itemIsConfigured(itemId)) {
             pendingRemoveId = itemId
@@ -81,7 +67,6 @@ Item {
         layoutWrite.submit("removeItem", { itemId: itemId, zone: zoneName }, -1)
     }
 
-    // Handle move left within zone
     function onMoveLeft(itemId, zoneName) {
         var items = LayoutService.getZoneItems(zoneName)
         for (let i = 0; i < items.length; i++) {
@@ -92,7 +77,6 @@ Item {
         }
     }
 
-    // Handle move right within zone
     function onMoveRight(itemId, zoneName) {
         var items = LayoutService.getZoneItems(zoneName)
         for (let i = 0; i < items.length; i++) {
@@ -103,7 +87,6 @@ Item {
         }
     }
 
-    // Close any open widget-options editor so only one is ever active at a time.
     function closeOptionEditors() {
         customEditorPopup.close()
         screensaverEditorPopup.close()
@@ -114,7 +97,6 @@ Item {
     function openCustomEditor(itemId, zoneName) {
         var props = LayoutService.getItemProperties(itemId)
         var type = props.type || ""
-        // Single source of truth: nothing to open for non-configurable types.
         if (!LayoutService.typeHasOptions(type))
             return
         closeOptionEditors()
@@ -125,8 +107,8 @@ Item {
         } else if (type === "custom") {
             customEditorPopup.openForItem(itemId, zoneName, props)
         } else {
-            // Every other configurable type is a readout: the unified editor
-            // shows exactly the sections its capability schema declares.
+            // Every other configurable type is a readout; the editor shows the sections its
+            // capability schema declares.
             readoutOptionsPopup.openForItem(itemId, props)
         }
     }
@@ -135,9 +117,8 @@ Item {
         zoneOptionsPopup.openForZone(zoneName, zoneLabel)
     }
 
-    // Ensure there's always a way to reach Settings from the home screen.
-    // Delegates to the shared C++ implementation (SettingsNetwork::ensureSettingsAccessible)
-    // so the in-app editor and the web layout editor scan/repair identically.
+    // Keeps Settings reachable from the home screen. Shared with the web layout editor
+    // (SettingsNetwork::ensureSettingsAccessible).
     function ensureSettingsAccessible() {
         layoutWrite.submit("ensureSettingsAccessible", ({}), -1)
     }
@@ -201,8 +182,6 @@ Item {
         id: sleepEditorPopup
     }
 
-    // Confirm wiping the whole custom layout — a single tap is otherwise
-    // irreversible.
     DecenzaDialog {
         id: resetConfirm
         anchors.centerIn: Overlay.overlay
@@ -250,8 +229,6 @@ Item {
         }
     }
 
-    // Confirm removing a configured widget so a set-up widget isn't lost by an
-    // accidental tap.
     DecenzaDialog {
         id: removeConfirm
         anchors.centerIn: Overlay.overlay
@@ -301,7 +278,6 @@ Item {
         }
     }
 
-    // Two-column layout: zone editors on left, library panel on right
     // The whole tab is the editor: one card, drawn without a card background.
     SettingsCard {
         searchId: "layoutEditor"
@@ -511,9 +487,7 @@ Item {
                         onScaleDown: layoutWrite.submit("setZoneScale", { zoneName: "centerMiddle", scale: zoneScale - 0.05 }, -1)
                     }
 
-                    // Lower-mid bar (optional full-width band above the bottom bar).
-                    // Listed here, above the bottom-bar zones, to match its on-screen
-                    // position (it renders above the bottom action bar, not below it).
+                    // Lower-mid bar: listed above the bottom-bar zones to match its on-screen position.
                     LayoutEditorZone {
                         Layout.fillWidth: true
                         zoneName: "lowerMidBar"
@@ -636,9 +610,8 @@ Item {
                     LibraryPanel {
                         Layout.fillWidth: true
                         SettingsSearch.title: TranslationManager.translate("settings.search.widgetLibrary", "Widget library")
-                        // Fill the leftover viewport height when there's room; clamp to
-                        // a usable minimum so the whole column scrolls (rather than
-                        // hiding the Library) when the preview is tall.
+                        // Fill the leftover viewport height, clamped to a usable minimum so the column
+                        // scrolls rather than hiding the Library when the preview is tall.
                         Layout.preferredHeight: Math.max(Theme.scaled(340),
                             rightScroll.height - previewBox.height - Theme.scaled(56))
 

@@ -11,8 +11,7 @@ import QtQuick.Window
 import Decenza
 
 // A bar button that opens a dropdown of pills: the base of the seven idle-mode widgets.
-// Compact (bar) rendering only: full-size placements of these types compile to CustomItem
-// in LayoutItemDelegate (isCompiled), so no full-mode rendering lives here.
+// Compact only: full-size placements compile to CustomItem in LayoutItemDelegate.
 LayoutWidgetItem {
     id: root
 
@@ -22,12 +21,11 @@ LayoutWidgetItem {
     // Set as literal TranslationManager.translate() calls, which the string scan finds.
     property string label
     property string hint
-    // A machine operation: dimmed, and taps refused, while the DE1 cannot take a command.
+    // Dimmed, and taps refused, while the DE1 cannot take a command.
     property bool needsMachine: false
 
     property alias popupContent: presetPopup.contentItem
     readonly property alias popup: presetPopup
-    // Pages the dropdown's pills. Unused by a widget that does not page.
     readonly property PillPager pager: PillPager {}
 
     // `Window` is an ATTACHED property: read here on the item, because `root.Window.window`
@@ -115,7 +113,7 @@ LayoutWidgetItem {
 
         onAboutToShow: {
             HomePresetActions.barPopupOpening(presetPopup)
-            root.pager.pageIndex = 0 // Open on the first (most recent) page.
+            root.pager.pageIndex = 0 // the most recent page
         }
         onOpened: {
             updatePanelClearance()
@@ -171,8 +169,7 @@ LayoutWidgetItem {
         }
 
         background: Rectangle {
-            // With the glass chrome on, float the pills directly (matching the centre
-            // inline preset rows); otherwise show the opaque surface panel.
+            // Glass chrome floats the pills directly, matching the centre inline preset rows.
             readonly property bool hasGlassChrome: Theme.glassChrome
             color: hasGlassChrome ? "transparent" : Theme.surfaceColor
             radius: Theme.cardRadius

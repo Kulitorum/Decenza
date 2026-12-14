@@ -6,29 +6,20 @@ import Decenza
 // The last shot's chart, as a background — one loaded shot and one rendered image for the
 // whole app (add-last-shot-chart-background).
 //
-// WHY A SINGLETON. BackgroundSurface is instantiated once per page, once per chooser tile
-// and once in the chooser's preview. If each of those loaded the shot, the app would query
-// SQLite several times to draw the same picture; if each of them rendered the chart, it
-// would run a GraphsView behind every page on a tablet. Both are held here instead.
-//
-// WHY AN IMAGE. The chart is static between shots — nothing on it moves while the machine
-// sits idle — so it is rendered ONCE into an image and blitted from then on. Steady-state
-// cost is one texture, the same as the photo background, and everything downstream of the
-// grab is an ordinary Image: inert by construction, with no handler to forget to omit.
-//
-// What that trades away is freshness, and that is the real hazard here. A cached render is
-// only correct until something it was drawn from changes — see `cacheKey`.
+// A singleton because BackgroundSurface is instantiated per page, per chooser tile and in the
+// chooser preview; each loading the shot or running a GraphsView would multiply the cost.
+// Rendered once into an image because the chart is static between shots, so steady-state cost
+// is one texture. The price is freshness — see `cacheKey`.
 QtObject {
     id: root
 
     // --- What the app reads --------------------------------------------------
 
-    // The rendered chart, or "" when there is nothing to draw. BackgroundSurface feeds this
-    // straight into the same Image path a background photo takes.
+    // "" when there is nothing to draw.
     readonly property string imageSource: _renderedUrl
 
     // Distinguishes "no shot exists" from "not fetched yet", so the fallback does not flash
-    // on a cold start: nothing is drawn until we know there is nothing to draw.
+    // on a cold start.
     readonly property bool ready: _loadState !== "loading"
     readonly property bool hasShot: _loadState === "loaded" && _shotId > 0
 
@@ -38,24 +29,14 @@ QtObject {
 
     // --- What the cache key covers -------------------------------------------
     //
-    // A cached image is only valid while the things it was drawn from hold still. Keying on
-    // them and re-rendering on a mismatch is deliberate: the alternative is remembering to
-    // invalidate at each of the places below, and the one that gets forgotten is the theme,
-    // whose symptom is the PREVIOUS theme's curve colours behind the current theme. That
-    // does not look like a bug — it looks like a colour you half-remember choosing.
+    // Every input the render was drawn from, so a change re-renders rather than relying on
+    // invalidation at each site; a forgotten one shows the PREVIOUS theme's colours.
     //
-    // Theme colors, displayed temperature units, graph visibility and font roles are
-    // part of the key. Theme.scale is intentionally excluded: it carries
-    // pageScaleMultiplier, which changes with navigation, so including it would re-render
-    // the wallpaper every time a page opened. Stroke widths and label sizes therefore
-    // reflect the scale at grab time.
-    //
-    // The UI font family and effective role sizes are included because a language/font
-    // change can repaint axis labels at different metrics.
-    //
-    // Theme NAME is not part of the key: the active palette and dark mode fully identify
-    // the colors the graph renders.
-    // Rounded sizes so a one-pixel resize does not trigger a re-render.
+    // Theme.scale is excluded: it carries pageScaleMultiplier, which changes with navigation,
+    // so it would re-render on every page open. Stroke widths and label sizes reflect the
+    // scale at grab time. Font family and role sizes are included because a language/font
+    // change repaints axis labels at different metrics. Sizes are rounded so a one-pixel
+    // resize does not re-render.
     readonly property string cacheKey: [
         _shotId, _dataRevision,
         Settings.theme.backgroundShotAdvanced ? "adv" : "basic",
@@ -67,28 +48,17 @@ QtObject {
         Math.round(_targetWidth), Math.round(_targetHeight)
     ].join("|")
 
-    // The palette the curves and axes are drawn from. The theme NAME is not enough: editing
-    // a colour in the theme editor repaints the chart without changing which theme is
-    // active, so the palette itself is part of the identity.
+    // The palette, not the theme name: editing a colour in the theme editor changes the chart
+    // without changing which theme is active.
     readonly property string _themeKey:
         Settings.theme.isDarkMode + "/" + JSON.stringify(Settings.theme.customThemeColors)
 
     readonly property real _targetWidth: targetWidth > 0 ? targetWidth : 1280
     readonly property real _targetHeight: targetHeight > 0 ? targetHeight : 800
 
-    // Identifies the current curve set, so a cached render is discarded when it no longer
-    // matches what the graph would draw.
-    //
-    // This is now a plain binding: every input is a SettingsGraph Q_PROPERTY, so the
-    // dependencies are recorded and it re-evaluates by itself. It used to be a property
-    // recomputed from Settings.valueChanged against a hand-maintained list of keys — because
-    // the old Settings.boolValue() was a Q_INVOKABLE and a binding over it recorded no
-    // dependency at all. That list had already shipped one entry short (showWeightAxis), and
-    // the symptom of an omission here is invisible: the chart simply keeps drawing the
-    // previous image. Deriving the set from GraphSeries removes the omission entirely.
-    //
-    // The right-axis mode and flow multiplier join the curve flags because both change what
-    // is drawn, not merely how it is labelled.
+    // The curve set, derived from GraphSeries so no series can be left out of the key (an
+    // omission is invisible: the previous image keeps drawing). Right-axis mode and flow
+    // multiplier change what is drawn, not just its labels.
     readonly property string _visibilityKey: {
         var parts = []
         var entries = GraphSeries.entries
@@ -187,33 +157,25 @@ QtObject {
         }
     }
 
-    // Only touch the database when this background is actually selected. The singleton is
-    // instantiated as soon as anything reads it — including the chooser — so an unguarded
-    // load meant two SQLite queries at startup for every user, and two more on every shot,
-    // for a feature they may never turn on.
-    // No leading underscore: a property named `_wanted` has no usable change-handler name
-    // (it would be `on_wantedChanged`), so the handler below silently never fires. qmllint
-    // catches it; the same trap already cost a round trip in the renderer.
+    // Gates database access: the singleton is instantiated as soon as anything reads it,
+    // including the chooser, and an unguarded load cost two SQLite queries at startup and on
+    // every shot for every user.
+    // No leading underscore: `_wanted` would need `on_wantedChanged`, which never fires.
     readonly property bool shotBackgroundSelected: Settings.theme.backgroundSource === "shot"
 
     onShotBackgroundSelectedChanged: {
         if (shotBackgroundSelected) {
-            // Unconditionally, not "only if not already loaded": shots saved while another
-            // background was active were ignored by the history watcher, so the held
-            // shot is stale on the way back. _refresh() is idempotent.
+            // Unconditionally: shots saved while another background was active were ignored
+            // by the history watcher, so the held shot is stale.
             _refresh()
         } else {
-            // The renderer is behind a Loader keyed on this same selection, so it is
-            // destroyed on deselect and its own cleanup branch never runs. The grab url it
-            // left in _renderedUrl now points at a dead image provider; clearing it here
-            // stops BackgroundSurface binding the dead handle on the next selection.
+            // The renderer was destroyed with its Loader; the grab url it left points at a
+            // dead image provider, and BackgroundSurface would bind it on the next selection.
             _renderedUrl = ""
         }
     }
 
-    // Load the shot even when this background is not the active one, so the chooser can show
-    // "you have no shots" vs "apply to see it" rather than two blank tiles. Does not cause a
-    // render — the renderer's Loader stays inactive until the background is actually chosen.
+    // Loads without rendering, so the chooser can tell "no shots" from "apply to see it".
     function ensureLoaded() {
         if (_loadState !== "loaded")
             _refresh()

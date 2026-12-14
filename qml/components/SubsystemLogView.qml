@@ -83,9 +83,7 @@ Rectangle {
     }
 
     function clearView() {
-        // Cancel the snapshot correlation before asking for the boundary. A late
-        // snapshot must never repopulate this client-only clear or move the floor
-        // backwards.
+        // First, so a late snapshot can't repopulate the clear or move the floor back.
         root._snapshotRequestId = ""
         root._filled = true
         root._lines = []
@@ -137,9 +135,7 @@ Rectangle {
         function onLineAppended(line, sequence) {
             if (!root.visible)
                 return
-            // Lines received while the boundary request is in flight are held
-            // until the returned sequence tells us which side of the clear they
-            // belong on.
+            // Held until the boundary's sequence says which side of the clear they belong on.
             if (root._clearing || !root._filled) {
                 let pending = root._pendingLines
                 pending.push({ line: line, sequence: sequence })
@@ -175,10 +171,9 @@ Rectangle {
 
         function onStateChanged() {
             if (!SystemLogService.ready) {
-                // A dropped transport may never return an in-flight RPC result,
-                // and lines emitted during the outage cannot be replayed by the
-                // live stream. Invalidate IDs and refill from a bounded snapshot
-                // after reconnect; late completions are ignored by their IDs.
+                // A dropped transport may never return an in-flight result, and the
+                // live stream can't replay the outage: refill from a snapshot after
+                // reconnect, ignoring late completions by ID.
                 if (root.visible) {
                     root._snapshotRequestId = ""
                     root._boundaryRequestId = ""

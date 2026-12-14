@@ -1,22 +1,15 @@
 pragma Singleton
 import QtQuick
-import Decenza // for the Theme singleton — without this, Theme is undefined here
+import Decenza // without this, Theme is undefined here
 
-// Per-instance color override for readout layout widgets (any type whose
-// capability schema in settings_network.cpp includes "color"). "default" (or
-// unset) keeps the widget's own natural color — which may be dynamic, e.g.
-// machine status colored by phase or scale weight by tap/ratio state, battery
-// widgets by charge level. The named values
-// force a static tint mapped to the same semantic chart colors the rest of the
-// page uses, so the widget matches its surroundings and honours custom themes.
+// Per-instance color override for readout widgets whose schema (layoutcatalog.cpp) includes
+// "color". "default"/unset keeps the widget's own, possibly dynamic, color; a named value
+// forces a static tint from the semantic chart colors, so custom themes apply.
 QtObject {
     id: widgetColor
 
-    // Picker choices, in display order. "default" leads so the non-destructive
-    // option is first. Reading translationVersion makes the labels re-evaluate on
-    // a language switch — required because this singleton is never recreated.
+    // Display order; "default" leads as the non-destructive option.
     readonly property var choices: {
-        var _v = TranslationManager.translationVersion
         return [
             { value: "default", label: TranslationManager.translate("layoutEditor.colorDefault", "Default") },
             { value: "white",   label: TranslationManager.translate("layoutEditor.colorWhite", "White") },
@@ -27,8 +20,7 @@ QtObject {
         ]
     }
 
-    // The override color for a named choice, or `fallback` (the widget's own
-    // natural color) for "default"/unset/unknown.
+    // `fallback` is the widget's natural color, used for "default"/unset/unknown.
     function resolve(name, fallback) {
         switch (name) {
         case "white":  return Theme.textColor
@@ -40,8 +32,6 @@ QtObject {
         }
     }
 
-    // True when `name` is a recognised non-default override (unknown values
-    // degrade to the widget's natural color, same as resolve()).
     function isOverride(name) {
         switch (name) {
         case "white": case "green": case "red": case "blue": case "orange": return true
@@ -49,8 +39,7 @@ QtObject {
         }
     }
 
-    // Swatch color for the picker preview. "default" has no fixed color, so it
-    // shows a neutral dot (the label communicates the meaning).
+    // "default" has no fixed color, so its swatch is a neutral dot.
     function swatch(name) {
         return name === "default" ? Theme.textSecondaryColor
                                   : resolve(name, Theme.textSecondaryColor)

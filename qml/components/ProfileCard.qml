@@ -1,7 +1,5 @@
-// Declares no delegate/injected model role itself (the picker's GridView/Row
-// delegates hold `entry` as a required property and pass it straight through),
-// but `layer.effect` blocks below declare inline Components, so ids from this
-// file are not statically resolvable inside them without this pragma.
+// The `layer.effect` blocks declare inline Components, which need this pragma to
+// resolve this file's ids. Safe: `entry` arrives as a required property, not a model role.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -82,8 +80,6 @@ Rectangle {
     border.color: card.current ? Theme.primaryColor : Theme.borderColor
     border.width: card.current ? 2 : 1
 
-    // Computed once and read by both the Accessible.name below and the
-    // card-wide tap area's AccessibleMouseArea — one string, not two.
     readonly property string accessibleSummary: {
         var bits = [card.sourceLetter === "D"
             ? TranslationManager.translate("profileselector.accessible.source_decent", "Decent")
@@ -105,9 +101,8 @@ Rectangle {
     signal infoRequested()
     signal overflowRequested()
 
-    // Two-and-a-half rows: title row with the actions on its right, one meta
-    // line, one optional line (recommendation reason or derivation caption).
-    // Anything taller showed four cards per screen on a tablet.
+    // Anything taller than these two-and-a-half rows showed four cards per
+    // screen on a tablet.
     ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: Theme.scaled(10)
@@ -247,9 +242,8 @@ Rectangle {
         }
     }
 
-    // The card-wide tap target and the card's ONE accessible node (a second
-    // on the root would give screen readers two stops per card): choose on
-    // tap, preview on long-press.
+    // The card's ONE accessible node: a second on the root would give screen
+    // readers two stops per card.
     CardTapArea {
         supportLongPress: true
         cursorShape: Qt.PointingHandCursor

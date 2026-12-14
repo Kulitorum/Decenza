@@ -1,14 +1,12 @@
 import QtQuick
 import Decenza
 
-// The app's one bottom-centre transient message. Callers do `myToast.show(text)`;
-// the fade-out is this component's business. A toast that should stay up while a
+// The app's one bottom-centre transient message. A toast that should stay up while a
 // condition holds binds `message` and `opacity` instead of calling show().
 Rectangle {
     id: toast
 
     property string message: ""
-    // UI auto-dismiss is one of the two sanctioned uses of a Timer.
     property int durationMs: 4000
     property bool error: false
 
@@ -36,8 +34,7 @@ Rectangle {
     opacity: 0
     visible: opacity > 0
     z: 600
-    // The message is announced explicitly by the caller through
-    // AccessibilityManager when it warrants it; the rectangle itself is chrome.
+    // Callers announce the message through AccessibilityManager when it warrants it.
     Accessible.ignored: true
 
     Behavior on opacity {

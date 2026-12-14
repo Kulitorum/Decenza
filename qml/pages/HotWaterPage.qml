@@ -14,9 +14,7 @@ T.Page {
     objectName: "hotWaterPage"
     property bool openedFromSettingsSearch: false
 
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
+    // Declarative so it re-evaluates on a language change.
     readonly property string pageTitle: pageTitleText.text
     background: ThemedPageBackground {}
 
@@ -213,12 +211,10 @@ T.Page {
         pendingSelectionIndex = -1
     }
 
-    // Use StackView.onActivated (not Component.onCompleted) so side effects
-    // run when the page is actually shown, not during construction. This
-    // also re-fires on pop-back if the page is ever pushed below another.
-    // Vessel selection/settings application belongs to explicit actions, not
-    // navigation: reopening must preserve temporary settings (including MCP
-    // overrides). Skip the tare while dispensing as well.
+    // StackView.onActivated, not Component.onCompleted, so side effects run when the
+    // page is shown (and again on pop-back). Vessel selection belongs to explicit
+    // actions, not navigation: reopening must preserve temporary settings (including
+    // MCP overrides). Skip the tare while dispensing.
     StackView.onActivated: {
         if (openedFromSettingsSearch)
             return
@@ -231,7 +227,6 @@ T.Page {
         }
     }
 
-    // Hidden Tr component for page title (used by root.currentPageTitle)
     Tr { id: pageTitleText; key: "hotwater.title"; fallback: "Hot Water"; visible: false }
 
     property bool isDispensing: MachineState.phase === MachineState.Phase.HotWater || AppShell.debugLiveView
@@ -242,7 +237,6 @@ T.Page {
     readonly property real vesselTemperature: Number(presetDraft.values.temperature
         ?? RecipeContext.preferences.waterTemperature ?? 85)
 
-    // Get current vessel's volume
     function getCurrentVesselVolume() {
         var preset = presetDraft.values
         return Number(preset.volume ?? 200)
@@ -253,8 +247,8 @@ T.Page {
         return String(preset.name ?? "")
     }
 
-    // Save current vessel with all parameters. Temperature defaults to the
-    // current temperature input so callers that only change volume/flow keep it.
+    // Temperature defaults to the vessel's current one, so callers that only
+    // change volume/flow keep it.
     function saveCurrentVessel(volume, flowRate, temperature) {
         presetDraft.setValue("volume", volume)
         presetDraft.setValue("flowRate", flowRate)
@@ -262,9 +256,8 @@ T.Page {
                             : page.vesselTemperature)
     }
 
-    // Repeater.itemAt() is typed QQuickItem, so reaching the delegate's own `focusTarget`
-    // needs the cast to its declared root type. Kept to this one place rather than
-    // repeated at the six sites that need it.
+    // Repeater.itemAt() is typed QQuickItem, so reaching the delegate's `focusTarget`
+    // needs the cast. One place for the six sites that need it.
     function vesselFocusTarget(i: int): Item {
         // Range-checked as well as null-checked: Repeater.count is the MODEL size and is
         // emitted before the delegates exist (regenerate() returns early until
@@ -284,7 +277,6 @@ T.Page {
     // Selection is applied by the native host; the page reflects its confirmed
     // settings snapshot after the request completes.
     function selectVessel(index, vesselData) {
-        // Ignore malformed or out-of-range model rows.
         if (!vesselData || vesselData.volume === undefined)
             return
         if (presetDraft.dirty && !presetDraft.pending) {
@@ -472,7 +464,6 @@ T.Page {
                 }
             }
 
-            // Live flow rate control
             ValueInput {
                 id: liveFlowRateInput
                 enabled: RecipeContext.ready && MachineControlService.ready
@@ -495,7 +486,6 @@ T.Page {
                     page.liveFlowEditing = true
                     page.liveFlowRateDraft = Math.round(newValue)
                 }
-                // Submit one host operation after the user releases the control.
                 onValueCommitted: function(newValue) {
                     page.liveFlowEditing = false
                     if (page.pendingPageActionId)
@@ -536,7 +526,6 @@ T.Page {
                 }
             }
 
-            // Stop button for headless machines
             Rectangle {
                 id: hotWaterStopButton
                 Layout.alignment: Qt.AlignHCenter
@@ -721,7 +710,6 @@ T.Page {
                                         onReleased: {
                                             holdTimer.stop()
                                             if (!dragArea.moved && !dragArea.held) {
-                                                // Simple click - select the vessel
                                                 page.selectVessel(vesselDelegate.itemIndex, vesselDelegate.modelData)
                                             }
                                             vesselPill.Drag.drop()
@@ -757,11 +745,9 @@ T.Page {
                                 DropArea {
                                     anchors.fill: parent
                                     onEntered: function(drag) {
-                                        // Guarded like the DelegateModel drop targets in
-                                        // FavoritesListView / LayoutEditorZone. `itemIndex` is a
-                                        // SHARED property now, so a drag from an unrelated
-                                        // reorderable list would answer with a plausible integer
-                                        // instead of undefined and silently reorder this list.
+                                        // As in FavoritesListView / LayoutEditorZone: `itemIndex`
+                                        // is SHARED, so a drag from an unrelated list would answer
+                                        // a plausible integer and silently reorder this one.
                                         var src = drag.source as RepeaterDelegateItem
                                         if (!src || src === vesselDelegate) return
                                         var fromIndex = src.itemIndex
@@ -774,7 +760,6 @@ T.Page {
                             }
                         }
 
-                        // Add button
                         Rectangle {
                             id: addVesselButton
                             width: Theme.scaled(36)
@@ -916,7 +901,6 @@ T.Page {
                                     anchors.fill: parent
                                     onClicked: {
                                         presetDraft.setValue("mode", "volume")
-                                        // Clamp value to 255ml max for volume mode
                                         if (volumeInput.value > 255) {
                                             page.saveCurrentVessel(255, flowRateInput.value)
                                         } else {
@@ -990,8 +974,7 @@ T.Page {
                             KeyNavigation.backtab: volumeInput
 
                             onValueModified: function(newValue) {
-                                // Convert the entered display value back to Celsius for storage;
-                                // the bound value re-derives from the setting via cToDisplay.
+                                // The bound value re-derives from the stored Celsius via cToDisplay.
                                 var celsius = Theme.displayToC(newValue)
                                 page.saveCurrentVessel(volumeInput.value, flowRateInput.value, celsius)
                             }
@@ -1046,10 +1029,8 @@ T.Page {
         }
     }
 
-    // Hidden Tr for "No vessel" fallback
     Tr { id: noVesselText; key: "hotwater.label.noVessel"; fallback: "No vessel"; visible: false }
 
-    // Bottom bar
     BottomBar {
         id: hotWaterBottomBar
         visible: !page.isDispensing

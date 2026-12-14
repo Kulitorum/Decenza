@@ -135,6 +135,33 @@ Code fixed in passing, each found by the trim:
 
 For 7.2: `openspec/specs/profile-knowledge-base/spec.md:202` and `:211` cite `shotsummarizer.cpp:1290` and `:1302` by line, which no longer point at the prompt text; the spec cannot be edited by hand.
 
+### Trim (task 2.12, `qml/`)
+
+Done on branch `shrink-comments-qml`, 2026-12-14. One strict pass over every QML and JS file in `qml/` except `third_party/` and the generated `SettingsSearchEntries.js`, by the second-pass rule above, keeping labels on anonymous items. Comment-only lines in `qml/` went from 14,009 at the baseline to 7,065, and `qml/` from 120,762 lines to 111,518 (+4,288/−10,943 across 267 files).
+
+| Area | Files | + / − |
+|---|---|---|
+| `qml/components` (outside `layout/`) | 163 | 1,788 / 4,416 |
+| `qml/components/layout` | 50 | 438 / 1,243 |
+| `qml/pages` (outside `settings/`) | 29 | 1,246 / 3,100 |
+| `qml/pages/settings` | 19 | 353 / 971 |
+| `main.qml`, `Theme.qml`, `AppShell.qml`, `webclient`, `simulator` | 6 | 463 / 1,213 |
+
+Checks: the comment-stripped diff shows code changes only in the fixes below. Every issue number, QTBUG, Qt `file:line` citation, measurement and OpenSpec change name survives; the dropped number tokens each restated a value beside them. The citations into these files from `src/`, docs, tests and other QML files were re-pointed and checked; quoted historical output (two runtime warnings, a v2.0.0 note, a review account in `check_log_markers.py`) keeps its old numbers, and `docs/UI_COMPLIANCE_AUDIT.md` is left as the dated audit it is. Qt Creator build clean with both QML lint gates, 202 of 202 tests, text checks pass.
+
+More than 50 comments contradicted the code and were corrected or deleted. Typical: a ±200 window called 801 rows, right-axis traces said not to be series, `settings_network.cpp` named for the widget table in `layoutcatalog.cpp`, "Android only" on a path iOS also takes, a header naming a page the tab is not loaded by.
+
+Two tests anchored their source scans on comments (`tst_sharedformcontrols`, `tst_customwidgethtml`), which made those comments load-bearing; they now anchor on code. `check_translated_richtext.py` took the first `text:` within 14 lines of a `textFormat:`, so with comments gone it read a neighbouring button's; it now takes the nearest (positive control: an unescaped string in a copy is still caught). A reflowed comment in `Theme.qml` began with the word `qmllint` and was read as a directive by the Wasm lint gate; reworded. It was the same on `main`, unseen because that gate is stamped.
+
+Code fixed in passing, each found by the trim:
+
+- `main.qml` `goToScreensaver`: a refractometer error open when the screensaver started was re-queued without `isRefractometerError`, so after wake it was dropped when the DE1 was connected or shown under the DE1 title. The flag is now carried.
+- `CustomEditorPopup.qml`: logged "Auto-saved sanitized content" when nothing is saved until Save. Reworded.
+- Removed as dead: `ConversationOverlay.savedShot` (written, never read); the calibration tab's `_lagDep`/`_basketDep`/`_modelDep` trackers and unread `_profile`/`_scale` (every binding already reads the notifying `snapshot`); six `translationVersion` reads around `translate()` calls (`SettingsPage`, `WidgetColor`, `PostShotReviewPage`, `SettingsScreensaverTab`, `LayoutEditorZone`). The two in `SettingsLanguageTab` stay: they re-run `isRemoteLanguage()`, which is not a translation read.
+- `SharedAppNavigation.qml`: the editor-type switch written out twice is one `editorPageFor()`.
+- `FlipClockScreensaver.qml`: the "TEST: slowed down" label on `flipDuration: 800` was deleted; 800 ms is what has shipped since the screensaver was added, so the value stays.
+- `contextsingletons_qml.h`: the USB call-site note named a settings-page handler that no longer reads the singleton; it now names the two reads that remain.
+
 ## Dead code (task 1.3)
 
 Four inventories by Sonnet readers on 2026-12-10, kept whole in `survey/findings/dead-*.md`. Every C++ row was then re-checked here with `git grep -w` for the name (plus `set<Name>`, `<name>Changed` and `on<Name>` where they apply) over `src`, `qml`, `tests`, `tools`, `android`, `ios`, `resources`, `macos` and `scripts`, discounting comments and the declaring class's own files. Line counts are floors: members, includes and attached comments that would also go are mostly not counted.
@@ -163,9 +190,9 @@ Largest dead rows:
 | `src/history/shothistorystorage.h:501` | `requestCreateBackup` and `backupFinished` | about 38 |
 | `src/profile/profileconverter.h:51` | `detectDE1AppProfilesPath` | 33 |
 | `src/screensaver/strangeattractorrenderer.h:100` | `hslToRgb` | 26 |
-| `qml/components/library/LibraryItemCard.qml:148` | `resolveContent()` | 25 |
+| `qml/components/library/LibraryItemCard.qml:140` | `resolveContent()` | 25 |
 | `src/network/lastshotsnapshotlimits.h`, `layoutsnapshotlimits.h` | Headers nothing includes | 20 |
-| `qml/components/SharedAppNavigation.qml:275` | `goToPressureEditor`, `goToFlowEditor`, `goToAdvancedEditor` | 15 |
+| `qml/components/SharedAppNavigation.qml:273` | `goToPressureEditor`, `goToFlowEditor`, `goToAdvancedEditor` | 15 |
 | `qml/components/BrowserRouteHistory.js:495` | `sameStack`, `isStackPrefix` | 16 |
 
 By subsystem, dead C++ lines: `src/core` 446, `src/profile` 283, `src/history` 257, `src/screensaver` 109, `src/controllers` 108, `src/network` 96, `src/ble` 48, others under 30 each.
@@ -180,7 +207,7 @@ Corrections made on re-check:
 Not yet settled (tasks 3.6 and 3.8):
 
 - The 45 unused `*_TAGGED` and `*_STDERR` log macros look like deliberately symmetric families. Check `scripts/check_log_markers.py` before removing any.
-- Seven unused `Theme.qml` properties: `Theme[name]` lookups exist (`main.qml:1167`, `SettingsThemesTab.qml:280`), so a colour reached by string would not show in a search.
+- Seven unused `Theme.qml` properties: `Theme[name]` lookups exist (`main.qml:997`, `SettingsThemesTab.qml:276`), so a colour reached by string would not show in a search.
 - 2,079 declarations share a name across classes (mostly `src/remote` and `src/webclient` mirrors) and 224 have names of five letters or fewer. Neither group was searched here; task 3.8 did, see "Removal (task 3.8)".
 - Platform-guarded code was skipped, per the non-goals.
 
@@ -201,7 +228,7 @@ Left in place. Task 3.4 takes the first row, 3.7 the last, and 3.6 the rest. The
 | `FirmwareAssetCache` sidecar meta: `m_meta`, `m_metaLoaded`, `loadMetaFromDisk`, `parseMeta` | Reads a file into a member nothing reads; wants its own look |
 | `emitLegacyCompletionSignals` across `equipmentstorage` and `recipestorage` | About 60 sites; whether any legacy wrapper is still live was not checked |
 | The medium-confidence rows: log macros, constants, enum values, `Theme.qml` properties | As noted above |
-| `StorageHelper.copyFile` (Android, Java), `ios/SafariViewHelper` with `SettingsNetwork::dismissDiscussOverlay` and its call at `qml/main.qml:3194` | Their only callers were removed here, and the dismiss path now closes a view nothing can open. Not compiled on macOS, so not touched |
+| `StorageHelper.copyFile` (Android, Java), `ios/SafariViewHelper` with `SettingsNetwork::dismissDiscussOverlay` and its call at `qml/main.qml:2913` | Their only callers were removed here, and the dismiss path now closes a view nothing can open. Not compiled on macOS, so not touched |
 
 | Found by the audit | Why |
 |---|---|
@@ -394,7 +421,7 @@ Tested or documented as a feature, called by nothing shipped. Task 3.4 rules on 
 | Community relative grind: `communityRelativeGrind`, `micronsFromLinear`, `linearFromMicrons`, `MicronScale` | A feature built dark and never read. |
 | `BeanBaseClient::cancelQueuedLinkProbes` | Meant to drop a superseded search's queued link checks so they do not hold up the current one. Its only caller was the unreachable model removed under task 3.11. The live search builds a client per search (`beansearchservicesource.cpp:40`), so it has no shared queue to cancel. Found while doing 3.11. |
 | `BeanBaseClient`'s session link cache (`m_linkStateByUrl`) | Comments at `beanbaseclient.cpp:1211`, `mcptools_beansearch.cpp:235`, four in `beanbaseclient.h` ("per session") and `BEAN_BASE.md` ("probed once per session") describe one cache per session that stops a repeated search re-checking links. The cache is per client and the Change Beans search builds a new client per search, so each search checks every linked row again and republishes the list once per answer. Read from the source, not measured. Found while doing 3.11. |
-| `MainController::loadShotWithMetadata(shotId, doseOverride)` | Its comment says the dose override makes a loaded shot match the auto-favorite card. Nothing calls it, and `AutoFavoritesPage.qml:517` loads through `HistoryService` with no dose. Found by the audit of pull request 2338. |
+| `MainController::loadShotWithMetadata(shotId, doseOverride)` | Its comment says the dose override makes a loaded shot match the auto-favorite card. Nothing calls it, and `AutoFavoritesPage.qml:458` loads through `HistoryService` with no dose. Found by the audit of pull request 2338. |
 
 #### Rulings (task 3.4, 2026-12-12)
 
@@ -502,7 +529,7 @@ Improbable, four code lines or more. The full list of 35, with what each would t
 | `firmwareupdater.cpp:362` | Leaving the flash state by an unknown route | None | Yes | 8 |
 | `databasebackupmanager.cpp:546` | Worker finished without a result | None | No | 7 |
 | `shotserver.cpp:578` | Socket closed while state reads Connected | #1295 looked and did not observe it | No | 7 |
-| `main.qml:258` | Reboot dialog left open | None | No | 6 |
+| `main.qml:220` | Reboot dialog left open | None | No | 6 |
 | `maincontroller.cpp:3011` | Disconnect between a check and a resend | The comment says it cannot change | Yes | 5 |
 | `decentscale.cpp:476` | Firmware version changes mid-connect | None | No | 5 |
 | `shotserver.cpp:441`, `mcptools_scale.cpp:36`, `usbscalemanager.h:166` | Leftover map entries; null scale; missed hotplug broadcast | None | No | 4 each |
@@ -549,7 +576,7 @@ Recommended for removal, about 340 lines:
 | 8 | `profilesavehelper.cpp:373` null controller | 9 | Nothing reachable; both callers pass a live controller |
 | 9 | `databasebackupmanager.cpp:546` worker finished without a result | 7 | A worker that threw would leave the backup flag set until restart |
 | 10 | `shotserver.cpp:578` socket closed while Connected | 7 | A Qt read warning if it ever happens; #1295 looked and did not see it |
-| 11 | `main.qml:258` reboot dialog close on state change | 6 | Nothing: every writer of the flag already emits its change |
+| 11 | `main.qml:220` reboot dialog close on state change | 6 | Nothing: every writer of the flag already emits its change |
 | 12 | `maincontroller.cpp:3011` connected check before resend | 5 | A resend to a disconnected DE1 is dropped by the transport instead |
 | 13 | `decentscale.cpp:476` firmware changes mid-connect | 5 | One warning line that cannot occur on a live scale |
 | 14 | `shotserver.cpp:441` leftover map clears | 4 | Stale entries only if a socket skipped retirement |

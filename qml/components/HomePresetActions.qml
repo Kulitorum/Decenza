@@ -116,7 +116,6 @@ QtObject {
             loadProfile(filename)
     }
 
-    // One pill per recipe or bag, for the Home rows and the compact pickers.
     // A stale recipe (linked bag finished) dims but still activates.
     function recipePill(recipe: var): var {
         const stale = recipe.stale === true

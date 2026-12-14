@@ -1,8 +1,6 @@
 .pragma library
 
-// Curated set of ~500 popular emoji organized by category.
-// Prioritized for an espresso machine controller app: icons, indicators,
-// food/drink, tools, and common expressions.
+// Curated ~500 emoji, chosen for an espresso machine controller.
 
 var categories = [
     {

@@ -5,11 +5,9 @@ import Decenza
 LayoutWidgetItem {
     id: root
 
-    // Per-instance display mode (composable-status-bar): "text" (default) or
-    // "icon" (a steam icon ahead of the value). Read from stored props.
+    // composable-status-bar: "text" or "icon".
     readonly property string displayMode: (modelData && modelData.displayMode) ? modelData.displayMode : "text"
 
-    // Per-instance color override; "default"/unset keeps the steam warning color.
     readonly property string colorChoice: (modelData && modelData.color) ? modelData.color : "default"
     readonly property color readoutColor: WidgetColor.resolve(colorChoice, Theme.warningColor)
 
@@ -20,8 +18,6 @@ LayoutWidgetItem {
     // switched off five minutes ago still reads 130°. Ask the resolved state.
     readonly property bool heaterOff: !SteamService.state.steamHeaterOn
     readonly property string offLabel: SteamLabels.offReadout
-    // What the readout shows: "Off" when the heater is off, the measured
-    // temperature otherwise, an em dash when there is no machine to read.
     readonly property string readoutText: !SteamService.ready || !SteamService.state.deviceConnected
         ? "\u2014"
         : SteamLabels.temperatureText(root.heaterOff, root.currentTemp)

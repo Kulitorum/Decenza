@@ -1,7 +1,6 @@
-// The favourites-list delegate reads this file's ids (`autoFavoritesPage`,
-// `favoritesListView`); Bound makes them statically resolvable. It declares its one
-// injected role, `model`, required in the same edit -- without that, Bound stops role
-// injection and every favourite card renders blank at RUNTIME, silently.
+// Bound lets the delegate resolve `autoFavoritesPage` and `favoritesListView` statically.
+// It declares `model` required: without it Bound stops role injection and every card
+// renders blank at runtime, silently.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -14,9 +13,6 @@ import "../components/BagName.js" as BagName
 
 T.Page {
     id: autoFavoritesPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
     readonly property string pageTitle: TranslationManager.translate("autofavorites.title", "Auto-Favorites")
 
     objectName: "autoFavoritesPage"
@@ -71,20 +67,16 @@ T.Page {
         }
     }
 
-    // Which fields the current grouping actually keys on. Taking the mode as an
-    // argument rather than reading Settings inside: a binding records no
-    // dependency on a property a called function reads, so `groupByIncludes`
-    // below would never re-evaluate when the user changes the mode.
+    // Takes the mode as an argument: a binding records no dependency on a property a
+    // called function reads, so `groupByIncludes` would never re-evaluate on a mode change.
     function includesFor(groupBy) {
         var hasGrindSetting = (groupBy === "bean_profile_grinder" || groupBy === "bean_profile_grinder_weight")
         var hasEquipment = (groupBy === "bean_profile" || hasGrindSetting)
         return {
             bean: (groupBy === "bean" || hasEquipment),
             profile: (groupBy === "profile" || hasEquipment),
-            // The equipment PACKAGE and the grind SETTING are separate keys. They
-            // were one flag, so the default mode — which groups by package across
-            // every grind setting — told "Show" to filter on the latest setting
-            // too, returning a strict subset of what the card aggregates.
+            // Package and grind setting are separate keys: the default mode groups by
+            // package across every grind setting.
             equipment: hasEquipment,
             grindSetting: hasGrindSetting
         }
@@ -93,21 +85,13 @@ T.Page {
     readonly property var groupByIncludes: autoFavoritesPage.includesFor(autoFavoritesPage.preferences.autoFavoritesGroupBy)
 
 
-    // Target yield for the card chip. The SQL returns the latest shot's saved
-    // target weight (from the yield_override DB column). Weight mode uses the
-    // group's exact bucket value, which is the same number by grouping. Legacy
-    // shots with no saved target read 0 here and fall back to finalWeight.
-    //
-    // Note: this is an approximation of the value applyLoadedShotMetadata will
-    // apply when Load is pressed. The loader falls back to finalWeight only
-    // when the current profile's targetWeight is 0, while this helper falls
-    // back unconditionally when targetWeight == 0. The mismatch is typically
-    // sub-gram and only affects stale legacy rows.
+    // targetWeight is the latest shot's yield_override; legacy shots without one read 0.
+    // Approximates what applyLoadedShotMetadata applies on Load, which falls back to
+    // finalWeight only when the profile's targetWeight is also 0 (sub-gram, legacy rows only).
     function favoriteYield(targetWeight, finalWeight) {
         return targetWeight > 0 ? targetWeight : (finalWeight || 0)
     }
 
-    // Build accessible text based on current groupBy setting
     function buildGroupByText(beanBrand, beanType, profileName, equipmentName, grinderBrand, grinderModel, grinderSetting, doseWeight, targetWeight, finalWeight, shotCount, avgEnjoyment) {
         var includes = autoFavoritesPage.groupByIncludes
         var parts = []
@@ -122,11 +106,8 @@ T.Page {
         if (includeProfile && profileName)
             parts.push(profileName)
         if (includes.equipment) {
-            // The package's own name where it has one, the grinder as the
-            // fallback — the same text the card shows. The grind setting is
-            // appended only in the modes that key on it; the default mode spans
-            // every setting, so naming one would describe a group that does not
-            // exist.
+            // Same text as the card. The grind setting is named only in the modes
+            // that key on it; the default mode spans every setting.
             let pkg = equipmentName
                 || ((grinderBrand || "") + " " + (grinderModel || "")).trim()
             if (includes.grindSetting && grinderSetting)
@@ -134,7 +115,6 @@ T.Page {
             if (pkg) parts.push(pkg)
         }
 
-        // Always include recipe summary
         parts.push((doseWeight || 0).toFixed(1) + "g to " + favoriteYield(targetWeight, finalWeight).toFixed(1) + "g")
         parts.push(shotCount + " " + TranslationManager.translate("autofavorites.shots", "shots"))
         if (avgEnjoyment > 0)
@@ -154,7 +134,7 @@ T.Page {
         anchors.bottomMargin: Theme.bottomBarHeight + Theme.spacingMedium
         spacing: Theme.spacingMedium
 
-        // Header with count and settings access
+        // Header
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.spacingMedium
@@ -169,7 +149,6 @@ T.Page {
 
             Item { Layout.fillWidth: true }
 
-            // Settings button (gear icon)
             Rectangle {
                 id: settingsButton
                 Layout.preferredWidth: Theme.scaled(36)
@@ -202,7 +181,6 @@ T.Page {
             }
         }
 
-        // Favorites list
         ListView {
             id: favoritesListView
             Layout.fillWidth: true
@@ -224,26 +202,18 @@ T.Page {
                 property string _beanText: BagName.shotFullName(favoriteDelegate.model)
                 property bool _hasBean: !!(favoriteDelegate.model.beanBrand || favoriteDelegate.model.beanType)
                 property bool _hasProfile: !!(favoriteDelegate.model.profileName && favoriteDelegate.model.profileName.length > 0)
-                // Recipe identity of the group's LATEST shot (history-recipe-identity),
-                // resolved by the same join the history list uses. A favorite is a
-                // bean+profile group, so this is "what this drink is currently made
-                // with", not a property of every shot in the group.
+                // Recipe of the group's LATEST shot (history-recipe-identity), not of
+                // every shot in the group.
                 property bool _hasRecipe: (favoriteDelegate.model.recipeId || 0) > 0
                     && !!favoriteDelegate.model.recipeName
                 property bool _recipeArchived: _hasRecipe && (favoriteDelegate.model.recipeArchived === true)
-                // The package NAME, the way a history row prefers the recipe name
-                // over the profile: "Graph" is the thing the user set up, and
-                // brand+model is the fallback for a package they never named.
                 property string _equipmentText: favoriteDelegate.model.equipmentName
                     || ((favoriteDelegate.model.grinderBrand || "") + " " + (favoriteDelegate.model.grinderModel || "")).trim()
-                // A recipe already names its equipment, so printing the package
-                // beside it says the same thing twice.
+                // A recipe already names its equipment.
                 property bool _hasEquipment: !favoriteDelegate._hasRecipe
                     && autoFavoritesPage.groupByIncludes.equipment
                     && favoriteDelegate._equipmentText !== ""
-                // Recipe first, and carrying the archived state as TEXT — the card
-                // shows that state only by dimming, so without this it is
-                // unreachable by screen reader.
+                // The card shows the archived state only by dimming, so speak it.
                 property string _recipeSpoken: !_hasRecipe ? ""
                     : (_recipeArchived
                        ? TranslationManager.translate("autofavorites.accessible.recipeArchived",
@@ -256,7 +226,6 @@ T.Page {
                     favoriteDelegate.model.doseWeightG, favoriteDelegate.model.targetWeightG, favoriteDelegate.model.finalWeightG,
                     favoriteDelegate.model.shotCount, favoriteDelegate.model.avgEnjoyment)
 
-                // Whole card announces full details based on groupBy setting
                 AccessibleMouseArea {
                     anchors.fill: parent
                     accessibleName: favoriteDelegate._groupByText
@@ -269,22 +238,14 @@ T.Page {
                     anchors.margins: Theme.spacingMedium
                     spacing: Theme.spacingMedium
 
-                    // Main info
                     ColumnLayout {
                         id: contentColumn
                         Layout.fillWidth: true
                         spacing: Theme.scaled(4)
 
-                        // Same three-line grammar as a Shot History row: an
-                        // identity line, a secondary line of the identity fields
-                        // that did not win it, then the dial-in numbers. The
-                        // identity is the recipe when there is one and the profile
-                        // otherwise — history makes the same substitution.
-                        //
-                        // The identity keeps its OWN line rather than joining the
-                        // Flow below with a separator: inside a Flow the separator
-                        // is a sibling item, so when the bean wraps to the next
-                        // line the separator stays behind as a dangling middot.
+                        // Same three lines as a Shot History row. The identity keeps its
+                        // own line: in a Flow the separator is a sibling item, left behind
+                        // as a dangling middot when the bean wraps.
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: Theme.spacingSmall
@@ -311,7 +272,7 @@ T.Page {
                             }
                         }
 
-                        // Secondary line: whatever the identity line did not carry.
+                        // Whatever the identity line did not carry
                         Text {
                             text: {
                                 var parts = []
@@ -329,7 +290,6 @@ T.Page {
                             Accessible.ignored: true
                         }
 
-                        // Recipe summary
                         RowLayout {
                             spacing: Theme.spacingLarge
 
@@ -359,7 +319,6 @@ T.Page {
                         }
                     }
 
-                    // Info button
                     Rectangle {
                         id: infoButton
                         Layout.preferredWidth: Theme.scaled(70)
@@ -383,10 +342,8 @@ T.Page {
                                 ". " + favoriteDelegate._groupByText
                             accessibleItem: infoButton
                             onAccessibleClicked: {
-                                // In weight mode, model.doseBucket is the group's rounded dose
-                                // (used to scope stats) while model.doseWeightG is the latest
-                                // shot's raw dose (shown on the card). Pass the bucket so the
-                                // Info page's averages cover the same shots the card aggregates.
+                                // doseBucket, not the latest shot's raw doseWeightG, so the Info
+                                // page's averages cover the shots the card aggregates.
                                 AppShell.autoFavoriteInfoRequested({
                                     shotId: favoriteDelegate.model.shotId,
                                     groupBy: autoFavoritesPage.preferences.autoFavoritesGroupBy,
@@ -407,7 +364,6 @@ T.Page {
                         }
                     }
 
-                    // Show button — opens Shot History filtered to this group
                     Rectangle {
                         id: showButton
                         Layout.preferredWidth: Theme.scaled(70)
@@ -441,39 +397,25 @@ T.Page {
                                 if (includes.profile && favoriteDelegate.model.profileName)
                                     filter.profileName = favoriteDelegate.model.profileName
                                 if (includes.equipment) {
-                                    // The package id, not the grinder's brand and model:
-                                    // the card is grouped on the package, and two baskets
-                                    // on one grinder are two cards. Filtering by brand and
-                                    // model is the approximation the grouping query itself
-                                    // stopped using.
-                                    //
-                                    // The role is always present — requestAutoFavorites sets
-                                    // it unconditionally over COALESCE(equipment_id, 0), and
-                                    // a ListModel takes its roles from the first appended
-                                    // item — so there is no undefined case to guard.
+                                    // The package id, not brand and model: two baskets on one
+                                    // grinder are two cards. Always present: requestAutoFavorites
+                                    // sets it over COALESCE(equipment_id, 0).
                                     filter.equipmentId = favoriteDelegate.model.equipmentId
-                                    // Banner-only: names the package the id selects, so the
-                                    // "Filtered:" line describes the filter being applied.
+                                    // Banner-only, for the "Filtered:" line.
                                     filter.equipmentLabel = favoriteDelegate._equipmentText
                                 }
                                 if (includes.grindSetting && favoriteDelegate.model.grinderSetting)
                                     filter.grinderSetting = favoriteDelegate.model.grinderSetting
-                                // In weight mode the card also represents a specific 0.5 g dose
-                                // bucket and an exact target yield. Mirror the bucket range and
-                                // yield on the ShotHistory filter so "Show" scopes to the same
-                                // shots the card aggregates, even though the card itself displays
-                                // the latest shot's raw dose.
+                                // Weight mode groups on a 0.5 g dose bucket and an exact target
+                                // yield; mirror both so "Show" scopes to the card's shots.
                                 if (autoFavoritesPage.preferences.autoFavoritesGroupBy === "bean_profile_grinder_weight") {
                                     let bucket = favoriteDelegate.model.doseBucket || 0
                                     if (bucket > 0) {
                                         filter.minDose = bucket - 0.25
                                         filter.maxDose = bucket + 0.25
                                     }
-                                    // Match on the saved target weight (yield_override DB
-                                    // column) rather than final_weight, since the card groups
-                                    // by exact target yield. minYield/maxYield would filter
-                                    // actual pour weight, which almost never equals the target
-                                    // to float precision.
+                                    // The saved target (yield_override), not minYield/maxYield:
+                                    // those filter the actual pour weight.
                                     let t = favoriteDelegate.model.targetWeightG || 0
                                     if (t > 0)
                                         filter.targetWeight = t
@@ -487,7 +429,6 @@ T.Page {
                         }
                     }
 
-                    // Load button
                     Rectangle {
                         id: loadButton
                         enabled: HistoryService.ready && !autoFavoritesPage._waitingForShotLoad
@@ -519,21 +460,12 @@ T.Page {
                         }
                     }
 
-                    // Create-recipe button: an auto-favorite is literally "a
-                    // shot you keep reloading" — a recipe announcing itself.
-                    // Opens the composer prefilled from the group's shot.
-                    // Hidden when the group's shot already came FROM a recipe —
-                    // offering to create one from it then reads as broken. Shot
-                    // Detail has gated this since shot-pages-card-cleanup; this
-                    // surface and Shot History never got the same rule
-                    // (history-recipe-identity).
+                    // Hidden when the group's shot already came from a recipe, as on
+                    // Shot Detail (shot-pages-card-cleanup, history-recipe-identity).
                     Rectangle {
                         id: favRecipeButton
-                        // Name-aware, matching the Shot History row: a DANGLING
-                        // recipe_id (row gone after a transfer or partial restore)
-                        // means there is no recipe to edit, so offering to create
-                        // one is right. Gating on the id alone would hide the
-                        // button and leave the user no route at all.
+                        // Name-aware: a dangling recipe_id (row gone after a transfer or
+                        // partial restore) still offers to create one.
                         visible: !favoriteDelegate._hasRecipe
                         Layout.preferredWidth: Theme.scaled(70)
                         Layout.preferredHeight: Theme.scaled(40)
@@ -579,7 +511,6 @@ T.Page {
         }
     }
 
-    // Settings dialog
     DecenzaDialog {
         id: settingsPopup
         parent: Overlay.overlay
@@ -588,7 +519,7 @@ T.Page {
         modal: true
         padding: Theme.scaled(20)
         title: TranslationManager.translate("autofavorites.settings", "Auto-Favorites Settings")
-        header: Item {} // Hide default Dialog header, we use our own
+        header: Item {} // Our own header is in contentItem
 
         onOpened: {
             if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
@@ -614,7 +545,6 @@ T.Page {
                 Accessible.ignored: true
             }
 
-            // Group by setting
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(4)
@@ -638,14 +568,8 @@ T.Page {
                     model: [
                         TranslationManager.translate("autofavorites.groupby.bean", "Bean only"),
                         TranslationManager.translate("autofavorites.groupby.profile", "Profile only"),
-                        // NEW KEYS, deliberately. The English changed MEANING here:
-                        // `beanprofile` was "Bean + Profile" and now also splits by
-                        // equipment package, and `all`/`allweight` said "Grinder"
-                        // where the mode keys on the grind SETTING. A reworded
-                        // fallback keeps its existing translation
-                        // (TranslationManager::noteSourceString), so reusing the
-                        // keys would leave every non-English user reading labels
-                        // for modes that no longer exist.
+                        // New keys, deliberately: the meaning changed, and a reworded
+                        // fallback keeps its old translation (TranslationManager::noteSourceString).
                         TranslationManager.translate("autofavorites.groupby.beanprofileequipment", "Bean + Profile + Equipment"),
                         TranslationManager.translate("autofavorites.groupby.equipmentgrind", "Bean + Profile + Grind setting"),
                         TranslationManager.translate("autofavorites.groupby.equipmentgrindweight", "Bean + Profile + Grind setting + Weight")
@@ -671,7 +595,6 @@ T.Page {
                 }
             }
 
-            // Max items setting
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.spacingMedium
@@ -689,9 +612,8 @@ T.Page {
                     SettingsSearch.route: "autoFavorites"
                     SettingsSearch.title: TranslationManager.translate("settings.search.autoFavoritesMax", "Auto-Favorites maximum items")
                     SettingsSearch.keywords: ["auto favorites", "maximum", "count"]
-                    // HistoryService clears its snapshot while disconnected. Keep
-                    // the control typed and disabled in that state; the fallback
-                    // is display-only and is never written without user input.
+                    // HistoryService clears its snapshot while disconnected; the fallback
+                    // is display-only and never written without user input.
                     value: preferenceWrite.displayedValue(
                         "autoFavoritesMaxItems",
                         autoFavoritesPage.preferences.autoFavoritesMaxItems ?? 10)
@@ -706,7 +628,6 @@ T.Page {
                 }
             }
 
-            // Hide unrated favorites
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.spacingMedium
@@ -735,7 +656,6 @@ T.Page {
                 }
             }
 
-            // Open brew settings after load
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.spacingMedium
@@ -762,7 +682,6 @@ T.Page {
                 }
             }
 
-            // Close button
             AccessibleButton {
                 Layout.fillWidth: true
                 text: TranslationManager.translate("common.close", "Close")
@@ -773,7 +692,6 @@ T.Page {
         }
     }
 
-    // Bottom bar
     BottomBar {
         title: TranslationManager.translate("autofavorites.title", "Auto-Favorites")
         onBackClicked: AppShell.backRequested()

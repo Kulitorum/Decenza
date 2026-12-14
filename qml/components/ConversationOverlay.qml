@@ -5,27 +5,13 @@ import QtQuick.Window
 import Decenza
 import "DateUtils.js" as DateUtils
 
-/**
- * ConversationOverlay - Full-screen AI conversation panel with keyboard awareness.
- *
- * Usage:
- *   ConversationOverlay {
- *       id: conversationOverlay
- *       width: parent.width
- *       height: parent.height
- *       pendingShotSummary: myPage.pendingShotSummary
- *       shotId: myPage.shotId  // DB ID for internal lookups
- *       beverageType: "espresso"
- *       onPendingShotSummaryCleared: myPage.pendingShotSummary = ""
- *   }
- */
 DecenzaDialog {
     id: overlay
 
     // Properties set by the parent page
     property string pendingShotSummary: ""
     property int shotId: 0
-    property string shotLabel: ""  // Human-readable date/time for display (e.g. "Feb 15, 14:30")
+    property string shotLabel: ""  // e.g. "Feb 15, 14:30"
     property string beverageType: "espresso"
     property string overlayTitle: TranslationManager.translate("conversation.title", "AI Conversation")
     property bool isMistakeShot: false
@@ -36,11 +22,6 @@ DecenzaDialog {
     }
     readonly property bool contextLoading: Boolean(sessionState.contextLoading)
     property string shotDebugLog: ""
-    // Saved context for re-fetching shot history after conversation clear
-    // The shot this conversation is about. switchConversationFor derives the key
-    // from it, so a basket change opens a separate thread rather than continuing
-    // this one.
-    property var savedShot: ({})
     property string _openRequestId: ""
     property string _pendingSendRequestId: ""
     property string _pendingSendText: ""
@@ -49,8 +30,8 @@ DecenzaDialog {
     property string _operationError: ""
     property bool _conversationReadyForScroll: false
     property string _lastSessionResponse: ""
-    // Surface local message/intake drafts to the hosting page's beforeunload
-    // guard. A sent message remains dirty until its correlated host reply.
+    // For the host page's beforeunload guard. A sent message stays dirty until
+    // its correlated host reply.
     readonly property bool browserHasUnsavedChanges: (
         conversationInput.text.length > 0
         || (inputDialog.visible && (inputDialogTextArea.text.length > 0
@@ -62,11 +43,9 @@ DecenzaDialog {
                              || intakeTasteBody.length > 0 || intakeOverall > 0)
     )
 
-    // Tap-only taste intake (add-ai-taste-intake): shown as a first-open gate over
-    // the conversation when the host's taste-intake preference is on, this shot hasn't
-    // been offered the intake yet, and at least one taste axis is unfilled.
-    // Tapping Ask composes a question from the taps + attaches the shot; Skip
-    // drops straight into the normal text conversation. Fully text-free.
+    // Tap-only taste intake (add-ai-taste-intake): a first-open gate over the
+    // conversation when the preference is on, this shot hasn't been offered it yet,
+    // and a taste axis is unfilled.
     property bool intakeVisible: false
     property string intakeTasteBalance: ""
     property string intakeTasteBody: ""
@@ -75,9 +54,8 @@ DecenzaDialog {
     property bool intakeShowBody: true
     property bool intakeShowOverall: true
 
-    // Build the AI-facing first-turn question from the tapped axes. English by
-    // design: this is a message to the advisor, whose system prompt and dial-in
-    // reference are English; the visible chip labels are localized via Tr.
+    // English by design: the advisor's system prompt and dial-in reference are
+    // English; the visible chip labels are localized.
     function composeIntakeMessage() {
         var parts = []
         if (intakeTasteBalance === "sour") parts.push("a bit sour")
@@ -98,9 +76,7 @@ DecenzaDialog {
         return "What do you think of this shot, and how should I adjust the next one?"
     }
 
-    // Persist the tapped axes to the shot (durable storage + Visualizer sync via
-    // the metadata-update path), then compose + send the first turn and dismiss
-    // the intake.
+    // The metadata-update path also syncs the taps to Visualizer.
     function submitIntake() {
         var meta = ({})
         if (intakeTasteBalance.length > 0) meta.tasteBalance = intakeTasteBalance
@@ -119,14 +95,12 @@ DecenzaDialog {
             }
         }
 
-        // Reflect the taps back to the host page right away so its rating slider
-        // and taste chips update, and its per-shot intake gate sees the feedback
-        // on the next Ask (the overlay only ever reads the host's shot snapshot).
+        // So the host's slider, chips and per-shot intake gate see the taps now:
+        // the overlay only reads the host's shot snapshot.
         overlay.tasteIntakeSubmitted(intakeTasteBalance, intakeTasteBody, intakeOverall)
 
-        // Send first, then dismiss only if it actually went through. Dismissing
-        // up front would, on mobile (where conversationInput is hidden), silently
-        // discard the composed question if the send were refused.
+        // Dismiss only after a successful send: on mobile, where conversationInput is
+        // hidden, a refused send would otherwise lose the composed question.
         var msg = composeIntakeMessage()
         conversationInput.text = msg
         if (conversationInput.sendFollowUp())
@@ -156,28 +130,19 @@ DecenzaDialog {
 
     onVisibleChanged: {
         if (!visible && inputDialog.visible) {
-            // Drop any staged Send so inputDialog.onClosed doesn't fire a
-            // followUp() against this now-hidden overlay. The user explicitly
-            // dismissed the conversation; honour that and don't ship the
-            // message in the background.
+            // Drop any staged Send so inputDialog.onClosed doesn't send it from a
+            // conversation the user dismissed.
             inputDialog._pendingMessage = ""
             inputDialog.close()
         }
     }
 
-    /**
-     * Open the conversation overlay with shot context.
-     * Encapsulates the common AI button click logic from the shot page and its other callers:
-     * checks beverage type, switches conversation, generates summary, and opens overlay.
-     */
     function openWithShot(shotData, beanBrand, beanType, profileName, shotId) {
         var bevType = shotData.beverageType || "espresso"
-        overlay.savedShot = shotData
         overlay.pendingShotSummary = ""
         overlay.intakeVisible = false
         overlay._conversationReadyForScroll = false
 
-        // Format shot timestamp as human-readable label for AI display
         var shotTs = shotData.timestamp || 0
         var shotLabel = DateUtils.shotTimeLabel(shotTs, Qt.locale(), Settings.app.use12HourTime)
 
@@ -296,7 +261,7 @@ DecenzaDialog {
         overlay._pendingScrollKind = isResponse ? "preResponse" : "bottom"
     }
 
-    // Consume ALL mouse/touch events - prevent pass-through to background
+    // Stops events passing through to the page below
     MouseArea {
         anchors.fill: parent
         preventStealing: true
@@ -336,7 +301,6 @@ DecenzaDialog {
                 RowLayout {
                     Layout.fillWidth: true
 
-                    // Context label showing bean+profile
                     Text {
                         visible: (overlay.sessionState.contextLabel || "").length > 0
                         text: overlay.sessionState.contextLabel || ""
@@ -424,7 +388,6 @@ DecenzaDialog {
                     }
                 }
 
-                // Conversation history
                 Flickable {
                     id: conversationFlickable
                     Layout.fillWidth: true
@@ -436,18 +399,13 @@ DecenzaDialog {
                     TextArea {
                         id: conversationText
                         width: parent.width
-                        // Markdown -> HTML, THEN emoji. The comment here used to claim
-                        // "Qt's Markdown importer passes the inline <img> through" — that is
-                        // FALSE, and every AI reply was silently losing everything after its
-                        // first emoji. Converting first means the parser never sees an <img>.
+                        // Markdown -> HTML, THEN emoji: Qt's Markdown importer drops
+                        // everything after an inline <img>. See markdownrenderer.h.
                         property string _observedTranscript: ""
                         text: Theme.replaceEmojiWithImg(
                                   transcriptContent.html,
                                   Theme.bodyFont.pixelSize, true)
-                        // RichText: the binding above now produces HTML. Left as MarkdownText
-                        // this feeds <img> tags to the Markdown parser — the exact truncation
-                        // this change fixes. Three reviewers caught that I switched only two of
-                        // the four sites. See markdownrenderer.h.
+                        // Not MarkdownText, which would feed the <img> tags to that parser.
                         textFormat: Text.RichText
                         wrapMode: TextEdit.WordWrap
                         readOnly: true
@@ -459,10 +417,7 @@ DecenzaDialog {
 
                         Accessible.role: Accessible.EditableText
                         Accessible.name: TranslationManager.translate("conversation.accessible.transcript", "AI conversation transcript")
-                        // text now carries <img> emoji substitutions; strip the
-                        // HTML tags (toAccessibleText) before stripping Markdown
-                        // so VoiceOver/TalkBack don't read literal "<img src=…>".
-                        // `text` is HTML now; toAccessibleText strips the tags and emoji.
+                        // Stripped so screen readers don't read a literal "<img src=…>".
                         Accessible.description: Theme.toAccessibleText(text)
                         Accessible.focusable: true
                         activeFocusOnTab: true
@@ -485,13 +440,9 @@ DecenzaDialog {
                             }
                         }
 
-                        // Apply any pending scroll target the moment the new
-                        // Markdown layout is reflected in contentHeight, then
-                        // wake the render thread. Driving the scroll off the
-                        // layout-completion signal (rather than Qt.callLater,
-                        // which fires before the layout pass settles) is what
-                        // keeps the response visible on mobile without needing
-                        // a tap to wake the render loop.
+                        // Scrolls off the layout-completion signal, not Qt.callLater (which
+                        // fires before layout settles), so the response shows on mobile
+                        // without a tap to wake the render loop.
                         onContentHeightChanged: {
                             var kind = overlay._pendingScrollKind
                             if (kind === "bottom") {
@@ -502,11 +453,8 @@ DecenzaDialog {
                                 conversationFlickable.contentY = Math.max(0, overlay._preResponseHeight)
                                 overlay._pendingScrollKind = ""
                             }
-                            // Force a scene graph repaint on every layout pass.
-                            // The render thread on mobile can stay asleep through
-                            // property changes that originate from network reply
-                            // signals; this catches any async layout finalization
-                            // (e.g. Markdown reflow) that happens after the scroll.
+                            // The mobile render thread can sleep through property changes
+                            // from network replies, so repaint on every layout pass.
                             conversationText.update()
                             conversationFlickable.update()
                         }
@@ -546,7 +494,7 @@ DecenzaDialog {
                     }
                 }
 
-                // Error message display (with Retry when the failed turn can be re-sent)
+                // Error, with Retry when the failed turn can be re-sent
                 Rectangle {
                     id: errorBox
                     readonly property string _error: overlay.sessionState.errorMessage || overlay._operationError
@@ -579,7 +527,7 @@ DecenzaDialog {
                             verticalAlignment: Text.AlignVCenter
                         }
 
-                        // Retry: re-sends the preserved failed turn without retyping.
+                        // Re-sends the preserved failed turn.
                         Rectangle {
                             id: retryButton
                             visible: Boolean(overlay.sessionState.canRetry)
@@ -688,12 +636,7 @@ DecenzaDialog {
                                 anchors.fill: parent
                                 anchors.margins: -Theme.scaled(4)
                                 onClicked: {
-                                    // User explicitly declined to attach this shot —
-                                    // the next message is a genuine free-form question,
-                                    // not about overlay.shotId. Without this, sendFollowUp()
-                                    // would still stamp the dismissed shot's id onto an
-                                    // unrelated turn (setShotIdForCurrentTurn guard only
-                                    // checks shotId > 0, not "still relevant").
+                                    // Declined: the next message is not about this shot.
                                     overlay.shotId = 0
                                     overlay.pendingShotSummaryCleared()
                                 }
@@ -702,13 +645,11 @@ DecenzaDialog {
                     }
                 }
 
-                // Input row
                 RowLayout {
                     id: inputRow
                     Layout.fillWidth: true
                     spacing: Theme.spacingSmall
 
-                    // Shared by conversationInput, mobileInputButton, and send controls
                     property bool canSend: ConversationSession.ready &&
                                            !ConversationSession.busy &&
                                            !overlay.contextLoading
@@ -716,9 +657,7 @@ DecenzaDialog {
                                      ? TranslationManager.translate("conversation.placeholder.withshot", "Ask about this shot...")
                                      : TranslationManager.translate("conversation.placeholder", "Ask a follow-up question...")
 
-                    // Input field that holds the text and send logic.
-                    // Visible inline on desktop; hidden on mobile where the
-                    // fullscreen inputDialog is used instead.
+                    // Holds the send logic; hidden on mobile, where inputDialog is used.
                     StyledTextField {
                         id: conversationInput
                         Layout.fillWidth: true
@@ -729,8 +668,7 @@ DecenzaDialog {
                         Keys.onReturnPressed: sendFollowUp()
                         Keys.onEnterPressed: sendFollowUp()
 
-                        // Returns true if the message was actually sent, so callers
-                        // (e.g. submitIntake) can avoid dismissing UI on a refused send.
+                        // False on a refused send, so submitIntake keeps its UI.
                         function sendFollowUp() {
                             Keyboard.commit()
                             if (text.trim().length === 0 || !inputRow.canSend)
@@ -745,8 +683,7 @@ DecenzaDialog {
                         }
                     }
 
-                    // Mobile: tap target that opens fullscreen input dialog.
-                    // Avoids keyboard opening/closing thrashing the conversation layout.
+                    // Mobile: opens inputDialog
                     Rectangle {
                         id: mobileInputButton
                         Layout.fillWidth: true
@@ -778,8 +715,7 @@ DecenzaDialog {
                             onAccessibleClicked: {
                                 inputDialogTextArea.text = ""
                                 inputDialog.open()
-                                // forceActiveFocus is in inputDialog.onOpened to avoid
-                                // keyboard flash before dialog animation completes
+                                // Focus waits for inputDialog.onOpened to avoid a keyboard flash.
                             }
                         }
                     }
@@ -819,11 +755,8 @@ DecenzaDialog {
         }
     }
 
-    // Tap-only taste intake layer (add-ai-taste-intake). Covers the conversation
-    // content on first open. `anchors.bottomMargin: Theme.bottomBarHeight` keeps
-    // this layer clear of the BottomBar's strip so Back stays tappable — the
-    // z:50 here would otherwise sit ABOVE the (z:0) BottomBar, so it's the
-    // geometry, not declaration order, that protects the bar.
+    // Taste intake layer (add-ai-taste-intake). z:50 sits above the z:0 BottomBar,
+    // so the bottomMargin, not declaration order, keeps Back tappable.
     Rectangle {
         id: intakeLayer
         visible: overlay.intakeVisible
@@ -898,8 +831,7 @@ DecenzaDialog {
                     primary: true
                     icon.source: "qrc:/icons/sparkle.svg"
                     tintIcon: true
-                    // Wait until any background context load finishes and the
-                    // conversation is idle, so the composed turn sends cleanly.
+                    // Waits for the context load and an idle conversation.
                     enabled: inputRow.canSend
                     onClicked: overlay.submitIntake()
                 }
@@ -907,8 +839,7 @@ DecenzaDialog {
         }
     }
 
-    // Fullscreen input dialog for mobile — avoids keyboard thrashing the conversation layout.
-    // Opens above the keyboard with a large text area; Send dismisses and returns to conversation.
+    // Fullscreen input dialog for mobile: avoids the keyboard thrashing the conversation layout.
     DecenzaDialog {
         id: inputDialog
         parent: Overlay.overlay
@@ -919,13 +850,9 @@ DecenzaDialog {
             && (inputDialogTextArea.text.length > 0 || _pendingMessage.length > 0)
         onOpened: inputDialogTextArea.forceActiveFocus()
 
-        // Send button stages the message here, then closes. The actual send
-        // runs in onClosed so conversation.followUp() / ask() — which emit
-        // historyChanged synchronously — only mutate the overlay once the
-        // dialog has fully animated away and the keyboard has finished hiding.
-        // Sending during the close transition leaves the render thread on
-        // mobile in a stale-paint state and the response flashes-then-vanishes
-        // until the user taps the screen.
+        // Send stages the message; onClosed sends it once the dialog and keyboard
+        // are gone. Sending during the close transition leaves the mobile render
+        // thread in a stale paint: the response flashes, then vanishes until a tap.
         property string _pendingMessage: ""
         onClosed: {
             if (_pendingMessage.length === 0) return
@@ -934,8 +861,7 @@ DecenzaDialog {
             conversationInput.sendFollowUp()
         }
 
-        // Keyboard height for iOS shrink-above-keyboard layout.
-        // Android uses adjustPan (window shifts), so always full height.
+        // iOS shrinks above the keyboard; Android uses adjustPan, so stays full height.
         property real keyboardHeight: {
             if (!inputDialogTextArea.activeFocus) return 0
             var kbh = Keyboard.rectangle.height
@@ -990,10 +916,6 @@ DecenzaDialog {
                     enabled: inputDialogTextArea.text.length > 0 && inputRow.canSend
                     onClicked: {
                         Keyboard.commit()
-                        // Stage the message and close; inputDialog.onClosed runs
-                        // sendFollowUp() once the dialog + keyboard transitions
-                        // are complete, so the overlay isn't being mutated on
-                        // an obscured/animating surface.
                         inputDialog._pendingMessage = inputDialogTextArea.text
                         inputDialog.close()
                     }
@@ -1039,7 +961,6 @@ DecenzaDialog {
         }
     }
 
-    // Bottom bar for conversation overlay
     BottomBar {
         id: conversationBottomBar
         title: overlay.overlayTitle
@@ -1049,29 +970,20 @@ DecenzaDialog {
         }
     }
 
-    // Scroll management for conversation updates.
-    // Scroll targets are staged here and applied by conversationText.onContentHeightChanged
-    // once the new Markdown has fully laid out — driving the scroll + repaint
-    // off the layout-completion event (instead of Qt.callLater, which fires
-    // before the layout pass settles) is what keeps the response visible on
-    // mobile without needing a tap to wake the render loop.
+    // Scroll targets, applied in conversationText.onContentHeightChanged.
     property real _preResponseHeight: 0
     property bool _waitingForResponse: false
     property string _pendingScrollKind: ""  // "" | "bottom" | "preResponse"
 
-    // Emitted when the overlay clears pendingShotSummary (parent must handle)
+    // The parent must clear pendingShotSummary.
     signal pendingShotSummaryCleared()
-    // Emitted when the tap-only intake is submitted, carrying the tapped axes so
-    // the host page (e.g. PostShotReviewPage) can mirror them into its live edit
-    // fields immediately — the overlay has already persisted them to the DB, so
-    // the host advances its baseline rather than re-saving. Empty string / 0
-    // means "not tapped" and should be left untouched by the host.
+    // The overlay has already saved the axes, so the host (PostShotReviewPage)
+    // advances its baseline rather than re-saving. "" / 0 means not tapped.
     signal tasteIntakeSubmitted(string tasteBalance, string tasteBody, int overall)
 
     // Report bad advice: the saved conversation, with Get Help to file it
     ConversationArchiveDialog { id: reportArchiveDialog }
 
-    // Unsupported beverage type dialog (used by openWithShot)
     DecenzaDialog {
         id: unsupportedBeverageDialog
         property string beverageType: ""

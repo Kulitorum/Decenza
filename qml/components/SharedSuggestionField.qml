@@ -6,14 +6,12 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 
-// Shared editing and autocomplete logic. Host-specific buttons and the browse-all
-// dialog are provided by a wrapper through the signals below.
+// Host-specific buttons and the browse-all dialog come from a wrapper, via the signals below.
 Item {
     id: root
 
     required property FormControlStyle controlStyle
 
-    // Window.window is an attached property and is not tied to a host singleton.
     readonly property var hostWindow: Window.window
 
     property string label: ""
@@ -35,9 +33,7 @@ Item {
     implicitHeight: (root.label.length > 0 ? fieldLabel.height + root.controlStyle.scaled(2) : 0)
                     + root.controlStyle.scaled(36) + root.actionRowHeight
 
-    // A caller may update text from a binding. Keep the internal TextField in sync
-    // without writing to this property from keystroke handlers (which would erase
-    // the caller's binding).
+    // Keystroke handlers never write `text`, which would erase a caller's binding.
     onTextChanged: {
         if (textInput.text !== root.text) {
             textInput.text = root.text
@@ -79,11 +75,9 @@ Item {
         root.textEdited(selectedText)
         root.suggestionSelected(selectedText)
 
-        // Preserve the native workaround for QTBUG-146020: the iOS tap recognizer
-        // queued a focus-view read after dispatch (Qt 6.10.3
-        // qtbase/src/plugins/platforms/ios/qiostextinputoverlay.mm:982).
-        // Keep the deferred transfer to the non-input container, rather than
-        // letting focus traversal select another text field.
+        // QTBUG-146020: the iOS tap recognizer queues a focus-view read after dispatch
+        // (Qt 6.10.3 qtbase/src/plugins/platforms/ios/qiostextinputoverlay.mm:982).
+        // Defer focus to the non-input container so traversal can't pick another field.
         Qt.callLater(function() {
             root.forceActiveFocus()
             root.keyboardHideRequested()
@@ -270,10 +264,9 @@ Item {
             clip: true
             model: root.getFilteredSuggestions()
             currentIndex: -1
-            // A fresh filter has no deliberate keyboard selection. ListView may
-            // select row zero when its model changes (Qt 6.12
-            // qtdeclarative/src/quick/items/qquickitemview.cpp:1169); reset before Return
-            // decides between an exact free-text value and a selected suggestion.
+            // ListView may select row zero on a model change (Qt 6.12
+            // qtdeclarative/src/quick/items/qquickitemview.cpp:1169), which Return would
+            // take as a deliberate selection.
             onModelChanged: currentIndex = -1
 
             delegate: ItemDelegate {

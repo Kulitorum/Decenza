@@ -9,14 +9,10 @@ import Decenza
 
 T.Page {
     id: shotComparisonPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
     readonly property string pageTitle: TranslationManager.translate("shotcomparison.title", "Compare Shots")
 
     objectName: "shotComparisonPage"
-    // suppressShotChart: this page draws its own graph, and the last-shot chart
-    // background would put a second set of curves behind it.
+    // This page draws its own graph; the last-shot chart would add a second set behind it.
     background: ThemedPageBackground { suppressShotChart: true }
 
     property var comparisonModel: ComparisonService
@@ -38,10 +34,8 @@ T.Page {
                                                baseShotId: ComparisonService.baseShotId,
                                                windowStart: ComparisonService.windowStart})
 
-    // Persisted plot height. The readout sits under the plot in the same card, so
-    // inspecting never needs a scroll; the page scrolls as one for the comparison.
-    // Side by side, and a graph pinned above a scrolling comparison, were both tried:
-    // each left the plot too small to read.
+    // Persisted plot height. The readout shares the plot's card, so inspecting never
+    // scrolls; side by side, or a graph pinned above, left the plot too small to read.
     property real graphHeight: RecipeContext.preferences.comparisonGraphHeight || Theme.scaled(320)
     property string _graphHeightRequestId: ""
     property string _graphHeightError: ""

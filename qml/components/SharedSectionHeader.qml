@@ -3,8 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
-// One title/action layout for page and dialog headers. Actions move below a
-// full-width title when the current text and buttons cannot fit side by side.
+// Actions move below a full-width title when text and buttons cannot fit side by side.
 Item {
     id: root
     required property string title

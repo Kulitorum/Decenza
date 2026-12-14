@@ -1,8 +1,5 @@
-// Bound so the Sensor Calibration Repeater's delegate can reach this file's root
-// id. Safe here because the file has exactly ONE delegate and it already declares
-// the delegate's `modelData` role as a required property — which is the
-// condition CLAUDE.md attaches to this pragma. Re-check that if another Repeater
-// is ever added to this file.
+// Bound so the one Repeater delegate can reach the root id; it declares `modelData`
+// required. Re-check if another delegate is added.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -163,7 +160,7 @@ Item {
                     }
                 }
 
-                // Weight Stop Timing (was Stop-at-Weight Calibration)
+                // Weight Stop Timing
                 SettingsCard {
                     searchId: "weightStopTiming"
                     title: TranslationManager.translate("settings.calibration.weightStopTiming", "Weight Stop Timing")
@@ -186,20 +183,10 @@ Item {
                         Item { Layout.fillWidth: true }
 
                         Text {
-                            // sawLearnedLagFor() picks per-(profile, scale) data when the
-                            // pair has graduated, otherwise falls back to global bootstrap
-                            // / global pool / scale default. void(CalibrationService.snapshot.sawLearnedLag)
-                            // makes the binding depend on sawLearnedLagChanged so that
-                            // commits/rejects/resets trigger a re-evaluation.
-                            property string _profile: CalibrationService.snapshot.profileFilename
-                            // The scale SERVING, not the saved primary — this must match the
-                            // key the shot engine learns under, or the tab shows one pool
-                            // while shots train another (WiFi primary, BLE actually serving).
-                            property string _scale: CalibrationService.snapshot.activeScaleType
-                            property double _lagDep: CalibrationService.snapshot.sawLearnedLag
-                            text: { void(_lagDep); void(sawSourceRow._basketDep);
-                                return CalibrationService.snapshot.sawLearnedLag.toFixed(2)
-                                  + TranslationManager.translate("common.unit.seconds", "s"); }
+                            // The host's sawLearnedLagFor(profile, scale): per-pair data once graduated, else
+                            // global bootstrap / global pool / scale default.
+                            text: CalibrationService.snapshot.sawLearnedLag.toFixed(2)
+                                  + TranslationManager.translate("common.unit.seconds", "s")
                             color: Theme.primaryColor
                             font.pixelSize: Theme.scaled(14)
                             font.bold: true
@@ -209,24 +196,8 @@ Item {
                     RowLayout {
                         id: sawSourceRow
                         Layout.fillWidth: true
-                        property double _modelDep: CalibrationService.snapshot.sawLearnedLag  // dep tracker for rebind
-                        // Second dep tracker, for the BASKET. sawLearnedLagChanged fires on
-                        // calibration writes and resets — never on an equipment-package
-                        // switch — so without this the label named the NEW basket beside the
-                        // old basket's lag and tier, which is worse than saying nothing.
-                        property string _basketDep: CalibrationService.snapshot.basketBrand + "|"
-                                                    + CalibrationService.snapshot.basketModel
-                        property string _modelSource: { void(_modelDep); void(_basketDep);
-                            return CalibrationService.snapshot.sawModelSource; }
-                        // The number is keyed on (profile, scale, basket), so the card names all
-                        // three — otherwise switching any one of them changes the lag on screen
-                        // with nothing to explain why. The profile was missing even before the
-                        // basket existed, which made the per-profile tier unreadable: the label
-                        // said "Decent Scale (per-profile)" without saying WHICH profile.
-                        //
-                        // currentProfileTitle, not baseProfileName: the title is the label a user
-                        // recognises, the filename is the key. (Not currentProfileName either —
-                        // that one prefixes "*" once the profile is edited.)
+                        property string _modelSource: CalibrationService.snapshot.sawModelSource
+                        // The lag is keyed on (profile, scale, basket), so the label names all three.
                         property string _profileLabel: {
                             var p = (CalibrationService.snapshot.profileTitle || "").trim();
                             return p === "" ? "" : p + " · ";
@@ -235,11 +206,7 @@ Item {
                             var b = (CalibrationService.snapshot.basketBrand + " " + CalibrationService.snapshot.basketModel).trim();
                             return b === "" ? "" : " + " + b;
                         }
-                        // void(_modelDep) first, like _modelSource above: this is a
-                        // Q_INVOKABLE, so a binding that just calls it records no dependency
-                        // and the button would stay visible after its own reset.
-                        property bool _hasProfileData: { void(_modelDep); void(_basketDep);
-                            return CalibrationService.snapshot.hasSawLearningForProfile; }
+                        property bool _hasProfileData: CalibrationService.snapshot.hasSawLearningForProfile
                         property string _sourceSuffix: {
                             if (_modelSource === "perProfile")
                                 return " " + TranslationManager.translate("settings.preferences.sawPerProfile", "(per-profile)");
@@ -251,10 +218,8 @@ Item {
                         }
 
                         Text {
-                            // Show the human-readable scale name, not scaleType — the latter
-                            // is now a canonical id ("decent", "bookoo"), not a display label.
-                            // Same for the basket: the model is keyed on a normalized slug, so
-                            // render the package's own brand/model instead.
+                            // Scale name, not scaleType (a canonical id like "decent"); likewise the package's
+                            // brand/model, not the basket's normalized slug.
                             text: sawSourceRow._profileLabel
                                   + (CalibrationService.snapshot.activeScaleName || TranslationManager.translate("settings.options.none", "none"))
                                   + sawSourceRow._basketLabel
@@ -269,11 +234,8 @@ Item {
 
                         Item { Layout.fillWidth: true }
 
-                        // Two scopes. Visibility on the scoped one keys on whether there is
-                        // DATA to clear, not on which tier is winning: a bucket can hold
-                        // medians while the bootstrap or the global pool outranks it, and
-                        // gating on the tier hid it exactly then — leaving the full wipe as
-                        // the only button on the card.
+                        // Two scopes. The scoped reset shows when there is data to clear, not by winning tier:
+                        // a bucket can hold medians while the bootstrap or global pool outranks it.
                         Text {
                             id: resetThisProfileText
                             visible: sawSourceRow._hasProfileData
@@ -301,9 +263,7 @@ Item {
                                 anchors.margins: -Theme.scaled(4)
                                 accessibleName: TranslationManager.translate("settings.calibration.resetWeightStopTimingAll", "Reset all weight stop timing")
                                 accessibleItem: resetAllText
-                                // Confirmed, unlike the scoped reset: this one discards
-                                // months of learning for EVERY profile and scale the user owns,
-                                // and it used to fire on a single tap.
+                                // Confirmed, unlike the scoped reset: it discards learning for every profile and scale.
                                 onAccessibleClicked: resetAllSawConfirmDialog.open()
                             }
                         }
@@ -358,17 +318,9 @@ Item {
                     }
                 }
 
-                // Sensor Calibration — one row per sensor, both derived from the
-                // SensorCalibration table rather than written out here, so a sensor's
-                // label, required instrument and test profile have exactly one
-                // definition (src/controllers/sensorcalibrationcontroller.cpp).
-                //
-                // Two rows rather than one combined entry on purpose: the sensors need
-                // different equipment and a user commonly owns one and not the other,
-                // so each names its instrument on the card — visible without opening
-                // anything. Same row format as the Maintenance card's operations
-                // (SettingsActionRow), which is the shape a guided full-screen
-                // operation already has in this app.
+                // Sensor Calibration: one row per sensor, from the SensorCalibration table
+                // (src/controllers/sensorcalibrationcontroller.cpp). Separate rows because each sensor
+                // needs its own instrument, named on the card.
                 SettingsCard {
                     searchId: "sensorCalibration"
                     title: TranslationManager.translate("settings.sensorCalibration.title", "Sensor Calibration")
@@ -460,7 +412,7 @@ Item {
                     }
                 }
 
-                // Prefer Weight over Volume (was Ignore Stop-at-Volume with Scale)
+                // Prefer Weight over Volume
                 SettingsCard {
                     searchId: "preferWeight"
                     title: TranslationManager.translate("settings.calibration.preferWeightOverVolume", "Prefer weight over volume")
@@ -509,11 +461,7 @@ Item {
                         Accessible.ignored: true
                     }
 
-                    // Status: establishing baseline (fresh install or post-reset).
-                    // CalibrationService.snapshot.steamBaselineState drives the wording so the
-                    // user always sees what's happening — never a silent empty
-                    // panel. Covers the Empty / EstablishingInitial /
-                    // EstablishingAfterReset states; hidden once Ready.
+                    // Shown until a baseline exists: Empty / EstablishingInitial / EstablishingAfterReset.
                     Text {
                         visible: !CalibrationService.snapshot.steamHasData
                         Layout.fillWidth: true
@@ -737,9 +685,6 @@ Item {
         }
     }
 
-    // Heater Calibration Warning Dialog
-    // Confirmation for the full SAW wipe. Same shape as calibrationWarningDialog below —
-    // this page's established confirm pattern rather than a fourth variant of one.
     DecenzaDialog {
         id: resetAllSawConfirmDialog
         parent: Overlay.overlay
@@ -867,10 +812,7 @@ Item {
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(parent.width * 0.9, Theme.scaled(500))
-        // The scrolling parameters plus the pinned footer, capped at 85% of the
-        // window. The footer is OUTSIDE the Flickable (see contentItem), so Done
-        // stays reachable at any height rather than depending on the content
-        // fitting.
+        // Capped at 85% of the window; the footer sits outside the Flickable so Done stays reachable.
         height: Math.min(calibrationColumn.implicitHeight + calibrationFooter.implicitHeight
                              + Theme.scaled(10) + 2 * padding,
                          parent.height * 0.85)
@@ -888,12 +830,6 @@ Item {
         }
 
         // Parameters scroll; the actions do not.
-        //
-        // Everything used to live in one Flickable, so a sixth parameter row
-        // pushed Cancel and Done below the fold — visible only if the user
-        // thought to scroll a dialog that gives no sign it scrolls. Pinning the
-        // footer makes "Done is reachable" independent of how many rows the
-        // popup grows, which is what the layout spec's first scenario asks for.
         contentItem: ColumnLayout {
             spacing: Theme.scaled(10)
 
@@ -908,8 +844,7 @@ Item {
             ColumnLayout {
                 id: calibrationColumn
                 width: parent.width
-                // Tightened from 16. Six parameter rows and a footer do not fit
-                // at the old spacing on the 1280x800 reference.
+                // Six parameter rows and a footer fit at 10, not 16, on the 1280x800 reference.
                 spacing: Theme.scaled(10)
 
                 // Title
@@ -927,9 +862,7 @@ Item {
                     Layout.fillWidth: true
                     spacing: Theme.scaled(12)
                     Text { Layout.fillWidth: true; text: TranslationManager.translate("settings.calibration.heaterIdleTemp", "Heater idle temperature"); font: Theme.bodyFont; color: Theme.temperatureColor; wrapMode: Text.WordWrap }
-                    // Slider mechanics stay in the internal scaled-integer space (value = \u00B0C \u00D7 10,
-                    // 0\u2013990). Only the human-readable \u00B0C/\u00B0F label is unit-converted: value/10 is the
-                    // Celsius reading, fed through cToDisplay; the stored scaled int is untouched.
+                    // Slider stays in scaled-integer space (value = °C × 10, 0–990); only the label is converted.
                     ValueInput { id: heaterIdleTempSlider; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("settings.calibration.heaterIdleTemp", "Heater idle temperature"); from: 0; to: 990; stepSize: 5; displayText: Theme.cToDisplay(value / 10).toFixed(1) + Theme.tempUnitSuffix(); rangeText: Theme.formatTemperature(0, 1) + " \u2014 " + Theme.formatTemperature(99, 1); value: CalibrationService.snapshot.heaterIdleTemp; onValueModified: function(newValue) { calibrationTab.runOperation("setHeaterValue", { name: "heaterIdleTemp", value: Math.round(newValue) }) }; KeyNavigation.tab: heaterWarmupFlowSlider; KeyNavigation.backtab: doneButton }
                 }
 
@@ -963,21 +896,14 @@ Item {
                     Layout.fillWidth: true
                     spacing: Theme.scaled(12)
                     Text { Layout.fillWidth: true; text: TranslationManager.translate("settings.calibration.fanThreshold", "Fan temperature threshold"); font: Theme.bodyFont; color: Theme.temperatureColor; wrapMode: Text.WordWrap }
-                    // The slider value stays in Celsius: 0 is the "Always on" sentinel (0°C == 32°F,
-                    // so a unit-converted from/to would make the sentinel unreachable in Fahrenheit).
-                    // Only the displayed threshold label is unit-converted (cToDisplay(value)); the
-                    // stored Celsius value and the 0 sentinel are untouched.
+                    // Value stays in Celsius: 0 is the "Always on" sentinel, and 0°C == 32°F would make it
+                    // unreachable in converted units. Only the label is converted.
                     ValueInput { id: fanThresholdSlider; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("settings.calibration.fanThreshold", "Fan temperature threshold"); from: 0; to: 60; stepSize: 1; displayText: value === 0 ? TranslationManager.translate("settings.calibration.fanAlwaysOn", "Always on") : Theme.formatTemperature(value, 0); rangeText: TranslationManager.translate("settings.calibration.fanAlwaysOn", "Always on") + " — " + Theme.formatTemperature(60, 0); value: CalibrationService.snapshot.fanThreshold; onValueModified: function(newValue) { calibrationTab.runOperation("setHeaterValue", { name: "fanThreshold", value: Math.round(newValue) }) }; KeyNavigation.tab: heaterVoltage120; KeyNavigation.backtab: heaterTestTimeoutSlider }
                 }
 
-                // Nominal heater voltage. Deliberately in here rather than on the
-                // Machine tab: it is set once at commissioning, almost never changed,
-                // and getting it wrong runs the heater at the wrong duty — so it sits
-                // behind this popup's destructive-change warning, among the other
-                // expert parameters, and off any tab a user browses casually.
-                //
-                // NOT a Settings.hardware value. This is machine state read back over
-                // MMR, which is why "Defaults for cafe" below leaves it alone.
+                // Nominal heater voltage: behind this popup's destructive-change warning, not on the
+                // Machine tab, because a wrong value runs the heater at the wrong duty. Machine state
+                // over MMR, not Settings.hardware, so "Defaults for cafe" leaves it alone.
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Theme.scaled(12)

@@ -9,37 +9,32 @@ Item {
     property real cameraRotationDuration: ScreensaverService.state.pipesCameraSpeed * 1000
     property bool running: true
 
-    // Pipe colors - classic screensaver palette
+    // Classic screensaver palette
     readonly property var pipeColors: [
-        "#C0C0C0",  // Silver
-        "#FFD700",  // Gold
-        "#CD7F32",  // Bronze
-        "#4169E1",  // Royal Blue
-        "#DC143C",  // Crimson
-        "#228B22",  // Forest Green
-        "#9932CC",  // Dark Orchid
-        "#00CED1"   // Dark Turquoise
+        "#C0C0C0",
+        "#FFD700",
+        "#CD7F32",
+        "#4169E1",
+        "#DC143C",
+        "#228B22",
+        "#9932CC",
+        "#00CED1"
     ]
 
-    // Scene bounds and voxel grid
     readonly property real sceneSize: 400
     readonly property real pipeRadius: 8
     readonly property int gridSize: 20
     readonly property real voxelSize: sceneSize / gridSize
     readonly property real segmentLength: voxelSize
 
-    // Current pipe being built
     property var currentPipe: null
     property int currentColorIndex: 0
 
-    // Voxel occupancy map
     property var voxelMap: ({})
 
-    // Instance entries stored in lists
     property var cylinderEntries: []
     property var sphereEntries: []
 
-    // Tip sphere position (animated separately)
     property vector3d tipPosition: Qt.vector3d(0, 0, 0)
     property color tipColor: Theme.primaryContrastColor
     property bool showTip: false
@@ -61,8 +56,7 @@ Item {
         sphereEntries = []
     }
 
-    // Recovery: if running/visible changes after Component.onCompleted,
-    // ensure pipe generation starts when conditions are met
+    // Start generation if running/visible turns true after Component.onCompleted.
     onRunningChanged: {
         if (running && visible && !currentPipe && cylinderEntries.length === 0)
             initializePipes()
@@ -77,7 +71,6 @@ Item {
         cylinderInstanceList.instances = []
         sphereInstanceList.instances = []
 
-        // Destroy the entry objects
         for (let i = 0; i < cylinderEntries.length; i++) {
             if (cylinderEntries[i]) cylinderEntries[i].destroy()
         }
@@ -160,10 +153,8 @@ Item {
 
         occupyVoxel(vx, vy, vz)
 
-        // Add start sphere
         addSphereInstance(startPos, color, pipeRadius * 1.5)
 
-        // Show tip
         tipPosition = startPos
         tipColor = Qt.lighter(color, 1.3)
         showTip = true
@@ -229,7 +220,6 @@ Item {
         sphereEntries.push(entry)
     }
 
-    // Components for creating instance entries
     Component {
         id: cylinderEntryComponent
         InstanceListEntry {}
@@ -243,7 +233,6 @@ Item {
     function addPipeSegment() {
         if (!currentPipe || !root.running || !root.visible) return
 
-        // 0.1% chance to clear everything
         if (Math.random() < 0.001) {
             initializePipes()
             return
@@ -268,7 +257,6 @@ Item {
                 return
             }
 
-            // Add ball joint
             addSphereInstance(pipe.pos, color, pipeRadius)
 
             pipe.lastDir = pipe.dir
@@ -283,7 +271,6 @@ Item {
                 return
             }
         } else {
-            // 30% chance to turn anyway
             if (Math.random() < 0.3 && pipe.segmentCount > 0) {
                 let turnDir = findValidPerpendicularDirection(vx, vy, vz, pipe.dir, pipe.lastDir)
                 if (turnDir) {
@@ -299,7 +286,6 @@ Item {
             }
         }
 
-        // Add cylinder segment
         var startPos = pipe.pos
         var endPos = voxelToWorld(nx, ny, nz)
 
@@ -317,10 +303,8 @@ Item {
 
         occupyVoxel(nx, ny, nz)
 
-        // Update tip
         tipPosition = pipe.pos
 
-        // 2% chance to end pipe
         if (Math.random() < 0.02 && pipe.segmentCount > 5) {
             finishCurrentPipe()
         }
@@ -365,7 +349,6 @@ Item {
 
         var color = pipeColors[currentPipe.colorIndex % pipeColors.length]
 
-        // Add end sphere
         addSphereInstance(currentPipe.pos, Qt.darker(color, 1.3), pipeRadius * 1.4)
 
         showTip = false
@@ -428,7 +411,7 @@ Item {
         Node {
             id: sceneRoot
 
-            // Cylinders using InstanceList
+            // Cylinders
             Model {
                 geometry: PipeCylinderGeometry {
                     radius: root.pipeRadius
@@ -445,7 +428,7 @@ Item {
                 }
             }
 
-            // Spheres using InstanceList with custom geometry matching pipe resolution
+            // Spheres
             Model {
                 geometry: PipeSphereGeometry {
                     radius: 1  // Unit sphere, scaled by instances
@@ -461,7 +444,7 @@ Item {
                 }
             }
 
-            // Animated tip sphere
+            // Tip sphere
             Model {
                 visible: root.showTip
                 geometry: PipeSphereGeometry {

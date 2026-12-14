@@ -1,8 +1,7 @@
 import QtQml
 
-// Typed input contract for the shared graph view. Point and marker collections
-// retain the QVariantList shapes already emitted by ShotDataModel; they contain
-// QPointF values and marker-role records respectively, never service objects.
+// Collections keep ShotDataModel's QVariantList shapes: QPointF values and
+// marker-role records, never service objects.
 QtObject {
     property real rawTime: 0
     property var phaseMarkers: []

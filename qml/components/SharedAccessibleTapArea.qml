@@ -81,10 +81,8 @@ MouseArea {
         _lastTapTime = now
 
         if (interaction.accessibilityEnabled) {
-            // Match AccessibleTapHandler: screen-reader double-tap gestures
-            // must stay the ordinary announce-then-activate interaction. A
-            // fast second tap is not interpreted as the visual double-click
-            // action while accessibility mode is enabled.
+            // Match AccessibleTapHandler: in accessibility mode a fast second
+            // tap is announce-then-activate, not the visual double-click action.
             if (interaction.lastAnnouncedItem === accessibleItem) {
                 accessibleClicked()
             } else {

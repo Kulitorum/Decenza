@@ -1,7 +1,5 @@
-// The compact and expanded hourly-forecast delegates read this file's ids (`root`,
-// `compactList`, `hourlyList`) and its formatting helpers; Bound makes them statically
-// resolvable. Each declares both injected roles it uses, `modelData` and `index`,
-// required in the same edit -- without that, Bound stops role injection and the whole
+// The forecast delegates read this file's ids; Bound makes them resolvable. Each declares
+// `modelData` and `index` required: without that, Bound stops role injection and the
 // forecast strip renders blank at RUNTIME, silently.
 pragma ComponentBehavior: Bound
 
@@ -12,8 +10,8 @@ import Decenza
 LayoutWidgetItem {
     id: root
 
-    // Read once: each read of hourlyForecast converts every forecast hour to JS, and this item
-    // read it in eight places (22-70 ms per weather update on an M-series Mac debug build, #1976).
+    // Read once: each read of hourlyForecast converts every forecast hour to JS; eight reads
+    // cost 22-70 ms per weather update on an M-series Mac debug build (#1976).
     readonly property var forecast: HostStatusService.state.weather.hourlyForecast || []
 
     implicitWidth: isCompact ? compactContent.implicitWidth : fullContent.implicitWidth
@@ -36,9 +34,8 @@ LayoutWidgetItem {
     }
     Accessible.focusable: true
 
-    // Moon phase emoji based on date (synodic month = 29.53059 days)
     function moonEmoji(timeStr) {
-        // Reference new moon: Jan 6, 2000 18:14 UTC
+        // A known new moon; 29.53059 days is the synodic month.
         var refNew = Date.UTC(2000, 0, 6, 18, 14, 0) / 86400000
         var now = new Date(timeStr).getTime() / 86400000
         var phase = ((now - refNew) / 29.53059) % 1
@@ -51,7 +48,7 @@ LayoutWidgetItem {
         return phases[Math.floor(phase * 8) % 8]
     }
 
-    // Map WMO weather icon names to unicode symbols
+    // iconName is a WMO weather icon name.
     function weatherEmoji(iconName, isDaytime, timeStr) {
         if (typeof isDaytime === "undefined") isDaytime = true
         switch (iconName) {
@@ -70,15 +67,13 @@ LayoutWidgetItem {
         }
     }
 
-    // Format temperature with degree sign (F for US, C otherwise)
     function formatTemp(temp) {
         if (HostStatusService.state.weather.useImperialUnits)
             return Math.round(temp * 9 / 5 + 32) + "\u00B0"
         return Math.round(temp) + "\u00B0"
     }
 
-    // Format hour string: 12h for locales that use it, 24h otherwise
-    // Input is "HH:mm" from the model
+    // hourStr is "HH:mm".
     function formatHour(hourStr) {
         if (!Settings.app.use12HourTime)
             return hourStr
@@ -91,7 +86,6 @@ LayoutWidgetItem {
         return h + suffix
     }
 
-    // Wind direction arrow from degrees
     function windArrow(degrees) {
         var arrows = ["\u2193", "\u2199", "\u2190", "\u2196", "\u2191", "\u2197", "\u2192", "\u2198"]
         var index = Math.round(degrees / 45) % 8
@@ -258,7 +252,6 @@ LayoutWidgetItem {
                 }
             }
 
-            // Hourly forecast scroll
             ListView {
                 id: hourlyList
                 Layout.fillWidth: true
@@ -299,7 +292,6 @@ LayoutWidgetItem {
                         anchors.centerIn: parent
                         spacing: Theme.scaled(1)
 
-                        // Hour
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: root.formatHour(hourlyCell.modelData.hour || "")
@@ -307,7 +299,6 @@ LayoutWidgetItem {
                             font: Theme.captionFont
                         }
 
-                        // Weather icon
                         Image {
                             anchors.horizontalCenter: parent.horizontalCenter
                             source: Theme.emojiToImage(root.weatherEmoji(hourlyCell.modelData.weatherIcon || "", hourlyCell.modelData.isDaytime, hourlyCell.modelData.time || ""))
@@ -315,7 +306,6 @@ LayoutWidgetItem {
                             sourceSize.height: Theme.scaled(16)
                         }
 
-                        // Temperature
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: root.formatTemp(hourlyCell.modelData.temperature || 0)
@@ -325,7 +315,7 @@ LayoutWidgetItem {
                             font.bold: hourlyCell.index === 0
                         }
 
-                        // Precipitation probability (only if > 0)
+                        // Precipitation probability
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: (hourlyCell.modelData.precipitationProbability || 0) > 0
@@ -385,7 +375,7 @@ LayoutWidgetItem {
             }
         }
 
-        // Accessibility only - don't block flick gestures on the hourly list
+        // Accessibility only, so it does not block flicks on the hourly list
         MouseArea {
             anchors.fill: parent
             enabled: typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled

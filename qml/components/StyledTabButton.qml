@@ -2,12 +2,11 @@ import QtQuick
 import QtQuick.Controls
 import Decenza
 
-// Classic tab button - active tab has top-rounded corners and merges with content
+// The active tab has top-rounded corners and merges with the content below.
 TabButton {
     id: root
 
-    // For accessibility - builds accessible name from text and selection state
-    property string tabLabel: ""  // Set for translated accessibility
+    property string tabLabel: ""  // translated accessible label, overrides text
     property string accessibleName: {
         var label = tabLabel !== "" ? tabLabel : root.text
         var tabStr = TranslationManager.translate("common.tab", "tab")
@@ -44,7 +43,7 @@ TabButton {
             border.width: 1
             radius: Theme.scaled(4)
 
-            // Cover bottom rounded corners and bottom border
+            // Covers the bottom rounded corners and border.
             Rectangle {
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -66,9 +65,8 @@ TabButton {
     // Connecting this handler advertises it (qquickaccessibleattached.cpp:548-551).
     Accessible.onPressAction: root.click()
 
-    // Focus indicator - only for keyboard navigation, not mouse clicks
     FocusIndicator {
         targetItem: root
-        targetRadius: Theme.scaled(4)  // matches the checked-tab background Rectangle
+        targetRadius: Theme.scaled(4)
     }
 }

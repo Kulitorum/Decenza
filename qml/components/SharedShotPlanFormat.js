@@ -1,16 +1,14 @@
 .pragma library
 
-// Shared Shot Plan text assembly. Hosts provide raw values, already-resolved
-// temperature display text, localized templates, and theme-specific rich-text
-// helpers. Dose/yield/grind and sentence/fragment policy live here once.
+// Hosts provide raw values, resolved temperature text, localized templates and
+// rich-text helpers; the sentence policy lives here once.
 
 function _argSafe(value) {
     return String(value).replace(/%(\d)/g, "%\u200B$1")
 }
 
-// QString.arg-style sequential placeholder substitution, including reordered
-// numbered placeholders in translations. A protected user token (% + ZWSP)
-// is intentionally not matched.
+// QString.arg-style substitution, including reordered placeholders. A protected
+// user token (% + ZWSP) is deliberately not matched.
 function _arg(template, values) {
     var result = String(template)
     for (var i = 0; i < values.length; ++i) {
@@ -23,9 +21,7 @@ function _arg(template, values) {
             break
         var token = new RegExp("%" + lowest + "(?!\\d)", "g")
         var replacement = String(values[i])
-        // A replacement string would interpret `$&`, `$'`, and `$`` as
-        // String.replace substitutions. QString.arg inserts its argument
-        // literally, so use a callback to preserve user-supplied text.
+        // A callback, so `$&` and friends in user text are inserted literally, as QString.arg does.
         result = result.replace(token, function() { return replacement })
     }
     return result

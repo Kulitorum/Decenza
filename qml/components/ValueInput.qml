@@ -8,42 +8,26 @@ import Decenza
 Item {
     id: root
 
-    // Value properties
     property real value: 0
 
-    // The value this widget displays and steps from, which is `value` except
-    // while an interaction is outrunning the consumer.
-    //
-    // Nothing here ever assigns `value` — that would destroy the consumer's
-    // binding — so an adjustment is a REQUEST: valueModified is emitted and the
-    // consumer is expected to write the new value back through its binding.
-    // Consumers bound to non-notifying data cannot do that synchronously: a
-    // plain JS object, or a C++ value behind a manual version bump, leaves
-    // `value` frozen for the whole gesture. Every drag step then recomputed
-    // frozenValue + one step and overwrote the last, so a drag of ANY length
-    // moved the value exactly one step (#1894, the frame fields in
-    // ProfileEditorPage). Holding +/- froze the same way, less visibly.
-    //
-    // So the widget carries the value itself until the consumer catches up. An
-    // echo clears the flag in onValueChanged, which is why a consumer that does
-    // echo — BrewDialog and most others — behaves exactly as it did before.
+    // Nothing here assigns `value` (that would break the consumer's binding): an
+    // adjustment emits valueModified and the consumer writes `value` back. A consumer
+    // bound to non-notifying data cannot echo synchronously, so every drag step
+    // overwrote the last and a drag of any length moved one step (#1894,
+    // ProfileEditorPage frame fields). The widget carries the value until an echo
+    // (or a clamped value) arrives in onValueChanged.
     property real _pendingValue: 0
     property bool _hasPending: false
     readonly property real effectiveValue: _hasPending ? _pendingValue : value
 
-    // Authority returns to `value` the moment the consumer reports one, whether
-    // that is the value we asked for or a different one it clamped to.
     onValueChanged: _hasPending = false
 
-    // Qt sends ValueChanged for `value` itself, the bound starting value included:
-    // setting the role literal connects it before bindings run
-    // (qtdeclarative/src/quick/items/qquickaccessibleattached.cpp:479, helper :383-385). A second
-    // sender makes a screen reader repeat the value.
+    // No announce on value change: Qt already sends ValueChanged for `value`, the
+    // bound starting value included (qtdeclarative/src/quick/items/qquickaccessibleattached.cpp:479,
+    // helper :383-385). A second sender makes a screen reader repeat the value.
 
-    // Hand authority back to `value`. Called wherever an interaction starts or
-    // ends — press, popup open, commit, and every cancel. A cancel neither
-    // commits nor rolls back (valueModified has no undo), so all it can do is
-    // stop carrying a number the consumer was never told to keep.
+    // Called when an interaction starts or ends, and on every cancel. A cancel
+    // neither commits nor rolls back: valueModified has no undo.
     function _dropPending() {
         _hasPending = false
     }
@@ -62,57 +46,34 @@ Item {
     property string suffix: ""
     property string displayText: ""  // Optional override for value display
 
-    // displayText is computed by the consumer FROM `value` — a unit conversion
-    // ("2.4 mL/s" for an internal 24), or a sentinel label ("off" at 0). Either
-    // way it describes `value`, so it is only usable while `value` is what the
-    // widget is showing. While _hasPending it is describing a number the user
-    // has already dragged away from, which is how a field sitting at "off" went
-    // on reading "off" for the whole gesture. Falling back to the raw number
-    // costs an echoing consumer nothing: its echo clears _hasPending inside the
-    // emit, so displayText is in force at every repaint.
+    // displayText describes `value` (a unit conversion, or "off" at 0), so it is
+    // stale while _hasPending. An echoing consumer clears _hasPending inside the
+    // emit, so it loses nothing.
     readonly property string effectiveDisplayText: _hasPending ? "" : displayText
     property string rangeText: ""   // Optional override for range display in popup
     property string accessibleName: ""  // Optional override for accessibility announcement
     property color valueColor: Theme.textColor
     property color accentColor: Theme.primaryColor
 
-    // Scale mode - when true, uses Theme.scaledBase() for consistent size across pages
+    // When true, sizes use Theme.scaledBase() for a size consistent across pages
     property bool useBaseScale: false
 
-    // Helper to use either scaled or scaledBase based on useBaseScale property
     function sc(value) {
         return useBaseScale ? Theme.scaledBase(value) : Theme.scaled(value)
     }
 
-    // Font size for the inline value text and +/- glyphs. Defaults to sc(16) to
-    // preserve previous appearance; compact callers (e.g. status strips) can
-    // lower it so the inline value matches surrounding label text. Only affects
-    // the inline display — the full-screen popup keeps its own larger sizes.
+    // Inline value text and +/- glyphs only; the popup keeps its own sizes.
     property int valueFontPixelSize: sc(16)
 
-    // Internal dirty flag: set when valueModified is emitted, cleared by
-    // commitValue(). Ensures valueCommitted only fires when the interaction
-    // actually changed the value (e.g. tapping + when already at max emits
-    // neither signal, rather than firing an expensive BLE-write commit for a
-    // no-op adjustment).
+    // Set by valueModified, cleared by commitValue(), so a no-op interaction (+ at
+    // max) fires no BLE-write commit.
     property bool _dirtySinceCommit: false
 
-    // Signals
-    //
-    // valueModified fires on every adjustment step — every +/- click, every
-    // hold-timer tick, every drag pixel-step. Use for cheap reactions
-    // (updating local state, saving to Settings).
-    //
-    // valueCommitted fires at the END of a user interaction — release of a
-    // hold, end of a drag, single click, text-entry commit. Use for expensive
-    // actions (BLE writes, file saves) that shouldn't fire on every tick.
-    // A single tap emits both signals; a held adjustment emits valueModified
-    // per tick and valueCommitted once on release.
+    // valueModified: every step (click, hold tick, drag step), for cheap reactions.
+    // valueCommitted: once at the end of an interaction, for BLE writes and file saves.
     signal valueModified(real newValue)
     signal valueCommitted(real newValue)
 
-    // Internal helper used in place of raw root.valueModified() emission so
-    // the dirty flag is kept consistent.
     function _emitValueModified(newVal) {
         // Take the value BEFORE emitting, so an echoing consumer's write lands
         // on top of it (onValueChanged clears the flag) rather than racing it.
@@ -122,24 +83,17 @@ Item {
         _dirtySinceCommit = true
     }
 
-    // Emit valueCommitted if the interaction changed the value. Called by
-    // every release/click/drag-end/text-entry handler. No-op when nothing
-    // changed (e.g. a tap on a pinned-at-max button).
     function commitValue() {
         if (_dirtySinceCommit) {
             _dirtySinceCommit = false
             root.valueCommitted(root.effectiveValue)
         }
-        // Interaction over — `value` is authoritative again, so whatever the
-        // consumer actually stored shows through instead of the widget going on
-        // displaying a number nobody kept.
         _dropPending()
     }
 
-    // Enable keyboard focus without claiming it when the page opens.
+    // Keyboard focus without claiming it when the page opens.
     activeFocusOnTab: true
 
-    // Accessibility - expose as a slider with contextual label
     Accessible.role: Accessible.Slider
     Accessible.name: (root.accessibleName ? root.accessibleName + " " : "") +
                      (root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix))
@@ -150,11 +104,7 @@ Item {
     Accessible.onIncreaseAction: { root.adjustValue(1); root.commitValue() }
     Accessible.onDecreaseAction: { root.adjustValue(-1); root.commitValue() }
 
-    // Keyboard handling. Press fires adjustValue per key-press (including
-    // auto-repeat while held); release fires commitValue once when the
-    // physical key lifts — same contract as the +/- button MouseAreas, so
-    // BLE-bound consumers that migrated to onValueCommitted don't miss
-    // hardware-keyboard adjustments.
+    // Release commits once per physical key lift, as the +/- buttons do.
     Keys.onUpPressed: adjustValue(1)
     Keys.onDownPressed: adjustValue(-1)
     Keys.onLeftPressed: adjustValue(-1)
@@ -168,7 +118,6 @@ Item {
         (scrubberLoader.ensure() as DecenzaDialog)?.open()
     }
 
-    // Page up/down for larger steps
     Keys.onPressed: function(event) {
         if (event.key === Qt.Key_PageUp) {
             adjustValue(10)
@@ -190,7 +139,6 @@ Item {
         }
     }
 
-    // Announce value when focused (for accessibility)
     onActiveFocusChanged: {
         if (activeFocus && typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
             let text = root.accessibleName || root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + " " + root.suffix)
@@ -198,12 +146,10 @@ Item {
         }
     }
 
-    // Auto-size based on content
-    // Buttons: 24 each, margins: 2 each side, spacing: 2 each side = 56 total fixed
+    // 56 = two 24 buttons + 2 margins and 2 spacing each side
     implicitWidth: sc(56) + textMetrics.width + sc(16)
     implicitHeight: sc(36)
 
-    // Measure the text width for auto-sizing
     TextMetrics {
         id: textMetrics
         font.pixelSize: root.valueFontPixelSize
@@ -211,7 +157,7 @@ Item {
         text: root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix)
     }
 
-    // Focus indicator around the entire control
+    // Focus indicator
     Rectangle {
         anchors.fill: valueDisplay
         anchors.margins: -Theme.focusMargin
@@ -223,7 +169,6 @@ Item {
         z: -1
     }
 
-    // Compact value display
     Rectangle {
         id: valueDisplay
         anchors.fill: parent
@@ -237,7 +182,7 @@ Item {
             anchors.margins: root.sc(2)
             spacing: root.sc(2)
 
-            // Minus button - immediate response, Flickable handles scroll detection
+            // Minus button
             Rectangle {
                 Layout.preferredWidth: root.sc(24)
                 Layout.fillHeight: true
@@ -261,10 +206,7 @@ Item {
                 MouseArea {
                     id: minusArea
                     anchors.fill: parent
-                    // Tap: adjust once and commit. Hold: pressAndHold starts the
-                    // repeat timer; on release we stop the timer and commit.
-                    // onCanceled means user dragged off the button — stop without
-                    // committing since the hold repeats are what they wanted to cancel.
+                    // Cancel (dragged off the button) never commits the hold repeats.
                     onClicked: { root.adjustValue(-1); root.commitValue() }
                     onPressAndHold: decrementTimer.start()
                     onReleased: {
@@ -284,7 +226,6 @@ Item {
                 }
             }
 
-            // Value display - drag to adjust, tap to open scrubber
             Item {
                 id: valueContainer
                 Layout.fillWidth: true
@@ -311,12 +252,9 @@ Item {
                     property real startX: 0
                     property real startY: 0
                     property bool isDragging: false
-                    // Direction commitment flag: set when horizontal movement
-                    // dominates vertical past a threshold, meaning the user
-                    // intends a value drag rather than a scroll.
+                    // Set once horizontal movement dominates: a value drag, not a scroll.
                     property bool dragReady: false
-                    // Tracks any significant finger movement (horiz or vert)
-                    // so we don't open the popup for swipe gestures.
+                    // Any movement, so a swipe does not open the popup.
                     property bool hasMoved: false
                     property int currentGear: 0
 
@@ -329,7 +267,6 @@ Item {
                         currentGear = 0
                         root._dropPending()
 
-                        // Announce parameter name when touched (accessibility)
                         if (root.accessibleName && typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
                             let valueStr = root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + " " + root.suffix.trim())
                             AccessibilityManager.announce(root.accessibleName + ": " + valueStr)
@@ -340,10 +277,8 @@ Item {
                         var deltaX = mouse.x - startX
                         var deltaY = mouse.y - startY
 
-                        // Direction commitment: require horizontal movement to
-                        // dominate before activating drag. Vertical-dominant
-                        // movement passes through to ScrollView for scrolling
-                        // (preventStealing is false while dragReady is false).
+                        // Vertical-dominant movement passes through to the ScrollView
+                        // (preventStealing is false until dragReady).
                         if (!dragReady) {
                             let absX = Math.abs(deltaX)
                             let absY = Math.abs(deltaY)
@@ -354,8 +289,6 @@ Item {
                                 startY = mouse.y
                                 return
                             } else {
-                                // Track any movement so we don't open popup
-                                // for vertical swipes (which should scroll).
                                 if (absX > root.sc(5) || absY > root.sc(5)) {
                                     hasMoved = true
                                 }
@@ -363,13 +296,12 @@ Item {
                             }
                         }
 
-                        // Vertical distance from drag-start selects gear (50 px per level).
-                        // Dragging down = higher gears (x10, x100).
-                        // Dragging up = fine gear (fineStepSize) when available.
+                        // Vertical distance from drag start selects the gear, 50 px per
+                        // level: down for x10/x100, up for the fine gear.
                         var vertDist = mouse.y - startY
                         var gear
                         if (root.hasFineGear && vertDist < -root.sc(50)) {
-                            gear = -1  // Fine gear (drag up)
+                            gear = -1
                         } else {
                             gear = Math.min(2, Math.floor(Math.max(0, vertDist) / root.sc(50)))
                         }
@@ -388,20 +320,11 @@ Item {
                     }
 
                     onReleased: {
-                        // Only open popup for taps (no significant movement).
-                        // Before the dragReady guard was added, isDragging was
-                        // set for any 5px movement; now vertical-only swipes
-                        // leave isDragging false, so we also check hasMoved.
+                        // Vertical swipes leave isDragging false, hence hasMoved.
                         if (!isDragging && !hasMoved) {
                             root.openEditor()
                         }
-                        // Commit on drag release. PR Kulitorum/Decenza#782 added the
-                        // valueCommitted contract for the +/- buttons but
-                        // missed this MouseArea, so drags were updating
-                        // _dirtySinceCommit during onPositionChanged
-                        // (via _emitValueModified) without ever firing
-                        // commitValue() — silently dropping the BLE write
-                        // for every consumer that migrated to onValueCommitted.
+                        // Drags owe valueCommitted too (contract from PR Kulitorum/Decenza#782).
                         if (isDragging) {
                             root.commitValue()
                         }
@@ -411,10 +334,7 @@ Item {
                     }
 
                     onCanceled: {
-                        // Drag canceled (e.g. finger left the screen edge,
-                        // or another gesture stole focus). Don't commit —
-                        // this matches the +/- button onCanceled semantics
-                        // (treat cancel as "user changed their mind").
+                        // Never commits, as on the +/- buttons.
                         isDragging = false
                         dragReady = false
                         hasMoved = false
@@ -422,7 +342,6 @@ Item {
                     }
                 }
 
-                // Anchor point for bubble positioning (centered)
                 Item {
                     id: bubbleAnchor
                     anchors.centerIn: parent
@@ -430,7 +349,6 @@ Item {
                     height: root.sc(1)
                 }
 
-                // Floating speech bubble - rendered in overlay to be always on top
                 Loader {
                     id: bubbleLoader
                     active: valueDragArea.isDragging
@@ -445,14 +363,12 @@ Item {
                         width: bubbleRect.width
                         height: bubbleRect.height + bubbleTail.height - root.sc(3)
 
-                        // Pop-in animation
                         scale: valueDragArea.isDragging ? 1.0 : 0.5
                         opacity: valueDragArea.isDragging ? 1.0 : 0
                         transformOrigin: Item.Bottom
                         Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: 2 } }
                         Behavior on opacity { NumberAnimation { duration: 100 } }
 
-                        // Bubble body - 1.5x larger
                         Rectangle {
                             id: bubbleRect
                             width: bubbleText.width + root.sc(36)
@@ -481,7 +397,6 @@ Item {
                             }
                         }
 
-                        // Cartoon tail (triangle pointing down)
                         Canvas {
                             id: bubbleTail
                             anchors.horizontalCenter: bubbleRect.horizontalCenter
@@ -502,7 +417,6 @@ Item {
                                 ctx.fill()
                             }
 
-                            // Redraw when color changes
                             Connections {
                                 target: root
                                 function onValueColorChanged() { bubbleTail.requestPaint() }
@@ -513,7 +427,7 @@ Item {
                 }
             }
 
-            // Gear selector — rendered in overlay to the right of the widget while dragging
+            // Gear selector, right of the widget while dragging
             Loader {
                 active: valueDragArea.isDragging
                 sourceComponent: Item {
@@ -547,7 +461,7 @@ Item {
                 }
             }
 
-            // Plus button - immediate response, Flickable handles scroll detection
+            // Plus button
             Rectangle {
                 Layout.preferredWidth: root.sc(24)
                 Layout.fillHeight: true
@@ -592,8 +506,7 @@ Item {
         }
     }
 
-    // Full-width dialog with blur - same as compact but bigger. Built on first open: every
-    // ValueInput on a page carried one, built with the page (#1976).
+    // Full-screen editor, built on first open rather than with every ValueInput on the page (#1976).
     OnDemandLoader {
         id: scrubberLoader
         sourceComponent: Component {
@@ -627,23 +540,20 @@ Item {
                     color: Theme.dialogDimColor
                 }
 
-                // Content
                 Item {
                     id: popupContent
                     anchors.fill: parent
                     property int currentGear: 0
                     property bool editMode: false
-                    // Popup +/- and keyboard: honor the persisted gear
+                    // Steps in the persisted gear.
                     function adjust(steps) {
                         root.adjustValueWithStep(steps, root.gearToStep(currentGear))
                     }
 
                     Accessible.name: TranslationManager.translate("valueinput.editor.title", "Value editor")
 
-                    // Tap outside to close (exit edit mode first). When the TextInput
-                    // is in edit mode, commit the typed value instead of silently
-                    // discarding it — tapping elsewhere is a common tablet "done"
-                    // gesture. Escape in the TextInput remains an explicit discard.
+                    // Tapping outside while typing commits (a common tablet "done"
+                    // gesture); Escape is the discard.
                     MouseArea {
                         anchors.fill: parent
                         onClicked: {
@@ -655,7 +565,6 @@ Item {
                         }
                     }
 
-                    // Full-width value control - same as compact but larger
                     Rectangle {
                         id: popupControl
                         anchors.centerIn: parent
@@ -714,7 +623,6 @@ Item {
                                 }
                             }
 
-                            // Value display - draggable, double-tap to type
                             Item {
                                 id: popupValueContainer
                                 Layout.fillWidth: true
@@ -734,9 +642,7 @@ Item {
                                 Accessible.onIncreaseAction: { popupContent.adjust(1); root.commitValue() }
                                 Accessible.onDecreaseAction: { popupContent.adjust(-1); root.commitValue() }
 
-                                // Keyboard navigation — honors the selected gear.
-                                // Release fires commitValue once when the key lifts,
-                                // mirroring the +/- button contract.
+                                // Release commits once per key lift, as the +/- buttons do.
                                 Keys.onEscapePressed: scrubberPopup.close()
                                 Keys.onUpPressed: popupContent.adjust(1)
                                 Keys.onDownPressed: popupContent.adjust(-1)
@@ -763,7 +669,6 @@ Item {
                                     color: root.valueColor
                                 }
 
-                                // Keyboard entry field — shown on double-tap
                                 TextInput {
                                     id: popupTextInput
                                     anchors.centerIn: parent
@@ -776,8 +681,7 @@ Item {
                                     inputMethodHints: Qt.ImhFormattedNumbersOnly
                                     selectByMouse: true
 
-                                    // Rename from commitValue to commitText to avoid clashing
-                                    // with root.commitValue() used by release handlers above.
+                                    // Not commitValue, which would shadow root.commitValue().
                                     function commitText() {
                                         Keyboard.commit()
                                         // The editor displays ungrouped numbers. Accept either
@@ -792,10 +696,6 @@ Item {
                                             if (parsed !== root.effectiveValue) {
                                                 root._emitValueModified(parsed)
                                             }
-                                            // Typing a number is a deliberate, final adjustment.
-                                            // commitValue() only fires valueCommitted if the
-                                            // typed value differed from the prior value — typing
-                                            // the same number back is a no-op.
                                             root.commitValue()
                                             if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
                                                 AccessibilityManager.announce(root.effectiveDisplayText || (parsed.toFixed(root.decimals) + (root.suffix.trim() ? " " + root.suffix.trim() : "")))
@@ -818,7 +718,7 @@ Item {
                                     Accessible.focusable: true
                                 }
 
-                                // Underline cursor for text input
+                                // Underline cursor
                                 Rectangle {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.top: popupTextInput.bottom
@@ -841,14 +741,11 @@ Item {
 
                                     onPressed: function(mouse) {
                                         startX = mouse.x
-                                        // Offset startY so the current gear is preserved when drag begins.
-                                        // Works for all gears: gear=0 → mouse.y, gear=1 → mouse.y-50,
-                                        // gear=-1 → mouse.y+50 (because -(-1)*50 = +50).
+                                        // Offset startY so the drag begins in the current gear.
                                         startY = mouse.y - popupContent.currentGear * root.sc(50)
                                         isDragging = false
                                         root._dropPending()
 
-                                        // Announce parameter name when bubble appears (accessibility)
                                         if (root.accessibleName && typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
                                             let valueStr = root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + " " + root.suffix.trim())
                                             AccessibilityManager.announce(root.accessibleName + ": " + valueStr)
@@ -887,9 +784,7 @@ Item {
 
                                     onReleased: {
                                         isDragging = false
-                                        // Keep currentGear — it persists so +/- buttons
-                                        // and subsequent drags use the selected gear.
-                                        // Drag is always a real adjustment, so always commit.
+                                        // currentGear persists for +/- and later drags.
                                         root.commitValue()
                                     }
 
@@ -906,7 +801,6 @@ Item {
                                     }
                                 }
 
-                                // Anchor for popup bubble
                                 Item {
                                     id: popupBubbleAnchor
                                     anchors.centerIn: parent
@@ -914,7 +808,7 @@ Item {
                                     height: root.sc(1)
                                 }
 
-                                // Speech bubble for popup
+                                // Speech bubble
                                 Loader {
                                     active: popupDragArea.pressed
                                     sourceComponent: Item {
@@ -1037,7 +931,7 @@ Item {
                         }
                     }
 
-                    // Gear selector — tappable column of multipliers to the left of the control
+                    // Gear selector, left of the control
                     Column {
                         anchors.right: popupControl.left
                         anchors.rightMargin: root.sc(12)
@@ -1076,7 +970,7 @@ Item {
                         }
                     }
 
-                    // Step size indicator — shown while dragging or when a non-default gear is selected
+                    // Step size indicator
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: popupControl.y + popupControl.height + root.sc(20)
@@ -1091,7 +985,7 @@ Item {
                         color: Theme.primaryColor
                     }
 
-                    // Usage hint — shown when not dragging and at default gear
+                    // Usage hint
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: popupControl.y + popupControl.height + root.sc(20)
@@ -1101,9 +995,7 @@ Item {
                         color: Theme.textSecondaryColor
                     }
 
-                    // Range display — positioned below the step indicator / hint text to avoid overlap.
-                    // The step/hint sits at popupControl.bottom + sc(20) with up to sc(30) height,
-                    // so sc(56) keeps a clear gap below the tallest element.
+                    // Range. sc(56) clears the step/hint text (sc(20) below, up to sc(30) tall).
                     Text {
                         anchors.top: popupControl.bottom
                         anchors.topMargin: root.sc(56)
@@ -1127,15 +1019,12 @@ Item {
         var labels = ["×1", "×10", "×100"]
         if (root.hasFineGear) {
             let ratio = root.fineStepSize / root.stepSize
-            // Show as fraction: e.g., fineStepSize=1, stepSize=10 → "×0.1"
             labels.unshift("×" + ratio.toFixed(ratio < 0.1 ? 2 : 1))
         }
         return labels
     }
 
-    // Convert gear label index (from Repeater) to internal gear number.
-    // With fineGear: index 0 = gear -1, index 1 = gear 0, etc.
-    // Without fineGear: index 0 = gear 0, index 1 = gear 1, etc.
+    // With a fine gear, label index 0 is gear -1.
     function labelIndexToGear(index) {
         return root.hasFineGear ? index - 1 : index
     }
@@ -1155,8 +1044,6 @@ Item {
     function adjustValueWithStep(steps, effectiveStep) {
         var newVal = root.effectiveValue + (steps * effectiveStep)
         newVal = Math.max(root.from, Math.min(root.to, newVal))
-        // Round to fineStepSize if available (allows sub-stepSize precision),
-        // otherwise round to stepSize
         var roundTo = root.hasFineGear ? root.fineStepSize : root.stepSize
         newVal = Math.round(newVal / roundTo) * roundTo
         if (newVal !== root.effectiveValue) {

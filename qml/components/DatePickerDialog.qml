@@ -1,7 +1,4 @@
-// The MonthGrid day delegate reads this file's ids (`root`, `monthGrid`); Bound makes
-// them statically resolvable. It and the DayOfWeekRow delegate both already declare
-// their one injected role, `model`, required, so Bound cannot break role injection
-// here. (The DayOfWeekRow delegate reads no file id; it only needs its role.)
+// Bound: the day delegate reads `root` and `monthGrid`; both delegates declare `model` required.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -29,8 +26,7 @@ DecenzaDialog {
     readonly property bool _hasMinimum: DateUtils.isIsoDate(minimumIso)
     readonly property int _minimumMonthIndex: _hasMinimum
         ? parseInt(minimumIso.substring(0, 4)) * 12 + parseInt(minimumIso.substring(5, 7)) - 1 : -1
-    // Month index (year * 12 + month) of today, the last month a no-future
-    // picker can show.
+    // year * 12 + month; the last month a no-future picker can show.
     readonly property int _todayMonthIndex: new Date().getFullYear() * 12 + new Date().getMonth()
     readonly property int _shownMonthIndex: monthGrid.year * 12 + monthGrid.month
     // The day cells' accessible names, in the system's long pattern: formatting with the
@@ -40,11 +36,8 @@ DecenzaDialog {
     signal dateSelected(string dateString)
 
     function openWithDate(dateString) {
-        // Defocus any focused text field before the dialog opens. Qt Dialog records
-        // the active focus item when opening and restores it on close. If a text field
-        // has focus here, closing the dialog would restore focus to it and re-show
-        // the keyboard. Clearing focus first means there is nothing keyboard-triggering
-        // to restore.
+        // Dialog restores the prior focus item on close; a focused text field would
+        // re-show the keyboard, so clear it first.
         var overlay = Overlay.overlay
         if (overlay) {
             let win = overlay.Window.window
@@ -67,7 +60,6 @@ DecenzaDialog {
                 return
             }
         }
-        // Default to today
         var today = new Date()
         selectedDate = today
         monthGrid.month = today.getMonth()
@@ -83,10 +75,7 @@ DecenzaDialog {
         }
     }
 
-    // When the dialog closes, Qt restores focus to whatever was focused before it opened
-    // (e.g. the date text field the user clicked before tapping the calendar button).
-    // Restoring focus to a TextField automatically shows the keyboard. Hide it here —
-    // the user just used a picker and does not want to type.
+    // Restored focus on a TextField re-shows the keyboard; the user just used a picker.
     onClosed: Qt.callLater(function() { Keyboard.hide() })
 
     background: Rectangle {
@@ -112,9 +101,7 @@ DecenzaDialog {
             horizontalAlignment: Text.AlignHCenter
         }
 
-        // Header with year + month navigation. The double-chevron buttons jump a
-        // whole year so the user need not tap through twelve months to reach a
-        // past roast/freeze date — a win for sighted and screen-reader users alike.
+        // Year and month navigation; the double chevrons jump a year.
         RowLayout {
             Layout.fillWidth: true
             Layout.margins: Theme.scaled(12)
@@ -206,7 +193,6 @@ DecenzaDialog {
             }
         }
 
-        // Calendar grid
         MonthGrid {
             id: monthGrid
             Layout.fillWidth: true

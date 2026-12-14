@@ -1,20 +1,15 @@
 import QtQuick
 import Decenza
 
-// CRT screen-surface overlay: thin scanlines drawn on top of the ENTIRE screen
-// (including status bar, dialogs, etc.) for the authentic CRT look.
-// The heavy effects (bloom, chromatic aberration, noise, vignette, jitter) are
-// handled by the GPU shader via layer.effect on pageStack (CrtShaderEffect).
-// This overlay just adds the "glass surface" feel.
+// Scanlines over the ENTIRE screen, status bar and dialogs included. The other CRT effects
+// are CrtShaderEffect, on the pageStack only.
 
 Item {
     id: crtRoot
     anchors.fill: parent
     visible: Settings.theme.activeShader === "crt"
-    enabled: false  // Pass through all input events
+    enabled: false  // pass input through
 
-    // ── Scanlines: repeating semi-transparent horizontal bars ──
-    // Drawn on top of everything for consistent CRT look across all UI
     Canvas {
         id: scanlines
         anchors.fill: parent

@@ -2,36 +2,23 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Live, scaled-down preview of the home screen built from the current layout
-// configuration. Mirrors the real StatusBar.qml + IdlePage.qml structure (same
-// zone components, margins, offsets, colors, and the lower-mid-bar height gate)
-// at the device reference size (960x600), then scales to fit, so what you see
-// matches what ships.
-//
-// The shared service publishes layoutConfiguration and its readers re-evaluate
-// from that snapshot when another client changes the layout.
+// Mirrors StatusBar.qml + IdlePage.qml (zone components, margins, offsets, colors, the
+// lower-mid-bar height gate) at the 960x600 reference size, then scales to fit.
 Item {
     id: previewRoot
     clip: true
 
-    // Background shown behind the mockup — a preset id or an image URL. Both
-    // default to the real saved setting so every plain `LayoutPreview {}` (e.g.
-    // SettingsLayoutTab's layout-only preview) automatically matches what the
-    // actual idle screen looks like. BackgroundPickerDialog overrides them with
-    // the currently highlighted (not yet saved) candidate while picking — an
-    // explicit binding at the instantiation site always wins over this default.
+    // Default to the saved setting; BackgroundPickerDialog binds the highlighted,
+    // unsaved candidate instead.
     property url backgroundImageSource: Settings.theme.backgroundImageUrl
     property string backgroundPresetSource: Settings.theme.backgroundPreset
     property string backgroundPatternSource: Settings.theme.backgroundPattern
-    // The last shot's chart. A bool rather than an id: which of the two entries is chosen
-    // only affects the RENDER, and the preview draws the already-rendered image.
+    // A bool, not an id: the choice only affects the render, and the preview draws the
+    // already-rendered image.
     property bool backgroundShotSource: Settings.theme.backgroundSource === "shot"
 
-    // The chooser previews a candidate that has not been applied, so Theme's own derived
-    // values still describe the CURRENT background. Drawing the mockup with those made the
-    // preview lie outright: highlighting a pale colour showed a pale page carrying the
-    // dark theme's bars and white text, which is not what Apply produces. Derive from the
-    // candidate instead, and fall back to Theme when there is none.
+    // Theme still describes the CURRENT background while the chooser previews an unapplied
+    // one, so derive the mockup's colours from the candidate.
     readonly property var _derived: backgroundPresetSource.length > 0
         ? Settings.theme.deriveColorsFor(backgroundPresetSource)
         : ({})
@@ -39,8 +26,7 @@ Item {
     readonly property color _previewText: _derives ? _derived.text : Theme.textColor
     readonly property color _previewSurface: _derives ? _derived.surface : Theme.surfaceColor
     readonly property color _previewBottomBar: _derives ? _derived.surface : Theme.bottomBarColor
-    // Chips and tiles the widgets draw, so they do not stay on the applied theme's fill
-    // while their text follows the candidate — which reads worse than either alone.
+    // Chips and tiles, so their fill follows the candidate along with their text.
     readonly property color _previewFill: _derives ? _derived.actionTile : "transparent"
 
     readonly property var _cfg: LayoutService.layoutConfiguration
@@ -58,8 +44,6 @@ Item {
                         parent.height / Math.max(1, height))
         transformOrigin: Item.Center
 
-        // Same renderer the real page background uses, so the preview cannot drift
-        // from the result.
         BackgroundSurface {
             anchors.fill: parent
             presetId: previewRoot.backgroundPresetSource
@@ -78,9 +62,7 @@ Item {
             property string _style: previewRoot._opt("statusBar", "style", "standard")
             property color _opaqueColor: _style !== "standard" ? Theme.zoneBackgroundColor(_style)
                                                               : previewRoot._previewSurface
-            // Mirrors StatusBar.qml's scrim so the preview matches what ships. Keyed on
-            // Theme.glassChrome like the real bar — an image-path test here meant the
-            // preview ignored the glass switch and the colour presets entirely.
+            // StatusBar.qml's scrim.
             color: Theme.glassChrome ? Theme.chromeFill(_opaqueColor) : _opaqueColor
 
             LayoutBarZone {
@@ -193,8 +175,7 @@ Item {
                 }
             }
 
-            // Lower-mid bar (full-width band above the bottom bar, height-gated).
-            // Auto-grows to fit large item-size, matching IdlePage.
+            // Lower-mid bar: height-gated, grows to fit large item-size, as in IdlePage.
             property real lowerMidFullHeight: Math.max(Theme.scaled(82), lmbPreviewZone.implicitHeight)
             property bool lowerMidVisible: previewRoot._items("lowerMidBar").length > 0
                 && (height - Theme.bottomBarHeight - lowerMidFullHeight) >= Theme.scaled(220)
@@ -233,11 +214,8 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                // Auto-grow to fit large item-size, matching IdlePage.
                 height: Math.max(Theme.bottomBarHeight, blPreviewZone.implicitHeight, brPreviewZone.implicitHeight)
-                // Mirrors IdlePage's bottom bar so the preview matches what ships:
-                // neutral surface scrim when the glass chrome is on (like StatusBar and
-                // the cards), otherwise the standard bottom-bar hue.
+                // IdlePage's bottom bar.
                 color: Theme.glassChrome ? Theme.chromeFill(previewRoot._previewSurface)
                                          : previewRoot._previewBottomBar
                 // opacity < 1 forces the scrim through the alpha pass (see

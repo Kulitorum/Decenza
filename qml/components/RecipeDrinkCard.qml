@@ -5,9 +5,9 @@ import QtQuick.Layouts
 import Decenza
 import "RecipeCardText.js" as RecipeCardText
 
-// Native adapter for the service-free RecipeDrinkCardView. This retains the
-// existing native profile, translation, image-cache, and shot-plan behavior;
-// the browser host feeds the same view from its HTTP recipe rows.
+// Native adapter for the service-free RecipeDrinkCardView (profile, translation,
+// image cache, shot plan); the browser host feeds the same view from its HTTP
+// recipe rows.
 Item {
     id: card
 

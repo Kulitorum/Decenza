@@ -1,11 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Theme- and backend-neutral view used by EquipmentSummary and by the Wasm
-// feasibility screen. Callers provide already translated/formatted strings and
-// explicit typography/colors; this component owns the production line order,
-// wrapping, visibility and elision behavior without reaching into Decenza's
-// native singletons.
+// Theme- and backend-neutral, for EquipmentSummary and the Wasm feasibility screen: callers
+// pass translated strings, fonts and colours; this owns line order, wrapping and elision.
 ColumnLayout {
     id: view
 
@@ -16,8 +13,6 @@ ColumnLayout {
     property string basketLineRichText: ""
     property string puckPrepLineRichText: ""
 
-    // Typed visual inputs keep this component usable in a standalone QML module
-    // while the native EquipmentSummary supplies the app's Theme values.
     property font bodyFont
     property font labelFont
     property font captionFont
@@ -72,8 +67,6 @@ ColumnLayout {
         Accessible.ignored: true
     }
 
-    // Keep separate basket and puck-prep details after the grinder identity
-    // and dial-in line.
     Text {
         Layout.fillWidth: true
         visible: view.basketLineRichText.length > 0

@@ -1,5 +1,5 @@
 // Bound: the Loader components below read this file's ids. No Repeater or delegate here, and
-// modelData is a declared property (LayoutWidgetItem.qml:24), not an injected role.
+// modelData is a declared property (LayoutWidgetItem.qml:13), not an injected role.
 pragma ComponentBehavior: Bound
 import QtQuick
 import Decenza
@@ -7,8 +7,6 @@ import Decenza
 LayoutWidgetItem {
     id: root
 
-    // Extract screensaver subtype from the layout item type string
-    // e.g. "screensaverFlipClock" -> "flipclock"
     readonly property string screensaverSubtype: {
         var type = modelData.type || ""
         if (type === "screensaverFlipClock") return "flipclock"
@@ -43,11 +41,11 @@ LayoutWidgetItem {
         }
     }
 
-    // Flip clock scale: 0.0 = small (fit width), 1.0 = large (fit height)
+    // 0.0 = small (fit width), 1.0 = large (fit height)
     readonly property real clockScale: typeof modelData.clockScale === "number" ? modelData.clockScale : 1.0
-    // Shot map width: 1.0 = standard, 1.7 = wide
+    // 1.0 = standard, 1.7 = wide
     readonly property real mapScale: typeof modelData.mapScale === "number" ? modelData.mapScale : 1.0
-    // Shot map background: "" = use global, "dark", "bright", "satellite"
+    // "" = use global, "dark", "bright", "satellite"
     readonly property string mapTexture: typeof modelData.mapTexture === "string" ? modelData.mapTexture : ""
     readonly property bool isFlipClock: screensaverSubtype === "flipclock"
     property string pendingScreensaverTypeRequest: ""
@@ -86,15 +84,14 @@ LayoutWidgetItem {
             anchors.bottomMargin: Theme.spacingSmall
             clip: true
             implicitWidth: {
-                // Width based on the clock's aspect ratio scaled to bar height
                 var h = Theme.bottomBarHeight - Theme.spacingSmall * 2
                 if (root.isFlipClock) return h * 2.5
                 if (root.screensaverSubtype === "shotmap") return h * 1.5 * root.mapScale
                 return h * 1.5
             }
 
-            // Flip Clock preview — use Loader to destroy text nodes when not visible,
-            // preventing stale QSGDefaultGlyphNode updates on the render thread
+            // A Loader destroys the text nodes when hidden, preventing stale
+            // QSGDefaultGlyphNode updates on the render thread.
             Loader {
                 id: compactFlipLoader
                 anchors.centerIn: parent
@@ -108,14 +105,13 @@ LayoutWidgetItem {
                 }
             }
 
-            // Attractor preview
             StrangeAttractorScreensaver {
                 anchors.fill: parent
                 visible: root.screensaverSubtype === "attractor"
                 running: visible && compactContent.visible
             }
 
-            // Pipes preview (Quick3D) — only create when compact to avoid duplicate View3D
+            // Active only when compact, to avoid a duplicate View3D
             Loader {
                 id: compactPipesLoader
                 anchors.fill: parent
@@ -130,7 +126,7 @@ LayoutWidgetItem {
                 }
             }
 
-            // Shot Map preview — only create when compact to avoid duplicate instances
+            // Active only when compact, to avoid duplicate instances
             Loader {
                 id: compactShotMapLoader
                 anchors.fill: parent
@@ -143,7 +139,7 @@ LayoutWidgetItem {
                 }
             }
 
-            // Fallback when Quick3D not available
+            // Fallback without Quick3D
             Rectangle {
                 anchors.fill: parent
                 color: "#333333"
@@ -174,7 +170,6 @@ LayoutWidgetItem {
         implicitWidth: Theme.scaled(200)
         implicitHeight: Theme.scaled(120)
 
-        // Black background (hidden for flip clock which is transparent)
         Rectangle {
             anchors.fill: parent
             color: "#000000"
@@ -182,19 +177,17 @@ LayoutWidgetItem {
             visible: !root.isFlipClock
         }
 
-        // Live screensaver preview
+        // Live preview
         Item {
             anchors.fill: parent
             anchors.margins: root.isFlipClock ? 0 : 1
             clip: true
 
-            // Flip Clock — use Loader to destroy text nodes when not visible,
-            // preventing stale QSGDefaultGlyphNode updates on the render thread
+            // Loader for the same reason as the compact flip clock
             Loader {
                 id: fullFlipLoader
                 anchors.centerIn: parent
-                // Virtual size makes the clock exactly fill the widget width
-                // cardWidth = parent.width / 5.04; virtual dims ensure that's what min() returns
+                // Virtual size so the clock's cardWidth (parent.width / 5.04) wins its min()
                 width: parent.width / 0.756
                 height: parent.width / 1.764
                 active: root.isFlipClock && !root.isCompact
@@ -205,14 +198,13 @@ LayoutWidgetItem {
                 }
             }
 
-            // Strange Attractor — direct component (always available, no Quick3D)
             StrangeAttractorScreensaver {
                 anchors.fill: parent
                 visible: root.screensaverSubtype === "attractor"
                 running: visible && fullContent.visible
             }
 
-            // 3D Pipes — by URL: PipesScreensaver is only in the module when Quick3D is
+            // By URL: PipesScreensaver is only in the module when Quick3D is
             Loader {
                 id: fullPipesLoader
                 anchors.fill: parent
@@ -226,7 +218,6 @@ LayoutWidgetItem {
                 }
             }
 
-            // Shot Map (flat map works without Quick3D)
             Loader {
                 id: fullShotMapLoader
                 anchors.fill: parent
@@ -239,7 +230,7 @@ LayoutWidgetItem {
                 }
             }
 
-            // Fallback when Quick3D not available
+            // Fallback without Quick3D
             Text {
                 anchors.centerIn: parent
                 visible: !root.canRender
@@ -250,7 +241,6 @@ LayoutWidgetItem {
             }
         }
 
-        // Tap overlay to activate full-screen screensaver
         AccessibleTapHandler {
             anchors.fill: parent
             accessibleName: TranslationManager.translate("layout.accessible.activateScreensaver", "Activate %1 screensaver").arg(root.displayLabel)

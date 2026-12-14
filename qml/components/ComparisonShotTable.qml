@@ -1,5 +1,4 @@
-// Every delegate below declares the roles it reads as required properties, so Bound
-// cannot break role injection, and it lets them reach `root` statically.
+// Bound: every delegate declares its roles required and reads `root`.
 pragma ComponentBehavior: Bound
 
 import QtQuick

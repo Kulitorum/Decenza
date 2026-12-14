@@ -1,6 +1,5 @@
 // `layer.effect` declares an inline component, so this file's ids are not statically
-// resolvable inside it without this pragma. No delegate in this file takes an injected
-// model role, so no `required property` is needed -- see ThemedIcon.qml for the same case.
+// resolvable inside it without this pragma. No delegates here, so no `required property`.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -13,8 +12,7 @@ LayoutWidgetItem {
 
 
     // Compact only: in a centre zone this type is compiled to CustomItem
-    // (LayoutItemDelegate.isCompiled), so this file is never loaded with
-    // isCompact false. The full-mode branch it used to carry rendered nowhere.
+    // (LayoutItemDelegate.isCompiled).
     implicitWidth: compactContent.implicitWidth
     implicitHeight: compactContent.implicitHeight
 
@@ -62,13 +60,9 @@ LayoutWidgetItem {
             accessibleDescription: LayoutActions.gestureHint(root.modelData)
             supportDoubleClick: LayoutActions.hasGesture(root.modelData, "doubleclickAction")
             onAccessibleClicked: root.goToHistory()
-            // Tap already opens the page, so BOTH gestures are free to override.
-            //
             // Gated, not `true`: this widget reserves no destination
-            // (gestureReservedDestination(), settings_network.cpp), so the release tap is
-            // the ONLY route to its page -- and a long press that starts the timer
-            // swallows that tap whether or not it dispatches anything. Unset therefore
-            // has to leave the timer alone. See AccessibleTapHandler.supportLongPress.
+            // (gestureReservedDestination(), layoutcatalog.cpp), so the tap is the ONLY route
+            // to its page, and a started long-press timer swallows that tap even when unset.
             supportLongPress: !!(root.modelData && root.modelData.longPressAction)
             onAccessibleLongPressed: LayoutActions.runGesture(root.modelData, "longPressAction", null)
             onAccessibleDoubleClicked: LayoutActions.runGesture(root.modelData, "doubleclickAction", null)

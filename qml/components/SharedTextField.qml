@@ -7,14 +7,12 @@ TextField {
 
     required property FormControlStyle controlStyle
 
-    // Custom placeholder that disappears on focus/text (no floating animation).
+    // Disappears on focus or text, with no floating animation.
     property string placeholder: ""
-    // Explicit accessible name (overrides placeholder for screen readers).
+    // Overrides placeholder for screen readers.
     property string accessibleName: ""
-    // Field fill — defaults to the host's inset background.
     property color fieldColor: controlStyle.insetBackgroundColor
 
-    // The host decides whether screen-reader activation needs special handling.
     property bool accessibilityMode: false
     readonly property bool _accessibilityMode: accessibilityMode
     property bool _a11yActivated: false
@@ -22,8 +20,7 @@ TextField {
     signal keyboardShowRequested()
     signal keyboardHideRequested()
 
-    // Bind subproperties so existing native callers can override font.bold,
-    // font.pixelSize or font.family without competing with a whole-font binding.
+    // Subproperties, so callers can override one without competing with a whole-font binding.
     font.family: controlStyle.font.family
     font.pixelSize: controlStyle.font.pixelSize
     font.bold: controlStyle.font.bold
@@ -33,16 +30,14 @@ TextField {
     placeholderText: ""  // Disable Material's floating placeholder.
     activeFocusOnTab: true
 
-    // Accessibility: expose as editable text with label and current value.
     Accessible.role: Accessible.EditableText
     Accessible.name: accessibleName || placeholder || placeholderText
     // Never hand a masked password to a screen reader.
     Accessible.description: echoMode === TextInput.Normal ? text : ""
     Accessible.focusable: true
 
-    // In accessibility mode, double-tap is the deliberate activation gesture.
-    // Show the keyboard only then — not when TalkBack explore-by-touch gives focus.
-    // Non-accessibility mode: still activate the field so VoiceOver/switch-access work.
+    // In accessibility mode only this double-tap shows the keyboard, not TalkBack
+    // explore-by-touch focus.
     Accessible.onPressAction: {
         if (control._accessibilityMode)
             control._a11yActivated = true
@@ -74,17 +69,16 @@ TextField {
         }
     }
 
-    // Disable Material's floating label completely.
+    // Disables Material's floating label.
     Material.containerStyle: Material.Outlined
 
-    // Explicit padding. The 8px insets land the implicit height at ~36 to match
-    // the app field standard (ValueInput / SuggestionField / StyledComboBox).
+    // The 8px insets land the implicit height at ~36, matching ValueInput,
+    // SuggestionField and StyledComboBox.
     leftPadding: controlStyle.scaled(12)
     rightPadding: controlStyle.scaled(12)
     topPadding: controlStyle.scaled(8)
     bottomPadding: controlStyle.scaled(8)
 
-    // Default: dismiss keyboard on Enter (can be overridden with Keys handlers).
     Keys.onReturnPressed: function(event) {
         control.focus = false
         control.keyboardHideRequested()
@@ -96,7 +90,6 @@ TextField {
 
     background: Rectangle {
         color: control.fieldColor
-        // Match ValueInput's rounding.
         radius: control.controlStyle.scaled(8)
         border.color: control.activeFocus ? control.controlStyle.primaryColor
                                           : control.controlStyle.textSecondaryColor

@@ -1,6 +1,5 @@
 import QtQml
 
-// Graph-specific user choices passed to the shared presentation component.
 QtObject {
     property bool advancedMode: false
     property string rightAxisMode: "temperature"

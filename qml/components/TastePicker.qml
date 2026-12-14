@@ -8,40 +8,32 @@ import QtQuick.Layouts
 import Decenza
 
 /**
- * TastePicker — tap-only capture of the two dial-in taste axes the shot curve
- * can't reveal, plus overall rating. Fully text-free. Shared by the AI taste
- * intake dialog (ConversationOverlay) and the post-shot review page, so there is
- * exactly one taste UI. See add-ai-taste-intake.
+ * The one taste UI, shared by the AI taste intake dialog and the post-shot review
+ * page (add-ai-taste-intake). Tapping a selected chip clears it.
  *
- *   Extraction : Sour · Balanced · Bitter   → tasteBalance ("sour"|"balanced"|"bitter"|"")
- *   Body       : Thin · Medium · Heavy       → tasteBody    ("thin"|"medium"|"heavy"|"")
- *   Overall    : RatingInput (25/50/75/100)  → overall (0 = unset)
- *
- * Each row is optional and shown only when its `show*` flag is true (callers set
- * these from "is this axis still unset?"). Tapping a selected chip clears it.
+ *   tasteBalance: "sour"|"balanced"|"bitter"|""
+ *   tasteBody:    "thin"|"medium"|"heavy"|""
+ *   overall:      RatingInput 25/50/75/100, 0 = unset
  */
 ColumnLayout {
     id: root
 
-    // Current values ("" / 0 = unset). Two-way: callers bind and read these.
+    // Two-way: callers bind and read these.
     property string tasteBalance: ""
     property string tasteBody: ""
     property int overall: 0
 
-    // Row visibility — callers pass "only show what's unfilled".
     property bool showExtraction: true
     property bool showBody: true
     property bool showOverall: true
 
-    // Emitted on a user tap (not on programmatic binding changes) so callers can
-    // persist immediately.
+    // User taps only, not binding changes, so callers can persist immediately.
     signal tasteBalanceModified(string value)
     signal tasteBodyModified(string value)
     signal overallModified(int value)
 
     spacing: Theme.spacingMedium
 
-    // Hidden Tr instances so chip/label text resolves through TranslationManager.
     Tr { id: trExtraction; key: "tasteIntake.extraction"; fallback: "Taste"; visible: false }
     Tr { id: trBody;       key: "tasteIntake.body";       fallback: "Body"; visible: false }
     Tr { id: trOverall;    key: "tasteIntake.overall";    fallback: "Overall"; visible: false }
@@ -104,7 +96,7 @@ ColumnLayout {
         }
     }
 
-    // ---- Overall row (reuses RatingInput — no parallel rating widget) ----
+    // ---- Overall row ------------------------------------------------------
     ColumnLayout {
         Layout.fillWidth: true
         visible: root.showOverall
@@ -127,7 +119,7 @@ ColumnLayout {
         }
     }
 
-    // Extraction chip: sets tasteBalance (toggles off if re-tapped).
+    // Extraction chip
     Component {
         id: chipComponent
         TasteChip {
@@ -140,7 +132,7 @@ ColumnLayout {
         }
     }
 
-    // Body chip: sets tasteBody (toggles off if re-tapped).
+    // Body chip
     Component {
         id: bodyChipComponent
         TasteChip {
@@ -153,9 +145,7 @@ ColumnLayout {
         }
     }
 
-    // Shared icon+label chip card. Card style mirrors the recipe wizard's
-    // selectable option cards: border-highlighted (not filled) when selected,
-    // with a subtle primary tint and the icon/label tinted to the primary color.
+    // Mirrors the recipe wizard's selectable option cards.
     component TasteChip: Rectangle {
         id: chip
         required property var modelData

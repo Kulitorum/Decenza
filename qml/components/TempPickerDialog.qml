@@ -7,21 +7,9 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
-// Value picker opened from the temperatureQuickSelect layout widget. Lists the
-// brew temperatures the widget generated (current ±5 steps, clamped to the brew
-// range) and applies the tapped value by emitting its Celsius value. A plain
-// VALUE picker — not a preset editor; the value-picker sibling of
-// GrindPickerDialog (a plain tap-a-row list rather than Tumbler wheels, no shared
-// code).
-//
-// The list (`rows`) is computed by the item; each row is
-// { value: <Celsius double>, label: <display string>, isCurrent: bool },
-// ordered cool -> hot (ascending Celsius). The emitted value is CELSIUS (the
-// internal/stored unit); labels are already in the user's display unit.
-//
-// Roots at DecenzaDialog (the shared dialog base every dialog in the app uses),
-// not QtQuick.Controls Dialog: the app base keeps AOT compilation and the app's
-// dialog theming (dim, enter/exit transitions). See DecenzaDialog.qml.
+// Value picker for the temperatureQuickSelect widget, which computes `rows`.
+// DecenzaDialog rather than Controls Dialog keeps AOT compilation and the app's
+// dialog theming.
 DecenzaDialog {
     id: root
     parent: Overlay.overlay
@@ -33,10 +21,10 @@ DecenzaDialog {
     closePolicy: Dialog.CloseOnEscape | Dialog.CloseOnPressOutside
     padding: 0
 
-    // [{ value: double (Celsius), label: string, isCurrent: bool }] — cool -> hot.
+    // [{ value: double (Celsius), label: string (display unit), isCurrent: bool }], ascending.
     property var rows: []
 
-    // Emits the picked temperature in CELSIUS (the internal/stored unit).
+    // Celsius, the stored unit.
     signal valuePicked(double value)
 
     background: Rectangle {
@@ -78,7 +66,7 @@ DecenzaDialog {
                 }
             }
 
-            // --- Cooler end label (top: rows ascend, so lowest = coolest is first). ---
+            // --- Cooler end label ---
             Text {
                 visible: root.rows.length > 2
                 Layout.fillWidth: true

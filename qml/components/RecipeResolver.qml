@@ -1,13 +1,10 @@
 import QtQuick
 import Decenza
 
-// Live-resolves a recipe's identity map by id (add-recipes), shared by the shot
-// pages' recipe cards. A shot-linked recipe can only be archived, never deleted,
-// so the row always resolves. Feed `sourceRecipeId` from the shot (e.g.
-// shotData.recipeId || -1); read the resolved map from `recipe` (empty ({})
-// until it lands, and whenever there is no recipe). `_resolvedId` guards against
-// re-requesting — binding sourceRecipeId to the shot means this only reacts when
-// the id actually changes, not on every shot reassignment. Non-visual.
+// Live-resolves a recipe's identity map by id (add-recipes). A shot-linked recipe
+// can only be archived, never deleted, so the row always resolves. `recipe` is ({})
+// until it lands and when there is no recipe. `_resolvedId` makes only a real id
+// change re-request, not every shot reassignment.
 Item {
     id: resolver
     property int sourceRecipeId: -1

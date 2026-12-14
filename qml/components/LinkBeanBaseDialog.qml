@@ -3,13 +3,9 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
-// Lightweight "Link to Bean Base" for a SINGLE shot: search the canonical
-// database, pick the matching coffee, and hand the entry back to the caller —
-// which writes only that shot's bean-base snapshot. Unlike ChangeBeansDialog
-// this creates no inventory bag and never touches the active bag; it is the
-// metadata-enrichment path for a (historical) shot whose bean simply isn't
-// linked to Bean Base yet. The heavyweight Change Beans dialog remains the
-// path for actually creating or re-pointing a bag.
+// "Link to Bean Base" for a SINGLE shot: pick the canonical coffee and hand it
+// back; the caller writes only that shot's bean-base snapshot. Unlike
+// ChangeBeansDialog it creates no bag and never touches the active bag.
 DecenzaDialog {
     id: root
     parent: Overlay.overlay
@@ -19,10 +15,10 @@ DecenzaDialog {
     closePolicy: Dialog.CloseOnEscape
     padding: 0
 
-    // Seed query (roaster + coffee) prefilled into the search line on open.
+    // Roaster + coffee, prefilled and searched on open.
     property string seedQuery: ""
 
-    // Emitted with the picked canonical entry (Bean Base blob-shaped keys).
+    // `entry` has Bean Base blob-shaped keys.
     signal entryPicked(var entry)
 
     function openWith(query) {
@@ -31,9 +27,6 @@ DecenzaDialog {
     }
 
     onOpened: {
-        // Prefill the search line with the shot's coffee and run it, so the
-        // matching results are one tap away — the user shouldn't have to type
-        // a name the shot already knows.
         linkBar.prefillAndSearch(root.seedQuery)
     }
 
@@ -92,8 +85,7 @@ DecenzaDialog {
                 }
             }
 
-            // Subtitle: make the "no bag created" contract explicit so this
-            // never surprises the way the full Change Beans flow did.
+            // Subtitle: states that no bag is created.
             Tr {
                 Layout.fillWidth: true
                 Layout.leftMargin: Theme.scaled(20)

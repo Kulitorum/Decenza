@@ -1,8 +1,6 @@
-// The bean-search results delegate and the manual-entry Component read this file's ids
-// (`root`, `resultsList`, `canonicalPreviewPopup`); Bound makes them statically
-// resolvable. The delegate declares both injected roles it uses, `model` and `index`,
-// required in the same edit -- without that, Bound stops role injection and every
-// search result renders blank at RUNTIME, silently.
+// The results delegate and the manual-entry Component read `root`, `resultsList` and
+// `canonicalPreviewPopup`; Bound makes them resolvable. The delegate must declare its
+// injected roles (`model`, `index`) required, or every result renders blank at runtime.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -12,15 +10,12 @@ import Decenza
 import "BagName.js" as BagName
 import "DateUtils.js" as DateUtils
 
-// Unified "Change Beans" dialog (bean-bag-inventory): one ranked search across
-// inventory bags (Tier 0), Bean Base canonical, and the local shot history,
-// followed by a Bag Details form for non-inventory picks. Selection semantics
-// depend on `context`:
+// "Change Beans" (bean-bag-inventory): one ranked search across inventory bags,
+// Bean Base canonical and shot history, then a Bag Details form for non-inventory
+// picks. By `context`:
 //   "brew" / "inventory" / "idle"  ->  set BagService.activeBagId
 //   "postShot" / "historicalShot"  ->  rewrite only that shot's snapshot
-//
-// Extra entry point (bag inventory page): openForEdit(bag) updates the same
-// bag row in place.
+// openForEdit(bag) updates a bag row in place.
 DecenzaDialog {
     id: root
     parent: Overlay.overlay
@@ -51,12 +46,9 @@ DecenzaDialog {
     // A history pick places the bean in a finished bag, so the bag's own dose,
     // yield and notes would be discarded: the form does not offer them.
     readonly property bool formHasBagOnlyFields: !(context === "historicalShot" && formMode !== "edit")
-    // Bag kind (add-recipe-wizard-tea): stamped by the entry point ("Bag of
-    // Coffee" / "Bag of Tea" / edit's bag row) and immutable after creation.
-    // Tea mode is SUBTRACTION over the coffee form: the Visualizer canonical
-    // lane is suppressed (coffee-only database), identity labels read
-    // Brand/Tea, and roast level + canonical-link affordances
-    // are hidden. URL + Get info + photo + weight fields stay.
+    // Bag kind (add-recipe-wizard-tea): set by the entry point, immutable after
+    // creation. Tea is subtraction over the coffee form: no Visualizer canonical
+    // lane (coffee-only database), no roast level or canonical link.
     property string bagKind: "coffee"
     readonly property bool isTea: bagKind === "tea"
     property int editBagId: -1
@@ -100,9 +92,8 @@ DecenzaDialog {
     property bool fLinkDirty: false
     property string fDose: ""         // text form; "" = unset
     property string fYield: ""
-    // Yield anchor (add-yield-ratio-anchor): the bag's own yield is a spec —
-    // a fixed weight OR a ratio of the dose, never both. Whichever field was
-    // last edited is the anchor; the other shows derived and dimmed.
+    // Yield anchor (add-yield-ratio-anchor): a fixed weight OR a ratio of the
+    // dose. The last-edited field is the anchor; the other is derived.
     property string fYieldRatio: ""   // text form; "" = unset
     property string fYieldAnchor: "none"   // "none" | "absolute" | "ratio"
     function syncDerivedBagYield() {
@@ -119,18 +110,14 @@ DecenzaDialog {
     property bool fFreeze: false
     property string fFrozenDate: ""
     property string fDefrostDate: ""
-    // Out-of-freezer storage lifecycle. storageHint is the PLAN for how beans
-    // are kept when not in the freezer ("" = unset); openedDate marks the
-    // current portion leaving airtight storage — a different event from
-    // defrostDate (leaving the freezer), on a different axis. NEITHER is
-    // freeze-gated: a frozen bag carries a plan for when it is thawed, and a
-    // thawed portion can then be opened. frozenDate alone decides frozen-ness.
+    // storageHint is the plan for beans out of the freezer ("" = unset);
+    // openedDate marks the portion leaving airtight storage, a different event
+    // from defrostDate. Neither is freeze-gated; frozenDate alone decides frozen-ness.
     property string fStorageHint: ""
     property string fOpenedDate: ""
 
-    // Bean details (add-bag-detail-editing): the descriptive working keys of
-    // the beanBaseData blob, editable for linked and manual bags alike. A
-    // canonical link prefills them and shows a badge — it never locks a field.
+    // Bean details (add-bag-detail-editing): working keys of the beanBaseData
+    // blob. A canonical link prefills them; it never locks a field.
     property string fOrigin: ""
     property string fRegion: ""
     property string fFarm: ""
@@ -143,10 +130,9 @@ DecenzaDialog {
     property string fPlaceOfPurchase: ""
     property string fTastingNotes: ""
     property string fLink: ""
-    // Tea detail keys (add-recipe-wizard-tea): the tea vocabulary of the same
-    // blob — shown instead of the coffee-only fields when isTea. brewTempC /
-    // leafGramsPer100Ml seed the recipe wizard, so they must land in the blob
-    // (string form; extraction normalizes to Celsius / per-100ml numbers).
+    // Tea detail keys (add-recipe-wizard-tea). brewTempC / leafGramsPer100Ml seed
+    // the recipe wizard, so they must land in the blob (extraction normalizes
+    // them to Celsius / per-100ml).
     property string fTeaType: ""
     property string fGarden: ""
     property string fCultivar: ""
@@ -155,64 +141,50 @@ DecenzaDialog {
     property string fLeafRatio: ""
     property string fSteepTime: ""
     property bool detailsExpanded: false
-    // Product URL when the form opened; a URL changed to a NON-EMPTY value on
-    // save re-resolves the bag image (the cached og:image pixels describe the
-    // old page). Clearing the URL keeps the cached image — there is nothing
-    // to re-resolve from.
+    // Product URL when the form opened; changing it to a non-empty value
+    // re-resolves the bag image on save. Clearing it keeps the cached image.
     property string _openedLink: ""
-    // "Get info from page": fetch the product page's text and have the
-    // configured AI extract bean details, filling only EMPTY fields. Gated on
-    // an AI provider being configured (the button hides otherwise).
+    // "Get info from page": the configured AI extracts bean details from the
+    // product page, filling only EMPTY fields.
     property bool fetchingInfo: false
     property string infoStatus: ""
-    // Stage-2 product photo URL for a bag being CREATED — the cache key is
-    // the row id, which doesn't exist until onBagCreated.
+    // Product photo URL for a bag being CREATED: the cache key is the row id,
+    // which doesn't exist until onBagCreated.
     property string _extractedImageUrl: ""
     // What the last extraction REPLACED (not merely filled): [{field, from, to}].
     property var _extractionCorrections: []
-    // Last rung of the ladder: a product page the configured AI found for a bag
-    // that has no URL by any deterministic route. A SUGGESTION until the user
-    // accepts it — a model's guess written into `link` would be read as fact by
-    // the photo chain, the extraction, and every shot snapshot after.
+    // A product page the AI found for a bag with no URL by any deterministic
+    // route. A suggestion until accepted: a model's guess in `link` would be read
+    // as fact by the photo chain, the extraction and every later shot snapshot.
     property string _suggestedUrl: ""
     property bool _searchingForPage: false
-    // Guards ONE search per dialog session. The durable "never again for this
-    // bag" fact is `linkDead` on the bag's own blob — a session flag alone
-    // re-bills the user on every open, which is what this used to do.
+    // One search per dialog session; the durable "never again for this bag"
+    // fact is `linkDead` on the bag's blob.
     property bool _pageSearchDone: false
-    // Captured at send time, NOT a binding over the form: a token that tracks
-    // live fields stops matching the moment the user types, which strands the
-    // in-flight reply and leaves the "asking the AI…" line on screen forever.
-    // Same rule `_fetchUrl` follows for the extraction.
+    // Captured at send time, not bound to the form: a token tracking live fields
+    // stops matching when the user types and strands the in-flight reply.
     property string _pageSearchToken: ""
     property string _pageSearchOperationId: ""
     property int _pageSearchSeq: 0
-    // A found URL is probed before it is offered: the user must not be asked to
-    // confirm a page that is already gone.
+    // A found URL is probed before it is offered.
     property string _pendingSuggestion: ""
-    // The search's own status line, separate from infoStatus: finding a page
-    // and reading it are two stages of one press, and collapsing them into one
-    // line means the search result is overwritten the moment the read starts.
+    // Separate from infoStatus, so the search result is not overwritten when
+    // the read of the found page starts.
     property string findPageStatus: ""
-    // URL captured at click time — completion signals are gated on THIS, not
-    // the live field: editing the URL mid-fetch must neither wedge the busy
-    // flag nor let a stale extraction (an LLM call is slow) fill a form it
-    // wasn't requested for.
+    // URL captured at click time; completion signals are gated on this, so
+    // editing the URL mid-fetch neither wedges the busy flag nor lets a stale
+    // extraction fill the form.
     property string _fetchUrl: ""
     property string _infoOperationId: ""
     property string _extractionRequestId: ""
     // The local read's failure code when the provider was asked to fetch instead.
     property string _pageFailure: ""
-    // Set while a search the USER asked for is in flight. It decides two things
-    // that always coincide: read the found page on accept rather than asking for
-    // a second press, and say so when the search comes back empty.
+    // A search the USER asked for: read the found page on accept, and say so
+    // when the search comes back empty.
     property bool _explicitSearch: false
 
-    // The rule and its reasons live in BeanBaseBlob::linkIsUsable, and this
-    // calls it rather than restating it — a second copy drifted from the first
-    // within a day of being written (the stored link untrimmed on one side).
-    // The binding tracks the ARGUMENTS: reading fBeanBaseData and fLink here is
-    // what re-evaluates it, which a binding over the Q_INVOKABLE alone wouldn't.
+    // The rule lives in BeanBaseBlob::linkIsUsable. Passing fBeanBaseData and
+    // fLink as arguments is what re-evaluates the binding; a Q_INVOKABLE alone wouldn't.
     readonly property bool linkIsUsable:
         BeanUiService.linkIsUsable(root.fBeanBaseData, root.fLink)
 
@@ -272,15 +244,12 @@ DecenzaDialog {
         if (fProcess) parts.push(fProcess)
         return parts
     }
-    // Plain join for the accessibility string; joinWithBullet (styled bold dot,
-    // HTML-escaped) for the displayed line.
+    // Plain join for accessibility; joinWithBullet (HTML-escaped) for display.
     readonly property string formAttrLine: _formAttrParts.join("  ·  ")
     readonly property string formAttrLineRich: Theme.joinWithBullet(_formAttrParts)
 
-    // Pull the editable detail fields out of the stored form blob,
-    // fBeanBaseData (canonical pick, enrichment arrival, unlink, revert —
-    // every fBeanBaseData mutation). NOT the live `stagedBlob` — that one is
-    // derived FROM these fields.
+    // Called on every fBeanBaseData mutation. Reads the stored blob, NOT
+    // `stagedBlob`, which is derived FROM these fields.
     function syncDetailFieldsFromBlob() {
         var bb = formBeanBase
         function s(key) { return bb[key] !== undefined && bb[key] !== null ? String(bb[key]) : "" }
@@ -293,9 +262,8 @@ DecenzaDialog {
         fSteepTime = s("steepTime")
     }
 
-    // The detail fields handed to BeanBaseBlob::mergeEditorDetails. All are
-    // always present (the form is the full truth for them: an emptied field
-    // removes its key).
+    // For BeanBaseBlob::mergeEditorDetails. Every key is always present: an
+    // emptied field removes its key.
     function detailEdits() {
         var edits = {
             "origin": fOrigin, "region": fRegion, "farm": fFarm,
@@ -309,16 +277,14 @@ DecenzaDialog {
         return edits
     }
 
-    // Live-staged blob (current form values merged over the stored one).
-    // Recomputed on any field edit; feeds the Save path and the Revert gate.
+    // Form values merged over the stored blob; feeds Save and the Revert gate.
     readonly property string stagedBlob: BeanUiService.mergeEditorDetails(
         fBeanBaseData, detailEdits(), fRoaster, fCoffee, fRoastLevel)
     readonly property bool canRevert: fBeanBaseId.length > 0
         && BeanUiService.blobDiffersFromCanonical(stagedBlob)
 
-    // Revert to Bean Base data: restore every canonical-supplied value over
-    // the working keys, drop user additions the canonical entry lacked, and
-    // SAVE — a revert persists like any edit (and pushes to Visualizer).
+    // Restores canonical values, drops user additions the canonical entry
+    // lacked, and saves: a revert persists like any edit (and pushes to Visualizer).
     function performRevert() {
         var reverted = BeanUiService.revertToCanonical(stagedBlob)
         fBeanBaseData = reverted
@@ -331,12 +297,11 @@ DecenzaDialog {
     }
 
     // --- Manual-entry autosuggest (history + Bean Base canonical) ---
-    // Canonical entries for the current form query; refreshed as the user
-    // types in the roaster/coffee fields (C++ debounces + caches).
+    // Refreshed as the user types (C++ debounces + caches).
     property var formCanonicalEntries: []
     property string _formCanonicalQuery: ""
     function requestFormCanonical(q) {
-        // Tea mode: no canonical autosuggest either (coffee-only database).
+        // Coffee-only database.
         if (isTea) {
             formCanonicalEntries = []
             _formCanonicalQuery = ""
@@ -352,22 +317,12 @@ DecenzaDialog {
         BeanUiService.search(q)
     }
 
-    // History-derived suggestion lists, held in plain properties and refreshed at
-    // defined moments. NOTHING here may query from inside a suggestion binding.
-    //
-    // Two separate reasons, both learned the hard way on this dialog:
-    //  - Both suggestion bindings re-evaluate on every keystroke — roasterInput's
-    //    onTextEdited rewrites fRoaster, and its canonical search rewrites
-    //    formCanonicalEntries — so an inline getter ran a live SELECT DISTINCT per
-    //    character. CLAUDE.md: keep main-thread queries off a repeating path.
-    //  - An earlier fix used a memo that READ a key property and then WROTE it
-    //    from inside the binding. A binding that writes what it reads is a
-    //    binding loop, and Qt logs one per keystroke.
-    //
-    // So the bean-type list is refreshed when the ROASTER IS COMMITTED (field
-    // blur or a suggestion pick), not while it is being typed. That is the moment
-    // the parameter actually settles, and the coffee field cannot be used before
-    // it — the user has to leave the roaster field to get there.
+    // History suggestion lists, refreshed at defined moments. Nothing may query
+    // from inside a suggestion binding: both re-evaluate on every keystroke
+    // (onTextEdited rewrites fRoaster, the canonical search rewrites
+    // formCanonicalEntries), and a memo that writes what the binding reads is a
+    // binding loop. Bean types refresh when the roaster is COMMITTED (blur or a
+    // suggestion pick); the user must leave the roaster field to reach coffee.
     property var _historyRoasters: []
     property var _historyBeanTypes: []
 
@@ -438,8 +393,8 @@ DecenzaDialog {
         return out
     }
 
-    // A picked coffee suggestion that came from Bean Base carries the
-    // canonical link — apply it like a search-bar pick (enriched async).
+    // A coffee suggestion from Bean Base carries the canonical link; apply it
+    // like a search-bar pick.
     function adoptCanonicalByName(coffeeName) {
         for (let i = 0; i < formCanonicalEntries.length; i++) {
             let entry = formCanonicalEntries[i]
@@ -466,24 +421,15 @@ DecenzaDialog {
         }
     }
 
-    // Link state, shown so two entries that differ in nothing else are still
-    // distinguishable before the user commits to one. "unknown" renders as
-    // nothing at all — a row is never labelled worse than what is known about
-    // it — and "live" needs no label either, being the unremarkable case.
-    // Host only, for the suggestion line: the part that says whether a found
-    // page really belongs to the roaster.
+    // Host only: the part that says whether a found page belongs to the roaster.
     function urlHost(url) {
         var m = String(url).match(/^https?:\/\/([^\/?#]+)/)
         return m ? m[1] : String(url)
     }
 
-    // Rung 3 of the ladder: no usable URL by any deterministic route, so ask
-    // the configured provider to find the product page. Once per bag per
-    // dialog session — every run is a paid call — and only for a bag actually
-    // being edited, so spend tracks what the user is looking at.
-    //
-    // Every decline below the re-entry guard is logged: these gates used to
-    // return in silence, so a submitted log could not answer "did the app try?"
+    // No usable URL by any deterministic route: ask the provider to find the
+    // product page. Once per bag per session (every run is a paid call). Every
+    // decline below the re-entry guard is logged, so a log answers "did the app try?"
     function maybeFindProductPage() {
         if (root._pageSearchDone || root._searchingForPage)
             return
@@ -491,10 +437,8 @@ DecenzaDialog {
             root.noteSearchDeclined("link usable")
             return
         }
-        // Its own key, NOT linkDead. linkDead means "the stored URL died", and a
-        // bag in exactly that state — delisted roaster, no archive capture — is
-        // the one this rung exists for; reusing it locked the search out of the
-        // case that motivated the feature.
+        // Its own key, NOT linkDead: a bag whose stored URL died is exactly the
+        // case this search exists for.
         if (root.formBeanBase.aiPageSearched) {
             root.noteSearchDeclined("already searched")
             return
@@ -508,9 +452,8 @@ DecenzaDialog {
         root.startProductPageSearch(false)
     }
 
-    // The honest empty answer, remembered so the same question is never bought
-    // twice. Silent for the automatic rung, which the user did not ask for — a
-    // press that produced no visible result reads as a broken button.
+    // Remembered so the same question is never bought twice. Silent for the
+    // automatic search; a press with no visible result reads as a broken button.
     function reportNoProductPage() {
         if (root._explicitSearch)
             root.findPageStatus = TranslationManager.translate(
@@ -525,15 +468,10 @@ DecenzaDialog {
             BeanUiService.logProductPageSearchDeclined(reason)
     }
 
-    // The request itself, shared by the automatic rung above and the explicit
-    // press below. Deliberately does NOT consult `aiPageSearched` or
-    // `_pageSearchDone`: those cap AUTOMATIC spending, and refusing a user who
-    // pressed the button is not what they protect.
-    //
-    // `explicit_` decides who is owed an explanation: the automatic rung declines
-    // quietly (the user did not ask), a press must never end with nothing on
-    // screen. The function owns the flag — a caller that set it could strand it
-    // on a decline, and a later accepted suggestion would then extract unasked.
+    // Does NOT consult `aiPageSearched` or `_pageSearchDone`: those cap AUTOMATIC
+    // spending, not a user's press. This function owns `_explicitSearch`: a caller
+    // that set it could strand it on a decline, and a later accepted suggestion
+    // would then extract unasked.
     function startProductPageSearch(explicit_) {
         root._explicitSearch = false
         if (root._searchingForPage)
@@ -557,8 +495,7 @@ DecenzaDialog {
             root._pageSearchToken, root.fRoaster.trim(), root.fCoffee.trim(), root.bagKind, root.savedBagId)
     }
 
-    // Read the page at `url`: the second half of Get info, entered either
-    // directly (the bag already has a URL) or after a search found one.
+    // Entered directly (the bag has a URL) or after a search found one.
     function startPageExtraction(url) {
         abandonInfoExtraction()
         root.fetchingInfo = true
@@ -586,9 +523,7 @@ DecenzaDialog {
         BeanUiService.abandonPageOperation(operationId)
     }
 
-    // The user-facing name of a blob detail key, for the correction report —
-    // the same labels the fields themselves carry, never the raw key, which is
-    // both untranslated and meaningless to a reader.
+    // For the correction report: the fields' own labels, never the raw key.
     function detailFieldLabel(key) {
         switch (key) {
         case "origin": return TranslationManager.translate("beanbase.details.origin", "Origin")
@@ -612,16 +547,11 @@ DecenzaDialog {
         return key
     }
 
-    // A probed suggestion: offered when the URL resolves (live, or dead with a
-    // capture the recovery path can use), dropped when it resolves to nothing.
     function acceptOrDropSuggestion(state) {
         if (root._pendingSuggestion.length === 0)
             return
-        // Only a PROVEN "none" discards it. An inconclusive probe is not
-        // evidence the page is gone, and the user — who is shown the host and
-        // has to accept — is the check that matters; refusing to show a page we
-        // already paid to find, because our own probe timed out, loses the
-        // feature to a flaky network and tells the user nothing.
+        // Only a PROVEN "none" discards it: an inconclusive probe is not evidence
+        // the page is gone, and the user, shown the host, still has to accept.
         if (state === "none") {
             root._pendingSuggestion = ""
             root.reportNoProductPage()
@@ -631,22 +561,14 @@ DecenzaDialog {
         root._pendingSuggestion = ""
     }
 
-    // Remember that the search found nothing, on the bag itself. Edit mode only
-    // — a bag being created has no row to write to yet, and its next open is an
-    // edit, which is where the marker starts mattering.
-    //
-    // Patches the STORED blob, never the form's working copy: the AI reply
-    // lands seconds after the dialog opens, and by then the user may have
-    // picked a canonical entry or unlinked. Persisting the working copy would
-    // save those unsaved edits behind the user's back — Cancel could not undo
-    // them — and would write `beanBaseData` while leaving the `beanBaseId`
-    // column at its old value, so row and blob would disagree.
+    // Edit mode only: a bag being created has no row yet. Patches the STORED
+    // blob, never the form's working copy: persisting that would save the user's
+    // unsaved edits behind Cancel, and write `beanBaseData` without `beanBaseId`.
     function markNoProductPage() {
         if (root.formMode !== "edit" || root.editBagId <= 0)
             return
         BagService.requestMarkAiPageSearched(root.editBagId)
-        // Keep the open form in step, so closing and reopening does not search
-        // again before the storage round-trip is visible.
+        // So reopening does not search again before the storage round-trip lands.
         var blob = root.formBeanBase
         if (!blob.aiPageSearched) {
             blob.aiPageSearched = true
@@ -687,7 +609,7 @@ DecenzaDialog {
         fDose = ""; fYield = ""; fYieldRatio = ""; fYieldAnchor = "none"; fNotes = ""
         fFreeze = false; fFrozenDate = ""; fDefrostDate = ""
         fStorageHint = ""; fOpenedDate = ""
-        syncDetailFieldsFromBlob()   // blob is empty: clears every detail field
+        syncDetailFieldsFromBlob()   // blob is empty
         detailsExpanded = false
         _openedLink = ""
         fetchingInfo = false
@@ -708,12 +630,11 @@ DecenzaDialog {
     // formFields() as the edit form opened, so a save sends only what changed.
     property var _openedFields: ({})
 
-    // Emitted after the context's selection semantics ran. `bag` is the
-    // selected/created bag's map (CoffeeBag-shaped keys).
+    // After the context's selection ran. `bag` has CoffeeBag-shaped keys.
     signal bagSelected(int bagId, var bag)
 
-    // The bag being edited changed underneath the dialog (a Visualizer pull).
-    // Re-read it, and refill the form if nothing has been typed into it yet.
+    // A Visualizer pull changed the bag being edited: refill the form if nothing
+    // has been typed into it yet.
     Connections {
         target: BagService
         enabled: root.visible && root.formMode === "edit" && root.editBagId > 0
@@ -780,12 +701,9 @@ DecenzaDialog {
         fBeanBaseData = bag.beanBaseData || ""
         syncDetailFieldsFromBlob()
         _openedLink = fLink
-        // toFixed(1) (not String()) so a non-exact double like 37.8 prefills as
-        // "37.8", not "37.800000000000004" — matching the brew-settings format.
+        // toFixed(1), not String(): 37.8 must not prefill as "37.800000000000004".
         fDose = (bag.doseWeightG ?? 0) > 0 ? Number(bag.doseWeightG).toFixed(1) : ""
-        // Yield spec: the anchored field gets the stored value; the other
-        // derives through the dose. Search-model history rows carry the same
-        // yieldValue/yieldMode keys as stored bags.
+        // Search-model history rows carry the same yieldValue/yieldMode keys as bags.
         var yMode = bag.yieldMode || "none"
         var yVal = bag.yieldValue ?? 0
         if ((yMode === "ratio" || yMode === "absolute") && yVal > 0) {
@@ -798,10 +716,8 @@ DecenzaDialog {
         syncDerivedBagYield()
     }
 
-    // Tier 1-4 search result -> creation form. Roast date is ALWAYS blank and
-    // never inferred — a new bag is a new roast date. Identity is prefilled
-    // but stays editable, linked or not (add-bag-detail-editing): the link is
-    // a badge, never a lock.
+    // Tier 1-4 result -> creation form. Roast date is never inferred: a new bag
+    // is a new roast date. Identity stays editable, linked or not (add-bag-detail-editing).
     function openFormFromResult(row) {
         resetForm()
         formMode = "create"
@@ -814,8 +730,7 @@ DecenzaDialog {
             editLinkBar.prefill([fRoaster, fCoffee].filter(function(x) { return x.length > 0 }).join(" "))
     }
 
-    // Restock a finished bag: the re-buy form above, prefilled from it, saved
-    // as a new bag. The finished bag stays finished, with its shots.
+    // Saved as a new bag; the finished bag stays finished, with its shots.
     function openRestock(bag) {
         bagKind = String(bag.kind || "") === "tea" ? "tea" : "coffee"
         var template = BagService.restockTemplate(bag)
@@ -829,8 +744,7 @@ DecenzaDialog {
         open()
     }
 
-    // `typed`: what the user searched for and did not find; it becomes the
-    // coffee name rather than being thrown away.
+    // `typed`: what the user searched for and did not find.
     function openManualEntry(typed) {
         resetForm()
         formMode = "create"
@@ -841,10 +755,8 @@ DecenzaDialog {
         _openedFields = formFields()
     }
 
-    // "Bag of Tea" entry point (add-recipe-wizard-tea): tea mode, opening on the
-    // past-tea-bags search when any exist (the re-buy flow) or straight on
-    // the form when none do. The caller decides via hasTeaBags — it has the
-    // inventory list; the dialog would only know it async.
+    // "Bag of Tea" (add-recipe-wizard-tea): the caller passes hasTeaBags because
+    // it has the inventory list; the dialog would only know it async.
     function openTeaEntry(hasTeaBags) {
         bagKind = "tea"
         if (hasTeaBags) {
@@ -856,8 +768,7 @@ DecenzaDialog {
         open()
     }
 
-    // Edit mode: update the existing bag row in place (activeBagId untouched).
-    // Pre-filled INCLUDING the roast date. The form follows the bag's kind.
+    // Updates the bag row in place; activeBagId untouched.
     function openForEdit(bag) {
         resetForm()
         bagKind = String(bag.kind || "") === "tea" ? "tea" : "coffee"
@@ -875,26 +786,22 @@ DecenzaDialog {
         mode = "form"
         _armedForm = true
         open()
-        // Show what Visualizer holds now; onBagReady below takes it while the
-        // form is untouched.
+        // onBagReady takes Visualizer's copy while the form is untouched.
         BeanUiService.refreshVisualizerBag(bag.id)
         if (fBeanBaseId.length === 0)
             editLinkBar.prefill([fRoaster, fCoffee].filter(function(x) { return x.length > 0 }).join(" "))
-        // Last rung: this bag has no URL, so nothing deterministic can find it
-        // a photo or its details. Runs on the bag being edited only.
         maybeFindProductPage()
     }
 
-    // "Find in Bean Base" on the bag card: edit mode with the link search
-    // pre-run, so the canonical results pop up immediately.
+    // "Find in Bean Base" on the bag card.
     function openForEditAndLink(bag) {
         openForEdit(bag)
         if (fBeanBaseId.length === 0)
             editLinkBar.prefillAndSearch([fRoaster, fCoffee].filter(function(x) { return x.length > 0 }).join(" "))
     }
 
-    // Context-dependent selection semantics. `bag` must carry the bag-shaped keys.
-    // `keepActive`: a just-created bag that must not take over the selection.
+    // `bag` must carry the bag-shaped keys. `keepActive`: a just-created bag
+    // that must not take over the selection.
     function applySelection(bagId, bag, keepActive) {
         if (_selectionPending) return
         errorMessage = ""
@@ -921,9 +828,8 @@ DecenzaDialog {
                 "changebeans.selection.shotUpdateFailed", "Could not update the shot's bean details. Please try again.")
             return
         }
-        // A picked bag: the shot links its current values. A bean confirmed in
-        // the form for a past shot (bagId -1) names values, which the host places
-        // in a bag (bean-values "Finding a bag for a bean").
+        // A bean confirmed in the form (bagId -1) sends values, which the host
+        // places in a bag (bean-values "Finding a bag for a bean").
         var metadata = bagId > 0 ? { "bagId": bagId } : {
             "beanBrand": bag.roasterName || "",
             "beanType": bag.coffeeName || "",
@@ -958,8 +864,7 @@ DecenzaDialog {
     }
 
     // Inventory rows carry the bag id under "id" (CoffeeBag::toVariantMap);
-    // the model's bagId role/key is only set on non-inventory rows (-1).
-    // Accept either so a future C++ normalization doesn't break this.
+    // `bagId` is only set on non-inventory rows (-1).
     function resolveBagId(row) {
         if (row.bagId !== undefined && row.bagId > 0) return row.bagId
         if (row.id !== undefined && row.id > 0) return row.id
@@ -970,17 +875,11 @@ DecenzaDialog {
         var bagId = resolveBagId(row)
         if (row.tier === 0 && bagId > 0) {
             if (root.context === "inventory") {
-                // "Add New Bag" → picking an existing inventory bag means
-                // "another bag of the same coffee" (e.g. a fresh purchase):
-                // open the creation form pre-filled from it with the bean
-                // identity prefilled (and editable) — same as picking a History
-                // result — and the roast date blank. Another roast date makes a
-                // separate bag; a roast date that already has a bag reuses it
+                // "Add New Bag": an inventory pick means another bag of the same
+                // coffee. A roast date that already has a bag reuses it
                 // (bag-inventory-view).
                 openFormFromResult(row)
             } else {
-                // Switching contexts (brew / idle / post-shot / historical):
-                // pick the existing bag, no new row.
                 applySelection(bagId, row)
             }
         } else {
@@ -1003,17 +902,14 @@ DecenzaDialog {
                 "changebeans.form.identityRequired", "Enter a roaster or coffee name")
             return
         }
-        // A URL changed to a non-empty value re-resolves the bag image — the
-        // cached og:image pixels describe the old page. Create mode does it in
-        // onBagCreated, once the save shows the bag is new rather than reused.
+        // Create mode does this in onBagCreated, once the bag is known new, not reused.
         var imageKey = BeanUiService.bagImageKey(savedBagId, fBeanBaseId)
         if (formMode === "edit" && imageKey.length > 0 && fLink.trim() !== _openedLink && fLink.trim().length > 0)
             BeanUiService.refreshBagImage(imageKey, fCoffee.trim(), fLink.trim())
         var fields = formFields()
         if (formMode === "edit") {
-            // Only what was changed here since the dialog opened, so a field
-            // Visualizer (or another screen) changed meanwhile is not written back
-            // over by the form's older copy. A link change replaces the blob whole.
+            // Only what changed here, so a field Visualizer changed meanwhile is
+            // not overwritten. A link change replaces the blob whole.
             let changed = BagService.editChanges(_openedFields, fields, fLinkDirty)
             if (Object.keys(changed).length > 0) {
                 _pendingUpdateBagId = editBagId
@@ -1033,10 +929,8 @@ DecenzaDialog {
         }
     }
 
-    // The bag fields the form holds, as requestUpdateBag/requestCreateBag take them.
+    // As requestUpdateBag/requestCreateBag take them.
     function formFields() {
-        // Merge the edited detail fields into the blob (canonical snapshot
-        // captured on the first edit of a linked bag; cleared fields removed).
         var mergedBlob = stagedBlob
         var fields = {
             "roasterName": fRoaster.trim(),
@@ -1047,7 +941,7 @@ DecenzaDialog {
             "beanBaseId": fBeanBaseId,
             "beanBaseData": mergedBlob,
             "doseWeightG": parseWeight(fDose),
-            // Yield spec: only the anchor is stored (one value + a mode).
+            // Only the anchor is stored.
             "yieldValue": fYieldAnchor === "ratio"
                 ? ((parseFloat(fYieldRatio) || 0) > 0
                    ? Math.max(RecipeContext.preferences.minRatio, Math.min(RecipeContext.preferences.maxRatio, parseFloat(fYieldRatio))) : 0)
@@ -1057,32 +951,19 @@ DecenzaDialog {
                        : "none",
             "notes": fNotes,
             "frozenDate": fFreeze ? (fFrozenDate.length === 10 ? fFrozenDate : DateUtils.toIso()) : "",
-            // Out-of-freezer storage plan: how the beans are kept when NOT in
-            // the freezer. Orthogonal to the freeze axis, so it is written in
-            // every freeze state — a plan is most useful precisely while the
-            // bag is frozen ("when this is thawed, it goes in a vacuum jar").
+            // Written in every freeze state: the plan matters most while frozen.
             "storageHint": fStorageHint
         }
-        // kind is stamped at creation only (immutable identity; the edit
-        // path never writes it).
+        // kind is immutable after creation.
         if (formMode !== "edit")
             fields["kind"] = bagKind
         if (formMode === "edit") {
-            // defrostDate follows the freeze toggle, unlike storageHint/openedDate
-            // below — and that asymmetry is deliberate, not the bug this change
-            // fixed. frozenDate and defrostDate are the SAME axis (the freezer):
-            // turning the toggle off says this bag is not stored frozen, which
-            // retires that axis as a unit, and a thaw date without a freeze date
-            // would be a thaw from a freezer the bag was never in. The bug was
-            // freezing clearing OTHER axes. Cross-axis clearing is the error;
-            // within-axis is coherent.
+            // defrostDate follows the freeze toggle, unlike storageHint/openedDate:
+            // frozenDate and defrostDate are one axis, retired together. Clearing
+            // across axes is the error; within one axis it is coherent.
             fields["defrostDate"] = fFreeze ? (fDefrostDate.length === 10 ? fDefrostDate : "") : ""
-            // openedDate marks the current portion leaving airtight storage —
-            // the sibling of defrostDate (leaving the freezer), not its
-            // non-frozen substitute. Edit-mode only (a portion's first shot
-            // stamps it; MainController::onShotEnded). Independent of the
-            // freeze axis: a bag frozen, later thawed, then moved to a counter
-            // jar carries both.
+            // Edit-mode only: a portion's first shot stamps it
+            // (MainController::onShotEnded). Independent of the freeze axis.
             fields["openedDate"] = fOpenedDate.length === 10 ? fOpenedDate : ""
         } else {
             fields["defrostDate"] = ""
@@ -1091,8 +972,7 @@ DecenzaDialog {
         return fields
     }
 
-    // Revert confirmation: local edits (including a user-added URL the
-    // canonical entry lacked) are discarded and the bag saved immediately.
+    // Revert confirmation.
     DecenzaDialog {
         id: revertConfirmDialog
         parent: Overlay.overlay
@@ -1157,15 +1037,10 @@ DecenzaDialog {
                     "changebeans.form.createFailed", "Could not save the bag — please try again")
                 return
             }
-            // A manual bag created with a product URL: warm its image now
-            // that the row id (= its cache key) exists. Linked bags were
-            // warmed at entry pick under their canonical id. A stage-2
-            // extraction photo URL (SPA page, no og:image) wins directly.
-            // Key on the canonical id when one is set: the photo is stashed
-            // only while fBeanBaseId is empty, but an entry can be picked
-            // afterwards — extract-then-pick — and the card reads the canonical
-            // id, so "bag-<rowid>" would cache it where nothing looks.
-            // A reused bag keeps its own photo, like its other details.
+            // Warm the image now that the row id (its cache key) exists; linked
+            // bags were warmed at entry pick. An extraction photo URL wins, keyed
+            // on the canonical id when set (extract-then-pick: the card reads the
+            // canonical id). A reused bag keeps its own photo.
             const reused = bag.reused === true
             if (!reused && root._extractedImageUrl.length > 0)
                 BeanUiService.replaceBagImageFromUrl(
@@ -1201,10 +1076,7 @@ DecenzaDialog {
         }
     }
 
-    // Shared details viewer for the search results' info button — one instance,
-    // re-pointed at whichever canonical row was tapped. imageKey defaults to the
-    // blob's canonical id, so the popup resolves and shows the extracted product
-    // photo on open (same viewer as BagCard / BeanInfoPage).
+    // One instance for every result's info button, re-pointed at the tapped row.
     BeanBaseDetailsPopup {
         id: canonicalPreviewPopup
     }
@@ -1212,8 +1084,7 @@ DecenzaDialog {
     StatusToast { id: reusedBagToast }
 
     onAboutToShow: {
-        // Scope the unified search to this entry's bag kind: tea mode drops
-        // the Visualizer canonical lane and keeps only known tea bags.
+        // Tea mode drops the Visualizer canonical lane and keeps only tea bags.
         BeanSearchService.bagKind = isTea ? "tea" : ""
         if (!_armedForm) {
             mode = "search"
@@ -1247,8 +1118,7 @@ DecenzaDialog {
         root._pageSearchOperationId = ""
         abandonInfoExtraction()
         _awaitingCreate = false
-        // Abandoning the dialog cancels a Get info in flight: a late page
-        // result must not spend an AI call for a form nobody is looking at.
+        // A late page result must not spend an AI call for a closed form.
         fetchingInfo = false
         infoStatus = ""
         _fetchUrl = ""
@@ -1308,8 +1178,7 @@ DecenzaDialog {
                     Accessible.ignored: true  // announced on open
                 }
 
-                // Form actions live in the header so they're reachable
-                // without scrolling past the fields.
+                // In the header so they're reachable without scrolling.
                 Row {
                     anchors.right: parent.right
                     anchors.rightMargin: Theme.scaled(8)
@@ -1449,12 +1318,8 @@ DecenzaDialog {
                         readonly property bool isActiveBag: resultRow.modelData.tier === 0 && rowBagId > 0
                             && rowBagId === root.selectedBagId
 
-                        // Canonical-sourced rows (Bean Base autocomplete, alone
-                        // or merged with history) carry the full descriptive
-                        // blob — offer the details preview, including the
-                        // extracted product photo, so same-name near-duplicates
-                        // can be inspected before picking. Other tiers have
-                        // nothing beyond what the row already shows.
+                        // Only canonical-sourced rows carry a blob beyond what
+                        // the row shows; it tells same-name near-duplicates apart.
                         readonly property bool canPreview:
                             (resultRow.modelData.sources === "beanbase" || resultRow.modelData.sources === "beanbase+history")
                             && ((resultRow.rowData && resultRow.rowData.beanBaseData) || "").length > 0
@@ -1466,11 +1331,8 @@ DecenzaDialog {
                             anchors.leftMargin: Theme.scaled(12)
                             anchors.rightMargin: Theme.scaled(12)
                             spacing: Theme.scaled(8)
-                            // Sit above the row-selection overlay so the info
-                            // button gets its own taps; the non-interactive
-                            // Texts and chip don't grab events, so a tap on them
-                            // still falls through to the overlay and selects the
-                            // row.
+                            // Above the row overlay so the info button gets its
+                            // own taps; taps on the Texts and chips fall through.
                             z: 1
 
                             ColumnLayout {
@@ -1493,11 +1355,9 @@ DecenzaDialog {
                                 Text {
                                     Layout.fillWidth: true
                                     visible: text.length > 0
-                                    // Bean Base rows have no roast date; their detail line
-                                    // (roast level · origin · notes) is what tells the
-                                    // canonical DB's same-name near-duplicates apart.
+                                    // Bean Base rows have no roast date; their detail
+                                    // line tells same-name near-duplicates apart.
                                     text: resultRow.modelData.roastDate || resultRow.modelData.detail || ""
-                                    // Bean Base free text — never let AutoText parse it as markup
                                     textFormat: Text.PlainText
                                     font: Theme.captionFont
                                     color: Theme.textSecondaryColor
@@ -1506,9 +1366,7 @@ DecenzaDialog {
                                 }
                             }
 
-                            // Details preview — opens the full canonical entry
-                            // (all attributes + the extracted product photo, so
-                            // the user can see at a glance whether one exists).
+                            // Details preview
                             StyledIconButton {
                                 Layout.alignment: Qt.AlignVCenter
                                 visible: resultRow.canPreview
@@ -1581,9 +1439,8 @@ DecenzaDialog {
                         }
                     }
 
-                    // Tier 5: manual entry — static row, not in the model.
-                    // Top of the list while the search is empty (a fresh bag
-                    // is one tap away); last row once a query narrows things.
+                    // Tier 5: manual entry, not in the model. First while the
+                    // search is empty, last once a query narrows things.
                     header: BeanSearchService.query.length === 0 ? manualEntryComponent : null
                     footer: BeanSearchService.query.length > 0 ? manualEntryComponent : null
 
@@ -1670,15 +1527,10 @@ DecenzaDialog {
 
                     Item { Layout.preferredHeight: Theme.scaled(6) }
 
-                    // --- Bean Base link: upgrade a free-text bag to its
-                    // canonical record (edit mode: saving propagates the link
-                    // to every shot pulled with this bag). Visible in CREATE
-                    // mode too — a bag built from a history pick must be
-                    // linkable in the same form, not save-then-"Find in Bean
-                    // Base" from the card.
+                    // --- Bean Base link (edit mode: saving propagates it to every
+                    // shot pulled with this bag). Shown in create mode too, so a
+                    // history pick is linkable without a save first.
                     Item {
-                        // Tea bags never link canonically (Visualizer's
-                        // database is coffee-only) — the whole bar is hidden.
                         visible: !root.isTea
                         Layout.fillWidth: true
                         Layout.leftMargin: Theme.scaled(20)
@@ -1704,23 +1556,17 @@ DecenzaDialog {
                                 if (entry.roasterName) root.fRoaster = entry.roasterName
                                 if (entry.roastName) root.fCoffee = entry.roastName
                                 root.fLinkDirty = true
-                                // Best-effort attribute enrichment (origin,
-                                // variety, process, ...) — merged below when
-                                // canonicalDetails arrives.
+                                // Merged in onCanonicalDetails.
                                 BeanUiService.fetchCanonicalDetails(entry)
-                                // Warm the bag-photo file cache so the
-                                // inventory card shows the image right away.
                                 BeanUiService.ensureBagImage(
                                     String(entry.id || ""), entry.roastName || "", entry.link || "")
                             }
                             onUnlinkRequested: {
                                 root.fBeanBaseId = ""
                                 root.fBeanBaseData = ""
-                                // The whole blob clears with the link — the
-                                // canonical attribute cache AND any unsaved
-                                // detail edits typed this session (bean-base-
-                                // search: unlink preserves only the identity
-                                // fields).
+                                // Unsaved detail edits clear with the blob too;
+                                // unlink keeps only the identity fields (bean-base-
+                                // search).
                                 root.syncDetailFieldsFromBlob()
                                 root.fLinkDirty = true
                             }
@@ -1768,27 +1614,19 @@ DecenzaDialog {
 
                     Connections {
                         target: BeanUiService
-                        // The found page is probed by the photo/extraction
-                        // chain the moment it is accepted; a page that turns
-                        // out to be dead falls through to archive recovery
-                        // like any other link, so nothing here needs to
-                        // re-check it.
                         function onProductPageFound(requestToken, url) {
                             if (requestToken !== root._pageSearchToken) return
                             root._searchingForPage = false
                             // Probe before offering: a model can return a
-                            // plausible page that is already gone, and asking
-                            // the user to confirm a dead URL wastes the one
-                            // decision this feature asks of them.
+                            // plausible page that is already gone.
                             root._pendingSuggestion = String(url)
                             var known = BeanUiService.linkState(root._pendingSuggestion)
                             if (known !== "unknown") {
-                                // Already known this session: no probe, no wait.
                                 root.acceptOrDropSuggestion(known)
                                 return
                             }
-                            // Every probe answers (with "unknown" when it
-                            // reaches no verdict), so this cannot wait forever.
+                            // Every probe answers ("unknown" with no verdict),
+                            // so this cannot wait forever.
                             BeanUiService.probeLinkState(root._pendingSuggestion)
                         }
                         function onProductPageSearchFailed(requestToken, error) {
@@ -1801,18 +1639,15 @@ DecenzaDialog {
                             }
                             root._explicitSearch = false
                             if (error === "busy") {
-                                // Another AI request happened to be in flight.
-                                // Transient, and nothing was spent — so it must
-                                // not consume the one-shot. A press still gets
-                                // told, or the button reads as broken.
+                                // Transient and nothing was spent: it must not
+                                // consume the one-shot.
                                 root._pageSearchDone = false
                                 if (wasExplicit)
                                     root.findPageStatus = root.infoErrorText("busy")
                                 return
                             }
                             // notConfigured / webSearchUnsupported / a provider
-                            // error (expired key, 401, 429, quota). Actionable,
-                            // and invisible otherwise.
+                            // error (expired key, 401, 429, quota).
                             root.findPageStatus = TranslationManager.translate(
                                 "changebeans.form.findPage.failed",
                                 "Couldn't search for a product page: %1").arg(root.infoErrorText(error))
@@ -1820,12 +1655,9 @@ DecenzaDialog {
                                     && AccessibilityManager.enabled)
                                 AccessibilityManager.announce(root.findPageStatus)
                         }
-                        // Fill empty fields, correct values that came from Bean
-                        // Base, never touch one the user typed. The rule itself
-                        // lives in BeanBaseBlob::applyExtraction — this handler
-                        // only hands it the form's live values and writes back
-                        // what it returns, so the web and MCP surfaces cannot
-                        // drift from what the editor does.
+                        // Fill empty fields, correct Bean Base values, never touch
+                        // one the user typed. The rule lives in
+                        // BeanBaseBlob::applyExtraction, shared with web and MCP.
                         function onBagDetailsExtracted(requestId, requestToken, fields) {
                             if (!root.fetchingInfo || requestId !== root._extractionRequestId
                                     || requestToken !== root._fetchUrl) return
@@ -1873,16 +1705,10 @@ DecenzaDialog {
                                 }
                             }
                             root._extractionCorrections = outcome.corrections || []
-                            // Stage-2 photo: the model returned the product
-                            // image URL directly (no og:image on SPA pages).
-                            // Edit mode caches it now; create mode stashes it
-                            // until the row id (= cache key) exists.
-                            //
-                            // replaceBagImageFromUrl, not cacheBagImageFromUrl:
-                            // the extraction ran against a URL the user is
-                            // editing, so a cached photo of the OLD page must
-                            // not win. cacheBagImageFromUrl's cache-hit-wins is
-                            // for warming a bag that has no photo yet.
+                            // The model's image URL (SPA pages have no og:image).
+                            // Create mode stashes it until the row id exists.
+                            // replaceBagImageFromUrl, not cacheBagImageFromUrl: a
+                            // cached photo of the OLD page must not win.
                             let imgKey = BeanUiService.bagImageKey(root.savedBagId, root.fBeanBaseId)
                             if (fields["imageUrl"]) {
                                 if (imgKey.length > 0)
@@ -1890,21 +1716,15 @@ DecenzaDialog {
                                 else
                                     root._extractedImageUrl = String(fields["imageUrl"])
                             } else if (imgKey.length > 0 && root._pageFailure !== "blocked") {
-                                // Re-read the page for its photo, so Get info also
-                                // retries one an earlier attempt missed. Not for a
-                                // page that refused this device; a failed refresh
-                                // keeps the current photo.
+                                // Retries a photo an earlier attempt missed; a
+                                // failed refresh keeps the current photo.
                                 BeanUiService.refreshBagImage(imgKey, root.fCoffee.trim(), root._fetchUrl)
                             }
                             root.detailsExpanded = true
-                            // A correction is reported as a correction, naming
-                            // the fields: a value silently swapped under the
-                            // user is the thing this must never look like.
+                            // Name each correction's field, old and new value: a
+                            // count alone hides that something shown has changed.
                             var corrected = root._extractionCorrections.length
                             if (corrected > 0) {
-                                // Name the field, the old value and the new one.
-                                // A count alone does not let the user see that
-                                // something they were shown has changed.
                                 let names = []
                                 for (let c = 0; c < root._extractionCorrections.length; ++c) {
                                     let corr = root._extractionCorrections[c]
@@ -1938,9 +1758,8 @@ DecenzaDialog {
                                     || requestToken !== root._fetchUrl) return
                             root._extractionRequestId = ""
                             root.fetchingInfo = false
-                            // Name the AI's own error: an overloaded or out-of-quota
-                            // provider is not the shop refusing it, and only the
-                            // error says which (#2322).
+                            // Name the AI's own error: an overloaded provider is
+                            // not the shop refusing it (#2322).
                             root.infoStatus = root.blockedEverywhere(error)
                                 ? TranslationManager.translate("changebeans.form.getInfo.blockedThenAiFailed",
                                       "The shop's website refused this device, and the AI failed: %1")
@@ -1963,16 +1782,14 @@ DecenzaDialog {
                                 root.fBeanBaseData = JSON.stringify(blob)
                                 root.syncDetailFieldsFromBlob()
                             } catch (e) {
-                                // Keep the minimal entry; without the log the
-                                // detail fields just never populate, which is
-                                // indistinguishable from an empty API result.
+                                // Without the log this is indistinguishable from
+                                // an empty API result.
                                 WebDebugLogger.warn("BeanBase", "ChangeBeansDialog", ["dropping enrichment, corrupt staged blob:", e].map(String).join(" "))
                             }
                         }
                     }
 
-                    // --- Identity: always editable, linked or not.
-                    // Tea mode relabels the same columns: Brand / Tea. ---
+                    // --- Identity: editable, linked or not ---
                     FieldRow {
                         labelKey: root.isTea ? "changebeans.form.brand" : "changebeans.form.roaster"
                         labelFallback: root.isTea ? "Brand:" : "Roaster:"
@@ -1989,9 +1806,8 @@ DecenzaDialog {
                                 root.fRoaster = t
                                 root.requestFormCanonical(t)
                             }
-                            // The roaster has SETTLED — now re-read the bean types
-                            // scoped to it. Deliberately not in onTextEdited: that
-                            // fires per character and this runs a query.
+                            // Not in onTextEdited: that fires per character and
+                            // this runs a query.
                             onInputBlurred: root._refreshBeanTypes()
                             onSuggestionSelected: root._refreshBeanTypes()
                         }
@@ -2018,7 +1834,7 @@ DecenzaDialog {
                         }
                     }
 
-                    // --- Roast date: ALWAYS blank in create modes, optional ---
+                    // --- Roast date: blank in create modes ---
                     BeanDateField {
                         id: roastDateField
                         labelKey: "changebeans.form.roastDate"
@@ -2029,10 +1845,8 @@ DecenzaDialog {
                         onValueEdited: function(dateString) { root.fRoastDate = dateString }
                     }
 
-                    // --- Roast level: always editable. A canonical degree that
-                    // is not one of the combo levels (e.g. "Light To
-                    // Medium-light") is shown as the display text until the
-                    // user actively picks a level.
+                    // --- Roast level: a canonical degree outside the combo levels
+                    // (e.g. "Light To Medium-light") shows as display text.
                     FieldRow {
                         visible: !root.isTea
                         labelKey: "changebeans.form.roastLevel"
@@ -2055,9 +1869,8 @@ DecenzaDialog {
                         }
                     }
 
-                    // --- Bean Search (new bag): your history and the community's for
-                    // the coffee entered, on request. Apply or Create recipe is a
-                    // choice carried out when the bag is saved (onBagCreated).
+                    // --- Suggestions (new bag): Apply or Create recipe is carried
+                    // out when the bag is saved (onBagCreated).
                     AccessibleButton {
                         visible: root.formMode === "create" && !root.isTea
                                  && root.context !== "postShot" && root.context !== "historicalShot"
@@ -2091,19 +1904,13 @@ DecenzaDialog {
                         selectOnApply: !(root.fFreeze && BagService.activeBagId > 0)
                     }
 
-                    // --- Bean details (add-bag-detail-editing): the descriptive
-                    // working keys of the beanBaseData blob. Collapsed by
-                    // default with the origin·variety·process summary in the
-                    // header; every field editable, linked or not. ---
-                    // Header styled like the input controls around it (same
-                    // fill + radius as StyledComboBox) so it reads as tappable,
-                    // with a down/up chevron — a bare label + right-arrow read
-                    // as static text with a navigation affordance.
+                    // --- Bean details (add-bag-detail-editing), collapsed by default ---
+                    // Header styled like StyledComboBox (36 / r8) so it reads as
+                    // tappable; a bare label + right-arrow read as navigation.
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.leftMargin: Theme.scaled(20)
                         Layout.rightMargin: Theme.scaled(20)
-                        // Match StyledComboBox (the input controls around it): 36 / r8.
                         Layout.preferredHeight: Theme.scaled(36)
                         radius: Theme.scaled(8)
                         color: Qt.rgba(1, 1, 1, 0.1)
@@ -2150,8 +1957,7 @@ DecenzaDialog {
                                 iconWidth: Theme.scaled(12)
                                 iconHeight: Theme.scaled(12)
                                 iconColor: Theme.textSecondaryColor
-                                // ArrowLeft points west: -90 = down (expand
-                                // opens below), +90 = up (collapse).
+                                // ArrowLeft points west: -90 = down, +90 = up.
                                 rotation: root.detailsExpanded ? 90 : -90
                                 Accessible.ignored: true
                             }
@@ -2192,10 +1998,7 @@ DecenzaDialog {
                             onEdited: function(t) { root.fLink = t }
                         }
 
-                        // The AI-found product page, offered rather than
-                        // applied. The host is shown on its own line because
-                        // it is the part that says whether this is really the
-                        // roaster's own page.
+                        // The AI-found product page, offered rather than applied.
                         ColumnLayout {
                             Layout.leftMargin: Theme.scaled(20)
                             Layout.rightMargin: Theme.scaled(20)
@@ -2254,10 +2057,8 @@ DecenzaDialog {
                                 Accessible.ignored: true
                             }
 
-                            // AccessibleButton, like the Get info row below it:
-                            // ActionButton stretches to its layout, which made
-                            // these two fill the dialog. The trailing spacer is
-                            // what keeps them at their content width.
+                            // AccessibleButton, not ActionButton, which stretches
+                            // to its layout; the trailing spacer keeps content width.
                             RowLayout {
                                 Layout.fillWidth: true
                                 visible: root._suggestedUrl.length > 0
@@ -2295,20 +2096,14 @@ DecenzaDialog {
                             }
                         }
 
-                        // "Get info from page": Visualizer-style extraction —
-                        // fetch the page text, let the configured AI pull out
-                        // the details, then fill what is empty and correct what
-                        // came from Bean Base (never what the user typed).
-                        // Needs a configured provider either way: without one
-                        // the press would spend a page fetch to render "No AI
-                        // provider configured".
+                        // "Get info from page". Needs a configured provider either
+                        // way, or the press spends a page fetch to report none.
                         RowLayout {
                             id: infoRow
                             Layout.leftMargin: Theme.scaled(20)
                             Layout.rightMargin: Theme.scaled(20)
                             spacing: Theme.scaled(10)
-                            // canFindProductPage carries the configured-provider
-                            // test, so the link arm is the only one that needs it.
+                            // canFindProductPage already tests isConfigured.
                             readonly property bool canGetInfo: root.canFindProductPage
                                      || (root.linkIsUsable && BeanUiService
                                          && BeanUiService.isConfigured)
@@ -2372,10 +2167,8 @@ DecenzaDialog {
                             AccessibleButton {
                                 visible: infoRow.canGetInfo
                                 enabled: !root.fetchingInfo && !root._searchingForPage
-                                // Two modes, one intent. With a URL the action
-                                // reads that page; without one it finds the page
-                                // first, which is worth saying so the press is
-                                // not mistaken for a no-op while the search runs.
+                                // Without a URL it finds the page first; the label
+                                // says so, or the press reads as a no-op meanwhile.
                                 text: root.linkIsUsable
                                     ? TranslationManager.translate("changebeans.form.getInfo", "Get info from page")
                                     : TranslationManager.translate("changebeans.form.getInfo.findFirst",
@@ -2390,9 +2183,7 @@ DecenzaDialog {
                                         root.startPageExtraction(root.fLink.trim())
                                         return
                                     }
-                                    // No URL: find one, then read it on accept.
-                                    // The press is explicit, so it is not capped
-                                    // by the once-per-bag automatic marker.
+                                    // Explicit, so not capped by the automatic marker.
                                     root.startProductPageSearch(true)
                                 }
                             }
@@ -2432,10 +2223,8 @@ DecenzaDialog {
                             value: root.fRegion
                             onEdited: function(t) { root.fRegion = t }
                         }
-                        // Tea details (add-recipe-wizard-tea): shown instead
-                        // of the coffee-only farm/producer/variety/process/
-                        // harvest rows. The brewing values seed the recipe
-                        // wizard (temp/dose), so they live here, not in notes.
+                        // Tea details (add-recipe-wizard-tea). The brewing values
+                        // seed the recipe wizard, so they live here, not in notes.
                         DetailField {
                             visible: root.isTea
                             labelKey: "changebeans.details.teaType"; labelFallback: "Type"
@@ -2554,10 +2343,6 @@ DecenzaDialog {
                             value: root.fTastingNotes
                             onEdited: function(t) { root.fTastingNotes = t }
                         }
-                        // Revert to the pristine canonical values (shown only
-                        // when linked AND something differs from the snapshot).
-                        // A revert saves immediately — it is an edit like any
-                        // other, and it pushes to Visualizer the same way.
                         AccessibleButton {
                             Layout.leftMargin: Theme.scaled(20)
                             visible: root.canRevert
@@ -2567,7 +2352,7 @@ DecenzaDialog {
                         }
                     }
 
-                    // --- Freeze tracking (under roast level) ---
+                    // --- Freeze tracking ---
                     RowLayout {
                         Layout.fillWidth: true
                         Layout.leftMargin: Theme.scaled(20)
@@ -2608,8 +2393,7 @@ DecenzaDialog {
                         onValueEdited: function(dateString) { root.fFrozenDate = dateString }
                     }
 
-                    // Defrost date is only directly editable in edit mode
-                    // ("Thaw" on the bag card is the everyday path)
+                    // Edit mode only: "Thaw" on the bag card is the everyday path.
                     BeanDateField {
                         id: defrostDateField
                         visible: root.fFreeze && root.formMode === "edit"
@@ -2622,15 +2406,10 @@ DecenzaDialog {
                         onValueEdited: function(dateString) { root.fDefrostDate = dateString }
                     }
 
-                    // --- Out-of-freezer storage: how the beans are kept when
-                    // NOT in the freezer. This is a plan, not present state, so
-                    // it is orthogonal to the freeze axis and always shown — on
-                    // a frozen bag it records where the beans go once thawed.
-                    // The enum has no "frozen" value; frozenDate alone decides
-                    // frozen-ness, so the two can never disagree. ---
+                    // --- Out-of-freezer storage: a plan, always shown. The enum
+                    // has no "frozen" value, so it cannot disagree with frozenDate. ---
                     FieldRow {
-                        // On a frozen bag this is where a thawed portion goes. Translated
-                        // here (an empty labelKey passes labelFallback through).
+                        // Translated here: an empty labelKey passes labelFallback through.
                         labelFallback: root.fFreeze
                             ? TranslationManager.translate("changebeans.form.storageHint.afterThaw", "After thawing")
                             : TranslationManager.translate("changebeans.form.storageHint.label", "Storage")
@@ -2638,8 +2417,7 @@ DecenzaDialog {
                         StyledComboBox {
                             id: storageHintCombo
                             Layout.fillWidth: true
-                            // CoffeeBag::storageHintOptions(), unset first — the list
-                            // the web editor renders too.
+                            // CoffeeBag::storageHintOptions(), shared with the web editor.
                             readonly property var options: BagService.storageHintOptions()
                             accessibleLabel: TranslationManager.translate("changebeans.form.storageHint.accessible", "Storage type when out of the freezer")
                             model: options.map(function(o) { return TranslationManager.translate(o.labelKey, o.label) })
@@ -2648,11 +2426,8 @@ DecenzaDialog {
                         }
                     }
 
-                    // Opened date is only directly editable in edit mode
-                    // (a portion's first shot stamps it),
-                    // mirroring the defrost field above. Not freeze-gated: a
-                    // bag frozen, later thawed, then moved to a counter jar
-                    // legitimately carries both a defrost and an opened date.
+                    // Edit mode only: a portion's first shot stamps it. Not
+                    // freeze-gated: a thawed bag can carry both dates.
                     BeanDateField {
                         id: openedDateField
                         visible: root.formMode === "edit"
@@ -2679,8 +2454,7 @@ DecenzaDialog {
                             inputMethodHints: Qt.ImhFormattedNumbersOnly
                             onTextEdited: {
                                 root.fDose = text
-                                // A dose edit re-derives the non-anchored
-                                // yield field; the anchor never moves.
+                                // The anchor never moves.
                                 root.syncDerivedBagYield()
                             }
                         }
@@ -2693,10 +2467,7 @@ DecenzaDialog {
                             Accessible.ignored: true
                         }
 
-                        // The bag's own yield anchor (add-yield-ratio-anchor):
-                        // a fixed weight OR a ratio of the dose — last edited
-                        // wins, the other shows derived and dimmed. Blank =
-                        // no yield of its own (the profile answers).
+                        // Blank = no yield of its own (the profile answers).
                         StyledTextField {
                             id: yieldInput
                             Layout.fillWidth: true
@@ -2759,8 +2530,6 @@ DecenzaDialog {
                         }
                     }
 
-                    // (Cancel / Save live in the dialog header — reachable
-                    // without scrolling past the form fields.)
                     Item { Layout.preferredHeight: Theme.scaled(8) }
                 }
             }
@@ -2778,67 +2547,38 @@ DecenzaDialog {
         Layout.rightMargin: Theme.scaled(20)
         spacing: Theme.scaled(6)
 
-        // No colon, by decision. These labels sit beside their values in a two-column form and
-        // read fine without one.
-        //
-        // The history is worth keeping because two attempts failed first. Originally the colon
-        // lived in the fallback text, which forced this dialog to carry its own copy of every
-        // label ("Origin:") separate from the details popup's ("Origin") — two keys, two English
-        // strings, one concept. The AI cache is keyed by English, so each was translated
-        // independently, and on a real machine that produced German reading "Aufbereitung:" here
-        // against "Prozess" in the popup, and "Varietät:" against "Sorte".
-        //
-        // The second attempt appended ":" here instead. That fixed the divergence and broke
-        // French, which writes "Jardin :" with a space before the colon — a convention the
-        // existing translations already got right and a hardcoded ":" cannot express.
-        //
-        // Dropping the punctuation keeps the win (one key, one English, divergence impossible)
-        // without inventing per-language typography rules.
+        // No colon. A colon in the fallback needs its own key per label, translated
+        // apart from the details popup's (German drifted: "Aufbereitung:" vs
+        // "Prozess"); a hardcoded ":" breaks French spacing ("Jardin :").
         Text {
             text: TranslationManager.translate(fieldRow.labelKey, fieldRow.labelFallback)
             font: Theme.bodyFont
             color: Theme.textSecondaryColor
             Layout.alignment: Qt.AlignVCenter
-            // Size to content (min = the shared 85px column), not a fixed 85px
-            // that clips the widest label — Windows' Segoe UI renders wider than
+            // A minimum (the shared 85px column), not a fixed width: Segoe UI renders wider than
             // Roboto/San Francisco at the same pixel size.
             Layout.minimumWidth: Theme.scaled(85)
             Accessible.ignored: true
         }
     }
 
-    // Bean date entry row (roast / frozen / defrost): the labelled FieldRow plus a
-    // locale-aware date text field and a calendar-picker button. Single-sources the
-    // accessibility contract for bean dates:
-    //   - No inputMask. A masked field pre-fills a "____-__-__" skeleton that Qt
-    //     exposes via displayText() to the accessibility tree, so TalkBack/VoiceOver
-    //     announce a skeleton of blanks. This field starts genuinely empty instead.
-    //   - Entry order + separator follow the host locale (US month-first, most of
-    //     the world day-first, ISO year-first); the value is always STORED as ISO
-    //     yyyy-mm-dd — only the displayed order is localized.
-    //   - Digits-only keypad, separators inserted progressively as the user types.
-    // The caller binds `value` (ISO) and writes it back in onValueEdited (a signal,
-    // so the field never touches caller state).
+    // Locale-ordered date entry, always STORED as ISO yyyy-mm-dd. No inputMask: a
+    // masked field exposes its "____-__-__" skeleton to TalkBack/VoiceOver.
     component BeanDateField: FieldRow {
         id: dateField
 
-        property string value: ""                  // stored ISO yyyy-mm-dd (or "")
-        property string minimumIso: ""             // earliest allowed ISO date ("" = none)
+        property string value: ""                  // ISO yyyy-mm-dd or ""
+        property string minimumIso: ""             // "" = none
         property string fieldAccessibleName: ""
         property string calendarAccessibleName: ""
-        // Exposes the text input so the dialog's KeyboardAwareContainer can track
-        // it and onOpened can focus it — same convention as roasterInput.textField.
         property alias textField: dateInput
-        property bool _typed: false                // set by typing, cleared by commit()
-        signal valueEdited(string dateString)      // emits ISO yyyy-mm-dd (or "")
+        property bool _typed: false                // cleared by commit()
+        signal valueEdited(string dateString)      // ISO yyyy-mm-dd or ""
 
-        // Parse localized -> ISO, store it, and reconcile the display so shown and
-        // stored can't diverge. Empty stores ""; a complete valid date stores its ISO;
-        // an incomplete/invalid entry is reverted to the stored value. Runs on
-        // editingFinished and from confirmForm(): tapping Save does not take focus,
-        // so a date typed just before it would otherwise never reach the form.
-        // Only typed text commits: an untouched field showing a stored value it
-        // cannot display (a legacy "12.15.2025") must not save it as blank.
+        // An incomplete/invalid entry reverts to the stored value. Also called from
+        // confirmForm(): tapping Save does not take focus. Only typed text commits:
+        // an untouched field showing a value it cannot display (a legacy
+        // "12.15.2025") must not save it as blank.
         function commit() {
             if (!dateField._typed)
                 return
@@ -2849,7 +2589,6 @@ DecenzaDialog {
                 return
             }
             var iso = DateUtils.localizedToIso(dateInput.text, dateField._order)
-            // A future date, or one before minimumIso, is refused like an invalid one.
             if (iso.length > 0 && iso <= DateUtils.toIso()
                     && (!DateUtils.isIsoDate(dateField.minimumIso) || iso >= dateField.minimumIso)) {
                 dateField.valueEdited(iso)
@@ -2859,16 +2598,13 @@ DecenzaDialog {
             }
         }
 
-        // Locale-derived entry order/separator (pure helpers in DateUtils).
         readonly property string _dateFormat: Qt.locale().dateFormat(Locale.ShortFormat)
         readonly property var _order: DateUtils.dateOrderFromFormat(dateField._dateFormat)
         readonly property string _sep: DateUtils.dateSeparatorFromFormat(dateField._dateFormat)
         readonly property string _placeholder: dateField._order.map(function(k) {
             return k === "y" ? "yyyy" : (k === "M" ? "mm" : "dd")
         }).join(dateField._sep)
-        // Spoken order hint, fully translated: each segment word and the joiner are
-        // looked up here (QML can reach TranslationManager; DateUtils cannot), so a
-        // non-English screen reader hears the order in its own language.
+        // Words are translated here because DateUtils cannot reach TranslationManager.
         readonly property string _orderHint:
             TranslationManager.translate("dateentry.orderHint", "Enter %1.").replace("%1",
                 DateUtils.orderWords(dateField._order,
@@ -2881,18 +2617,14 @@ DecenzaDialog {
             id: dateInput
             Layout.fillWidth: true
             placeholder: dateField._placeholder
-            // Persistent label + spoken order + calendar hint, assembled via a
-            // translatable template so translators control ordering and spacing.
+            // A template, so translators control ordering and spacing.
             accessibleName: TranslationManager.translate("dateentry.fieldAccessible", "%1 %2 %3")
                 .replace("%1", dateField.fieldAccessibleName)
                 .replace("%2", dateField._orderHint)
                 .replace("%3", TranslationManager.translate("dateentry.calendarHint", "Or use the calendar button next to this field."))
             inputMethodHints: Qt.ImhDigitsOnly | Qt.ImhPreferNumbers
 
-            // value (ISO) -> displayed localized text. Set imperatively, not via a
-            // `text:` binding, because user editing breaks a text binding; this
-            // Connections re-syncs the display whenever the stored value changes
-            // (calendar selection, form load/reset) and the user isn't mid-edit.
+            // Set imperatively: user editing breaks a `text:` binding.
             Component.onCompleted:
                 text = DateUtils.isoToLocalized(dateField.value, dateField._order, dateField._sep)
             Connections {
@@ -2903,10 +2635,8 @@ DecenzaDialog {
                 }
             }
 
-            // Progressive formatting: separators appear as segments fill. Reassigning
-            // `text` would send the caret to the end, so preserve it by the count of
-            // digits before the caret (stable across separator insertion) and restore
-            // it after reformatting — lets the user edit an earlier segment in place.
+            // Reassigning `text` sends the caret to the end; restore it by the
+            // count of digits before it, which separator insertion does not change.
             onTextEdited: {
                 dateField._typed = true
                 var digitsBeforeCaret = text.substring(0, cursorPosition).replace(/\D/g, "").length
@@ -2932,10 +2662,8 @@ DecenzaDialog {
             onClicked: (datePickerLoader.ensure() as DatePickerDialog)?.openWithDate(dateField.value)
         }
 
-        // Built on first open: every ChangeBeansDialog has four of these fields,
-        // and four 42-day calendars cost ~30 ms each time a host page is built.
-        // Invisible so the row lays out without it; the dialog parents itself
-        // to the overlay.
+        // Built on first open: four 42-day calendars cost ~30 ms each time a host
+        // page is built. Invisible so the row lays out without it.
         OnDemandLoader {
             id: datePickerLoader
             visible: false

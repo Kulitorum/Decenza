@@ -1,8 +1,6 @@
-// Bound so this file's nested components — the two format-bar Repeater delegates, the colour
-// swatch Repeater, and the colour-picker Loader's sourceComponent — resolve this file's own
-// ids (`popup`, `formatter`, `colorPickerPopup`) instead of reading them as unqualified
-// access. Every delegate that takes an injected model role declares it required in the same
-// edit: without that, ComponentBehavior: Bound breaks them at RUNTIME and silently.
+// Bound so nested delegates and the colour-picker Loader's sourceComponent resolve this
+// file's ids. Every delegate with an injected model role declares it required, or Bound
+// breaks it silently at runtime.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -95,7 +93,6 @@ DecenzaDialog {
         textHideBackground = props.hideBackground || false
         showEmojiPicker = false
 
-        // Load segments if available, otherwise fall back to HTML content
         var segments = props.segments
         WebDebugLogger.debug("App", "CustomEditorPopup", ["openForItem id:", id, "has segments:", segments ? segments.length : 0, "content:", (props.content || "").substring(0, 80)].map(String).join(" "))
         if (segments && segments.length > 0) {
@@ -108,8 +105,7 @@ DecenzaDialog {
             let rawContent = props.content || "Text"
             textContent = sanitizeHtml(rawContent)
             if (textContent !== rawContent) {
-                WebDebugLogger.warn("App", "CustomEditorPopup", ["Auto-saved sanitized content for item:", id].map(String).join(" "))
-                // Sanitized legacy content remains a local draft until Save.
+                WebDebugLogger.warn("App", "CustomEditorPopup", ["Sanitized legacy content for item (unsaved until Save):", id].map(String).join(" "))
             }
             contentInput.text = textContent
             WebDebugLogger.debug("App", "CustomEditorPopup", ["Loaded from HTML content:", textContent.substring(0, 80)].map(String).join(" "))
@@ -146,7 +142,6 @@ DecenzaDialog {
     function doSave() {
         if (layoutWrite.busy || conflictNeedsReload) return
         Keyboard.commit()
-        // Extract segments from document and compile to HTML
         var segments = formatter.toSegments()
         var html = formatter.segmentsToHtml(segments)
         WebDebugLogger.debug("App", "CustomEditorPopup", ["doSave segments:", JSON.stringify(segments)].map(String).join(" "))
@@ -188,7 +183,6 @@ DecenzaDialog {
         contentInput.forceActiveFocus()
     }
 
-    // Variable substitution for preview
     function substitutePreview(text) {
         if (!text) return ""
         var result = text
@@ -223,27 +217,19 @@ DecenzaDialog {
         return Theme.replaceEmojiWithImg(result, Theme.bodyFont.pixelSize, true)  // user-authored template may contain markup
     }
 
-    // Built once per popup rather than per lookup: getActionLabel() is read from
-    // six bindings, and rebuilding the whole catalog map across the C++/QML boundary for
-    // each single-key read would be work nobody asked for. Not a cache — there is
-    // nothing to invalidate; the table is a compile-time constant.
+    // Built once per popup, not per lookup: getActionLabel() is read from six bindings.
+    // The table is a compile-time constant, so there is nothing to invalidate.
     readonly property var _actionLabels: LayoutService.layoutActionLabels()
 
-    // Helper to get action label
     function getActionLabel(actionId) {
         if (!actionId) return TranslationManager.translate("customeditor.action.none", "None")
-        // The LABEL table, not getFilteredActions(): a stored action can be one
-        // the picker no longer offers — a legacy alias, or one filtered out by
-        // this page's context — and falling through to `return actionId` would
-        // show the user the raw string `command:scanDE1` where their widget
-        // plainly says "Scan for DE1".
+        // The label table, not the picker list: a stored action may be a legacy alias or
+        // filtered out by this page's context, and would otherwise show as a raw id.
         var entry = popup._actionLabels[actionId]
         if (entry !== undefined)
             return TranslationManager.translate(entry.key, entry.fallback)
-        // A parameterized action stores its argument in the id
-        // (command:loadProfile:<filename>), so it misses above. Resolve the stem
-        // through the same table — writing "Load Profile" out here again would
-        // put a third copy of a label the catalog owns.
+        // A parameterized action (command:loadProfile:<filename>) misses above;
+        // resolve its stem through the same table.
         var stem = actionId.split(":").slice(0, 2).join(":")
         var stemEntry = popup._actionLabels[stem]
         if (stemEntry !== undefined) {
@@ -289,7 +275,7 @@ DecenzaDialog {
                         let mapped = editorFlickable.mapToItem(inputFlickable, pos.x, pos.y)
                         if (mapped.x >= 0 && mapped.y >= 0 &&
                             mapped.x <= inputFlickable.width && mapped.y <= inputFlickable.height) {
-                            return  // Tap inside text input, don't dismiss
+                            return
                         }
                         contentInput.focus = false
                         Keyboard.hide()
@@ -493,7 +479,6 @@ DecenzaDialog {
                     id: previewCol
                     spacing: Theme.scaled(4)
 
-                    // Compile editor content to HTML with preview variable substitution
                     readonly property string previewHtml: {
                         var _ = contentInput.text  // Trigger re-evaluation on content changes
                         var segments = formatter.toSegments()
@@ -545,12 +530,8 @@ DecenzaDialog {
                             Text {
                                 id: fpEmojiText
                                 text: previewCol.previewHtml
-                                // RichText, matching CustomItem — the saved format is CSS
-                                // spans, which StyledText drops entirely: it has no `<span>`
-                                // handler and never reads a `style=` attribute
-                                // (qquickstyledtext.cpp:450-451). This preview claims a 1:1
-                                // match with the live widget and previously shared its
-                                // blindness to every colour and size the editor sets.
+                                // RichText, matching CustomItem: the saved format is CSS spans,
+                                // which StyledText drops (qquickstyledtext.cpp:450-451).
                                 textFormat: Text.RichText
                                 color: Theme.textColor
                                 font: Theme.bodyFont
@@ -611,10 +592,8 @@ DecenzaDialog {
 
                             Text {
                                 text: previewCol.previewHtml
-                                // RichText + clip, matching CustomItem's compact rendering.
-                                // Qt ignores elide AND maximumLineCount on RichText, so neither
-                                // is declared — the preview clips exactly as the live bar
-                                // widget now does.
+                                // RichText + clip, matching CustomItem's compact rendering:
+                                // Qt ignores elide and maximumLineCount on RichText.
                                 textFormat: Text.RichText
                                 clip: true
                                 color: Theme.textColor
@@ -780,7 +759,7 @@ DecenzaDialog {
                             }
                         }
 
-                        // Clear text color (reset selection to default)
+                        // Clear text color
                         Rectangle {
                             Layout.preferredWidth: Theme.scaled(22); Layout.preferredHeight: Theme.scaled(22)
                             radius: Theme.scaled(11)
@@ -945,9 +924,6 @@ DecenzaDialog {
                         font: Theme.captionFont
                     }
 
-                    // Three rows, one component (GestureActionRow) — they were three
-                    // ~40-line copies differing in a label and a property name, and the
-                    // built-in action widgets need the same row.
                     GestureActionRow {
                         gestureLabel: TranslationManager.translate("customeditor.gesture.click", "Click:")
                         accessibleLabel: TranslationManager.translate("customeditor.accessible.clickAction", "Click action")
@@ -1047,7 +1023,6 @@ DecenzaDialog {
         id: colorPickerPopup
         property string mode: "text"  // "text" or "bg"
         property color initialColor: "#ffffff"
-        // Selection is tracked by formatter.savedSelectionStart/End (survives focus loss)
 
         parent: Overlay.overlay
         modal: true
@@ -1075,9 +1050,7 @@ DecenzaDialog {
             sourceComponent: ColumnLayout {
                 spacing: Theme.scaled(6)
 
-                // Seed the editor from inside the component. Doing it from the Loader's
-                // onLoaded meant reaching through `item`, which is only ever a QObject —
-                // the forwarding `setColor` it called was unverifiable from there.
+                // Seeded here, not from the Loader's onLoaded: `item` is only a QObject there.
                 Component.onCompleted: cpEditorInner.setColor(colorPickerPopup.initialColor)
 
                 RowLayout {
@@ -1204,11 +1177,7 @@ DecenzaDialog {
                         }
                     }
 
-                    // "Default" — stores NO colour, so the text follows the widget's theme
-                    // colour and keeps following it when the theme changes. Its own control
-                    // rather than a shade in the palette above: black used to double as this
-                    // sentinel, so picking black gave you theme-coloured text, which on a dark
-                    // theme is the opposite of what was asked for.
+                    // "Default" stores no colour, so the text follows the theme colour.
                     Rectangle {
                         id: defaultColorChip
                         height: Theme.scaled(22)
@@ -1251,7 +1220,6 @@ DecenzaDialog {
         }
     }
 
-    // Variable items for insertion into text content
     readonly property var _variableItems: [
         { token: "%TEMP%", label: TranslationManager.translate("customeditor.var.temp", "Temp (\u00B0C)") },
         { token: "%STEAM_TEMP%", label: TranslationManager.translate("customeditor.var.steamTemp", "Steam (\u00B0C)") },
@@ -1302,7 +1270,6 @@ DecenzaDialog {
         return false
     }
 
-    // Find the currently selected action index for a given gesture
     function findCurrentActionIndex(gesture, items) {
         var currentAction = ""
         switch (gesture) {

@@ -2,25 +2,17 @@ pragma Singleton
 import QtQuick
 import Decenza
 
-// The single QML source for steam-pitcher presentation.
-//
-// The built-in "Heater off" entry deliberately carries NO stored name: a name
-// would be stale after a language change, and `name` is what recipes
-// historically matched a pitcher on, so a translated one would break matching in
-// every locale but the one it was saved in. The consequence is that the view has
-// to supply the label — and the moment more than one view does that, they drift.
-// This is that one place.
+// The single QML source for steam-pitcher presentation. The built-in "Heater off"
+// entry carries NO stored name: recipes matched pitchers on `name`, so a translated
+// one would break matching in every other locale. Views take its label from here.
 QtObject {
 
-    // The built-in's label on its own, for callers that have no preset map to
-    // hand. Without it they fabricated one — `pitcherName({ disabled: true })` —
-    // which means knowing the map's internal shape to get a string, the exact
-    // thing this singleton exists to prevent.
+    // For callers with no preset map to hand.
     readonly property string heaterOffName:
         TranslationManager.translate("steam.pitcher.heaterOff", "Heater off")
 
-    // The steam row's one action entry, after the pitchers: a firmware steam-wand
-    // purge (add-steam-purge). Not a pitcher, so never stored, selected or edited.
+    // The steam row's action entry, a firmware steam-wand purge (add-steam-purge).
+    // Not a pitcher, so never stored, selected or edited.
     readonly property var purgePill: ({
         steamPurge: true,
         name: MachineState.phase === MachineState.Phase.SteamPurge
@@ -28,20 +20,15 @@ QtObject {
               : TranslationManager.translate("steam.label.purge", "Purge")
     })
     function isPurgePill(preset) { return !!preset && preset.steamPurge === true }
-    // The pitchers SteamService lists, then the purge entry.
     function steamRow(presets) { return (presets || []).concat([purgePill]) }
 
-    // The label for a pitcher preset map returned by SteamService.
     function pitcherName(preset) {
         if (!preset)
             return ""
         return preset.disabled === true ? heaterOffName : (preset.name || "")
     }
 
-    // The pitcher pill row's label and live net-milk suffix, shared by the idle
-    // row and the SteamItem popup. Both used to carry their own copy with a
-    // "twin of ... keep in sync" comment on each, which is a note that they will
-    // drift, not a mechanism that stops them.
+    // Shared by the idle row and the SteamItem popup.
     function pitcherPillLabel(preset, name) {
         if (isPurgePill(preset))
             return name
@@ -52,9 +39,8 @@ QtObject {
         return name + " " + TranslationManager.translate("idle.label.pitcherSuffix", "Pitcher")
     }
 
-    // The net milk currently on the scale for pitcher `index`, as a pill suffix.
-    // Empty unless a weighing scale is connected AND the pitcher has a stored
-    // empty weight — a flow scale reports no absolute weight to subtract from.
+    // Net milk on the scale as a pill suffix. Empty without a stored pitcher weight or
+    // on a flow scale, which reports no absolute weight to subtract from.
     function pitcherPillSuffix(preset) {
         if (!SteamService.state.scaleConnected || SteamService.state.scaleIsFlowScale)
             return ""
@@ -66,9 +52,7 @@ QtObject {
         return " (" + Math.round(Math.max(0, milkScaleLoad() - pitcherWeight)) + "g)"
     }
 
-    // Why an active MilkCapture is not capturing the load that settled on the scale, or ""
-    // when there is nothing to explain. Shared by the idle page, the steam page and the
-    // shot review button.
+    // Why an active MilkCapture is not capturing the settled load, or "".
     function captureHint(capture) {
         if (!capture || !capture.active)
             return ""
@@ -81,43 +65,26 @@ QtObject {
         return ""
     }
 
-    // What is on the scale above the empty reading the milk capture learned (the scale's
-    // own zero is not the empty scale after a shot), else the raw reading. Shared by the pitcher pills and the Weight widget's Net milk mode.
+    // The load above the empty reading the milk capture learned (the scale's own zero is
+    // not the empty scale after a shot), else the raw reading.
     function milkScaleLoad() {
         const captureLoad = PreparationService.state.milkScaleLoadG
         return isNaN(captureLoad) ? SteamService.state.scaleWeight : captureLoad
     }
 
-    // The current selection as a DISPLAY POSITION.
-    //
-    // The built-in is STORED as a positionless sentinel (-1), but every pill row
-    // addresses its delegates by position and the built-in's position is one past
-    // the last real preset. So a positional `index === selectedSteamPitcher` never
-    // matches it: normalising the write side without this left "Heater off"
-    // highlighted nowhere, and announced as unselected to a screen reader.
-    //
-    // The rule itself lives in C++ (SettingsBrew::selectedSteamPitcherDisplayIndex),
-    // because the MCP `list` and `select` responses have to report the same
-    // position and a second copy here would be free to drift from it. Read that
-    // property directly where you need the position; this only adds the
-    // comparison.
+    // `index` is a DISPLAY position. The built-in is stored as -1 but displayed one past
+    // the last preset, so compare against the display index, whose rule lives in C++
+    // (SettingsBrew::selectedSteamPitcherDisplayIndex) for MCP `list`/`select` to share.
     function pitcherIsSelected(index) {
         return index === SteamService.state.selectedSteamPitcherDisplayIndex
     }
 
-    // What the steam READOUTS show in place of a temperature when the resolved
-    // target is off. Deliberately terser than the pitcher label: it sits where a
-    // number would, in widgets a few characters wide.
+    // Terser than the pitcher label: it sits where a number would, in narrow widgets.
     readonly property string offReadout: TranslationManager.translate("steam.heaterOff", "Off")
 
-    // The steam temperature readout, and the "current / target" pair — "Off" in
-    // place of the number whenever the resolved target is off.
-    //
-    // The OFF DECISION is what lives here. It was written out at four readouts,
-    // and the measured temperature cannot substitute for it: a boiler switched
-    // off five minutes ago still reads hot on its way down. (CustomItem keeps
-    // its own formatting — its %TOKEN% family renders bare numbers by
-    // convention — but takes the same decision from `offReadout`.)
+    // "Off" follows the resolved target, not the measured temperature: a boiler switched
+    // off still reads hot on its way down. CustomItem formats its own %TOKEN% numbers
+    // but uses `offReadout`.
     function temperatureText(heaterOff, tempC) {
         return heaterOff ? offReadout : Theme.formatTemperature(tempC, 0)
     }

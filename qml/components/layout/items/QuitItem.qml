@@ -1,6 +1,5 @@
 // `layer.effect` declares an inline component, so ids from this file are not statically
-// resolvable inside it without this pragma. No delegate in this file takes model roles,
-// so no `required property` is needed — see PresetPillRow.qml for the case that does.
+// resolvable inside it without this pragma. No delegates here, so no `required property`.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -54,9 +53,6 @@ LayoutWidgetItem {
                 key: "idle.button.quit"
                 fallback: "Quit"
                 font: Theme.bodyFont
-                // Was Theme.primaryContrastColor while the icon beside it used
-                // Theme.textColor — the two halves of one label on two different
-                // colours. Both follow the zone now.
                 color: root.zoneTextColor
                 verticalAlignment: Text.AlignVCenter
                 Accessible.ignored: true

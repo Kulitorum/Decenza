@@ -3,8 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Decenza
 
-// Shared service adapter. The complete card, including every action button,
-// is implemented once in EquipmentCardView and also compiled for Wasm.
+// Service adapter for EquipmentCardView, which holds the whole card for native and Wasm.
 EquipmentCardView {
     id: card
 

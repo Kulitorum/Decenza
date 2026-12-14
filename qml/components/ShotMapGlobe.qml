@@ -11,7 +11,6 @@ import Decenza
 Item {
     id: globeRoot
 
-    // Properties passed from ShotMapScreensaver
     property var shots: []
     property string mapTexture: "dark"
     property string textureSource: ""
@@ -22,7 +21,6 @@ Item {
     property real testLongitude: 0
     property bool widgetMode: false
 
-    // Convert lat/lon to 3D sphere coordinates
     function latLonTo3D(lat, lon, radius) {
         var adjustedLat = lat - 22
         var latRad = adjustedLat * Math.PI / 180

@@ -589,11 +589,9 @@ public:
 //
 // So, as before PR Kulitorum/Decenza#1687: on iOS the NAMES do not resolve, so
 // evaluating one throws a ReferenceError (qv4qmlcontext.cpp:552-553) rather than reading
-// `undefined`. Every call site is either short-circuited on `Qt.platform.os` before the read
-// (SettingsConnectionsTab's `usbAvailable`, main.qml:1576, ScaleWeightItem.qml:61) or unreachable
-// behind one — the Disconnect handler at SettingsConnectionsTab.qml:622 names USBManager bare, and
-// is safe only because the ColumnLayout at :541 is invisible on iOS, so the handler never runs.
-// Keep it that way, and never guard these two by the member alone.
+// `undefined`. Both native QML reads (main.qml:1233, ScaleWeightItem.qml:48) short-circuit on
+// `Qt.platform.os` first; the settings page reads USB through its service instead. Keep it that
+// way, and never guard these two by the member alone.
 //
 // Nothing is lost on the qmllint gate, which runs on Linux where both types are registered.
 //

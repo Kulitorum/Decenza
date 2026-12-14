@@ -7,9 +7,8 @@ BatteryWidgetItem {
     readonly property bool scaleConnected: ScaleDevice && ScaleDevice.connected && !ScaleDevice.isFlowScale
     readonly property int level: scaleConnected ? ScaleDevice.batteryLevel : -1
     readonly property bool hasLevel: level >= 0 && level <= 100
-    // While charging, the BT battery byte is a sentinel (0xFF -> 100), not a percent,
-    // so show "Charging" instead. WiFi reports charging alongside a real percent and
-    // gets the same treatment.
+    // While charging, the BT battery byte is a sentinel (0xFF -> 100), not a percent.
+    // WiFi reports a real percent but gets the same "Charging" treatment.
     readonly property bool charging: scaleConnected && ScaleDevice.charging
 
     widgetType: "scaleBattery"

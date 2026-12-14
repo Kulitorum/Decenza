@@ -8,15 +8,13 @@ ComboBox {
     implicitWidth: Theme.scaled(100)
     implicitHeight: Theme.scaled(36)
 
-    // Set this to the field label so TalkBack announces the label, not the selected value
+    // The field label, so TalkBack announces it rather than the selected value.
     property string accessibleLabel: ""
 
-    // Optional function(index) → string for custom dialog item text.
-    // When set, the dialog shows this text instead of textAt(i).
-    // Useful for object models where you need richer display (e.g. name + IP).
+    // Optional function(index) → string, shown in the dialog instead of textAt(i).
     property var textFunction: null
 
-    // Text shown in the dialog for empty/blank items (e.g. "(None)" for an empty first option)
+    // Dialog text for blank items, e.g. "(None)".
     property string emptyItemText: ""
 
     contentItem: Text {
@@ -42,19 +40,19 @@ ComboBox {
     background: Rectangle {
         implicitHeight: Theme.scaled(36)
         color: control.enabled ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(0.5, 0.5, 0.5, 0.1)
-        radius: Theme.scaled(8)   // match the app field standard
+        radius: Theme.scaled(8)
         border.color: control.activeFocus ? Theme.primaryColor : "transparent"
         border.width: control.activeFocus ? 1 : 0
     }
 
-    // Suppress the native popup entirely — we use a Dialog instead
+    // Suppressed: a Dialog replaces the native popup.
     popup: Popup {
         width: 0
         height: 0
         visible: false
     }
 
-    // Delegate is unused (Dialog has its own delegates) but required by ComboBox
+    // Unused, but required by ComboBox.
     delegate: ItemDelegate {
         width: 0
         height: 0
@@ -65,15 +63,12 @@ ComboBox {
     Accessible.focusable: true
     Accessible.onPressAction: if (!selectionDialog.visible) selectionDialog.open()
 
-    // Close dialog when ComboBox becomes invisible (page popped, tab switched)
     onVisibleChanged: if (!visible) selectionDialog.close()
 
-    // Keyboard support: open dialog with Space/Enter (native popup is suppressed)
     Keys.onSpacePressed: if (!selectionDialog.visible) selectionDialog.open()
     Keys.onReturnPressed: if (!selectionDialog.visible) selectionDialog.open()
     Keys.onEnterPressed: if (!selectionDialog.visible) selectionDialog.open()
 
-    // Intercept all taps to open our Dialog instead of the native Popup
     MouseArea {
         anchors.fill: parent
         z: 100
@@ -86,8 +81,7 @@ ComboBox {
         }
     }
 
-    // Build a plain JS array of display strings from the ComboBox model.
-    // This avoids model-type issues (QVariant wrapping, delegateModel, etc.)
+    // A plain JS array avoids model-type issues (QVariant wrapping, delegateModel).
     function _buildItemList() {
         var items = []
         for (let i = 0; i < control.count; i++) {
@@ -102,9 +96,8 @@ ComboBox {
         options: control._buildItemList()
         currentIndex: control.currentIndex
         emptyItemText: control.emptyItemText
-        // Never `control.currentIndex = index`: that QML assignment deletes the caller's
-        // `currentIndex:` binding, so a reused dialog then shows a stale pick (see
-        // comboboxselection.h).
+        // Never `control.currentIndex = index`: it deletes the caller's binding, and a
+        // reused dialog then shows a stale pick (comboboxselection.h).
         onSelected: function(index, value) {
             ComboBoxSelection.select(control, index)
             control.activated(index)

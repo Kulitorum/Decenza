@@ -12,9 +12,6 @@ import "../components/layout/ShotPlanConfig.js" as ShotPlanConfig
 
 T.Page {
     id: postShotReviewPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
     readonly property string pageTitle: TranslationManager.translate("postshotreview.title", "Shot Review")
 
     objectName: "postShotReviewPage"
@@ -134,12 +131,10 @@ T.Page {
         }
     }
 
-    // Barista names from history, read only when the advanced-only field is shown: at page
-    // open in advanced mode, else when advanced mode is switched on. The query cost ~32 ms of
-    // this page's open on a Galaxy Tab A9+ (#1976), and the page opens after every shot.
-    // Refreshed on a write once read, never per keystroke: the suggestions binding below reads
-    // `editBarista`, which onTextEdited rewrites on every character, and calling the getter
-    // there ran a SELECT DISTINCT each time (1.1 ms median, 35 ms worst on a real database).
+    // Read only when the advanced-only barista field is shown: the query cost ~32 ms of this
+    // page's open on a Galaxy Tab A9+ (#1976). Refreshed on a write, never per keystroke: the
+    // suggestions binding reads `editBarista`, which onTextEdited rewrites per character, and the
+    // getter there ran a SELECT DISTINCT each time (1.1 ms median, 35 ms worst on a real database).
     property var _baristaHistory: []
     property bool _baristaHistoryLoaded: false
     property string _baristaRequestId: ""
@@ -169,11 +164,8 @@ T.Page {
             AppShell.backRequested()
             return
         }
-        // Hunt for the refractometer while this page is open: activation kicks
-        // an immediate scan, and BLEManager keeps scans back-to-back until the
-        // refractometer connects (C++ guards handle not-configured/connected).
-        // After the page's first frame, not before it: starting the scan held up
-        // the page's open by ~27 ms on a Galaxy Tab A9+ (#1976).
+        // Refractometer hunt starts after the first frame: starting the scan held up the
+        // page's open by ~27 ms on a Galaxy Tab A9+ (#1976).
         _huntAfterFrame = true
     }
     property bool _huntAfterFrame: false
@@ -197,12 +189,8 @@ T.Page {
         if (_heldShotId > 0) ShotReviewActions.releaseShotEdits(_heldShotId, _reviewSessionId)
     }
 
-    // Flush whenever the page loses the foreground within the stack (back, a
-    // child page pushed on top) so a deferred/in-progress edit is persisted.
-    // Note this fires only on stack transitions — NOT on app backgrounding,
+    // Fires only on stack transitions (back, a child page pushed), NOT on app backgrounding,
     // where the suspended event loop is what stops scan activity.
-    // Also end the refractometer hunt — continuous scanning is scoped to this
-    // page being the active page — and withdraw the milk sample offered here.
     StackView.onDeactivating: {
         // The host keeps hunting while another review still observes the device.
         _huntAfterFrame = false
@@ -435,7 +423,6 @@ T.Page {
         }
     }
 
-    // Intercept Android system back button / Escape key; reset auto-close on any key
     focus: true
     Keys.onPressed: function(event) { resetAutoCloseTimer() }
     Keys.onReleased: function(event) {
@@ -455,8 +442,8 @@ T.Page {
         }
     }
 
-    property int editShotId: 0  // Shot ID to edit (always use edit mode now)
-    property var editShotData: ({})  // Loaded shot data when editing
+    property int editShotId: 0
+    property var editShotData: ({})
     property bool isEditMode: editShotId > 0
     readonly property bool hasCurves: !!(editShotData.pressure && editShotData.pressure.length > 0)
 
@@ -559,20 +546,14 @@ T.Page {
         else reviewGraph.inspectAtPosition(x, y)
     }
 
-    // Field selection + order for the snapshot line, taken from the user's first
-    // idle-page Shot Plan widget so this line shows the fields they configured.
-    // Reactive on layout edits. Only the item list is used — the snapshot is
-    // always a plain fragment line (sentence/stacked toggles are ignored).
+    // Fields of the user's first idle-page Shot Plan widget; its sentence/stacked toggles are ignored.
     readonly property var _shotPlanItemOrder:
         ShotPlanConfig.itemOrderFromLayoutJson(LayoutService.layoutConfiguration)
 
-    // The shot-time profile's defaults (from the frozen profileJson snapshot),
-    // for the override highlights — "was the recorded value a deviation from
-    // the profile it ran?" 0 when the snapshot lacks the field, which disables
-    // the highlight (a frozen shot must never borrow the live dial's override
-    // state). The temperature comparison is essential, not cosmetic: the save
-    // path records temperatureOverrideC for EVERY shot (user override or
-    // profile default), so t > 0 alone does not mean "overridden".
+    // Shot-time profile defaults from the frozen profileJson, for the override highlights. 0 when
+    // the snapshot lacks the field, disabling the highlight (a frozen shot never borrows the live
+    // dial's state). The save path records temperatureOverrideC for EVERY shot, so t > 0 alone
+    // does not mean overridden.
     readonly property var _shotProfileDefaults: {
         if (!editShotData.profileJson) return ({ yield: 0, temp: 0 })
         try {
@@ -612,10 +593,7 @@ T.Page {
         if (dose > 0) return dose.toFixed(1) + "g"
         return ""
     }
-    // Read-only dial-in for the recipe card: dose → yield · grind · rpm (rpm
-    // only for rpm-capable grinders). Grind itself is edited in the Dial-in row above.
     function recipeDialInText() {
-        var _ = TranslationManager.translationVersion
         var parts = []
         var dy = recipeDoseYieldText()
         if (dy !== "") parts.push(dy)
@@ -648,9 +626,6 @@ T.Page {
         } catch (e) { WebDebugLogger.warn("Shot", "PostShotReviewPage", ["bad hotWaterJson on shot", editShotData.id, e].map(String).join(" ")); return "" }
     }
 
-    // RecipeField (labeled component row) is a shared component in
-    // qml/components/RecipeField.qml.
-
     Tr { id: trRowProfile; key: "recipes.wizard.rowProfile"; fallback: "Profile"; visible: false }
     Tr { id: trRowBeans; key: "shotdetail.beaninfo"; fallback: "Beans"; visible: false }
     Tr { id: trRowDialIn; key: "shotdetail.recipe.dialIn"; fallback: "Dial-in"; visible: false }
@@ -658,28 +633,20 @@ T.Page {
     Tr { id: trRowWater; key: "recipes.wizard.rowHotWater"; fallback: "Hot water"; visible: false }
     Tr { id: trRowEquipment; key: "shotdetail.equipment"; fallback: "Equipment"; visible: false }
 
-    // Multi-reading refractometer runs. avgTotal > 0 means a run is in flight; both
-    // reset when it finishes so the button returns to its resting label.
-    //
-    // These only ever populate for a run the DEVICE decided to make multi-reading:
-    // a loop test on an unsettled prism, or an averaged run if the R2's own test
-    // count was raised outside Decenza. Nothing here requests one.
+    // avgTotal > 0 while a multi-reading run is in flight. Only the DEVICE makes a run
+    // multi-reading (a loop test on an unsettled prism, or an R2 test count raised outside
+    // Decenza); nothing here requests one.
     property int avgDone: 0
     property int avgTotal: 0
-    // A reading has arrived that has not been committed yet. The driver delivers a
-    // value per reading during a settling or averaged run, so committing on arrival
-    // wrote the shot record once per reading — each one superseded by the next.
+    // A reading not yet committed. The driver delivers a value per reading during a settling or
+    // averaged run, so committing on arrival would write the shot once per reading.
     property bool r2CommitPending: false
 
     Connections {
-        // Deliberately NOT gated on ShotReviewActions.refractometerConnected, unlike the
-        // tdsChanged block below. That block must re-attach when the R2 connects after
-        // the page opens. This one must keep firing while it DISconnects: the driver
-        // emits connectedChanged before measuringChanged, and connectedChanged drives
-        // refractometerConnectedChanged synchronously — so the extra term would
-        // re-evaluate this target to null and the measuringChanged that ends the run
-        // would be delivered to nothing, stranding the progress label and the pending
-        // commit. The device object itself stays non-null across a disconnect.
+        // Deliberately NOT gated on ShotReviewActions.refractometerConnected: the driver emits
+        // connectedChanged before measuringChanged, so a gated target would go null and the
+        // measuringChanged that ends the run would be delivered to nothing, stranding the
+        // progress label and the pending commit.
         target: ShotReviewActions
 
         function onRefractometerAverageProgress(reviewId, completed, total) {
@@ -697,9 +664,7 @@ T.Page {
                 AccessibilityManager.announce(TranslationManager.translate("common.accessibility.errorPrefix", "Error:")
                                               + " " + message, true)
         }
-        // The end of a run is the commit point. measurementComplete fires exactly once
-        // per run — the driver separates delivering a value from declaring the run
-        // over — so this is where a reading becomes a saved reading.
+        // The commit point: measurementComplete fires exactly once per run.
         function onRefractometerMeasurementComplete(reviewId) {
             if (reviewId !== postShotReviewPage._reviewSessionId) return
             postShotReviewPage.avgDone = 0
@@ -726,26 +691,19 @@ T.Page {
 
     property bool autoClose: true  // false when user opens manually (no auto-dismiss)
     property string uploadError: ""
-    // Reason a policy-based skip rejected the upload (maintenance profile,
-    // too-short shot). Surfaced as informational text — not red error styling —
-    // because the system intentionally chose not to upload.
+    // A policy-based upload skip (maintenance profile, too-short shot): informational, not an error.
     property string uploadSkipReason: ""
     property bool pendingVisualizerUpdate: false  // set when a metadata edit has been saved locally but not yet PATCHed to visualizer
     property bool pendingDecentUpdate: false      // the same, for the Decent account
-    // Whether this shot is in the Decent account (decentUploadStateReady), and the
-    // whole state for the uploads card.
+    // From decentUploadStateReady.
     property bool _decentUploaded: false
     property var _decentState: ({})
-    // visualizerId from DB, captured before any Object.assign strips Q_GADGET fields. Captured in _applyLoadedShot
-    // and refreshed in onUploadSucceededForShot (a fresh upload completed for THIS shot — from
-    // this page or from the shot-completion background uploader) so the "Re-Upload" button label
-    // and the Upload button's in-sync state see a stable value after saveEditedShot replaces
-    // editShotData with a plain JS object.
+    // Captured before any Object.assign strips Q_GADGET fields, and refreshed on
+    // onUploadSucceededForShot, so the upload buttons see a stable value after saveEditedShot
+    // replaces editShotData with a plain JS object.
     property string _visualizerId: ""
 
-    // Auto-close timer: return to idle after configured timeout
-    // 0 = instant (handled in main.qml, never reaches this page)
-    // 1-30 = minutes, 31 = never
+    // Minutes; 0 = instant (handled in main.qml, never reaches this page), 31 = never.
     property int autoCloseTimeout: Number(RecipeContext.preferences.postShotReviewTimeout ?? 31)
 
     Timer {
@@ -757,19 +715,16 @@ T.Page {
                  && postShotReviewPage.autoCloseTimeout < 31
                  && postShotReviewPage.StackView.status === StackView.Active
         onTriggered: {
-            // Auto-close: flush any pending edit and exit
             postShotReviewPage.handleBack()
         }
     }
 
-    // Reset timer on user interaction
     function resetAutoCloseTimer() {
         if (autoCloseTimer.running) {
             autoCloseTimer.restart()
         }
     }
 
-    // Detect taps anywhere on the page
     TapHandler {
         onTapped: postShotReviewPage.resetAutoCloseTimer()
     }
@@ -803,7 +758,6 @@ T.Page {
         }
     }
 
-    // Load shot data for editing (async)
     function refreshShotOutcome(shotId) {
         _outcomeRequestId = HistoryService.requestShotOutcome(shotId)
     }
@@ -858,12 +812,9 @@ T.Page {
                 enterAnimation.start()
             })
         }
-        // Reset upload status text when loading a new shot so stale
-        // error/skip messages from a previous shot don't carry over.
         postShotReviewPage.uploadError = ""
         postShotReviewPage.uploadSkipReason = ""
         if (postShotReviewPage.editShotData.id) {
-            // Populate editing fields
             postShotReviewPage.editBeanBrand = postShotReviewPage.editShotData.beanBrand || ""
             postShotReviewPage.editBeanType = postShotReviewPage.editShotData.beanType || ""
             postShotReviewPage.editRoastDate = DateUtils.normalizeDateString(postShotReviewPage.editShotData.roastDate || "")
@@ -898,25 +849,16 @@ T.Page {
             postShotReviewPage.editNotes = postShotReviewPage.editShotData.espressoNotes || ""
             postShotReviewPage.editBeverageType = postShotReviewPage.editShotData.beverageType || "espresso"
             postShotReviewPage.editBeanBaseJson = postShotReviewPage.editShotData.beanBaseJson || ""
-            // A canonical pick persists identity immediately; if the page
-            // closed (or the network blipped) before the attribute payload
-            // arrived, the shot is stuck with a bare {id, roaster, name}
-            // blob — fields don't lock, the advisor sees nothing. Complete
-            // it: re-issue the best-effort fetch; the onCanonicalDetails
-            // merge below finishes the job.
+            // A canonical pick persists identity immediately; if the attribute payload never
+            // arrived, the blob is a bare {id, roaster, name}. Re-fetch; onCanonicalDetails merges it.
             if (postShotReviewPage.beanBaseLinked && postShotReviewPage.activeBeanBase.source === "visualizer"
                 && postShotReviewPage.activeBeanBase.origin === undefined
                 && postShotReviewPage.activeBeanBase.degree === undefined)
                 BeanUiService.fetchCanonicalDetails(postShotReviewPage.activeBeanBase)
-            // Recompute EY now that dose/weight are loaded (covers the case where TDS
-            // arrived via R2 before the shot data was ready, or where the DB already
-            // has a non-zero TDS from a previous session).
+            // Covers a TDS that arrived via R2 before the load.
             postShotReviewPage.calculateEy()
-            // Establish the autosave baseline now that every edit field
-            // mirrors the loaded record. _editLoaded gates autosave so a
-            // pre-load flush can't write empty metadata over the shot
-            // (hasUnsavedChanges is transiently true before this point —
-            // empty baseline vs. dose defaulted from Settings).
+            // _editLoaded gates autosave so a pre-load flush can't write empty metadata over the
+            // shot (hasUnsavedChanges is transiently true before this point).
             postShotReviewPage._committedState = postShotReviewPage.captureEditState()
             postShotReviewPage._reviewOpeningValues = postShotReviewPage.captureCarryForwardState()
             postShotReviewPage._editLoaded = true
@@ -926,10 +868,8 @@ T.Page {
             // Show what Visualizer holds now, not as of the last sync pass.
             if (postShotReviewPage._visualizerId !== "")
                 ShotReviewActions.refreshVisualizerShot(shotId)
-            // Quality badges already arrived recomputed in `shot` via
-            // loadShotRecordStatic, which also persists drift to the DB
-            // and emits shotBadgesUpdated when it does. onShotBadgesUpdated
-            // below catches the persist event.
+            // Badges arrive recomputed via loadShotRecordStatic, which persists drift and emits
+            // shotBadgesUpdated.
         }
     }
     function conversationOverlayHasUnsavedChanges(): bool {
@@ -1041,10 +981,8 @@ T.Page {
         }
         function onVisualizerInfoUpdated(shotId, success) {
             if (shotId !== postShotReviewPage.editShotId) return
-            // No reload: a full loadShotForEditing() here would re-run
-            // _applyLoadedShot, clobber an in-progress edit, and orphan the undo
-            // stack (same race the metadata path avoids). The visualizer id is
-            // refreshed in place by onUploadSucceededForShot below.
+            // No reload: re-running _applyLoadedShot would clobber an in-progress edit and orphan
+            // the undo stack. onUploadSucceededForShot refreshes the visualizer id.
             if (!success)
                 WebDebugLogger.warn("Shot", "PostShotReviewPage", ["Failed to save visualizer info for shot", shotId].map(String).join(" "))
         }
@@ -1060,16 +998,15 @@ T.Page {
     property string editGrinderBrand: ""
     property string editGrinderModel: ""
     property string editGrinderBurrs: ""
-    property string editEquipmentName: ""  // package display name (read-only label)
+    property string editEquipmentName: ""
     property int editEquipmentId: -1
     property int _pendingEquipmentId: -1   // package id awaiting requestPackage resolution
-    // Basket + puck prep: read-only display, resolved from the package like the
-    // grinder identity; shown in the equipment card, never edited as free text.
+    // Read-only, resolved from the package like the grinder.
     property string editBasketBrand: ""
     property string editBasketModel: ""
     property string editPuckPrep: ""       // canonical puck-prep flag string
     property string editGrinderSetting: ""
-    property int editRpm: 0                // grinder rpm dial-in (shown when rpmCapable)
+    property int editRpm: 0
     function grinderCanReportRpm() {
         const storage = EquipmentService
         if (editEquipmentId > 0 && storage) {
@@ -1097,10 +1034,7 @@ T.Page {
 
     property string editNotes: ""
     property string editBeverageType: "espresso"
-    // Bean Base snapshot stored with this shot. Searchable/correctable right
-    // here (same flow as BeanInfoPage): picking a result rewrites THIS
-    // shot's snapshot and the bean fields, autosaved like any other edit —
-    // and undoable, since the blob rides the undo state.
+    // Bean Base snapshot stored with this shot; undoable, since the blob rides the undo state.
     property string editBeanBaseJson: ""
 
     readonly property var activeBeanBase: {
@@ -1112,18 +1046,12 @@ T.Page {
     // Real espresso TDS is 5–22%; below 3.0% is a calibration or empty cuvette.
     readonly property real kMinimumPlausibleTds: 3.0
 
-    // Above the R2's physical measurement range it's a device error sentinel,
-    // not a reading (the R2 emitted raw 0xFFE5 → 655.09% during a failed
-    // measurement and it was autosaved onto a shot). Symmetric with
-    // kMinimumPlausibleTds so the physical R2 Start button and the "Read TDS"
-    // button — both of which arrive via onTdsChanged — are gated identically.
+    // Above the R2's physical range it's a device error sentinel (raw 0xFFE5 → 655.09% from a
+    // failed measurement was once autosaved onto a shot).
     readonly property real kMaximumPlausibleTds: 35.0
 
-    // Gate by visibility so device-initiated readings between shots don't
-    // land on whichever shot happens to be loaded.
-    //
-    // Measurement readings are forwarded through the host-owned ReviewActions
-    // service; the browser never talks to the machine's local BLE stack.
+    // Gated by visibility so device-initiated readings between shots don't land on whichever
+    // shot is loaded. The browser never talks to the machine's BLE stack, only to this service.
     Connections {
         target: ShotReviewActions.refractometerConnected ? ShotReviewActions : null
         enabled: postShotReviewPage.visible
@@ -1149,37 +1077,23 @@ T.Page {
             // The service refreshes the temperature property just before it emits the reading.
             postShotReviewPage.editDrinkTdsTempC = ShotReviewActions.refractometerTemperature
             postShotReviewPage.calculateEy()
-            // An R2 measurement is a committed value just like a user-entered one, and
-            // without persisting it the value relied on a later manual Save and was
-            // frequently lost on navigate-away. But it is committed when the RUN ends,
-            // not when a value arrives: a settling or averaged run delivers a reading
-            // every few seconds, and committing each one wrote the shot record five
-            // times in a measured 16-second loop, every write but the last superseded.
-            // Deferred unconditionally. An earlier version committed immediately when
-            // `measuring` was false — but `measuring` is a REQUEST-side flag, set only
-            // by requestMeasurement()/requestAveragedMeasurement(), so it is false
-            // throughout a device-initiated run. Auto Test and the physical button are
-            // exactly that, and an Auto Test loop is where the five-writes-in-16s
-            // measurement came from, so the guard exempted the case it was written for.
-            //
-            // Nothing is lost by always deferring: finishMeasurement() emits
-            // measurementComplete and measuringChanged on every terminal path
-            // regardless of who started the run.
+            // Committed when the RUN ends, not per value: a settling or averaged run delivers a
+            // reading every few seconds, which wrote the shot five times in a measured 16-second
+            // loop. Always deferred, since `measuring` is a REQUEST-side flag, false throughout a
+            // device-initiated run (Auto Test, the physical button); finishMeasurement() emits
+            // measurementComplete and measuringChanged on every terminal path.
             postShotReviewPage.r2CommitPending = true
         }
     }
 
-    // Auto-calculate EY from TDS, dose weight, and beverage weight
-    // Formula: EY(%) = (beverageWeight × TDS%) / doseWeight
     function calculateEy() {
         if (editDoseWeight > 0 && editDrinkWeight > 0 && editDrinkTds > 0) {
             let ey = (editDrinkWeight * editDrinkTds) / editDoseWeight
-            ey = Math.round(ey * 10) / 10  // Round to 1 decimal
+            ey = Math.round(ey * 10) / 10
             editDrinkEy = ey
         }
     }
 
-    // Track if any edits were made
     property bool hasUnsavedChanges: isEditMode && (
         editBeanBrand !== (editShotData.beanBrand || "") ||
         editBeanType !== (editShotData.beanType || "") ||
@@ -1206,25 +1120,17 @@ T.Page {
         _saveFailed
     )
 
-    // A failed metadata write must not be silently dropped: saveEditedShot()
-    // advances the baseline optimistically, so on failure this flag forces
-    // hasUnsavedChanges back on — the next commit point or lifecycle flush
-    // retries the write. Cleared on the next successful save.
+    // saveEditedShot() advances the baseline optimistically, so a failed write sets this to force
+    // hasUnsavedChanges back on and the next commit point retries.
     property bool _saveFailed: false
 
     // ---- Autosave + undo ---------------------------------------------------
-    // There is no manual Save button: every committed edit is persisted right
-    // away and the prior committed state is pushed onto an undo stack, so the
-    // last change (repeatable) can be reverted. The baseline (editShotData) is
-    // advanced optimistically inside saveEditedShot() so hasUnsavedChanges
-    // clears without a DB round-trip — reloading on save would clobber an edit
-    // the user has already started in another field.
+    // The baseline (editShotData) advances optimistically in saveEditedShot(): reloading on save
+    // would clobber an edit the user has already started in another field.
     readonly property int kMaxUndoDepth: 50
     property var _undoStack: []
-    // INVARIANT: _undoDepth must be reassigned to _undoStack.length after every
-    // push/pop/splice — in-place array mutation does not emit a QML change
-    // signal, so this integer mirror is the only thing undoButton.visible can
-    // bind to. Never mutate _undoStack without updating _undoDepth.
+    // Reassign to _undoStack.length after every push/pop/splice: in-place array mutation emits no
+    // change signal, so this mirror is what undoButton.visible binds to.
     property int _undoDepth: 0
     property var _committedState: ({})  // last persisted edit-field values
     // A pull can move the stored shot while the user is correcting its old bean.
@@ -1233,13 +1139,8 @@ T.Page {
     // Independent of the autosave/undo baseline, which advances after every save.
     property var _reviewOpeningValues: ({})
     property bool _editLoaded: false    // true once _applyLoadedShot has populated fields
-    // Undo coalescing: a continuous interaction with one control (slider drag,
-    // a burst of +/- stepper clicks, typing into one field) is ONE undoable
-    // change. A new undo frame opens only when the edit key differs from the
-    // previous one; coalescing ends (via finalizeEdit) when the control loses
-    // focus or a discrete/terminal commit fires, so dragging the rating slider
-    // 75→85 is a single Undo back to 75, while editing dose, leaving it, and
-    // editing it again are two separate Undo frames.
+    // Undo coalescing: a continuous interaction with one control (slider drag, stepper burst,
+    // typing) is ONE undo frame; it ends on focus loss or a discrete commit.
     property string _lastEditKey: ""
 
     function captureEditState() {
@@ -1289,14 +1190,9 @@ T.Page {
         rebindInputs()
     }
 
-    // RatingInput (internal `root.value = …`), the dose/out ValueInputs (handlers do
-    // `xInput.value = …`) and the TastePicker chips imperatively assign their own
-    // value during interaction, which severs the `value: editX` binding. Re-establish
-    // it (not a bare assignment, which would sever it permanently) after Undo and
-    // after a step to another shot, so the controls show editX again and keep
-    // tracking it. The TDS/EY handlers do not self-assign, so their bindings stay
-    // live and must NOT be touched here: re-asserting them would sever the binding
-    // and break later R2 / calculateEy() updates.
+    // RatingInput, the dose/out ValueInputs and the TastePicker chips assign their own value
+    // during interaction, severing `value: editX`. The TDS/EY handlers do not self-assign, and
+    // re-asserting their bindings here would sever them and break later R2 / calculateEy() updates.
     function rebindInputs() {
         ratingInput.value = Qt.binding(function() { return editEnjoyment })
         doseInput.value = Qt.binding(function() { return editDoseWeight })
@@ -1305,21 +1201,10 @@ T.Page {
         tastePicker.tasteBody = Qt.binding(function() { return editTasteBody })
     }
 
-    // Persist current edits if dirty.
-    //
-    // `key`      — identifies the control being edited. A new undo frame opens
-    //              when it differs from `_lastEditKey` (coalescing). Absent/""
-    //              means a lifecycle flush (handleBack / deactivate / upload).
-    // `finalize` — true for terminal/discrete/async commits (blur, suggestion
-    //              pick, combo/date change, R2 reading) and focus-loss; ends
-    //              coalescing so the next edit (even same control) is a new
-    //              frame.
-    //
-    // DB-write coalescing: a same-control continuous tick (slider drag, held
-    // stepper) neither opens a frame nor writes to the DB — it defers. The
-    // value is persisted when the gesture boundary is reached (frame open on
-    // first tick, finalize on focus-loss, or a lifecycle flush). This keeps
-    // one drag to ~2 DB writes instead of one per emission.
+    // `key` identifies the edited control; absent/"" means a lifecycle flush (back / deactivate /
+    // upload). `finalize` ends coalescing (blur, suggestion pick, combo/date change, R2 reading).
+    // A same-control continuous tick neither opens a frame nor writes: it defers to the gesture
+    // boundary, keeping one drag to ~2 DB writes instead of one per emission.
     function autosave(key, finalize) {
         Keyboard.commit()
         var lifecycle = (key === undefined || key === "")
@@ -1341,8 +1226,6 @@ T.Page {
             _undoDepth = _undoStack.length
             if (!lifecycle) _lastEditKey = key
         }
-        // Persist only on a boundary: a freshly opened frame, an explicit
-        // finalize, or a lifecycle flush. Coalesced continuous ticks defer.
         if (newFrame || finalize || lifecycle) {
             saveEditedShot()
             _committedState = captureEditState()
@@ -1350,14 +1233,12 @@ T.Page {
         if (finalize || lifecycle) _lastEditKey = ""
     }
 
-    // End an in-progress coalesced gesture: persist the deferred final value
-    // and reset coalescing. Wired to focus-loss of the slider/steppers.
+    // Wired to focus-loss of the slider/steppers.
     function finalizeEdit() {
         autosave(_lastEditKey, true)
     }
 
-    // Revert the most recent committed change. Repeatable down to the loaded
-    // record; the reverted state is itself persisted.
+    // Repeatable down to the loaded record.
     function undoLastChange() {
         if (_undoStack.length === 0) return
         Keyboard.commit()
@@ -1365,38 +1246,18 @@ T.Page {
         _draftDetails = frame.details
         applyEditState(frame)
         _undoDepth = _undoStack.length
-        // Force the next edit (even to the same control) to open a fresh
-        // undo frame relative to this restored state.
+        // The next edit, even to the same control, opens a fresh frame.
         _lastEditKey = ""
         saveEditedShot()
         _committedState = captureEditState()
     }
 
-    // A plain-JS copy of editShotData that carries every field the page still
-    // reads after a save.
-    //
-    // QML cannot make one itself: `Object.assign({}, shot)` and spread copy own
-    // properties, and a Q_GADGET's Q_PROPERTYs are accessors on the PROTOTYPE,
-    // so enumeration silently drops durationSec, the sample arrays, dateTime,
-    // profileName, debugLog, phases, badges and every other read-only field.
-    // That broke the AI Advice / Discuss / Re-Upload button visibility
-    // (predicate `editShotData.durationSec > 0`), the graph, the badges row,
-    // the phase summary and the bottom-bar labels the moment the user made any
-    // edit. (The `_visualizerId` cache in this file was added
-    // in PR Kulitorum/Decenza#1241 as targeted band-aids for the same root cause.)
-    //
-    // This used to be a hand-written whitelist naming ~60 fields — a second
-    // declaration of ShotProjection::toVariantMap's body, in another language,
-    // with nothing to keep the two in step. It fell behind twice: `recipeId`
-    // (the first autosave emptied it, the recipe card vanished and the "no
-    // recipe" prompts took its place) and then the entire equipment package,
-    // which left every conversation opened from this page keyed to the
-    // unpackaged pool while the same shot opened from Shot History keyed to its
-    // real basket. Ask C++ for the field list instead.
-    //
-    // `src` is the gadget wrapper on the first call and the plain clone from
-    // the previous call after that — plain objects hold their fields as own
-    // properties, so there a shallow copy is the whole job.
+    // QML cannot copy a shot itself: Object.assign and spread copy own properties, and a
+    // Q_GADGET's Q_PROPERTYs are accessors on the PROTOTYPE, so enumeration silently drops
+    // durationSec, the sample arrays and every other read-only field (the `_visualizerId` cache
+    // is a band-aid for the same cause, PR Kulitorum/Decenza#1241). A hand-written field list
+    // drifted from ShotProjection::toVariantMap twice. After the first call `src` is a plain
+    // clone, so a shallow copy is the whole job.
     function clonePersistedShot(src) {
         return src.toVariantMap ? src.toVariantMap() : Object.assign({}, src)
     }
@@ -1586,9 +1447,6 @@ T.Page {
         const metadataShotId = Number(result.shotId ?? pendingMetadataShotId ?? 0)
         if (metadataShotId === postShotReviewPage.editShotId) {
             if (!success) _uploadAfterSaveId = 0
-            // This correlated acknowledgement is the commit boundary.
-            // The local shot baseline is still advanced optimistically
-            // so an in-progress edit is never overwritten by a reload.
             if (success) {
                 // Only a successful full-state retry can clear an
                 // earlier failure: another in-flight patch may have
@@ -1708,21 +1566,12 @@ T.Page {
         if (metadata.drinkTds !== undefined)
             metadata.drinkTdsTempC = state.drinkTdsTempC
         if (Object.keys(metadata).length === 0) return
-        // Keep the indexed canonical id in lockstep with the blob — the
-        // backend does NOT derive beanbase_id from beanbase_json on a
-        // metadata update (updateShotMetadataStatic), so a link made here
-        // (e.g. the lightweight LinkBeanBaseDialog path) would otherwise
-        // leave beanbase_id stale and break the history search lane.
+        // The backend does NOT derive beanbase_id from beanbase_json on a metadata update
+        // (updateShotMetadataStatic); a stale id breaks the history search lane.
         if (metadata.beanBaseJson !== undefined)
             metadata["beanBaseId"] = beanBaseLinked ? String(activeBeanBase.id) : ""
         if (!_sendShotMetadata(metadata, _saveFailed)) return
 
-        // Advance the in-memory baseline so hasUnsavedChanges clears at once.
-        // We deliberately do NOT reload from the DB on save success — an async
-        // reload would overwrite an edit the user has already started in
-        // another field (autosave fires on every commit point).
-        // clonePersistedShot (instead of Object.assign) preserves every
-        // non-edited Q_GADGET field — see the helper's docstring for why.
         var nb = clonePersistedShot(editShotData)
         if (_draftDetails) Object.assign(nb, _draftDetails)
         _draftDetails = null
@@ -1735,9 +1584,7 @@ T.Page {
         nb.grinderBurrs = editGrinderBurrs
         nb.equipmentId = editEquipmentId
         nb.equipmentName = editEquipmentName
-        // Basket + puck prep are display-only but kept in sync so editShotData
-        // stays a faithful mirror after a re-point (resolved from equipmentId on
-        // the next load; copied here for the in-memory clone's consistency).
+        // Display-only, copied so the clone mirrors a re-point until the next load.
         nb.basketBrand = editBasketBrand
         nb.basketModel = editBasketModel
         nb.puckPrep = editPuckPrep
@@ -1842,19 +1689,12 @@ T.Page {
             }
         }
         function onVisualizerUploadSucceeded(dbShotId, visualizerId, url) {
-            // Filter by local DB shot id so this page reacts only to uploads for the
-            // shot it is currently editing. This covers both uploads dispatched from
-            // this page (manual button) AND the shot-completion auto-upload that may
-            // finish while the user is already on this page — without this handler
-            // the new visualizer id would not be visible until the page reopens.
+            // Also covers the shot-completion auto-upload finishing while this page is open.
             if (dbShotId !== postShotReviewPage.editShotId) return
             postShotReviewPage.uploadError = ""
             postShotReviewPage.uploadSkipReason = ""
             if (url) {
-                // clonePersistedShot (not Object.assign) so a first-time upload
-                // on an unedited shot — where editShotData is still the raw
-                // Q_GADGET wrapper from _applyLoadedShot — doesn't strip durationSec,
-                // the frame arrays, dateTime, etc. See the helper's docstring.
+                // On an unedited shot editShotData is still the raw Q_GADGET wrapper.
                 let nb = postShotReviewPage.clonePersistedShot(postShotReviewPage.editShotData)
                 nb.visualizerId = visualizerId
                 nb.visualizerUrl = url
@@ -1893,10 +1733,8 @@ T.Page {
         onMovementStarted: postShotReviewPage.resetAutoCloseTimer()
         onContentYChanged: postShotReviewPage.resetAutoCloseTimer()
 
-        // One column at every width, graph full width under the header. Side by side
-        // was tried here, as on the comparison page, and left the plot too small to read.
-        // What the user records right after a pull (rating, taste, notes, measurements)
-        // comes straight after the graph; the outcome and comparison follow it.
+        // One column at every width: side by side left the plot too small to read. What the
+        // user records right after a pull comes straight after the graph.
         ColumnLayout {
             id: pageColumn
             width: flickable.width
@@ -1926,9 +1764,8 @@ T.Page {
                                 var t = postShotReviewPage.editShotData.temperatureOverrideC
                                 var result
                                 if (t !== undefined && t !== null && t > 0) {
-                                    // The recorded temp is the effective brew temperature (present
-                                    // on every shot); highlight it only when it deviated from the
-                                    // shot-time profile's own default.
+                                    // Recorded on every shot; highlighted only when it deviated
+                                    // from the shot-time profile's default.
                                     let tempStr = "(" + Math.round(Theme.cToDisplay(t)) + Theme.tempUnitSuffix() + ")"
                                     if (postShotReviewPage._shotTempOverridden)
                                         tempStr = "<font color=\"" + Theme.colorToHex(Theme.highlightColor) + "\">" + tempStr + "</font>"
@@ -1956,17 +1793,9 @@ T.Page {
                         }
 
                         QualityBadges {
-                            // No `visible` gate. The row used to be hidden unless a flag
-                            // fired OR the shot carried a profileKbId — which in practice
-                            // gated only the CLEAN shot, and with it the Shot Summary chip,
-                            // the one affordance that opens the analysis. The dialog's lines
-                            // come from analyzeShot() over this shot's own curves; the KB
-                            // contributes suppressions, not content, so an unresolved profile
-                            // has MORE to report, not less. The id was the wrong proxy by
-                            // then anyway — it is the persisted column, while the pipeline
-                            // re-resolves on every load, and an ambiguous shape resolves to a
-                            // candidate set that persists nothing. Chip conditions live
-                            // inside QualityBadges and are untouched.
+                            // No `visible` gate: it would hide the Shot Summary chip on a clean
+                            // shot. The KB contributes suppressions, not content, so an
+                            // unresolved profile has more to report, not less.
                             Layout.fillWidth: false
                             Layout.maximumWidth: pageColumn.width * 0.5
                             channelingDetected: postShotReviewPage.editShotData.channelingDetected ?? false
@@ -1978,11 +1807,8 @@ T.Page {
                             onSummaryRequested: reviewAnalysisDialog.open()
                         }
 
-                        // The SHOT's own derivation, recorded when its analysis
-                        // ran — not ProfileManager's, which answers for whatever
-                        // profile currently bears this title and diverges the
-                        // moment the user edits or deletes it. The badges beside
-                        // this line were computed under the entry named here.
+                        // The SHOT's recorded derivation, not ProfileManager's, which answers for
+                        // whatever profile now bears this title.
                         KbDerivedFromLabel {
                             derivedFrom: postShotReviewPage.editShotData.profileKbDerivedFrom || ""
                             Layout.maximumWidth: pageColumn.width * 0.3
@@ -2023,13 +1849,8 @@ T.Page {
                         accessibleName: TranslationManager.translate("profileselector.accessible.view_knowledge", "View AI knowledge base")
                         accessibleItem: headerSparkle
                         onAccessibleClicked: {
-                            // openForShot(), not openFor(): the dial-in difference
-                            // block must compare against the profile this shot was
-                            // PULLED with. Editing the catalog profile afterwards
-                            // must not rewrite what an old shot appears to have
-                            // been brewed with. Everything else the dialog needs
-                            // still comes from the one function that knows every
-                            // field — hand-setting properties leaves them stale.
+                            // openForShot(), not openFor(): the dial-in difference block must
+                            // compare against the profile this shot was PULLED with.
                             (knowledgeDialogLoader.ensure() as ProfileKnowledgeDialog)?.openForShot(
                                 postShotReviewPage.editShotData.profileName || "",
                                 postShotReviewPage.editShotData.profileJson || "")
@@ -2171,15 +1992,8 @@ T.Page {
                     property bool refMeasuring: refConnected && ShotReviewActions.refractometerMeasuring
                     property string refModel: ShotReviewActions.savedRefractometerModel
                     property real tdsValue: postShotReviewPage.editDrinkTds
-                    // Only a plausible reading is worth showing here, against the
-                    // same two constants that gate an incoming one — one definition
-                    // of plausible, not a second. Those constants postdate readings
-                    // already on disk: the R2's 655.09% error sentinel was autosaved
-                    // onto a shot before they existed (see kMaximumPlausibleTds), and
-                    // this button would otherwise be the most prominent place that
-                    // value ever appeared — the only one in basic mode, where the TDS
-                    // input is hidden and cannot correct it. A deliberately typed
-                    // out-of-range value stays visible in that input.
+                    // Readings on disk predate the plausibility gate (the R2's 655.09% sentinel),
+                    // and in basic mode this button is the only place TDS shows.
                     property bool tdsPlausible: tdsValue >= postShotReviewPage.kMinimumPlausibleTds
                         && tdsValue <= postShotReviewPage.kMaximumPlausibleTds
                     visible: ShotReviewActions.refractometerConfigured
@@ -2198,15 +2012,8 @@ T.Page {
                         }
                         if (readTdsButton.refMeasuring)
                             return reading || TranslationManager.translate("postshotreview.refractometer.measuring", "...")
-                        // Once this shot has a TDS — read here with this
-                        // button, sent by the device's own Start button, or
-                        // loaded from the saved shot — show the value rather
-                        // than the invitation or the off state, so a reading
-                        // stays readable even if the refractometer link drops
-                        // afterwards. In basic mode the TDS input is hidden,
-                        // so this is the only place the reading is visible.
-                        // Tapping still re-reads (or reconnects); the
-                        // connection state stays in the accessible name.
+                        // A TDS stays shown even if the link drops; the connection state
+                        // stays in the accessible name.
                         if (reading) return reading
                         if (!readTdsButton.refConnected) {
                             if (readTdsButton.refModel === "r1")
@@ -2238,22 +2045,11 @@ T.Page {
                         }
                         postShotReviewPage.avgDone = 0
                         postShotReviewPage.avgTotal = 0
-                        // A single test, deliberately — a judgement about magnitude,
-                        // not about whether averaging works. Three runs on hardware
-                        // (7.82/7.83/7.85, 8.04/8.05/8.05, 8.10/8.08/8.08) show
-                        // genuine random scatter, sigma about 0.011% TDS, which
-                        // averaging over three does reduce — to about 0.007%.
-                        //
-                        // But that 0.005% improvement is smaller than the 0.01% step
-                        // the device reports in, so it cannot even be represented in
-                        // the answer, and it is an order of magnitude under
-                        // sample-prep variance. The cost is 12-22s against ~3.5s.
-                        //
-                        // Averaging is not used anywhere: setDeviceTestCount() exists
-                        // as protocol coverage only and nothing calls it, so the
-                        // device's own count stays at 1 and an Auto Test reading is a
-                        // single reading too. See BLE_PROTOCOL.md, "Averaging is
-                        // driver-level only".
+                        // A single test, deliberately. Three hardware runs (7.82/7.83/7.85,
+                        // 8.04/8.05/8.05, 8.10/8.08/8.08) show sigma about 0.011% TDS; averaging
+                        // three gives about 0.007%, under the device's 0.01% step and an order of
+                        // magnitude under sample-prep variance, for 12-22s against ~3.5s. See
+                        // BLE_PROTOCOL.md, "Averaging is driver-level only".
                         ShotReviewActions.requestRefractometerMeasurement(postShotReviewPage._reviewSessionId)
                     }
                 }
@@ -2262,62 +2058,42 @@ T.Page {
                 GraphOptionsButton {}
             }
 
-            // Shot Plan snapshot line — this shot's dial-in rendered as a
-            // glanceable sentence beneath the title. Bound to the page's LIVE
-            // edit state (the source of truth here), so it updates as the user
-            // edits dose/grind/beans. Reuses the home-screen ShotPlanText
-            // renderer so the format can't drift. Non-interactive.
+            // Shot Plan snapshot line, bound to the LIVE edit state.
             ShotPlanText {
                 id: shotPlanSnapshot
                 Layout.fillWidth: true
                 visible: text !== ""
                 sentence: false
                 maxLines: 2
-                // Fields + order come from the user's Shot Plan widget config;
-                // profile + temperature are filtered out (already in the title),
-                // so no temperature bindings are needed here.
+                // Profile + temperature are filtered out (already in the title).
                 itemOrder: postShotReviewPage._shotPlanItemOrder
                 profileName: postShotReviewPage.editShotData.profileName || ""
                 dose: postShotReviewPage.editDoseWeight || 0
-                // targetWeightG is the planned target (0 for volume/timer
-                // profiles) — fall back to the edited output so a yield still shows.
-                // Override state comes from THIS shot's frozen snapshot (recorded
-                // target vs the profile snapshot's default), never the live dial.
+                // targetWeightG is 0 for volume/timer profiles; fall back to the edited output.
                 profileYield: postShotReviewPage._shotProfileYield
                 targetWeight: (postShotReviewPage.editShotData.targetWeightG || 0) > 0
                     ? postShotReviewPage.editShotData.targetWeightG : (postShotReviewPage.editDrinkWeight || 0)
-                // The shot is poured, so lead the yield segment with what came
-                // out and keep the target behind it ("36.4g (target 36.0g)"). Bound to
-                // the LIVE edit state like the rest of this line, so correcting
-                // the out weight moves it. Collapses to one number on target,
-                // and when targetWeightG is 0 the target above already IS this.
+                // The shot is poured, so lead with what came out ("36.4g (target 36.0g)").
                 actualYield: postShotReviewPage.editDrinkWeight || 0
                 yieldOverridden: (postShotReviewPage.editShotData.targetWeightG || 0) > 0
                     && postShotReviewPage._shotProfileYield > 0
                     && Math.abs(postShotReviewPage.editShotData.targetWeightG - postShotReviewPage._shotProfileYield) > 0.1
-                // THIS shot's recorded anchor, not the live dial's. These
-                // default to Settings.brew reads, so leaving them unbound
-                // would re-render the just-pulled shot against whatever the
-                // user dials next while the review page is still open.
+                // THIS shot's recorded anchor: unbound, these default to Settings.brew reads
+                // and would follow the live dial.
                 yieldAnchorMode: postShotReviewPage.editShotData.yieldMode || "none"
                 yieldAnchorRatio: postShotReviewPage.editShotData.yieldMode === "ratio"
                     ? (postShotReviewPage.editShotData.yieldAnchorValue || 0) : 0
-                // Temperature is filtered out of the line (it lives in the title,
-                // highlighted there when it deviated from the profile default);
-                // pin the flag off the live dial regardless.
+                // Temperature lives in the title; pin the flag off the live dial regardless.
                 tempOverridden: false
                 yieldTargetOnly: true
                 roasterBrand: postShotReviewPage.editBeanBrand
                 coffeeName: postShotReviewPage.editBeanType
                 roastDate: postShotReviewPage.editRoastDate
-                // THIS shot's frozen recipe (resolved from editShotData.recipeId),
-                // never the live active recipe — same resolver the recipe card
-                // uses. Empty when the shot had no recipe.
+                // THIS shot's frozen recipe, never the live active recipe.
                 recipeName: recipeResolver.recipe.name || ""
                 grindSize: postShotReviewPage.editGrinderSetting
                 grindRpm: postShotReviewPage.editRpm
-                // Only show RPM for grinders that actually report it (a Niche
-                // Zero does not); a stale/spurious recorded RPM must not surface.
+                // A recorded RPM must not surface for a grinder that does not report it.
                 rpmCapable: postShotReviewPage.editRpmCapable
                 beverageType: postShotReviewPage.editBeverageType || "espresso"
                 isCleaning: false
@@ -2502,11 +2278,8 @@ T.Page {
                     fallback: "How was this shot?"
                     color: Theme.textColor
                     font: Theme.bodyFont
-                    // Cap on an ancestor whose width does not depend on this label,
-                    // not `parent.width`: the RowLayout's width depends on this child's
-                    // preferred size, and that cycle tripped Qt Quick Layouts'
-                    // "recursive rearrange" guard in production. The flickable's width
-                    // does not; the cap is ~45% of the page.
+                    // Not `parent.width`: the RowLayout's width depends on this child's preferred
+                    // size, and that cycle tripped Qt Quick Layouts' "recursive rearrange" guard.
                     Layout.maximumWidth: flickable.width * 0.45
                     Accessible.ignored: true
                 }
@@ -2535,10 +2308,7 @@ T.Page {
                 }
             }
 
-            // Structured taste axes (add-ai-taste-intake). Overall is hidden here
-            // because the rating slider above already owns it — one rating widget,
-            // no parallel UI. Same TastePicker component as the AI intake dialog,
-            // writing the same shot columns.
+            // Structured taste axes (add-ai-taste-intake). Overall is hidden: the rating above owns it.
             TastePicker {
                 id: tastePicker
                 Layout.fillWidth: true
@@ -2637,12 +2407,8 @@ T.Page {
                                 postShotReviewPage.calculateEy()
                                 postShotReviewPage.autosave("dose")
                             }
-                            // valueCommitted is ValueInput's real end-of-
-                            // interaction signal (drag release / +/- release /
-                            // typed commit) — touch interactions never change
-                            // active focus, so this is what flushes the
-                            // deferred coalesced value. The focus-loss branch
-                            // covers the keyboard/tab path.
+                            // Touch interactions never change active focus, so valueCommitted
+                            // (drag/+/- release, typed commit) flushes the coalesced value.
                             onValueCommitted: postShotReviewPage.finalizeEdit()
                             onActiveFocusChanged: {
                                 if (activeFocus) { Keyboard.commit(); Keyboard.hide() }
@@ -2681,12 +2447,6 @@ T.Page {
                                 postShotReviewPage.calculateEy()
                                 postShotReviewPage.autosave("out")
                             }
-                            // valueCommitted is ValueInput's real end-of-
-                            // interaction signal (drag release / +/- release /
-                            // typed commit) — touch interactions never change
-                            // active focus, so this is what flushes the
-                            // deferred coalesced value. The focus-loss branch
-                            // covers the keyboard/tab path.
                             onValueCommitted: postShotReviewPage.finalizeEdit()
                             onActiveFocusChanged: {
                                 if (activeFocus) { Keyboard.commit(); Keyboard.hide() }
@@ -2695,15 +2455,8 @@ T.Page {
                         }
                     }
 
-                    // Grind + RPM (moved from the field grid — the most-adjusted
-                    // dial-in, now beside Dose/Out). One tap-to-open control for
-                    // both halves ("grind · rpm"): tapping opens the grind picker
-                    // (wheels + keyboard entry). Grinder context is the SHOT's
-                    // grinder (editGrinderBrand/Model, seeded from editShotData)
-                    // — step, candidates and notation follow the grinder this
-                    // shot was pulled on, not the currently active one. Commits
-                    // autosave immediately: Done is the commit event (a
-                    // tap-to-open control has no blur).
+                    // Grind + RPM, on the SHOT's grinder, not the active one. Done is the commit
+                    // event (a tap-to-open control has no blur).
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
@@ -2786,12 +2539,6 @@ T.Page {
                                     postShotReviewPage.calculateEy()
                                     postShotReviewPage.autosave("tds")
                                 }
-                                // valueCommitted is ValueInput's real end-of-
-                            // interaction signal (drag release / +/- release /
-                            // typed commit) — touch interactions never change
-                            // active focus, so this is what flushes the
-                            // deferred coalesced value. The focus-loss branch
-                            // covers the keyboard/tab path.
                             onValueCommitted: postShotReviewPage.finalizeEdit()
                             onActiveFocusChanged: {
                                 if (activeFocus) { Keyboard.commit(); Keyboard.hide() }
@@ -2830,12 +2577,6 @@ T.Page {
                                 postShotReviewPage.editDrinkEy = newValue
                                 postShotReviewPage.autosave("ey")
                             }
-                            // valueCommitted is ValueInput's real end-of-
-                            // interaction signal (drag release / +/- release /
-                            // typed commit) — touch interactions never change
-                            // active focus, so this is what flushes the
-                            // deferred coalesced value. The focus-loss branch
-                            // covers the keyboard/tab path.
                             onValueCommitted: postShotReviewPage.finalizeEdit()
                             onActiveFocusChanged: {
                                 if (activeFocus) { Keyboard.commit(); Keyboard.hide() }
@@ -3240,10 +2981,8 @@ T.Page {
 
 
 
-            // Standalone bean summary (+ Change Beans) — shown ONLY when the
-            // shot used no recipe. With a recipe these fold into the recipe card
-            // above, so it reads as one cohesive recipe. Bean dialog + equipment
-            // picker live at page scope (shared with the recipe card).
+            // Standalone bean summary, ONLY when the shot used no recipe; with one, beans fold
+            // into the recipe card.
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(8)
@@ -3280,12 +3019,9 @@ T.Page {
 
             BeanBaseDetailsRow {
                 Layout.fillWidth: true
-                // Recipe-gate AND the bean-linked gate. This override replaces the
-                // component's own `visible: hasData`, so without beanBaseLinked an
-                // unlinked no-recipe shot forces the row visible: it then paints its
-                // "Linked to Bean Base / Tap for bean details" fallback into a
-                // zero-height box (implicitHeight is 0 when !hasData), overlapping
-                // the Barista field below with a dead tap target.
+                // Replaces the component's own `visible: hasData`: without beanBaseLinked an
+                // unlinked shot paints its fallback into a zero-height box, a dead tap target
+                // over the Barista field.
                 visible: (postShotReviewPage.editShotData.recipeId || -1) <= 0 && postShotReviewPage.beanBaseLinked
                 beanBaseJson: postShotReviewPage.editBeanBaseJson
             }
@@ -3333,13 +3069,8 @@ T.Page {
                 onInputBlurred: postShotReviewPage.autosave("barista", true)
             }
 
-            // Recipe card (recipeId > 0): the recipe AND its components in
-            // one cohesive card, modelled on the recipe editor's summary.
-            // Beans and equipment are edited right here; profile, dial-in
-            // and steam/water are read-only echoes (grind/RPM are edited in
-            // the Dial-in row at the top). Every value is this page's live
-            // edit state. When a recipe is used this replaces the standalone
-            // bean and equipment controls (which gate to the no-recipe case).
+            // Recipe card (recipeId > 0): beans and equipment are edited here; profile, dial-in
+            // and steam/water are read-only echoes of the live edit state.
             Rectangle {
                 id: recipeCard
                 Layout.fillWidth: true
@@ -3471,8 +3202,7 @@ T.Page {
                         }
                     }
 
-                    // Dial-in (read-only) — grind/RPM are edited in the
-                    // Dial-in row above; echoed here as part of the overview.
+                    // Dial-in (read-only; edited in the row above)
                     RecipeField {
                         fieldLabel: trRowDialIn.text
                         value: postShotReviewPage.recipeDialInText()
@@ -3525,15 +3255,7 @@ T.Page {
                 }
             }
 
-            // Equipment identity card (grinder + basket + puck prep), styled
-            // like the inventory EquipmentCard and sharing its EquipmentSummary
-            // renderer: hardware context, after the per-shot dial-in and metadata
-            // it describes. Grind setting + RPM are omitted here — they are
-            // the per-shot dial-in edited in the fields above, so echoing them
-            // read-only would only duplicate. Re-point via the Change Equipment
-            // button (occupying the same action-button row the inventory card
-            // uses); all details live on the card, so there is no separate info
-            // button.
+            // Equipment identity card. Grind + RPM are omitted: they are the dial-in edited above.
             Rectangle {
                 id: equipmentCard
                 Layout.fillWidth: true
@@ -3775,10 +3497,8 @@ T.Page {
 
     } // KeyboardAwareContainer
 
-    // "Link to Bean Base" nudge action. A historical shot (anything but the
-    // just-pulled one) attaches the canonical record to this shot only. The
-    // latest shot uses Change Beans so a corrected bag can also be offered
-    // for the next shot when leaving review.
+    // A historical shot links this shot only; the latest uses Change Beans so a corrected bag
+    // can also be offered for the next shot when leaving review.
     function requestBeanLink() {
         if (editShotId === HistoryService.lastSavedShotId) {
             (changeBeansLoader.ensure() as ChangeBeansDialog)?.open()
@@ -3788,28 +3508,19 @@ T.Page {
         }
     }
 
-    // Apply a canonical Bean Base pick to this shot's snapshot only. Mirrors
-    // the fields ChangeBeansDialog.onBagSelected writes (so the linked shot
-    // looks identical) MINUS any bag: no inventory bag, activeBagId untouched.
+    // Mirrors the fields ChangeBeansDialog.onBagSelected writes, MINUS any bag: activeBagId untouched.
     function applyCanonicalLinkToShot(entry) {
         editBeanBaseJson = JSON.stringify(entry)
         if (entry.roasterName) editBeanBrand = String(entry.roasterName)
         if (entry.roastName) editBeanType = String(entry.roastName)
         if (entry.degree) editRoastLevel = String(entry.degree)
-        // autosave() -> saveEditedShot() persists the snapshot and already sets
-        // pendingVisualizerUpdate, so the enriched bean info pushes to Visualizer.
         autosave("beanBase", true)
-        // Best-effort attribute enrichment (origin/variety/process/...): the
-        // onCanonicalDetails handler above merges it into editBeanBaseJson and
-        // re-saves when it arrives.
+        // onCanonicalDetails merges the enrichment and re-saves.
         BeanUiService.fetchCanonicalDetails(entry)
     }
 
-    // Link, Change Beans and Change Equipment dialogs — page-scoped so both the recipe card and
-    // the standalone bean/equipment rows share one instance regardless of which
-    // is visible. Built on first open, not with the page: eagerly they were ~14k
-    // objects (ChangeBeansDialog alone carries date pickers, Bean Base details and an
-    // equipment picker) created after every shot and destroyed again on Back (#1976).
+    // Page-scoped so the recipe card and the standalone rows share one instance. Built on first
+    // open: eagerly they were ~14k objects created after every shot (#1976).
     OnDemandLoader {
         id: linkBeanBaseLoader
         sourceComponent: Component {
@@ -3837,9 +3548,8 @@ T.Page {
                 }
                 selectedBagId: postShotReviewPage.editShotData.bagId || 0
                 onBagSelected: function(bagId, bag) {
-                    // The dialog already wrote the snapshot to the DB — mirror it into
-                    // the edit fields and advance the autosave baseline so a later
-                    // autosave doesn't clobber the new bag with stale values.
+                    // The dialog already wrote the snapshot to the DB; advance the autosave
+                    // baseline so a later autosave doesn't clobber it.
                     postShotReviewPage.editBeanBrand = bag.roasterName || ""
                     postShotReviewPage.editBeanType = bag.coffeeName || ""
                     postShotReviewPage.editRoastDate = bag.roastDate || ""
@@ -3869,9 +3579,7 @@ T.Page {
             }
         }
     }
-    // Re-point this shot's grinder to a different/new package. The picker
-    // doesn't change the active equipment (makeActive:false); we resolve
-    // the chosen package and persist equipmentId here.
+    // The picker doesn't change the active equipment (makeActive:false); this page persists equipmentId.
     OnDemandLoader {
         id: equipmentDialogLoader
         sourceComponent: Component {
@@ -4062,9 +3770,6 @@ T.Page {
             secondaryText: postShotReviewPage.editShotData.dateTime || ""
         }
 
-        // Undo button — edits autosave on every commit point; this reverts the
-        // most recent committed change (repeatable). Visible only when there is
-        // something on the undo stack.
         AccessibleButton {
             id: undoButton
             visible: postShotReviewPage._undoDepth > 0
@@ -4084,10 +3789,8 @@ T.Page {
             visible: postShotReviewPage.editShotData.durationSec > 0 && (uploadButton.toVisualizer || uploadButton.toDecent)
                      && !ShotReviewActions.visualizerUploading && !ShotReviewActions.decentUploading
 
-            // Every active destination already holds this shot as edited: nothing to
-            // push. Otherwise a tap sends something, which the warning fill signals;
-            // colour alone can't carry that, so the description flags any active
-            // destination not yet holding the current version.
+            // Out of sync, a tap sends something: the warning fill signals it, and since colour
+            // alone can't carry that, the description flags it too.
             readonly property bool uploadedSomewhere:
                 (uploadButton.toVisualizer && !!postShotReviewPage._visualizerId) || (uploadButton.toDecent && postShotReviewPage._decentUploaded)
             readonly property bool inSync:
@@ -4144,11 +3847,7 @@ T.Page {
             font: Theme.labelFont
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
-            // Capped so a long server message doesn't inflate contentRow.implicitWidth
-            // and starve BottomBar.leftContentMaxWidth: a fillWidth child is Preferred
-            // policy, so the layout shrinks it, but its UNCAPPED implicit width is what
-            // the row reports as preferred (qquicklayout.cpp:1279 clamps preferred to
-            // maximum, which is what makes this cap register).
+            // Same cap as above.
             Layout.maximumWidth: postShotReviewPage.width * 0.25
         }
 
@@ -4160,7 +3859,6 @@ T.Page {
             Layout.maximumWidth: postShotReviewPage.width * 0.25
         }
 
-        // AI Advice button - visible when AI is configured and we have shot data
         AccessibleButton {
             id: aiAdviceButton
             visible: ShotReviewActions.aiConfigured && postShotReviewPage.editShotData.durationSec > 0
@@ -4173,11 +3871,8 @@ T.Page {
                   : TranslationManager.translate("postshotreview.button.aiadvice", "AI Advice")
             accessibleName: TranslationManager.translate("postshotreview.accessible.getaiadvice", "Get AI Advice")
             onClicked: {
-                // editShotData is the DB-load snapshot and is NOT updated as
-                // the user rates the shot on this page (or in the advisor's
-                // own intake). Hand the advisor the LIVE taste so its per-shot
-                // intake gate sees feedback the user already gave and doesn't
-                // re-ask "how did this shot taste?".
+                // editShotData is NOT updated as the user rates the shot; hand the advisor the
+                // LIVE taste so its intake gate doesn't re-ask.
                 var shotForAdvisor = postShotReviewPage.clonePersistedShot(postShotReviewPage.editShotData)
                 shotForAdvisor.tasteBalance = postShotReviewPage.editTasteBalance
                 shotForAdvisor.tasteBody = postShotReviewPage.editTasteBody
@@ -4188,7 +3883,6 @@ T.Page {
             }
         }
 
-        // Discuss button - opens external AI app
         AccessibleButton {
             id: discussButton
             visible: postShotReviewPage.editShotData.durationSec > 0 && ShotReviewActions.discussShotUrl.length > 0
@@ -4201,7 +3895,6 @@ T.Page {
             onClicked: postShotReviewPage.requestShotProse("discuss")
         }
 
-        // Email Prompt button - fallback for users without API keys
         AccessibleButton {
             id: emailPromptButton
             visible: !ShotReviewActions.aiConfigured && postShotReviewPage.editShotData.durationSec > 0
@@ -4210,17 +3903,13 @@ T.Page {
             text: TranslationManager.translate("postshotreview.button.emailprompt", "Email Prompt")
             accessibleName: TranslationManager.translate("postshotreview.accessible.emailprompt", "Email AI prompt to yourself")
             onClicked: {
-                // Prose, not the JSON envelope — the email body lands in the
-                // user's mail client; the JSON shape double-shipped structured
-                // fields (#1042).
+                // Prose, not the JSON envelope, which double-shipped structured fields (#1042).
                 postShotReviewPage.requestShotProse("email")
             }
         }
 
     }
 
-    // Profile AI knowledge base dialog
-    // Shared KB popup (qml/components/ProfileKnowledgeDialog.qml).
     OnDemandLoader {
         id: knowledgeDialogLoader
         anchors.fill: parent  // the dialog centres on and sizes from its parent
@@ -4243,17 +3932,9 @@ T.Page {
                 height: parent.height
                 overlayTitle: TranslationManager.translate("postshotreview.conversation.title", "Dialing Conversation")
 
-                // Taste tapped in the advisor's intake flows back to this page at once so
-                // the rating slider + taste chips reflect it. The overlay already
-                // persisted the taps to the DB (requestUpdateShotMetadata, which the
-                // upload destinations follow), so mirror them in without re-saving — the
-                // same external-flow pattern as ChangeBeansDialog.onBagSelected. That
-                // means advancing BOTH baselines: editShotData (what hasUnsavedChanges
-                // compares against) as well as _committedState (the undo baseline). If we
-                // only advanced _committedState, hasUnsavedChanges would stay stuck true
-                // and the next lifecycle flush (backing out) would redundantly re-save,
-                // re-send it to the upload destinations, and push a phantom undo frame.
-                // Empty axes are left untouched.
+                // The overlay already persisted the taps, so mirror them without re-saving and
+                // advance BOTH baselines: with only _committedState, hasUnsavedChanges stays true
+                // and the next flush re-saves, re-uploads and pushes a phantom undo frame.
                 onTasteIntakeSubmitted: function(tasteBalance, tasteBody, overall) {
                     var s = postShotReviewPage.captureEditState()
                     if (tasteBalance.length > 0) s.tasteBalance = tasteBalance

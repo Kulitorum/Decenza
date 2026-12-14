@@ -2,26 +2,16 @@ pragma Singleton
 import QtQuick
 import Decenza
 
-// The one description of the shot graph's series: label, colour, settings property,
-// tooltip, and the visibility gates (advanced, post-shot and PORTAL data).
-//
-// This list existed four times in four shapes — as the legend's model, as a name→key map in
-// the comparison page's old readout table, as a key+default array in LastShotChartSource, and as eleven property
-// declarations repeated in each of the three graphs. Nothing kept them in agreement, and the
-// LastShotChartSource copy had already shipped with an entry missing, which left the home
-// screen chart rendering a stale image whenever the right axis was toggled.
+// The one list of the shot graph's series; every graph, legend and readout derives from it.
 //
 // `key` is both the SettingsGraph property name and, prefixed with `graph/`, its storage key.
-// `dataKey` names the series in the comparison model's per-shot value objects, and
-// `shortLabel` is the abbreviated label the comparison readout and chips show — both live
-// here so those derive their rows rather than restating the list.
+// `dataKey` names the series in the comparison model's per-shot value objects; `shortLabel`
+// is what the comparison readout and chips show.
 QtObject {
     id: graphSeries
 
-    // `advanced` entries appear only in advanced mode; `postShotOnly` entries are hidden on
-    // the live graph, where the curve cannot be computed until the shot is complete.
-    // `portal` entries require a saved PORTAL or recorded PORTAL samples, and are also
-    // `advanced`: PORTAL curves appear only in advanced mode, on every graph.
+    // `postShotOnly`: hidden on the live graph, where the curve needs the whole shot.
+    // `portal`: needs a saved PORTAL or recorded samples; always also `advanced`.
     readonly property var entries: [
         { label: TranslationManager.translate("portal.legendEc", "PORTAL EC"), sColor: Theme.portalEcColor, key: "showPortalEc", dataKey: "portalEc", shortLabel: "EC", advanced: true, portal: true,
           tip: TranslationManager.translate("portal.ecTip", "Electrical conductivity, raw value. Units are unverified; this is not TDS.") },
@@ -31,9 +21,7 @@ QtObject {
           tip: TranslationManager.translate("graph.tip.pressure", "Pump pressure in bar. Shows the machine's intent — what it's trying to do.") },
         { label: TranslationManager.translate("graph.flow", "Flow"), sColor: Theme.flowColor, key: "showFlow", dataKey: "flow", shortLabel: "F",
           tip: TranslationManager.translate("graph.tip.flow", "Water flow rate in mL/s. Shows the coffee's response — how easily water passes through the puck.") },
-        // Keys bumped to *2 when the fallback gained the %1 unit placeholder:
-        // a cached translation of the old key has a literal "°C" and no %1,
-        // so .arg() would warn and the unit would never switch to °F.
+        // *2 keys: a cached translation of the old key has a literal "°C" and no %1.
         { label: TranslationManager.translate("graph.temp", "Temp"), sColor: Theme.temperatureColor, key: "showTemperature", dataKey: "temp", shortLabel: "T",
           tip: TranslationManager.translate("graph.tip.temp2", "Basket temperature in %1. The temperature at the group head thermocouple.").arg(Theme.tempUnitSuffix()) },
         { label: TranslationManager.translate("graph.mixTemp", "Mix temp"), sColor: Theme.temperatureMixColor, key: "showTemperatureMix", dataKey: "mixTemp", shortLabel: "Tmix", advanced: true,

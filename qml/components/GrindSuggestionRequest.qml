@@ -2,9 +2,8 @@ import QtQuick
 import Decenza
 
 // The grind suggestion for one bean and profile on one equipment package, kept
-// current (add-genius-grind-widget). The inputs are the triggers: a change to any of
-// them, to the shot history or to the package's calibration asks again, so a caller
-// only binds them. Used by the Genius Grind widget and popup and the recipe wizard.
+// current (add-genius-grind-widget). A change to any input, to the shot history or to
+// the package's calibration asks again, so a caller only binds them.
 QtObject {
     id: root
 

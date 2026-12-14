@@ -5,33 +5,26 @@ import Decenza
 LayoutWidgetItem {
     id: root
 
-    // Per-instance display mode (composable-status-bar): "text" (default) or
-    // "icon" (a water icon ahead of the value). Read from stored props.
+    // composable-status-bar: "text" or "icon".
     readonly property string displayMode: (modelData && modelData.displayMode) ? modelData.displayMode : "text"
 
-    // Per-instance color override; "default"/unset keeps the water level color.
     readonly property string colorChoice: (modelData && modelData.color) ? modelData.color : "default"
     readonly property color readoutColor: WidgetColor.resolve(colorChoice, Theme.waterLevelColor)
 
     property bool showMl: Settings.app.waterLevelDisplayUnit === "ml"
 
-    // Margin = mm of water above the effective refill threshold.
-    // waterLevelMm = rawSensorMm + 5mm offset (sensor mounted above intake).
-    // waterRefillPoint is in raw sensor mm (sent to firmware as-is).
-    // So: margin = waterLevelMm - sensorOffset - effectiveRefillPoint = rawSensorMm - effectiveRefillPoint.
-    // "Refill" appears at margin <= 0, i.e. when raw water level reaches the threshold.
+    // margin = mm of water above the refill threshold. waterLevelMm = rawSensorMm + 5mm
+    // (sensor mounted above intake); waterRefillPoint is raw sensor mm, sent to firmware as-is.
     //
-    // When the refill kit is active, the effective threshold drops to 3mm (the slider
-    // floor) so the kit's normal top-up cycle doesn't trip a spurious warning. Matches
-    // MainController::applyWaterRefillLevel().
+    // With the refill kit active the threshold drops to 3mm (the slider floor) so the kit's
+    // normal top-up cycle doesn't trip a warning. Matches MainController::applyWaterRefillLevel().
     readonly property real sensorOffset: 5.0
     readonly property bool refillKitActive: Settings.app.refillKitOverride === 1 ||
                                             (Settings.app.refillKitOverride === 2 && DE1Device.refillKitDetected === 1)
     readonly property real effectiveRefillPoint: refillKitActive ? 3 : Settings.app.waterRefillPoint
     readonly property real margin: DE1Device.waterLevelMm - sensorOffset - effectiveRefillPoint
     readonly property string warningState: {
-        // No warning when disconnected — waterLevelMm initializes to 0.0 which would
-        // falsely trigger "critical" on every startup until the first BLE update arrives.
+        // waterLevelMm is 0.0 until the first BLE update, which would read as "critical".
         if (!DE1Device.connected) return "ok"
         if (margin > 5) return "ok"
         if (margin > 2) return "caution"
@@ -42,12 +35,12 @@ LayoutWidgetItem {
     readonly property real pulseMinOpacity: {
         if (warningState === "caution") return 0.4
         if (warningState === "low") return 0.3
-        return 0.2  // critical
+        return 0.2
     }
     readonly property int pulseDuration: {
         if (warningState === "caution") return 2000
         if (warningState === "low") return 1000
-        return 500  // critical
+        return 500
     }
     readonly property string displayText: {
         if (warningState === "critical")
@@ -59,7 +52,6 @@ LayoutWidgetItem {
             : DE1Device.waterLevel.toFixed(0) + TranslationManager.translate("waterlevel.unit.percent", "%")
     }
 
-    // Smooth sine-wave opacity pulse — rate and depth increase with urgency
     property real pulseOpacity: 1.0
     SequentialAnimation {
         id: pulseAnimation

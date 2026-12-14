@@ -4,8 +4,7 @@ import QtQuick
 import Decenza
 import "SharedShotPlanFormat.js" as ShotPlanFormat
 
-// Shared Shot Plan presentation. Host preferences and recipe state have the
-// same service contract in the native app and its paired browser.
+// Host preferences and recipe state have the same service contract natively and in the browser.
 Item {
     id: root
 

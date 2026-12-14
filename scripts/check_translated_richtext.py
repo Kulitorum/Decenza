@@ -10,7 +10,7 @@ translation would be fetched by every user of that language when the element ren
 Safe patterns, all already used in the tree:
   * plain Text (no textFormat) -- the default, and what Tr.qml uses, so the ~3,200 ordinary
     call sites are not affected
-  * Theme.escapeHtml(TranslationManager.translate(...))  -- BeanBaseDetailsRow.qml:79
+  * Theme.escapeHtml(TranslationManager.translate(...))  -- BeanBaseDetailsRow.qml:68
   * Theme.joinWithBullet(parts)                          -- escapes each part
   * Theme.replaceEmojiWithImg(text, size)                -- escapes non-emoji chunks unless
     the third argument allowMarkup is true, which callers pass only for HTML they built
@@ -28,10 +28,14 @@ def main() -> int:
         for i, line in enumerate(lines):
             if not RICH.search(line):
                 continue
-            block = "\n".join(lines[max(0, i - 14):min(len(lines), i + 14)])
-            m = TEXT_BINDING.search(block)
-            if not m:
+            start = max(0, i - 14)
+            block = "\n".join(lines[start:min(len(lines), i + 14)])
+            here = len("\n".join(lines[start:i]))
+            # The nearest binding, not the first: a neighbouring element's text can sit in the window.
+            matches = list(TEXT_BINDING.finditer(block))
+            if not matches:
                 continue
+            m = min(matches, key=lambda m: abs(m.start() - here))
             expr = " ".join(m.group(1).split())
             if "TranslationManager.translate" not in expr:
                 continue

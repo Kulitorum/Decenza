@@ -2,9 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Sign-in for an upload account (Visualizer, the Decent account): the fields and
-// Connect while not connected, Disconnect once connected. Connect checks the
-// credentials before anything is saved, so there is no separate test.
+// Connect checks the credentials before anything is saved, so there is no separate test.
 ColumnLayout {
     id: root
 

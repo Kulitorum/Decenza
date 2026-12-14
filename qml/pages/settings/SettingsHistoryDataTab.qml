@@ -177,7 +177,7 @@ KeyboardAwareContainer {
         anchors.fill: parent
         spacing: Theme.scaled(15)
 
-        // Left column: Shot History stats and import
+        // Left column
         SettingsCard {
             searchId: "shotHistory"
             title: TranslationManager.translate("settings.search.shotHistoryTitle", "Shot History")
@@ -263,7 +263,7 @@ KeyboardAwareContainer {
                 }
             }
 
-            // Progress bar (visible during import)
+            // Progress bar
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(4)
@@ -318,7 +318,7 @@ KeyboardAwareContainer {
                 }
             }
 
-            // Import buttons (visible when not importing)
+            // Import buttons
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(4)
@@ -336,7 +336,6 @@ KeyboardAwareContainer {
                     wrapMode: Text.WordWrap
                 }
 
-                // DE1 App detection info
                 Text {
                     id: de1AppStatus
                     Layout.fillWidth: true
@@ -419,7 +418,7 @@ KeyboardAwareContainer {
             }
         }
 
-        // Middle column: Daily Backup
+        // Middle column
         SettingsCard {
             searchId: "dailyBackup"
             title: TranslationManager.translate("settings.data.dailybackup", "Daily Backup")
@@ -595,14 +594,8 @@ KeyboardAwareContainer {
                 }
             }
 
-            // What the last restore's AI-conversation step could not do.
-            //
-            // Here, and not appended to the status pill: the pill is painted
-            // in success green and auto-dismissed after five seconds, and
-            // this message names an action the user has to take ("import the
-            // shots as well", "run the import again"). It also has to appear
-            // when the restore FAILED, which the pill's success path never
-            // reaches. Bound to the property so it survives both.
+            // What the last restore's AI-conversation step could not do. Not in the status pill:
+            // that is success-green, auto-dismisses, and never shows when the restore failed.
             Text {
                 Layout.fillWidth: true
                 visible: text.length > 0
@@ -706,7 +699,7 @@ KeyboardAwareContainer {
             }
         }
 
-        // Right column: Your Data card, plus Export Shots card below it
+        // Right column: Your Data card, then Export Shots
         ColumnLayout {
             Layout.preferredWidth: Theme.scaled(280)
             Layout.fillHeight: true
@@ -779,9 +772,8 @@ KeyboardAwareContainer {
             }
         }
 
-        // Export Shots card — writes each shot as visualizer-format JSON to
-        // the user history folder alongside the user profiles folder. Off by
-        // default; toggling on bulk-exports the entire shot history.
+        // Export Shots: each shot as visualizer-format JSON in the user history folder.
+        // Toggling on bulk-exports the whole history.
         SettingsCard {
             searchId: "exportShotsCard"
             title: TranslationManager.translate("settings.data.exportshots", "Export Shots to File")
@@ -835,7 +827,6 @@ KeyboardAwareContainer {
         }
         }
 
-    // Device Migration Dialog
     DeviceMigrationDialog {
         id: deviceMigrationDialog
     }
@@ -897,17 +888,14 @@ KeyboardAwareContainer {
             }
         }
 
-        // Extracting popup - shows during ZIP extraction
         DecenzaDialog {
             id: extractingPopup
             modal: true
             dim: true
             closePolicy: Dialog.NoAutoClose
             // qmllint disable Quick.layout-positioning
-            // False positive, verified: qmllint's ForbiddenChildrenPropertyValidatorPass checks only
-            // whether an object is DECLARED lexically inside a Layout, never whether a Layout actually
-            // manages it. This object is not layout-managed — Dialog/Popup derive from QObject rather
-            // than Item, and anything with `parent: Overlay.overlay` is reparented out at runtime.
+            // False positive: ForbiddenChildrenPropertyValidatorPass checks only lexical nesting in
+            // a Layout; a Popup is a QObject, and Overlay.overlay reparents it out at runtime.
             anchors.centerIn: Overlay.overlay
             // qmllint enable Quick.layout-positioning
             padding: Theme.scaled(24)
@@ -961,17 +949,12 @@ KeyboardAwareContainer {
             }
         }
 
-        // Import result feedback dialog
         DecenzaDialog {
             id: importResultDialog
             modal: true
             dim: true
             closePolicy: Dialog.CloseOnEscape
             // qmllint disable Quick.layout-positioning
-            // False positive, verified: qmllint's ForbiddenChildrenPropertyValidatorPass checks only
-            // whether an object is DECLARED lexically inside a Layout, never whether a Layout actually
-            // manages it. This object is not layout-managed — Dialog/Popup derive from QObject rather
-            // than Item, and anything with `parent: Overlay.overlay` is reparented out at runtime.
             anchors.centerIn: Overlay.overlay
             // qmllint enable Quick.layout-positioning
             padding: Theme.scaled(24)
@@ -1025,23 +1008,13 @@ KeyboardAwareContainer {
         parent: Overlay.overlay
         visible: false
         // qmllint disable Quick.layout-positioning
-        // False positive, verified: qmllint's ForbiddenChildrenPropertyValidatorPass checks only
-        // whether an object is DECLARED lexically inside a Layout, never whether a Layout actually
-        // manages it. This object is not layout-managed — Dialog/Popup derive from QObject rather
-        // than Item, and anything with `parent: Overlay.overlay` is reparented out at runtime.
         anchors.bottom: parent.bottom
         // qmllint enable Quick.layout-positioning
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottomMargin: Theme.scaled(20)
-        // NOT Layout.preferred*: this is reparented to Overlay.overlay and positioned with
-        // anchors, so no Layout manages it and the attached properties would be inert — the
-        // pill would collapse to 0x0 (Rectangle's implicit size). qmllint flags it as
-        // layout-positioning because it is DECLARED inside one; that is a false positive.
+        // NOT Layout.preferred*: reparented and anchored, so no Layout manages it and the
+        // pill would collapse to 0x0.
         // qmllint disable Quick.layout-positioning
-        // False positive, verified: qmllint's ForbiddenChildrenPropertyValidatorPass checks only
-        // whether an object is DECLARED lexically inside a Layout, never whether a Layout actually
-        // manages it. This object is not layout-managed — Dialog/Popup derive from QObject rather
-        // than Item, and anything with `parent: Overlay.overlay` is reparented out at runtime.
         width: backupStatusText.implicitWidth + Theme.scaled(20)
         height: backupStatusText.implicitHeight + Theme.scaled(20)
         // qmllint enable Quick.layout-positioning
@@ -1060,22 +1033,16 @@ KeyboardAwareContainer {
         }
     }
 
-    // Timer to auto-hide status message
     Timer {
         id: backupStatusTimer
         interval: 5000
         onTriggered: backupStatusBackground.visible = false
     }
 
-    // Restore confirmation dialog
     DecenzaDialog {
         id: restoreConfirmDialog
         parent: Overlay.overlay
         // qmllint disable Quick.layout-positioning
-        // False positive, verified: qmllint's ForbiddenChildrenPropertyValidatorPass checks only
-        // whether an object is DECLARED lexically inside a Layout, never whether a Layout actually
-        // manages it. This object is not layout-managed — Dialog/Popup derive from QObject rather
-        // than Item, and anything with `parent: Overlay.overlay` is reparented out at runtime.
         anchors.centerIn: parent
         width: Theme.scaled(400)
         // qmllint enable Quick.layout-positioning
@@ -1107,7 +1074,6 @@ KeyboardAwareContainer {
             restoreMedia = true;
         }
 
-        // Prevent closing while restore is running
         closePolicy: historyDataTab.restoreInProgress ? Dialog.NoAutoClose : (Dialog.CloseOnEscape | Dialog.CloseOnPressOutside)
 
         onClosed: {
@@ -1294,15 +1260,8 @@ KeyboardAwareContainer {
                             Layout.fillWidth: true
                             spacing: Theme.scaled(2)
 
-                            // The label is STATIC and names what the switch does.
-                            // It used to be a status line reading "Merge with
-                            // existing data" while the switch beside it was
-                            // checked for REPLACE — so an unchecked switch next
-                            // to the word "Merge" meant a merge was about to
-                            // happen. The maintainer misread his own dialog that
-                            // way during testing, on a control that can delete
-                            // every shot on the device. A switch adjacent to
-                            // text is read as controlling that text.
+                            // A static label naming what the switch does: a status line beside a switch reads as
+                            // what it controls, and was misread on a control that can delete every shot.
                             Text {
                                 text: TranslationManager.translate("settings.data.mergemode", "Merge with existing data")
                                 color: Theme.textColor
@@ -1385,15 +1344,10 @@ KeyboardAwareContainer {
         }
     }
 
-    // Factory Reset - Confirmation Dialog 1
     DecenzaDialog {
         id: factoryResetDialog1
         parent: Overlay.overlay
         // qmllint disable Quick.layout-positioning
-        // False positive, verified: qmllint's ForbiddenChildrenPropertyValidatorPass checks only
-        // whether an object is DECLARED lexically inside a Layout, never whether a Layout actually
-        // manages it. This object is not layout-managed — Dialog/Popup derive from QObject rather
-        // than Item, and anything with `parent: Overlay.overlay` is reparented out at runtime.
         anchors.centerIn: parent
         width: Theme.scaled(400)
         // qmllint enable Quick.layout-positioning
@@ -1476,15 +1430,10 @@ KeyboardAwareContainer {
         }
     }
 
-    // Factory Reset - Confirmation Dialog 2 (the fun one)
     DecenzaDialog {
         id: factoryResetDialog2
         parent: Overlay.overlay
         // qmllint disable Quick.layout-positioning
-        // False positive, verified: qmllint's ForbiddenChildrenPropertyValidatorPass checks only
-        // whether an object is DECLARED lexically inside a Layout, never whether a Layout actually
-        // manages it. This object is not layout-managed — Dialog/Popup derive from QObject rather
-        // than Item, and anything with `parent: Overlay.overlay` is reparented out at runtime.
         anchors.centerIn: parent
         width: Theme.scaled(400)
         // qmllint enable Quick.layout-positioning

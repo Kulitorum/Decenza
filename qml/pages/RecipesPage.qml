@@ -1,8 +1,6 @@
-// The bag-picker delegate, the two recipe-card Repeaters and the StarterTile inline
-// component read this file's ids (`recipesPage`, `repointPicker`, `flickable`); Bound
-// makes them statically resolvable. Each delegate declares its one injected role,
-// `modelData`, required in the same edit -- without that, Bound stops role injection
-// and every recipe card loses its recipe at RUNTIME, silently.
+// The delegates and StarterTile read this file's ids; Bound resolves them statically.
+// Each delegate must declare `modelData` required, or Bound stops role injection and
+// every recipe card silently loses its recipe at runtime.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -13,15 +11,10 @@ import Decenza
 import "../components/BagName.js" as BagName
 import "../components/RecipeSearch.js" as RecipeSearch
 
-// Recipes management (add-recipes): mirrors BeanInfoPage — cards in a Flow
-// grid, tap a card to activate the recipe, compact action row per card.
-// A recipe with shots archives (provenance must survive); one without is a
-// mistaken creation and deletes outright — same lifecycle as bags.
+// Recipes management (add-recipes). A recipe with shots archives (provenance
+// must survive); one without is a mistaken creation and deletes outright.
 T.Page {
     id: recipesPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
     readonly property string pageTitle: TranslationManager.translate("recipes.title", "Recipes")
 
     objectName: "recipesPage"
@@ -41,7 +34,6 @@ T.Page {
         RecipeService.ready && !RecipeService.loading && !RecipeService.busy
 
     // Search is transient; sort settings are host-owned and revision-checked.
-    // Defaults reproduce the page's prior order (most-recently-used first).
     property var contextPreferences: RecipeContext.preferences
     readonly property string sortField: contextPreferences.recipeSortField || "dateUsed"
     readonly property string sortDirection: contextPreferences.recipeSortDirection || "DESC"
@@ -61,23 +53,19 @@ T.Page {
         "name": TranslationManager.translate("recipes.sort.name", "Name")
     })
     readonly property var sortFieldKeys: ["dateUsed", "dateCreated", "coffee", "profile", "name"]
-    // Sensible default direction per key when the user first picks it: recency
-    // newest-first, text A→Z.
+    // Direction applied when the user first picks a key.
     readonly property var defaultSortDirections: ({
         "dateUsed": "DESC", "dateCreated": "DESC", "coffee": "ASC", "profile": "ASC", "name": "ASC"
     })
 
-    // Filtered + sorted copies the card grids render.
     readonly property var visibleRecipes: filterAndSort(recipes, searchQuery, sortField, sortDirection)
     readonly property var visibleArchivedRecipes: filterAndSort(archivedRecipes, searchQuery, sortField, sortDirection)
 
-    // Sort key: epoch seconds for the dates, a lower-cased string otherwise.
     function _sortKey(r, field) {
         return RecipeSearch.recipeSortKey(r, field)
     }
 
     function filterAndSort(list, query, field, dir) {
-        // The drink-type label is searched too, so "latte" or "tea" narrows the list.
         var tokens = RecipeSearch.tokenize(query)
         var out = []
         for (let i = 0; i < list.length; ++i) {
@@ -93,10 +81,7 @@ T.Page {
         return RecipeSearch.sortedCopy(out, function(r) { return _sortKey(r, field) }, dir)
     }
 
-    // Profile summaries are replicated with the native profile catalogue.
-    // Embedded recipe JSON remains the fallback for renamed/uninstalled titles.
-
-    // Extract {tempC, yieldG, stepTemps} from a parsed profile object, or null.
+    // Returns {tempC, yieldG, stepTemps}, or null.
     function _numbersFromProfileObj(d) {
         if (!d)
             return null
@@ -110,10 +95,8 @@ T.Page {
             if (stTemp > 0)
                 temps.push(stTemp)
         }
-        // A resolved profile with no explicit per-step temps must still yield a
-        // non-empty array — otherwise ShotPlanText's _tempStr falls through to
-        // the loaded-profile branch, breaking "cards render their own profile"
-        // and silently dropping the recipe's offset. Fall back to the base temp.
+        // Never an empty array: ShotPlanText's _tempStr would fall through to the
+        // loaded profile and silently drop the recipe's offset.
         return {
             tempC: tempC,
             yieldG: yieldG,
@@ -134,9 +117,8 @@ T.Page {
         }
         if (ProfileService.findProfileByTitle(title) !== "")
             return null
-        // Title not installed: the numbers come from this recipe's own embedded
-        // snapshot, which two recipes sharing a (renamed/uninstalled) title may
-        // NOT share — so compute per-call, never cache under the title key.
+        // Title not installed: use this recipe's embedded snapshot, which two
+        // recipes sharing the title may not share, so never cache by title.
         if (profileJson && String(profileJson).length > 0) {
             try { return _numbersFromProfileObj(JSON.parse(profileJson)) } catch (e) {
                 WebDebugLogger.warn("Recipes", "RecipesPage", ["unparsable embedded profile JSON for", title, ":", e].map(String).join(" "))
@@ -162,9 +144,7 @@ T.Page {
         addRecipeButton.forceActiveFocus()
     }
 
-    // Open-bag inventory: feeds the stale card's re-point picker and the
-    // cards' product-link lookup for the photo cache (a non-canonical bag's
-    // photo is cached under the BAG's image key "bag-<id>").
+    // Open bags: feeds the re-point picker and the cards' photo product-link lookup.
     property var _bags: []
     Connections {
         target: BagService
@@ -197,19 +177,15 @@ T.Page {
 
     Connections {
         target: RecipeService
-        // Reloaded data may reflect edited profiles — drop the cached numbers
-        // so cards re-resolve once, then hit the cache on subsequent rebuilds.
         function onInventoryReady(list) { recipesPage.recipes = list }
         function onArchivedReady(list) { recipesPage.archivedRecipes = list }
-        // The stale card's re-point is fire-and-forget from the picker — a
-        // failure (bag deleted between snapshot and tap, DB error) must not
-        // look like the tap was ignored.
+        // Re-point is fire-and-forget from the picker, so a failure (bag deleted
+        // since the snapshot, DB error) must not look like an ignored tap.
         function onRecipeUpdated(recipeId, success) {
             if (recipeId === recipesPage._restorePendingId) {
                 recipesPage._restorePendingId = -1
                 if (!success) {
-                    // Restoring can now be refused: an active recipe may have
-                    // taken this name while it was archived. Say which fix works.
+                    // An active recipe may have taken this name while it was archived.
                     recipesPage.showToast(
                         recipesPage._restoreFailReason === "nameInUse"
                             ? trRestoreNameInUse.text : trRestoreFailed.text, true)
@@ -268,8 +244,7 @@ T.Page {
         }
     }
     property int _repointPendingId: -1
-    // Restore is fire-and-forget from the archived card; these track the one in
-    // flight so a refusal can be explained instead of looking like a dead button.
+    // Track the restore in flight so a refusal is explained, not a dead button.
     property int _restorePendingId: -1
     property string _restoreFailReason: ""
 
@@ -326,9 +301,7 @@ T.Page {
     Tr { id: trCopyOf; key: "recipes.list.copyOf"; fallback: "Copy of %1"; visible: false }
 
     function openClone(recipe) {
-        // Clone lands on the wizard summary as a prefilled copy with the name
-        // focused — rename, tweak, save. Provenance points at the source;
-        // the golden-shot link is not copied.
+        // Provenance points at the source; the golden-shot link is not copied.
         var copy = JSON.parse(JSON.stringify(recipe))
         delete copy.id
         delete copy.shotCount
@@ -338,8 +311,8 @@ T.Page {
         AppShell.recipeWizardRequested("create", { prefill: copy })
     }
 
-    // Restock a recipe's finished bag: the new-bag form prefilled from it; the
-    // saved bag becomes this recipe's bag.
+    // Restock: a new-bag form prefilled from the recipe's finished bag; the saved
+    // bag becomes the recipe's bag.
     property var _restockRecipe: null
     property bool _restockAwaitingBag: false
     function restockRecipeBag(recipe) {
@@ -365,9 +338,8 @@ T.Page {
         }
     }
 
-    // The stale card's one-tap re-point: an open-bag picker scoped to one
-    // recipe (recipe-bag-lifecycle "manual re-point"). Selecting a bag only
-    // moves the bag link (the recipe's own grind is untouched by construction).
+    // Stale card's re-point picker (recipe-bag-lifecycle "manual re-point").
+    // Moves only the bag link; the recipe's grind is untouched.
     property var _repointRecipe: null
     DecenzaDialog {
         id: repointPicker
@@ -443,8 +415,7 @@ T.Page {
         }
     }
 
-    // Recipe card: the shared RecipeDrinkCard (also the wizard summary's
-    // hero — design D4) plus this page's action row and tap-to-activate.
+    // RecipeDrinkCard is shared with the wizard summary (design D4).
     component RecipeCard: RecipeDrinkCard {
         id: card
         property bool archivedCard: false
@@ -452,7 +423,7 @@ T.Page {
         readonly property bool selected: recipe && recipe.id !== undefined
             && recipe.id === RecipeService.activeRecipeId
         readonly property bool hasShots: recipe && (recipe.shotCount ?? 0) > 0
-        // recipe-auto-load: this card is the current auto-load target.
+        // recipe-auto-load
         readonly property bool isAutoLoad: recipe && recipe.id !== undefined
             && recipe.id === Number(recipesPage.contextPreferences.autoLoadRecipeId ?? -1)
 
@@ -472,8 +443,7 @@ T.Page {
         imageKey: recipe ? BeanUiService.bagImageKey(recipe.bagId || 0,
                                                                recipe.bag && recipe.bag.beanBaseId ? String(recipe.bag.beanBaseId) : "")
                          : ""
-        // Product-page link from the linked bag's blob (lets the cache
-        // backfill a manual bag's photo, same as BagCard).
+        // Lets the cache backfill a manual bag's photo, as BagCard does.
         imageLink: {
             if (!recipe || (recipe.bagId || 0) <= 0) return ""
             for (let i = 0; i < recipesPage._bags.length; ++i) {
@@ -485,15 +455,10 @@ T.Page {
             return ""
         }
 
-        // The plan line needs the profile's base temperature, target weight,
-        // and frame temperatures (the recipe stores only its deltas). These are
-        // resolved once per profile title and memoized on the page
-        // (profileNumbersFor) so the repeated delegate rebuilds from
-        // filtering/sorting don't each re-read the profile catalog. The frame
-        // temps make the card render ITS OWN profile, never the loaded one
-        // (recipe-relative-temp-offset); the recipe's embedded profile JSON
-        // is the fallback for a renamed/uninstalled profile, and a recipe
-        // resolvable by neither shows no temperature segment at all.
+        // The recipe stores only deltas, so the plan line needs the profile's own
+        // numbers. Frame temps make the card render ITS profile, never the loaded
+        // one (recipe-relative-temp-offset); a recipe resolvable neither by title
+        // nor by embedded JSON shows no temperature segment.
         function refreshProfileNumbers() {
             var nums = recipesPage.profileNumbersFor(
                 recipe && recipe.profileTitle ? String(recipe.profileTitle) : "",
@@ -518,8 +483,7 @@ T.Page {
             }
         }
 
-            // Action row — compact, BagCard-style — rides the shared card's
-            // footer slot so the border encloses it.
+            // Action row, in the footer slot so the card border encloses it.
             footer: Flow {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(6)
@@ -537,13 +501,8 @@ T.Page {
                     onClicked: recipesPage.restockRecipeBag(card.recipe)
                 }
 
-                // recipe-auto-load: pin this recipe as the auto-load target.
-                // Reuses pin.svg (ProfileSelectorPage's auto-load glyph) and
-                // StyledIconButton's built-in active/inactive tint — no
-                // confirmation, immediate toggle + toast, matching the
-                // profile card's pattern. Setting this silently clears any
-                // prior profile OR recipe auto-load (mutual exclusion is
-                // wired in Settings; see settings.cpp).
+                // recipe-auto-load toggle. Setting it clears any prior profile
+                // OR recipe auto-load (mutual exclusion in settings.cpp).
                 StyledIconButton {
                     visible: !card.archivedCard
                     enabled: !recipesPage.preferencePending && RecipeContext.ready
@@ -567,13 +526,9 @@ T.Page {
                     }
                 }
 
-                // recipe-auto-load: on-card status for the current auto-load
-                // target only. Spells out "Auto-load" in words (a bare pin
-                // icon doesn't communicate its meaning on its own) plus the
-                // revert-minutes stepper shared with the profile side. No
-                // recipe name (redundant with the card's own title) and no
-                // clear button (redundant with the toggle button above,
-                // which already clears on a second tap).
+                // recipe-auto-load status, in words (a bare pin says nothing),
+                // with the revert-minutes stepper. No clear button: the toggle
+                // above clears on a second tap.
                 Row {
                     visible: card.isAutoLoad
                     height: Theme.scaled(36)
@@ -636,8 +591,7 @@ T.Page {
                     onClicked: recipesPage.openClone(card.recipe)
                 }
 
-                // Used recipe: archive (history keeps its name). Same rule
-                // and wording pattern as "Bag finished".
+                // Used recipe: archive (history keeps its name), like "Bag finished".
                 AccessibleButton {
                     visible: !card.archivedCard && card.hasShots
                     height: Theme.scaled(36)
@@ -682,8 +636,6 @@ T.Page {
             }
     }
 
-    // The search field is the page's only text input; this gives it the
-    // keyboard handling (and tap-outside dismissal) every text page gets.
     KeyboardAwareContainer {
         anchors.fill: parent
         textFields: [searchBar.field]
@@ -705,7 +657,7 @@ T.Page {
                 width: flickable.width
                 spacing: Theme.spacingMedium
 
-                // Header row: title + "Add [Recipe]" (the Beans and Equipment pattern)
+                // Header row: title + "Add [Recipe]"
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Theme.spacingMedium
@@ -758,8 +710,7 @@ T.Page {
                     }
                 }
 
-                // Empty state: two starter tiles teach both creation paths —
-                // promote a good shot from history, or walk the wizard.
+                // Empty state: starter tiles for both creation paths
                 Flow {
                     visible: recipesPage.recipes.length === 0
                     Layout.fillWidth: true
@@ -841,7 +792,7 @@ T.Page {
                     }
                 }
 
-                // Card grid (BeanInfoPage pattern: fixed base width, computed columns)
+                // Card grid
                 Flow {
                     Layout.fillWidth: true
                     spacing: Theme.spacingMedium
@@ -857,12 +808,8 @@ T.Page {
                     }
                 }
 
-                // No-matches state: a search that matches nothing anywhere —
-                // neither active nor archived (so a match hiding in the collapsed
-                // archived section never triggers a false "nothing matches"). The
-                // archived toggle below still shows its matching count so the user
-                // can reach any archived-only matches. Distinct from the "no
-                // recipes yet" starter tiles (a genuinely empty library).
+                // No-matches state: archived matches count too, so a match hiding
+                // in the collapsed archived section is not reported as none.
                 Label {
                     Layout.fillWidth: true
                     Layout.topMargin: Theme.spacingMedium
@@ -880,11 +827,6 @@ T.Page {
                 }
 
                 // --- Archived section ---
-                // Count and visibility track the FILTERED archived set: with a
-                // search active the toggle only appears when archived recipes match
-                // and its count reflects the matches (with no search,
-                // visibleArchivedRecipes == archivedRecipes, so behaviour is
-                // unchanged).
                 AccessibleButton {
                     visible: recipesPage.visibleArchivedRecipes.length > 0
                     Layout.preferredHeight: Theme.scaled(36)   // Layout child: raw height is ignored

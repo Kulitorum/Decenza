@@ -6,9 +6,7 @@ import Decenza
 
 T.Page {
     id: profileInfoPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
+    // Declarative so it re-evaluates on a language change.
     readonly property string pageTitle: TranslationManager.translate("profileinfo.title", "Profile Info")
 
     objectName: "profileInfoPage"
@@ -16,11 +14,9 @@ T.Page {
     // background would put a second set of curves behind it.
     background: ThemedPageBackground { suppressShotChart: true }
 
-    // Profile to display
     property string profileFilename: ""
     property string profileName: ""
 
-    // Loaded profile data
     property var profileData: null
     property string detailRequestId: ""
     property string detailError: ""
@@ -232,9 +228,8 @@ T.Page {
                                 void(_flowCalibration.flowCalibrationMultiplier);
                                 return !!(profileCalibration && profileCalibration.hasProfileFlowCalibration);
                             }
-                            // Multipliers above this were historically out-of-range; on newer firmware
-                            // they can be legitimate but are worth flagging so the user can sanity-check
-                            // scale accuracy before trusting them.
+                            // Above this was historically out of range; legitimate on newer
+                            // firmware, but flagged so the user sanity-checks scale accuracy.
                             readonly property double classicCeiling: 1.8
                             property bool isUnusuallyHigh: effectiveCal > classicCeiling
                             property string calLabel: isAuto
@@ -242,15 +237,9 @@ T.Page {
                                 : TranslationManager.translate("profileinfo.flowCalGlobal", "(global)")
                             text: effectiveCal.toFixed(2) + " " + calLabel
                             font: Theme.bodyFont
-                            // Amber when above the classic 1.8 ceiling — genuine on newer firmware but
-                            // worth a visual nudge so the user double-checks scale accuracy.
                             color: isUnusuallyHigh ? Theme.warningColor : Theme.textColor
-                            // Make the value discoverable by TalkBack/VoiceOver. The warning is folded
-                            // into Accessible.name (not Accessible.description) because a bare Text
-                            // element without a role is invisible to the accessibility tree — the
-                            // description would be silently dropped. Name covers both the value and
-                            // the warning so the entire piece of information reaches screen-reader
-                            // users in one announcement.
+                            // The warning goes in Accessible.name, not description, so value and
+                            // warning reach screen-reader users in one announcement.
                             Accessible.role: Accessible.StaticText
                             Accessible.name: isUnusuallyHigh
                                 ? text + " — " + TranslationManager.translate(
@@ -310,7 +299,7 @@ T.Page {
                 }
             }
 
-            // Spacer at bottom for padding
+            // Bottom spacer
             Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.scaled(20)
@@ -318,7 +307,6 @@ T.Page {
         }
     }
 
-    // Bottom bar with back button
     BottomBar {
         id: bottomBar
         title: TranslationManager.translate("profileinfo.title", "Profile Info")

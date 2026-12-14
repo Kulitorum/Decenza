@@ -5,15 +5,11 @@ import Decenza
 Rectangle {
     id: focusIndicator
 
-    // The Button / TabButton / RoundButton this ring belongs to: a Control, for visualFocus.
+    // A Control, for visualFocus.
     property T.Control targetItem: parent as T.Control
 
-    // Corner radius of the control this ring surrounds, so the ring follows its shape.
-    // Every caller is a Button/TabButton/RoundButton, whose radius lives on its `background`
-    // Rectangle and not on the control itself — the old `parent.radius` was therefore always
-    // undefined and every ring drew at the 4px fallback, including around circular
-    // RoundButtons. The ring is inflated by focusMargin on each side, so adding focusMargin
-    // to the control's radius keeps a circle circular.
+    // The control's radius lives on its `background`, not on the control, so callers pass it.
+    // Adding focusMargin (the ring's inflation) keeps a circle circular.
     property real targetRadius: 0
 
     anchors.fill: parent
@@ -31,7 +27,6 @@ Rectangle {
     border.color: Theme.focusColor
     radius: focusIndicator.targetRadius > 0 ? focusIndicator.targetRadius + Theme.focusMargin : 4
 
-    // Pulsing animation when focused
     SequentialAnimation on border.color {
         running: focusIndicator.visible
         loops: Animation.Infinite

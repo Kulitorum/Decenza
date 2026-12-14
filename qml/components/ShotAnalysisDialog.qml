@@ -7,9 +7,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
-// Brief shot quality summary dialog — no AI, computed from curve data.
-// Shows only noteworthy observations + a verdict.
-// Analysis logic lives in C++ (ShotAnalysis) — this is a thin display layer.
+// Display only: analysis lives in C++ (ShotAnalysis), no AI.
 DecenzaDialog {
     id: analysisDialog
 
@@ -31,10 +29,9 @@ DecenzaDialog {
     header: null
     footer: null
 
-    // Analysis lines come from `shotData.summaryLines`, populated by
-    // ShotHistoryStorage::convertShotRecord's analyzeShot() pass.
-    // QML exposes QVariantList from a Q_GADGET as a QML sequence type, not a
-    // native JS Array — Array.isArray() returns false for it. Use ?? instead.
+    // Populated by ShotHistoryStorage::convertShotRecord's analyzeShot() pass. A
+    // QVariantList from a Q_GADGET is a sequence type, not a JS Array, so
+    // Array.isArray() is false for it; use ?? instead.
     property var analysisLines: {
         if (!analysisDialog.visible) return []
         return shotData?.summaryLines ?? []
@@ -88,7 +85,6 @@ DecenzaDialog {
                     Accessible.name: analysisDialog.lineText(modelData)
                     Accessible.focusable: true
 
-                    // Colored dot for non-verdict lines
                     Rectangle {
                         visible: analysisRow.modelData.type !== "verdict"
                         Layout.preferredWidth: Theme.scaled(6)
@@ -118,7 +114,6 @@ DecenzaDialog {
             }
         }
 
-        // Close button
         AccessibleButton {
             Layout.fillWidth: true
             Layout.margins: Theme.spacingMedium

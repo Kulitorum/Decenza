@@ -1,6 +1,6 @@
-// `layer.effect` declares an inline component, so ids from this file are not statically
-// resolvable inside it without this pragma. No delegate in this file takes model roles,
-// so no `required property` is needed — see PresetPillRow.qml for the case that does.
+// `layer.effect` declares an inline component, so ids from this file are not
+// statically resolvable inside it without this pragma. No delegate here takes
+// model roles.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -8,35 +8,20 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import Decenza
 
-// Compact quality status chip(s) for a shot. Sized to its content (shrink-wraps).
-// Note: always shows at least one chip when visible — either a flag or "Clean extraction".
-// Shows the most important quality indicator: channeling (red), grind issue
-// (orange), or clean extraction (green). Multiple flags show multiple chips.
+// Quality chips for a shot, plus the Shot Summary button.
 Item {
     id: root
 
     required property bool channelingDetected
     required property bool grindIssueDetected
     required property bool skipFirstFrameDetected
-    // Puck-failure flag (peak pressure < PRESSURE_FLOOR_BAR). Dominant: when
-    // true the C++ detector path forces channeling/grind to false so
-    // this chip stands alone. (skipFirstFrameDetected is intentionally NOT
-    // suppressed — it's a machine/profile issue orthogonal to puck integrity
-    // and can co-fire with this chip.) The clean-extraction green chip
-    // below also gates on this — without that, a suppressed puck-failure
-    // shot would render the wrong all-clear.
+    // Peak pressure < PRESSURE_FLOOR_BAR. The C++ detector forces channeling and
+    // grind false when this is set; skipFirstFrame can co-fire.
     required property bool pourTruncatedDetected
 
-    // Recomputed verdict severity (change: flag-off-expert-band-in-shot-
-    // summary, D12). Read from the already-serialized
-    // shotData.detectorResults.verdictCategory — no new field. Optional
-    // (default "") so other instantiations and legacy/no-analysis shots
-    // are byte-identical. The Shot Summary affordance gets a single calm
-    // tint whenever the verdict is anything other than "clean" — a quiet
-    // "worth opening" cue, deliberately NOT severity-graded into an alarm
-    // (an intentionally-pulled non-clean shot must not look broken; D1).
-    // Empty string == no analysis data → treated as nothing-to-say (no
-    // tint), distinct from a real non-clean verdict.
+    // shotData.detectorResults.verdictCategory (flag-off-expert-band-in-shot-summary,
+    // D12). "" means no analysis data: no tint. Any non-clean verdict gets one
+    // calm tint, deliberately not severity-graded (D1).
     property string verdictCategory: ""
     readonly property bool worthOpening:
         verdictCategory !== "" && verdictCategory !== "clean"
@@ -121,8 +106,7 @@ Item {
             }
         }
 
-        // Puck-failed badge (red) — peak pressure stayed below PRESSURE_FLOOR_BAR.
-        // Sits before skipFirstFrame so it reads first when both fire.
+        // Puck-failed badge (red). Before skipFirstFrame so it reads first.
         Rectangle {
             visible: root.pourTruncatedDetected
             width: puckFailedRow.width + Theme.spacingMedium * 2
@@ -192,15 +176,10 @@ Item {
             }
         }
 
-        // Clean extraction badge (green) — only shown when no flags are set
-        // AND the shot was actually analysed. analyzeShot short-circuits on
-        // pressure.size() < 10 (shotanalysis.cpp:615) leaving every detector
-        // false and stamping verdictCategory "insufficientData", so the four
-        // booleans alone cannot tell "nothing was wrong" from "nothing was
-        // checked" — an aborted or curve-less shot would claim a clean
-        // extraction the app never established. Empty string still shows the
-        // chip: that is a legacy/no-serialized-analysis shot, which behaved
-        // this way before detectorResults existed and must stay byte-identical.
+        // Clean extraction badge (green). analyzeShot short-circuits on
+        // pressure.size() < 10 (shotanalysis.cpp:615) with every detector false
+        // and verdict "insufficientData", so the booleans alone cannot tell
+        // "nothing wrong" from "nothing checked". "" (legacy shot) still shows it.
         Rectangle {
             visible: !root.channelingDetected && !root.grindIssueDetected && !root.skipFirstFrameDetected && !root.pourTruncatedDetected
                      && root.verdictCategory !== "insufficientData"
@@ -236,9 +215,7 @@ Item {
             }
         }
 
-        // "Shot Summary" button — the affordance that opens the dialog.
-        // Calm primaryColor tint when worthOpening (D12); never error/
-        // warning/severity-graded. Mirrors the chip tint pattern above.
+        // "Shot Summary" button
         Rectangle {
             width: summaryRow.width + Theme.spacingMedium * 2
             height: Theme.chipHeight

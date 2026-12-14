@@ -1,7 +1,5 @@
-// The map-texture, shot-plan chip and available-chip Repeater delegates read this file's
-// ids (`popup`, `planDragLayer`, `planVisualModel`); Bound makes them statically
-// resolvable. Each declares its one injected role, `modelData`, required -- the plan
-// chip already did, and the other two do now in the same edit.
+// Delegates read this file's ids (`popup`, `planDragLayer`, `planVisualModel`); each
+// declares its injected role, `modelData`, required.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -21,22 +19,17 @@ DecenzaDialog {
     property real mapScale: 1.0    // 1.0 = standard width, 1.7 = wide
     property string mapTexture: "" // "" = use global, "dark", "bright", "satellite"
     property real shotScale: 1.0   // 1.0 = standard width, 2.5 = wide
-    property bool shotShowLabels: false  // Show axis labels on graph
-    property bool shotShowPhaseLabels: true  // Show frame transition labels
-    // Shot Plan working copy — edited by the chip bar, written on Save only
-    // (Cancel discards). shotPlanItems is the ordered display-item list;
-    // legacy shotPlanShow* booleans are only read (via ShotPlanConfig.itemsFor)
-    // to seed it for configs saved before the chip editor.
+    property bool shotShowLabels: false
+    property bool shotShowPhaseLabels: true
+    // Shot Plan working copy, written on Save only. Legacy shotPlanShow* booleans
+    // only seed shotPlanItems (via ShotPlanConfig.itemsFor).
     property var shotPlanItems: []
     property bool shotPlanSentence: true
     property bool shotPlanStacked: false
     property bool shotPlanYieldTargetOnly: false
     property bool shotPlanShowSteamPlan: true
-    // Screen-reader-only reorder fallback (drag has no assistive-tech equivalent).
     readonly property bool _a11yEnabled: typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled
-    // True while a chip drag is in progress — gates the reorder commit on
-    // release and the DelegateModel rollback on cancel (styling binds to the
-    // MouseArea's drag.active directly).
+    // Gates the reorder commit on release and the DelegateModel rollback on cancel.
     property bool _planDragging: false
     property double editorRevision: -1
     property bool conflictNeedsReload: false
@@ -59,8 +52,8 @@ DecenzaDialog {
     function planItemLabel(key) {
         var _ = TranslationManager.translationVersion
         switch (key) {
-        // Profile & temperature are independent items now — new keys so stale
-        // translations of the old combined label can't mislabel them.
+        // New keys so stale translations of the old combined profile/temperature
+        // label can't mislabel them.
         case "profile":     return TranslationManager.translate("shotPlanEditor.itemProfile", "Profile")
         case "temperature": return TranslationManager.translate("shotPlanEditor.itemTemperature", "Temperature")
         case "roaster":     return TranslationManager.translate("shotPlanEditor.showRoaster", "Roaster")
@@ -101,7 +94,7 @@ DecenzaDialog {
         editorRevision = LayoutService.revision
         conflictNeedsReload = false
         itemType = props.type || ""
-        // Migrate from old fitMode string to numeric scale
+        // Legacy fitMode string
         if (typeof props.clockScale === "number") {
             clockScale = props.clockScale
         } else if (props.fitMode === "width") {
@@ -177,11 +170,8 @@ DecenzaDialog {
     parent: Overlay.overlay
     x: Math.round((parent.width - width) / 2)
     y: Math.round((parent.height - height) / 2)
-    // The shot plan's chip bar + preview need more room than the toggle lists.
     width: Math.min(Theme.scaled(itemType === "shotPlan" ? 560 : 320), parent.width - Theme.spacingSmall * 2)
-    // Cap to the window so Save/Cancel stay reachable; the settings sections
-    // scroll inside settingsFlick when they don't fit (the shot plan editor is
-    // the tall one). Same pattern as CustomEditorPopup / ReadoutOptionsPopup.
+    // Cap to the window so Save/Cancel stay reachable; settingsFlick scrolls the rest.
     height: Math.min(content.implicitHeight + padding * 2, parent.height * 0.85)
 
     background: Rectangle {
@@ -206,11 +196,8 @@ DecenzaDialog {
             properties.shotShowPhaseLabels = shotShowPhaseLabels
         }
         if (itemType === "shotPlan") {
-            // New keys only — the six legacy shotPlanShow* item booleans are
-            // read-time migration input and are never written back
+            // The legacy shotPlanShow* item booleans are never written back
             // (shotPlanShowSteamPlan is a live key, not one of them).
-            // The item list is included in the same atomic patch as the text
-            // layout fields so a stale Save cannot leave a partial plan.
             properties.shotPlanItems = shotPlanItems.slice()
             properties.shotPlanSentence = shotPlanSentence
             properties.shotPlanStacked = shotPlanStacked
@@ -235,8 +222,7 @@ DecenzaDialog {
     }
     StatusToast { id: layoutToast; error: true }
 
-    // Overlay that hosts a shot-plan chip while it is being dragged, so it
-    // renders above its siblings and can move outside the Flow's layout flow.
+    // Hosts a shot-plan chip while dragged, above its siblings and outside the Flow.
     Item {
         id: planDragLayer
         anchors.fill: parent
@@ -309,7 +295,7 @@ DecenzaDialog {
                 width: settingsFlick.width - settingsFlick.ScrollBar.vertical.width
                 spacing: Theme.spacingMedium
 
-                // Size slider (only for flip clock)
+                // Size slider
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: Theme.spacingSmall
@@ -350,7 +336,7 @@ DecenzaDialog {
                     }
                 }
 
-                // Width slider (only for shot map)
+                // Width slider
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: Theme.spacingSmall
@@ -391,7 +377,7 @@ DecenzaDialog {
                     }
                 }
 
-                // Map texture picker (only for shot map)
+                // Map texture picker
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: Theme.spacingSmall
@@ -455,7 +441,7 @@ DecenzaDialog {
                     }
                 }
 
-                // Width slider (only for last shot)
+                // Width slider
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: Theme.spacingSmall
@@ -496,7 +482,7 @@ DecenzaDialog {
                     }
                 }
 
-                // Labels toggle (only for last shot)
+                // Labels toggle
                 StyledSwitch {
                     visible: popup.itemType === "lastShot"
                     text: TranslationManager.translate("screensaverEditor.label.showAxisLabels", "Show axis labels")
@@ -504,7 +490,7 @@ DecenzaDialog {
                     onToggled: popup.shotShowLabels = checked
                 }
 
-                // Frame labels toggle (only for last shot)
+                // Frame labels toggle
                 StyledSwitch {
                     visible: popup.itemType === "lastShot"
                     text: TranslationManager.translate("screensaverEditor.label.showFrameLabels", "Show frame labels")
@@ -512,10 +498,7 @@ DecenzaDialog {
                     onToggled: popup.shotShowPhaseLabels = checked
                 }
 
-                // Shot plan item chips: an ordered "Shown" row (drag to reorder, ✕ to
-                // remove) and an "Available" row (tap to add) — the layout-page chip
-                // interaction, applied to the plan's display items. All edits hit the
-                // popup's working copy only; save() persists, Cancel discards.
+                // Shot plan item chips: "Shown" (drag to reorder) and "Available" (tap to add)
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: Theme.spacingSmall
@@ -532,7 +515,6 @@ DecenzaDialog {
                         Layout.fillWidth: true
                         spacing: Theme.spacingSmall
 
-                        // Animate chips sliding out of the way during a drag reorder.
                         move: Transition {
                             NumberAnimation { properties: "x,y"; duration: 180; easing.type: Easing.OutQuad }
                         }
@@ -544,9 +526,8 @@ DecenzaDialog {
 
                                 delegate: RepeaterDelegateItem {
                                     id: planChip
-                                    // Required, not injected: RepeaterDelegateItem declares `itemIndex` required, and a delegate
-                                    // with ANY required property stops receiving model roles as context properties — bare
-                                    // `modelData` becomes undefined. Declaring it required is what puts it back.
+                                    // RepeaterDelegateItem's required `itemIndex` stops model roles arriving
+                                    // as context properties, so `modelData` must be declared required.
                                     required property var modelData
 
                                     width: planChipBody.width
@@ -574,16 +555,12 @@ DecenzaDialog {
                                         Drag.hotSpot.x: width / 2
                                         Drag.hotSpot.y: height / 2
 
-                                        // Lift out to the drag layer while dragging so the
-                                        // chip renders above siblings and moves freely.
                                         states: State {
                                             when: planDragMa.drag.active
                                             ParentChange { target: planChipBody; parent: planDragLayer }
                                         }
 
-                                        // The chip container itself has no tap action — its
-                                        // actions are the child buttons (a11y move + remove) —
-                                        // so it's a labeled static element, not a Button.
+                                        // No tap action of its own (the child buttons are), so not a Button.
                                         Accessible.role: Accessible.StaticText
                                         Accessible.name: TranslationManager.translate("shotPlanEditor.shownChip", "%1, shown, position %2 of %3")
                                             .arg(popup.planItemLabel(planChip.itemKey))
@@ -596,8 +573,7 @@ DecenzaDialog {
                                             anchors.centerIn: parent
                                             spacing: Theme.scaled(4)
 
-                                            // Accessible-only reorder fallback (drag has no
-                                            // screen-reader equivalent). Hidden in normal use.
+                                            // Screen-reader reorder fallback: drag has no assistive equivalent.
                                             StyledIconButton {
                                                 visible: popup._a11yEnabled && planChip.itemIndex > 0
                                                 implicitWidth: Theme.scaled(28)
@@ -616,7 +592,6 @@ DecenzaDialog {
                                                 Accessible.ignored: true
                                             }
 
-                                            // Accessible-only reorder fallback (toward end).
                                             StyledIconButton {
                                                 visible: popup._a11yEnabled && planChip.itemIndex < popup.shotPlanItems.length - 1
                                                 implicitWidth: Theme.scaled(28)
@@ -629,7 +604,7 @@ DecenzaDialog {
                                                 onClicked: popup.planMoveItem(planChip.itemIndex, planChip.itemIndex + 1)
                                             }
 
-                                            // Remove — sends the item to the Available row.
+                                            // Remove
                                             StyledIconButton {
                                                 implicitWidth: Theme.scaled(28)
                                                 implicitHeight: Theme.scaled(28)
@@ -648,8 +623,7 @@ DecenzaDialog {
 
                                         HoverHandler { id: planChipHover }
 
-                                        // Drag to reorder. preventStealing keeps any
-                                        // enclosing flickable from hijacking the drag.
+                                        // preventStealing keeps the enclosing flickable from hijacking the drag.
                                         MouseArea {
                                             id: planDragMa
                                             anchors.fill: parent
@@ -665,12 +639,8 @@ DecenzaDialog {
                                                 if (drag.active) popup._planDragging = true
                                             }
                                             onReleased: {
-                                                // Read state out of the delegate context and reset
-                                                // BEFORE the move: planMoveItem() reassigns
-                                                // shotPlanItems, which rebuilds the DelegateModel and
-                                                // destroys this delegate — so it must be the last
-                                                // statement, or the trailing lines run in a torn-down
-                                                // context where `popup` no longer resolves.
+                                                // planMoveItem() destroys this delegate (it rebuilds the
+                                                // DelegateModel), so it must be the last statement.
                                                 var from = _startIndex
                                                 var to = popup._planDragging ? planChip.itemIndex : -1
                                                 popup._planDragging = false
@@ -679,8 +649,7 @@ DecenzaDialog {
                                                     popup.planMoveItem(from, to)
                                             }
                                             onCanceled: {
-                                                // Roll back any live swaps so the DelegateModel
-                                                // order matches the unchanged working list.
+                                                // Roll back live swaps to match the unchanged working list.
                                                 if (popup._planDragging) {
                                                     let cur = planChip.itemIndex
                                                     if (_startIndex >= 0 && cur !== _startIndex)
@@ -692,8 +661,7 @@ DecenzaDialog {
                                         }
                                     }
 
-                                    // Live swap: when the dragged chip enters this slot,
-                                    // shuffle the DelegateModel so chips animate out of the way.
+                                    // Live swap so chips animate out of the way.
                                     DropArea {
                                         anchors.fill: parent
                                         onEntered: function(drag) {
@@ -769,38 +737,24 @@ DecenzaDialog {
                         }
                     }
 
-                    // Grouped at spacingSmall rather than sitting loose in the outer column at
-                    // spacingMedium: four switch rows at the wider gap were the largest block of
-                    // dead space in this dialog, and pushed Preview past the 85%-of-window height
-                    // cap so the whole thing scrolled.
+                    // Switch group at spacingSmall, row heights pinned below (default is sc(28) plus
+                    // padding for a 24px indicator): unpinned, four rows pushed Preview past the 85% cap.
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: Theme.spacingSmall
 
                     StyledSwitch {
-                        // Row height pinned: the control's implicitHeight is sc(28) plus Control
-                        // padding, which is generous for a 24px indicator and, four rows deep, was
-                        // what pushed Preview past this dialog's 85%-of-window height cap.
                         Layout.preferredHeight: Theme.scaled(30)
-                        // ON, profile anchor available (Profile shown with a profile loaded):
-                        // the "Brew … of Espresso, using … at …" scaffold (its own word order)
-                        // with the remaining items trailing in chip order. ON, no profile anchor
-                        // (Profile removed, or none loaded): the profile-less "recipe" sentence —
-                        // "Brew 40.0g of Espresso at 92°C from 18.0g of <Roaster> <Bean>" —
-                        // consuming dose/temperature/roaster/coffee. OFF: all items as separator-
-                        // joined fragments in chip order. The preview reflects each case live.
+                        // ON with a profile shown and loaded: the "Brew … of Espresso, using … at …"
+                        // scaffold, other items trailing in chip order. ON without one: "Brew 40.0g of
+                        // Espresso at 92°C from 18.0g of <Roaster> <Bean>". OFF: fragments in chip order.
                         text: TranslationManager.translate("shotPlanEditor.sentenceStyle", "Sentence style")
                         checked: popup.shotPlanSentence
                         onToggled: popup.shotPlanSentence = checked
                     }
                     StyledSwitch {
-                        // Row height pinned: the control's implicitHeight is sc(28) plus Control
-                        // padding, which is generous for a 24px indicator and, four rows deep, was
-                        // what pushed Preview past this dialog's 85%-of-window height cap.
                         Layout.preferredHeight: Theme.scaled(30)
-                        // Sentence mode only: the detail tail moves to its own line(s)
-                        // below the sentence. Meaningless for fragments (there is no
-                        // sentence/tail split), hence disabled when Sentence is off.
+                        // Moves the detail tail below the sentence; fragments have no tail.
                         // Compact bar placements ignore it at render time.
                         text: TranslationManager.translate("shotPlanEditor.stackedDetails", "Stacked details")
                         enabled: popup.shotPlanSentence
@@ -808,26 +762,16 @@ DecenzaDialog {
                         onToggled: popup.shotPlanStacked = checked
                     }
                     StyledSwitch {
-                        // Row height pinned: the control's implicitHeight is sc(28) plus Control
-                        // padding, which is generous for a 24px indicator and, four rows deep, was
-                        // what pushed Preview past this dialog's 85%-of-window height cap.
                         Layout.preferredHeight: Theme.scaled(30)
-                        // Yield display: ON shows only the effective target yield (e.g. "40.0g");
-                        // OFF keeps the "profileDefault → target" arrow (e.g. "36.0 → 40.0g").
-                        // Only affects the Dose & yield item, so disabled when it isn't shown —
-                        // and only visibly differs while a deliberate yield override is active.
+                        // ON: "40.0g"; OFF: "36.0 → 40.0g". Only differs while a yield override is active.
                         text: TranslationManager.translate("shotPlanEditor.yieldTargetOnly", "Final yield only (hide profile default)")
                         enabled: popup.shotPlanItems.indexOf("doseYield") !== -1
                         checked: popup.shotPlanYieldTargetOnly
                         onToggled: popup.shotPlanYieldTargetOnly = checked
                     }
                     StyledSwitch {
-                        // Row height pinned: the control's implicitHeight is sc(28) plus Control
-                        // padding, which is generous for a 24px indicator and, four rows deep, was
-                        // what pushed Preview past this dialog's 85%-of-window height cap.
                         Layout.preferredHeight: Theme.scaled(30)
-                        // Page-aware mode: while steaming (or steam selected) the widget swaps to the
-                        // steam sentence. The steam side has no further options.
+                        // While steaming (or steam selected) the widget swaps to the steam sentence.
                         text: TranslationManager.translate("shotPlanEditor.showSteamPlan", "Steam plan (while steaming)")
                         checked: popup.shotPlanShowSteamPlan
                         onToggled: popup.shotPlanShowSteamPlan = checked
@@ -840,8 +784,7 @@ DecenzaDialog {
                         color: Theme.textSecondaryColor
                     }
 
-                    // Live preview of the plan as configured in this dialog (working
-                    // copy, not the saved state). Read-only: its clicked() is unconnected.
+                    // Live preview of the working copy
                     Item {
                         Layout.fillWidth: true
                         implicitHeight: planPreview.implicitHeight + Theme.spacingSmall * 2
@@ -862,24 +805,21 @@ DecenzaDialog {
                             sentence: popup.shotPlanSentence
                             yieldTargetOnly: popup.shotPlanYieldTargetOnly
                             stacked: popup.shotPlanStacked
-                            // Match the live widget: the active store's own
-                            // yield/temp are the baseline, not overrides. The
-                            // yield baseline is the whole ladder (recipe ->
-                            // bag -> profile), same rule as ShotPlanItem.
+                            // As ShotPlanItem: the active store's yield/temp are the
+                            // baseline, not overrides (yield ladder: recipe -> bag -> profile).
                             baselineYieldG: MainController.activeBaselineYieldG
                             recipeBaselineTemp: (RecipeService.activeRecipeId >= 0
                                                  && ProfileManager.profileTargetTemperature > 0
                                                  && Math.abs(popup._activeRecipe.tempOffsetC || 0) > 0.05)
                                                 ? ProfileManager.profileTargetTemperature + popup._activeRecipe.tempOffsetC : 0
-                            // Same sentence gating as ShotPlanItem: no 3-line budget
-                            // for fragment mode with a stale stacked flag.
+                            // As ShotPlanItem: no 3-line budget for fragments with a stale stacked flag.
                             maxLines: popup.shotPlanStacked && popup.shotPlanSentence ? 3 : 2
                             Accessible.ignored: true
                         }
                     }
                 }
 
-                // No settings message for screensavers without options
+                // No-settings message
                 Text {
                     visible: !popup.hasSettings
                     text: TranslationManager.translate("screensaverEditor.noSettings", "No additional settings for this screensaver.")
@@ -891,7 +831,7 @@ DecenzaDialog {
             }
         }
 
-        // Buttons stay outside the scroll area so they are always visible.
+        // Buttons outside the scroll area so they stay visible.
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.spacingSmall

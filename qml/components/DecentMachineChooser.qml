@@ -1,8 +1,7 @@
 import QtQuick
 import Decenza
 
-// Shared by the native root shell and the browser shell so an account link that
-// needs a machine choice has one identical picker and selection behavior.
+// The machine picker for an account link, shared by the native and browser shells.
 SelectionDialog {
     id: chooser
     property var serials: []

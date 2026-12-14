@@ -5,24 +5,13 @@ import QtQuick.Layouts
 import Decenza
 import "BagName.js" as BagName
 
-// Inventory bag card (bean-bag-inventory). Adaptive content: canonical-linked
-// bags show a dense attribute line + verified badge; partial bags show only
-// what is available plus a subtle "Find in Bean Base" nudge. Tapping the card
-// selects the bag (sets activeBagId). Action row: Restock (a new bag of the
-// same coffee, prefilled from this one), Thaw (frozen bags), Edit, and ONE
-// removal action that follows the bag's life: a trash icon
-// while no shot references it (a mistaken creation — deletes the row), then
-// "Bag finished" once shots exist (leaves inventory, history kept). Storage
-// still refuses deleting a referenced bag — a brief message explains if the
-// count was stale.
-//
-// A finished bag (finishedCard) is shown dimmed; tapping it opens the editor,
-// and its actions are Restock, Restore (this bag back into inventory, as Restore
-// does for an archived recipe), Edit and details.
+// Inventory bag card (bean-bag-inventory). Tapping selects the bag; on a finished
+// (dimmed) card it opens the editor. ONE removal action follows the bag's life: delete
+// while no shot references it, "Bag finished" once shots exist. Storage still refuses
+// deleting a referenced bag, and a brief message covers a stale count.
 Rectangle {
     id: card
 
-    // The action row's text buttons.
     component ActionButton: AccessibleButton {
         height: Theme.scaled(36)
         _customFontSize: Theme.captionFont.pixelSize
@@ -35,8 +24,7 @@ Rectangle {
 
     readonly property bool selected: !finishedCard && bag && bag.id !== undefined && bag.id === BagService.activeBagId
     readonly property bool hasCanonical: bag && bag.beanBaseId !== undefined && String(bag.beanBaseId).length > 0
-    // Which buttons the card shows: InventoryBag::cardActions, the list the web
-    // page renders too.
+    // InventoryBag::cardActions, which the web page renders too.
     readonly property var actions: bag && bag.actions ? bag.actions : []
     function offers(action) { return actions.indexOf(action) >= 0 }
 
@@ -48,11 +36,9 @@ Rectangle {
             return ({})
         }
     }
-    // Keep raw bytes for the canonical link usability check.
     readonly property string rawBeanBase: bag && bag.beanBaseData ? String(bag.beanBaseData) : ""
-    // A dead link is retained, so "has a link" no longer means "has one worth
-    // using". BeanBaseBlob::linkIsUsable is the rule; this reads the same two
-    // fields so the binding tracks them.
+    // A dead link is retained, so "has a link" is not "has one worth using"
+    // (BeanBaseBlob::linkIsUsable).
     readonly property bool linkIsUsable:
         BeanUiService.linkIsUsable(rawBeanBase, String(beanBase.link || ""))
     // Manual bags use bag-<rowid>; the cache identity survives a dead product URL.
@@ -62,7 +48,6 @@ Rectangle {
     readonly property string canonicalId: hasCanonical ? String(bag.beanBaseId) : ""
     readonly property string imageKey: linkKey
 
-    // Link recovery and persistence run once on the host, using its current row.
     // Creation sets the key and completes the card, which would ask twice; `force`
     // asks again for the same key (the service came back, the card was selected).
     property string _inspectedKey: ""
@@ -80,15 +65,12 @@ Rectangle {
         function onStateChanged() { if (BeanUiService.ready) card.inspectLinks(true) }
     }
 
-    // Canonical attribute line: origin · variety · process (only what exists).
-    // Plain join for accessibility; joinWithBullet (styled bold dot, HTML-escaped)
-    // for display.
+    // Plain join for accessibility; joinWithBullet (HTML-escaped) for display.
     readonly property bool isTea: !!(bag && String(bag.kind || "") === "tea")
     readonly property var _attrParts: {
         var parts = []
         if (isTea) {
-            // Tea attribute line (add-recipe-wizard-tea): type · origin ·
-            // brewing summary — the fields that matter for a tea bag.
+            // Tea (add-recipe-wizard-tea)
             if (beanBase.teaType) parts.push(String(beanBase.teaType))
             if (beanBase.origin) parts.push(String(beanBase.origin))
             if (beanBase.brewTempC) parts.push(String(beanBase.brewTempC) + "°C")
@@ -103,7 +85,6 @@ Rectangle {
     readonly property string attrLine: _attrParts.join("  ·  ")
     readonly property string attrLineRich: Theme.joinWithBullet(_attrParts)
 
-    // Roasted · Thawed · Opened, from the lifecycleParts the inventory carries.
     readonly property var _metaParts: BagLifecycleLabels.describe(bag ? bag.lifecycleParts : [])
     readonly property string metaLine: _metaParts.join("  ·  ")
     readonly property string metaLineRich: Theme.joinWithBullet(_metaParts)
@@ -119,12 +100,10 @@ Rectangle {
     }
 
     signal editRequested(var bag)
-    // "Find in Bean Base": open the edit dialog with the canonical link
-    // search pre-run for this bag.
+    // Open the edit dialog with the Bean Base search pre-run for this bag.
     signal linkRequested(var bag)
-    // Finished card: open the new-bag form prefilled from this bag.
+    // Open the new-bag form prefilled from this bag.
     signal restockRequested(var bag)
-    // Bean Search: open your history and the community's for this coffee.
     signal suggestionsRequested(var bag)
 
     color: Theme.cardBackgroundColor
@@ -138,8 +117,8 @@ Rectangle {
 
     Accessible.ignored: true  // cardTapArea below carries the card's accessibility
 
-    // Built on first open (#1976): every card on the Beans page carries these, and
-    // two calendars per card made a long finished list take seconds to show.
+    // Built on first open (#1976): two calendars per card made a long finished list
+    // take seconds to show.
     OnDemandLoader {
         id: beanDetailsLoader
         sourceComponent: Component {
@@ -180,10 +159,7 @@ Rectangle {
         }
     }
 
-    // Tap anywhere on the card to select the bag (#1798: the tap area used to
-    // wrap only the info row, so the action row's whitespace and the card's
-    // padding were dead space). The action-row buttons keep their own taps;
-    // everything else — text, photo, whitespace — selects.
+    // Tap anywhere on the card to select the bag (#1798)
     CardTapArea {
         id: cardTapArea
         enabled: BagService.ready && !BagService.busy
@@ -224,13 +200,12 @@ Rectangle {
         anchors.margins: Theme.scaled(12)
         spacing: Theme.scaled(6)
 
-        // Info area — cardTapArea (declared above) selects the bag
+        // Info area
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.scaled(10)
 
-            // Bag photo — the shared BeanThumbnail cache widget (legacy
-            // blob `image` URL as fallback).
+            // Bag photo
             BeanThumbnail {
                 Layout.preferredWidth: Theme.scaled(44)
                 Layout.preferredHeight: Theme.scaled(44)
@@ -281,7 +256,7 @@ Rectangle {
                     Accessible.ignored: true
                 }
 
-                // Canonical: one dense attribute line; partial: nothing (no placeholders)
+                // Attribute line
                 Text {
                     Layout.fillWidth: true
                     visible: card.attrLine.length > 0
@@ -293,9 +268,7 @@ Rectangle {
                     Accessible.ignored: true
                 }
 
-                // Tasting notes earn a line of their own — the most
-                // interesting canonical data. One elided line; the info
-                // button opens the full record.
+                // Tasting notes
                 Text {
                     Layout.fillWidth: true
                     visible: !!(card.beanBase.tastingNotes)
@@ -359,8 +332,6 @@ Rectangle {
                 }
             }
 
-            // Unlinked bag: one tap opens the edit dialog with the Bean Base
-            // search already run for this coffee (was a passive hint before).
             Loader {
                 active: card.offers("findInBeanBase")
                 visible: active
@@ -408,8 +379,6 @@ Rectangle {
                 onClicked: card.editRequested(card.bag)
             }
 
-            // Everything we know about the bean, on demand — the card keeps
-            // its dense subset (attrs + tasting notes), the popup shows all.
             Loader {
                 active: card.offers("info")
                 visible: active
@@ -424,9 +393,8 @@ Rectangle {
                 }
             }
 
-            // "Freeze" marks the bag as kept frozen (shots can be ground straight
-            // from the freezer); on an opened bag storage adds a same-day thaw for
-            // the portion still out (freezeDate).
+            // On an opened bag storage also adds a same-day thaw for the portion
+            // still out.
             Loader {
                 active: card.offers("freeze")
                 visible: active
@@ -439,9 +407,7 @@ Rectangle {
                 }
             }
 
-            // Frozen bag: "Thaw" records the latest portion leaving the
-            // freezer — calendar picker, always defaulting to today (pass "" so
-            // the picker's default wins over any stored defrostDate).
+            // "" so the picker defaults to today, not any stored defrostDate
             Loader {
                 active: card.offers("thaw")
                 visible: active
@@ -454,9 +420,6 @@ Rectangle {
                 }
             }
 
-            // No shots yet: the bag is a mistaken creation — offer delete
-            // instead of finishing. Swaps to "Bag finished" above once the
-            // first shot lands (inventory refreshes via bagsChanged).
             Loader {
                 active: card.offers("delete")
                 visible: active

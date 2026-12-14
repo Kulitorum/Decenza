@@ -27,7 +27,6 @@ QtObject {
     }
     readonly property int pageCount: Math.max(1, sizes.length)
     readonly property int _page: Math.max(0, Math.min(pageIndex, sizes.length - 1))
-    // Absolute index of the first pill on the current page.
     readonly property int pageStart: {
         var start = 0
         for (let p = 0; p < _page; ++p)

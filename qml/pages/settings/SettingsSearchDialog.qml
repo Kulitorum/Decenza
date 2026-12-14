@@ -1,7 +1,6 @@
-// The results-list delegate reads this file's ids (`searchDialog`, `resultsList`);
-// Bound makes them statically resolvable. It declares its injected roles, `modelData`
-// and `index`, required -- without that, Bound stops role injection and every search
-// result renders blank at RUNTIME, silently.
+// Bound lets the results delegate resolve this file's ids. The delegate must declare
+// `modelData` and `index` required, or Bound stops role injection and every result
+// renders blank at runtime, silently.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -65,8 +64,7 @@ DecenzaDialog {
             Layout.fillWidth: true
             spacing: Theme.scaled(8)
 
-            // ThemedIcon: the white-stroked search.svg sits on a light surface in light
-            // mode and was invisible there. Same fix as SettingsPage.qml.
+            // ThemedIcon: the white-stroked search.svg is invisible on a light surface.
             ThemedIcon {
                 source: "qrc:/icons/search.svg"
                 iconSize: Theme.scaled(20)
@@ -123,7 +121,6 @@ DecenzaDialog {
                     default: return SettingsTabs.tabName(modelData.tabId)
                     }
                 }
-                // Subtitle: the adjustment's card (if any), then the description.
                 readonly property string context: [modelData.cardTitle, modelData.description]
                     .filter(function(s) { return s.length > 0 }).join(" · ")
 
@@ -218,9 +215,8 @@ DecenzaDialog {
 
             // Empty state
             Text {
-                // `parent` here is the ListView's contentItem (qquickflickable.cpp:2462),
-                // which is zero-high exactly when the list is empty -- centring on it put
-                // this message half above the clipped top edge.
+                // `parent` is the ListView's contentItem (qquickflickable.cpp:2462), which
+                // is zero-high when the list is empty, so centring vertically on it clips.
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: (resultsList.height - height) / 2
                 visible: searchDialog.filteredEntries.length === 0

@@ -1,10 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 
-// Shown instead of the app when the shot database is below the upgrade floor. main() loads
-// it before Settings exists, so it uses no Decenza singleton, and its text is
-// English: TranslationManager needs Settings, and constructing Settings is what
-// this check exists to avoid.
+// Shown instead of the app when the shot database is below the upgrade floor. Loaded
+// before Settings exists, so it uses no Decenza singleton and its text is English
+// (TranslationManager needs Settings).
 ApplicationWindow {
     id: window
 

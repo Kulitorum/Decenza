@@ -1,7 +1,4 @@
-// The DelegateModel row delegate, its trailing-action Loader and the `layer.effect`
-// blocks read this file's ids (`root`, `listView`, `visualModel`, `autoScrollTimer`);
-// Bound makes them statically resolvable. The delegate already declares `modelData`
-// required -- see the comment there, which records why it must.
+// Bound: the row delegate, its Loader and the `layer.effect` blocks read this file's ids.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -10,28 +7,14 @@ import QtQuick.Effects
 import QtQml.Models
 import Decenza
 
-// Reusable vertical reorderable list with live drag-and-drop.
-// Used by Profile favorites and Bean presets — edits here improve both.
+// Reorderable list (Profile favorites, Bean presets). Rows swap live while dragging; on
+// release rowMoved(from, to) fires once, the consumer persists it, and the resulting NOTIFY
+// rebuilds the DelegateModel to match.
 //
-// Drag UX:
-//  - Grab the drag handle at the left of any row.
-//  - Hovering over another row performs a live swap; other rows slide out of the way
-//    via ListView.moveDisplaced animation.
-//  - Edge autoscroll triggers near the top/bottom of the list.
-//  - On release, emits rowMoved(startIndex, endIndex) once; consumer persists to its
-//    own store (Settings) and the resulting NOTIFY rebuilds the DelegateModel to match.
-//
-// Consumer API:
-//   model: QVariantList of row objects
-//   selectedIndex: external index of the selected row (or -1)
-//   displayTextFn(row, index), accessibleNameFn(row, index), deleteAccessibleNameFn(row, index)
+//   model: QVariantList of row objects; selectedIndex: external index, or -1
 //   removeConfirmFn(row, index): return false to cancel delete
-//   trailingActionDelegate: Component whose root must be a FavoritesRowAction; the row,
-//     its live index and its selected state are bound onto that root when it loads
-//   showDeleteButton: toggles the X button column
-//   rowAccessibleDescription: TalkBack/VoiceOver hint describing the long-press/double-tap action
-//
-// Signals: rowSelected(int), rowLongPressed(int), rowMoved(int from, int to), rowDeleted(int)
+//   trailingActionDelegate: root must be a FavoritesRowAction; row, live index and
+//     selected state are bound onto it when it loads
 Item {
     id: root
 
@@ -40,8 +23,7 @@ Item {
     property Component trailingActionDelegate: null
     property bool showDeleteButton: true
 
-    // Note: `row` here is always a QVariantMap JS object (not a QML QObject), so `row.name`
-    // safely reads the map key — it does NOT resolve to QObject::objectName.
+    // `row` is a QVariantMap, not a QObject, so `row.name` is the map key, not objectName.
     property var displayTextFn: function(row, index) { return row && row.name ? row.name : "" }
     property var accessibleNameFn: function(row, index) { return row && row.name ? row.name : "" }
     property var deleteAccessibleNameFn: function(row, index) {
@@ -50,8 +32,7 @@ Item {
     }
     property var removeConfirmFn: function(row, index) { return true }
 
-    // TalkBack/VoiceOver hint for the row's secondary (long-press/double-tap) action.
-    // Consumers should override with context-specific text (e.g. "rename preset", "edit profile").
+    // Consumers override with context-specific text (e.g. "rename preset").
     property string rowAccessibleDescription: TranslationManager.translate(
         "favorites.accessible.secondary_hint",
         "Double-tap or long-press to rename or reorder.")
@@ -78,19 +59,16 @@ Item {
 
         delegate: RepeaterDelegateItem {
             id: rowDelegate
-            // Required, not injected: RepeaterDelegateItem declares `itemIndex` required, and a delegate
-            // with ANY required property stops receiving model roles as context properties — bare
-            // `modelData` becomes undefined. Declaring it required is what puts it back.
+            // RepeaterDelegateItem's required `itemIndex` stops model roles arriving as context
+            // properties, so bare `modelData` would be undefined without this.
             required property var modelData
 
             width: listView.width
             height: root.rowHeight
 
-            // itemsIndex reflects live position after reorder via visualModel.items.move()
             itemIndex: rowDelegate.DelegateModel.itemsIndex
             readonly property var rowData: modelData
-            // Highlight suppressed during drag (selected index refers to the external
-            // model; live swaps would make the highlight jump mid-drag).
+            // selectedIndex is in the external model, so live swaps would make it jump mid-drag.
             readonly property bool selected: !root._dragging && (rowDelegate.itemIndex === root.selectedIndex)
 
             Rectangle {
@@ -132,9 +110,7 @@ Item {
                     anchors.margins: Theme.scaled(10)
                     spacing: Theme.scaled(8)
 
-                    // Drag handle (expanded touch target).
-                    // Drag-to-reorder is a pointer gesture with no TalkBack equivalent;
-                    // consumers expose rename/reorder via the row's long-press action instead.
+                    // Drag handle. No TalkBack equivalent; consumers expose reorder via long-press.
                     Item {
                         Layout.preferredWidth: Theme.scaled(24)
                         Layout.preferredHeight: Theme.scaled(24)
@@ -174,9 +150,8 @@ Item {
                                 autoScrollTimer.vy = 0
                                 var endIndex = rowDelegate.itemIndex
                                 if (_startIndex >= 0 && endIndex !== _startIndex) {
-                                    // Emit before clearing _dragging so the selection-highlight
-                                    // binding doesn't re-evaluate against a stale selectedIndex
-                                    // for one frame before the consumer's Settings update lands.
+                                    // Before clearing _dragging, or the highlight shows a stale
+                                    // selectedIndex for a frame before the Settings update lands.
                                     root.rowMoved(_startIndex, endIndex)
                                 }
                                 root._dragging = false
@@ -186,8 +161,7 @@ Item {
                             onCanceled: {
                                 autoScrollTimer.stop()
                                 autoScrollTimer.vy = 0
-                                // Roll back any live swaps performed during this drag so the
-                                // DelegateModel order stays in sync with the backing Settings list.
+                                // Undo live swaps so the order matches the backing Settings list.
                                 var currentIndex = rowDelegate.itemIndex
                                 if (_startIndex >= 0 && currentIndex !== _startIndex) {
                                     visualModel.items.move(currentIndex, _startIndex, 1)
@@ -198,7 +172,6 @@ Item {
 
                             onPositionChanged: {
                                 if (!drag.active) return
-                                // Edge autoscroll
                                 var centerInList = rowPill.y + rowPill.height / 2 - listView.contentY
                                 var band = Theme.scaled(50)
                                 var maxVy = Theme.scaled(12)
@@ -226,9 +199,7 @@ Item {
                         Accessible.ignored: true
                     }
 
-                    // Trailing action slot. The contract is bound onto the loaded delegate
-                    // rather than exposed on this Loader for it to reach back through — see
-                    // FavoritesRowAction, and LayoutItemDelegate for the same pattern.
+                    // Trailing action slot; contract bound onto the item (see FavoritesRowAction).
                     Loader {
                         id: trailingActionLoader
                         active: root.trailingActionDelegate !== null
@@ -240,11 +211,7 @@ Item {
                         onLoaded: {
                             var action = item as FavoritesRowAction
                             if (!action) {
-                                // Hide it rather than leave a button that looks live and does
-                                // nothing — a control that swallows taps silently is harder to
-                                // report than one that is simply absent. Same call as
-                                // LayoutItemDelegate, which says outright that the widget will
-                                // not render.
+                                // Hide rather than leave a button that looks live and does nothing.
                                 WebDebugLogger.warn("App", "FavoritesListView", ["trailingActionDelegate does not "
                                              + "root at FavoritesRowAction — it will not render"].map(String).join(" "))
                                 trailingActionLoader.visible = false
@@ -299,8 +266,7 @@ Item {
                 }
             }
 
-            // Live swap: as the dragged pill enters this row, shuffle the DelegateModel
-            // so other rows animate out of the way in real time.
+            // Live swap as the dragged pill enters this row.
             DropArea {
                 anchors.fill: parent
                 onEntered: function(drag) {

@@ -1,7 +1,5 @@
 // `sourceComponent: HistoryShotGraph { ... }` wraps its value in an implicit Component,
-// so this file's `root` id is not statically resolvable inside either graph without
-// this pragma. Neither Component takes an injected model role, so nothing here needs
-// a `required property`.
+// so `root` is not resolvable inside either graph without this pragma. No injected roles.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -15,14 +13,11 @@ LayoutWidgetItem {
     implicitWidth: isCompact ? compactContent.implicitWidth : fullContent.implicitWidth
     implicitHeight: isCompact ? compactContent.implicitHeight : fullContent.implicitHeight
 
-    // User-configurable properties (from settings popup)
     readonly property real shotScale: typeof modelData.shotScale === "number" ? modelData.shotScale : 1.0
     readonly property bool shotShowLabels: typeof modelData.shotShowLabels === "boolean" ? modelData.shotShowLabels : false
-    // Default off — the widget tile is too small for rotated phase-label text
-    // to read cleanly. Opt in via the widget settings popup.
+    // Off by default: the tile is too small for rotated phase labels to read cleanly.
     readonly property bool shotShowPhaseLabels: typeof modelData.shotShowPhaseLabels === "boolean" ? modelData.shotShowPhaseLabels : false
 
-    // Shot data cache
     property var shotData: ({})
     readonly property bool hasData: !!(shotData && shotData.pressure && shotData.pressure.length > 0)
 
@@ -49,7 +44,6 @@ LayoutWidgetItem {
         function onHistoryChanged() { root.loadLastShot() }
     }
 
-    // Handle async shot data
     Connections {
         target: HistoryService
         function onShotReady(shotId, shot) {
@@ -135,7 +129,7 @@ LayoutWidgetItem {
             radius: Theme.cardRadius
         }
 
-        // Graph fills the card above the metadata bar
+        // Graph, above the metadata bar
         Item {
             anchors.fill: parent
             anchors.margins: 1
@@ -166,7 +160,7 @@ LayoutWidgetItem {
             }
         }
 
-        // Metadata overlay at bottom
+        // Metadata bar
         Rectangle {
             anchors.bottom: parent.bottom
             anchors.left: parent.left

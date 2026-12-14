@@ -5,22 +5,18 @@
 // an item matches when EVERY token is a substring of its text: so "Yirg Df" finds
 // a Yirgacheffe recipe on a "D-Flow / Q" profile ("D-Flow" collapses to "dflow").
 // Shot History's FTS search also ANDs tokens, but would not match a bare "df".
-//
-// Lower-case and DELETE `-` `/` `.` so an abbreviation like "df" matches "D-Flow"
-// and tokens can span a punctuation boundary. Whitespace is preserved as the token
-// separator, so " / " (spaces around a slash) still splits its neighbours.
+// Whitespace survives as the token separator, so " / " still splits its neighbours.
 function normalize(s) {
     return String(s || "").toLowerCase().replace(/[-\/.]/g, "")
 }
 
-// The normalized, non-empty tokens of a query. An empty/whitespace query yields
-// [], which the caller treats as "match everything".
+// An empty/whitespace query yields [], which matches() treats as "match everything".
 function tokenize(query) {
     return normalize(query).split(/\s+/).filter(function(t) { return t.length > 0 })
 }
 
-// Searchable text for one recipe. The drink label is passed in because each
-// surface derives it its own way (the app localizes it via DrinkType).
+// The drink label is passed in because each surface derives it its own way
+// (the app localizes it via DrinkType).
 function buildHaystack(r, drinkLabel) {
     var bag = r.bag || ({})
     return (r.name || "") + " " + (bag.roasterName || "") + " "
@@ -28,9 +24,7 @@ function buildHaystack(r, drinkLabel) {
          + (drinkLabel || "")
 }
 
-// Sort key for the native RecipesPage and the additive Wasm recipe page. Date
-// fields are normalized to epoch seconds by each host adapter; text fields use
-// the same lower-cased values regardless of presentation layer.
+// Date fields arrive as epoch seconds, normalized by each host adapter.
 function recipeSortKey(recipe, field) {
     if (field === "dateCreated")
         return Number(recipe.createdEpoch) || 0
@@ -45,8 +39,7 @@ function recipeSortKey(recipe, field) {
     return Number(recipe.lastUsedEpoch) || 0   // dateUsed (default)
 }
 
-// True when every token appears in the normalized haystack; no tokens matches
-// everything. Tokens are re-normalized, so a raw "d-flow" still matches.
+// Tokens are re-normalized, so a raw "d-flow" still matches.
 function matches(haystack, tokens) {
     if (!tokens || tokens.length === 0)
         return true
@@ -66,9 +59,8 @@ var _bagSkipKeys = ["id", "kind", "beanBaseId", "beanBaseData", "equipmentId",
     "link", "source", "canonicalRoasterId", "visualizerCanonicalId",
     "linkChecked", "linkDead", "aiPageSearched", "yieldMode"]
 
-// Every text value a bag holds, its details blob (nested values included) and
-// kindLabel ("Tea" / "Coffee", localized by the caller), so "tea" finds every
-// bag of tea.
+// Includes the details blob's nested values, and kindLabel (localized by the
+// caller) so "tea" finds every bag of tea.
 function buildBagHaystack(bag, kindLabel) {
     var parts = [kindLabel || ""]
     function collect(o) {

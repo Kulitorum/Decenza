@@ -14,9 +14,8 @@ DecenzaDialog {
     browserBackDismissible: false
 
     property string toolDescription: ""
-    // Opaque handle for the pending confirmation, echoed back untouched. NOT a
-    // session id — the gate stopped borrowing one so a stateless MCP caller can
-    // hold a confirmation too.
+    // Opaque, echoed back untouched. Not a session id: a stateless MCP caller
+    // can hold a confirmation too.
     property string confirmationId: ""
     property double deadlineEpochMs: 0
     property bool userResponded: false

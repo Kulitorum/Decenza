@@ -2,14 +2,10 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Layout widget: current espresso profile name (composable-brew-bar).
-// Label-over-value readout; picks up the zone's contrast color/emphasis when
-// placed in a styled zone (e.g. accentBar).
+// Profile name readout (composable-brew-bar).
 LayoutWidgetItem {
     id: root
 
-    // Per-instance color override; "default"/unset keeps the zone's color.
-    // See WidgetColor for the shared palette used by all readout widgets.
     readonly property string colorChoice: (modelData && modelData.color) ? modelData.color : "default"
 
     readonly property string labelText: TranslationManager.translate("idle.status.profile", "Profile")

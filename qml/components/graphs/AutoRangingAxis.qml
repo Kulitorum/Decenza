@@ -1,19 +1,5 @@
-// AutoRangingAxis — Qt Graphs bridge component.
-//
-// Replaces Qt Charts' implicit auto-range behavior on `ValueAxis`. Qt Graphs
-// requires `min`/`max` to be set explicitly; this component derives them from
-// one or more attached XYSeries and re-fits when their point sets change.
-//
-// Usage:
-//   AutoRangingAxis {
-//       id: yAxis
-//       series: [flowSeries, weightFlowSeries]
-//       padding: 0.05      // 5% headroom above/below data
-//       minFloor: 0        // never drop below 0
-//       maxCeiling: null   // no upper clamp
-//   }
-//
-// Replaces: Qt Charts `ValueAxis` used without explicit min/max.
+// Qt Graphs' ValueAxis does not auto-range; this derives min/max from the
+// attached series and re-fits when their points change.
 
 import QtQuick
 import QtGraphs
@@ -21,23 +7,20 @@ import QtGraphs
 ValueAxis {
     id: root
 
-    // One or more XYSeries (LineSeries, ScatterSeries, etc.) to track.
     property var series: []
 
-    // Fractional padding above/below the data range (0.05 = 5%).
+    // Fraction of the data span.
     property real padding: 0.05
 
-    // Optional hard clamps; null disables.
+    // null disables.
     property var minFloor: null
     property var maxCeiling: null
 
-    // Fallback range when no series have data yet.
+    // Used while no series has data.
     property real fallbackMin: 0
     property real fallbackMax: 1
 
-    // When true and `tickInterval > 0`, snap the computed min/max to multiples
-    // of `tickInterval` so the topmost/bottommost tick lands exactly at the
-    // plot edge instead of leaving dead space past the last tick.
+    // Puts the outermost ticks on the plot edges instead of leaving dead space.
     property bool snapToTickInterval: true
 
     function _recompute() {
@@ -72,8 +55,7 @@ ValueAxis {
         var newMin = lo - pad
         var newMax = hi + pad
 
-        // Snap to tick-interval boundaries first so a subsequent clamp to
-        // minFloor / maxCeiling still wins.
+        // Snap before clamping so the clamp wins.
         if (snapToTickInterval && tickInterval > 0) {
             newMin = Math.floor(newMin / tickInterval) * tickInterval
             newMax = Math.ceil(newMax / tickInterval) * tickInterval
@@ -86,12 +68,11 @@ ValueAxis {
         root.max = newMax
     }
 
-    // Tracked series we've connected signal handlers on; managed by _rebind().
     property var _bound: []
 
     function _bindOne(s) {
         if (!s) return
-        // ignoreUnknownSignals via try/catch — different series subclasses expose different signals.
+        // try/catch: series subclasses expose different signals.
         try { s.pointAdded.connect(_recompute) } catch (e) {}
         try { s.pointReplaced.connect(_recompute) } catch (e) {}
         try { s.pointRemoved.connect(_recompute) } catch (e) {}

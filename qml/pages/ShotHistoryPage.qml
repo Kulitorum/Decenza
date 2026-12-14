@@ -9,9 +9,7 @@ import "../components/BagName.js" as BagName
 
 T.Page {
     id: shotHistoryPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
+    // Declarative so it re-evaluates on a language change.
     readonly property string pageTitle: TranslationManager.translate("shothistory.title", "Shot History")
 
     objectName: "shotHistoryPage"
@@ -35,9 +33,8 @@ T.Page {
     property bool _waitingForHistoryService: false
     property bool _serviceWasReady: false
 
-    // First activation does a full reset-to-top load. Subsequent activations
-    // (returning from a pushed child page like the shot page) re-query the same
-    // window and restore the scroll position instead of jumping to the top.
+    // First activation loads from the top. Later ones (back from a pushed child
+    // page) re-query the same window so edits show, and restore the scroll position.
     property bool _initialized: false
     property real _pendingRestoreContentY: -1
 
@@ -128,7 +125,7 @@ T.Page {
         }
     }
 
-    // External filter passed from other pages (e.g., AutoFavoritesPage "Show" button)
+    // Filter passed from other pages (e.g. AutoFavoritesPage "Show")
     property var initialFilter: null
     property var initialSearchText: null
     property var initialSelectedShots: []
@@ -140,7 +137,6 @@ T.Page {
                                                selectedShots: selectedShots,
                                                viewport: _historyViewport})
 
-    // Sort settings
     readonly property var historyPreferences: HistoryService.preferences
     readonly property var savedSearches: historyPreferences.savedSearches || []
     property string sortField: historyPreferences.sortField || "timestamp"
@@ -189,9 +185,6 @@ T.Page {
                 loadShots()
             }
         } else {
-            // Returning from a pushed child page (the shot page, comparison,
-            // post-shot review): re-query the same window so edited ratings or
-            // badges stay fresh, then restore where the user was scrolled.
             reloadPreservingScroll()
         }
     }
@@ -203,10 +196,8 @@ T.Page {
         isLoadingMore = false
         currentOffset = 0
         hasMoreShots = true
-        // Explicit reset-to-top entry point (filter/sort/search change, clear
-        // filter, batch delete): discard any pending scroll-restore from a
-        // superseded reloadPreservingScroll() so it can't be applied to this
-        // refreshed result set once its own in-flight request is dropped.
+        // Discard a superseded reloadPreservingScroll()'s pending restore, or it
+        // would apply to this result set once its own request is dropped.
         _pendingRestoreContentY = -1
         shotListView.contentY = 0
         if (!HistoryService.ready) {
@@ -236,9 +227,8 @@ T.Page {
                                 y: Math.max(0, shotListView.contentY)}
     }
 
-    // Refresh the list without losing the user's place. Re-queries every row
-    // that was already loaded (not just the first page) so the model isn't
-    // truncated, then restores contentY once the rows are laid out.
+    // Re-queries every loaded row, not just the first page, so the model isn't
+    // truncated.
     function reloadPreservingScroll() {
         loadMoreTimer.stop()
         isLoadingMore = false
@@ -266,7 +256,6 @@ T.Page {
 
     function applyPageResults(offset, results, totalCount, mode) {
             if (mode === "append") {
-                // loadMoreShots result
                 for (let i = 0; i < results.length; i++) {
                     shotListModel.append(results[i])
                 }
@@ -274,7 +263,7 @@ T.Page {
                 shotHistoryPage.hasMoreShots = offset + results.length < totalCount
                 shotHistoryPage.isLoadingMore = false
             } else {
-                // Full refresh (loadShots or reloadPreservingScroll)
+                // reset or restore
                 let j
                 for (j = 0; j < results.length; j++) {
                     if (j < shotListModel.count) {
@@ -291,8 +280,7 @@ T.Page {
                 if (shotHistoryPage._pendingRestoreContentY >= 0) {
                     let targetY = shotHistoryPage._pendingRestoreContentY
                     shotHistoryPage._pendingRestoreContentY = -1
-                    // Defer until the ListView has re-laid-out the refreshed
-                    // model so contentHeight is final before we clamp/restore.
+                    // Defer until the ListView has re-laid-out so contentHeight is final.
                     Qt.callLater(function() {
                         var maxY = Math.max(0, shotListView.contentHeight - shotListView.height)
                         shotListView.contentY = Math.min(targetY, maxY)
@@ -337,8 +325,7 @@ T.Page {
         if (searchBar.field.displayText.length > 0) {
             let searchText = searchBar.field.displayText
 
-            // Parse numeric keyword filters from search text
-            // Syntax: keyword:N (exact), keyword:N-M (range), keyword:N+ (min only)
+            // keyword:N (exact), keyword:N-M (range), keyword:N+ (min only)
             let keywords = [
                 { pattern: /\brating:(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\b/g, minKey: "minEnjoyment", maxKey: "maxEnjoyment" },
                 { pattern: /\brating:(\d+(?:\.\d+)?)\+(?=\s|$)/g, minKey: "minEnjoyment", maxKey: null },
@@ -369,19 +356,17 @@ T.Page {
                         filter[kw.minKey] = parseFloat(match[1])
                         filter[kw.maxKey] = parseFloat(match[2])
                     } else if (kw.exact) {
-                        // Exact: N (set both min and max to same value)
+                        // Exact: N
                         filter[kw.minKey] = parseFloat(match[1])
                         filter[kw.maxKey] = parseFloat(match[1])
                     } else {
                         // Min only: N+
                         filter[kw.minKey] = parseFloat(match[1])
                     }
-                    // Strip the matched keyword from the search text
                     searchText = searchText.replace(match[0], "")
                 }
             }
 
-            // Parse quality flag keywords (channeling:yes, grind:yes, skipframe:yes, puckfailed:yes)
             let flagKeywords = [
                 { pattern: /\bchanneling:yes\b/gi, filterKey: "filterChanneling" },
                 { pattern: /\bgrind:yes\b/gi, filterKey: "filterGrindIssue" },
@@ -396,43 +381,19 @@ T.Page {
                 }
             }
 
-            // STRING-valued keywords. Every other keyword above is numeric or
-            // boolean, so none of them has had to decide where a term ends.
-            // Two forms, because names routinely share a leading word
-            // ("Dad Monday", "Dad Tuesday"):
-            //   recipe:dad             single token
-            //   recipe:"dad tuesday"   quoted, spaces allowed
-            // Both are SUBSTRING matches, not exact: an auto-suggested recipe
-            // name looks like "Hometown Blend Latte · D-Flow / Q", and requiring
-            // that typed in full — middot included — would make the keyword
-            // unusable. Exactness is the tap-through's job, which compares an id
-            // rather than a string. An unterminated quote runs to end-of-string
-            // instead of failing.
+            // String keywords: recipe:dad, or recipe:"dad tuesday" since names share
+            // leading words. SUBSTRING matches: an auto-suggested name like
+            // "Hometown Blend Latte · D-Flow / Q" is untypable in full; exactness is
+            // the tap-through's job, by id. An unterminated quote runs to the end.
             //
-            // The unquoted branch requires at least one character (\S+, NOT
-            // \S*). With \S* a bare "recipe:" matched an EMPTY term, so
-            // "recipe: dad" — a space after the colon, which people type — set
-            // the no-match sentinel while "dad" stayed in the free text and got
-            // ANDed against it, returning zero shots where it used to find Dad
-            // Monday and Dad Tuesday. An incomplete keyword is better treated as
-            // not-a-keyword and left to free text. The STRIP pass below uses
-            // \S* deliberately, so that bare "recipe:" is still removed rather
-            // than reaching FTS as the literal word.
+            // The unquoted term needs \S+, not \S*: with \S*, "recipe: dad" matched
+            // an empty term, set the no-match sentinel and returned zero shots. The
+            // strip pass uses \S* so a bare "recipe:" still never reaches FTS. An
+            // explicit `recipe:""` gets the sentinel and matches nothing.
             //
-            // An explicitly EMPTY quoted term (`recipe:""`) is different — a
-            // deliberate narrowing request with nothing to narrow by, so it gets
-            // the sentinel and honestly matches nothing.
-            //
-            // Table-driven like the numeric and flag keywords above, so this
-            // grammar is stated ONCE. It was written out twice, and the \S+ fix
-            // recorded above had to be found and applied to a single copy.
-            // `bag:` matches a bag's coffee name, roaster and roast date
-            // combined — identity is spread over all three, and a user narrowing
-            // by `bag:"guji 2026-07"` cannot be expected to know which field
-            // holds which word. (Roast dates are stored ISO, so a month reads
-            // "2026-07"; `bag:july` matches nothing.) Its storage-side name is
-            // `bagTerm`, not `bagName`, so it never reads as the banner's
-            // `bagLabel`.
+            // `bag:` matches coffee name, roaster and roast date combined. Roast
+            // dates are ISO, so `bag:"guji 2026-07"` works and `bag:july` does not.
+            // Stored as `bagTerm` so it never reads as the banner's `bagLabel`.
             let stringKeywords = [
                 { pattern: /\brecipe:(?:"([^"]*)"?|(\S+))/i, filterKey: "recipeName",
                   strip: /\brecipe:(?:"[^"]*"?|\S*)/gi },
@@ -462,24 +423,13 @@ T.Page {
                 filter.searchText = searchText
             }
         }
-        // Merge initialFilter (from AutoFavoritesPage "Show", the recipe
-        // tap-through, and the Custom widget's History actions).
-        //
-        // Everything is forwarded EXCEPT the banner labels. This used to be two
-        // hand-written allowlists, which read as the schema and were not:
-        // parseFilterMap() accepts ~30 keys and the lists covered 13, so a
-        // caller sending `roastLevel` or `minEnjoyment` — both understood by
-        // storage — had it dropped here in silence while the banner, which reads
-        // initialFilter DIRECTLY, still announced "Filtered:" over an unfiltered
-        // list. parseFilterMap is the schema; an unknown key is inert there.
-        //
-        // The exclusions are labels, not filters: recipeName and bagLabel exist
-        // for the banner's text. recipeName in particular IS a real query term in
-        // parseFilterMap (the `recipe:` keyword's substring match), so forwarding
-        // it would silently widen an exact id filter into a name search.
-        // tst_customwidgethtml asserts the widget helpers only emit keys storage
-        // reads, which is where a typo like `bagID` is caught — at build time,
-        // rather than by a runtime warning nobody reads.
+        // Merge initialFilter (AutoFavoritesPage "Show", the recipe tap-through,
+        // the Custom widget's History actions). Forward everything except the
+        // banner labels: parseFilterMap() is the schema and ignores unknown keys.
+        // recipeName is also a real query term there (the `recipe:` substring
+        // match), so forwarding it would widen an exact id filter into a name
+        // search. tst_customwidgethtml asserts the widget helpers emit only keys
+        // storage reads.
         if (initialFilter) {
             let bannerOnlyKeys = ["recipeName", "bagLabel", "equipmentLabel"]
             for (let key in initialFilter) {
@@ -496,10 +446,9 @@ T.Page {
         return filter
     }
 
-    // Tap-through from a row's recipe name. Goes through initialFilter — the same
-    // channel the Auto-Favorites "Show" button uses — so the banner, its Clear
-    // control, and the free-text suppression all come for free. recipeName rides
-    // along for the banner label only; the query matches on the id.
+    // Through initialFilter, like Auto-Favorites "Show", so the banner, its Clear
+    // and free-text suppression apply. recipeName is for the banner; the query
+    // matches the id.
     function filterByRecipe(recipeId, recipeName) {
         if (!recipeId || recipeId <= 0)
             return
@@ -507,17 +456,10 @@ T.Page {
     }
 
 
-    // Mirror a filter's human-readable terms into the search box so the user can
-    // edit or save it. ONE definition, used by both entry points: the push path
-    // (StackView.onActivated) and the already-showing path (applyInitialFilter).
-    // They previously disagreed — push populated, apply cleared — so the same
-    // widget tap left a different screen depending on whether History happened to
-    // be open, which is also how the destructive-clear bug below stayed invisible
-    // in testing.
-    //
-    // Id-matched filters (recipeId, bagId) contribute nothing here on purpose:
-    // their labels are not search terms, and typing one back would widen an exact
-    // filter into a substring match.
+    // Mirror a filter's readable terms into the search box so the user can edit or
+    // save it. Shared by the push path and applyInitialFilter so both show the same
+    // screen. Id-matched filters (recipeId, bagId) add nothing: typing a label back
+    // would widen an exact filter into a substring match.
     function _populateSearchFromFilter(f) {
         var parts = []
         if (f.beanBrand) parts.push(f.beanBrand)
@@ -529,14 +471,10 @@ T.Page {
         searchBar.setTextSilently(parts.join(" "))
     }
 
-    // Apply an arbitrary initialFilter — used both by the in-page tap-throughs
-    // and by main.qml's goToShotHistory() when Shot History is already showing.
-    //
-    // `null`/empty means the caller explicitly asked for everything (the plain
-    // "Go to History" action), so it clears. A widget action that found NO
-    // context does not reach this function at all — goToShotHistory() returns
-    // early — because clearing on "nothing to filter by" turns a narrowing button
-    // into one that destroys the user's filter and typed search.
+    // Also called by main.qml's goToShotHistory() when this page is showing.
+    // `null`/empty means "show everything", so it clears. A widget action with no
+    // context never gets here (goToShotHistory() returns early): clearing on
+    // "nothing to filter by" would destroy the user's filter and typed search.
     function applyInitialFilter(f) {
         Keyboard.commit()
         var hasFilter = f && Object.keys(f).length > 0
@@ -545,8 +483,6 @@ T.Page {
         loadShots()
     }
 
-    // The banner's Clear control. Kept as its own name because that is what the
-    // call site means; the body is just the empty case of applyInitialFilter.
     function clearInitialFilter() {
         applyInitialFilter(null)
     }
@@ -602,8 +538,7 @@ T.Page {
         id: shotListModel
     }
 
-    // Filter bar
-    // Keyboard handling for the search field, tap-outside dismissal included.
+    // Search-field keyboard handling, tap-outside dismissal included.
     KeyboardAwareContainer {
         anchors.left: parent.left
         anchors.right: parent.right
@@ -695,8 +630,7 @@ T.Page {
                         Layout.fillWidth: true
                         Layout.minimumWidth: Theme.scaled(120)
                         placeholder: TranslationManager.translate("shothistory.searchplaceholder", "Search shots...")
-                        // An edit drops the exact-match filter a caller opened the page
-                        // with; the text search takes over. One query per edit: a reply
+                        // An edit drops the caller's exact-match filter. A reply
                         // overtaken by a newer query is dropped (_pageRequestId).
                         onQueryChanged: {
                             if (shotHistoryPage.initialFilter)
@@ -767,15 +701,10 @@ T.Page {
                             if (shotHistoryPage.initialFilter.beanBrand) parts.push(shotHistoryPage.initialFilter.beanBrand)
                             if (shotHistoryPage.initialFilter.beanType) parts.push(shotHistoryPage.initialFilter.beanType)
                             if (shotHistoryPage.initialFilter.profileName) parts.push(shotHistoryPage.initialFilter.profileName)
-                            // Equipment, then the grind setting, as SEPARATE clauses.
-                            // They used to be one: the setting was nested inside a
-                            // guard on grinderBrand/grinderModel. An auto-favourite
-                            // card now filters by `equipmentId` and sends no brand or
-                            // model, so that guard went false and the banner claimed
-                            // a narrower filter than the query was applying — the
-                            // user's shots on their other basket absent, with nothing
-                            // on screen saying why. `equipmentLabel` is banner-only:
-                            // it names the package the id selects.
+                            // Equipment and grind setting are separate clauses: an
+                            // auto-favourite filters by `equipmentId` with no brand or
+                            // model, and the grind must still show. `equipmentLabel`
+                            // is banner-only: it names the package the id selects.
                             var pkg = shotHistoryPage.initialFilter.equipmentLabel
                                 || ((shotHistoryPage.initialFilter.grinderBrand || "") + " "
                                     + (shotHistoryPage.initialFilter.grinderModel || "")).trim()
@@ -838,14 +767,12 @@ T.Page {
                 spacing: Theme.spacingSmall
                 boundsBehavior: Flickable.StopAtBounds
 
-                // Dismiss keyboard when user starts scrolling
                 onMovementStarted: {
                     if (searchBar.field.activeFocus) {
                         searchBar.field.focus = false
                         Keyboard.hide()
                     }
                 }
-                // Infinite scroll - load more when near bottom
                 onContentYChanged: {
                     shotHistoryPage.saveViewport()
                     if (!shotHistoryPage.isLoadingMore && shotHistoryPage.hasMoreShots && contentHeight > 0) {
@@ -865,7 +792,6 @@ T.Page {
                 delegate: Rectangle {
                     id: shotDelegate
 
-                    // The ListView's model role object, declared rather than injected.
                     required property var model
 
                     width: shotListView.width
@@ -877,27 +803,17 @@ T.Page {
 
                     property int shotEnjoyment: model.enjoyment0to100 || 0
 
-                    // Accessibility: row is a button whose primary action opens shot detail.
-                    // Note: visual tap toggles selection (line 696); TalkBack double-tap opens detail
-                    // because detail view is the more useful primary action for screen reader users.
-                    // A shot made with a recipe (history-recipe-identity). The name
-                    // and drink type ride in with the shot list itself (one LEFT
-                    // JOIN in requestShotsFilteredForRequest), NOT resolved per delegate.
-                    // Gated on the NAME resolving, not just on the id. The invariant
-                    // that a shot-linked recipe is never hard-deleted is enforced in
-                    // exactly one function (RecipeStorage::requestDeleteRecipe) and
-                    // there is no FK behind it, while a non-merge import does a
-                    // wholesale DELETE FROM recipes. If an id ever fails to resolve,
-                    // falling back to the profile row is a correct-looking row; an
-                    // id-only gate would instead render an EMPTY identity line with
-                    // the profile already demoted away from it.
+                    // A shot made with a recipe (history-recipe-identity). Name and drink
+                    // type come with the shot list (one LEFT JOIN in
+                    // requestShotsFilteredForRequest), not per delegate. Gated on the
+                    // NAME: only RecipeStorage::requestDeleteRecipe keeps a shot-linked
+                    // recipe alive (no FK, and a non-merge import does DELETE FROM
+                    // recipes), and an id-only gate would render an empty identity line.
                     property bool hasRecipe: (model.recipeId || 0) > 0 && !!model.recipeName
                     property bool recipeIsArchived: hasRecipe && (model.recipeArchived === true)
 
-                    // Profile plus the shot's temperature override. Rendered on the
-                    // identity line for a recipe-less shot and at the head of the
-                    // secondary line otherwise — one function so the two placements
-                    // cannot drift.
+                    // Profile plus temperature override, for the identity line or the
+                    // secondary line; one function so the placements cannot drift.
                     function profileText() {
                         var name = model.profileName || ""
                         var tempOvr = model.temperatureOverrideC || 0
@@ -921,9 +837,8 @@ T.Page {
                         return profile || bean
                     }
 
-                    // Grind, with the RPM half paired when recorded (variable-RPM
-                    // grinders). Always labelled — it sits among other numbers on the
-                    // metrics line, where a bare "8.75 · 1500" identifies nothing.
+                    // RPM paired when recorded. Labelled: among the metrics a bare
+                    // "8.75 · 1500" identifies nothing.
                     function grindText() {
                         var grind = model.grinderSetting || ""
                         if (!grind) return ""
@@ -948,12 +863,12 @@ T.Page {
                         return parts.join(" \u00b7 ")
                     }
 
+                    // A visual tap toggles selection; TalkBack's double-tap opens the
+                    // detail, the more useful action for screen-reader users.
                     Accessible.role: Accessible.Button
                     Accessible.name: {
                         var parts = []
-                        // Recipe first: for a user who named it themselves it is the
-                        // strongest identity on the row, and it is the only thing here
-                        // the profile/bean text cannot imply.
+                        // Recipe first: the strongest identity on the row.
                         if (shotDelegate.hasRecipe) {
                             // The archived state is DIMMED visually, so it has to be
                             // spoken too — colour is never the only carrier.
@@ -970,18 +885,13 @@ T.Page {
                         var yieldVal = model.finalWeightG || 0
                         if (doseVal > 0 && yieldVal > 0)
                             parts.push(doseVal.toFixed(1) + "g to " + yieldVal.toFixed(1) + "g")
-                        // Pre-existing gap: the grind is on the row but was never spoken,
-                        // so the one number a dialing-in user scans for was unreachable by
-                        // screen reader. Same helper as the visible metric, so the two
-                        // cannot word it differently.
+                        // Same helper as the visible metric, so the two cannot differ.
                         var grindSpoken = shotDelegate.grindText()
                         if (grindSpoken) parts.push(grindSpoken)
                         var portalSpoken = shotDelegate.portalText()
                         if (portalSpoken) parts.push(portalSpoken)
                         if (shotDelegate.shotEnjoyment > 0) parts.push(shotDelegate.shotEnjoyment + "%")
-                        // Same keys the visible QualityBadges use, so the spoken row and the
-                        // badges cannot drift apart or disagree in a translated locale. These
-                        // were four hardcoded English strings until this change.
+                        // Same keys the visible QualityBadges use, so they cannot disagree.
                         var issues = []
                         if (model.pourTruncatedDetected)
                             issues.push(TranslationManager.translate("badges.puckFailed", "Puck failed"))
@@ -992,9 +902,7 @@ T.Page {
                         if (model.skipFirstFrameDetected)
                             issues.push(TranslationManager.translate("badges.skipFirstFrame", "First step skipped"))
                         if (issues.length > 0) parts.push(issues.join(", "))
-                        // The cloud icon is the only thing carrying "uploaded" in this row, and it
-                        // is Accessible.ignored — without this the state was unreachable by screen
-                        // reader, which is the failure CLAUDE.md means by "never the only carrier".
+                        // The cloud icon is Accessible.ignored, so the name carries "uploaded".
                         if (model.hasVisualizerUpload)
                             parts.push(TranslationManager.translate("shotdetail.uploadedtovisualizer",
                                                                     "Uploaded to Visualizer"))
@@ -1009,7 +917,6 @@ T.Page {
                         anchors.margins: Theme.spacingMedium
                         spacing: Theme.spacingMedium
 
-                        // Selection checkbox
                         CheckBox {
                             id: checkBox
                             checked: shotHistoryPage.isSelected(shotDelegate.model.id)
@@ -1032,28 +939,22 @@ T.Page {
                                     source: "qrc:/icons/tick.svg"
                                     iconWidth: Theme.scaled(16)
                                     iconHeight: Theme.scaled(16)
-                                    // primaryContrastColor, not primaryColor: the indicator's fill is
-                                    // Theme.primaryColor when checked, so a primaryColor tick is drawn
-                                    // blue-on-blue and cannot be seen. Same class as SettingsPage's
-                                    // white-on-white search icon — visible only by looking at the app.
+                                    // The checked fill is primaryColor, so a primaryColor tick
+                                    // would be invisible.
                                     iconColor: Theme.primaryContrastColor
                                     visible: checkBox.checked
                                 }
                             }
                         }
 
-                        // Shot info — all text is decorative (already summarized in row Accessible.name)
+                        // Shot info — decorative text, summarized in the row's Accessible.name
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: Theme.scaled(2)
 
-                            // Identity line. A recipe-driven shot puts the recipe here
-                            // — for a user who named the recipe themselves it is the
-                            // strongest handle on the row, and the profile is machinery
-                            // by comparison. The profile is not dropped, it moves to the
-                            // secondary line below, carrying its own temperature
-                            // override with it (the override belongs to the profile, not
-                            // to the recipe, whose stored temperature is a baseline).
+                            // Identity line: the recipe, else the profile. With a recipe the
+                            // profile moves to the secondary line with its temperature
+                            // override (the recipe's stored temperature is a baseline).
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: Theme.spacingSmall
@@ -1065,13 +966,10 @@ T.Page {
                                     Accessible.ignored: true
                                 }
 
-                                // Themed SVG, not an emoji — a colour glyph in a plain
-                                // Text crashes the render thread on macOS.
-                                //
-                                // ThemedIcon, NOT ColoredIcon: the latter is a Button
-                                // that absorbs clicks by design (ColoredIcon.qml:35),
-                                // which would punch a dead spot into the row where
-                                // tap-to-select works everywhere else.
+                                // Not an emoji: a colour glyph in a plain Text crashes the
+                                // render thread on macOS. Not ColoredIcon: it is a Button
+                                // that absorbs clicks (ColoredIcon.qml:31), a dead spot in
+                                // the row's tap-to-select.
                                 ThemedIcon {
                                     visible: shotDelegate.hasRecipe
                                     source: DrinkType.icon(shotDelegate.model.recipeDrinkType || "")
@@ -1090,19 +988,13 @@ T.Page {
                                                                      : shotDelegate.profileText(),
                                               Theme.labelFont.pixelSize)
                                     font: Theme.labelFont
-                                    // Archived recipes dim. The row's Accessible.name says
-                                    // "archived" as well, so the colour is not the only
-                                    // carrier of the state.
                                     color: shotDelegate.recipeIsArchived ? Theme.textSecondaryColor
                                                                          : Theme.primaryColor
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
 
-                                    // Tap the recipe name to see every shot made with it.
-                                    // A real action, so it is its own focusable stop rather
-                                    // than being folded into the row's summary; on a
-                                    // recipe-less row this collapses and the profile name
-                                    // stays plain text as before.
+                                    // Tap the recipe name to see every shot made with it: a
+                                    // real action, so its own focusable stop.
                                     Accessible.ignored: !shotDelegate.hasRecipe
                                     Accessible.role: Accessible.Button
                                     Accessible.name: TranslationManager.translate(
@@ -1113,15 +1005,10 @@ T.Page {
                                                                   shotDelegate.model.recipeId,
                                                                   shotDelegate.model.recipeName)
 
-                                    // Sized to the PAINTED TEXT, not to the item: this Text
-                                    // is Layout.fillWidth, so anchors.fill would claim the
-                                    // whole remaining strip of the row. That stole two
-                                    // things from every recipe row — a tap on the blank
-                                    // space right of a short name (previously: toggle
-                                    // selection) and press-and-hold anywhere on that strip
-                                    // (previously: open detail), because the row's own
-                                    // MouseArea sits at z: -1 and never sees a press this
-                                    // one accepts.
+                                    // Sized to the painted text: this Text fills the width,
+                                    // and the row's MouseArea (z: -1) never sees a press this
+                                    // one accepts, so filling would steal tap-to-select and
+                                    // press-and-hold from the blank strip.
                                     MouseArea {
                                         anchors.left: parent.left
                                         anchors.top: parent.top
@@ -1138,10 +1025,8 @@ T.Page {
                                 }
                             }
 
-                            // Secondary line: identity only (profile · bean). The grind
-                            // used to trail it here as a "(8)" parenthetical, where a long
-                            // roaster name silently elided it away — it now sits on the
-                            // metrics line below, beside the other dial-in numbers.
+                            // Secondary line: profile · bean. The grind is on the metrics
+                            // line, where a long roaster name cannot elide it.
                             Text {
                                 id: secondaryIdentity
                                 textFormat: Text.StyledText
@@ -1182,15 +1067,9 @@ T.Page {
                                     Accessible.ignored: true
                                 }
 
-                                // Grind lives on the metrics line with the other dial-in
-                                // numbers, labelled because "8.75 · 1500" says nothing on
-                                // its own. It sets no elide: on the identity line it used
-                                // to be a trailing "(8)" parenthetical that a long roaster
-                                // name silently ate, and this line carries only short
-                                // numbers so nothing crowds it out. (Not a guarantee —
-                                // a RowLayout can still squeeze an un-elided Text below
-                                // its implicit width and clip it. Add Layout.minimumWidth
-                                // if this ever needs to be one.)
+                                // No elide: this line carries only short numbers. A RowLayout
+                                // can still squeeze it below its implicit width; add
+                                // Layout.minimumWidth if that ever happens.
                                 Text {
                                     text: shotDelegate.grindText()
                                     font: Theme.labelFont
@@ -1207,23 +1086,19 @@ T.Page {
                                     Accessible.ignored: true
                                 }
 
-                                // "Uploaded to Visualizer". Chrome, so a themed icon rather than
-                                // the Twemoji cloud this used to reach for: that asset's fills are
-                                // baked in at #CCD6DD/#E1E8ED, near-white, which all but vanished
-                                // against a light-mode row and could not follow the theme at all.
-                                // Matches the same indicator on the shot page.
+                                // "Uploaded to Visualizer". Not the Twemoji cloud: its fills are
+                                // baked near-white (#CCD6DD/#E1E8ED) and vanish on a light row.
                                 ThemedIcon {
                                     source: "qrc:/icons/CloudUpload.svg"
                                     iconSize: Theme.scaled(16)
                                     color: Theme.successColor
                                     visible: shotDelegate.model.hasVisualizerUpload
-                                    // Announced as part of the row's Accessible.name instead.
+                                    // Announced in the row's Accessible.name.
                                     Accessible.ignored: true
                                 }
 
-                                // Quality issue indicator dots. Order: red puckFailed first
-                                // (most severe — shot has no tuning signal), then channeling
-                                // (red), grind (orange), skipFirstFrame (red).
+                                // Quality dots. puckFailed first (most severe: the shot has no
+                                // tuning signal), then channeling, grind, skipFirstFrame.
                                 Rectangle {
                                     Layout.preferredWidth: Theme.scaled(8); Layout.preferredHeight: Theme.scaled(8); radius: Theme.scaled(4)
                                     color: Theme.errorColor
@@ -1251,7 +1126,7 @@ T.Page {
                             }
                         }
 
-                        // Rating percentage
+                        // Rating
                         Text {
                             text: shotDelegate.shotEnjoyment > 0 ? shotDelegate.shotEnjoyment + "%" : ""
                             font.pixelSize: Theme.scaled(16)
@@ -1295,10 +1170,8 @@ T.Page {
                             }
                         }
 
-                        // Create-recipe button (promote this shot to a recipe —
-                        // opens the composer prefilled from the shot, add-recipes).
-                        // Hidden when the shot already came FROM a recipe: offering to
-                        // create one from it then reads as broken.
+                        // Create-recipe button (add-recipes). Hidden when the shot came
+                        // FROM a recipe: offering to create one then reads as broken.
                         Rectangle {
                             visible: !shotDelegate.hasRecipe
                             Layout.preferredWidth: recipeButtonText.implicitWidth + Theme.scaled(20)
@@ -1401,7 +1274,6 @@ T.Page {
         }
     }
 
-    // Bottom bar
     BottomBar {
         id: bottomBar
         title: TranslationManager.translate("shothistory.title", "Shot History")
@@ -1427,7 +1299,6 @@ T.Page {
         contentItem: ColumnLayout {
             spacing: 0
 
-            // Title
             Text {
                 text: TranslationManager.translate("shothistory.deleteconfirmtitle", "Delete Shots?")
                 font: Theme.titleFont
@@ -1439,7 +1310,6 @@ T.Page {
                 Layout.rightMargin: Theme.scaled(20)
             }
 
-            // Message
             Text {
                 text: TranslationManager.translate("shothistory.deleteconfirmmessage", "Permanently delete %1 shot(s) from history?").arg(shotHistoryPage.selectedShots.length)
                 font: Theme.bodyFont
@@ -1494,7 +1364,6 @@ T.Page {
         Keyboard.show()
     }
 
-    // Saved searches dialog
     DecenzaDialog {
         id: savedSearchesDialog
         parent: Overlay.overlay
@@ -1639,7 +1508,6 @@ T.Page {
                 }
             }
 
-            // Close button
             AccessibleButton {
                 text: TranslationManager.translate("shothistory.close", "Close")
                 accessibleName: TranslationManager.translate("shothistory.closeSavedSearches", "Close saved searches")
@@ -1653,19 +1521,14 @@ T.Page {
     }
 
 
-    // Search syntax help dialog
     DecenzaDialog {
         id: searchHelpDialog
         parent: Overlay.overlay
         anchors.centerIn: parent
-        // Width follows content between a design minimum and a screen-bounded maximum, so a wider
-        // font (fallback, or a host font that beat the bundled one) or a long translation widens
-        // the dialog instead of pushing its third column under the clip. The grid cells also
-        // elide, so at the screen bound the layout degrades to shortened text rather than
-        // content that is simply not there. (#1469, #1537)
-        //
-        // No binding loop: a Text's implicitWidth is its natural unwrapped/unelided width, which
-        // does not depend on the width it is allocated — so content -> width is one-directional.
+        // Width follows content up to the screen bound, so a wider font or long translation
+        // widens the dialog rather than clipping its third column; past the bound the cells
+        // elide (#1469, #1537). No binding loop: a Text's implicitWidth does not depend on its
+        // allocated width.
         width: Math.min(Math.max(Theme.scaled(420), searchHelpColumn.implicitWidth),
                         shotHistoryPage.width - Theme.scaled(40))
         modal: true
@@ -1678,27 +1541,20 @@ T.Page {
             border.color: Theme.borderColor
         }
 
-        // Height-capped + scrollable so a wider or fallback system font (or a long
-        // translation) can never push the dialog off-screen — it scrolls instead.
-        // Flickable, deliberately NOT ScrollView. ScrollView adopts its child as contentItem
-        // and drives that child's geometry from contentWidth/contentHeight — which fights a
-        // ColumnLayout, since the layout also sizes itself. The observable result was a
-        // scroll range of ~2px with rows below it unreachable, verified on the running app
-        // at labelSize 26. Flickable never touches its children's geometry, so the layout's
-        // implicitHeight stays purely content-driven and contentHeight is honest.
+        // Height-capped so a large font scrolls rather than going off-screen. Flickable, NOT
+        // ScrollView: ScrollView drives its child's geometry, which fights a ColumnLayout —
+        // a scroll range of ~2px with rows unreachable, seen at labelSize 26. Flickable leaves
+        // the layout's implicitHeight content-driven.
         contentItem: Flickable {
             id: searchHelpFlick
-            // Leaves room for the footer, so dialog height (content + footer) still fits
-            // the page. Without subtracting it the footer pushed the dialog past the
-            // window edge at large font sizes.
+            // Leaves room for the footer so content + footer still fit the page.
             implicitHeight: Math.min(searchHelpColumn.implicitHeight,
                                      shotHistoryPage.height - Theme.scaled(80)
                                          - searchHelpDialog.footer.implicitHeight)
             clip: true
             boundsBehavior: Flickable.StopAtBounds
 
-            // Width pinned to the viewport so there is never a horizontal scroll — the dialog
-            // widens to fit instead, and past the screen bound the grid cells elide.
+            // No horizontal scroll: the dialog widens instead.
             contentWidth: width
             contentHeight: searchHelpColumn.implicitHeight
 
@@ -1747,7 +1603,7 @@ T.Page {
                     Text { text: TranslationManager.translate("shothistory.helpheaderfilters", "Filters"); font.bold: true; font.pixelSize: Theme.labelFont.pixelSize; color: Theme.textColor; Accessible.ignored: true; Layout.fillWidth: true; elide: Text.ElideRight }
                     Text { text: TranslationManager.translate("shothistory.helpheaderexample", "Example"); font.bold: true; font.pixelSize: Theme.labelFont.pixelSize; color: Theme.textColor; Accessible.ignored: true; Layout.fillWidth: true; elide: Text.ElideRight }
 
-                    // Data rows — keyword column is tappable to insert into search
+                    // Keyword column is tappable to insert into search
                     SearchKeywordChip {
                         keyword: "rating:"
                         onPicked: shotHistoryPage.insertSearchKeyword(keyword)
@@ -1790,7 +1646,6 @@ T.Page {
                     Text { text: TranslationManager.translate("shothistory.helpey", "Extraction yield (%)"); font.pixelSize: Theme.labelFont.pixelSize; color: Theme.textSecondaryColor; Accessible.ignored: true; Layout.fillWidth: true; elide: Text.ElideRight }
                     Text { text: "ey:18-22"; font.pixelSize: Theme.labelFont.pixelSize; color: Theme.textSecondaryColor; Accessible.ignored: true; Layout.fillWidth: true; elide: Text.ElideRight }
 
-                    // recipe: — a name, where every keyword above takes a number.
                     SearchKeywordChip {
                         keyword: "recipe:"
                         onPicked: shotHistoryPage.insertSearchKeyword(keyword)
@@ -1828,7 +1683,6 @@ T.Page {
                     Text { text: "puckfailed:yes"; font.pixelSize: Theme.labelFont.pixelSize; color: Theme.textSecondaryColor; Accessible.ignored: true; Layout.fillWidth: true; elide: Text.ElideRight }
                 }
 
-                // Syntax explanation
                 Text {
                     text: TranslationManager.translate("shothistory.searchhelpsyntax",
                         "Syntax: N (exact), N-M (range), N+ (minimum)\nQuality flags: channeling:yes, grind:yes, skipframe:yes, puckfailed:yes\nCombine keywords with text: ethiopia dose:18 channeling:yes")
@@ -1845,10 +1699,8 @@ T.Page {
             }
         }
 
-        // Close lives in the footer, outside the scrolling content, so it is reachable at
-        // any font size and window height. While it was the last child of the scrolling
-        // column, large text pushed it to the very end of the scroll range where it sat
-        // half under the dialog edge — verified on a small window at labelSize 26.
+        // Outside the scrolling content so Close is reachable at any font size; inside it,
+        // it sat half under the dialog edge on a small window at labelSize 26.
         footer: Item {
             implicitHeight: helpCloseButton.implicitHeight + Theme.scaled(24)
 

@@ -1,7 +1,4 @@
-// The four tile Repeater delegates read this file's `popup` id; Bound makes it
-// statically resolvable. All four already declare every injected role they use
-// (`modelData`, and `index` on the image grid) required, so Bound cannot break role
-// injection here.
+// The tile delegates read `popup`; each declares every role it uses required.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -9,32 +6,20 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
-// Lets the user pick the app background for the idle screen and the other pages
-// ThemedPageBackground covers. Two sections: the built-in colour and pattern presets,
-// then images from the screensaver media library (personal uploads plus already-cached
-// stock images, never videos).
-//
-// Presets come first because they always exist. With image caching off and no personal
-// uploads this dialog used to open on a single "None" tile plus an apology, which reads
-// as a broken feature; now there is always something to choose, and the caching
-// explanation belongs to the section it actually describes.
-//
-// One selection covers both sections — a preset and an image are mutually exclusive, and
-// the highlighted candidate only updates the live preview. Nothing is saved until
-// "Apply". Modal shell modeled on CustomEditorPopup.qml.
+// The app background chooser: last-shot chart, colour presets, patterns, and images from
+// the screensaver media library (uploads plus cached stock images, never videos). Presets
+// come before images because they always exist. One selection across sections; the
+// candidate only updates the preview until "Apply".
 DecenzaDialog {
     id: popup
 
-    // Currently highlighted candidate — previewed live but not yet saved. Exactly one of
-    // these is non-empty, mirroring the mutual exclusion the setting enforces; both empty
-    // is the "None" tile.
+    // At most one of candidatePreset / candidateImageId / candidateShot is non-empty;
+    // all empty is the "None" tile.
     property string candidatePreset: ""
     property string candidateImageId: ""
-    // Independent of the colour: any pattern over any colour. Ignored while an image is
-    // the candidate, where a pattern would fight the photo.
+    // Any pattern over any colour; ignored under an image or shot.
     property string candidatePattern: ""
-    // "" | "basic" | "advanced" — the last shot's chart. A THIRD candidate rather than a
-    // flavour of preset or image, mirroring the three-way source the setting now records.
+    // "" | "basic" | "advanced"
     property string candidateShot: ""
     property var _images: []
     property string pendingRequestId: ""
@@ -70,10 +55,8 @@ DecenzaDialog {
         candidatePattern = ThemeManagementService.backgroundPattern
         _images = buildImageList()
         Qt.callLater(pumpImageLoads)
-        // The singleton only loads while the shot background is SELECTED, so for anyone
-        // opening this chooser to consider it, ready stays false and both shot tiles were
-        // blank rectangles with a blank caption. Ask for the load explicitly; it does not
-        // render anything (the renderer's Loader stays inactive until Apply).
+        // The singleton otherwise loads only while the shot background is selected, leaving
+        // the shot tiles blank. This loads without rendering.
         LastShotChartSource.ensureLoaded()
     }
     onAboutToHide: {
@@ -85,13 +68,10 @@ DecenzaDialog {
     readonly property bool _isNoneSelected: candidatePreset.length === 0
         && candidateImageId.length === 0 && candidateShot.length === 0
 
-    // A pattern cannot be drawn over a chart — texture on top of data is noise on top of
-    // information. The row is DISABLED rather than silently ignored: a control that does
-    // nothing when you press it is a bug report waiting to happen. The stored value is left
-    // alone, so returning to a colour restores the pattern the user had.
+    // No pattern over a chart or photo. The row is disabled, not ignored, and the stored
+    // value is kept so returning to a colour restores it.
     readonly property bool _patternsApply: candidateShot.length === 0 && candidateImageId.length === 0
 
-    // The colour value behind a given preset id, for deriving a readable tile label.
     function _presetColour(id) {
         var list = ThemeManagementService.backgroundPresets
         for (let i = 0; i < list.length; i++) {
@@ -119,14 +99,13 @@ DecenzaDialog {
         candidateImageId = ""
     }
 
-    // The host projects only cached, picker-safe image IDs and labels.
+    // Only cached, picker-safe image IDs and labels.
     function buildImageList() {
         return ThemeManagementService.backgroundImages
     }
 
-    // The preview endpoint intentionally caps host-side image work at two jobs.
-    // Keep each client to one request at a time; the second slot remains available
-    // to another client or the live preview. GridView bounds how many tiles exist.
+    // The preview endpoint caps host-side image work at two jobs. One at a time per
+    // client leaves the second for another client or the live preview.
     function enqueueImageLoad(tile) {
         if (!_acceptingImageLoads || !tile || !tile.imageId || tile.imageLoadStarted
                 || _queuedImageTiles.indexOf(tile) >= 0
@@ -227,17 +206,12 @@ DecenzaDialog {
                 font.bold: true
             }
 
-            // Preview on the left, pattern tiles filling the space beside it. The preview is
-            // only ~220 wide, so a full-width row for it alone left most of the dialog's
-            // widest band empty while the pattern tiles sat below the fold.
+            // Preview on the left, pattern tiles beside it
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(12)
 
-                // Live idle-screen preview — same component the Layout settings tab uses,
-                // showing the highlighted (not yet saved) candidate and rendered by the same
-                // BackgroundSurface the real page background uses, so the preview cannot
-                // drift from the result.
+                // Live idle-screen preview of the candidate
                 Rectangle {
                     Layout.alignment: Qt.AlignTop
                     Layout.preferredWidth: Theme.scaled(220)
@@ -264,8 +238,6 @@ DecenzaDialog {
                     spacing: Theme.scaled(6)
 
                     // --- Patterns -------------------------------------------------
-                    // A second axis rather than a property of each colour, so every colour
-                    // can carry every texture without a grid of near-identical tiles.
 
                     Text {
                         Layout.fillWidth: true
@@ -294,8 +266,7 @@ DecenzaDialog {
                                 required property var modelData
 
                                 readonly property bool isSelected: popup.candidatePattern === modelData.id
-                                // Previewed on the colour that is actually selected, so the
-                                // tile shows the real combination rather than an abstract swatch.
+                                // The selected colour, for a readable caption
                                 readonly property color _base: popup.candidatePreset.length > 0
                                     ? popup._presetColour(popup.candidatePreset)
                                     : Theme.backgroundColor
@@ -314,11 +285,8 @@ DecenzaDialog {
                                     presetId: popup.candidatePreset
                                     patternId: patternTile.modelData.id
                                     imageSource: ""
-                                    // Every input stated, including the ones that are off.
-                                    // BackgroundSurface defaults each source from the LIVE
-                                    // setting, so a tile that stays silent about the shot
-                                    // chart inherits it — and every colour and pattern in
-                                    // the chooser drew the last shot.
+                                    // Stated explicitly: BackgroundSurface defaults each
+                                    // input from the LIVE setting.
                                     shotChart: false
                                 }
 
@@ -368,9 +336,8 @@ DecenzaDialog {
                     spacing: Theme.scaled(6)
 
                     // --- Shot ----------------------------------------------------
-                    // The last shot's chart. Two entries rather than one that follows the
-                    // review page's Advanced toggle: that toggle is used to inspect a single
-                    // shot, and it must not repaint the whole app as a side effect.
+                    // Two entries rather than following the review page's Advanced toggle,
+                    // which must not repaint the whole app as a side effect.
 
                     Text {
                         Layout.fillWidth: true
@@ -405,12 +372,8 @@ DecenzaDialog {
                                 border.width: isSelected ? 2 : 1
                                 clip: true
 
-                                // Only ONE render exists at a time — the one for the entry
-                                // currently applied — so a tile may only show it when it is
-                                // that entry. Binding both tiles to it made "Last Shot" and
-                                // "Last Shot (Advanced)" identical pictures, which is worse
-                                // than showing none: the wrong one claims to be a preview of
-                                // a curve set it is not.
+                                // Only the APPLIED entry has a render, so only its tile
+                                // may show it; the other would preview the wrong curves.
                                 readonly property bool showsLiveRender:
                                     LastShotChartSource.imageSource.length > 0
                                     && ThemeManagementService.backgroundSource === "shot"
@@ -426,10 +389,7 @@ DecenzaDialog {
                                     shotChart: shotTile.showsLiveRender
                                 }
 
-                                // Says WHY a tile is blank rather than leaving the user to
-                                // wonder whether the feature is broken — separately for "you
-                                // have no shots" and "this variant has not been drawn yet",
-                                // because they call for different actions.
+                                // Why the tile is blank: no shots yet, or not yet drawn
                                 Text {
                                     anchors.centerIn: parent
                                     width: parent.width - Theme.scaled(12)
@@ -489,7 +449,7 @@ DecenzaDialog {
                         Layout.fillWidth: true
                         spacing: Theme.scaled(6)
 
-                        // "None" — clears both preset and image.
+                        // "None" tile
                         Rectangle {
                             width: Theme.scaled(106)
                             height: Theme.scaled(86)
@@ -537,7 +497,6 @@ DecenzaDialog {
                                 border.width: isSelected ? 2 : 1
                                 clip: true
 
-                                // The real renderer, so a tile is a true miniature of the page.
                                 BackgroundSurface {
                                     anchors.fill: parent
                                     anchors.margins: 1
@@ -547,7 +506,6 @@ DecenzaDialog {
                                     shotChart: false
                                 }
 
-                                // Unlike the photo tiles, a preset has a real name to show.
                                 Text {
                                     anchors.left: parent.left
                                     anchors.right: parent.right
@@ -555,10 +513,8 @@ DecenzaDialog {
                                     anchors.margins: Theme.scaled(4)
                                     text: TranslationManager.translate(presetTile.modelData.nameKey,
                                                                        presetTile.modelData.nameFallback)
-                                    // Derived from THIS tile's colour, not from Theme.textColor.
-                                    // The grid shows every background at once, so the
-                                    // one global text colour is wrong on most of them — it left
-                                    // every light tile captioned in white on near-white.
+                                    // This tile's colour, not Theme.textColor, which suits
+                                    // only the applied background.
                                     color: presetTile.modelData.textOn
                                     font: Theme.captionFont
                                     horizontalAlignment: Text.AlignHCenter
@@ -601,10 +557,8 @@ DecenzaDialog {
                         wrapMode: Text.Wrap
                     }
 
-                    // No images at all — say why and what to do about it, rather than
-                    // leaving an unexplained empty section. Stock images can never appear
-                    // while caching is off, since the background download that populates
-                    // the local cache never runs (see ThemeManagementService.backgroundImageCacheEnabled).
+                    // No images: stock images never appear while caching is off, since the
+                    // download that fills the cache never runs.
                     RowLayout {
                         Layout.fillWidth: true
                         visible: popup._images.length === 0 && !ThemeManagementService.backgroundImageCacheEnabled
@@ -745,7 +699,7 @@ DecenzaDialog {
         }
     }
 
-    // The selected-tile badge, identical on every tile in both sections.
+    // The selected-tile badge
     component SelectedTick: Rectangle {
         anchors.right: parent.right
         anchors.top: parent.top

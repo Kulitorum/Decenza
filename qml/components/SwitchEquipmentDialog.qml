@@ -1,8 +1,7 @@
 import QtQuick
 import Decenza
 
-// Native service/style adapter. The same SharedEquipmentDialog QML source is
-// used by the browser host; this wrapper only binds app services and theme.
+// The browser host uses SharedEquipmentDialog too; this only binds app services and theme.
 SharedEquipmentDialog {
     id: root
 

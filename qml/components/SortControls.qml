@@ -2,8 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Sort field picker and direction toggle for a list page. The page owns
-// field/direction and persists them on sortChanged.
+// The page owns field/direction and persists them on sortChanged.
 RowLayout {
     id: root
 
@@ -14,13 +13,12 @@ RowLayout {
     property string field: ""
     property string direction: "DESC"
 
-    // A stored value the page doesn't offer (an old backup, an MCP write) shows
-    // as the first key, which is also what every page sorts by for it; anything
-    // but "ASC" is descending, as RecipeSearch.sortedCopy and Shot History read it.
+    // An unoffered stored field (old backup, MCP write) shows as the first key, which
+    // every page also sorts by; anything but "ASC" is descending, as
+    // RecipeSearch.sortedCopy and Shot History read it.
     readonly property string effectiveField: keys.indexOf(field) >= 0 ? field : (keys[0] || "")
     readonly property string effectiveDirection: direction === "ASC" ? "ASC" : "DESC"
 
-    // The user picked a field (with its default direction) or flipped the direction.
     signal sortChanged(string field, string direction)
 
     spacing: Theme.spacingSmall

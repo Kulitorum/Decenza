@@ -2,16 +2,10 @@ import QtQuick
 import QtQuick.Effects
 import Decenza
 
-// The AI knowledge-base popup for a profile: sparkle-headed dialog rendering
-// the profile's KB entry (dial-in expectations, flavor notes, cross-profile
-// grind guidance). ONE implementation shared by the profile selector, the
-// shot detail / post-shot review pages, and the recipe wizard's profile
-// tiles — always call openFor(title), or openForShot(title, profileJson) from
-// a surface describing a SHOT. Setting profileTitle/content by hand and calling
-// open() still works but silently leaves candidateNames and dialInDiff stale, so
-// an ambiguous shape match would not announce itself and the difference block
-// would describe the previous profile; the two openFor* functions are the only
-// entry points that know every field.
+// The profile's AI knowledge-base entry. Open only through openFor(title), or
+// openForShot(title, profileJson) from a surface describing a SHOT: setting
+// profileTitle/content by hand and calling open() leaves candidateNames and
+// dialInDiff stale.
 DecenzaDialog {
     id: knowledgeDialog
     anchors.centerIn: parent
@@ -23,16 +17,12 @@ DecenzaDialog {
     property string profileTitle: ""
     property string content: ""
 
-    // Canonical names of the KB entries being shown, but only when there is
-    // more than one — i.e. the profile's frame structure matched several
-    // documented profiles and no single identity was established. Empty for
-    // the ordinary single-entry case.
+    // Canonical KB entry names, set only when the frame structure matched
+    // several documented profiles; empty for a single match.
     property var candidateNames: []
 
-    // Dial-in differences from the bundled profile this knowledge was authored
-    // against. A plain property assigned in the open functions, NOT a binding:
-    // producing it loads and walks profiles, which must happen once per open
-    // rather than on every dependency change.
+    // Dial-in differences from the bundled profile the knowledge was authored
+    // against. Assigned per open, not bound: producing it loads and walks profiles.
     property var dialInDiff: ({})
     property string _requestId: ""
     property string _requestedJson: ""
@@ -47,13 +37,9 @@ DecenzaDialog {
         open()
     }
 
-    // For a surface describing a SHOT. The difference block compares against the
-    // profile the shot was PULLED with, not against whatever the catalog entry of
-    // that name has been edited into since — otherwise a later edit would rewrite
-    // what an old shot appears to have been brewed with.
-    //
-    // The prose still comes from the title: the knowledge entry is the same one
-    // either way, and a shot's stored profile has no catalog identity of its own.
+    // The difference block compares against the profile the shot was PULLED
+    // with, so a later catalog edit cannot rewrite an old shot. The prose still
+    // comes from the title: a shot's stored profile has no catalog identity.
     function openForShot(title, profileJson) {
         _shotKnowledge = true
         profileTitle = title
@@ -97,10 +83,6 @@ DecenzaDialog {
         knowledgeLoading = false
     }
 
-    // Format raw KB markdown into HTML for display:
-    // - strips internal metadata lines (Also matches, AnalysisFlags)
-    // - bolds field labels ("Category:", "How it works:", etc.)
-    // - italicizes DO NOT lines
     function formatContent(raw) {
         var lines = raw.split('\n')
         var parts = []
@@ -156,9 +138,7 @@ DecenzaDialog {
                     color: Theme.textColor
                 }
 
-                // Ambiguous match: say so, and say which profiles the badges
-                // were reasoned from. Without this the dialog would present
-                // two entries as though they described one profile.
+                // Ambiguous match: name the profiles being shown.
                 Text {
                     visible: text.length > 0
                     text: knowledgeDialog.candidateNames.length > 1
@@ -200,9 +180,7 @@ DecenzaDialog {
             y: Theme.scaled(15)
             spacing: Theme.spacingMedium
 
-            // Above the prose on purpose: the prose describes the ORIGINAL, so
-            // a reader needs to know where their copy departs from it before
-            // the numbers in it mean anything.
+            // Above the prose, which describes the ORIGINAL profile.
             ProfileDialInDiffBlock {
                 width: parent.width
                 diff: knowledgeDialog.dialInDiff

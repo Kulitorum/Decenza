@@ -1,7 +1,6 @@
 import QtQuick
 
-// Service-free visual shell for the Shot Plan. Hosts supply formatted text,
-// style, and an optional icon component; all domain resolution stays outside.
+// Service-free: hosts supply formatted text, style and an optional icon.
 Item {
     id: root
 
@@ -10,11 +9,9 @@ Item {
     property string richText: ""
     property bool isCleaning: false
     property int maxLines: 2
-    // Passive hosts such as the browser recipe list must not capture clicks or
-    // expose the native Brew Settings action they cannot perform.
+    // Passive hosts (the browser recipe list) can't perform the Brew Settings action.
     property bool interactive: false
-    // Passive consumers expose one plain-text accessibility node. Native
-    // ShotPlanText keeps its established parent-owned accessibility node.
+    // False for native ShotPlanText, whose parent owns the accessibility node.
     property bool exposePlainText: true
     property Component iconComponent
 

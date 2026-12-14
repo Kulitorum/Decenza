@@ -3,8 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 
-// Shared action chrome for the shared autocomplete field. Host wrappers supply
-// only resolved text, style tokens and the accessibility interaction bridge.
+// Host wrappers supply only resolved text, style tokens and the accessibility bridge.
 Item {
     id: root
     required property SharedSuggestionField field
@@ -18,9 +17,9 @@ Item {
         ? buttonStyle.scaled(48) : 0
 
     Row {
-        // Keep actions beside the field: Qt maps EditableText to an HTML input
-        // (qtbase/src/plugins/platforms/wasm/qwasmaccessibility.cpp:528-535),
-        // whose nested buttons disappear from the browser accessibility tree (QTBUG-152558).
+        // Beside the field, not in it: Qt maps EditableText to an HTML input
+        // (qtbase/src/plugins/platforms/wasm/qwasmaccessibility.cpp:528-535), whose
+        // nested buttons vanish from the browser accessibility tree (QTBUG-152558).
         parent: root.field
         visible: !root.accessibilityMode
         x: root.field.textField.x + root.field.textField.width

@@ -1,6 +1,5 @@
 import QtQuick
 
-// Visual and geometry tokens for the native/browser shared Shot Plan view.
 QtObject {
     property font bodyFont: Qt.font({ pointSize: 14 })
     property color textColor: "black"

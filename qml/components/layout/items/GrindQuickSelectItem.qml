@@ -2,18 +2,10 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Layout widget: grinder dial-in quick-select (composable-brew-bar).
-// Thin wrapper over the shared GrindField (replace-grind-inputs-with-picker):
-// the label above a tappable pill showing the current dial-in, tapping opens
-// the grind/RPM picker. All row generation, stepping and the picker itself
-// live in GrindRowSource / GrindField / GrindPickerDialog — this file only
-// binds them to the LIVE dial-in in RecipeContext and applies commits through
-// the same host-backed preference path used by shared pages.
-//
-// This is one of the TWO surfaces whose grinder context IS the active grinder
-// (Brew Settings is the other) — both edit the live dial-in. The record hosts
-// inject the grinder that owns their value instead: the shot's in post-shot
-// review, the recipe's package in the wizard.
+// Grind quick-select (composable-brew-bar, replace-grind-inputs-with-picker): binds
+// GrindField to the LIVE dial-in in RecipeContext. With Brew Settings, one of the two
+// surfaces whose grinder IS the active grinder; record hosts inject the grinder that
+// owns their value instead (the shot's in post-shot review, the recipe's in the wizard).
 LayoutWidgetItem {
     id: root
     readonly property string labelText:
@@ -94,11 +86,7 @@ LayoutWidgetItem {
             rpmValue: RecipeContext.preferences.dyeGrinderRpm > 0
                 ? RecipeContext.preferences.dyeGrinderRpm : 0
 
-            // RecipeContext's host setter delegates to SettingsDye, which keeps
-            // the active package's last-used dial-in current.
-            //
-            // Explicit clears apply here too: emptying the field and pressing
-            // Done is deliberate. Every host applies clears.
+            // Explicit clears apply: emptying the field and pressing Done is deliberate.
             onDialInCommitted: function(fields) { root.setGrindPreference(fields) }
         }
     }

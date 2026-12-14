@@ -5,16 +5,8 @@ import Decenza
 // by SHAPE rather than by name, so the user can tell the relationship was
 // inferred from the profile's structure and not read off its title.
 //
-// ONE definition for all three surfaces that show it (the profile selector
-// delegate, PostShotReviewPage). Each of them carried its own
-// copy of the translation key, its English fallback, the caption styling and
-// the accessibility wiring — three chances for the key to drift from the
-// string it renders, with nothing failing when one did.
-//
-// An empty `derivedFrom` hides the label, and covers three distinct cases that
-// all mean "show nothing": the profile resolved by title (its own name already
-// says where it came from), it resolved to nothing, and its shape matched
-// several entries at once (no single entry to name).
+// An empty `derivedFrom` hides it: the profile resolved by title (its name already
+// says where it came from), resolved to nothing, or matched several entries by shape.
 //
 // Layout sizing belongs to the caller: each surface bounds this differently
 // against its own width.

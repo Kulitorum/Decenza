@@ -1,22 +1,15 @@
 import QtQuick
 import Decenza
 
-// GPU-accelerated CRT shader effect.
-// Applied as layer.effect on the pageStack when Settings.theme.activeShader === "crt".
-// Parameters use the shared settings and editor defaults.
+// layer.effect on the pageStack when Settings.theme.activeShader === "crt".
 
 ShaderEffect {
-    // Uniforms: time and resolution
-    // No initialiser: `NumberAnimation on time` below is a value source WITH AN EXPLICIT `from`,
-    // so it starts there and the initialiser is discarded immediately. (A value source with
-    // no `from` DOES start from the property's current value — qquickanimation.cpp:1324.
-    // The rule is about the explicit `from`, not about value sources in general.) The `: 0` was dead. Removed
-    // rather than honoured, so the shader timing is unchanged.
+    // No initialiser: `NumberAnimation on time` has an explicit `from`, which discards it.
+    // (Without `from`, a value source starts from the current value, qquickanimation.cpp:1324.)
     property real time
     property real resWidth: width > 0 ? width : 960
     property real resHeight: height > 0 ? height : 600
 
-    // Shader parameters bound to Settings (with defaults)
     property var _p: Settings.theme.shaderParams
     readonly property var defaults: ThemeManagementService.shaderDefaults
     property real scanlineIntensity: _p.scanlineIntensity !== undefined ? _p.scanlineIntensity : defaults.scanlineIntensity

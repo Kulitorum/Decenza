@@ -5,21 +5,17 @@ import Decenza
 LayoutWidgetItem {
     id: root
 
-    // Per-instance display mode (composable-status-bar): "text" (default) or
-    // "icon" (a temperature icon ahead of the value). Read from stored props.
+    // composable-status-bar: "text" or "icon".
     readonly property string displayMode: (modelData && modelData.displayMode) ? modelData.displayMode : "text"
 
-    // Per-instance color override; "default"/unset keeps the temperature color.
     readonly property string colorChoice: (modelData && modelData.color) ? modelData.color : "default"
     readonly property color readoutColor: WidgetColor.resolve(colorChoice, Theme.temperatureColor)
 
     readonly property double effectiveTargetTemp: Settings.brew.hasTemperatureOverride
         ? Settings.brew.temperatureOverride
         : ProfileManager.profileTargetTemperature
-    // A real override is a deviation from the ACTIVE baseline — the active
-    // recipe's own temperature when one is active, else the profile's — so a
-    // recipe's designed temperature is not flagged here (recipe-baseline-not-
-    // override, #1485). Shared with Brew Settings, the Shot Plan and CustomItem.
+    // Against the ACTIVE baseline, so a recipe's designed temperature is not flagged
+    // (recipe-baseline-not-override, #1485).
     readonly property bool isRealOverride: MainController.temperatureIsRealOverride
 
     implicitWidth: isCompact ? compactContent.implicitWidth : fullContent.implicitWidth

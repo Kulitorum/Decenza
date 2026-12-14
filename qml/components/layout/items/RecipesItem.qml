@@ -1,9 +1,8 @@
 import QtQuick
 import Decenza
 
-// Recipes quick-switch (add-recipes). A tap toggles a pill row that pages through the
-// MRU-ordered recipe list; a pill tap activates the recipe through RecipeService's single
-// activation path. With zero recipes a plain tap goes straight to the Recipes page.
+// Recipes quick-switch (add-recipes). Pills activate through RecipeService's single
+// activation path; with zero recipes a tap goes straight to the Recipes page.
 PresetWidgetItem {
     id: root
 

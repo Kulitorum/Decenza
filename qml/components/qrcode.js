@@ -6,17 +6,14 @@
 // https://www.nayuki.io/page/qr-code-generator-library
 // Copyright (c) Project Nayuki. (MIT License)
 
-// Returns a 2D boolean matrix (true=dark, false=light) or null on error.
-// Usage: var matrix = generate("Hello World");
-//        if (matrix) { /* matrix[y][x] is true for dark modules */ }
+// Returns matrix[y][x] (true = dark module), or null on error.
 
 function generate(text) {
     if (!text) return null;
     try {
         var segs = QrSegment_makeSegments(text);
-        var qr = encodeSegments(segs, 1); // EC Level LOW
+        var qr = encodeSegments(segs, 1); // ECL MEDIUM
         if (!qr) return null;
-        // Convert to simple 2D boolean array
         var result = [];
         for (var y = 0; y < qr.size; y++) {
             var row = [];
@@ -261,7 +258,6 @@ function encodeSegments(segs, eclOrdinal) {
     for (var i = 0; i < bb.length; i++)
         dataCodewords[i >>> 3] |= bb[i] << (7 - (i & 7));
 
-    // Build QR code
     return buildQrCode(version, eclOrdinal, dataCodewords);
 }
 
@@ -270,7 +266,6 @@ function encodeSegments(segs, eclOrdinal) {
 function buildQrCode(version, eclOrdinal, dataCodewords) {
     var size = version * 4 + 17;
 
-    // Initialize modules and isFunction grids
     var modules = [];
     var isFunction = [];
     for (var y = 0; y < size; y++) {
@@ -284,13 +279,10 @@ function buildQrCode(version, eclOrdinal, dataCodewords) {
 
     var qr = { size: size, version: version, modules: modules, isFunction: isFunction };
 
-    // Draw function patterns
     drawFunctionPatterns(qr);
 
-    // Add ECC and interleave
     var allCodewords = addEccAndInterleave(qr, dataCodewords, eclOrdinal);
 
-    // Draw codewords
     drawCodewords(qr, allCodewords);
 
     // Find best mask
@@ -307,7 +299,6 @@ function buildQrCode(version, eclOrdinal, dataCodewords) {
         applyMask(qr, mask); // Undo
     }
 
-    // Apply best mask
     applyMask(qr, bestMask);
     drawFormatBits(qr, eclOrdinal, bestMask);
 
@@ -331,12 +322,10 @@ function drawFunctionPatterns(qr) {
         setFunctionModule(qr, i, 6, i % 2 === 0);
     }
 
-    // Finder patterns
     drawFinderPattern(qr, 3, 3);
     drawFinderPattern(qr, size - 4, 3);
     drawFinderPattern(qr, 3, size - 4);
 
-    // Alignment patterns
     var alignPos = getAlignmentPatternPositions(version, size);
     var numAlign = alignPos.length;
     for (var i = 0; i < numAlign; i++) {

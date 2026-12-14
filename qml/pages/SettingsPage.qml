@@ -1,8 +1,6 @@
-// The tab-loading Repeater delegate reads this file's ids (`settingsPage`,
-// `saveThemeDialog`); Bound makes them statically resolvable. It and the tab-button
-// delegate both already declare every injected model role they use as a required
-// property, so Bound cannot break role injection here. (The tab-button delegate reads
-// no file id; it only needs its roles.)
+// The tab-loading delegate reads this file's ids; Bound resolves them statically.
+// Both delegates declare every role they use as required, so Bound cannot break
+// role injection here.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -14,23 +12,20 @@ import Decenza
 
 T.Page {
     id: settingsPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
     readonly property string pageTitle: TranslationManager.translate("settings.title", "Settings")
 
     objectName: "settingsPage"
     background: ThemedPageBackground {}
 
 
-    // Requested tab to switch to (set before pushing page). Symbolic id from SettingsTabs.
+    // SettingsTabs id, set before pushing.
     property string requestedTabId: ""
     readonly property var navigationContext: {
         const tab = SettingsTabs.visibleTabs()[tabBar.currentIndex]
         return {requestedTabId: tab ? tab.id : ""}
     }
 
-    // Track which tabs have been visited (lazy-load: only load tab content on first visit)
+    // Tabs visited so far; a tab's content loads on first visit.
     property var loadedTabs: ({})
     property string pendingSaveThemeRequestId: ""
     property SettingsAITab conversationTab: null
@@ -137,8 +132,7 @@ T.Page {
 
     function markTabLoaded(index) {
         if (!(index in loadedTabs)) {
-            // Must create a new object - reassigning the same reference
-            // won't trigger QML property change notifications
+            // A new object: reassigning the same reference notifies nothing.
             let tabs = Object.assign({}, loadedTabs)
             tabs[index] = true
             loadedTabs = tabs
@@ -150,10 +144,8 @@ T.Page {
         if (idx >= 0) markTabLoaded(idx)
     }
 
-    // Switch tabs on a page that is ALREADY on top of the stack. `requestedTabId` is consumed only
-    // by StackView.onActivated below, so assigning it to a live page does nothing — main.qml calls
-    // this instead when the user taps a settings widget from inside Settings, which must switch
-    // tabs rather than push a second copy of this page.
+    // For a page ALREADY on top: `requestedTabId` is read only by StackView.onActivated, so
+    // SharedAppNavigation calls this rather than push a second Settings page.
     function showTab(tabId) {
         var idx = SettingsTabs.indexOf(tabId)
         if (idx < 0)
@@ -162,7 +154,7 @@ T.Page {
         tabBar.currentIndex = idx
     }
 
-    // Switch to requested tab after page transition completes (page is fully laid out)
+    // After the transition, once the page is laid out.
     StackView.onActivated: {
         var idx = requestedTabId.length > 0 ? SettingsTabs.indexOf(requestedTabId) : -1
         if (idx >= 0) {
@@ -213,10 +205,8 @@ T.Page {
             border.color: Theme.borderColor
         }
 
-        // ThemedIcon, not a bare Image: search.svg strokes white, and this button's
-        // background is Theme.surfaceColor — which is #ffffff in light mode. As a plain
-        // Image the icon was white-on-white and completely INVISIBLE in light mode.
-        // Found by looking at the running app in light mode, not by reading the code.
+        // ThemedIcon, not a bare Image: search.svg strokes white, which is invisible
+        // on Theme.surfaceColor in light mode.
         contentItem: ThemedIcon {
             source: "qrc:/icons/search.svg"
             iconSize: Theme.scaled(20)
@@ -269,24 +259,14 @@ T.Page {
                 readonly property string tabId: modelData.id
                 readonly property bool isLanguageTab: modelData.id === "languageAccess"
 
-                // Referencing translationVersion forces the language-tab branch below to re-
-                // evaluate on language change (the other branch goes through tabLabels, which
-                // already depends on translationVersion).
-                text: {
-                    var v = TranslationManager.translationVersion
-                    return isLanguageTab
-                        ? TranslationManager.translate("settings.tab.languageAccess", "Lang & Access")
-                        : SettingsTabs.tabLabels[tabId]
-                }
-                tabLabel: {
-                    var v = TranslationManager.translationVersion
-                    return isLanguageTab
-                        ? TranslationManager.translate("settings.tab.languageAccess.full", "Language & Access")
-                        : SettingsTabs.tabLabels[tabId]
-                }
+                text: isLanguageTab
+                    ? TranslationManager.translate("settings.tab.languageAccess", "Lang & Access")
+                    : SettingsTabs.tabLabels[tabId]
+                tabLabel: isLanguageTab
+                    ? TranslationManager.translate("settings.tab.languageAccess.full", "Language & Access")
+                    : SettingsTabs.tabLabels[tabId]
 
-                // Shared Row contentItem: the badge is only visible on the Language & Access tab
-                // (Row ignores invisible children in its layout, so width matches plain-text tabs).
+                // Row ignores the invisible badge, so other tabs size as plain text.
                 contentItem: Row {
                     spacing: Theme.scaled(4)
                     Text {
@@ -334,8 +314,6 @@ T.Page {
 
         currentIndex: tabBar.currentIndex
 
-        // One Loader per visible tab, in SettingsTabs order.
-        // Tabs with loadSync=true are loaded eagerly; others lazy-load on first visit.
         Repeater {
             id: tabLoaders
             model: SettingsTabs.visibleTabs()
@@ -346,11 +324,8 @@ T.Page {
                 readonly property string tabId: modelData.id
 
                 active: modelData.loadSync || (index in settingsPage.loadedTabs)
-                // Synchronous instantiation: Android crash reports showed QQmlConnections
-                // crashing inside QQmlIncubationController while browsing settings. Forcing
-                // asynchronous: false eliminates the incubation path entirely. Tabs remain
-                // lazy-loaded (active is gated by loadedTabs); loadSync only controls whether
-                // a tab is pre-activated on page open vs. activated on first visit.
+                // Synchronous: Android crash reports showed QQmlConnections crashing inside
+                // QQmlIncubationController while browsing settings.
                 asynchronous: false
                 source: modelData.source
                 onItemChanged: {
@@ -368,7 +343,6 @@ T.Page {
                 }
 
                 onLoaded: {
-                    // Themes tab emits a signal requesting the Save Theme dialog
                     var themesTab = item as SettingsThemesTab
                     if (themesTab) {
                         themesTab.openSaveThemeDialog.connect(function() {
@@ -378,15 +352,12 @@ T.Page {
                             themeErrorToast.show(message)
                         })
                     }
-                    // Calibration tab's Sensor Calibration card forwards to global
-                    // navigation, carrying which sensor was chosen.
                     var calibrationTab = item as SettingsCalibrationTab
                     if (calibrationTab) {
                         calibrationTab.openSensorCalibration.connect(function(sensor) {
                             AppShell.sensorCalibrationRequested(sensor)
                         })
                     }
-                    // Machine tab's Maintenance card forwards to global navigation
                     var machineTab = item as SettingsMachineTab
                     if (machineTab) {
                         machineTab.openDescaling.connect(function() {
@@ -439,7 +410,6 @@ T.Page {
         onOpened: {
             expectedRevision = ThemeManagementService.revision
             var current = ThemeManagementService.activeThemeName
-            // Don't pre-fill built-in names or "Custom"
             var name = (current === "Default Dark" || current === "Default Light" || current === "Custom") ? "" : current
             themeName = name
             themeNameInput.text = name
@@ -530,10 +500,7 @@ T.Page {
                 }
                 onResultSelected: function(result) {
                     if (result.externalRoute) {
-                        // External destination outside the Settings tab stack (e.g.
-                        // ProfileSelectorPage). `goToProfileSelector()` pushes the
-                        // target on top of the Settings page, so the user can press
-                        // Back to return to the search context.
+                        // Outside the tab stack: pushed over Settings, so Back returns here.
                         if (result.externalRoute === "profileSelector") {
                             AppShell.profileSelectorRequested()
                         } else if (result.externalRoute === "steam") {
@@ -570,7 +537,6 @@ T.Page {
         }
     }
 
-    // Scroll-to-card after search navigation (event-based, no timer)
     // A scroll still waiting for its tab to load; a newer search replaces it.
     property var _pendingScroll: null
 
@@ -586,13 +552,10 @@ T.Page {
         }
 
         if (loader.item) {
-            // Tab already loaded — scroll immediately
             doScrollAndHighlight(loader.item, cardId, targetTitle)
         } else {
-            // Tab not yet instantiated — connect statusChanged; with asynchronous: false
-            // loading is synchronous but item is only valid after active flips, so
-            // statusChanged is still the correct hook when scrollToCard is called
-            // before the loader's active binding has re-evaluated
+            // Loading is synchronous, but item exists only once `active` re-evaluates,
+            // which may be after this call.
             let conn = function() {
                 if (loader.status === Loader.Loading)
                     return
@@ -631,18 +594,16 @@ T.Page {
             target = card
         }
 
-        // Find the Flickable ancestor to scroll
         var flickable = findFlickableParent(target)
         if (flickable) {
-            // Map target position to Flickable content coordinates
             let mappedPos = target.mapToItem(flickable.contentItem, 0, 0)
             let targetY = Math.max(0, Math.min(mappedPos.y - Theme.scaled(10),
                 flickable.contentHeight - flickable.height))
             flickable.contentY = targetY
         }
 
-        // Flash highlight. Hosted in the scrolling content, never in target.parent: that is
-        // usually a Layout, which would lay the overlay out as one more row.
+        // Hosted in the scrolling content, never in target.parent: that is usually a
+        // Layout, which would lay the overlay out as one more row.
         var host = flickable ? flickable.contentItem : tabItem
         highlightOverlay.parent = host
         // A row's edges run flush with its text, so its outline stands off a little.
@@ -694,7 +655,6 @@ T.Page {
         return null
     }
 
-    // Highlight overlay for search results
     Rectangle {
         id: highlightOverlay
         visible: false
@@ -713,7 +673,6 @@ T.Page {
         }
     }
 
-    // Bottom bar with back button
     BottomBar {
         id: bottomBar
         title: TranslationManager.translate("settings.title", "Settings")

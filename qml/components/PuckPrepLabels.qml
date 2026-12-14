@@ -3,9 +3,7 @@ import QtQuick
 import Decenza
 
 // Display names for the puck-prep flags a shot or package stores as a canonical
-// "wdt,shaker" string, in display order. The names and their order come from C++
-// PuckPrep::flagLabels(), the same table the equipment dialog and the shot
-// comparison read.
+// "wdt,shaker" string, in display order, from C++ PuckPrep::flagLabels().
 QtObject {
     readonly property var rows: {
         const table = EquipmentService.puckPrepFlags

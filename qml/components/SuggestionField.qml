@@ -1,9 +1,7 @@
 import QtQuick
 import Decenza
 
-// Native host adapter for the shared editing/filtering control and its shared
-// action chrome. Native browse presentation is the same SelectionDialog used
-// elsewhere in the app.
+// Native browse uses the app's SelectionDialog.
 SharedSuggestionField {
     id: root
 

@@ -1,6 +1,5 @@
-// The choice Repeater delegate below reads this file's `optRow` id; Bound makes it
-// statically resolvable. That delegate already declares its one injected role,
-// `modelData`, required, so Bound cannot break role injection here.
+// The choice delegate reads `optRow`; Bound makes it resolvable. The delegate declares
+// its one injected role, `modelData`, required, so Bound cannot break role injection.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -8,32 +7,26 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
-// Per-zone options (composable-brew-bar): distribution, alignment, style preset,
-// and a one-tap "populate from preset". Opened from the layout editor by the
-// zone options button / long-press. Writes go through the shared LayoutService.
+// Per-zone options (composable-brew-bar).
 DecenzaDialog {
     id: popup
 
     property string zoneName: ""
     property string zoneLabel: ""
 
-    // Local mirrors of the current option values (read on open).
+    // Mirrors of the stored options, read on open.
     property string distribution: "packed"
     property string alignment: "center"
     property string zoneStyle: "standard"
     property string itemSize: "compact"
     property bool closeAfterWrite: false
 
-    // Item size (compact bar style vs large center style) applies to the bar
-    // zones that can grow — the status bar stays fixed, and center zones already
-    // render large.
+    // The status bar stays fixed, and center zones already render large.
     readonly property bool canSizeItems: zoneName === "lowerMidBar"
         || zoneName.indexOf("top") === 0 || zoneName.indexOf("bottom") === 0
 
-    // Distribution applies to the bar zones only. A center zone sizes items from a
-    // fixed cell so its buttons never stretch (LayoutCenterZone's buttonWidth cap),
-    // which is exactly what equalWidth/spaced would need — so no value there can
-    // change the layout. Hide the control rather than offer a dead option.
+    // A center zone sizes items from a fixed cell (LayoutCenterZone's buttonWidth cap),
+    // so no distribution value could change its layout.
     readonly property bool canDistribute: zoneName.indexOf("center") !== 0
 
     function openForZone(name, label) {
@@ -74,7 +67,7 @@ DecenzaDialog {
         return result
     }
 
-    // Fill the zone with the built-in "Brew bar" arrangement (the PR Kulitorum/Decenza#1364 view).
+    // The PR Kulitorum/Decenza#1364 view.
     function populateBrewBar() {
         var items = [
             { type: "profileName",      id: "lmb_profile" },
@@ -84,16 +77,13 @@ DecenzaDialog {
             { type: "milkWeight",       id: "lmb_milk" }
         ]
         var options = { style: "accentBar" }
-        // equalWidth spreads the five readouts evenly across a bar. Center zones have no
-        // distribution (see canDistribute), so don't write a value they would ignore.
         if (popup.canDistribute) {
             options.distribution = "equalWidth"
         }
         applyPreset(items, options)
     }
 
-    // Fill the zone with a compact, icon-led status bar (the PR Kulitorum/Decenza#1362 view):
-    // icon-mode readouts + battery with a spacer-centred Sleep.
+    // The PR Kulitorum/Decenza#1362 view.
     function populateCompactStatusBar() {
         var items = [
             { type: "machineStatus",    id: "csb_status", displayMode: "icon" },
@@ -106,9 +96,7 @@ DecenzaDialog {
             { type: "batteryLevel",     id: "csb_battery" }
         ]
         var options = { distribution: "packed", alignment: "center", style: "standard" }
-        // The compact bar centres Sleep via spacers, so it needs packed
-        // distribution and the standard (transparent) style — reset them in case a
-        // previous preset (e.g. Brew bar) left equalWidth/accentBar.
+        // Spacers centre Sleep only with packed distribution; reset what a previous preset left.
         applyPreset(items, options)
     }
 
@@ -139,9 +127,7 @@ DecenzaDialog {
     x: Math.round((parent.width - width) / 2)
     y: Math.round((parent.height - height) / 2)
     width: Math.min(Theme.scaled(480), parent.width - Theme.spacingLarge * 2)
-    // Cap to the window so every row stays reachable on short screens; the
-    // rows scroll inside zoneFlick when they don't fit. Same pattern as
-    // CustomEditorPopup / ReadoutOptionsPopup.
+    // Capped so every row stays reachable on short screens; zoneFlick scrolls the rest.
     height: Math.min(implicitHeight, parent.height * 0.85)
     padding: Theme.spacingMedium
 
@@ -152,7 +138,6 @@ DecenzaDialog {
         border.width: 1
     }
 
-    // A labelled row of mutually-exclusive choices.
     component OptionRow: ColumnLayout {
         id: optRow
         property string title
@@ -278,7 +263,7 @@ DecenzaDialog {
                     onPicked: function(v) { popup.itemSize = v; popup.setOption("itemSize", v) }
                 }
 
-                // Populate from a built-in preset.
+                // Populate presets
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: Theme.scaled(4)
@@ -288,8 +273,7 @@ DecenzaDialog {
                         font: Theme.labelFont
                     }
                     Rectangle {
-                        // Brew readouts (dose/milk/ratio) don't belong on the all-pages
-                        // status bar, so the Brew bar preset is hidden there.
+                        // Brew bar: brew readouts don't belong on the all-pages status bar.
                         visible: popup.zoneName !== "statusBar"
                         Layout.fillWidth: true
                         Layout.preferredHeight: Theme.scaled(44)
@@ -308,9 +292,7 @@ DecenzaDialog {
                         MouseArea { id: brewMa; anchors.fill: parent; onClicked: popup.populateBrewBar() }
                     }
 
-                    // Compact status bar preset (icon-led readouts + centred Sleep).
-                    // Offered only for the status bar — it injects status readouts, which
-                    // don't belong in the brew-oriented zones.
+                    // Compact status bar: status bar only.
                     Rectangle {
                         visible: popup.zoneName === "statusBar"
                         Layout.fillWidth: true
@@ -330,7 +312,7 @@ DecenzaDialog {
                         MouseArea { id: csbMa; anchors.fill: parent; onClicked: popup.populateCompactStatusBar() }
                     }
 
-                    // Reset this zone to its default widgets + options.
+                    // Reset to default
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Theme.scaled(44)
@@ -358,7 +340,7 @@ DecenzaDialog {
                         }
                     }
 
-                    // Clear all widgets from this zone.
+                    // Clear zone
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Theme.scaled(44)

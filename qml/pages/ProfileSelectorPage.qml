@@ -1,7 +1,4 @@
-// The new-profile type tiles' delegate reads `newTypeTile`'s own modelData
-// only (no outer-file id lookups needed there), but the dialogs below use
-// nested Components (layer.effect-free here) — Bound is kept for consistency
-// with every other page in this app and because the picker it hosts requires it.
+// The type-tile delegate declares its modelData as a required property.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -10,12 +7,9 @@ import QtQuick.Templates as T
 import QtQuick.Layouts
 import Decenza
 
-// rebuild-profile-picker: this page is now a thin host around the shared
-// ProfilePicker component (profile-picker spec). It supplies the current DYE
-// bean for tiers, opens with the Favorites chip on, and a card tap LOADS the
-// profile — the choice that makes this host the "selector" rather than the
-// wizard's "chooser". Everything the old six-way combo / favorites panel /
-// checkbox column did now lives in ProfilePicker or its dialogs.
+// Thin host around the shared ProfilePicker (rebuild-profile-picker, profile-picker
+// spec). A card tap LOADS the profile, which makes this the "selector" rather than
+// the wizard's "chooser".
 T.Page {
     id: profileSelectorPage
     readonly property string pageTitle: TranslationManager.translate("profileselector.title", "Profiles")
@@ -61,8 +55,7 @@ T.Page {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
 
-                        // Bean tiers from the current DYE bean + its roast level
-                        // (task 3.3) — vanish automatically with no bean set.
+                        // Bean tiers vanish with no DYE bean set (task 3.3).
                         beanBrand: RecipeContext.preferences.dyeBeanBrand ?? ""
                         beanType: RecipeContext.preferences.dyeBeanType ?? ""
                         roastLevel: RecipeContext.preferences.dyeRoastLevel ?? ""

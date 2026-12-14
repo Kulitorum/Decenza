@@ -6,10 +6,9 @@ import QtQuick
 import QtGraphs
 import "GraphUtils.js" as GraphUtils
 
-// Outer Item wraps GraphsView so the overlays — FastLineRenderer traces, marker labels,
-// manual right-axis labels — render as siblings on top of the chart. GraphsView's
-// scene-graph paints over any direct QQuickItem children, so overlays must be siblings.
-// Goal curves and phase-marker lines are native series inside the GraphsView.
+// GraphsView's scene graph paints over its direct QQuickItem children, so the overlays
+// (FastLineRenderer traces, marker labels, right-axis labels) are its siblings. Goal
+// curves and phase-marker lines are native series inside it.
 Item {
     id: chart
 
@@ -29,10 +28,8 @@ Item {
     readonly property alias flowAxisRef: flowRange
     readonly property alias weightAxisRef: weightRange
 
-    // The plot rect in THIS item's coordinates, which every sibling overlay below is
-    // positioned in. GraphsView.plotArea is in the view's own coordinates, and the view
-    // sits below a top margin, so overlays placed from it were drawn that margin too high
-    // while the native series were not.
+    // The plot rect in THIS item's coordinates, for the sibling overlays. graphsView.plotArea
+    // is in the view's own coordinates, which sit below a top margin.
     readonly property rect plotArea: Qt.rect(graphsView.x + graphsView.plotArea.x,
                                              graphsView.y + graphsView.plotArea.y,
                                              graphsView.plotArea.width,
@@ -44,27 +41,20 @@ Item {
     property string rightAxisMode: chart.graphOptions.rightAxisMode
     function toggleRightAxis() { chart.rightAxisTapped() }
 
-    // Factor applied to the flow-family traces before plotting (1, 2 or 3). Flow, weight
-    // flow rate and the dashed flow goal all take the same factor so they stay readable
-    // against each other — the divergence between flow and weight flow is the tell this
-    // graph exists to show, and scaling only one of them would fake it.
+    // 1, 2 or 3, applied alike to flow, weight flow and the flow goal: their divergence is
+    // what this graph shows, so scaling one alone would fake it.
     property int flowMultiplier: chart.graphOptions.flowMultiplier
 
-    // Auto-expanding time axis. timeAxis.max is set imperatively by recalcMax() to
-    // avoid the binding-loop chain max → relayout → plotArea → cachedPlotWidth → recalcMax.
+    // timeAxis.max is set imperatively by recalcMax() to avoid the binding loop
+    // max → relayout → plotArea → cachedPlotWidth → recalcMax.
     property double minTime: 5.0
     property double paddingPixels: chart.graphStyle.scaled(5)
     property double cachedPlotWidth: 1
     property double _lastAxisMax: 5.0
 
-    // Pick a tickInterval that keeps the axis readable across the whole shot-length
-    // range (5 s warm-up through a 60 s+ long pour) without leaving a huge dead
-    // zone past the last tick. Mirrors the dynamic tickCount logic from Qt Charts.
+    // Ticks readable from a 5 s warm-up through a 60 s+ pour.
     function recalcMax() {
-        // Track rawTime continuously (no snap-to-tick) so live data always reaches
-        // the right edge — matches the Qt Charts feel. Ticks land at multiples of
-        // tickInterval; the rightmost one may sit short of the plot edge during the
-        // shot, which is fine.
+        // No snap-to-tick, so live data always reaches the right edge.
         var raw = GraphUtils.paddedAxisEnd(chart.graphData.rawTime, cachedPlotWidth, paddingPixels)
         var newMax = Math.max(minTime, raw)
         var step = GraphUtils.niceTimeAxisStep(newMax)
@@ -120,9 +110,8 @@ Item {
     GraphsView {
         id: graphsView
         anchors.fill: parent
-        // Reserve room on the right for the manual temperature/weight labels and
-        // on top for the legend. Qt Graphs doesn't carve out a right margin the
-        // way Qt Charts' margins.right did.
+        // Room for the manual right-axis labels and the legend; Qt Graphs reserves no
+        // right margin.
         anchors.rightMargin: chart.graphStyle.scaled(55) + chart.portalLabelWidth
         anchors.topMargin: chart.graphStyle.scaled(10)
         theme: GraphsTheme {
@@ -156,8 +145,6 @@ Item {
             }
         }
 
-        // Time axis (X). max is set imperatively by recalcMax() — declarative binding
-        // forms a feedback loop with the plotArea-driven recalc.
         ValueAxis {
             id: timeAxis
             min: 0
@@ -165,17 +152,12 @@ Item {
             tickInterval: 10
             subTickCount: 0
             labelFormat: "%.0f"
-            // Caption goes on the axis, not in an overlay: Qt Graphs draws axis
-            // titles itself AND reserves layout space for them (axisrenderer.cpp:662-698
-            // counts titled axes into the margin math). The Qt Charts -> Qt Graphs
-            // migration (PR Kulitorum/Decenza#1146) carried this over as a Text positioned off `plotArea`
-            // bottom-right, which floated it ON TOP of the plot, over any trace running
-            // along the bottom.
+            // On the axis, not an overlay: Qt Graphs reserves layout space for axis titles
+            // (axisrenderer.cpp:662-698); the overlay from PR Kulitorum/Decenza#1146 sat on the plot.
             titleText: chart.graphStyle.timeAxisTitle
         }
 
-        // Pressure/Flow axis (left Y).
-        // tickInterval 3 reproduces the original tickCount: 5 (labels at 0, 3, 6, 9, 12).
+        // Labels at 0, 3, 6, 9, 12.
         ValueAxis {
             id: pressureAxis
             min: 0
@@ -183,17 +165,14 @@ Item {
             tickInterval: 3
             subTickCount: 0
             labelFormat: "%.0f"
-            // Names only the units it still reads for. At 2x/3x the flow-family traces are
-            // mapped through a shrunken range, so this axis is true for pressure alone —
-            // and this title is the only marker of that visible in a screenshot, which is
-            // how graphs arrive in bug reports.
+            // At 2x/3x the flow traces map through a shrunken range, so the axis reads true
+            // for pressure alone; the title is the only sign of that in a bug-report screenshot.
             titleText: chart.flowMultiplier === 1 ? "bar / mL·g/s" : "bar"
         }
 
         // === DASHED GOAL CURVES AND MARKER LINES ===
-        // As few series as possible: any series change makes Qt Graphs re-render every
-        // series, and goals change with each sample during a shot. A hidden series gets no
-        // points, so it triggers nothing.
+        // As few series as possible: any series change re-renders every series, and goals
+        // change each sample. A hidden series gets no points, so it triggers nothing.
 
         // Each goal is one series; its segments are separated by a NaN point.
         LineSeries {
@@ -208,8 +187,7 @@ Item {
 
         LineSeries {
             id: flowGoalSeries
-            // Same multiplier as the flow trace it is the target for — a goal drawn at a
-            // different scale than the curve chasing it would be worse than no goal.
+            // Same multiplier as the flow trace it targets.
             axisY: flowRange
             values: flowGoalSeries.visible ? chart.graphData.flowGoalPoints : []
             color: chart.graphStyle.flowGoalColor
@@ -242,8 +220,7 @@ Item {
             visible: chart.graphOptions.showTemperatureMixGoal && chart.advancedMode
         }
 
-        // Phase markers: Start and End dash-dot, frame transitions dotted — the closest
-        // equivalents to Qt Charts' Qt.DashDotLine / Qt.DotLine.
+        // Phase markers: Start and End dash-dot, frame transitions dotted.
         LineSeries {
             values: chart._markerLines("Start")
             color: chart.graphStyle.accentColor
@@ -276,10 +253,9 @@ Item {
     }
 
     // === HIDDEN RIGHT-AXIS RANGES ===
-    // Invisible axes: native series map through them (a series may carry its own axisY
-    // since Qt 6.10), FastLineRenderer reads their min/max, and GraphRightAxisLabels
-    // draws the visible labels. A hidden axis reserves no plot space
-    // (axisrenderer.cpp:1082).
+    // Native series map through these (a per-series axisY exists since Qt 6.10),
+    // FastLineRenderer reads their min/max, GraphRightAxisLabels draws the labels. A hidden
+    // axis reserves no plot space (axisrenderer.cpp:1082).
     ValueAxis {
         id: tempRange
         visible: false
@@ -287,10 +263,8 @@ Item {
         max: 100
     }
 
-    // Flow-family mapping. Shrinking the range is what makes the trace grow: at 3x the
-    // traces map 0-4 mL/s across the full plot height while the left axis still reads
-    // 0-12 bar for pressure. The right-axis label column reads this object in flow mode,
-    // so what it prints and what is drawn cannot drift apart.
+    // Flow-family mapping: at 3x the traces map 0-4 mL/s across the plot while the left
+    // axis reads 0-12 bar. The right-axis labels read this object too, so they cannot drift.
     ValueAxis {
         id: flowRange
         visible: false
@@ -302,19 +276,16 @@ Item {
         id: weightRange
         visible: false
         min: 0
-        // Live shots may bump SAW past the configured target (#792 +10g button), so
-        // take the larger of profile target and current MachineState target. Each
-        // source uses an explicit > 0 check because targetWeight == 0 means SAW
-        // disabled, and JS `||` would conflate that with "no data".
+        // Live shots may bump SAW past the profile target (#792 +10g button). A target of 0
+        // means SAW disabled, hence > 0 rather than `||`.
         max: Math.max(10, Math.max(
             chart.graphData.profileTargetWeight > 0 ? chart.graphData.profileTargetWeight : 0,
             chart.graphData.machineTargetWeight > 0 ? chart.graphData.machineTargetWeight : 0,
             36) * 1.1)
     }
 
-    // The same typed trace layer is compiled by the browser feasibility target.
-    // Its native callers supply the existing singleton-derived values and retain
-    // ownership of sample registration through the host-facing signal.
+    // Also compiled by the browser feasibility target, so native callers supply the
+    // singleton-derived values and register samples through fastSeriesReady.
     FastLineTraceLayer {
         id: traceLayer
         x: 0; y: 0
@@ -349,7 +320,6 @@ Item {
         advancedMode: chart.advancedMode
     }
 
-    // Frame marker labels (rotated text)
     Repeater {
         id: markerLabels
         model: chart._phaseMarkers
@@ -392,7 +362,6 @@ Item {
                 }
             }
 
-            // Accessible tap area for End marker - announces weight at stop vs final weight
             GraphEndMarkerArea {
                 visible: markerDelegate.isEnd
                 x: markerText.x - chart.graphStyle.scaled(10)
@@ -423,7 +392,6 @@ Item {
         }
     }
 
-    // Pump mode indicator bars at bottom of chart
     Repeater {
         id: pumpModeIndicators
         model: chart._phaseMarkers
@@ -433,7 +401,6 @@ Item {
             required property var modelData
             property double markerTime: modelData.time
             property bool isFlowMode: modelData.isFlowMode || false
-            // Next marker time (or current rawTime if last marker, capped at visible area)
             property double nextTime: {
                 var markers = chart._phaseMarkers
                 if (index < markers.length - 1) {
@@ -452,8 +419,7 @@ Item {
         }
     }
 
-    // Right-axis label column. Shared with the history graph — see GraphRightAxisLabels
-    // for why the right axis is hand-drawn rather than a second ValueAxis.
+    // Shared with the history graph; GraphRightAxisLabels says why it is hand-drawn.
     GraphRightAxisLabelsView {
         style: chart.graphStyle
         x: chart.plotArea.x + chart.plotArea.width + chart.graphStyle.scaled(4)

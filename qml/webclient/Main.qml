@@ -281,8 +281,7 @@ ApplicationWindow {
 
     function handleBrowserPop(stateJson) {
         const target = BrowserRouteHistory.parseState(stateJson)
-        // A restoration or guarded route change is already in flight. Ignore
-        // additional popstate notifications instead of replacing its target.
+        // A restoration or guarded route change is in flight; don't replace its target.
         if (pendingBrowserPop) return
         if (!target || target.sessionId !== browserHistorySessionId
                 || target.index === browserHistoryIndex || !browserRouteHistoryReady)
@@ -319,8 +318,7 @@ ApplicationWindow {
     }
 
     function handleLocationHash(hash, stateJson) {
-        // popstate already handles marker-backed traversals. The companion
-        // hashchange event for those traversals is ignored by this check.
+        // popstate already handled this marker-backed traversal; ignore its hashchange.
         const marker = BrowserRouteHistory.parseState(stateJson)
         if (BrowserRouteHistory.stateMatchesLocationHash(marker, hash)) return
         if (!browserRouteHistoryReady || !browserHistorySessionId) return
@@ -361,10 +359,9 @@ ApplicationWindow {
         const pending = pendingBrowserPop
         pendingBrowserPop = null
         BrowserHistoryController.cancelRestoredPop()
-        // Any pages above the page that declined were already allowed to
-        // leave by their canonical guards. Keep the rejecting page instance
-        // alive, and make the restored browser entry describe the remaining
-        // stack rather than destroying that page to reconstruct the old one.
+        // Pages above the one that declined already passed their guards. Keep the
+        // rejecting page alive and make the browser entry describe the remaining
+        // stack, rather than destroying that page to rebuild the old one.
         if (pending.removed > 0)
             replaceBrowserState()
     }
@@ -767,8 +764,7 @@ ApplicationWindow {
         function onPhaseChanged() { window.synchronizeOperationNavigation() }
     }
 
-    // Transport failures belong to the platform entry point. Page layouts are
-    // instantiated from the same source files as the native application.
+    // Transport failures belong to the platform entry point, not to pages.
     ColumnLayout {
         anchors.centerIn: parent
         width: Math.min(parent.width - 32, 600)

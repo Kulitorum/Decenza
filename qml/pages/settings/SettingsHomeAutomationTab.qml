@@ -512,7 +512,6 @@ KeyboardAwareContainer {
             title: TranslationManager.translate("mqtt.publishingOptions", "Publishing Options")
             description: TranslationManager.translate("settings.search.mqttPublishingDesc", "What Decenza publishes to the MQTT broker, and how often")
             keywords: ["mqtt", "publish", "interval", "retain", "home assistant", "discovery", "topic"]
-            // The header scrolls with the content.
             showHeader: false
             fillContent: true
             Layout.fillWidth: true

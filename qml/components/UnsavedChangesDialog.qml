@@ -13,8 +13,8 @@ DecenzaDialog {
     property bool canSave: true
     property bool canDiscard: true
     property bool showSave: true
-    property bool showSaveAs: true  // Set to false for items that don't support "Save As"
-    property bool showTry: false    // Show "Try" button to test changes without saving
+    property bool showSaveAs: true
+    property bool showTry: false    // tests changes without saving
     property bool showCancel: false
     property string titleText: ""
     property string messageText: ""
@@ -91,9 +91,7 @@ DecenzaDialog {
             Layout.margins: Theme.scaled(20)
         }
 
-        // Buttons - use Grid for equal sizing
-        // With showTry, use 2 rows: [Discard, Try] top, [Save As, Save] bottom
-        // Without showTry, single row: [Discard, (Save As), Save]
+        // Buttons: a Grid for equal sizing; two rows with showTry, else one.
         Grid {
             Layout.fillWidth: true
             Layout.leftMargin: Theme.scaled(20)

@@ -181,7 +181,7 @@ DecenzaDialog {
                 Item { Layout.fillWidth: true }
             }
 
-            // Single device - show as clickable card
+            // Single device: a clickable card
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: singleDeviceRow.height + Theme.scaled(16)
@@ -254,7 +254,7 @@ DecenzaDialog {
                 }
             }
 
-            // Multiple devices - show combobox with connect button
+            // Multiple devices: combobox and Connect
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(8)
@@ -298,7 +298,7 @@ DecenzaDialog {
                 Layout.fillWidth: true
             }
 
-            // Manual IP entry (shown after search completes, whether devices found or not)
+            // Manual IP entry
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(8)
@@ -331,7 +331,6 @@ DecenzaDialog {
                         Layout.fillWidth: true
                         placeholder: "192.168.1.100:8888"
 
-                        // Auto-focus when visible
                         onVisibleChanged: {
                             if (visible) forceActiveFocus()
                         }
@@ -345,7 +344,6 @@ DecenzaDialog {
                         onClicked: {
                             Keyboard.commit()
                             var address = manualIpField.text.trim()
-                            // If user didn't include http://, add it
                             if (!address.startsWith("http://") && !address.startsWith("https://")) {
                                 address = "http://" + address
                             }
@@ -387,11 +385,9 @@ DecenzaDialog {
             wrapMode: Text.WordWrap
         }
 
-        // What the AI-conversation step could not do. Separate from the error
-        // above and from importResult below, because it has to appear in BOTH
-        // states: a refused shot history ends the run with an error AND holds
-        // every conversation back, and the import-complete summary never renders
-        // on that path.
+        // What the AI-conversation step could not do. Separate from the error and
+        // importResult: a refused shot history ends the run with an error AND holds
+        // every conversation back, and the import summary never renders on that path.
         Text {
             Layout.fillWidth: true
             visible: text.length > 0 && (migrationState.errorMessage !== "" || migrationDialog.migrationError !== "")
@@ -403,7 +399,7 @@ DecenzaDialog {
             Accessible.name: text
         }
 
-        // Authentication prompt (when server requires TOTP)
+        // TOTP prompt
         ColumnLayout {
             Layout.fillWidth: true
             spacing: Theme.scaled(8)
@@ -472,7 +468,7 @@ DecenzaDialog {
             }
         }
 
-        // Manifest display (when connected)
+        // Manifest
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: manifestColumn.height + Theme.scaled(20)
@@ -515,7 +511,6 @@ DecenzaDialog {
                     }
                 }
 
-                // Data available - compact single line
                 Text {
                     Layout.fillWidth: true
                     text: TranslationManager.translate("settings.data.profiles", "Profiles") + ": " +
@@ -536,8 +531,8 @@ DecenzaDialog {
                     wrapMode: Text.WordWrap
                 }
 
-                // Recipes, bags, and equipment ride inside the Shots import —
-                // surface them so they aren't invisible (finish-recipes-first-class).
+                // Recipes, bags and equipment ride inside the Shots import, so list them
+                // here (finish-recipes-first-class).
                 Text {
                     Layout.fillWidth: true
                     property int recipeCount: migrationState.manifest.recipeCount || 0

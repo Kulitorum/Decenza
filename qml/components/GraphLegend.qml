@@ -2,15 +2,14 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Shot-graph series legend. Filters the shared `GraphSeries` list by advanced / live mode
-// and renders it through the wrapping `CustomLegend` so all graphs share one legend layout.
+// Shot-graph legend: `GraphSeries` filtered by advanced/live mode, in a CustomLegend.
 // Tapping an entry toggles the curve.
 Item {
     id: legendRoot
 
     property bool advancedMode: Settings.graph.advancedMode
     property bool portalAvailable: false
-    property bool liveMode: false  // true = live shot graph (hides post-shot-only curves like dC/dt)
+    property bool liveMode: false  // hides post-shot-only curves like dC/dt
 
     Layout.fillWidth: true
     implicitHeight: legend.implicitHeight
@@ -22,8 +21,7 @@ Item {
         preferenceWrite.submit(key, enabled)
     }
 
-    // Filtered CustomLegend entries use the shared revisioned preference snapshot, so
-    // native and browser graphs observe the same trace choices.
+    // From the shared preference snapshot, so native and browser graphs agree.
     readonly property var _visibleModel: {
         var out = []
         var all = GraphSeries.entries

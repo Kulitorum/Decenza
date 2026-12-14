@@ -1,9 +1,6 @@
-// Bound so the scale-picker ComboBox delegate resolves this file's `scalePicker` id
-// instead of reading it as unqualified access. All three delegates in this file declare
-// every injected model role they use as a required property in the same edit: without
-// that, ComponentBehavior: Bound stops role injection and breaks them at RUNTIME,
-// silently. (`connectionsTab` and `discoveredDevicesList` are read only from sibling
-// scopes, which resolve without the pragma.)
+// Bound so the scale-picker ComboBox delegate resolves `scalePicker` as a qualified id.
+// Every delegate here must declare each model role it reads as a required property:
+// under Bound, role injection stops and the delegate breaks silently at runtime.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -14,10 +11,8 @@ import Decenza
 Item {
     id: connectionsTab
 
-    // The facade deliberately returns an empty map until its QtRO replica is
-    // ready (and again after disconnect). Keep that transient state in the
-    // same shape as the host snapshot so boolean bindings below never receive
-    // `undefined` while the page is opening or reconnecting.
+    // The facade returns an empty map until its QtRO replica is ready (and after
+    // disconnect); this fallback keeps the snapshot's shape so bindings never read `undefined`.
     readonly property var connectionSnapshot: SettingsConnectionsService.ready
         ? SettingsConnectionsService.snapshot
         : ({
@@ -107,9 +102,8 @@ Item {
             }
             if (operation === "connectManualWifi" && requestId === manualWifiConnectRequestId) {
                 manualWifiConnectRequestId = ""
-                // A probe can finish between the UI click and host dispatch.
-                // Keep the address visible so the user can retry without
-                // retyping it after the explicit stale-probe refusal.
+                // A probe can finish between the click and host dispatch; reopen with
+                // the address so the user can retry after the stale-probe refusal.
                 addWifiScaleDialog.open()
                 wifiScaleHostField.text = lastManualWifiHost
                 wifiScaleHostField.forceActiveFocus()
@@ -183,12 +177,9 @@ Item {
         }
     }
 
-    // PORTAL discovery runs continuously in the background (for a saved
-    // device's own reconnect), independent of this tab's "Scan for Devices"
-    // button. An ambient, unpaired PORTAL merely broadcasting nearby must not
-    // change this screen for a user who never pressed that button, so the
-    // discovered-devices list only reacts to connectionsTab.portalState.devices once THIS
-    // tab has actually triggered a scan.
+    // PORTAL discovery runs continuously in the background for a saved device's
+    // reconnect. An unpaired PORTAL nearby must not change this screen until the
+    // user presses Scan, so the discovered list ignores portalState.devices until then.
     property bool portalScanTriggered: false
 
     // ─── Network card state ───
@@ -244,8 +235,7 @@ Item {
         shotServerPrivateRequestId = ShotServerSettingsService.execute(operation, args || ({}))
     }
 
-    // URL material is never in the snapshot; ask for it when the snapshot says
-    // one of the URLs became (un)available.
+    // URLs are never in the snapshot; fetch them when the snapshot says one changed.
     function refreshRemoteUrls(): void {
         if (!ShotServerSettingsService.ready || !tailscaleInUse) {
             remoteWebSafeUrl = ""
@@ -352,15 +342,12 @@ Item {
         id: totpSetupDialog
         parent: Overlay.overlay
         // qmllint disable Quick.layout-positioning
-        // False positive, verified: qmllint's ForbiddenChildrenPropertyValidatorPass checks only
-        // whether an object is DECLARED lexically inside a Layout, never whether a Layout actually
-        // manages it. This object is not layout-managed — Dialog/Popup derive from QObject rather
-        // than Item, and anything with `parent: Overlay.overlay` is reparented out at runtime.
+        // False positive: ForbiddenChildrenPropertyValidatorPass checks only lexical nesting in a
+        // Layout. A Popup is not an Item, and `parent: Overlay.overlay` reparents it out at runtime.
         x: Math.round((parent.width - width) / 2)
         // qmllint enable Quick.layout-positioning
         y: {
             if (totpCodeField.activeFocus) {
-                // Center in the visible area above the keyboard
                 let kbHeight = Keyboard.rectangle.height;
                 if (kbHeight <= 0 && (Qt.platform.os === "android" || Qt.platform.os === "ios"))
                     kbHeight = parent.height * 0.45;
@@ -370,10 +357,7 @@ Item {
             return Math.round((parent.height - height) / 2);
         }
         // qmllint disable Quick.layout-positioning
-        // False positive, verified: qmllint's ForbiddenChildrenPropertyValidatorPass checks only
-        // whether an object is DECLARED lexically inside a Layout, never whether a Layout actually
-        // manages it. This object is not layout-managed — Dialog/Popup derive from QObject rather
-        // than Item, and anything with `parent: Overlay.overlay` is reparented out at runtime.
+        // Same false positive as above.
         width: Theme.scaled(380)
         padding: 0
         modal: true
@@ -449,7 +433,7 @@ Item {
                     wrapMode: Text.WordWrap
                 }
 
-                // QR code — hidden when keyboard is open (user already scanned it)
+                // QR code
                 Rectangle {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredWidth: Theme.scaled(200)
@@ -469,7 +453,7 @@ Item {
                     }
                 }
 
-                // Manual entry secret — hidden when keyboard is open
+                // Manual entry secret
                 ColumnLayout {
                     Layout.fillWidth: true
                     visible: !totpCodeField.activeFocus
@@ -595,7 +579,6 @@ Item {
                     }
                 }
 
-                // Cancel button
                 AccessibleButton {
                     Layout.alignment: Qt.AlignRight
                     text: TranslationManager.translate("common.cancel", "Cancel")
@@ -612,10 +595,7 @@ Item {
         id: totpResetDialog
         parent: Overlay.overlay
         // qmllint disable Quick.layout-positioning
-        // False positive, verified: qmllint's ForbiddenChildrenPropertyValidatorPass checks only
-        // whether an object is DECLARED lexically inside a Layout, never whether a Layout actually
-        // manages it. This object is not layout-managed — Dialog/Popup derive from QObject rather
-        // than Item, and anything with `parent: Overlay.overlay` is reparented out at runtime.
+        // Same false positive as above.
         anchors.centerIn: parent
         width: Theme.scaled(380)
         // qmllint enable Quick.layout-positioning
@@ -866,16 +846,10 @@ Item {
                         anchors.margins: Theme.scaled(8)
                         text: tailscaleSetupDialog.aclSnippet
                         color: Theme.textColor
-                        // Real family names, not the generic "monospace" alias:
-                        // no platform provides a family by that name, so Qt ran
-                        // a full font-alias sweep (~66 ms, with a warning) and
-                        // fell back to a host font anyway. Ordered macOS /
-                        // Windows / Linux; Qt takes the first that exists.
-                        //
-                        // Built with Qt.font() rather than `font.families:`,
-                        // which is not assignable as a grouped property — that
-                        // spelling fails at load with "Cannot assign to
-                        // non-existent property". Same pattern as Theme.qml.
+                        // Real family names, not "monospace": no platform has that family,
+                        // so Qt runs a font-alias sweep (~66 ms, with a warning). Ordered
+                        // macOS / Windows / Linux. Qt.font() because `font.families:` is not
+                        // assignable as a grouped property (fails at load). Same as Theme.qml.
                         font: Qt.font({
                             families: ["Menlo", "Consolas", "DejaVu Sans Mono", "Courier New"],
                             pixelSize: Theme.captionFont.pixelSize
@@ -996,9 +970,6 @@ Item {
                     "Update requested. The scale restarts if it accepts, and shows any problem on its own display."))
         }
 
-        // Single definition so the visible Text and the dialog's accessible
-        // name (below) can never drift onto two different wordings of the
-        // same refusal.
         readonly property string rejectionText: connectionsTab.firmwareState.updateError !== ""
             ? TranslationManager.translate("connections.hdsUpdateRejected",
                                            "The scale refused this update: %1")
@@ -1014,8 +985,7 @@ Item {
 
         contentItem: ColumnLayout {
             spacing: Theme.scaled(12)
-            // DecenzaDialog is a Popup, so attach the dialog semantics to its Item content.
-            // The refusal is folded into the name too, so it is heard when the dialog is.
+            // DecenzaDialog is a Popup, so the dialog semantics go on its Item content.
             Accessible.role: Accessible.Dialog
             Accessible.name: hdsFirmwareUpdateDialog.rejectionText !== ""
                 ? hdsFirmwareUpdateDialog.title + ". " + hdsFirmwareUpdateDialog.rejectionText
@@ -1037,10 +1007,8 @@ Item {
             Text {
                 font.pixelSize: Theme.bodyFont.pixelSize
                 Layout.fillWidth: true
-                // Only WiFi can ever populate this — the one transport whose
-                // protocol replies to a command in-band (see
-                // ScaleDevice::firmwareUpdateRejected). Bluetooth and USB give
-                // no such signal, so this stays empty there even on refusal.
+                // Only WiFi replies in-band to a refusal (ScaleDevice::firmwareUpdateRejected);
+                // on Bluetooth and USB this stays empty even when the scale refuses.
                 visible: hdsFirmwareUpdateDialog.rejectionText !== ""
                 text: hdsFirmwareUpdateDialog.rejectionText
                 color: Theme.errorColor
@@ -1064,10 +1032,8 @@ Item {
                 font.pixelSize: Theme.bodyFont.pixelSize
                 Layout.fillWidth: true
                 visible: connectionsTab.firmwareState.updateStarted
-                // Says only what a transport can support. Bluetooth and USB carry no
-                // acknowledgement at all, so "the scale accepted this" is not knowable
-                // there however much machinery is added — and a restart is the only
-                // positive evidence any transport offers.
+                // Bluetooth and USB carry no acknowledgement, and a restart is the only
+                // positive evidence any transport offers, so this claims no more.
                 text: TranslationManager.translate("connections.hdsUpdateRequested",
                                                    "Update requested. The scale restarts if it accepts, and shows any problem on its own display.")
                 color: Theme.textSecondaryColor
@@ -1107,9 +1073,8 @@ Item {
         }
     }
 
-    // WiFi firmware update for a DiFluid R2 or RS. The device downloads and installs the
-    // update itself; this dialog collects the network it should use and follows it until
-    // it reports that the update has begun.
+    // WiFi firmware update for a DiFluid R2 or RS. The device installs it itself; this
+    // collects the network to use and follows the device until the update has begun.
     DecenzaDialog {
         id: refractometerUpdateDialog
         parent: Overlay.overlay
@@ -1591,7 +1556,6 @@ Item {
                 Layout.rightMargin: Theme.scaled(20)
                 spacing: Theme.scaled(12)
 
-                // Cancel button
                 Text {
                     id: shareLogCancel
                     text: TranslationManager.translate("common.cancel", "Cancel")
@@ -1640,10 +1604,8 @@ Item {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            // The SYSTEM log, not the scale log. Users have been
-                            // asked for the system log for a while now, and the
-                            // scale-only file was a subset that omitted the DE1 and
-                            // everything else that ran alongside the failure.
+                            // The system log, not the scale log: the scale-only file omits
+                            // the DE1 and everything else that ran alongside the failure.
                             if (!connectionLogDownload.start("zip"))
                                 connectionOperationError.show(TranslationManager.translate(
                                     "settings.connections.logDownloadUnavailable", "The debug log download is unavailable."))
@@ -1654,8 +1616,7 @@ Item {
         }
     }
 
-    // Add WiFi Scale Dialog — enter an IP address or mDNS name to connect a
-    // WiFi scale that isn't being advertised/discovered right now.
+    // Add WiFi Scale Dialog: an IP address or mDNS name for a scale discovery isn't finding.
     DecenzaDialog {
         id: addWifiScaleDialog
         parent: Overlay.overlay
@@ -1665,9 +1626,7 @@ Item {
         width: Math.min((parent ? parent.width : Theme.scaled(420)) * 0.85, Theme.scaled(420))
         padding: 0
 
-        // mDNS lookup state while the dialog is open. Set by the BLEManager
-        // signals below. The hostname is shown as a one-tap shortcut so the
-        // user doesn't have to type it (or guess between "hds.local" and an IP).
+        // mDNS lookup state. A found hostname is offered as a one-tap shortcut.
         property bool mdnsSearching: false
         property string mdnsHostname: ""
         property string mdnsIp: ""
@@ -1676,9 +1635,6 @@ Item {
         onOpened: {
             wifiScaleHostField.text = connectionsTab.lastManualWifiHost
             wifiScaleHostField.forceActiveFocus()
-            // Reset prior probe state and kick off a fresh mDNS lookup. If the
-            // scale is on the LAN we offer it as a one-tap option above the
-            // text field, sidestepping the typo-and-bad-IP failure mode entirely.
             if (connectionsTab.manualWifiProbeRequestId.length === 0) {
                 mdnsHostname = ""
                 mdnsIp = ""
@@ -1760,11 +1716,7 @@ Item {
                         wrapMode: Text.Wrap
                     }
 
-                    // "Searching the network..." indicator shown while the
-                    // mDNS probe is in flight and we haven't found anything
-                    // yet. Replaced by the discovered-scale banner below once
-                    // mdnsFound flips true; hidden entirely once the probe
-                    // finishes without a result.
+                    // mDNS searching indicator
                     Text {
                         Layout.fillWidth: true
                         Layout.leftMargin: Theme.scaled(20)
@@ -1778,9 +1730,7 @@ Item {
                         font.italic: true
                     }
 
-                    // mDNS-discovered scale suggestion. Saves the user from
-                    // typing (and from typos that would fail validation) when
-                    // the scale is responding to mDNS on the LAN.
+                    // mDNS-discovered scale suggestion
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.leftMargin: Theme.scaled(20)
@@ -1891,11 +1841,8 @@ Item {
         }
     }
 
-    // Validation-result dialog for the manual "Add WiFi Scale" flow. Shown when
-    // BLEManager fails to verify that the typed address actually hosts an HDS
-    // scale (timeout without HDS recognition, or socket error). Without this
-    // the user would silently end up with a poisoned saved primary that the
-    // app keeps redialing on every reconnect cycle (see #1281).
+    // Shown when the typed address is not verified as an HDS scale (timeout or socket
+    // error). Without it the user silently gets a saved primary redialed forever (#1281).
     DecenzaDialog {
         id: manualWifiFailedDialog
         parent: Overlay.overlay
@@ -1963,8 +1910,7 @@ Item {
         function onManualWifiValidationSucceeded(requestId, hostnameOrIp) {
             if (requestId !== connectionsTab.manualWifiConnectRequestId) return
             connectionsTab.manualWifiConnectRequestId = ""
-            // No UX needed — the normal scale-connected indicator handles it.
-            // Close any open entry dialog defensively in case the user reopened it.
+            // The scale-connected indicator reports success; close a reopened entry dialog.
             if (addWifiScaleDialog.opened) addWifiScaleDialog.close()
         }
         function onManualWifiValidationCancelled(requestId) {
@@ -1973,11 +1919,7 @@ Item {
         }
         function onManualWifiMdnsDiscovered(requestId, hostname, ip) {
             if (requestId !== connectionsTab.manualWifiProbeRequestId) return
-            // Only surface the suggestion if the user still has the dialog
-            // open AND hasn't started typing — otherwise the banner would
-            // pop in under their fingers, distracting from the address they
-            // were entering. (The field is empty on open, so the common
-            // "opened-and-waiting" case still gets the banner.)
+            // Don't pop the banner in under a user who has started typing an address.
             if (!addWifiScaleDialog.opened) {
                 addWifiScaleDialog.mdnsHostname = hostname
                 addWifiScaleDialog.mdnsIp = ip
@@ -2317,7 +2259,7 @@ Item {
                         }
                     }
 
-                    // One-time setup, offered only while something it covers is missing.
+                    // One-time Funnel setup
                     AccessibleButton {
                         Layout.fillWidth: true
                         visible: connectionsTab.shotServerSnapshot.tailscaleSetupNeeded === true
@@ -2410,9 +2352,8 @@ Item {
                     }
                 }
 
-                // Sign out of Tailscale: clears this device's tailnet identity, the
-                // recovery for a login that keeps failing. Reachable while the
-                // node is still waiting for login.
+                // Sign out of Tailscale: the recovery for a login that keeps failing,
+                // so it stays reachable while the node waits for login.
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Theme.scaled(8)
@@ -2458,7 +2399,7 @@ Item {
                 fillContent: true
                 spacing: Theme.scaled(10)
 
-                // === USB-C view (shown when USB connected, not available on iOS) ===
+                // === USB-C view (never on iOS) ===
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -2535,7 +2476,6 @@ Item {
                         visible: connectionsTab.de1State.connected
                     }
 
-                    // Disconnect button
                     AccessibleButton {
                         text: TranslationManager.translate("settings.connections.disconnect", "Disconnect USB")
                         accessibleName: TranslationManager.translate("settings.connections.accessible.disconnectUsb", "Disconnect DE1 USB connection")
@@ -2543,25 +2483,11 @@ Item {
                         onClicked: connectionsTab.request("disconnectUsb", {})
                     }
 
-                    // USB-C connection log. Reads [DE1] out of the system log, exactly
-                    // like the BLE branch below — this panel and that one are the same
-                    // machine, reached over a different wire, so they must not disagree
-                    // about what happened to it.
-                    //
-                    // This replaced two hand-rolled `Connections` handlers appending to
-                    // an uncapped `text +=`, and one of them had gone dead: it listened
-                    // for BLEManager's `de1LogMessage`, which this change deleted. QML
-                    // resolves signal handlers at runtime, so nothing failed at build
-                    // time and the panel simply stopped showing DE1Device and
-                    // SerialTransport lines — including this change's own new inbound
-                    // stall warning, on the one screen a user with a silent USB machine
-                    // would be looking at. Reading the log by marker cannot rot that
-                    // way: there is no per-signal wiring left to go stale.
-                    //
-                    // [Bluetooth] rides along because the radio sits beneath the whole
-                    // page. A machine on USB does not need it, but the scale paired in
-                    // the panel below does, and an adapter that is off or wedged is a
-                    // fault neither device's marker reports.
+                    // USB-C connection log. Reads [DE1] from the system log like the BLE
+                    // branch below, so the two views of one machine never disagree, and
+                    // there is no per-signal wiring to go stale. [Bluetooth] because the
+                    // scale paired below needs the radio, and an adapter fault carries
+                    // neither device's marker.
                     SubsystemLogView {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -2571,7 +2497,7 @@ Item {
                     }
                 }
 
-                // === BLE view (shown when no USB connection, or always on iOS) ===
+                // === BLE view (always on iOS) ===
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -2608,10 +2534,8 @@ Item {
 
                             Image {
                                 source: "qrc:/icons/bluetooth.svg"
-                                // sourceSize is load-bearing here: bluetooth.svg has a
-                                // 649×649 viewBox, so without it the Image's implicit
-                                // size (what RowLayout uses) is 649×649, which on Linux
-                                // renders as a giant icon overflowing the banner (#830).
+                                // sourceSize is load-bearing: without it bluetooth.svg's 649×649
+                                // viewBox is the implicit size RowLayout uses, a giant icon on Linux (#830).
                                 sourceSize.width: Theme.scaled(18)
                                 sourceSize.height: Theme.scaled(18)
                                 Layout.preferredWidth: Theme.scaled(18)
@@ -2713,12 +2637,9 @@ Item {
                             onClicked: connectionsTab.request("connectDe1", { address: delegate.modelData.address })
                         }
 
-                        // A visual child of a ListView is reparented to its
-                        // contentItem (qquickflickable.cpp:2462), so `parent`
-                        // here is NOT the ListView: `parent.count` was undefined
-                        // and this placeholder never once appeared. Read count
-                        // off the list by id, and centre against the list's own
-                        // height — contentItem is zero-high when the list is empty.
+                        // A ListView's visual child is reparented to its contentItem
+                        // (qquickflickable.cpp:2462), so `parent` is not the list: read count
+                        // by id, and centre on the list's height (contentItem is zero-high when empty).
                         Tr {
                             anchors.horizontalCenter: parent.horizontalCenter
                             y: (de1DeviceList.height - height) / 2
@@ -2729,20 +2650,9 @@ Item {
                         }
                     }
 
-                    // DE1 connection log — the machine's story at INFO and above,
-                    // read from the system log rather than from a private signal.
-                    //
-                    // This used to follow BLEManager::de1LogMessage, which reached
-                    // ONLY this window: none of it was in a submitted log, so the
-                    // machine's discovery story could not be read after the fact.
-                    // Now the same [DE1] lines a user's log contains are the ones on
-                    // screen, and the view gains the two things it never had — a cap
-                    // and a Clear button.
-                    // [Bluetooth] is here because the radio sits BENEATH the machine:
-                    // when the adapter is off or wedged the DE1 cannot connect, and
-                    // that fault carries neither device's marker. Without it this view
-                    // says "the machine never appeared" and cannot say why — the one
-                    // answer a log reader must never be given.
+                    // DE1 connection log at INFO and above: the same [DE1] lines a submitted
+                    // log contains. [Bluetooth] because an off or wedged adapter stops the DE1
+                    // connecting, and that fault carries neither device's marker.
                     SubsystemLogView {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -2787,7 +2697,6 @@ Item {
                 }
             }
 
-            // Scale Connection
         }
         }
 
@@ -2818,9 +2727,8 @@ Item {
                 width: scaleFlick.width - scaleFlick.ScrollBar.vertical.width
                 spacing: Theme.scaled(10)
 
-                // === Scale view (BLE / WiFi / USB — all transports share this
-                // unified view; USB shows up as the connected/selected scale and
-                // stays switchable to other transports via Known Devices) ===
+                // === Scale view: one for BLE / WiFi / USB; a USB scale stays
+                // switchable to other transports via Known Devices ===
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: Theme.scaled(10)
@@ -2909,8 +2817,7 @@ Item {
                         }
                     }
 
-                    // Connected scale name + battery (transport-agnostic; the
-                    // header above already routes BLE/WiFi/USB through this same row).
+                    // Connected scale name + battery
                     RowLayout {
                         Layout.fillWidth: true
                         visible: connectionsTab.connectionSnapshot.scale !== undefined && connectionsTab.scaleState.connected && !connectionsTab.scaleState.isFlowScale
@@ -2997,10 +2904,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: Theme.scaled(8)
 
-                            // Primary scale picker \u2014 proper Qt ComboBox so the
-                            // affordance always matches the behavior. The popup
-                            // is capped at 3 visible rows; longer lists scroll
-                            // inline instead of opening a separate dialog.
+                            // Primary scale picker
                             ComboBox {
                                 id: scalePicker
                                 Layout.fillWidth: true
@@ -3008,11 +2912,8 @@ Item {
 
                                 readonly property int rowHeight: Theme.scaled(44)
                                 readonly property int visibleRows: 3
-                                // More entries than fit means the dropdown has to
-                                // SAY so. A transient ScrollIndicator does not —
-                                // it only appears once you are already flicking,
-                                // so a list of four reads as a list of three and
-                                // the fourth scale looks like it was never saved.
+                                // More entries than fit must be visible up front: a transient
+                                // ScrollIndicator appears only once flicking, so four read as three.
                                 readonly property bool listScrollable:
                                     connectionsTab.knownScales.length > visibleRows
                                 readonly property int scrollBarWidth: Theme.scaled(6)
@@ -3065,16 +2966,12 @@ Item {
                                 Accessible.name: primaryLabel()
                                 SettingsSearch.title: TranslationManager.translate("settings.bluetooth.knownDevices", "Known Devices")
                                 Accessible.focusable: true
-                                // TalkBack double-tap "activate" → open the
-                                // dropdown. Mirrors the StyledComboBox pattern.
                                 Accessible.onPressAction: if (!scalePicker.popup.visible) scalePicker.popup.open()
 
                                 onActivated: function(index) {
                                     var scales = connectionsTab.knownScales
                                     if (index < 0 || index >= scales.length) {
-                                        // TOCTOU: scan/forget mutated the model between
-                                        // the user's tap and this handler. Log so we can
-                                        // tell this apart from a no-op re-select.
+                                        // TOCTOU: a scan or forget changed the model after the tap.
                                         WebDebugLogger.warn("Scale", "SettingsConnectionsTab", ["scalePicker: stale activated index", index,
                                                      "model length", scales.length].map(String).join(" "))
                                         return
@@ -3094,12 +2991,10 @@ Item {
                                     border.width: 1
                                 }
 
-                                // Suppress the default style indicator entirely
-                                // and draw a single chevron at the end of the
-                                // contentItem layout, so there's only one arrow.
+                                // No style indicator: contentItem draws the only chevron.
                                 indicator: Item { width: 0; height: 0 }
 
-                                // Closed-state content: live status dot + name + transport badge + chevron.
+                                // Closed-state content
                                 contentItem: RowLayout {
                                     spacing: Theme.scaled(6)
 
@@ -3159,26 +3054,19 @@ Item {
                                     }
                                 }
 
-                                // Per-row delegate: star (filled on primary) + name + transport badge.
                                 delegate: ItemDelegate {
                                     id: scaleRowDelegate
                                     required property var modelData
                                     required property int index
 
-                                    // Yield the scrollbar's strip when one is
-                                    // showing — the bar overlays the flickable,
-                                    // and a full-width row puts it on top of the
-                                    // transport badge.
+                                    // Leave the scrollbar's strip: it overlays the row's transport badge.
                                     width: scalePicker.width
                                            - (scalePicker.listScrollable ? scalePicker.scrollBarWidth : 0)
                                     height: scalePicker.rowHeight
                                     highlighted: scalePicker.highlightedIndex === index
 
-                                    // `modelData["name"]` (bracket form) bypasses
-                                    // QML's reserved-property lookup on `name`
-                                    // — defensive per docs/CLAUDE_MD/QML_GOTCHAS.md
-                                    // even though QVariantMap-backed models work
-                                    // with dot notation in practice.
+                                    // Bracket form sidesteps the reserved-name lookup on `name`
+                                    // (defensive, docs/CLAUDE_MD/QML_GOTCHAS.md).
                                     readonly property string _label:
                                         modelData["name"] || modelData.type ||
                                         TranslationManager.translate("settings.bluetooth.unknownScale", "Unknown scale")
@@ -3240,15 +3128,8 @@ Item {
                                     }
                                 }
 
-                                // Use a Dialog (not Popup) so TalkBack can trap
-                                // focus inside the dropdown list and navigate
-                                // rows. Dialog inherits from Popup, so it's a
-                                // drop-in for ComboBox.popup. We position it
-                                // exactly where the Popup used to render, with
-                                // no header/footer/buttons, so the visual is
-                                // unchanged — only the accessibility tree
-                                // changes (TalkBack sees a modal it can enter).
-                                // See ACCESSIBILITY.md "Popup for selection lists".
+                                // A Dialog, not a Popup, so TalkBack can enter the list as a modal
+                                // and navigate rows. See ACCESSIBILITY.md "Popup for selection lists".
                                 popup: Dialog {
                                     y: scalePicker.height
                                     width: scalePicker.width
@@ -3263,27 +3144,15 @@ Item {
                                     rightPadding: 0
                                     topPadding: Theme.scaled(4)
                                     bottomPadding: Theme.scaled(4)
-                                    // Cap visible height at `visibleRows`; longer lists scroll.
-                                    // Drive sizing off the model length directly — ComboBox.count
-                                    // can lag behind a QVariantList model after refresh.
-                                    //
-                                    // When there IS more, show half of the next row
-                                    // rather than a clean edge at `visibleRows`. A
-                                    // list cut exactly on a row boundary looks
-                                    // complete; a sliced row cannot be mistaken for
-                                    // the end of the list, and it works before any
-                                    // interaction, unlike the scrollbar alone.
+                                    // Model length, not ComboBox.count, which can lag a QVariantList
+                                    // model after refresh. A half row shows there is more: a list
+                                    // cut on a row boundary looks complete.
                                     height: (Math.min(connectionsTab.knownScales.length, scalePicker.visibleRows)
                                              + (scalePicker.listScrollable ? 0.5 : 0)) * scalePicker.rowHeight
                                             + topPadding + bottomPadding
 
-                                    // Move keyboard focus into the list when the
-                                    // dropdown opens so TalkBack/VoiceOver lands
-                                    // on the highlighted row (the primary on
-                                    // first open) instead of leaving focus on
-                                    // the ComboBox. Defer via Qt.callLater so
-                                    // the delegate items are guaranteed to be
-                                    // realized before focus is requested.
+                                    // Focus the list so TalkBack/VoiceOver lands on the highlighted
+                                    // row, deferred until the delegates are realized.
                                     onOpened: Qt.callLater(scaleDropdownList.forceActiveFocus)
 
                                     contentItem: ListView {
@@ -3293,10 +3162,8 @@ Item {
                                         keyNavigationEnabled: true
                                         model: scalePicker.popup.visible ? scalePicker.delegateModel : null
                                         currentIndex: scalePicker.highlightedIndex
-                                        // AlwaysOn, not AsNeeded: AsNeeded still
-                                        // fades to zero opacity until the list is
-                                        // active, which is exactly the case that
-                                        // needs the cue.
+                                        // AlwaysOn: AsNeeded stays faded until the list is active,
+                                        // which is exactly when the cue is needed.
                                         ScrollBar.vertical: ScrollBar {
                                             policy: scalePicker.listScrollable ? ScrollBar.AlwaysOn
                                                                                : ScrollBar.AlwaysOff
@@ -3313,7 +3180,7 @@ Item {
                                 }
                             }
 
-                            // Forget button — forgets the currently selected (primary) scale
+                            // Forget the primary scale
                             AccessibleButton {
                                 text: TranslationManager.translate("settings.bluetooth.forget", "Forget")
                                 SettingsSearch.title: TranslationManager.translate("connections.forgetScale", "Forget scale")
@@ -3349,7 +3216,7 @@ Item {
                             }
                         }
 
-                        // Saved refractometer display (below scale picker)
+                        // Saved refractometer
                         RowLayout {
                             Layout.fillWidth: true
                             visible: connectionsTab.savedRefractometerAddress !== ""
@@ -3429,18 +3296,13 @@ Item {
                                 }
                             }
 
-                            // Auto Test toggle. Bound to the setting, not to the device:
-                            // the R2 is only connected while the post-shot review page is
-                            // open, so a device-only control would be greyed out almost
-                            // everywhere the user would want to reach it. The setting is
-                            // pushed to the refractometer on every connect (main.cpp), so
-                            // changing it with the device away still takes effect.
+                            // Auto Test, bound to the setting rather than the device: the R2 is
+                            // connected only during shot review, and the setting is pushed on
+                            // every connect (main.cpp).
                             AccessibleButton {
                                 id: autoTestButton
                                 readonly property bool autoTestOn: appPreferenceWrite.displayedValue("refractometerAutoTest", connectionsTab.preference("app.refractometerAutoTest", false))
-                                // Only the R2 has Auto Test. Offering the toggle for an R1
-                                // or RS persisted a setting the device never honoured, with
-                                // no feedback.
+                                // Only the R2 has Auto Test; an R1 or RS ignores the setting.
                                 readonly property bool deviceSupports: connectionsTab.savedRefractometerModel === "r2"
 
                                 visible: deviceSupports
@@ -3485,9 +3347,7 @@ Item {
                         }
                     }
 
-                    // Reading TDS lives on the post-shot review page (where the
-                    // R2 is used); Settings only manages pairing (status + Forget
-                    // above) and discovery (list below), so no Read-TDS control here.
+                    // No Read-TDS control: reading lives on the post-shot review page.
 
                     // Scale connection alert toggle
                     RowLayout {
@@ -3597,9 +3457,8 @@ Item {
                         id: portalDevicePanelLoader
                         Layout.fillWidth: true
                         SettingsSearch.title: TranslationManager.translate("settings.search.portalDevice", "PORTAL device")
-                        // Not just visible: false — a user who never discovers
-                        // a PORTAL must not pay for constructing this panel's
-                        // ~15 items and ~18 translated bindings either.
+                        // A Loader so a user with no PORTAL never constructs the panel's
+                        // ~15 items and ~18 translated bindings.
                         active: connectionsTab.portalState.owned || connectionsTab.portalState.state !== "disconnected"
                         visible: active
                         sourceComponent: PortalDevicePanel {
@@ -3628,15 +3487,12 @@ Item {
                         visible: discoveredDevicesList.visible && discoveredDevicesList.needsScaleSelection
                     }
 
-                    // Unified discovered devices list (scales + refractometers).
-                    // Height scales with the number of items so rows aren't
-                    // clipped below the fold (notably the WiFi-scale row when
-                    // both BLE and WiFi entries are present after a scan).
+                    // Unified discovered devices list. Height grows with the rows so none
+                    // is clipped (notably the WiFi row when BLE and WiFi entries both appear).
                     ListView {
                         id: discoveredDevicesList
                         SettingsSearch.title: TranslationManager.translate("settings.bluetooth.availableDevices", "Available Devices")
                         Layout.fillWidth: true
-                        // Min 80px, grow up to ~160px so 3-4 rows fit without scrolling.
                         Layout.preferredHeight: Math.max(Theme.scaled(80),
                                                           Math.min(count, 4) * Theme.scaled(40))
                         clip: true
@@ -3645,21 +3501,12 @@ Item {
                         readonly property bool needsScaleSelection: connectionsTab.primaryScaleAddress === ""
                             && combinedModel.some(function(device) { return device.deviceClass === "scale" })
 
-                        // Combine scales + refractometers. The model is rebuilt
-                        // explicitly via Connections handlers below — relying on
-                        // QML binding tracking (`property var foo: { ...read... }`
-                        // or `: helper(connectionsTab.discoveredScales)`) proved
-                        // unreliable for QVariantList properties in Qt 6.11:
-                        // scalesChanged fired (verified via appendScaleLog) but
-                        // the binding didn't re-evaluate and the list stayed
-                        // empty in the UI. Explicit assignment from a Connections
-                        // signal handler is the bulletproof path.
+                        // Rebuilt by explicit assignment from Connections, not a binding: in
+                        // Qt 6.11 a binding over these QVariantList properties did not
+                        // re-evaluate (scalesChanged fired, the list stayed empty).
                         function buildCombinedModel(scales, refractometers) {
-                            // Dedup against Known Devices: a scale or refractometer
-                            // that's already saved as known shouldn't appear in the
-                            // newly-discovered list — the user manages it from the
-                            // Known Devices section above. Keys by address (which
-                            // for WiFi is "wifi:hostname" — matches what we save).
+                            // Saved devices are managed under Known Devices, so skip them. Keyed
+                            // by address, which for WiFi is "wifi:hostname" as saved.
                             var known = {}
                             var knownScales = connectionsTab.knownScales
                             for (let k = 0; k < knownScales.length; k++) {
@@ -3702,9 +3549,6 @@ Item {
                                                                connectionsTab.discoveredRefractometers)
                         }
 
-                        // Rebuild when the Known Devices set changes — a scale
-                        // moving from discovered → known should disappear from
-                        // this list since it's now managed above.
                         Connections {
                             target: SettingsConnectionsService
                             function onStateChanged() {
@@ -3772,9 +3616,7 @@ Item {
                             }
                         }
 
-                        // Same contentItem-reparenting trap as the DE1 list above:
-                        // `parent` is the contentItem, so `parent.count` was
-                        // undefined and this never showed.
+                        // Same contentItem-reparenting trap as the DE1 list above.
                         Tr {
                             anchors.horizontalCenter: parent.horizontalCenter
                             y: (discoveredDevicesList.height - height) / 2
@@ -3787,9 +3629,7 @@ Item {
                         }
                     }
 
-                    // Manual WiFi-scale entry — a quiet fallback for when mDNS
-                    // discovery doesn't surface the scale. Rarely needed, so it's
-                    // a low-emphasis link rather than a button next to Scan.
+                    // Manual WiFi-scale entry: rarely needed, so a low-emphasis link, not a button.
                     Tr {
                         Layout.fillWidth: true
                         key: "settings.bluetooth.addWifiScaleLink"
@@ -3808,21 +3648,9 @@ Item {
                         }
                     }
 
-                    // Scale connection log, at INFO and above.
-                    //
-                    // Matches [Refractometer] as well as [Scale]. They are separate
-                    // subsystems for QUERYING — a TDS problem and a weight problem
-                    // are different questions — but they share this screen, so the
-                    // view asks for both. That is the whole reason the filter takes a
-                    // list rather than one marker.
-                    //
-                    // [Bluetooth] joins them for the same reason it appears on the
-                    // machine panel: the adapter is beneath every device paired here,
-                    // and "the scale never appeared" with no radio line is a dead end.
-                    //
-                    // [PORTAL] is here because the panel above sends its user to this
-                    // log; a marker that is not listed never reaches the view. A user
-                    // without a PORTAL emits no such line, so nothing changes for them.
+                    // Scale connection log, at INFO and above. [Scale] and [Refractometer] are
+                    // separate subsystems sharing this screen; [Bluetooth] because the adapter
+                    // is beneath every device here; [PORTAL] because its panel sends users here.
                     SubsystemLogView {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Theme.scaled(150)

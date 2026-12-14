@@ -1,7 +1,5 @@
-// The flat-map shot-marker and top-profile Repeater delegates read this file's `root`
-// id and its projection helpers; Bound makes them statically resolvable. Each declares
-// its one injected role, `modelData`, required in the same edit -- without that, Bound
-// stops role injection and every marker loses its position at RUNTIME, silently.
+// Each delegate declares `modelData` required: without it Bound stops role injection
+// and every marker loses its position at RUNTIME, silently.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -13,7 +11,6 @@ Item {
     property bool running: true
     property bool widgetMode: false  // When true: no overlays, smaller dots
     property real topContentInset: 0  // Space reserved for the caller's info overlays.
-    // Fall back to flat when Quick3D unavailable
     property string mapShape: (!Settings.app.hasQuick3D && ScreensaverService.state.shotMapShape === "globe")
                               ? "flat" : ScreensaverService.state.shotMapShape
     property string mapTexture: ScreensaverService.state.shotMapTexture  // "dark", "bright", "satellite"
@@ -21,12 +18,11 @@ Item {
     property bool showProfiles: widgetMode ? false : ScreensaverService.state.shotMapShowProfiles
     property bool showTerminator: widgetMode ? false : ScreensaverService.state.shotMapShowTerminator
 
-    // Test mode - show user's location with a marker
+    // Test mode: a marker at the user's location
     property bool testMode: false
     property real testLatitude: 0
     property real testLongitude: 0
 
-    // Shot data from API
     property var shots: []
     property var topProfiles: []
     property int shotCount: 0
@@ -35,10 +31,8 @@ Item {
     readonly property real mapMinLon: -180
     readonly property real mapMaxLon: 180
 
-    // Globe rotation
     property real globeRotation: 0
 
-    // Globe sphere radius
     readonly property real globeRadius: 150
 
     Component.onCompleted: {
@@ -52,12 +46,11 @@ Item {
         function onShotMapDataChanged() { root.applyShotMapData(ScreensaverService.state.shotMapData) }
     }
 
-    // Globe rotation animation
     NumberAnimation on globeRotation {
         running: root.running && root.visible && root.mapShape === "globe"
         from: 0
         to: 360
-        duration: 120000  // 2 minutes per rotation
+        duration: 120000
         loops: Animation.Infinite
     }
 
@@ -70,7 +63,7 @@ Item {
         WebDebugLogger.debug("Screensaver", "ShotMapScreensaver", ["Loaded", shots.length, "shots,", topProfiles.length, "profiles"].map(String).join(" "))
     }
 
-    // Convert latitude to Web Mercator Y (normalized 0-1)
+    // Web Mercator Y, normalized 0-1
     function latToMercatorY(lat) {
         lat = Math.max(-85, Math.min(85, lat))
         var latRad = lat * Math.PI / 180
@@ -79,21 +72,20 @@ Item {
         return (maxMercN - mercN) / (2 * maxMercN)
     }
 
-    // Convert lat/lon to screen coordinates (Web Mercator projection) - for flat map
     function latLonToXY(lat, lon) {
         var x = (lon - mapMinLon) / (mapMaxLon - mapMinLon) * width
         var y = latToMercatorY(lat) * height
         return { x: x, y: y, visible: true }
     }
 
-    // Convert lat/lon to 3D sphere coordinates (static, rotation handled by parent Node)
+    // Rotation is applied by the parent Node.
     function latLonTo3D(lat, lon, radius) {
-        // Offset latitude to match texture position (empirical adjustment)
+        // Empirical offset to match the texture
         var adjustedLat = lat - 22
         var latRad = adjustedLat * Math.PI / 180
         var lonRad = lon * Math.PI / 180
 
-        // Standard spherical coordinates (Y-up)
+        // Y-up
         var x = radius * Math.cos(latRad) * Math.sin(lonRad)
         var y = radius * Math.sin(latRad)
         var z = radius * Math.cos(latRad) * Math.cos(lonRad)
@@ -101,12 +93,10 @@ Item {
         return { x: x, y: y, z: z }
     }
 
-    // Calculate opacity based on age in hours (fade over 24 hours)
     function getOpacityFromAge(ageHours) {
         return Math.max(0.2, 1 - (ageHours / 24))
     }
 
-    // Texture source based on mapTexture selection (reactive property binding)
     readonly property string textureSource: {
         if (mapTexture === "satellite") return MapAssets.imageBase + "earth_day.jpg"
         if (mapTexture === "bright") return MapAssets.imageBase + "earth_bright.png"
@@ -125,7 +115,6 @@ Item {
         anchors.fill: parent
         visible: root.mapShape === "flat"
 
-        // Map image background
         Image {
             id: mapImage
             anchors.fill: parent
@@ -134,7 +123,7 @@ Item {
             visible: status === Image.Ready
         }
 
-        // Fallback grid if images not loaded
+        // Fallback grid
         Canvas {
             id: mapCanvas
             anchors.fill: parent
@@ -164,7 +153,7 @@ Item {
             }
         }
 
-        // Dark overlay for non-bright modes to make markers pop
+        // Darkens non-bright textures so markers pop
         Rectangle {
             anchors.fill: parent
             color: "#000000"
@@ -172,7 +161,6 @@ Item {
             visible: mapImage.status === Image.Ready
         }
 
-        // Day-night terminator overlay
         Canvas {
             id: terminatorCanvas
             anchors.fill: parent
@@ -221,7 +209,6 @@ Item {
 
                 var decRad = declination * Math.PI / 180
 
-                // Generate terminator points using our Mercator projection
                 ctx.beginPath()
 
                 var firstPoint = true
@@ -257,7 +244,7 @@ Item {
             }
         }
 
-        // Shot markers (flat map)
+        // Shot markers
         Repeater {
             model: root.shots
 
@@ -304,7 +291,6 @@ Item {
             }
         }
 
-        // Test mode marker (flat)
         Item {
             id: flatTestMarker
             visible: root.testMode && root.testLatitude !== 0 && root.testLongitude !== 0
@@ -370,7 +356,7 @@ Item {
         }
     }
 
-    // ==================== 3D GLOBE VIEW (loaded only when Quick3D available) ====================
+    // ==================== 3D GLOBE VIEW ====================
     Loader {
         id: globeLoader
         anchors.fill: parent
@@ -391,7 +377,6 @@ Item {
 
     // ==================== OVERLAYS (shared for both views) ====================
 
-    // Clock display (top center)
     Text {
         id: shotMapClock
 
@@ -412,14 +397,13 @@ Item {
             interval: 1000
             running: root.showClock && root.visible
             repeat: true
-            // shotMapClock, not `parent`: Timer is a QObject with no parent of its own, so
-            // unqualified `parent` resolved to the FILE root's parent and the clock never
-            // ticked. Same defect as ScreensaverPage.qml.
+            // shotMapClock, not `parent`: a Timer has no parent of its own, so `parent`
+            // resolved to the FILE root's parent and the clock never ticked.
             onTriggered: shotMapClock.currentTime = new Date()
         }
     }
 
-    // Top profiles display (top right)
+    // Top profiles
     Column {
         anchors.top: parent.top
         anchors.right: parent.right
@@ -466,7 +450,7 @@ Item {
         }
     }
 
-    // Stats overlay (bottom left)
+    // Stats overlay
     Column {
         anchors.bottom: parent.bottom
         anchors.left: parent.left

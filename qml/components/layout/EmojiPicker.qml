@@ -18,7 +18,6 @@ Item {
 
     property int _activeCategory: 0
 
-    // Decenza SVG icons (first category)
     readonly property var decenzaCategory: ({
         name: "Decenza",
         isSvg: true,
@@ -51,7 +50,6 @@ Item {
         ]
     })
 
-    // Build all categories: Decenza SVGs + emoji from EmojiData.js
     readonly property var categories: {
         var result = [decenzaCategory]
         for (let i = 0; i < EmojiData.categories.length; i++) {
@@ -72,7 +70,7 @@ Item {
         anchors.fill: parent
         spacing: Theme.scaled(4)
 
-        // Category tabs (scrollable for many categories)
+        // Category tabs
         Flickable {
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.scaled(28)
@@ -155,7 +153,6 @@ Item {
             }
         }
 
-        // Grid of icons/emoji
         GridView {
             id: grid
             Layout.fillWidth: true
@@ -171,7 +168,7 @@ Item {
                 id: emojiCell
                 required property var modelData
 
-                // Handle both object items (SVG: {value, label}) and string items (emoji)
+                // SVG items are {value, label}; emoji items are strings.
                 readonly property string itemValue: typeof modelData === "object" ? modelData.value : modelData
                 readonly property bool isSelected: root.selectedValue === itemValue
 
@@ -193,7 +190,6 @@ Item {
                 border.color: isSelected ? Theme.primaryColor : "transparent"
                 border.width: 1
 
-                // Emoji/icon image (both SVG icons and emoji use Image now)
                 Image {
                     Accessible.ignored: true
                     anchors.centerIn: parent

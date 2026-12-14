@@ -1,14 +1,11 @@
 import QtQml
 import Decenza
 
-// One QML adapter for the native EquipmentService replica on both hosts.
-// Keep suggestion normalization here so the page and editor stay host-neutral.
+// Suggestion normalization lives here so the page and editor stay host-neutral.
 EquipmentUiBackend {
     id: root
 
-    // Dialog-local counters are intentionally simple. Prefix at the service
-    // boundary so two simultaneously instantiated pages cannot complete one
-    // another's pending editor operation.
+    // So two live pages' dialog-local counters cannot complete each other's operation.
     readonly property string serviceRequestPrefix: EquipmentService.newRequestId() + ":"
     readonly property var options: EquipmentService.options
 

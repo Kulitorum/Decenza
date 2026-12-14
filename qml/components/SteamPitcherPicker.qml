@@ -1,8 +1,7 @@
 import QtQuick
 import Decenza
 
-// The steam pitcher pills and the milk placement prompt. The Steam widget shows this
-// both as the Home row and as its compact-bar popup, so the two cannot drift.
+// Shared by the Steam widget's Home row and its compact-bar popup, so the two cannot drift.
 Column {
     id: root
 
@@ -38,7 +37,7 @@ Column {
         presets: SteamLabels.steamRow(SteamService.state.steamPitcherPresets)
         selectedIndex: SteamService.state.selectedSteamPitcherDisplayIndex
         supportLongPress: true
-        pillSuffixMaxWidth: Theme.scaled(60)  // Reserve ~"(1234g)" worth of width
+        pillSuffixMaxWidth: Theme.scaled(60)  // ~"(1234g)"
         pillSuffixVersion: root.suffixVersion
 
         // Only the selected pitcher is on the scale.
@@ -56,7 +55,6 @@ Column {
                 HomePresetActions.offerMilkSample(root.milkSurface)
         }
 
-        // Long-press a pitcher to open its settings on the steam page.
         onPresetLongPressed: function(index) {
             if (SteamLabels.isPurgePill(pills.presets[index]))
                 return

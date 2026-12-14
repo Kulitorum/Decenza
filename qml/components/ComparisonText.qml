@@ -2,11 +2,9 @@ pragma Singleton
 import QtQuick
 import Decenza
 
-// Words and numbers for ShotComparison::compare() output, for every page that shows
-// it: the comparison and the shot page. The wording is the ShotComparisonText table,
-// the same one the web pages read, translated here. Functions take the rows and
-// cells they format, so a page's own comparison map and the comparison model's both
-// work.
+// Words and numbers for ShotComparison::compare() output. The wording is the
+// ShotComparisonText table the web pages also read, translated here. Functions take the
+// rows and cells they format, so a page's own comparison map and the model's both work.
 QtObject {
     readonly property var texts: ComparisonService.texts
 

@@ -1,9 +1,6 @@
-// The save-menu and entry-card Repeater/ListView delegates read this file's
-// `libraryPanel` id; Bound makes it statically resolvable. Each declares its one
-// injected role, `modelData`, required in the same edit -- without that, Bound stops
-// role injection and the save menu and the whole library grid render blank at
-// RUNTIME, silently. (The `layer.effect` blocks read only `Theme`, a singleton, so they
-// need nothing from the pragma.)
+// Bound lets the delegates resolve `libraryPanel` statically. Each declares `modelData`
+// required: without it Bound stops role injection and the save menu and library grid
+// render blank at runtime, silently.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -20,20 +17,16 @@ Rectangle {
     property string selectedFromZone: ""
     property string selectedZoneName: ""
 
-    // Display state
     property int displayMode: 0  // 0=full, 1=compact
-    // Selection belongs to this panel instance. It must not be shared through the
-    // host singleton when native and browser clients coexist.
+    // Per panel instance, never on the host singleton: native and browser clients coexist.
     property string selectedEntryId: ""
     property var pendingOperations: ({})
 
-    // Type filters (all on by default)
     property bool showItems: true
     property bool showZones: true
     property bool showLayouts: true
     property bool showThemes: true
 
-    // Type of the currently selected entry ("item", "zone", "layout", "theme", or "")
     readonly property string selectedEntryType: {
         var entry = selectedEntryId ? findEntry(LibraryService.localEntries, selectedEntryId) : null
         return entry ? entry.type || "" : ""
@@ -66,7 +59,7 @@ Rectangle {
         anchors.margins: Theme.scaled(8)
         spacing: Theme.scaled(6)
 
-        // Header with display mode toggles
+        // Header
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.scaled(6)
@@ -78,7 +71,6 @@ Rectangle {
                 Layout.fillWidth: true
             }
 
-            // Full preview (grid) mode button
             StyledIconButton {
                 implicitWidth: Theme.scaled(28)
                 implicitHeight: Theme.scaled(28)
@@ -90,7 +82,6 @@ Rectangle {
                 onClicked: libraryPanel.displayMode = 0
             }
 
-            // Compact list mode button
             StyledIconButton {
                 implicitWidth: Theme.scaled(28)
                 implicitHeight: Theme.scaled(28)
@@ -282,7 +273,7 @@ Rectangle {
 
                 Image {
                     anchors.centerIn: parent
-                    source: "qrc:/icons/cross-filled.svg"  // Delete
+                    source: "qrc:/icons/cross-filled.svg"
                     sourceSize.width: Theme.scaled(14)
                     sourceSize.height: Theme.scaled(14)
 
@@ -389,7 +380,6 @@ Rectangle {
             }
         }
 
-        // Library entries list
         ListView {
             id: libraryList
             Layout.fillWidth: true
@@ -425,8 +415,7 @@ Rectangle {
                     libraryPanel.selectedEntryId = entryCard.modelData.id || ""
                 }
                 onDoubleClicked: {
-                    // Same selection and apply path as the toolbar, so zone validation
-                    // and correlated host writes stay unified.
+                    // The toolbar's apply path, so zone validation and request correlation stay shared.
                     libraryPanel.selectedEntryId = entryCard.modelData.id || ""
                     libraryPanel.applySelected()
                 }
@@ -523,7 +512,6 @@ Rectangle {
 
     StatusToast { id: libraryToast; parent: Overlay.overlay; durationMs: 3000 }
 
-    // Delete confirmation dialog
     DecenzaDialog {
         id: deleteConfirm
         anchors.centerIn: parent
