@@ -17,28 +17,15 @@
 
 namespace {
 
-// The profile a flow-calibration tool acts on: the explicit `profileFilename`
-// argument, else the active profile. Shared by the flow_calibration verbs so
-// the three cannot disagree about what "the current profile" means — they must
-// resolve identically or a caller can read one profile's value and write another's.
+// Shared so a flow-calibration verb cannot read one profile's value and write
+// another's.
 //
-// The existence check is the point of the helper, not a nicety. The per-profile
-// calibration map is keyed by whatever string it is handed, and nothing downstream
-// validates: setProfileFlowCalibration() rejects only an empty name and an
-// out-of-range number. So a filename that does not resolve — a title instead of a
-// filename, or the ".json" form that baseProfileName() never returns — writes an
-// entry no reader will ever look up, reports success, and then persists across
-// restarts and through settings export/import while the machine keeps using the
-// real key. Failing loudly here is the only place that catches it; every other
-// profile-taking tool (profiles_delete, profiles_rename, profiles_set_active)
-// already guards the same way.
+// The existence check is the point: the calibration map is keyed by whatever
+// string it is handed, so a title or a ".json" filename would write a persisting
+// entry no reader ever looks up, and report success.
 //
-// `requireExists` is false for action=clear alone: REMOVING a key that
-// names a missing profile is the one operation that should still work, because
-// that is how an orphan written before this check existed gets cleaned up. Reading
-// or writing one is always a mistake.
-//
-// Returns empty on failure with `error` set to the caller-facing reason.
+// `requireExists` is false for action=clear alone, which is how an orphan entry
+// gets cleaned up.
 QString resolveFlowCalProfile(const QJsonObject& args, ProfileManager* profileManager,
                               QString& error, bool requireExists = true)
 {
@@ -50,7 +37,6 @@ QString resolveFlowCalProfile(const QJsonObject& args, ProfileManager* profileMa
         return QString();
     }
     // A null ProfileManager (test harnesses) leaves nothing to validate against.
-    // Resolve without the check rather than refusing every call.
     if (requireExists && profileManager && !profileManager->profileExists(filename)) {
         error = QStringLiteral("Profile not found: ") + filename
               + QStringLiteral(" (expected a filename without the .json extension)");
@@ -65,7 +51,6 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
                           ProfileManager* profileManager, MainController* mainController,
                           Settings* settings)
 {
-    // machine_wake
     registry->registerTool(
         "machine_wake",
         "Wake the machine from sleep mode",
@@ -85,7 +70,6 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
         },
         "control", McpTierCore);
 
-    // machine_sleep
     registry->registerTool(
         "machine_sleep",
         "Put the machine to sleep",
@@ -109,8 +93,7 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
         },
         "control", McpTierCore);
 
-    // machine_start — one tool, four operations. The readiness guard the four used
-    // to repeat verbatim lives once, here.
+    // machine_start
     auto startGuard = [device, machineState](QJsonObject& result) -> bool {
         if (!device || !device->isConnected()) {
             result["error"] = "Machine not connected";
@@ -183,7 +166,6 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
         McpTierCore,
         QStringLiteral("Which operation to start"));
 
-    // machine_stop
     registry->registerTool(
         "machine_stop",
         "Stop the current operation (espresso, steam, hot water, or flush)",
@@ -196,15 +178,9 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
                 result["error"] = "Machine not connected";
                 return result;
             }
-            // "In progress" means the machine is RUNNING an operation, which
-            // is not the same as liquid moving. isFlowing() excludes espresso
-            // preheat, Ending, and every non-flowing steam substate — so a
-            // stop during preheat used to be refused with "no operation in
-            // progress" while the machine went right on to pour a shot the
-            // caller had explicitly asked to abort. That is the one moment a
-            // stop is most likely to be wanted and most likely to be
-            // automated. requestIdle() is safe from any state (it just asks
-            // for Idle), so gate on the operation phases instead.
+            // isOperating(), not isFlowing(): the latter excludes espresso
+            // preheat, Ending and non-flowing steam substates, exactly when a
+            // stop is most wanted. requestIdle() is safe from any state.
             if (!machineState || !machineState->isOperating()) {
                 result["error"] = "No operation in progress";
                 return result;
@@ -216,7 +192,6 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
         },
         "control", McpTierCore);
 
-    // machine_skip_frame
     registry->registerTool(
         "machine_skip_frame",
         "Skip to the next profile frame during espresso extraction",
@@ -240,7 +215,6 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
         },
         "control", McpTierCore);
 
-    // backup_now
     registry->registerTool(
         "backup_now",
         "Start a background backup of the database, settings, profiles, and media. "
@@ -266,9 +240,8 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
         },
         "control", McpTierNiche);
 
-    // reset_saw_learning — two verbs, and they stay verbs rather than "one tool
-    // whose optional argument decides how much it erases". An omitted argument that
-    // means "wipe everything" is the wrong default for an irreversible tool.
+    // reset_saw_learning — two verbs, because an omitted argument meaning "wipe
+    // everything" is the wrong default for an irreversible tool.
     const QVector<McpToolAction> sawActions{
         McpRegistryHelpers::syncAction("all", "settings",
         [settings](const QJsonObject&) -> QJsonObject {
@@ -299,16 +272,9 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
                 return result;
             }
             QString scale = args["scaleType"].toString();
-            // Default to the scale actually serving, matching what the shot engine learns
-            // under and what the Calibration tab shows. Defaulting to the saved primary
-            // would silently clear a pool the user is not using.
-            //
-            // Ask SettingsCalibration directly rather than rehydrating the rule here.
-            // This used to be two hand-rolled fallbacks, and the second one —
-            // settings->scaleType() — did NOT normalize, so a legacy display name
-            // surviving migration would clear "<profile>::Decent Scale" while the learner
-            // writes "<profile>::decent", reporting success having cleared nothing. It
-            // was also echoed verbatim to the model in result["scaleType"] below.
+            // Default to the scale actually serving, as the shot engine learns under
+            // it; the saved primary would clear a pool the user is not using.
+            // currentScaleType() also normalizes ("decent", never "Decent Scale").
             if (scale.isEmpty()) scale = settings->calibration()->currentScaleType();
             settings->calibration()->resetSawLearningForProfile(filename, scale);
             result["success"] = true;
@@ -337,9 +303,7 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
         McpTierStandard,
         QStringLiteral("How much to erase"));
 
-    // flow_calibration — read, hand-set and clear one profile's multiplier. These
-    // three were already documented as a set (each old description had to explain
-    // the other two), so one tool with three verbs is what they always were.
+    // flow_calibration
     const QVector<McpToolAction> flowCalActions{
         McpRegistryHelpers::syncAction("get", "read",
         [settings, profileManager](const QJsonObject& args) -> QJsonObject {
@@ -351,11 +315,8 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
             SettingsCalibration* calibration = settings->calibration();
 
             if (args["allProfiles"].toBool()) {
-                // Whole-map listing. Deliberately does NOT resolve or validate a
-                // profile name: this is the branch a caller reaches for when it does
-                // not know the names, and it is also the only place an ORPHAN entry
-                // is visible — a key written before resolveFlowCalProfile() started
-                // rejecting unknown names, which no reader will ever look up.
+                // Deliberately does NOT validate a profile name: the only place
+                // an ORPHAN entry (a key no reader looks up) is visible.
                 const QJsonObject map = calibration->allProfileFlowCalibrations();
                 const bool listAutoOn = calibration->autoFlowCalibration();
                 QJsonArray profiles;
@@ -401,11 +362,9 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
                 result["error"] = resolveError;
                 return result;
             }
-            // profileFlowCalibration() returns 0.0 for "not stored" — unlike
-            // hasProfileFlowCalibration(), which reports false whenever auto
-            // calibration is off, even with a value on disk. Report the stored
-            // fact and the auto-calibration switch separately so a caller can
-            // tell "never learned" from "learned but currently ignored".
+            // profileFlowCalibration(), not hasProfileFlowCalibration(), which
+            // reports false whenever auto calibration is off, so a caller can tell
+            // "never learned" from "learned but currently ignored".
             const double perProfile = calibration->profileFlowCalibration(filename);
             const bool hasPerProfile = perProfile > 0.0;
             const bool autoOn = calibration->autoFlowCalibration();
@@ -422,16 +381,10 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
             result["pendingAutoCalShots"] = pending;
             result["autoCalBatchSize"] = static_cast<int>(SettingsCalibration::kFlowCalBatchSize);
 
-            // Consecutive shots that produced NO ideal, and why the last one
-            // didn't. Without this, "0 of 5 collected" is the answer for a
-            // brand-new profile AND for one being rejected every single shot and
-            // always will be — and it reads as "keep pulling shots", which is
-            // exactly wrong for the second. That sentence sent the #1872
-            // reporter looking in the wrong place.
-            // Only while auto calibration is ON. With it off nothing is
-            // accumulating, so a stale count from an earlier session would be
-            // reported as if it were live — and the prose below omits it in that
-            // branch, so the fields and the sentence would disagree.
+            // Consecutive shots that produced NO ideal: otherwise "0 of 5
+            // collected" reads as "keep pulling shots" for a profile rejected
+            // every shot (#1872). Only while auto calibration is ON, when it is
+            // live.
             const int rejected = autoOn ? calibration->flowCalRejectedShots(filename) : 0;
             if (autoOn) {
                 result["rejectedShotsSinceLastIdeal"] = rejected;
@@ -440,10 +393,8 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
                         calibration->flowCalLastRejectionReason(filename);
             }
 
-            // One plain-language reading of the four flags above. An LLM asked "what is
-            // this profile's calibration doing?" otherwise has to re-derive the
-            // per-profile/global/auto interaction from the parts, and the inert case
-            // (a stored value with auto off) is the one it gets wrong.
+            // One plain-language reading of the flags above: an LLM re-deriving it
+            // gets the inert case (stored value, auto off) wrong.
             QString state;
             if (!autoOn) {
                 state = hasPerProfile
@@ -492,9 +443,8 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
                 return result;
             }
             const double multiplier = args["multiplier"].toDouble();
-            // Pre-checked here purely so the refusal can say WHY. setProfileFlowCalibration
-            // enforces the same bounds and returns false; that bool alone reaches the caller
-            // as an unexplained failure.
+            // Pre-checked so the refusal can say WHY; setProfileFlowCalibration
+            // enforces the same bounds with a bare false.
             if (multiplier < SettingsCalibration::kProfileFlowCalMin
                 || multiplier > SettingsCalibration::kProfileFlowCalMax) {
                 result["error"] = QString("multiplier %1 is outside the accepted range %2-%3")
@@ -555,9 +505,7 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
                 result["error"] = resolveError;
                 return result;
             }
-            // Reported rather than treated as an error: clearing an already-clear
-            // profile is not a failure, but a caller that believed it was removing
-            // something should be able to tell that nothing was there.
+            // Clearing an already-clear profile is not a failure, but is reported.
             const bool hadCalibration =
                 settings->calibration()->profileFlowCalibration(filename) > 0.0;
             settings->calibration()->clearProfileFlowCalibration(filename);
@@ -586,7 +534,6 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
         }}},
         flowCalActions);
 
-    // apply_theme
     registry->registerTool(
         "apply_theme",
         "Apply a preset theme. Built-in themes: 'Default Dark', 'Default Light'. "
@@ -621,8 +568,8 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
         },
         "settings", McpTierNiche);
 
-    // mqtt — connect / disconnect / publish_discovery. Tier niche: a Home Assistant
-    // bridge is not what a client should be shown first when the list is long.
+    // mqtt is niche: a Home Assistant bridge is not what a client should be
+    // shown first when the list is long.
     const QVector<McpToolAction> mqttActions{
         McpRegistryHelpers::syncAction("connect", "control",
         [mainController](const QJsonObject&) -> QJsonObject {
@@ -650,16 +597,9 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
             }
             MqttClient* mqtt = mainController->mqttClient();
             if (!mqtt->isConnected()) {
-                // Already in the requested state. Success, not an error — asking
-                // to disconnect something already disconnected got what it asked
-                // for. But it must be DISTINGUISHABLE from a disconnect that ran,
-                // so the no-op is a field, not just a change of wording. This
-                // used to return a bare `message` and neither `success` nor
-                // `error`, which is a third state a model cannot classify.
-                //
-                // action=publish_discovery treats the same state as an error, and
-                // that is deliberate: it cannot do its job without a connection,
-                // whereas the job here is already done.
+                // Success, distinguishable by a field from a disconnect that ran.
+                // publish_discovery treats this state as an error deliberately: it
+                // cannot do its job without a connection.
                 result["success"] = true;
                 result["alreadyDisconnected"] = true;
                 result["message"] = "Already disconnected from MQTT broker";

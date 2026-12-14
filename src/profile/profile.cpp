@@ -17,29 +17,17 @@
 #include <algorithm>
 #include <cmath>
 
-// Convert a JSON value that may be string or number to double (de1app encodes
-// numbers as strings). Public — the ProfileManager catalog scan shares it.
+// de1app encodes numbers as strings.
 double profileJsonToDouble(const QJsonValue& val, double defaultVal) {
     if (val.isString()) {
         bool ok;
         double d = val.toString().toDouble(&ok);
         if (!ok) {
-            // Deliberately warns for an EMPTY string too, and that is not an
-            // oversight — an earlier revision of #1658 muted empty strings here
-            // to kill log noise, which was wrong and dangerous. This function
-            // has no idea which key it is reading, and for most of them the
-            // default it fabricates is not zero: see nonZeroDefaultKeys() below.
-            // "target_weight":"" would have become 36 g with stop-at-weight
-            // silently ON, "seconds":"" a fabricated 30-second frame — and
-            // ProfileFrame::toJson always re-emits a number, so the fabrication
-            // then PERSISTS with nothing recording that it was invented. The
-            // two comments in jsonParityErrors() below already spell out this
-            // exact hazard.
-            //
-            // The inapplicable-field case that motivated the noise complaint
-            // (a pressure frame carrying "flow":"") is silenced at its call
-            // site in ProfileFrame::fromJson, which knows the frame's pump and
-            // can tell "doesn't apply" from "lost".
+            // Warns for an EMPTY string too (#1658): most keys' default is not zero
+            // (nonZeroDefaultKeys()), so "target_weight":"" becomes 36 g with
+            // stop-at-weight ON, and ProfileFrame::toJson then persists the invented
+            // number. The inapplicable case (a pressure frame's "flow":"") is
+            // silenced in ProfileFrame::fromJson, which knows the pump.
             DIAG_WARN(PROFILES, "Profile") << "profileJsonToDouble: failed to parse string" << val.toString() << "- using default" << defaultVal;
         }
         return ok ? d : defaultVal;
@@ -48,17 +36,10 @@ double profileJsonToDouble(const QJsonValue& val, double defaultVal) {
 }
 
 bool profileJsonToBool(const QJsonValue& val, bool defaultVal, bool* ok) {
-    // The boolean twin of profileJsonToDouble, and needed for the same reason:
-    // de1app and Decaid encode flags as "1"/"0" strings, and
-    // QJsonValue::toBool() returns its DEFAULT for anything that is not a real
-    // JSON bool. So `"1"` read with .toBool(false) silently yields false — the
-    // flag is not misread, it is destroyed, and the value that replaces it is
-    // indistinguishable from the profile never having set it.
-    //
-    // `ok` reports whether the value was interpretable as a truth value at all.
-    // Callers that are COMPARING two values must check it: letting an
-    // uninterpretable value fall back to a default is precisely how the parity
-    // audit compared "1" against false and certified them equal.
+    // de1app and Decaid encode flags as "1"/"0", and QJsonValue::toBool() returns
+    // its default for any non-bool, so "1" read with .toBool(false) is false.
+    // `ok` is false for a value that is no truth value at all; a caller COMPARING
+    // two values must check it, or "1" compares equal to false.
     if (ok) *ok = true;
     if (val.isBool()) return val.toBool();
     if (val.isDouble()) return !qFuzzyIsNull(val.toDouble());
@@ -78,20 +59,13 @@ static double jsonToDouble(const QJsonValue& val, double defaultVal = 0.0) {
     return profileJsonToDouble(val, defaultVal);
 }
 
-// Every top-level key Profile models (reads and/or writes). Anything outside this
-// set is retained verbatim in m_unknownKeys and re-emitted, so a Decenza save does
-// not strip keys another DE1 app authored. Add a key here when Profile starts
-// modelling it — otherwise it would be both parsed AND echoed from the passthrough.
+// Every top-level key Profile models. Anything else is kept in m_unknownKeys and
+// re-emitted, so a save does not strip another DE1 app's keys; a newly modelled key
+// must be added, or it is both parsed AND echoed.
 //
-// THE INVERSE ALSO HOLDS, and is the less obvious half: a key Profile has STOPPED
-// modelling must STAY listed. This set is the passthrough's exclusion list, so
-// membership is what makes a key get dropped — delist it and every stored instance
-// is captured into m_unknownKeys and re-emitted forever, which is the opposite of
-// removing it. `recipe` is exactly that case: nothing reads or writes it any more,
-// and its entry below is load-bearing rather than dead. It is one string, and it is
-// what makes a straggler — an old share code, a restored backup, a device that
-// skipped a release — drop its block on the next save instead of carrying it
-// permanently. Do not tidy it away.
+// A key Profile has STOPPED modelling must STAY listed: membership is what drops it.
+// `recipe` is that case: its entry makes a straggler (an old share code, a restored
+// backup) drop its block on the next save. Do not tidy it away.
 static const QSet<QString> kKnownProfileKeys = {
     QStringLiteral("title"), QStringLiteral("author"), QStringLiteral("notes"),
     QStringLiteral("profile_notes"), QStringLiteral("beverage_type"), QStringLiteral("version"),
@@ -113,19 +87,14 @@ static const QSet<QString> kKnownProfileKeys = {
     QStringLiteral("pressure_end"), QStringLiteral("flow_profile_hold"),
     QStringLiteral("flow_profile_hold_time"), QStringLiteral("flow_profile_decline"),
     QStringLiteral("flow_profile_decline_time"),
-    // NOTE: "reference_file", "lang", "hidden", "changes_since_last_espresso" and
-    // "is_recipe_mode" are all deliberately ABSENT from this set. Profile does not
-    // model any of them, so listing them here would exclude them from the
-    // m_unknownKeys passthrough while toJsonObject() overwrote them with constants
-    // — silently destroying a foreign profile's state on every save (a de1app
-    // profile marked "hidden":"1" came back visible). Left unlisted, they survive
-    // verbatim and toJsonObject() only supplies a default when the source had none.
-    // "version" IS listed on purpose: we genuinely author v2 and must not echo back
-    // a version claim for semantics we did not write.
+    // Deliberately ABSENT: "reference_file", "lang", "hidden",
+    // "changes_since_last_espresso", "is_recipe_mode". Listed, they would skip the
+    // passthrough and toJsonObject() would overwrite them with constants ("hidden":"1"
+    // would come back visible).
+    // "version" IS listed: we author v2 and must not echo another version claim.
 };
 
-// Generate frames for simple pressure profile (settings_2a)
-// Based on de1app's pressure_to_advanced_list()
+// settings_2a; de1app's pressure_to_advanced_list().
 static QVector<ProfileFrame> generatePressureProfileFrames(
     double preinfusionTime, double preinfusionFlowRate, double preinfusionStopPressure,
     double holdTime, double espressoPressure,
@@ -136,22 +105,13 @@ static QVector<ProfileFrame> generatePressureProfileFrames(
 {
     QVector<ProfileFrame> frames;
 
-    // Caller supplies the four temperatures already resolved — including
-    // de1app's rule that temp stepping OFF means all four equal
-    // espresso_temperature. See regenerateSimpleFrames(), which is the one place
-    // that rule lives.
+    // The caller resolves the four temperatures (stepping OFF = all equal
+    // espresso_temperature).
 
-    // Preinfusion frame(s) (flow pump, exit on pressure_over).
-    //
     // de1app computes both frame lengths BEFORE testing anything, and emits each
-    // frame on its own `> 0` check (profile.tcl:19-56). With temp stepping on it
-    // sets first_frame_len to temp_bump_time_seconds UNCONDITIONALLY, so a
-    // profile with preinfusion_time 0 still gets a 2-second boost frame.
-    //
-    // Gating the whole block on `preinfusionTime > 0` therefore dropped that
-    // frame: Steam_only and "e61 classic at 9 bar" both carry preinfusion_time 0
-    // with stepping on, and de1app brews 3 frames there where we brewed 2 —
-    // skipping a 2-second flow phase entirely.
+    // frame on its own `> 0` check (profile.tcl:19-56). With stepping on the boost
+    // length is set UNCONDITIONALLY, so preinfusion_time 0 still gets a boost frame
+    // (Steam_only and "e61 classic at 9 bar": de1app brews 3 frames there).
     double firstFrameLen = 0.0;
     double secondFrameLen = preinfusionTime;
     if (tempStepsEnabled) {
@@ -160,7 +120,6 @@ static QVector<ProfileFrame> generatePressureProfileFrames(
         if (secondFrameLen < 0) secondFrameLen = 0;
     }
 
-    // Temp boost frame at temp0 (no flow exit)
     if (firstFrameLen > 0) {
         ProfileFrame boost;
         boost.name = "preinfusion temp boost";
@@ -175,11 +134,9 @@ static QVector<ProfileFrame> generatePressureProfileFrames(
         boost.exitIf = true;
         boost.exitType = "pressure_over";
         boost.exitPressureOver = preinfusionStopPressure;
-        // exitFlowOver = 0 (default) - no flow exit during temp boost
         frames.append(boost);
     }
 
-    // Preinfusion frame at temp1 (with flow exit)
     if (secondFrameLen > 0) {
         ProfileFrame preinfusion;
         preinfusion.name = "preinfusion";
@@ -198,7 +155,6 @@ static QVector<ProfileFrame> generatePressureProfileFrames(
         frames.append(preinfusion);
     }
 
-    // Rise and hold frame (pressure pump)
     if (holdTime > 0) {
         if (holdTime > 3) {
             ProfileFrame rise;
@@ -240,10 +196,8 @@ static QVector<ProfileFrame> generatePressureProfileFrames(
         frames.append(hold);
     }
 
-    // Decline frame (pressure pump, smooth transition)
     if (declineTime > 0) {
-        // Match de1app: add forced rise before decline when hold was short (< 3s after
-        // possible decrement) and decline is long enough to split off 3s
+        // As de1app: a hold over 3s has already lost the rise's 3s here.
         if (holdTime < 3 && declineTime > 3) {
             ProfileFrame rise;
             rise.name = ProfileFrame::kForcedRiseName;
@@ -256,7 +210,6 @@ static QVector<ProfileFrame> generatePressureProfileFrames(
             rise.seconds = 3.0;
             rise.volume = 0;
             rise.exitIf = false;
-            // Limited, same as the rise in the hold branch above.
             if (maximumFlow > 0) {
                 rise.maxFlowOrPressure = maximumFlow;
                 rise.maxFlowOrPressureRange = maximumFlowRange;
@@ -284,7 +237,6 @@ static QVector<ProfileFrame> generatePressureProfileFrames(
         frames.append(decline);
     }
 
-    // Add empty frame if no frames were created
     if (frames.isEmpty()) {
         DIAG_WARN(PROFILES, "Profile") << "generatePressureProfileFrames: all time parameters are zero, adding empty fallback frame";
         ProfileFrame empty;
@@ -303,8 +255,7 @@ static QVector<ProfileFrame> generatePressureProfileFrames(
     return frames;
 }
 
-// Generate frames for simple flow profile (settings_2b)
-// Based on de1app's flow_to_advanced_list()
+// settings_2b; de1app's flow_to_advanced_list().
 static QVector<ProfileFrame> generateFlowProfileFrames(
     double preinfusionTime, double preinfusionFlowRate, double preinfusionStopPressure,
     double holdTime, double flowHold,
@@ -315,14 +266,7 @@ static QVector<ProfileFrame> generateFlowProfileFrames(
 {
     QVector<ProfileFrame> frames;
 
-    // Temperatures arrive already resolved — see the note in
-    // generatePressureProfileFrames() and regenerateSimpleFrames().
-
-    // Preinfusion frame(s). Identical structure to the pressure builder, and
-    // identical de1app source (flow_to_advanced_list, profile.tcl:212-275):
-    // both lengths are computed before any test, and each frame has its own
-    // `> 0` check, so temp stepping produces a boost frame even at
-    // preinfusion_time 0.
+    // Same preinfusion structure as the pressure builder (profile.tcl:212-275).
     double firstFrameLen = 0.0;
     double secondFrameLen = preinfusionTime;
     if (tempStepsEnabled) {
@@ -331,13 +275,11 @@ static QVector<ProfileFrame> generateFlowProfileFrames(
         if (secondFrameLen < 0) secondFrameLen = 0;
     }
 
-    // Temp boost frame at temp0 (no flow exit)
     if (firstFrameLen > 0) {
         ProfileFrame boost;
-        // "preinfusion boost", NOT the pressure builder's "preinfusion temp
-        // boost" — de1app really does name this frame differently in its two
-        // builders (profile.tcl:38 vs :233). Unifying them looks like tidying
-        // and silently renamed the frame on 5 shipped flow built-ins.
+        // Not the pressure builder's "preinfusion temp boost": de1app names it
+        // differently in its two builders (profile.tcl:38 vs :233). Unifying them
+        // would rename the frame on 5 shipped flow built-ins.
         boost.name = "preinfusion boost";
         boost.temperature = temp0;
         boost.sensor = "coffee";
@@ -350,11 +292,9 @@ static QVector<ProfileFrame> generateFlowProfileFrames(
         boost.exitIf = true;
         boost.exitType = "pressure_over";
         boost.exitPressureOver = preinfusionStopPressure;
-        // exitFlowOver = 0 (default) - no flow exit during temp boost
         frames.append(boost);
     }
 
-    // Preinfusion frame at temp1 (no flow exit for flow profiles)
     if (secondFrameLen > 0) {
         ProfileFrame preinfusion;
         preinfusion.name = "preinfusion";
@@ -369,11 +309,10 @@ static QVector<ProfileFrame> generateFlowProfileFrames(
         preinfusion.exitIf = true;
         preinfusion.exitType = "pressure_over";
         preinfusion.exitPressureOver = preinfusionStopPressure;
-        // exitFlowOver = 0 (default) - flow profiles don't use flow exit
+        // No exitFlowOver, unlike the pressure builder.
         frames.append(preinfusion);
     }
 
-    // Hold frame (flow pump)
     if (holdTime > 0) {
         ProfileFrame hold;
         hold.name = "hold";
@@ -394,7 +333,6 @@ static QVector<ProfileFrame> generateFlowProfileFrames(
         frames.append(hold);
     }
 
-    // Decline frame (flow pump, smooth transition)
     // de1app: decline is only generated when holdTime > 0 (not declineTime > 0)
     if (holdTime > 0) {
         ProfileFrame decline;
@@ -415,7 +353,6 @@ static QVector<ProfileFrame> generateFlowProfileFrames(
         frames.append(decline);
     }
 
-    // Add empty frame if no frames were created
     if (frames.isEmpty()) {
         DIAG_WARN(PROFILES, "Profile") << "generateFlowProfileFrames: all time parameters are zero, adding empty fallback frame";
         ProfileFrame empty;
@@ -435,8 +372,7 @@ static QVector<ProfileFrame> generateFlowProfileFrames(
 }
 
 QString Profile::editorType() const {
-    // Derived from title + profileType — matches de1app behavior.
-    // Title check first (D-Flow/A-Flow), then profileType, then advanced fallback.
+    // Matches de1app: the title prefix wins over profileType.
     QString t = m_title.startsWith(QLatin1Char('*')) ? m_title.mid(1) : m_title;
     if (t.startsWith(QStringLiteral("D-Flow"), Qt::CaseInsensitive))
         return QStringLiteral("dflow");
@@ -449,25 +385,17 @@ QString Profile::editorType() const {
     return QStringLiteral("advanced");
 }
 
-// Canonical DE1 v2 profile serialization. Single source of truth for every
-// Decenza profile JSON — on-disk, exported, share-code, AND the Visualizer
-// upload (which delegates here). One format, validated across Decenza, Decaid,
-// and Visualizer:
-//   - numeric values are string-encoded (matches de1app / tablet / Visualizer / Decaid);
-//   - the ecosystem-required keys tank_temperature + target_volume_count_start are
-//     always present (Decaid's Profile.fromJson hard-rejects a profile without them);
-//   - the standard DE1 v2 metadata (type/lang/hidden/reference_file/changes_since_last_espresso);
-//   - steps are never empty (simple settings_2a/2b profiles are materialized before emit).
-// Decenza-only keys (mode, temperature_presets, the settings_2a block, recipe,
-// read_only) are additive and ignored by apps that don't understand them.
+// The one profile JSON format: on-disk, export, share code AND the Visualizer
+// upload. Numbers are string-encoded (de1app / Visualizer / Decaid);
+// tank_temperature and target_volume_count_start are always present (Decaid's
+// Profile.fromJson rejects a profile without them); steps are never empty.
+// Decenza-only keys are additive and ignored by apps that don't know them.
 QJsonObject Profile::toJsonObject() const {
-    // Precision policy lives in profilejson.h — do not inline magic decimal counts
-    // here; a field encoded below its editor's resolution silently changes the shot.
+    // Precision lives in profilejson.h: a field encoded below its editor's
+    // resolution silently changes the shot on save→reload.
     auto num = [](double v, int prec) { return QJsonValue(ProfileJson::enc(v, prec)); };
 
-    // Unmodelled keys from the source profile go in FIRST so every canonical key
-    // below overwrites them — the passthrough preserves foreign data without ever
-    // letting a stale value shadow one Decenza actually manages.
+    // Unmodelled keys first, so a stale copy never shadows a canonical key below.
     QJsonObject obj = m_unknownKeys;
     obj["title"] = m_title;
     obj["author"] = m_author;
@@ -475,69 +403,49 @@ QJsonObject Profile::toJsonObject() const {
     obj["beverage_type"] = m_beverageType;
     obj["version"] = QStringLiteral("2");
     obj["legacy_profile_type"] = m_profileType;
-    // Precision must not be below what the editors let a user set, or a
-    // save→reload cycle silently changes the shot. target weight/volume are
-    // 0.1-resolution in ProfileEditorPage; limiter ranges are 0.01.
     obj["target_weight"] = num(m_targetWeight, ProfileJson::TargetMass);
     obj["target_volume"] = num(m_targetVolume, ProfileJson::TargetMass);
     obj["espresso_temperature"] = num(m_espressoTemperature, ProfileJson::Temperature);
     obj["maximum_pressure"] = num(m_maximumPressure, ProfileJson::Pressure);
     obj["maximum_flow"] = num(m_maximumFlow, ProfileJson::Flow);
     obj["minimum_pressure"] = num(m_minimumPressure, ProfileJson::Pressure);
-    // flow_profile_minimum_pressure is de1app's spelling of the SAME field, and
-    // it is NOT re-derived from m_minimumPressure here. Writing the canonical
-    // value over the alias destroyed de1app's real setting in 3 shipped
-    // built-ins (6 bar overwritten with 0), because in those the ALIAS is the
-    // populated side. It rides through as a passthrough key instead.
-    //
-    // (An earlier revision of this comment also described re-deriving it "only
-    // when the source actually had it". No code ever did that, and the sentence
-    // read as a prescription to restore — hence this note.)
-    //
-    // flow_profile_preinfusion / _preinfusion_time get the same treatment for a
-    // different reason. They LOOK like aliases of preinfusion_flow_rate /
-    // preinfusion_time and are not: they are de1app's flow-editor (settings_2b)
-    // values versus the pressure-editor (settings_2a) ones, which is why the Tcl
-    // reader's regex carries an explicit \b guard to stop one matching the
-    // other. Of the 62 built-ins carrying both pairs, flow_profile_preinfusion_time
-    // differs from preinfusion_time in 61 and flow_profile_preinfusion differs
-    // from preinfusion_flow_rate in 19 — so at least one of the pair differs
-    // almost everywhere, correctly. Re-deriving them would overwrite the flow
-    // editor's settings with the pressure editor's across the corpus. Left as
-    // passthrough until the direction is settled.
+    // NOT re-derived here; these ride through the passthrough.
+    // flow_profile_minimum_pressure is de1app's alias of minimum_pressure, and in 3
+    // shipped built-ins the ALIAS is the populated side (6 bar would become 0).
+    // flow_profile_preinfusion / _preinfusion_time look like aliases of
+    // preinfusion_flow_rate / _time but are the flow editor's (settings_2b) values
+    // (De1AppTcl::extractValue matches whole keys at brace depth 0, so one never reads
+    // as the other). Of 62 built-ins carrying both pairs, the _time differs in 61 and
+    // the rate in 19, so re-deriving would overwrite the flow editor's settings. Left
+    // alone until the direction is settled.
     obj["tank_desired_water_temperature"] = num(m_tankDesiredWaterTemperature, ProfileJson::TankTemp);
-    // tank_temperature: ecosystem-standard alias required by Decaid.
+    // Alias required by Decaid.
     obj["tank_temperature"] = obj["tank_desired_water_temperature"];
     obj["maximum_flow_range_advanced"] = num(m_maximumFlowRangeAdvanced, ProfileJson::Limiter);
     obj["maximum_pressure_range_advanced"] = num(m_maximumPressureRangeAdvanced, ProfileJson::Limiter);
     obj["number_of_preinfuse_frames"] = QString::number(m_preinfuseFrameCount);
-    // target_volume_count_start: ecosystem-standard alias required by Decaid.
+    // Alias required by Decaid.
     obj["target_volume_count_start"] = obj["number_of_preinfuse_frames"];
     obj["has_recommended_dose"] = m_hasRecommendedDose;
     obj["recommended_dose"] = num(m_recommendedDose, ProfileJson::Weight);
     obj["mode"] = (m_mode == Mode::DirectControl) ? "direct" : "frame_based";
 
-    // Standard DE1 v2 metadata (de1app / tablet / Visualizer). `type` is derived
-    // from the profile type, matching de1app's convention.
+    // Standard DE1 v2 metadata, as de1app writes it.
     if (m_profileType == "settings_2a")
         obj["type"] = QStringLiteral("pressure");
     else if (m_profileType == "settings_2b")
         obj["type"] = QStringLiteral("flow");
     else
         obj["type"] = QStringLiteral("advanced");
-    // Preserve the source profile's language (via m_unknownKeys); only default it
-    // when absent. A Korean-authored profile must not come back tagged "en".
+    // Default only when absent: a Korean-authored profile must not come back "en".
     if (!obj.contains("lang")) obj["lang"] = QStringLiteral("en");
     if (!obj.contains("hidden")) obj["hidden"] = QStringLiteral("0");
-    // Only synthesize when absent — an imported profile's own reference_file
-    // (preserved via m_unknownKeys) is more accurate than our title.
+    // An imported profile's own reference_file beats our title.
     if (!obj.contains("reference_file")) obj["reference_file"] = m_title;
     if (!obj.contains("changes_since_last_espresso")) obj["changes_since_last_espresso"] = QString();
 
-    // Simple profile parameters. Emitted for EVERY profile type, matching de1app
-    // (which writes them unconditionally) and symmetric with fromJson, which also
-    // reads them unconditionally. Gating this on settings_2a/2b destroyed these
-    // keys on 58+ advanced built-ins the first time they were re-serialized.
+    // Emitted for EVERY profile type, as de1app writes and fromJson reads them.
+    // Gating on settings_2a/2b would destroy these keys on 58+ advanced built-ins.
     {
         obj["preinfusion_time"] = num(m_preinfusionTime, ProfileJson::Seconds);
         obj["preinfusion_flow_rate"] = num(m_preinfusionFlowRate, ProfileJson::Flow);
@@ -561,10 +469,8 @@ QJsonObject Profile::toJsonObject() const {
     }
     obj["temperature_presets"] = tempsArray;
 
-    // Steps: never emit an empty array. Simple settings_2a/2b profiles carry their
-    // frames implicitly (regenerated at activation); materialize them here so any
-    // file Decenza emits is a valid, runnable profile in any DE1 app. In-memory
-    // profiles loaded via fromJson() already have frames; this covers the rest.
+    // Never an empty array: simple profiles carry frames implicitly, and any file
+    // Decenza emits must run in any DE1 app.
     const QVector<ProfileFrame> steps = materializedSteps();
     QJsonArray stepsArray;
     for (const auto& step : steps) {
@@ -572,63 +478,31 @@ QJsonObject Profile::toJsonObject() const {
     }
     obj["steps"] = stepsArray;
 
-    // When frames were materialized here (they were not stored on the object), the
-    // preinfuse count must be derived from them exactly as fromJson() and
-    // regenerateSimpleFrames() do — otherwise a profile built through setters emits
-    // generated preinfusion frames alongside a stale target_volume_count_start, and
-    // the machine counts target volume from the wrong frame.
+    // Frames materialized here need the preinfuse count derived as fromJson() does,
+    // or a profile built through setters emits a stale target_volume_count_start
+    // and the machine counts target volume from the wrong frame.
     if (m_steps.isEmpty() && !steps.isEmpty()) {
-        // countPreinfuseFramesWithForcedRise() also folds in a Pressure profile's
-        // forced-rise frame(s) — see its declaration.
         const QString derived = QString::number(countPreinfuseFramesWithForcedRise(steps));
         obj["number_of_preinfuse_frames"] = derived;
         obj["target_volume_count_start"] = derived;
     }
 
-    // Profile params — only write when explicitly populated (not default).
-    // D-Flow/A-Flow profiles always have params. Simple profiles (settings_2a/2b)
-    // only have params if they were edited through a parameter editor.
-    // The recipe block is written from ProfileParams ALONE — never overlaid on the
-    // block as it arrived. An earlier revision did overlay it, to stop
-    // `recipe.editorType` being dropped, and that was wrong twice over:
-    //
-    //   1. ProfileParams::fromJson consumes `pourStyle` / `flowLimit` /
-    //      `pressureLimit` as a one-shot MIGRATION SOURCE — migratePourStyle()
-    //      runs after pourPressure/pourFlow are read and overrides them. Echoing
-    //      those keys back made the migration re-fire on every load, so a user's
-    //      edited pour pressure silently reverted to the legacy limit forever.
-    //   2. It defeated ProfileManager's editorType self-repair
-    //      (profilemanager.cpp): the corrected value was applied in memory and
-    //      then discarded on save, so the repair re-ran every load and never
-    //      stuck — and editorType drives frame generation.
-    //
     // RULE: a key the reader consumes as a migration source must never be echoed
-    // back. Preserving it converts a one-shot migration into a permanent override.
+    // back. Preserving it converts a one-shot migration into a permanent override
+    // (ProfileParams::fromJson's `pourStyle` / `flowLimit` / `pressureLimit`).
 
-    // NO RECIPE BLOCK IS WRITTEN, for any editor type.
-    //
-    // It was a cache of values that both upstream plugins reconstruct from the
-    // frames on every load — `proc prep`, transcribed as ProfileAnalyzer::prepDFlow
-    // and prepAFlow — and that Decenza likewise re-derives on every read
-    // (ProfileManager::getOrConvertProfileParams). Of its 34 stored keys, 8 (D-Flow)
-    // or 12 (A-Flow) were overwritten by `prep` before anything could read them,
-    // 2 shadowed top-level target_weight/target_volume, 4 were unmodelled legacy,
-    // and the rest were inert for the profile's own editor. The one field that was
-    // genuinely carried, `dose`, is promoted to recommended_dose on read — a
-    // top-level key that is actually consumed (the advanced editor's control,
-    // dialing_get_context, the AI advisor).
-    //
-    // A cache no reader trusts still drifts: five shipped A-Flow built-ins carried
-    // byte-identical 88 °C / 20 s / 9 bar blocks against frames saying 93–95 / 6–60
-    // / 9–10. That is REC-1 residue, invisible to the edit matrix precisely because
-    // making the block irrelevant was the fix.
-    //
-    // Decenza was the only producer — de1app has no such key in any of its 88
-    // profiles, Decaid models ten fields and drops the rest, and Visualizer
-    // normalises it away in both renderings — so the population carrying one is
-    // closed and draining. docs/CLAUDE_MD/PROFILE_EDITORS.md carries the sunset order:
-    // what becomes deletable once it has drained, and the one entry that must not.
-    // Read-only flag (de1app compatibility: integer 0/1/2)
+    // NO RECIPE BLOCK IS WRITTEN, for any editor type. It cached values both upstream
+    // plugins (`proc prep`, ProfileAnalyzer::prepDFlow/prepAFlow) and Decenza
+    // (ProfileManager::getOrConvertProfileParams) re-derive from the frames on every
+    // load: of its 34 keys, `prep` overwrote 8 (D-Flow) or 12 (A-Flow) before any
+    // read, 2 shadowed top-level keys, 4 were unmodelled legacy, the rest inert. Its
+    // one carried field, `dose`, is promoted to recommended_dose on read. It drifted
+    // anyway: five shipped A-Flow built-ins carried 88 °C / 20 s / 9 bar against
+    // frames saying 93–95 / 6–60 / 9–10 (REC-1 residue). Decenza was its only
+    // producer (none of de1app's 88 profiles has one; Decaid keeps ten fields, Visualizer none),
+    // so the population is draining; docs/CLAUDE_MD/PROFILE_EDITORS.md has the sunset order.
+
+    // read_only: de1app's integer 0/1/2
     if (m_readOnly != 0) {
         obj["read_only"] = m_readOnly;
     }
@@ -640,9 +514,6 @@ QJsonDocument Profile::toJson() const {
     return QJsonDocument(toJsonObject());
 }
 
-// Return this profile's frames, materializing them for simple (settings_2a/2b)
-// profiles that carry their frames implicitly. const-safe: builds a local vector
-// rather than mutating m_steps (mirrors the generation fromJson() does on load).
 QVector<ProfileFrame> Profile::materializedSteps() const {
     if (!m_steps.isEmpty())
         return m_steps;
@@ -654,15 +525,9 @@ QVector<ProfileFrame> Profile::materializedSteps() const {
     double temp2 = m_temperaturePresets.value(2, m_espressoTemperature);
     double temp3 = m_temperaturePresets.value(3, m_espressoTemperature);
 
-    // Temp stepping off means EVERY frame runs at espresso_temperature — de1app
-    // overwrites all four presets with it before building (profile.tcl:28-33).
-    //
-    // This function is THE simple-profile generator: regenerateSimpleFrames()
-    // and fromJson() both route through it. They used to carry their own copies
-    // of this dispatch, and when the rule moved out of the generators only one
-    // copy got it — so the same profile produced stepped frames on load and
-    // flat frames on re-activation, which is a difference in what the DE1 is
-    // handed. One implementation is the fix; adding the rule three times is not.
+    // Stepping off: de1app overwrites all four presets with espresso_temperature
+    // (profile.tcl:28-33). regenerateSimpleFrames() and fromJson() both route
+    // through here, so load and re-activation hand the DE1 the same frames.
     if (!m_tempStepsEnabled)
         temp0 = temp1 = temp2 = temp3 = m_espressoTemperature;
 
@@ -707,40 +572,20 @@ const QSet<QString>& nonZeroDefaultKeys() {
     return k;
 }
 
-// Keys this serializer DELIBERATELY stops emitting, so their absence downstream is
-// intended rather than a loss.
-//
-// `recipe` is the whole list. It was a cache of values reconstructed from the frames
-// on every read (ProfileAnalyzer::prepDFlow / prepAFlow), and is no longer written.
-// Without this excusal it reads as a loss on every profile that still carries one —
-// isInertValue() rightly refuses to call a structured value inert — and every caller
-// of jsonParityErrors acts on that verdict: ProfileManager's stored-encoding
-// upgrade and espresso_temperature repair both refuse to persist, and
-// `profile_sync --rewrite-format` skips it. The
-// strip-on-load write-back is gated on the same check, so without this the block it
-// exists to remove is exactly what stops it running.
-//
-// This is transitional: once no profile in the wild carries a block it can go. The
-// entry in kKnownProfileKeys cannot — see the comment there.
+// Keys the serializer DELIBERATELY stopped emitting (`recipe`, see toJsonObject()).
+// Unexcused, every jsonParityErrors caller refuses a profile still carrying one:
+// ProfileManager's stored-encoding upgrade, espresso_temperature repair and
+// strip-on-load write-back, and `profile_sync --rewrite-format`.
+// Transitional, unlike the kKnownProfileKeys entry (see the comment there).
 const QSet<QString>& deliberatelyDroppedKeys() {
     static const QSet<QString> k = { QStringLiteral("recipe") };
     return k;
 }
 
-// True when a value carries no information — absent, null, empty string, or a
-// number that parses to 0, AND therefore safe to drop.
-//
-// Careful with the justification here: it is NOT "every reader defaults an absent
-// key to 0" — Decenza's own fromJson does the opposite for many keys
-// (target_weight 36.0, espresso_temperature 93.0, maximum_pressure 12.0,
-// espresso_pressure 9.2 …). Dropping an explicit "target_weight":"0" would reload
-// as 36 g and silently switch stop-at-weight ON.
-//
-// The narrow reason this is safe: every key with a non-zero read default is one the
-// canonical serializer ALWAYS re-emits, so the checker never actually sees it
-// dropped. Inertness is therefore only ever applied to foreign keys, which by
-// definition Decenza does not model and cannot default. kNonZeroDefaultKeys below
-// enforces that rather than leaving it to the reader to notice.
+// Safe to drop NOT because readers default absent keys to 0 — Decenza's fromJson
+// does not (a dropped "target_weight":"0" reloads as 36 g, stop-at-weight ON) — but
+// because every non-zero-default key is one the serializer always re-emits, so
+// inertness only ever applies to foreign keys. nonZeroDefaultKeys() enforces it.
 bool isInertValue(const QJsonValue& v) {
     if (v.isUndefined() || v.isNull()) return true;
     if (v.isObject() || v.isArray()) return false;   // structure is never inert
@@ -755,23 +600,16 @@ bool isInertValue(const QJsonValue& v) {
     return qFuzzyIsNull(v.toDouble());
 }
 
-// Compare two scalars for MEANING, normalizing the numeric/string encoding split
-// (9.0 vs "9.00" are equal). Falls back to string comparison for non-numerics.
 bool scalarsEqual(const QJsonValue& a, const QJsonValue& b) {
     auto asNumber = [](const QJsonValue& v, bool* ok) -> double {
         if (v.isDouble()) { *ok = true; return v.toDouble(); }
         if (v.isString()) return v.toString().toDouble(ok);
         *ok = false; return 0.0;
     };
-    // A source value carrying no information — null, or "" (de1app writes "" for
-    // fields a frame does not use, e.g. flow on a pressure step; Decaid writes
-    // null for version/hidden). Filling one in is normally an addition, not a loss.
-    //
-    // BUT not when the replacement is a non-zero number: ProfileFrame::fromJson
-    // defaults are non-zero (pressure 9.0, flow 2.0, seconds 30.0) and
-    // profileJsonToDouble returns the DEFAULT for an unparseable string. So
-    // "seconds":"" silently becomes a fabricated 30-second frame. Treating that as
-    // equal certified a fabrication as lossless; the caller reports it instead.
+    // Filling in an empty source (de1app writes "" for fields a frame does not use;
+    // Decaid null for version/hidden) is an addition, unless the fill is a non-zero
+    // number: ProfileFrame::fromJson defaults are non-zero, so "seconds":"" would
+    // silently become a fabricated 30-second frame.
     const bool aEmpty = a.isNull() || a.isUndefined()
                         || (a.isString() && a.toString().isEmpty());
     if (aEmpty) {
@@ -783,18 +621,15 @@ bool scalarsEqual(const QJsonValue& a, const QJsonValue& b) {
         } else if (b.isString()) {
             bNum = b.toString().toDouble(&bNumOk);
         }
-        return !(bNumOk && !qFuzzyIsNull(bNum));   // non-zero fill-in => report it
+        return !(bNumOk && !qFuzzyIsNull(bNum));
     }
     bool aNum = false, bNum = false;
     const double av = asNumber(a, &aNum);
     const double bv = asNumber(b, &bNum);
     if (aNum && bNum) return qAbs(av - bv) < 0.0005;
     if (a.isBool() || b.isBool()) {
-        // NOT a.toBool() == b.toBool(). toBool() returns its default for a
-        // non-bool, so comparing de1app's "1" against our serialized `false`
-        // took both sides to false and reported them EQUAL — the audit
-        // certified a destroyed flag as lossless, and the test written to catch
-        // exactly that passed straight through it.
+        // NOT a.toBool() == b.toBool(): de1app's "1" against our `false` would
+        // compare EQUAL.
         bool aOk = false, bOk = false;
         const bool at = profileJsonToBool(a, false, &aOk);
         const bool bt = profileJsonToBool(b, false, &bOk);
@@ -837,14 +672,11 @@ void collectParityErrors(const QJsonObject& before, const QJsonObject& after,
     for (auto it = before.constBegin(); it != before.constEnd(); ++it) {
         const QString key = path.isEmpty() ? it.key() : path + QLatin1Char('.') + it.key();
         if (!after.contains(it.key())) {
-            // A key the serializer deliberately stopped emitting is not a loss, at any
-            // depth — checked first so it wins over the non-zero-default rule below.
+            // Checked first, at any depth: wins over the non-zero-default rule below.
             if (deliberatelyDroppedKeys().contains(it.key()))
                 continue;
-            // Only an informative value going missing is a loss — EXCEPT for keys
-            // whose read default is non-zero, where dropping an explicit "0" flips
-            // behaviour on reload (a dropped "target_weight":"0" comes back as 36 g
-            // and silently enables stop-at-weight). For those, any drop is a loss.
+            // For a non-zero-default key even an inert drop is a loss: a dropped "0"
+            // flips behaviour on reload.
             if (!isInertValue(it.value()) || nonZeroDefaultKeys().contains(it.key()))
                 errors << key + QStringLiteral(": KEY LOST");
             continue;
@@ -882,7 +714,7 @@ QStringList Profile::decaidReadabilityErrors(const QJsonObject& obj) {
     const QJsonValue stepsVal = obj.value("steps");
     if (!stepsVal.isArray() || stepsVal.toArray().isEmpty()) {
         errors << QStringLiteral("'steps' missing or empty");
-        return errors;  // nothing further to validate
+        return errors;
     }
 
     static const QStringList pumps      = {QStringLiteral("pressure"), QStringLiteral("flow")};
@@ -919,33 +751,23 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
     Profile profile;
     QJsonObject obj = doc.object();
 
-    // Snapshot key presence BEFORE any obj[...] access. QJsonObject's non-const
-    // operator[] inserts a null member as a side effect of the reads below, after
-    // which obj.contains("espresso_temperature") is always true — so the
-    // absent-key reconciliation further down must consult this snapshot, not
-    // obj.contains(). (This insertion is exactly what silently broke Visualizer
-    // imports: their JSON omits espresso_temperature, but the dead contains-guard
-    // let the 93.0 default leak through and get saved. See below.)
+    // Snapshot key presence BEFORE any obj[...] read: non-const operator[] inserts a
+    // null member, after which contains() is always true.
     const bool hadEspressoTemperature = obj.contains(QStringLiteral("espresso_temperature"));
-    // Same reason, for the alias fallbacks below: these must be snapshotted here,
-    // BEFORE any obj[...] access inserts a null member and makes contains() true.
-    // They are correct today only because nothing above touches them — one added
-    // read would silently break the Decaid tank-temperature/preinfuse-count
-    // import with no test failure.
     const bool hadTankDesired = obj.contains(QStringLiteral("tank_desired_water_temperature"));
     const bool hadPreinfuseFrames = obj.contains(QStringLiteral("number_of_preinfuse_frames"));
     const bool hadVolumeCountStart = obj.contains(QStringLiteral("target_volume_count_start"));
 
     profile.setTitle(obj["title"].toString("Default"));
     profile.m_author = obj["author"].toString();
-    // Support both legacy "profile_notes" (old Decenza) and current "notes" (de1app) keys
+    // "notes" (de1app), else legacy "profile_notes" (old Decenza)
     profile.m_profileNotes = obj["notes"].toString();
     if (profile.m_profileNotes.isEmpty()) {
         profile.m_profileNotes = obj["profile_notes"].toString();
     }
     profile.m_beverageType = obj["beverage_type"].toString("espresso");
 
-    // Read profile type: prefer legacy_profile_type (de1app), fall back to profile_type (Decenza)
+    // legacy_profile_type (de1app), else profile_type (Decenza)
     QString profileType = obj["legacy_profile_type"].toString();
     if (profileType.isEmpty()) profileType = obj["profile_type"].toString("settings_2c");
     profile.m_profileType = profileType;
@@ -955,34 +777,25 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
     profile.m_espressoTemperature = jsonToDouble(obj["espresso_temperature"], 93.0);
     profile.m_maximumPressure = jsonToDouble(obj["maximum_pressure"], 12.0);
     profile.m_maximumFlow = jsonToDouble(obj["maximum_flow"], 6.0);
-    // Fall back to de1app's spelling when ours is absent. Without this a de1app
-    // JSON that carries only `flow_profile_minimum_pressure` loaded as 0 — the
-    // same import loss already fixed for tank_temperature and
-    // target_volume_count_start, in the same shape.
+    // Fall back to de1app's spelling when ours is absent, or a de1app JSON that
+    // carries only `flow_profile_minimum_pressure` loads as 0.
     profile.m_minimumPressure =
         obj.contains(QStringLiteral("minimum_pressure"))
             ? jsonToDouble(obj["minimum_pressure"], 0.0)
             : jsonToDouble(obj["flow_profile_minimum_pressure"], 0.0);
 
-    // Both present and disagreeing means some app in the chain edited one and
-    // not the other, so the file is already self-contradictory before we touch
-    // it. Rare — 3 of 93 shipped built-ins — and it only ever surfaces as
-    // "this profile behaves differently in de1app", which is precisely the
-    // report nobody can reproduce without a log line naming both values.
+    // Both present and disagreeing: some app edited one and not the other (3 of 93
+    // shipped built-ins). "Behaves differently in de1app" is unreproducible without a
+    // log line naming both values.
     if (obj.contains(QStringLiteral("minimum_pressure"))
         && obj.contains(QStringLiteral("flow_profile_minimum_pressure"))) {
         const double alias = jsonToDouble(obj["flow_profile_minimum_pressure"], 0.0);
         if (qAbs(alias - profile.m_minimumPressure) > 0.0005) {
-            // qDebug, not qWarning: this is a known-open data question, not a
-            // fault, and 3 shipped built-ins trip it on every load. A warning
-            // here fails the suite (QTest::failOnWarning) on files we ship.
-            //
-            // Which side wins is UNRESOLVED and must not be guessed. In those 3
-            // the alias is populated (6 bar) and minimum_pressure is 0, so
-            // Decenza currently brews 0 where de1app brews 6 — the apps already
-            // disagree. Re-deriving the alias from the canonical field destroys
-            // de1app's value; adopting the alias changes what Decenza brews.
-            // Both are behaviour changes on shipped profiles.
+            // Debug, not warning: a known-open data question, and a warning fails
+            // the suite (QTest::failOnWarning) on files we ship.
+            // Which side wins is UNRESOLVED and must not be guessed: in those 3 the
+            // alias is 6 bar and minimum_pressure 0, so Decenza brews 0 where de1app
+            // brews 6, and either fix changes a shipped profile's behaviour.
             DIAG_DEBUG(PROFILES, "Profile").noquote()
                 << "de1app alias disagrees with the canonical field in"
                 << obj.value(QStringLiteral("title")).toString()
@@ -993,8 +806,7 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
         }
     }
     // Tank temperature: Decenza's key first, then the ecosystem-standard
-    // `tank_temperature` that Decaid and de1app actually write. Reading only the
-    // Decenza spelling silently zeroed the tank target on every Decaid import.
+    // `tank_temperature` that Decaid and de1app actually write.
     profile.m_tankDesiredWaterTemperature =
         hadTankDesired
             ? jsonToDouble(obj["tank_desired_water_temperature"], 0.0)
@@ -1002,11 +814,9 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
     profile.m_maximumFlowRangeAdvanced = jsonToDouble(obj["maximum_flow_range_advanced"], 0.6);
     profile.m_maximumPressureRangeAdvanced = jsonToDouble(obj["maximum_pressure_range_advanced"], 0.6);
 
-    // Preinfuse frame count. All three spellings are in the wild: de1app/Decenza
-    // write `number_of_preinfuse_frames`, Decaid and the Visualizer write
-    // `target_volume_count_start`, and old Decenza files use `preinfuse_frame_count`.
-    // Missing the second one reset the count to 0 on import, so target volume was
-    // counted from frame 0 — including preinfusion — and the shot ran long.
+    // All three spellings are in the wild: de1app/Decenza `number_of_preinfuse_frames`,
+    // Decaid and Visualizer `target_volume_count_start`, old Decenza
+    // `preinfuse_frame_count`. 0 counts target volume from frame 0, preinfusion included.
     if (hadPreinfuseFrames) {
         profile.m_preinfuseFrameCount = static_cast<int>(jsonToDouble(obj["number_of_preinfuse_frames"], 0));
     } else if (hadVolumeCountStart) {
@@ -1043,10 +853,8 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
         profile.m_temperaturePresets.append(jsonToDouble(temp));
     }
     if (profile.m_temperaturePresets.isEmpty()) {
-        // Same rule as the Tcl path: absent presets mean espresso_temperature,
-        // not a house ladder. A foreign DE1 profile carries no
-        // temperature_presets at all (it is a Decenza extension), so inventing
-        // one here would change what a simple profile regenerates to.
+        // As on the Tcl path: temperature_presets is a Decenza extension, so a
+        // house ladder here would change what a foreign simple profile regenerates to.
         profile.m_temperaturePresets = {profile.m_espressoTemperature, profile.m_espressoTemperature,
                                         profile.m_espressoTemperature, profile.m_espressoTemperature};
     }
@@ -1063,13 +871,8 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
         profile.m_steps.append(ProfileFrame::fromJson(stepObj));
     }
 
-    // Generate frames for simple profiles when steps are empty — built-in and
-    // legacy profiles store scalar parameters instead of pre-generated frames.
-    //
-    // Goes through regenerateSimpleFrames() so this path cannot drift from the
-    // one the app runs at activation. It used to be a third copy of the
-    // generator dispatch, and a rule added to only one copy meant the same
-    // profile loaded with different frames than it re-activated with.
+    // Built-in and legacy simple profiles store scalars, not frames. Through
+    // regenerateSimpleFrames() so this cannot drift from activation.
     if (profile.m_steps.isEmpty() &&
         (profile.m_profileType == "settings_2a" || profile.m_profileType == "settings_2b")) {
         profile.regenerateSimpleFrames();
@@ -1077,46 +880,30 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
                  << profile.m_profileType << "profile (JSON)";
     }
 
-    // Read-only flag (de1app compatibility: integer 0/1/2)
+    // de1app: 0/1/2
     profile.m_readOnly = obj["read_only"].toInt(0);
 
-    // A stored recipe block is READ FOR ONE FIELD AND THEN DROPPED.
-    //
-    // Nothing reconstructs ProfileParams from it any more: the editor derives its
-    // parameters from the frames on every read, so a stored block is a stale copy
-    // by construction. Not listing it in kKnownProfileKeys is what drops it — the
-    // passthrough only captures keys outside that set — so simply not reading it
-    // here is the whole of the removal for anything that gets re-saved.
-    //
-    // `dose` is the one value in it that was not reconstructed from the frames or
-    // duplicated by a top-level key, and the one a user could actually set — through
-    // the MCP parameter surface AND the Dose sliders on both parameter editor pages,
-    // which now write Profile::recommendedDose directly. Promote it to
-    // recommended_dose so it survives, but only when it says something: every block
-    // ever written carries the struct default of 18, so promoting unconditionally
-    // would switch on a recommendation the user never made for every profile that
-    // had a block. An explicit has_recommended_dose already on the profile always
-    // wins — that one came from the editor.
-    //
-    // m_recipeBlockStripped tells ProfileManager to write the profile back once, so
-    // a block does not survive on disk on a profile the user never re-saves.
+    // A stored recipe block is READ FOR ONE FIELD AND THEN DROPPED (kKnownProfileKeys
+    // keeps it out of the passthrough). `dose` is the one value in it a user could set
+    // (MCP, and the Dose sliders on both parameter editors) that nothing else carries.
+    // Promote it only when it says something: every block carries the struct default
+    // of 18. An explicit has_recommended_dose (from the editor) always wins.
+    // m_recipeBlockStripped makes ProfileManager write the profile back once, so the
+    // block leaves disk even if the user never re-saves.
     if (obj.contains(QStringLiteral("recipe"))) {
         profile.m_recipeBlockStripped = true;
         const QJsonObject block = obj[QStringLiteral("recipe")].toObject();
         if (!profile.m_hasRecommendedDose && block.contains(QStringLiteral("dose"))) {
-            // jsonToDouble, not QJsonValue::toDouble: this format string-encodes
-            // numbers, so a block written as "dose": "20.5" would otherwise read back
-            // as the default and be silently discarded along with the block.
+            // jsonToDouble: this format string-encodes numbers ("dose": "20.5").
             const double blockDose =
                 jsonToDouble(block[QStringLiteral("dose")], Profile::kDefaultRecommendedDose);
             if (qFuzzyCompare(blockDose, Profile::kDefaultRecommendedDose)) {
-                // The struct default. Says nothing, so it enables nothing.
+                // The struct default: says nothing.
             } else if (blockDose > 0.0 && blockDose <= 100.0) {
                 profile.m_recommendedDose = blockDose;
                 profile.m_hasRecommendedDose = true;
             } else {
-                // Out of range. Say so — the block is about to be removed from disk,
-                // so this is the only chance anyone has to notice the value existed.
+                // The block is about to leave disk: this is the value's only trace.
                 DIAG_WARN(PROFILES, "Profile") << "fromJson:" << profile.m_title
                            << "carries a recipe dose of" << blockDose
                            << "g, outside [0, 100] — not promoted to recommended_dose";
@@ -1124,26 +911,13 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
         }
     }
 
-    // Reconcile espresso_temperature against the frames, which are the source of
-    // truth for what the machine actually brews. The top-level scalar stays
-    // authoritative when the author set it — it may legitimately differ from
-    // steps[0] (a cooler group preheat target paired with a hotter preinfusion ramp,
-    // as on the D-Flow / A-Flow built-ins; see PR Kulitorum/Decenza#961). Two cases need repair:
-    //
-    //   1. Key absent → derive from the first frame. Visualizer's
-    //      /profile?format=json omits espresso_temperature entirely (per-step temps
-    //      only). Before this, the obj[...] side-effect insertion above defeated the
-    //      old `!obj.contains()` guard, so the 93.0 default leaked through and was
-    //      saved to disk — the actual Visualizer-import bug.
-    //   2. Key present but equal to the bare 93.0 default AND outside the frame
-    //      range → the fingerprint of a profile imported (and saved) while case 1
-    //      was broken. Re-derive from the first frame so already-stored victims are
-    //      repaired on load. A genuinely authored scalar is a real brew temp inside
-    //      the frames, so this never touches the intentional-divergence case above.
-    //
-    // m_espressoTemperatureHealed flags either repair so callers can persist it once
-    // (see ProfileManager::loadProfile). (regenerateFromParams resyncs from frames
-    // after params regeneration.)
+    // An authored espresso_temperature may legitimately differ from steps[0] (a
+    // cooler preheat target before a hotter ramp, as on D-Flow / A-Flow; PR
+    // Kulitorum/Decenza#961). Re-derive from the first frame only when:
+    //   1. the key is absent (Visualizer's /profile?format=json omits it), or
+    //   2. it is the bare 93.0 default OUTSIDE the frame range: case 1's default
+    //      leaked into a saved import. An authored scalar lies inside the frames.
+    // m_espressoTemperatureHealed lets ProfileManager::loadProfile persist it once.
     if (!profile.m_steps.isEmpty()) {
         double minTemp = profile.m_steps.first().temperature;
         double maxTemp = minTemp;
@@ -1166,21 +940,12 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
         }
     }
 
-    // De1app defaults NumberOfPreinfuseFrames to 0 when the field is missing
-    // (binary.tcl line 990: ifexists returns empty → 0). For simple profiles
-    // (settings_2a/2b), de1app calculates it during frame generation
-    // (pressure_to_advanced_list / flow_to_advanced_list in profile.tcl),
-    // which Decenza already handles via countPreinfuseFrames() in the simple
-    // profile generation block above (~line 540). Do NOT auto-calculate here
-    // for advanced profiles — the profile author sets
-    // final_desired_shot_volume_advanced_count_start explicitly, and we must
-    // match de1app behavior for the same profile.
+    // Do NOT derive the preinfuse count for advanced profiles: their author sets
+    // final_desired_shot_volume_advanced_count_start, and de1app defaults a missing
+    // one to 0 (binary.tcl line 990). Simple profiles derive it in generation above.
 
-    // Retain any top-level key Decenza does not model, so serializing this
-    // profile does not strip data another DE1 app authored (see m_unknownKeys).
-    // Note this reads `doc.object()`, not `obj` — obj's non-const operator[]
-    // has been inserting null members throughout this function, and those
-    // phantom keys must not be captured as if the author had written them.
+    // doc.object(), not obj: obj's non-const operator[] has inserted phantom null
+    // members throughout this function.
     const QJsonObject sourceObj = doc.object();
     for (auto it = sourceObj.constBegin(); it != sourceObj.constEnd(); ++it) {
         if (!kKnownProfileKeys.contains(it.key()))
@@ -1191,7 +956,6 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
 }
 
 Profile Profile::loadFromFile(const QString& filePath) {
-    // Check file extension
     if (filePath.endsWith(".tcl", Qt::CaseInsensitive)) {
         return loadFromTclFile(filePath);
     }
@@ -1216,20 +980,12 @@ Profile Profile::loadFromFile(const QString& filePath) {
 }
 
 bool Profile::saveToFile(const QString& filePath) const {
-    // QSaveFile, not QFile: it writes to a temporary alongside the target and
-    // renames on commit(), so an interrupted write leaves the previous file
-    // intact instead of a truncated one. A plain QIODevice::WriteOnly truncates
-    // the moment it opens — survivable for a git-tracked built-in, not for a
-    // user's own profile, which the encoding upgrade in ProfileManager rewrites
-    // purely to reformat it. Losing a file that was fine, in order to tidy it,
-    // is the one outcome that upgrade must not have.
+    // QSaveFile: an interrupted write keeps the previous file, and ProfileManager's
+    // encoding upgrade rewrites user profiles purely to reformat them.
     QSaveFile file(filePath);
-    // QSaveFile puts its temporary alongside the target, so open() fails outright
-    // when the DIRECTORY forbids creating files even though the target itself is
-    // writable — a regression the plain QFile write did not have. Qt recommends the
-    // fallback for exactly this case ("to save documents edited by the user"): it
-    // keeps the atomic temp+rename wherever that is possible and degrades to a
-    // direct write rather than refusing where it is not.
+    // Without the fallback open() fails when the DIRECTORY forbids creating the
+    // temporary even though the target is writable; Qt recommends it "to save
+    // documents edited by the user".
     file.setDirectWriteFallback(true);
     if (!file.open(QIODevice::WriteOnly)) {
         DIAG_WARN(PROFILES, "Profile") << "saveToFile: Failed to open file for writing:" << filePath
@@ -1239,11 +995,6 @@ bool Profile::saveToFile(const QString& filePath) const {
 
     const QJsonObject canonical = toJsonObject();
 
-    // The cross-app contract, checked on the real output rather than only in
-    // tests. Every profile we write is one a user may hand to another app, and
-    // Decaid hard-rejects a profile missing tank_temperature /
-    // target_volume_count_start or carrying an empty steps array.
-    //
     warnIfNotPortable(canonical, m_title, QStringLiteral("saveToFile"), filePath);
 
     QByteArray data = QJsonDocument(canonical).toJson(QJsonDocument::Indented);
@@ -1255,9 +1006,7 @@ bool Profile::saveToFile(const QString& filePath) const {
         return false;   // ~QSaveFile discards the temporary; the original survives
     }
 
-    // commit() is what makes the write visible. Without it QSaveFile destructs
-    // into cancelWriteFile() and the target is never touched — a silent no-op
-    // that would read as success.
+    // Without commit() ~QSaveFile cancels, a silent no-op that reads as success.
     if (!file.commit()) {
         DIAG_WARN(PROFILES, "Profile") << "saveToFile: Failed to commit:" << filePath
                    << "- Error:" << file.errorString();
@@ -1278,26 +1027,11 @@ Profile Profile::loadFromJsonString(const QString& jsonContent) {
     return fromJson(doc);
 }
 
-// The cross-app contract, checked on the real output rather than only in tests.
-// Every profile we write is one a user may hand to another app, and Decaid
-// hard-rejects a profile missing tank_temperature / target_volume_count_start or
-// carrying an empty steps array.
-//
-// This warns and still writes, deliberately. A profile that fails here is OUR
-// serializer's bug, not the user's mistake — refusing the write would destroy
-// their work to punish our defect, and they would have no way to fix it. The
-// warning names the exact failures so it is actionable from the debug log (which
-// is how field reports reach us), while their profile stays safe.
-//
-// Contrast the import direction, which DOES refuse: there the input is someone
-// else's file and we cannot promise the shot. Here the shot is already correct
-// locally; only its portability is in question.
-//
-// Shared by both write paths on purpose. It lived only in saveToFile(), so the
-// toJsonString() route — which is every write on Android, where ProfileStorage
-// writes through the SAF folder rather than QFile — produced no diagnostic at
-// all. Same serializer, same contract, same bug class; only the platform decided
-// whether anyone found out.
+// Decaid rejects a profile missing tank_temperature / target_volume_count_start or
+// with empty steps. This warns and still writes: a failure here is OUR serializer's
+// bug, and refusing would destroy the user's work (import, whose input is someone
+// else's file, does refuse). Both write paths call it: toJsonString() is every
+// write on Android, where ProfileStorage writes through SAF rather than QFile.
 void Profile::warnIfNotPortable(const QJsonObject& canonical, const QString& title,
                                 const QString& context, const QString& target)
 {
@@ -1332,20 +1066,15 @@ Profile Profile::loadFromTclFile(const QString& filePath) {
 }
 
 Profile Profile::loadFromTclString(const QString& content) {
-    // Parse de1app .tcl profile format
     // Format: Tcl script with "array set" commands setting profile variables
-
     Profile profile;
 
-    // Scalar extraction and the type-dependent key rule both live in
-    // De1AppTcl — the drift gate in profile_sync reads the same .tcl through
-    // the same functions, so the reader and the gate cannot disagree about
-    // which spelling is authoritative.
+    // Shared with profile_sync's drift gate, so reader and gate cannot disagree
+    // about which spelling is authoritative.
     auto extractValue = [&content](const QString& varName) -> QString {
         return De1AppTcl::extractValue(content, varName);
     };
 
-    // Extract metadata
     profile.setTitle(extractValue("profile_title"));
     profile.m_author = extractValue("author");
     profile.m_profileNotes = extractValue("profile_notes");
@@ -1355,18 +1084,14 @@ Profile Profile::loadFromTclString(const QString& content) {
         profile.m_beverageType = "espresso";
     }
 
-    // Determine if this is an advanced profile (settings_2c or settings_2c2)
     bool isAdvancedProfile = De1AppTcl::isAdvancedType(profile.m_profileType);
 
-    // Every numeric scalar goes through De1AppTcl by its CANONICAL name. That
-    // one call resolves the dual-spelled fields by profile type and applies
-    // de1app's absent-key values, so neither rule has a second copy here.
+    // Numeric scalars are read by CANONICAL name: De1AppTcl resolves dual spellings
+    // by profile type and applies de1app's absent-key values.
     QString val;
 
-    // A value we cannot interpret is recorded and the profile refused, never
-    // substituted. toDouble() yields 0.0 on failure and the member default
-    // otherwise, and both are legal values here — so a substitution is
-    // undetectable downstream and pours something the file never described.
+    // An uninterpretable value refuses the profile, never substitutes: 0.0 and the
+    // member default are both legal here, so a substitution is undetectable downstream.
     auto recordMalformed = [&profile](const QString& key, const QString& raw) {
         const QString entry = key + QStringLiteral("=") + raw;
         if (!profile.m_malformedValues.contains(entry))
@@ -1380,14 +1105,13 @@ Profile Profile::loadFromTclString(const QString& content) {
             De1AppTcl::readScalar(content, canonical, profile.m_profileType, target);
         if (r.status == De1AppTcl::ReadStatus::Malformed) {
             recordMalformed(r.tclKey, r.raw);
-            return;   // leave the member alone; the profile is invalid anyway
+            return;   // the profile is refused anyway
         }
         target = r.value;
     };
 
-    // The integer/boolean scalars need the same treatment — each one silently
-    // becomes 0 on a garbled value, and 0 means something valid for all of them
-    // (read_only 0 = editable, stepping off, no preinfuse frames).
+    // Same for the int/bool scalars: 0 is valid for all of them (read_only 0 =
+    // editable, stepping off, no preinfuse frames).
     auto readIntLike = [&](const QString& tclKey, auto&& apply) {
         const QString raw = extractValue(tclKey);
         if (raw.isEmpty()) return;
@@ -1397,8 +1121,6 @@ Profile Profile::loadFromTclString(const QString& content) {
         apply(v);
     };
 
-    // Read-only flag (de1app: read_only 0/1/2). A garbled value would read as 0
-    // — "editable" — quietly unlocking a profile its author marked protected.
     readIntLike(QStringLiteral("read_only"), [&](int v) { profile.m_readOnly = v; });
 
     readNum(QStringLiteral("target_weight"),                   profile.m_targetWeight);
@@ -1406,25 +1128,14 @@ Profile Profile::loadFromTclString(const QString& content) {
     readNum(QStringLiteral("maximum_flow_range_advanced"),     profile.m_maximumFlowRangeAdvanced);
     readNum(QStringLiteral("maximum_pressure_range_advanced"), profile.m_maximumPressureRangeAdvanced);
 
-    // de1app's per-profile dose (profile_grinder_dose_weight). The flag has to be set
-    // here rather than in the field table: readScalar hands back a bare double and has
-    // no way to touch a companion boolean.
-    //
-    // Only a value GREATER THAN ZERO enables the recommendation. de1app's Streamline
-    // skin writes the key on every save, so a 0 means "not set" rather than "a dose of
-    // zero" — the same reading the eight shipped profiles carrying `grinder_dose_weight
-    // 0` support. An absent key leaves Decenza's default in place and enables nothing.
-    //
-    // The presence of the KEY is the signal, not the value. Unlike the JSON recipe
-    // block — where every profile ever written carries the struct default of 18, so a
-    // value equal to the default says nothing — this key exists only because a user
-    // set it in Streamline. Gating on "differs from 18" as well would silently drop a
-    // deliberate 18.0 g dose, which is a perfectly ordinary thing to set.
+    // de1app's per-profile dose (profile_grinder_dose_weight); not in the field table,
+    // since readScalar cannot set the companion flag. Only a value > 0 enables it:
+    // Streamline writes the key on every save, so 0 means "not set" (as the eight
+    // shipped profiles with `grinder_dose_weight 0` read). Unlike the JSON recipe
+    // block, the key exists only because a user set it, so a deliberate 18.0 g is kept.
     {
-        // Read into a LOCAL, not straight into the member. readNum leaves its target
-        // untouched on a malformed value, so reading into m_recommendedDose left the
-        // 18.0 default sitting there — which then passed the `> 0` test and enabled a
-        // recommendation the file never stated. A local starting at 0 cannot.
+        // A LOCAL: readNum leaves its target untouched on a malformed value, and the
+        // member's 18.0 default would pass `> 0`.
         double doseFromTcl = 0.0;
         readNum(QStringLiteral("recommended_dose"), doseFromTcl);
         if (doseFromTcl > 0.0) {
@@ -1439,11 +1150,8 @@ Profile Profile::loadFromTclString(const QString& content) {
     readNum(QStringLiteral("minimum_pressure"),               profile.m_minimumPressure);
     readNum(QStringLiteral("tank_desired_water_temperature"), profile.m_tankDesiredWaterTemperature);
 
-    // de1app's simple-editor scalars, read for EVERY profile type. de1app writes
-    // the whole block on every profile regardless of type, so gating them on the
-    // matching settings_2a/2b branch loses the flow-editor values on 2a and 2c
-    // profiles and the pressure-editor ones on 2b. This is the same mistake the
-    // WRITER made, where it "destroyed those keys on 58+ advanced built-ins".
+    // Read for EVERY profile type: de1app writes the whole block on every profile,
+    // so gating on settings_2a/2b loses the other editor's values.
     readNum(QStringLiteral("preinfusion_time"),               profile.m_preinfusionTime);
     readNum(QStringLiteral("preinfusion_flow_rate"),          profile.m_preinfusionFlowRate);
     readNum(QStringLiteral("preinfusion_stop_pressure"),      profile.m_preinfusionStopPressure);
@@ -1461,40 +1169,28 @@ Profile Profile::loadFromTclString(const QString& content) {
     readIntLike(QStringLiteral("espresso_temperature_steps_enabled"),
                 [&](int v) { profile.m_tempStepsEnabled = (v == 1); });
 
-    // de1app scalars Profile does not model, kept verbatim under de1app's own
-    // spelling so a Decenza-written file still means the same thing to de1app.
-    //   - profile_hide → hidden: de1app and Decaid read this to filter their
-    //     profile lists. Decenza has no equivalent per-user hidden list
-    //     (favorites are the only membership, rebuild-profile-picker), so
-    //     this is inert locally.
-    //   - flow_profile_preinfusion / _preinfusion_time: NOT aliases of
-    //     preinfusion_flow_rate / preinfusion_time. They are de1app's flow-editor
-    //     (settings_2b) values against the pressure-editor (settings_2a) ones,
-    //     and they legitimately disagree in 61 of 62 shipped built-ins.
-    //   - flow_profile_minimum_pressure: de1app's spelling of minimum_pressure,
-    //     read into m_minimumPressure above and echoed here for de1app's editor.
-    //   - profile_language → lang.
+    // de1app scalars Profile does not model, kept under de1app's spelling so the file
+    // still means the same to de1app. profile_hide filters de1app's and Decaid's
+    // lists and is inert here (favorites are Decenza's only list,
+    // rebuild-profile-picker). The flow_profile_preinfusion pair are the flow
+    // editor's values, not aliases (they differ in 61 of 62 built-ins);
+    // flow_profile_minimum_pressure is echoed for de1app's editor.
     auto passThrough = [&](const QString& tclKey, const QString& jsonKey) {
         const QString v = extractValue(tclKey);
         if (!v.isEmpty()) profile.m_unknownKeys.insert(jsonKey, v);
     };
     passThrough(QStringLiteral("profile_hide"),                  QStringLiteral("hidden"));
-    // Shot-affecting in de1app (binary.tcl:880 prepends a 2-second pause frame
-    // when set), so it must survive the round-trip even though Decenza does not
-    // implement the pause itself — dropping it would make de1app brew a
-    // different shot from our copy of the same profile.
+    // Shot-affecting in de1app (binary.tcl:880 prepends a 2-second pause frame), so
+    // it must survive the round-trip though Decenza does not implement the pause.
     passThrough(QStringLiteral("insert_preinfusion_pause"),      QStringLiteral("insert_preinfusion_pause"));
     passThrough(QStringLiteral("profile_language"),              QStringLiteral("lang"));
     passThrough(QStringLiteral("flow_profile_preinfusion"),      QStringLiteral("flow_profile_preinfusion"));
     passThrough(QStringLiteral("flow_profile_preinfusion_time"), QStringLiteral("flow_profile_preinfusion_time"));
     passThrough(QStringLiteral("flow_profile_minimum_pressure"), QStringLiteral("flow_profile_minimum_pressure"));
 
-    // Extract temperature presets.
-    //
-    // This one FABRICATES rather than falling back: an unparseable value would
-    // append a 0 °C preset into the ladder regenerateSimpleFrames() builds
-    // frames from, and because the list is then non-empty the
-    // espresso_temperature backfill below never runs to correct it.
+    // A malformed preset refuses the profile: a fallback would put a 0 °C preset in
+    // the ladder regenerateSimpleFrames() builds from, and the non-empty list would
+    // skip the backfill below.
     profile.m_temperaturePresets.clear();
     for (int i = 0; i <= 3; i++) {
         const QString key = QString("espresso_temperature_%1").arg(i);
@@ -1507,19 +1203,15 @@ Profile Profile::loadFromTclString(const QString& content) {
         profile.m_temperaturePresets.append(preset);
     }
     if (profile.m_temperaturePresets.isEmpty()) {
-        // de1app's value for a profile with no espresso_temperature_0..3 is
-        // espresso_temperature, in all four slots — NOT a house preset ladder.
-        // 7 of the 89 stock .tcl files omit these keys, and a hardcoded
-        // {88, 90, 93, 96} brewed two of them 4-6 °C off de1app.
+        // As de1app, NOT a house ladder: 7 of the 89 stock .tcl files omit these
+        // keys, and {88, 90, 93, 96} would brew two of them 4-6 °C off de1app.
         profile.m_temperaturePresets = {profile.m_espressoTemperature, profile.m_espressoTemperature,
                                         profile.m_espressoTemperature, profile.m_espressoTemperature};
     }
 
-    // Extract advanced_shot steps
     // Format: advanced_shot {{step1 props} {step2 props} ...}
-    // A simple profile discards its stored advanced_shot below, so its frames
-    // decide nothing and are not inspected at all. Scanning them would refuse a
-    // profile — or log a warning about it — over an array de1app never reads.
+    // A simple profile discards its advanced_shot below, so it is not inspected:
+    // scanning would refuse or warn over an array de1app never reads.
     const bool simpleType = profile.m_profileType == QLatin1String("settings_2a")
                          || profile.m_profileType == QLatin1String("settings_2b");
 
@@ -1543,17 +1235,14 @@ Profile Profile::loadFromTclString(const QString& content) {
                 depth--;
                 if (depth == 0 && stepStart >= 0) {
                     QString stepStr = stepsContent.mid(stepStart, i - stepStart + 1);
-                    // Same rule as the JSON path: a frame setting we do not
-                    // model would be dropped here and never brewed, so refuse
-                    // the profile rather than pour something else silently.
+                    // As the JSON path: an unmodelled frame key would never be
+                    // brewed, so refuse.
                     if (!simpleType) {
                         for (const QString& key : ProfileFrame::unknownTclKeys(stepStr)) {
                             if (!profile.m_unsupportedStepKeys.contains(key))
                                 profile.m_unsupportedStepKeys << key;
                         }
-                        // Same rule one level down: a known key whose VALUE we
-                        // cannot read would become 0.0, and 0 is legal for every
-                        // frame number, so the frame would run silently wrong.
+                        // An unreadable VALUE becomes 0.0, legal for every frame number.
                         for (const QString& bad : ProfileFrame::malformedTclValues(stepStr)) {
                             if (!profile.m_malformedValues.contains(bad))
                                 profile.m_malformedValues << bad;
@@ -1571,74 +1260,43 @@ Profile Profile::loadFromTclString(const QString& content) {
         }
     }
 
-    // Simple profiles (settings_2a = pressure, settings_2b = flow) derive their
-    // frames from the scalars read above — ALWAYS, discarding any advanced_shot
-    // the .tcl stored, because de1app discards it too. Its builders open with
-    // `set temp_advanced(advanced_shot) {}` (profile.tcl:16, :212) and rebuild
-    // the list from the scalars, so the stored array is dead data: a simple
-    // .tcl can carry frames that contradict its own scalars and de1app runs the
-    // scalars. Steam_only.tcl stores frames at 82/80/72 °C while
-    // espresso_temperature is 0 — de1app brews the 0, and so must we.
-    //
-    // Frame synthesis is the ONLY thing conditional here; the scalars above are
-    // read for every profile of every type. Conflating the two questions ("do I
-    // need to synthesize frames?" and "should I read the scalars?") is what made
-    // most de1app scalars unreadable on any profile carrying a stored array.
+    // Simple profiles ALWAYS derive frames from the scalars, discarding a stored
+    // advanced_shot as de1app does (`set temp_advanced(advanced_shot) {}`,
+    // profile.tcl:16, :212). Steam_only.tcl stores frames at 82/80/72 °C with
+    // espresso_temperature 0: de1app brews the 0, and so must we.
     if (profile.m_profileType == QLatin1String("settings_2a")
         || profile.m_profileType == QLatin1String("settings_2b")) {
-        // Same generator the app runs at activation time — an imported profile
-        // and a re-activated one must not produce different frames.
+        // Same generator as activation.
         profile.regenerateSimpleFrames();
         DIAG_DEBUG(PROFILES, "Profile") << "Generated" << profile.m_steps.size() << "frames from simple"
                  << profile.m_profileType << "profile";
     }
 
-    // Back-fill espresso temperature from the first frame — for ADVANCED
-    // profiles only, where the frames are the source of truth and the scalar is
-    // just a summary.
-    //
-    // Never for a simple profile: there the scalar generated the frames, so a 0
-    // is the authored value rather than a gap. Doing it unconditionally is what
-    // made Steam_only import at 82 °C (the first stored frame) when its
-    // espresso_temperature says 0 and de1app brews 0.
+    // ADVANCED only, where the frames are the truth. In a simple profile the scalar
+    // generated the frames, so a 0 is authored (Steam_only).
     if (isAdvancedProfile && qFuzzyIsNull(profile.m_espressoTemperature)
         && !profile.m_steps.isEmpty()) {
         profile.m_espressoTemperature = profile.m_steps.first().temperature;
     }
 
-    // Preinfuse frame count — de1app's NumberOfPreinfuseFrames, sent in the BLE
-    // header, where it tells the firmware where preinfusion ends. It is stored
-    // as "final_desired_shot_volume_advanced_count_start" (binary.tcl:990).
-    //
-    // For a SIMPLE profile the stored number is not the answer: de1app's
-    // builders reset it to 0 and `incr` it once per preinfusion frame they
-    // generate (profile.tcl:17/56/79 for settings_2a, :212/251/274 for 2b), so
-    // the value follows the frames they just built. Four built-ins carry a
-    // literal 0 while generating two preinfusion frames — taking the literal
-    // would hand the DE1 a 0 and change the shot. regenerateSimpleFrames() has
-    // already derived the right count, so leave it alone.
-    //
-    // Advanced profiles keep the stored value: de1app does not recompute it
-    // there, and D-Flow/A-Flow depend on the authored number surviving.
+    // NumberOfPreinfuseFrames (BLE header: where the firmware ends preinfusion),
+    // stored as "final_desired_shot_volume_advanced_count_start" (binary.tcl:990).
+    // A SIMPLE profile's stored number is not the answer: de1app's builders recount
+    // it per generated preinfusion frame (profile.tcl:17/56/79 for settings_2a,
+    // :212/251/274 for 2b), and four built-ins store a literal 0 while generating two.
+    // Advanced profiles keep the stored value, which D-Flow/A-Flow depend on.
     if (isAdvancedProfile) {
-        // Garbled would read as 0, and 0 is a legal preinfuse count — so the
-        // DE1 would get a wrong NumberOfPreinfuseFrames in its BLE header with
-        // nothing to show for it.
         profile.m_preinfuseFrameCount = 0;
         readIntLike(QStringLiteral("final_desired_shot_volume_advanced_count_start"),
                     [&](int v) { profile.m_preinfuseFrameCount = v; });
     } else if (profile.m_profileType == QLatin1String("settings_2a")
                || profile.m_profileType == QLatin1String("settings_2b")) {
-        // Derived from the frames THIS function just generated — de1app's count always
-        // describes the frame list it is sent with. countPreinfuseFramesWithForcedRise()
-        // also folds in a Pressure profile's forced-rise frame(s) — see its declaration.
+        // de1app's count always describes the frame list it is sent with.
         profile.m_preinfuseFrameCount = countPreinfuseFramesWithForcedRise(profile.m_steps);
     } else {
-        // Neither simple nor settings_2c*: an unrecognised type keeps its STORED frames,
-        // so their names are the author's, not ours. "forced rise" is a short enough
-        // string to collide by accident, and folding it in would inflate
-        // NumberOfPreinfuseFrames — which moves where the DE1 starts counting for
-        // Stop-at-Volume. Only trust the name where the generator wrote it.
+        // An unrecognised type keeps the author's STORED frames, so a "forced rise"
+        // name may collide by accident; folding it in would move where the DE1
+        // starts counting for Stop-at-Volume.
         profile.m_preinfuseFrameCount = countPreinfuseFrames(profile.m_steps);
     }
 
@@ -1657,10 +1315,8 @@ void Profile::moveStep(int from, int to) {
 }
 
 bool Profile::isValid() const {
-    // An unrecognised step key makes the profile invalid on purpose, so that
-    // every existing import path refuses it without each one needing its own
-    // check. We would execute such a frame without whatever the key asked for —
-    // a different shot than the file describes, with nothing to show for it.
+    // Invalid on purpose, so every import path refuses it without its own check: we
+    // would brew such a frame without whatever the key asked for.
     return !m_steps.isEmpty() && m_steps.size() <= MAX_FRAMES
            && m_unsupportedStepKeys.isEmpty() && m_malformedValues.isEmpty();
 }
@@ -1670,13 +1326,9 @@ bool Profile::functionallyEqual(const Profile& a, const Profile& b)
     if (a.steps().isEmpty() || b.steps().isEmpty())
         return false;
 
-    // Profile-level limits (maximumPressure, maximumFlow, etc.) are intentionally
-    // NOT compared here. The built-in JSONs may have stale/zero values for these
-    // fields from older writes, while TCL files carry the original de1app defaults.
-    // Import identity is determined by the extraction frame sequence, not global limits.
-    //
-    // preinfuseFrameCount IS compared because it is sent to the DE1 as
-    // NumberOfPreinfuseFrames in the BLE header and directly affects machine behavior.
+    // Profile-level limits are NOT compared: built-in JSONs may carry stale/zero
+    // values where TCL files carry de1app defaults. preinfuseFrameCount IS: it is
+    // sent to the DE1 as NumberOfPreinfuseFrames.
     if (a.preinfuseFrameCount() != b.preinfuseFrameCount()) return false;
 
     const auto& stepsA = a.steps();
@@ -1691,10 +1343,8 @@ bool Profile::functionallyEqual(const Profile& a, const Profile& b)
         if (fa.sensor     != fb.sensor)     return false;
         if (fa.pump       != fb.pump)       return false;
         if (fa.transition != fb.transition) return false;
-        // Always compare the active axis. For the inactive axis, skip comparison
-        // when either side is 0 — de1app TCL stores a default value (e.g. flow=2
-        // on pressure frames) that our JSON writer omits (stored as 0). If both
-        // sides are non-zero the value was explicitly set and must match.
+        // The inactive axis counts only when both sides are non-zero: de1app TCL
+        // stores a default (flow=2 on pressure frames) that our JSON writes as 0.
         if (fa.pump == "pressure") {
             if (qAbs(fa.pressure - fb.pressure) > 0.1) return false;
             if (fa.flow > 0.1 && fb.flow > 0.1 && qAbs(fa.flow - fb.flow) > 0.1) return false;
@@ -1709,9 +1359,8 @@ bool Profile::functionallyEqual(const Profile& a, const Profile& b)
         if (fa.exitIf != fb.exitIf) return false;
         if (fa.exitIf) {
             if (fa.exitType != fb.exitType) return false;
-            // Only compare the threshold field for the active exit type.
-            // TCL sets exit_flow_over=6 as a safety cap on pressure frames; JSON only
-            // serialises the relevant field — comparing all four causes false mismatches.
+            // Active exit only: TCL sets exit_flow_over=6 as a cap on pressure
+            // frames, and JSON serialises only the relevant field.
             if (fa.exitType == "pressure_over")  { if (qAbs(fa.exitPressureOver  - fb.exitPressureOver)  > 0.1) return false; }
             else if (fa.exitType == "pressure_under") { if (qAbs(fa.exitPressureUnder - fb.exitPressureUnder) > 0.1) return false; }
             else if (fa.exitType == "flow_over")  { if (qAbs(fa.exitFlowOver     - fb.exitFlowOver)     > 0.1) return false; }
@@ -1730,9 +1379,7 @@ QString Profile::shapeSignature() const
 {
     if (m_steps.isEmpty()) return QString();
 
-    // Canonical and order-fixed. The exact text is an implementation detail —
-    // nothing persists it, nothing parses it back — but it must be STABLE
-    // within a build, because equality of these strings IS "same shape". A
+    // Nothing persists or parses this, but string equality IS "same shape", so a
     // field reordered here silently regroups every profile.
     QStringList parts;
     parts.reserve(m_steps.size() + 1);
@@ -1742,9 +1389,8 @@ QString Profile::shapeSignature() const
                  .arg(m_beverageType.toLower());
 
     for (const ProfileFrame& f : m_steps) {
-        // Exit condition: TYPE and direction only, never the threshold value —
-        // "exits on pressure over X" is the shape, X is the dial-in. A frame
-        // with no exit is distinct from one that has any exit.
+        // Exit TYPE only, never the threshold: "exits on pressure over X" is the
+        // shape, X is the dial-in.
         const QString exitPart = f.exitIf
             ? QStringLiteral("exit=%1").arg(f.exitType.toLower())
             : QStringLiteral("exit=-");
@@ -1753,20 +1399,16 @@ QString Profile::shapeSignature() const
                           f.sensor.toLower(),
                           f.transition.toLower(),
                           exitPart,
-                          // Rounded, not truncated — see this function's
-                          // header comment for why it is rounding and not a
-                          // tolerance, and where that distinction bites.
+                          // Rounding, not a tolerance: see the header.
                           QString::number(std::round(f.seconds * 10.0) / 10.0, 'f', 1));
     }
     return parts.join(QLatin1Char('~'));
 }
 
-// The decimal count both values render at. A row exists because the values differ,
-// so first spend enough places to keep them distinguishable, up to the precision the
-// field is authored at (ProfileJson writes temperature, pressure and flow at two
-// places, the rest at one): "9.00 -> 8.98 bar" shown at one place would read
-// "9 -> 9". Then drop a trailing place only when BOTH sides spare it, so a pair stays
-// symmetric ("2.00 -> 2.02", never "2 -> 2.02") yet the common case reads "36 -> 41".
+// Enough places to tell the values apart, up to the field's authored precision
+// ("9.00 -> 8.98 bar" at one place reads "9 -> 9"); then drop a trailing place only
+// when BOTH sides spare it, so a pair stays symmetric ("2.00 -> 2.02", never
+// "2 -> 2.02") yet the common case reads "36 -> 41".
 static int displayDecimals(const ProfileFieldDelta& d)
 {
     if (!d.numeric) return 0;
@@ -1815,17 +1457,11 @@ QVector<ProfileFieldDelta> Profile::fieldDeltas(const Profile& a, const Profile&
     static const QString kTank  = QStringLiteral("celsiusTank");
     static const QString kCount = QStringLiteral("count");
 
-    // Tolerance per unit, derived from ProfileJson's serialization precision:
-    // half the last decimal place that survives a write. A round-trip therefore
-    // cannot manufacture a difference, and one editor step (0.1 g of yield,
-    // 0.01 bar of pressure) always exceeds it. NOT a tuned number — change
-    // ProfileJson and change this, together.
-    // kTank is a temperature too, but ProfileJson writes the tank target at ONE
-    // decimal while frame/espresso temperatures get two, so it needs a token of
-    // its OWN to keep "half the last surviving decimal" true of both. It cannot
-    // just carry a different tolerance under the same "celsius" string: these
-    // are compared by VALUE, so a token equal to kC would loosen every frame
-    // temperature to 0.05 as well. The QML formats both as temperatures.
+    // Half the last decimal ProfileJson writes, so a round-trip cannot manufacture
+    // a difference and one editor step always exceeds it. Change with ProfileJson.
+    // kTank needs its own token: the tank target is written at ONE decimal, and
+    // tokens compare by VALUE, so reusing "celsius" would loosen every frame
+    // temperature to 0.05 too.
     auto toleranceFor = [](const QString& unit) {
         if (unit == kG || unit == kMl || unit == kTank) return 0.05;  // ProfileJson 1 decimal
         if (unit == kCount)                            return 0.5;   // integer-valued rows
@@ -1868,8 +1504,7 @@ QVector<ProfileFieldDelta> Profile::fieldDeltas(const Profile& a, const Profile&
         out.append(d);
     };
 
-    // Header-level. These print even when one side has no frames at all —
-    // otherwise a simple-profile diff renders as an empty body.
+    // Printed even when one side has no frames, or a simple-profile diff is empty.
     num(QStringLiteral("step count"), kCount,
         double(a.steps().size()), double(b.steps().size()), true, false);
     num(QStringLiteral("preinfuseFrameCount"), kCount,
@@ -1886,27 +1521,16 @@ QVector<ProfileFieldDelta> Profile::fieldDeltas(const Profile& a, const Profile&
     num(QStringLiteral("tankTemperature"), kTank, a.tankDesiredWaterTemperature(),
                                                  b.tankDesiredWaterTemperature(),            false, true);
 
-    // The espresso temperature is an AUTHORED value, not one derived from the
-    // frames: profile.cpp's fromJson reconciliation keeps the top-level scalar
-    // authoritative when the author set it, precisely because it may
-    // legitimately differ from steps[0] — a cooler group preheat paired with a
-    // hotter preinfusion ramp, as on the D-Flow / A-Flow built-ins (PR Kulitorum/Decenza#961).
-    //
-    // This comment previously claimed the opposite and omitted the row on that
-    // basis, which meant a D-Flow copy whose only change was the group preheat
-    // rendered as "Unchanged copy of D-Flow" — a false statement, not merely a
-    // missing row.
-    //
-    // Skipped when EITHER side had the value repaired by fromJson: a healed
-    // value was derived from frames rather than authored, so a difference
-    // against it describes our repair, not the user's edit.
+    // An AUTHORED value that may legitimately differ from steps[0] (PR
+    // Kulitorum/Decenza#961), so a preheat-only edit must not read as unchanged.
+    // Skipped when either side was healed by fromJson: that difference describes
+    // our repair, not the user's edit.
     if (!a.espressoTemperatureHealed() && !b.espressoTemperatureHealed())
         num(QStringLiteral("espressoTemperature"), kC,
             a.espressoTemperature(), b.espressoTemperature(), false, true);
 
-    // Dose, but only when both sides carry one. hasRecommendedDose() false means
-    // the profile declines to recommend, and comparing against the placeholder
-    // would report a dose the author never stated.
+    // Only when both carry one: otherwise a placeholder dose the author never
+    // stated is compared.
     if (a.hasRecommendedDose() && b.hasRecommendedDose())
         num(QStringLiteral("recommendedDose"), kG,
             a.recommendedDose(), b.recommendedDose(), false, true);
@@ -1927,18 +1551,14 @@ QVector<ProfileFieldDelta> Profile::fieldDeltas(const Profile& a, const Profile&
         if (fa.exitIf)
             str(QStringLiteral("exitType"), fa.exitType, fb.exitType, true, false, idx, fname);
 
-        // popup is NOT a shape field — shapeSignature() does not key on it, so
-        // two same-shape profiles CAN differ here. It is excluded for its own
-        // reason: a reworded prompt is not a dialled value, and showing it would
-        // put editorial noise beside the numbers that change the shot.
+        // Not a shape field (shapeSignature() ignores it), but still dev-only: a
+        // reworded prompt is not a dialled value.
         str(QStringLiteral("popup"), fa.popup, fb.popup, true, false, idx, fname);
 
         num(QStringLiteral("temperature"), kC, fa.temperature, fb.temperature, true, true, idx, fname);
 
-        // The ACTIVE axis is what the machine applies, so it is the one a user
-        // is shown. The inactive one stays developer-only and keeps
-        // functionallyEqual()'s asymmetry: it carries a de1app default our
-        // writer omits, so it only counts when both sides set it.
+        // Users see the ACTIVE axis. The inactive one is dev-only and keeps
+        // functionallyEqual()'s both-sides-set rule.
         if (fa.pump == "pressure") {
             num(QStringLiteral("pressure"), kBar, fa.pressure, fb.pressure, true, true, idx, fname);
             if (fa.flow > 0.1 && fb.flow > 0.1)
@@ -1965,39 +1585,28 @@ QVector<ProfileFieldDelta> Profile::fieldDeltas(const Profile& a, const Profile&
         }
 
         num(QStringLiteral("exitWeight"), kG, fa.exitWeight, fb.exitWeight, true, true, idx, fname);
-        // A max FLOW on a pressure-driven frame, a max PRESSURE on a flow-driven
-        // one. Only this walk knows which, so the unit is decided here — and it
-        // is why dialInDeltas() must group on (kind, unit) and not kind alone.
+        // A max FLOW on a pressure frame, a max PRESSURE on a flow frame: why
+        // dialInDeltas() groups on (kind, unit).
         num(QStringLiteral("maxFlowOrPressure"),
             fa.pump == "pressure" ? kMls : kBar,
             fa.maxFlowOrPressure, fb.maxFlowOrPressure, true, true, idx, fname);
-        // The limiter's P/I control range is a loop constant, not a dialled
-        // value — dev-only. It takes the LIMITER's unit rather than kCount:
-        // kCount's 0.5 tolerance is for genuinely integral rows, and this range
-        // is continuous (shipped profiles carry 0.2, 0.9, 1.0, 1.5, 2.5, 3.0,
-        // 3.5). Tagging it kCount stopped emitting differences in (0.1, 0.5],
-        // which never then reached frameDiffReport's own 0.1 re-filter — quietly
-        // loosening the TCL import parity gate below what main compared at, and
-        // falsifying "empty exactly when functionallyEqual() is true".
+        // A loop constant, so dev-only. The LIMITER's unit, not kCount: the range
+        // is continuous (shipped profiles carry 0.2, 0.9, 1.0, 1.5, 2.5, 3.0, 3.5),
+        // and kCount's 0.5 tolerance would hide differences in (0.1, 0.5] from the
+        // TCL import parity gate.
         num(QStringLiteral("maxFlowOrPressureRange"),
             fa.pump == "pressure" ? kMls : kBar,
             fa.maxFlowOrPressureRange, fb.maxFlowOrPressureRange, true, false, idx, fname);
 
-        // Dial-in only, and LAST in the frame's group so the developer report's
-        // field order is untouched. A renamed frame is a real signal to a user
-        // and is not a portability defect, so it must not reach the TCL gate.
+        // Dial-in only, and LAST so the developer report's order is untouched: a
+        // rename is a user signal, not a portability defect for the TCL gate.
         str(QStringLiteral("name"), fa.name, fb.name, false, true, idx, fname);
     }
 
-    // Frame fields deliberately absent from this walk, so "every field is
-    // accounted for" is a checked claim rather than an assumption: `moving`,
-    // `previousPressure`, `previousFlow` and `previousTemperature` are Direct
-    // Setpoint Control state that no writer serializes (the authored step keys
-    // are exit/flow/limiter/name/popup/pressure/pump/seconds/sensor/temperature/
-    // transition/volume/weight), so two loaded profiles can never differ on
-    // them. The simple-editor mirrors (preinfusion*, espresso*, flowProfile*)
-    // are omitted because for a 2a/2b profile they restate the frames this walk
-    // already covers, and the limiter RANGES are control-loop constants.
+    // Deliberately absent: `moving` and `previousPressure/Flow/Temperature` are
+    // Direct Setpoint Control state no writer serializes; the simple-editor mirrors
+    // (preinfusion*, espresso*, flowProfile*) restate a 2a/2b profile's frames; the
+    // limiter RANGES are control-loop constants.
     return out;
 }
 
@@ -2012,16 +1621,10 @@ QVector<ProfileFieldDelta> Profile::dialInDeltas(const Profile& base, const Prof
 
     if (frames < 2) return rows;
 
-    // Collapse a per-frame field that changed identically on EVERY frame into
-    // one frame-less row. Requires all `frames` occurrences, not merely more
-    // than one: a field that changed on two frames of five is genuinely two
-    // edits and reads wrong without its frame numbers.
-    //
-    // Grouped on (kind, UNIT), not kind alone. maxFlowOrPressure is a max flow
-    // on a pressure-driven frame and a max pressure on a flow-driven one, and 69
-    // of the 100 bundled profiles are mixed-pump — grouping on kind alone
-    // collapsed two physically different quantities into one row wearing the
-    // first frame's unit.
+    // Collapse a field only when EVERY frame changed identically: two of five is
+    // two edits and needs its frame numbers. Grouped on (kind, UNIT):
+    // maxFlowOrPressure differs by pump, and 69 of the 100 bundled profiles are
+    // mixed-pump.
     const auto groupKey = [](const ProfileFieldDelta& d) {
         return d.kind + QLatin1Char('\x1f') + d.unit;
     };
@@ -2057,8 +1660,7 @@ QVector<ProfileFieldDelta> Profile::dialInDeltas(const Profile& base, const Prof
 
     if (dropped.isEmpty()) return rows;
 
-    // Rebuild in the original order, putting each collapsed row where its first
-    // occurrence was, so the result still reads front-to-back down the profile.
+    // Each collapsed row goes where its first occurrence was.
     QVector<ProfileFieldDelta> out;
     out.reserve(rows.size());
     for (qsizetype i = 0; i < rows.size(); ++i) {
@@ -2074,11 +1676,9 @@ QString Profile::frameDiffReport(const Profile& a, const Profile& b)
     QString report;
     for (const ProfileFieldDelta& d : fieldDeltas(a, b)) {
         if (!d.inDeveloperReport) continue;
-        // The report's OWN tolerance, deliberately looser than the emitting
-        // one. It absorbs TCL-vs-JSON serialization noise for an import-parity
-        // check; the dial-in block needs the tight tolerance because one editor
-        // step of yield is 0.1 g. Re-filtering here is what keeps this output
-        // byte-identical to the hand-written version it replaced.
+        // Looser than the emitting tolerance (dial-in needs one 0.1 g editor
+        // step): absorbs TCL-vs-JSON noise and keeps this output byte-identical
+        // to the hand-written report it replaced.
         if (d.numeric && qAbs(d.oldValue - d.newValue) <= 0.1) continue;
         const QString prefix = d.frameIndex >= 0
             ? QStringLiteral("  FRAME[%1] ").arg(d.frameIndex)
@@ -2121,7 +1721,7 @@ QString Profile::inferBeverageType(const QString& title, const QList<ProfileFram
     // 2. Shape: highest pressure across steps (setpoint for a pressure step,
     // limiter for a flow step) under 3 bar, or any step at/below 40C, reads as
     // pourover regardless of title. A flow step whose limiter is 0 has the
-    // IgnoreLimit flag set (profileframe.h:83) — unlimited pressure, not 0 bar —
+    // IgnoreLimit flag set (profileframe.h:68) — unlimited pressure, not 0 bar —
     // so it contributes no pressure evidence. Frameless profiles skip this.
     if (!steps.isEmpty()) {
         double maxPressure = 0.0;
@@ -2151,8 +1751,7 @@ QString Profile::inferBeverageType(const QString& title, const QList<ProfileFram
 QString Profile::titleToFilename(const QString& title)
 {
     // NFD decomposition splits an accented char into base + combining mark, so
-    // stripping the marks leaves the base letter. This covers every accent,
-    // where the explicit per-character table it replaced covered 22 of them.
+    // stripping the marks leaves the base letter, for every accent.
     static const QRegularExpression reCombining(QStringLiteral("[\\x{0300}-\\x{036f}]"));
     QString decomposed = title.normalized(QString::NormalizationForm_D);
     decomposed.remove(reCombining);
@@ -2177,9 +1776,7 @@ QStringList Profile::validationErrors() const {
         errors << "Profile has no steps";
     }
 
-    // Named explicitly, and phrased so the message is worth pasting into a bug
-    // report: the key is the whole diagnosis, and a user who only sees "invalid
-    // profile" has nothing to report and no reason to trust the refusal.
+    // The key is the whole diagnosis: name it so the message is worth reporting.
     if (!m_unsupportedStepKeys.isEmpty()) {
         errors << QStringLiteral(
                       "Profile uses step settings this version does not understand "
@@ -2218,8 +1815,7 @@ QString Profile::describeFrames() const
 {
     if (m_steps.isEmpty()) return QString();
 
-    // Compact format: one dense line per frame to minimise AI token usage
-    // while keeping diagnostically useful info (control mode, setpoint, temp, transitions, exits, limiters).
+    // One dense line per frame to minimise AI token usage.
     QString result;
     QTextStream out(&result);
     out << "## Profile Steps (" << m_steps.size() << " frames)\n\n";
@@ -2238,19 +1834,16 @@ QString Profile::describeFrames() const
             out << "PRESSURE " << QString::number(f.pressure, 'f', 1) << "bar";
         out << " " << QString::number(f.temperature, 'f', 0) << "\u00B0C";
 
-        // Smooth transition from previous frame — shows intended ramp direction.
-        // Critical for lever/d-flow profiles where control mode switches (e.g. pressure→flow).
+        // Critical for lever/D-Flow profiles, where control mode switches mid-ramp.
         if (i > 0 && f.transition == "smooth") {
             const auto& prev = m_steps[i - 1];
             bool prevIsFlow = prev.isFlowControl();
             if (prevIsFlow != isFlow) {
-                // Control mode switch: show what we're transitioning from
                 if (prevIsFlow)
                     out << " (from FLOW " << QString::number(prev.flow, 'f', 1) << "ml/s)";
                 else
                     out << " (from PRESSURE " << QString::number(prev.pressure, 'f', 1) << "bar)";
             } else {
-                // Same control mode but ramping value
                 double prevVal = isFlow ? prev.flow : prev.pressure;
                 double curVal = isFlow ? f.flow : f.pressure;
                 if (std::abs(prevVal - curVal) > 0.1) {
@@ -2259,7 +1852,6 @@ QString Profile::describeFrames() const
             }
         }
 
-        // Exit conditions — compact
         if (f.exitIf) {
             if (f.exitType == "pressure_over" && f.exitPressureOver > 0)
                 out << " exit:p>" << QString::number(f.exitPressureOver, 'f', 1);
@@ -2273,7 +1865,6 @@ QString Profile::describeFrames() const
         if (f.exitWeight > 0)
             out << " exit:w" << QString::number(f.exitWeight, 'f', 1) << "g";
 
-        // Limiter — just the value, skip range
         if (f.maxFlowOrPressure > 0)
             out << " lim:" << QString::number(f.maxFlowOrPressure, 'f', 1)
                 << (isFlow ? "bar" : "ml/s");
@@ -2298,7 +1889,7 @@ QString Profile::describeFramesFromJson(const QString& json)
     if (json.isEmpty()) return QString();
     Profile p = Profile::loadFromJsonString(json);
     if (p.steps().isEmpty()) {
-        // Distinguish between valid profile with no steps vs parse failure
+        // An empty title means the parse failed.
         if (p.title().isEmpty()) {
             DIAG_WARN(PROFILES, "Profile") << "describeFramesFromJson: Could not parse profile JSON";
             return QStringLiteral("(Profile steps not available — stored profile data could not be parsed)\n");
@@ -2416,16 +2007,10 @@ QList<QByteArray> Profile::toFrameBytes() const {
     QByteArray tailFrame(8, 0);
     tailFrame[0] = static_cast<char>(m_steps.size());  // FrameToWrite = number of frames
 
-    // MaxTotalVolume, sent as a bare 16-bit 0 — NOT through encodeU10P0, which
-    // ORs in the bit-10 marker (0x0400). de1app sets `tail(MaxTotalVolume) 0`
-    // literally (binary.tcl:1001) and packs the low ten bits, so it sends
-    // 0x0000; Decenza sent 0x0400 on every profile (finding WIRE-1).
-    //
-    // Not cosmetic padding. de1app's own comment above that field reads "Unused.
-    // Use highest bit to enable / disable preinfusion tracking" — so bit 10 is a
-    // flag the firmware may act on, and Decenza was asserting it unconditionally
-    // while de1app never does. The per-frame MaxVol keeps the marker; only the
-    // tail differs, which is why it survived a field-level comparison.
+    // MaxTotalVolume as a bare 16-bit 0, NOT encodeU10P0 (which ORs in the bit-10
+    // marker 0x0400): de1app sends 0x0000 (binary.tcl:1001, finding WIRE-1), and
+    // its comment there says the high bit toggles preinfusion tracking, so the
+    // firmware may act on it. The per-frame MaxVol keeps the marker.
     tailFrame[1] = 0;
     tailFrame[2] = 0;
     // Bytes 3-7 are padding (zeros)
@@ -2442,39 +2027,24 @@ void Profile::regenerateSimpleFrames() {
         return;
     }
 
-    // Delegate to materializedSteps(), which owns the generation — including
-    // de1app's temp-stepping rule. Clearing first is what makes it regenerate
-    // rather than hand back what is already there.
+    // Clearing first makes materializedSteps() regenerate rather than return them.
     m_steps.clear();
     m_steps = materializedSteps();
 
-    // countPreinfuseFramesWithForcedRise() also folds in a Pressure profile's
-    // forced-rise frame(s) — see its declaration.
     m_preinfuseFrameCount = countPreinfuseFramesWithForcedRise(m_steps);
 
-    // Do NOT sync m_espressoTemperature from first frame here.
-    // The caller (applyParamsToScalarFields) already set it from tempStart.
-    // Syncing from the first frame is wrong when preinfusionTime=0 and
-    // tempStepsEnabled=true — the first frame would be the hold frame at
-    // temp2, not temp0.
+    // Do NOT sync m_espressoTemperature from the first frame: the caller
+    // (ProfileEditModel) sets it from tempStart.
 }
 
-// The plugins mutate frames IN PLACE — `array set filling [lindex ... 0]`,
-// overwrite a named handful of fields, write the array back — so every field
-// they do not name survives untouched. Decenza builds frames from constants, so
-// each unnamed field is a candidate divergence: findings DF-1, DF-2, DF-5 and
-// AF-6 are all one shape, "a field the plugin never writes, rewritten".
-//
-// This restores that semantics rather than patching the fields we happened to
-// notice. It was previously a name-matched restore of volume and exitWeight only
-// (issue #331), which fixed two of the four and left `filling(seconds)`,
-// `filling(pressure)` and the rest to keep drifting.
-//
-// Roles are POSITIONAL, matching the plugins. Old and new frames are matched by
-// role, not by index, so a legacy 6-frame profile being upgraded to 9 restores
-// its Filling fields onto the new Filling frame rather than onto Pre Fill. A role
-// with no old counterpart (the frames an upgrade inserts) keeps the generator's
-// values, which are the plugin's own template literals.
+// The plugins mutate frames IN PLACE (`array set filling [lindex ... 0]`), so every
+// field they do not name survives; Decenza builds frames from constants. This
+// restores that semantics (findings DF-1, DF-2, DF-5, AF-6) rather than patching
+// fields one by one (issue #331 restored only volume and exitWeight).
+// Roles are POSITIONAL, as in the plugins, and frames are matched by role, not
+// index: a 6-frame profile upgraded to 9 restores Filling onto Filling, not Pre
+// Fill. A role with no old counterpart keeps the generator's values, which are
+// the plugin's own template literals.
 void Profile::restoreFieldsThePluginNeverWrites(const QList<ProfileFrame>& oldSteps) {
     if (oldSteps.isEmpty() || m_steps.isEmpty()) return;
 
@@ -2492,15 +2062,13 @@ void Profile::restoreFieldsThePluginNeverWrites(const QList<ProfileFrame>& oldSt
             case Filling: return 0;
             case Soaking: return 1;
             case Pouring: return 2;
-            default:      return -1;   // D-Flow has only these three frames
+            default:      return -1;
             }
         }
         const bool nine = n > 8;
         if (n < (nine ? 9 : 6)) return -1;
         switch (r) {
-        // Pre Fill / 2nd Fill / Pause exist ONLY in the 9-frame layout. The
-        // legacy 6-frame one has no counterpart, so an upgrade leaves them at
-        // the generator's literals — which are the plugin's own.
+        // Pre Fill / 2nd Fill / Pause exist ONLY in the 9-frame layout.
         case PreFilling:   return nine ? 0 : -1;
         case Filling:      return nine ? 1 : 0;
         case Soaking:      return nine ? 2 : 1;
@@ -2529,9 +2097,8 @@ void Profile::restoreFieldsThePluginNeverWrites(const QList<ProfileFrame>& oldSt
     //   off -> only seconds is zeroed; the temperature is left alone
     const bool secondFill = m_profileParams.secondFillEnabled;
 
-    // The Flow Start step is activated only when the post-split ramp-up ends
-    // under a second (code.tcl:276). Read it off the freshly generated frames,
-    // which is where the split has already been applied.
+    // Flow Start activates only when the post-split ramp-up ends under a second
+    // (code.tcl:276); the generated frames already carry the split.
     bool shortRamp = false;
     if (aflow) {
         const qsizetype ru = roleIndex(m_steps.size(), RampUp);
@@ -2542,9 +2109,7 @@ void Profile::restoreFieldsThePluginNeverWrites(const QList<ProfileFrame>& oldSt
         Written w;
         switch (r) {
         case PreFilling:
-            // update_A-Flow writes the Pre Fill frame's TEMPERATURE and nothing
-            // else (code.tcl:382). On an existing 9-frame profile it otherwise
-            // reads the frame and writes it straight back untouched.
+            // update_A-Flow writes only the TEMPERATURE here (code.tcl:382).
             w.temperature = true;
             break;
         case SecondFill:
@@ -2568,20 +2133,10 @@ void Profile::restoreFieldsThePluginNeverWrites(const QList<ProfileFrame>& oldSt
             w.temperature = w.seconds = w.exitFlowUnder = true;
             break;
         case PouringStart:
-            // temperature, flow and seconds are written on BOTH branches
-            // (code.tcl:273-274, 277/284). exit_flow_over, exit_type and exit_if
-            // are written ONLY on the short-ramp branch — when ramp_up ends under
-            // a second and the Flow Start step is activated to reach target flow
-            // quickly (code.tcl:276-283). On the other branch the plugin leaves
-            // them alone.
-            //
-            // This used to mark exitFlowOver as always-written, excused as
-            // "travels with seconds". It does not: seconds IS written on both
-            // branches and exit_flow_over is not. Stock profiles hide it because
-            // their Flow Start carries exit_if 0, but the plugin does not touch
-            // exit_if on the long-ramp branch either — so a profile that arrives
-            // with exit_if 1 there loses a live exit condition to the
-            // generator's constant.
+            // temperature, flow and seconds on BOTH branches (code.tcl:273-274,
+            // 277/284); the exit fields ONLY on the short-ramp branch
+            // (code.tcl:276-283), so elsewhere an arriving exit_if 1 stays live
+            // (stock profiles carry exit_if 0).
             w.temperature = w.flow = w.seconds = true;
             w.exitFlowOver = shortRamp;
             break;
@@ -2594,9 +2149,8 @@ void Profile::restoreFieldsThePluginNeverWrites(const QList<ProfileFrame>& oldSt
         return w;
     };
 
-    // A frame count that fits NEITHER canonical layout means every role resolves
-    // to -1 and nothing is restored — silently, until now. prepDFlow/prepAFlow
-    // warn on the same condition; this is the write side of it.
+    // Neither canonical layout: every role resolves to -1 and nothing is restored
+    // (prepDFlow/prepAFlow warn on the read side).
     const qsizetype frameCount = m_steps.size();
     const bool recognisedLayout =
         aflow ? (frameCount == 6 || frameCount == 9) : (frameCount == 3);
@@ -2610,9 +2164,6 @@ void Profile::restoreFieldsThePluginNeverWrites(const QList<ProfileFrame>& oldSt
     for (int r = 0; r < RoleCount; ++r) {
         const qsizetype oldIdx = roleIndex(oldSteps.size(), Role(r));
         const qsizetype newIdx = roleIndex(m_steps.size(), Role(r));
-        // -1 on either side is expected for a role the layout lacks: Pre Fill /
-        // 2nd Fill / Pause do not exist in the legacy 6-frame form, and D-Flow
-        // has no ramp or pouring-start frames at all.
         if (oldIdx < 0 || newIdx < 0) continue;
 
         const ProfileFrame& o = oldSteps[oldIdx];
@@ -2637,21 +2188,17 @@ void Profile::regenerateFromParams() {
         return;
     }
 
-    // Never regenerate from parameters nobody established. ProfileParams' defaults
-    // are live values rather than sentinels, so a default-constructed struct
-    // generates a complete, plausible-looking profile that brews something else
-    // entirely — the expensive failure. Keeping the frames and saying so is the
-    // correct outcome (REC-1; design D7).
+    // ProfileParams' defaults are live values, not sentinels: a default-constructed
+    // struct generates a plausible profile that brews something else (REC-1;
+    // design D7).
     if (!m_hasProfileParams) {
         DIAG_WARN(PROFILES, "Profile") << "regenerateFromParams: no established profile parameters for" << m_title
                    << "— keeping its frames rather than generating from defaults";
         return;
     }
 
-    // Save old frames so we can preserve passthrough fields after regeneration
     QList<ProfileFrame> oldSteps = m_steps;
 
-    // Regenerate frames from profile parameters
     m_steps = ProfileGenerator::generateFrames(m_profileParams);
 
     if (m_steps.size() == 1 && m_steps[0].name == "empty") {
@@ -2659,16 +2206,12 @@ void Profile::regenerateFromParams() {
                    << "- check profile parameters for" << m_title;
     }
 
-    // ONLY the two plugin editors. `regenerateFromParams` also runs for
-    // settings_2a/2b profiles, whose frames are preinfusion / rise-and-hold /
-    // decline — imposing D-Flow's 0/1/2 role map on those would restore the
-    // wrong frames onto each other. There is no plugin preserving anything for
-    // a simple profile, so there is nothing to reinstate.
+    // ONLY the plugin editors: D-Flow's 0/1/2 role map on 2a/2b frames would
+    // restore the wrong frames onto each other.
     const QString et = editorType();
     if (et == QLatin1String("dflow") || et == QLatin1String("aflow"))
         restoreFieldsThePluginNeverWrites(oldSteps);
 
-    // Update profile metadata from params
     m_targetWeight = m_profileParams.targetWeight;
     m_targetVolume = m_profileParams.targetVolume;
     // Use first frame temperature (matches de1app behavior)
@@ -2676,13 +2219,10 @@ void Profile::regenerateFromParams() {
         m_espressoTemperature = m_steps.first().temperature;
     }
 
-    // De1app recomputes preinfuseFrameCount for simple profiles (pressure_to_advanced_list,
-    // flow_to_advanced_list rebuild frames and count each time) but preserves it for advanced
-    // profiles (settings_to_advanced_list copies as-is). D-Flow/A-Flow are advanced profiles.
+    // de1app recounts for simple profiles but preserves the count for advanced ones
+    // (settings_to_advanced_list), which D-Flow/A-Flow are.
     if (m_profileParams.editorType == EditorType::Pressure
         || m_profileParams.editorType == EditorType::Flow) {
-        // countPreinfuseFramesWithForcedRise() also folds in a Pressure profile's
-        // forced-rise frame(s) — see its declaration.
         m_preinfuseFrameCount = countPreinfuseFramesWithForcedRise(m_steps);
     }
 }

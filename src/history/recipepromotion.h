@@ -6,11 +6,7 @@
 
 struct ShotRecord;
 
-// Shared field-building for the recipe promotion path ("that shot was great —
-// save it as a drink"): turns a ShotRecord into the QVariantMap
-// RecipeStorage::requestCreateRecipe expects (profile, bag link, equipment,
-// dose/yield/temp, the shot's own grind, steam block). Used by the
-// recipe_create_from_shot MCP tool.
+// Turns a ShotRecord into the fields RecipeStorage::requestCreateRecipe expects.
 namespace RecipePromotion {
 
 // hasMilkOverride: unset = leave the shot's steam snapshot's hasMilk as-is;

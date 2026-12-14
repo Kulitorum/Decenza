@@ -18,17 +18,8 @@
 
 namespace {
 
-// Why a profile was refused, for the status line the user actually reads.
-//
-// Profile::validationErrors() already names the offending step key or unreadable
-// value and is phrased for pasting into a bug report. The previous
-// "Failed to load profile" told the user nothing they could report and gave them
-// no reason to believe the refusal was earned rather than a Decenza bug.
-//
-// Untranslated, like every other message on this path. Worth knowing: the key
-// names inside it are de1app/JSON identifiers and stay English regardless, so a
-// translated wrapper would still hand over an English key — which is the part
-// that matters for the report.
+// Untranslated, like every other message on this path; the key names inside it
+// are de1app/JSON identifiers and stay English regardless.
 QString refusalMessage(const Profile& profile, const QString& sourcePath)
 {
     const QString name = QFileInfo(sourcePath).fileName();
@@ -38,14 +29,9 @@ QString refusalMessage(const Profile& profile, const QString& sourcePath)
     return QStringLiteral("%1: %2").arg(name, reasons.join(QStringLiteral(" ")));
 }
 
-// Loads a profile from disk (.tcl or .json) and, per
-// profile-import-beverage-inference, fills a missing beverage_type by reading
-// the RAW source. Profile::loadFromTclString/fromJson already default an
-// absent beverage_type to "espresso" (profile.cpp) — that default loses
-// whether the source actually carried one, so the raw text/JSON is checked
-// here rather than the parsed Profile. Centralizes what would otherwise be a
-// fifth copy of "isTcl ? tcl-path : json-path" load logic (import, force
-// import, import-with-name and the batch importer already had four).
+// Per profile-import-beverage-inference, a missing beverage_type is read from the
+// RAW source: the parsers default an absent one to "espresso" (profile.cpp), which
+// loses whether the source carried one.
 Profile loadProfileWithBeverageInference(const QString& sourcePath)
 {
     const bool isTcl = sourcePath.endsWith(QStringLiteral(".tcl"), Qt::CaseInsensitive);
@@ -71,9 +57,7 @@ Profile loadProfileWithBeverageInference(const QString& sourcePath)
             profile = Profile::fromJson(doc);
             rawBeverageType = doc.object().value(QStringLiteral("beverage_type")).toString();
         }
-        // A parse failure leaves `profile` default-constructed (invalid), same
-        // as Profile::loadFromFile()'s own failure path — the caller's existing
-        // isValid()/title checks refuse it identically either way.
+        // A parse failure leaves `profile` invalid, as Profile::loadFromFile() does.
     }
 
     if (rawBeverageType.trimmed().isEmpty() && profile.isValid()) {
@@ -94,10 +78,9 @@ ProfileImporter::ProfileImporter(MainController* controller, Settings* settings,
     , m_settings(settings)
     , m_saveHelper(new ProfileSaveHelper(controller, this))
 {
-    // Forward helper signals to our own signals
     connect(m_saveHelper, &ProfileSaveHelper::importSuccess, this, &ProfileImporter::importSuccess);
     connect(m_saveHelper, &ProfileSaveHelper::importFailed, this, [this](const QString& error) {
-        setStatus(error);  // Show error in the page's status bar
+        setStatus(error);
         emit importFailed(error);
     });
     connect(m_saveHelper, &ProfileSaveHelper::duplicateFound, this, &ProfileImporter::duplicateFound);
@@ -105,8 +88,6 @@ ProfileImporter::ProfileImporter(MainController* controller, Settings* settings,
 
 QString ProfileImporter::detectDE1AppPath() const
 {
-    // Common locations for DE1 app profiles
-    // Check both profiles (TCL) and profiles_v2 (JSON) directories
     QStringList possiblePaths = {
 #ifdef Q_OS_ANDROID
         "/sdcard/de1plus/profiles",
@@ -129,13 +110,11 @@ QString ProfileImporter::detectDE1AppPath() const
     for (const QString& path : possiblePaths) {
         QDir dir(path);
         if (dir.exists()) {
-            // Check if it contains profile files
             QStringList tclFiles = dir.entryList(QStringList() << "*.tcl", QDir::Files);
             QStringList jsonFiles = dir.entryList(QStringList() << "*.json", QDir::Files);
             if (!tclFiles.isEmpty() || !jsonFiles.isEmpty()) {
                 DIAG_DEBUG(PROFILES, "ProfileImporter") << "Found DE1 app profiles at" << path
                          << "with" << tclFiles.size() << "TCL and" << jsonFiles.size() << "JSON profiles";
-                // Return the parent de1plus folder
                 QDir parent(path);
                 parent.cdUp();
                 return parent.absolutePath();
@@ -203,7 +182,7 @@ void ProfileImporter::scanProfilesFromPath(const QString& path)
         return;
     }
 
-    // Update detectedPath so the header shows the folder being scanned
+    // The header shows the folder being scanned
     m_detectedPath = path;
     emit detectedPathChanged();
 
@@ -214,7 +193,6 @@ void ProfileImporter::scanProfilesFromPath(const QString& path)
     m_availableProfiles.clear();
     m_processedProfiles = 0;
 
-    // Scan profiles/ for TCL files
     QString tclPath = path + "/profiles";
     QDir tclDir(tclPath);
     if (tclDir.exists()) {
@@ -225,7 +203,6 @@ void ProfileImporter::scanProfilesFromPath(const QString& path)
         DIAG_DEBUG(PROFILES, "ProfileImporter") << "Found" << m_pendingFiles.size() << "TCL profiles in" << tclPath;
     }
 
-    // Scan profiles_v2/ for JSON files
     QString jsonPath = path + "/profiles_v2";
     QDir jsonDir(jsonPath);
     if (jsonDir.exists()) {
@@ -252,18 +229,16 @@ void ProfileImporter::scanProfilesFromPath(const QString& path)
 
     setStatus(QString("Scanning %1 profiles...").arg(m_totalProfiles));
 
-    // Process files asynchronously to keep UI responsive
+    // Batched, to keep the UI responsive
     QTimer::singleShot(0, this, &ProfileImporter::onProcessNextScan);
 }
 
 void ProfileImporter::onProcessNextScan()
 {
     if (m_pendingFiles.isEmpty()) {
-        // Scanning complete
         m_scanning = false;
         emit isScanningChanged();
 
-        // Sort by title
         std::sort(m_availableProfiles.begin(), m_availableProfiles.end(),
                   [](const QVariant& a, const QVariant& b) {
                       return a.toMap()["title"].toString().toLower() <
@@ -288,14 +263,12 @@ void ProfileImporter::onProcessNextScan()
         return;
     }
 
-    // Process batch of files
     int batchSize = 10;
     for (int i = 0; i < batchSize && !m_pendingFiles.isEmpty(); i++) {
         QString filePath = m_pendingFiles.takeFirst();
         QString filename = QFileInfo(filePath).fileName();
         bool isTcl = filePath.endsWith(".tcl", Qt::CaseInsensitive);
 
-        // Load the profile
         Profile profile;
         if (isTcl) {
             profile = Profile::loadFromTclFile(filePath);
@@ -304,9 +277,9 @@ void ProfileImporter::onProcessNextScan()
         }
 
         if (!profile.isValid() || profile.title().isEmpty()) {
-            // Log the reason, not just the verdict. A field AI reading this log is
-            // often the only thing that will connect "my profile vanished from the
-            // import list" to the one key we could not parse.
+            // Log the reason, not just the verdict: it is often the only thing that
+            // connects "my profile vanished from the import list" to the key we
+            // could not parse.
             DIAG_WARN(PROFILES, "ProfileImporter") << "Skipping invalid profile" << filename
                        << "-" << profile.validationErrors().join(QStringLiteral("; "));
             m_processedProfiles++;
@@ -322,14 +295,12 @@ void ProfileImporter::onProcessNextScan()
         entry["format"] = isTcl ? "TCL" : "JSON";
         entry["beverageType"] = profile.beverageType();
 
-        // Check local status
         QVariantMap status = m_saveHelper->checkProfileStatus(profile.title(), &profile);
         entry["exists"] = status["exists"];
         entry["identical"] = status["identical"];
         entry["source"] = status["source"];
         entry["localFilename"] = status["filename"];
 
-        // Determine import status
         if (!status["exists"].toBool()) {
             entry["status"] = "new";
         } else if (status["identical"].toBool()) {
@@ -344,12 +315,10 @@ void ProfileImporter::onProcessNextScan()
 
     emit progressChanged();
 
-    // Update status periodically
     if (m_processedProfiles % 20 == 0) {
         setStatus(QString("Scanning... %1/%2").arg(m_processedProfiles).arg(m_totalProfiles));
     }
 
-    // Continue processing
     QTimer::singleShot(0, this, &ProfileImporter::onProcessNextScan);
 }
 
@@ -362,7 +331,6 @@ void ProfileImporter::importProfile(const QString& sourcePath)
     m_importing = true;
     emit isImportingChanged();
 
-    // Load the profile
     Profile profile = loadProfileWithBeverageInference(sourcePath);
 
     if (!profile.isValid() || profile.title().isEmpty()) {
@@ -378,15 +346,14 @@ void ProfileImporter::importProfile(const QString& sourcePath)
     ProfileSaveHelper::SaveResult result = m_saveHelper->saveProfile(profile, filename);
 
     if (result == ProfileSaveHelper::SaveResult::Saved) {
-        // Saved successfully
         setStatus("Imported: " + profile.title());
         m_importing = false;
         emit isImportingChanged();
         emit importSuccess(profile.title());
     } else if (result == ProfileSaveHelper::SaveResult::PendingResolution) {
-        // Duplicate found - waiting for user decision (signal already emitted by helper)
+        // The helper already emitted duplicateFound; wait for the user.
     } else {
-        // Failed — helper already logged; surface to UI and reset state
+        // The helper already logged the failure.
         setStatus("Failed to save: " + profile.title());
         m_importing = false;
         emit isImportingChanged();
@@ -403,7 +370,6 @@ void ProfileImporter::forceImportProfile(const QString& sourcePath)
     m_importing = true;
     emit isImportingChanged();
 
-    // Load the profile
     Profile profile = loadProfileWithBeverageInference(sourcePath);
 
     if (!profile.isValid() || profile.title().isEmpty()) {
@@ -418,7 +384,6 @@ void ProfileImporter::forceImportProfile(const QString& sourcePath)
     QString filename = m_saveHelper->titleToFilename(profile.title());
     QString fullPath = ProfileSaveHelper::downloadedProfilesPath() + "/" + filename + ".json";
 
-    // Force overwrite - don't check for duplicates
     if (profile.saveToFile(fullPath)) {
         setStatus("Re-imported: " + profile.title());
         m_importing = false;
@@ -486,7 +451,6 @@ void ProfileImporter::importAll(bool overwriteExisting)
     m_batchSkipped = 0;
     m_batchFailed = 0;
 
-    // Build queue of profiles to import
     for (const QVariant& var : m_availableProfiles) {
         QVariantMap entry = var.toMap();
         QString status = entry["status"].toString();
@@ -498,7 +462,6 @@ void ProfileImporter::importAll(bool overwriteExisting)
                 m_importQueue.append(entry["sourcePath"].toString());
             }
         }
-        // Skip identical profiles
     }
 
     if (m_importQueue.isEmpty()) {
@@ -528,12 +491,11 @@ void ProfileImporter::updateAllDifferent()
     emit isImportingChanged();
 
     m_importQueue.clear();
-    m_batchOverwrite = true;  // Always overwrite for updates
+    m_batchOverwrite = true;
     m_batchImported = 0;
     m_batchSkipped = 0;
     m_batchFailed = 0;
 
-    // Build queue of profiles with "different" status only
     for (const QVariant& var : m_availableProfiles) {
         QVariantMap entry = var.toMap();
         QString status = entry["status"].toString();
@@ -563,7 +525,6 @@ void ProfileImporter::updateAllDifferent()
 void ProfileImporter::onProcessNextImport()
 {
     if (m_importQueue.isEmpty()) {
-        // Batch import complete
         m_importing = false;
         emit isImportingChanged();
 
@@ -574,7 +535,6 @@ void ProfileImporter::onProcessNextImport()
             m_controller->profileManager()->refreshProfiles();
         }
 
-        // Re-scan to update statuses, using the same path as the original scan
         if (!m_detectedPath.isEmpty()) {
             scanProfilesFromPath(m_detectedPath);
         } else {
@@ -589,7 +549,6 @@ void ProfileImporter::onProcessNextImport()
     m_processedProfiles++;
     emit progressChanged();
 
-    // Load the profile
     Profile profile = loadProfileWithBeverageInference(sourcePath);
 
     if (!profile.isValid() || profile.title().isEmpty()) {
@@ -609,7 +568,6 @@ void ProfileImporter::onProcessNextImport()
     DIAG_DEBUG(PROFILES, "ProfileImporter") << "batch processing" << profile.title()
              << "- inStorage:" << inStorage << "inDownloaded:" << inDownloaded;
 
-    // Handle existing files
     if (inStorage || inDownloaded) {
         if (m_batchOverwrite) {
             bool saved = false;
@@ -631,7 +589,6 @@ void ProfileImporter::onProcessNextImport()
             m_batchSkipped++;
         }
     } else {
-        // New file - save to downloaded folder
         if (profile.saveToFile(downloadedPath)) {
             m_batchImported++;
         } else {
@@ -640,7 +597,6 @@ void ProfileImporter::onProcessNextImport()
         }
     }
 
-    // Update status periodically
     if (m_processedProfiles % 5 == 0) {
         setStatus(QString("Importing... %1/%2").arg(m_processedProfiles).arg(m_totalProfiles));
     }
@@ -657,7 +613,6 @@ void ProfileImporter::refreshProfileStatus(int index)
     QVariantMap entry = m_availableProfiles[index].toMap();
     QString sourcePath = entry["sourcePath"].toString();
 
-    // Reload and recheck status
     bool isTcl = sourcePath.endsWith(".tcl", Qt::CaseInsensitive);
     Profile profile;
     if (isTcl) {

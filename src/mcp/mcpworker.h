@@ -7,9 +7,6 @@
 #include <functional>
 #include <memory>
 
-// Runs `work` on a worker thread, then calls `respond` with its result on the
-// main thread.
-//
 // The response and the thread's deleteLater() share ONE finished() slot on
 // purpose. A worker that posts its response itself answers before finished()
 // is delivered, so a caller that stops processing events once it has the

@@ -55,45 +55,29 @@ void AcaiaScale::connectToDevice(const QBluetoothDeviceInfo& device) {
         return;
     }
 
-    // Don't tear down an established link. A stray scaleDiscovered for a scale
-    // we're already talking to would otherwise run the reset below on a live
-    // connection — stopping the heartbeat and clearing m_characteristicsReady,
-    // which blocks every subsequent write.
+    // A stray scaleDiscovered must not run the reset below on a live link,
+    // which would stop the heartbeat and block every write.
     //
-    // Note what this deliberately does NOT guard: a duplicate connect while the
-    // link is still coming up. QtScaleBleTransport::connectToDevice debounces
-    // that on the controller's live state, and unlike a flag here it recovers
-    // once the controller is gone. (CoreBluetoothScaleBleTransport has no such
-    // check — on iOS/macOS a duplicate mid-handshake still runs the reset below.)
-    //
-    // This was a latched m_isConnecting bool until #1669. It read live-ish state
-    // nowhere: it was cleared from the transport callbacks and the init timer,
-    // none of which run when BLEManager's direct-connect abort severs the
-    // controller's signals before deleting it — and startInitSequence() never
-    // armed that timer, because characteristics never became ready. So the flag
-    // stayed set for the life of the process and every later attempt was refused,
-    // leaving the scale reachable only by forgetting and re-pairing it. The bug
-    // was that it latched, not merely that it was redundant with the transport
-    // debounce that landed two weeks after it. Decaid guards on live transport
-    // state for the same reason (acaia_scale.dart onConnect).
+    // A duplicate connect while the link is still coming up is NOT guarded here:
+    // QtScaleBleTransport::connectToDevice debounces it on live controller state
+    // (CoreBluetoothScaleBleTransport does not, so on iOS/macOS it still resets).
+    // Guards read live transport state, never a latched flag — a latched one
+    // refused every attempt for the life of the process (#1669). Decaid does the
+    // same (acaia_scale.dart onConnect).
     if (isConnected()) {
         ACAIA_LOG("Already connected, ignoring duplicate request");
         return;
     }
     if (m_transport && m_transport->isConnected()) {
-        // Linked but no weight has ever arrived, so the handshake is wedged
-        // rather than healthy. WARN, not LOG: a repeat here is the fingerprint of
-        // a scale that connects and stays mute, and "Already connected" at debug
-        // level reads as reassurance while the ladder spins.
+        // Linked but no weight ever arrived: the handshake is wedged. WARN, as a
+        // repeat is the fingerprint of a scale that connects and stays mute.
         ACAIA_WARN("Connect requested while the link is up but no weight has arrived; "
                    "ignoring. Repeats here mean the handshake is wedged.");
         return;
     }
 
-    // Stop any pending timers from previous connection
     stopAllTimers();
 
-    // Reset state for new connection
     m_isPyxis = false;
     m_pyxisServiceFound = false;
     m_ipsServiceFound = false;
@@ -120,8 +104,7 @@ void AcaiaScale::onTransportDisconnected() {
     stopAllTimers();
     m_weightReceived = false;
     m_characteristicsReady = false;
-    m_buffer.clear();   // the buffer outlives a notification now; don't carry a
-                        // partial frame into the next session
+    m_buffer.clear();   // don't carry a partial frame into the next session
     setConnected(false);
 }
 
@@ -130,13 +113,10 @@ void AcaiaScale::onTransportError(const QString& message) {
     stopAllTimers();
     m_buffer.clear();
 
-    // Drop the link, don't just mark ourselves disconnected. Both transports can
-    // emit error() with the link still up and their own m_connected still true —
-    // QtScaleBleTransport::onControllerError returns without touching it, and Qt
-    // does not backfill a disconnected() for an error in the Discovered state.
-    // Leaving that mismatch in place would strand connectToDevice()'s guard on a
-    // transport that claims to be connected while this driver knows it is not:
-    // the same permanent-refusal shape as #1669, just with a different flag.
+    // Drop the link, not just our flag: both transports can emit error() with
+    // the link still up (QtScaleBleTransport::onControllerError leaves
+    // m_connected set, and Qt backfills no disconnected() in the Discovered
+    // state), which would strand connectToDevice()'s guard as in #1669.
     if (m_transport) {
         m_transport->disconnectFromDevice();
     }
@@ -146,12 +126,12 @@ void AcaiaScale::onTransportError(const QString& message) {
 void AcaiaScale::onServiceDiscovered(const QBluetoothUuid& uuid) {
     ACAIA_LOG(QString("Service discovered: %1").arg(uuid.toString()));
 
-    // Check for Pyxis service (newer Lunar 2021, Pyxis, etc.)
+    // Newer Lunar 2021, Pyxis
     if (uuid == Scale::Acaia::SERVICE) {
         ACAIA_LOG("Found Pyxis service");
         m_pyxisServiceFound = true;
     }
-    // Check for IPS service (older Lunar, Pearl)
+    // Older Lunar, Pearl
     else if (uuid == Scale::AcaiaIPS::SERVICE) {
         ACAIA_LOG("Found IPS service");
         m_ipsServiceFound = true;
@@ -161,7 +141,6 @@ void AcaiaScale::onServiceDiscovered(const QBluetoothUuid& uuid) {
 void AcaiaScale::onServicesDiscoveryFinished() {
     ACAIA_LOG("Service discovery finished");
 
-    // Prefer Pyxis protocol if available (newer scales, including Lunar 2021)
     QBluetoothUuid serviceToUse;
     if (m_pyxisServiceFound) {
         m_isPyxis = true;
@@ -180,7 +159,6 @@ void AcaiaScale::onServicesDiscoveryFinished() {
 }
 
 void AcaiaScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& serviceUuid) {
-    // Only handle our selected service
     if (m_isPyxis && serviceUuid != Scale::Acaia::SERVICE) return;
     if (!m_isPyxis && serviceUuid != Scale::AcaiaIPS::SERVICE) return;
     if (m_characteristicsReady) {
@@ -193,9 +171,6 @@ void AcaiaScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& servic
     m_characteristicsReady = true;
     m_receivingNotifications = false;
 
-    // Start the initialization sequence
-    // Pyxis: notifications @ 500ms, then start init timer
-    // IPS: notifications @ 100ms, then start init timer
     int notifyDelay = m_isPyxis ? 500 : 100;
 
     QTimer::singleShot(notifyDelay, this, &AcaiaScale::enableNotifications);
@@ -220,20 +195,15 @@ void AcaiaScale::startInitSequence() {
     ACAIA_LOG("Starting init sequence");
     m_identRetryCount = 0;
 
-    // Start recurring timer that sends ident + config
     m_initTimer->start(INIT_TIMER_INTERVAL_MS);
-
-    // Send first ident immediately
     onInitTimer();
 }
 
 void AcaiaScale::onInitTimer() {
-    // Check if we're receiving notifications (scale responded)
     if (m_receivingNotifications) {
         ACAIA_LOG("Scale responded, stopping init sequence and starting heartbeat");
         m_initTimer->stop();
 
-        // Start heartbeat sequence
         sendConfig();
         QTimer::singleShot(1000, this, [this]() {
             if (m_transport && m_characteristicsReady) {
@@ -243,20 +213,13 @@ void AcaiaScale::onInitTimer() {
         return;
     }
 
-    // Check retry limit
     if (m_identRetryCount >= MAX_IDENT_RETRIES) {
-        // Drop the link on the way out. The scale is linked but has never
-        // answered, so leaving the transport connected strands us: this driver
-        // never reaches setConnected(true) (that waits on a first weight), while
-        // the transport still reports connected — and connectToDevice()'s guard
-        // then refuses every tick of the 60s reconnect ladder forever. The old
-        // m_isConnecting latch happened to clear itself here, so this exit has to
-        // do it explicitly now that the guard reads transport state instead.
+        // Drop the link: left connected, connectToDevice()'s guard would refuse
+        // every tick of the 60s reconnect ladder forever, since this driver
+        // never reached setConnected(true).
         //
-        // infoFrames distinguishes the two failures worth telling apart: a scale
-        // spamming msgType 7 is alive and rejecting our ident (wrong protocol or
-        // write characteristic), whereas zero frames means notifications never
-        // came up at all.
+        // infoFrames > 0: the scale is alive and rejecting our ident (wrong
+        // protocol or write characteristic); zero: notifications never came up.
         ACAIA_WARN(QString("Init sequence failed after %1 retries "
                            "(infoFrames=%2, protocol=%3) — dropping the link so the "
                            "reconnect ladder can retry")
@@ -270,9 +233,7 @@ void AcaiaScale::onInitTimer() {
         return;
     }
 
-    // Send ident and config
     sendIdent();
-    // Config is sent after a short delay
     QTimer::singleShot(200, this, [this]() {
         if (m_transport && m_characteristicsReady && !m_receivingNotifications) {
             sendConfig();
@@ -284,7 +245,6 @@ void AcaiaScale::onInitTimer() {
 }
 
 void AcaiaScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid, const QByteArray& value) {
-    // Check if it's from our status characteristic
     if (m_isPyxis && characteristicUuid == Scale::Acaia::STATUS) {
         parseResponse(value);
     } else if (!m_isPyxis && characteristicUuid == Scale::AcaiaIPS::CHARACTERISTIC) {
@@ -308,7 +268,6 @@ void AcaiaScale::sendIdent() {
     QByteArray payload = QByteArray::fromHex("3031323334353637383930313233349A6D");
     QByteArray packet = encodePacket(0x0B, payload);
     sendCommand(packet);
-    // Note: Timer scheduling is handled by onInitTimer(), not here
 }
 
 void AcaiaScale::sendConfig() {
@@ -321,57 +280,44 @@ void AcaiaScale::sendConfig() {
 }
 
 void AcaiaScale::sendHeartbeat() {
-    // Heartbeat message: type 0x00 with status bytes
     QByteArray payload = QByteArray::fromHex("02000200");
     QByteArray packet = encodePacket(0x00, payload);
     sendCommand(packet);
 
-    // Only send config during init phase, before first weight received.
-    // Once connected and receiving weight, config has done its job.
+    // Config only until the first weight arrives.
     if (!m_weightReceived) {
         QTimer::singleShot(1000, this, &AcaiaScale::sendConfig);
     }
 
-    m_heartbeatTimer->start(3000);  // Heartbeat every 3 seconds
+    m_heartbeatTimer->start(3000);
 }
 
 void AcaiaScale::sendCommand(const QByteArray& command) {
     if (!m_transport || !m_characteristicsReady) return;
 
-    // Write to appropriate characteristic based on protocol
-    // CRITICAL: IPS and Pyxis require different write types!
-    // - IPS (older Lunar/Pearl): WriteWithoutResponse (fire and forget)
-    // - Pyxis (newer Lunar 2021): WriteWithResponse (waits for ack)
-    // This matches de1app's ble_write_type_no_response vs ble_write_type_default
+    // IPS and Pyxis REQUIRE different write types, as in de1app
+    // (ble_write_type_no_response vs ble_write_type_default).
     if (m_isPyxis) {
         m_transport->writeCharacteristic(Scale::Acaia::SERVICE, Scale::Acaia::CMD, command,
                                          ScaleBleTransport::WriteType::WithResponse);
     } else {
-        // IPS uses same characteristic for read/write, and requires NO_RESPONSE write type
+        // IPS reads and writes one characteristic.
         m_transport->writeCharacteristic(Scale::AcaiaIPS::SERVICE, Scale::AcaiaIPS::CHARACTERISTIC, command,
                                          ScaleBleTransport::WriteType::WithoutResponse);
     }
 }
 
 void AcaiaScale::parseResponse(const QByteArray& data) {
-    // Append to buffer
     m_buffer.append(data);
 
     // One notification can carry several concatenated frames — commonly a weight
     // frame with a 0x08 settings frame behind it. Decode every complete frame and
-    // keep the trailing partial for the next notification.
-    //
-    // This used to decode the first frame and then clear the whole buffer, which
-    // silently dropped whatever followed it. de1app scans forward past
-    // uninteresting frames to reach a weight frame, but then clears its buffer
-    // just the same (bluetooth.tcl acaia_scan_buffer_for_msg /
-    // acaia_parse_response) — it picks a better frame, it does not carry the
-    // rest. pyacaia (`bytes[messageEnd:]`), Beanconqueror (`bytes.slice(messageEnd)`)
-    // and Decaid (`sublist(msgLen)`) all carry the remainder; this matches them.
+    // keep the trailing partial, as pyacaia (`bytes[messageEnd:]`), Beanconqueror
+    // (`bytes.slice(messageEnd)`) and Decaid (`sublist(msgLen)`) do. de1app
+    // clears its buffer after one frame (bluetooth.tcl acaia_parse_response).
     while (true) {
         const uint8_t* buf = reinterpret_cast<const uint8_t*>(m_buffer.constData());
 
-        // Find message start (0xEF 0xDD)
         qsizetype msgStart = -1;
         for (qsizetype i = 0; i + 1 < m_buffer.size(); i++) {
             if (buf[i] == 0xEF && buf[i + 1] == 0xDD) {
@@ -391,39 +337,31 @@ void AcaiaScale::parseResponse(const QByteArray& data) {
             return;
         }
 
-        // Skip bytes before message start
         if (msgStart > 0) {
             m_buffer = m_buffer.mid(msgStart);
             buf = reinterpret_cast<const uint8_t*>(m_buffer.constData());
         }
 
-        // Check if we have enough data for metadata
         if (m_buffer.size() < ACAIA_METADATA_LEN + 1) return;
 
         uint8_t msgType = buf[2];
         uint8_t length = buf[3];
         uint8_t eventType = buf[4];
 
-        // Mark that we're receiving notifications (not just info messages)
+        // msgType 7 is an info message, not a notification.
         if (msgType != 7) {
             m_receivingNotifications = true;
         } else {
-            // Counted, never logged per-frame: the scale spams these hardest
-            // exactly when the handshake is failing, and the log ring drops on
-            // overflow. The count is what the init-failure warning reports.
+            // Counted, not logged: the scale spams these hardest when the
+            // handshake is failing, and the log ring drops on overflow.
             m_infoFrameCount++;
         }
 
-        // A bogus length would park the buffer forever waiting on bytes that
-        // never arrive, now that the buffer survives across notifications.
-        // 64 is de1app's ceiling too (bluetooth.tcl acaia_scan_buffer_for_msg,
-        // whose own comment calls the threshold arbitrary), though it skips by
-        // the untrusted length where we resync by 2 — resyncing on a length we
-        // have just rejected is how one corrupt byte becomes a permanent desync.
-        //
-        // Worth a warning because this is the only desync-recovery path, and a
-        // sustained run of it presents to the user as "connects, no weight".
-        // One-shot: it sits inside the loop and could fire repeatedly per packet.
+        // A bogus length would park the buffer forever. 64 is de1app's ceiling
+        // too (bluetooth.tcl acaia_scan_buffer_for_msg), but it skips by the
+        // untrusted length; we resync by 2, as skipping by a rejected length
+        // turns one corrupt byte into a permanent desync. Warned once: a
+        // sustained run presents as "connects, no weight".
         if (length > MAX_ACAIA_PAYLOAD_LEN) {
             if (!m_resyncLogged) {
                 m_resyncLogged = true;
@@ -436,15 +374,12 @@ void AcaiaScale::parseResponse(const QByteArray& data) {
             continue;
         }
 
-        // Check if we have the complete message
         const qsizetype msgEnd = ACAIA_METADATA_LEN + length;
         if (m_buffer.size() < msgEnd) return;   // wait for the rest of the frame
 
-        // Everything below indexes within THIS frame, so bound reads by msgEnd and
-        // not by m_buffer.size(). The buffer now carries following frames, so a
-        // frame whose length byte is too short for the body it claims would
-        // otherwise read its neighbour's bytes and publish a garbage weight —
-        // which feeds stop-at-weight.
+        // Bound reads by msgEnd, not m_buffer.size(): a short length byte would
+        // otherwise read the next frame's bytes into a garbage weight, which
+        // feeds stop-at-weight.
         if (msgType == 0x0C && eventType == 5) {
             if (msgEnd >= ACAIA_METADATA_LEN + 6) {
                 decodeWeight(m_buffer.left(msgEnd), ACAIA_METADATA_LEN);
@@ -460,27 +395,17 @@ void AcaiaScale::parseResponse(const QByteArray& data) {
             }
         }
 
-        // Settings response (msgType 0x08): contains battery level.
-        //
-        // Absolute offsets, because this block and the weight path above number
-        // their payloads from different bases — the weight path from buf[5]
-        // (ACAIA_METADATA_LEN), this one from buf[3] to match pyacaia's slice:
+        // Settings response (msgType 0x08), in absolute offsets (the weight
+        // path numbers from buf[5]):
         //   buf[3] = the frame length, already consumed as `length` above
         //   buf[4] = battery
-        //   buf[5] = units (2 = grams, 5 = ounces)
-        //
-        // This read buf[5] until issue #1670 — the units byte, so a scale set to
-        // grams reported a permanent "2%" battery (ounces would have read 5%).
-        // de1app parses no 0x08 frame at all, but three references land on buf[4]:
+        //   buf[5] = units (2 = grams, 5 = ounces) — misread as battery in #1670
         // pyacaia (`Settings(bytes[messageStart+3:])`, `payload[1] & 0x7F`),
         // Beanconqueror (`parseSettings(bytes.slice(messageStart+3))`,
-        // `payload[1] & 127`) and Decaid (`_commandBuffer[4]`, unmasked).
+        // `payload[1] & 127`) and Decaid (`_commandBuffer[4]`, unmasked) agree.
         if (msgType == 0x08) {
-            // 0x7F yields 0-127; the <= 100 test below is what bounds it to a
-            // percentage. Keep them separate — 101..127 means buf[4] is not a
-            // battery byte, i.e. the offset above is wrong for this model, and
-            // that is exactly the evidence #1670 lacked for months. One-shot so a
-            // wrong offset cannot flood the log.
+            // 101..127 means buf[4] is not a battery byte — the offset is wrong
+            // for this model (the evidence #1670 lacked). Warned once.
             const int batteryLevel = buf[4] & 0x7F;
             if (batteryLevel <= 100) {
                 setBatteryLevel(batteryLevel);
@@ -493,7 +418,6 @@ void AcaiaScale::parseResponse(const QByteArray& data) {
             }
         }
 
-        // Consume the frame and look for the next one in the same buffer
         m_buffer = m_buffer.mid(msgEnd);
     }
 }
@@ -503,23 +427,19 @@ void AcaiaScale::decodeWeight(const QByteArray& data, int payloadOffset) {
 
     const uint8_t* payload = reinterpret_cast<const uint8_t*>(data.constData()) + payloadOffset;
 
-    // Weight is 3 bytes, little-endian
     int32_t value = ((payload[2] & 0xFF) << 16) |
                     ((payload[1] & 0xFF) << 8) |
                     (payload[0] & 0xFF);
 
-    // Unit is in payload[4]
     uint8_t unit = payload[4] & 0xFF;
     double weight = value / std::pow(10.0, unit);
 
-    // Sign is in payload[5]
     bool isNegative = payload[5] > 1;
     if (isNegative) {
         weight = -weight;
     }
 
-    // Mark as connected only after receiving first valid weight
-    // This ensures the handshake completed successfully
+    // Connected only once the first weight proves the handshake completed.
     if (!m_weightReceived) {
         m_weightReceived = true;
         ACAIA_INFO(DECENZA_BLE_MSG_CONNECTED("first weight frame"));
@@ -530,13 +450,11 @@ void AcaiaScale::decodeWeight(const QByteArray& data, int payloadOffset) {
 }
 
 void AcaiaScale::sendKeepAlive() {
-    // No keep-alive needed — the 3s heartbeat packets (sendHeartbeat()) keep the BLE
-    // link alive. Periodic CCCD re-writes are unnecessary and risk AuthorizationError
-    // disconnects.
+    // The 3s heartbeat keeps the link alive; periodic CCCD re-writes risk
+    // AuthorizationError disconnects.
 }
 
 void AcaiaScale::sendTareCommand() {
-    // Tare message: type 0x04 with zeros
     QByteArray payload(17, 0);
     QByteArray packet = encodePacket(0x04, payload);
     sendCommand(packet);
@@ -544,13 +462,10 @@ void AcaiaScale::sendTareCommand() {
 
 void AcaiaScale::tare() {
     // Acaia Lunar scales are notoriously unreliable with single tare commands.
-    // The Decent app sends 3-4 tares at shot start. We do the same here.
+    // The Decent app sends 3-4 tares at shot start.
     ACAIA_LOG("Sending multiple tares (Acaia workaround)");
 
-    // Send first tare immediately
     sendTareCommand();
-
-    // Send 2 more tares with 100ms delays
     QTimer::singleShot(100, this, [this]() {
         if (m_transport && m_characteristicsReady) {
             sendTareCommand();

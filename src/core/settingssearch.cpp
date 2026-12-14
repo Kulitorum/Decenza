@@ -30,8 +30,7 @@ SettingsSearchLocator::SettingsSearchLocator(QObject* parent)
 
 namespace {
 
-// The properties a search title is read from, strongest first, around the accessible name.
-// scripts/settings_search_index.py reads both arrays from this file, so it and this lookup
+// Strongest first. scripts/settings_search_index.py reads both arrays from this file, so it and this lookup
 // cannot disagree; keep them literal.
 constexpr const char* kNameProperties[] = {"accessibleName", "accessibleLabel"};
 constexpr const char* kTextProperties[] = {"text", "title", "label", "zoneLabel"};
@@ -42,8 +41,7 @@ QString attachedTitle(QObject* object)
     return attached ? attached->title() : QString();
 }
 
-// Every name the item answers to, strongest first. A Heading (the card's own header) answers
-// only to a title declared on it.
+// Strongest first. A Heading (the card's own header) answers only to a title declared on it.
 QStringList namesOf(QQuickItem* item)
 {
     QStringList names{attachedTitle(item)};

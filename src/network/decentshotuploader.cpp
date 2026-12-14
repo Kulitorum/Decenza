@@ -166,7 +166,7 @@ void DecentShotUploader::attemptSavedShot(qint64 shotId, Send how) {
         });
         if (p.error == Result::None && !p.skip) {
             writeDebugFile(QStringLiteral("last_decent_upload.json"), QJsonDocument::fromJson(p.body).toJson(QJsonDocument::Indented));
-            // Decent asked for gzip uploads. A body that cannot be compressed goes plain.
+            // Decent asked for gzip uploads.
             if (QByteArray gzipped = gzipCompress(p.body); !gzipped.isEmpty()) {
                 p.body = std::move(gzipped);
                 p.gzipped = true;

@@ -20,15 +20,9 @@ struct CoffeeBag;
 // A recipe: a named whole-drink specification (openspec change add-recipes).
 // A profile tells the machine how to push water; a recipe holds the drink —
 // profile, bean link, equipment, dose/yield/temp, its own grind, and steam.
-// Recipes follow the optionality ladder: only name + profile are required;
-// bean and equipment links are optional and a recipe works with whatever
-// rungs exist.
+// Only name + profile are required; bean and equipment links are optional.
 //
-// Grind: always the recipe's own (fix-recipe-grind-integrity — the old
-// "empty grindPinned = inherit from the bag" mode is retired; migration 30
-// backfilled inherit-mode rows from their bag). grindPinned is this recipe's
-// own opaque grind text, rpmPinned rides with it. A bag does not supply the
-// recipe's grind. Grind-less drink types (tea) store none.
+// Grind: always the recipe's own (grindPinned); a bag never supplies it (fix-recipe-grind-integrity).
 //
 // Steam: steamJson holds the drink's steam block, serialized as
 // {hasMilk, milkWeightG, pitcherName, durationSec, flow, temperatureC, pitcherWeightG, secondsPerGram}. The
@@ -38,14 +32,11 @@ struct CoffeeBag;
 // Hot water: hotWaterJson holds the drink's added-hot-water block (for an
 // Americano), serialized as {hasWater, vesselName, volume, mode, flowRate,
 // temperatureC, order}. order is "after" (americano, default) or "before"
-// (long black). Hot water is opt-in — hasWater toggles it on and the user
-// selects a water vessel; the vessel's own values ride the recipe. Like
-// the steam pitcher the vessel is snapshotted BY VALUE (never a preset-list
-// reference); activation re-selects it by name and recreates it from the
-// snapshot if the preset was deleted. A recipe-only amountMode="ratio" stores
+// (long black). Hot water is opt-in (hasWater). Like the steam pitcher the
+// vessel is snapshotted BY VALUE; activation re-selects it by name and
+// recreates it from the snapshot if the preset was deleted. A recipe-only amountMode="ratio" stores
 // waterToEspressoRatio in place of volume; shared presets remain fixed.
-// Returned by the recipes-using-a-profile count when the count could not be
-// taken at all. Distinct from 0 on purpose — see countRecipesUsingProfile.
+// The count could not be taken; distinct from 0 — see countRecipesUsingProfile.
 inline constexpr int kRecipeCountUnknown = -1;
 
 struct Recipe {
@@ -56,11 +47,9 @@ struct Recipe {
                            // for a hot-water-only recipe (hasWater in the block)
     QString profileJson;   // fallback when the titled profile is not installed
 
-    // Drink type (add-recipe-wizard-tea): user intent recorded by the wizard —
-    // "espresso" | "filter" | "americano" | "long_black" | "latte" |
-    // "latte_hotwater" | "tea" | "tea_hotwater". Presentation only: activation
-    // and machine behavior read the blocks, never this. Empty (legacy rows) =
-    // derive via deriveDrinkType.
+    // Drink type (add-recipe-wizard-tea), see isKnownDrinkType. Presentation
+    // only: activation and machine behavior read the blocks, never this.
+    // Empty (legacy rows) = derive via deriveDrinkType.
     QString drinkType;
 
     // The SPECIFIC bag this recipe is made with, and its only bean data
@@ -80,17 +69,15 @@ struct Recipe {
     // yieldMode ("none" | "absolute" | "ratio", see src/core/yieldspec.h).
     // mode "none" = the recipe designs no yield and the ladder falls through
     // to the bag, then the profile. A ratio's gram target is derived at use
-    // time (value x dose), mirroring how tempOffsetC below stores a relative
-    // quantity resolved at use time. Replaces the legacy absolute yield_g,
-    // which migration 34 converts and leaves dead in place.
+    // time (value x dose). The legacy yield_g column is left dead in place by
+    // migration 34.
     double yieldValue = 0;    // 0 = unset (grams when absolute, multiplier when ratio)
     QString yieldMode = QStringLiteral("none");
     // Temperature as a SIGNED DELTA against the profile's espresso_temperature
     // (recipe-relative-temp-offset); 0 = brew at the profile's own temperature.
     // The effective brew temperature is always computed profileTemp + offset at
-    // use time, so editing the profile's temperature moves the recipe with it
-    // and can never manufacture a phantom offset. Replaces the legacy absolute
-    // temp_override_c, which migration 31 converts and leaves dead in place.
+    // use time, so editing the profile's temperature moves the recipe with it.
+    // The legacy temp_override_c column is left dead in place by migration 31.
     double tempOffsetC = 0;
 
     QString grindPinned;      // the recipe's own grind (empty = none recorded)
@@ -110,7 +97,6 @@ struct Recipe {
     // Stamped by the created_at SQL DEFAULT at insert. Never written through the
     // generated kCols INSERT/UPDATE path (a readOnly column); the import path
     // re-stamps it directly to preserve source dates (see importRecipesStatic).
-    // Surfaced so the recipes page can sort by date added.
     qint64 createdEpoch = 0;
 
     bool isValid() const { return id > 0; }
@@ -122,17 +108,14 @@ struct Recipe {
     static Recipe fromVariantMap(const QVariantMap& map);
 
     // True when the hot-water block JSON is present with hasWater set — the
-    // condition under which a recipe may be profile-less. Shared by the save
-    // validation on every surface (wizard, MCP, web).
+    // condition under which a recipe may be profile-less.
     static bool hotWaterActive(const QString& hotWaterJson);
 
     // The drink-type vocabulary. MCP schema enums are advisory (the registry
     // doesn't enforce them) and the web API accepts free text, so write
     // surfaces MUST gate on this — a stored "Tea" looks valid everywhere but
     // misses every exact-match consumer (wizard template lookup, equipment
-    // default query, and the stored-tea protection in the update
-    // re-derivation, which would then lose the profile-derived category on a
-    // block edit).
+    // default query, the stored-tea protection in the update re-derivation).
     static bool isKnownDrinkType(const QString& drinkType) {
         static const QStringList kDrinkTypes = {
             QStringLiteral("espresso"), QStringLiteral("filter"),
@@ -143,64 +126,37 @@ struct Recipe {
     }
 
     // The one save-validation rule every surface enforces: a name, and a
-    // profile unless the recipe is hot-water-only. QML reaches it through
-    // RecipeStorage::isSaveValid.
+    // profile unless the recipe is hot-water-only.
     static bool saveValidationPasses(const QString& name, const QString& profileTitle,
                                      const QString& hotWaterJson) {
         return RecipeEditFields::saveValidationPasses(name, profileTitle, hotWaterJson);
     }
 
-    // True when the recipe names a profile, and so owns which profile is
-    // loaded. A profile-less recipe (tea, hot water) owns no profile choice —
-    // exactly as a bean-less recipe owns no bag choice and an equipment-less
-    // recipe owns no equipment choice — and must never be deactivated by a
-    // profile change, nor be marked as missing a profile it never had.
-    //
-    // The empty test is trimmed, matching saveValidationPasses above and the
-    // profile-less branches in MainController; the watcher this replaced had no
-    // empty test at all, which is why a tea recipe was dropped by every profile
-    // change.
+    // A profile-less recipe (tea, hot water) owns no profile choice and must
+    // never be deactivated by a profile change, nor be marked as missing a
+    // profile it never had. Trimmed, matching saveValidationPasses and the
+    // profile-less branches in MainController.
     static bool ownsProfileChoice(const QString& profileTitle) {
         return !profileTitle.trimmed().isEmpty();
     }
 
-    // True when the recipe names this particular profile. Both this and
-    // profileDiverged below gate on ownership first, so a profile-less recipe
-    // answers false to BOTH — it neither names a profile nor can diverge from
-    // one. Writing the deleted-profile check as !profileDiverged() instead
-    // would have deactivated every tea recipe on any profile deletion.
+    // Both this and profileDiverged gate on ownership first, so a
+    // profile-less recipe answers false to BOTH. Writing the deleted-profile
+    // check as !profileDiverged() instead would deactivate every tea recipe on
+    // any profile deletion.
     //
     // EXACT: case-sensitive and NOT trimmed, because ProfileManager::
     // findProfileByTitle compares `info.title == title` raw, and that compare is
-    // what decides whether the profile actually resolves. Anything looser here
-    // reports a recipe as matching a profile that will not load.
-    //
-    // This used to trim both sides, defended by "a whitespace-only difference
-    // cannot arise from a successful activation". True and beside the point: a
-    // title never has to activate to be STORED. profile_title is not normalized
-    // on write, so an MCP or web author can persist "D-Flow / Q " verbatim, and
-    // the trimmed compare then reported that recipe as fine everywhere while
-    // activation failed — the same "looks fine, does not run" failure this
-    // change exists to remove, reintroduced through whitespace instead of
-    // deletion.
-    //
-    // Deliberately NOT fixed by teaching findProfileByTitle to trim: that would
-    // change resolution for every caller (shot loading, auto-load, the MCP and
-    // web surfaces), which is a far larger blast radius than this change earns.
-    // A whitespace-differing title now reads as missing, which is the honest
-    // answer — it genuinely cannot resolve.
+    // what decides whether the profile actually resolves. profile_title is not
+    // normalized on write, so an MCP or web author can store "D-Flow / Q "; a
+    // looser compare would report that recipe as fine while activation fails.
     static bool namesProfile(const QString& recipeProfileTitle,
                              const QString& profileTitle) {
         return ownsProfileChoice(recipeProfileTitle)
             && recipeProfileTitle == profileTitle;
     }
 
-    // True when the recipe's profile is no longer the loaded one, and the
-    // recipe must therefore be deactivated. The single definition of that
-    // question: MainController asks it on a profile change and when a restored
-    // or refreshed recipe row arrives. Hand-written comparisons at each site
-    // were free to drift, and the drift was invisible until a shot was stamped
-    // with a recipe whose profile it had not run.
+    // True when the recipe must be deactivated: its profile is no longer the loaded one.
     static bool profileDiverged(const QString& recipeProfileTitle,
                                 const QString& loadedProfileTitle) {
         return ownsProfileChoice(recipeProfileTitle)
@@ -208,24 +164,18 @@ struct Recipe {
     }
 
     // --- Ingredient ownership for the steam pitcher and the water vessel.
-    //
-    // Same shape as ownsProfileChoice/profileDiverged above: ownership gates
-    // divergence, so a recipe that names neither is never deactivated by a
-    // change to one. Statics over the block JSON, so they are asserted
-    // directly rather than through a MainController, which needs five live
-    // collaborators to stand up.
+    // Ownership gates divergence, so a recipe that names neither is never
+    // deactivated by a change to one.
 
     // True when the steam block names a pitcher — including the "Heater off"
     // marker, which IS a choice (a drink saved with the boiler deliberately
-    // cold) and not the absence of one. The marker carries no name, which is
-    // why it needs its own test.
+    // cold) and not the absence of one. The marker carries no name.
     static bool ownsSteamPitcherChoice(const QString& steamJson);
 
-    // True when the live pitcher is not the one the recipe names, and the
-    // recipe must therefore be deactivated. `liveIsHeaterOff` is the caller's
-    // SettingsBrew::isHeaterOffPitcher verdict on the live selection — the
-    // marker has no name to compare. Name matching is case-insensitive, the
-    // same test activation resolves the block by.
+    // `liveIsHeaterOff` is the caller's SettingsBrew::isHeaterOffPitcher
+    // verdict on the live selection — the marker has no name to compare. Name
+    // matching is case-insensitive, the same test activation resolves the
+    // block by.
     static bool steamPitcherDiverged(const QString& steamJson,
                                      const QString& livePitcherName,
                                      bool liveIsHeaterOff);
@@ -234,9 +184,7 @@ struct Recipe {
     static bool waterVesselDiverged(const QString& hotWaterJson,
                                     const QString& liveVesselName);
 
-    // Derive the drink type from the blocks + the profile's beverage_type
-    // (caller resolves it; pass empty when the profile is unknown). Used for
-    // legacy rows without a stored drinkType and for promote-from-shot.
+    // profileBeverageType: the profile's beverage_type, empty when unknown.
     // Precedence: profile-less + hot water → tea_hotwater; tea_portafilter →
     // tea; milk AND hot water → latte_hotwater (a latte with an added water
     // pour); milk alone → latte; hot water alone by order →
@@ -244,32 +192,27 @@ struct Recipe {
     static QString deriveDrinkType(const Recipe& recipe, const QString& profileBeverageType);
 };
 
-// An inventory row: a recipe plus its shot count. Mirrors InventoryBag — the
-// count is a per-query aggregate (subquery on shots.recipe_id) computed only
-// by the inventory listing, and drives the delete-vs-archive action
+// shotCount is a per-query aggregate (subquery on shots.recipe_id) computed
+// only by the inventory listing, and drives the delete-vs-archive action
 // (0 shots = mistaken creation, trashable; >0 = history, archive only).
 struct InventoryRecipe {
     Recipe recipe;
     qint64 shotCount = 0;
-    // Stale = the recipe has a bean and its linked bag is not in inventory
-    // (finished, deleted, or never resolved by the migration). A display
-    // state computed by the inventory query — never stored, never a gate:
-    // stale recipes list, activate, and pull shots normally.
+    // The recipe has a bean and its linked bag is not in inventory (finished
+    // or deleted). Display only — never stored, never a gate: stale recipes
+    // list, activate, and pull shots normally.
     bool stale = false;
 };
 
 // SQLite-backed recipe storage in the shot history database (recipes table,
 // created by ShotHistoryStorage::createTables()). All public request* methods are
 // async: DB work runs on a serialized background worker and results are
-// delivered back via signals, following the CoffeeBagStorage pattern. The
+// delivered back via signals. The
 // *Static helpers are synchronous, take a caller-provided connection, and are
 // shared with the migration and unit tests.
 class RecipeStorage : public QObject {
     Q_OBJECT
 
-    // Compile-time QML registration, so qmllint, qmlcachegen and the language server can
-    // follow MainController's property through to this class. A runtime qmlRegister* call is
-    // invisible to all three. Full rationale in src/controllers/maincontroller.h.
     QML_ELEMENT
     QML_UNCREATABLE("RecipeStorage is created in C++ and reached via MainController")
 
@@ -304,44 +247,32 @@ public:
     }
 
     // Async queries — results via signals (QVariantList of toVariantMap()).
-    // QML-visible view of Recipe::saveValidationPasses (the wizard's Save gate).
     Q_INVOKABLE bool isSaveValid(const QString& name, const QString& profileTitle,
                                  const QString& hotWaterJson) const {
         return Recipe::saveValidationPasses(name, profileTitle, hotWaterJson);
     }
 
-    // How many non-archived recipes name this profile, for the warning shown
-    // before deleting it. SYNCHRONOUS on purpose: a discrete user action (the
-    // delete confirmation is about to open), running once per delete — not a
-    // binding, not a delegate, not a repeating path.
+    // Non-archived recipes naming this profile, for the delete warning.
+    // SYNCHRONOUS on purpose: a discrete user action, once per delete.
     //
     // Measured with the sqlite3 CLI on a copy of the development database,
     // 7 runs each, so these are query cost and EXCLUDE the withTempDb open:
     //   16 recipes (the real table):  median 0.74 ms, worst 1.09 ms
     //   1024 recipes (synthetic 64x): median 1.07 ms, worst 5.20 ms
-    // The worst case is a cold-cache outlier; the median barely moves across a
-    // 64x row count because the scan is over short text columns with no blobs
-    // dragged along. Well inside a discrete action's budget, and this never
-    // runs while the machine is busy.
+    // The worst case is a cold-cache outlier; the scan is over short text
+    // columns with no blobs dragged along.
     //
     // Returns kRecipeCountUnknown (-1) when the count could NOT be taken —
-    // never 0. The delete dialog hides its warning at 0, so collapsing a failed
-    // check into "no recipes use this" would show the user an all-clear that
-    // was never established, which is the failure class this change exists to
-    // remove. The caller must render "could not check" distinctly, and must
-    // still allow the delete: not blocking on a failed count and pretending it
-    // succeeded are different things.
+    // never 0. The delete dialog hides its warning at 0, so a failed check
+    // must not read as an all-clear.
     //
-    // Matches the title EXACTLY, case-sensitively, because that is what
-    // ProfileManager::findProfileByTitle does when deciding whether a recipe's
-    // profile actually resolves. The LOWER() comparison elsewhere in this file
-    // (the import-dedup and sibling-relink queries) answers a different
-    // question — is this the SAME recipe identity — and borrowing it here would
-    // count recipes that will still activate fine, or miss ones that will not.
+    // Case-sensitive like ProfileManager::findProfileByTitle, but trims both
+    // sides, which that lookup does not. The LOWER() comparison in the
+    // import-dedup and sibling-relink queries answers a different question —
+    // is this the SAME recipe identity.
     Q_INVOKABLE int countRecipesUsingProfile(const QString& profileTitle) const;
-    // Same canonical query on the serialized recipe DB worker. Used by the
-    // shared native/remote profile picker so the confirmation never opens a
-    // second SQLite connection on its UI thread.
+    // On the DB worker, so the shared native/remote profile picker never opens
+    // a second SQLite connection on its UI thread.
     void requestCountRecipesUsingProfileWithCompletion(
         const QString& profileTitle, QObject* context,
         ProfileReferenceCountCompletion completion);
@@ -352,7 +283,7 @@ public:
 
     // The wizard's per-drink-type equipment default: the package on the most
     // recently used unarchived recipe of this drink type (0 = none; caller
-    // falls back to the active package). Emits lastEquipmentForDrinkTypeReady.
+    // falls back to the active package).
     Q_INVOKABLE void requestLastEquipmentForDrinkType(const QString& drinkType);
     void requestLastEquipmentForDrinkTypeWithCompletion(
         const QString& drinkType, QObject* context,
@@ -362,9 +293,8 @@ public:
     Q_INVOKABLE void requestRecipe(qint64 recipeId);       // recipeReady() or recipeCheckFailed()
     void requestRecipeWithCompletion(qint64 recipeId, QObject* context,
                                      RecipeReadCompletion completion);
-    // Activation bundle: the recipe row, its LINKED bag id, and that bag's
-    // full map, loaded in ONE background pass so activation applies a
-    // consistent snapshot. The linked bag is applied whether or not it is
+    // Loaded in ONE background pass so activation applies a consistent
+    // snapshot. The linked bag is applied whether or not it is
     // still in inventory (a stale recipe activates fully with the finished
     // bag's data). bagId is -1 (and bag empty) when the recipe has no bag
     // link or the linked bag row was deleted.
@@ -380,8 +310,7 @@ public:
     // identity onto it, MRU-first, same dup-guard.
     Q_INVOKABLE void requestRelinkForRestockedBag(qint64 newBagId);
     // Manual re-point (stale card / wizard bag row): link `recipeId` to
-    // `bagId`, adopting the bag's bean identity fields. The recipe's grind is
-    // untouched. Emits recipeUpdated + recipesChanged like any update.
+    // `bagId`. The recipe's grind is untouched. Emits recipeUpdated + recipesChanged like any update.
     Q_INVOKABLE void requestRelinkRecipeToBag(qint64 recipeId, qint64 bagId);
 
     // Async writes — all emit recipesChanged() on success.
@@ -393,7 +322,6 @@ public:
     // guard and complete RecipeEditFields snapshot are checked inside the same
     // write transaction as the update. Suppresses recipeUpdated/recipeUpdateFailed
     // broadcasts; a successful update still emits recipeChanged/recipesChanged.
-    // Existing QML callers continue using requestUpdateRecipe() and its signals.
     void requestUpdateRecipeWithCompletion(qint64 recipeId, const QVariantMap& fields,
                                            QObject* context,
                                            RecipeUpdateCompletion completion,
@@ -411,22 +339,20 @@ public:
     Q_INVOKABLE void requestArchiveRecipe(qint64 recipeId);                 // recipeUpdated()
     Q_INVOKABLE void requestUnarchiveRecipe(qint64 recipeId);               // recipeUpdated()
     Q_INVOKABLE void requestTouchLastUsed(qint64 recipeId);                 // bump MRU (no signal)
-    // Deletes only when no shot references the recipe (shots.recipe_id count
-    // = 0); emits recipeDeleted(recipeId, success) — false when shots exist.
+    // Deletes only when no shot references the recipe; recipeDeleted's
+    // success is false when shots exist.
     Q_INVOKABLE void requestDeleteRecipe(qint64 recipeId);
     void requestDeleteRecipeWithCompletion(qint64 recipeId, QObject* context,
                                            RecipeDeleteCompletion completion);
 
     // --- Synchronous static helpers (caller provides the connection) ---
 
-    // Create the recipes table if missing. Used by the createTables() baseline and tests.
     static bool ensureTableStatic(QSqlDatabase& db);
 
     // Stores recipe.equipmentId as its live package (see liveEquipmentId in
     // the .cpp); updateRecipeFieldsStatic does the same for an equipmentId key.
     static qint64 insertRecipeStatic(QSqlDatabase& db, const Recipe& recipe, WaterAmount::ValidationContext profileContext = {}, QString* waterError = nullptr);
-    // The linked bag as the read-only `bag` map recipes carry; empty when
-    // bagId <= 0 or the bag row no longer exists.
+    // Empty when bagId <= 0 or the bag row no longer exists.
     static QVariantMap bagViewStatic(QSqlDatabase& db, qint64 bagId);
     // For a recipe from before recipes-link-bag-only (the upgrade and a
     // pre-change import source): its bag kind, "tea" or "coffee", from the
@@ -444,13 +370,8 @@ public:
                                             const Recipe& recipe, CoffeeBag identity);
     static Recipe loadRecipeStatic(QSqlDatabase& db, qint64 recipeId,
                                    bool* querySucceeded = nullptr);
-    // True when a recipeReady()-shaped map represents a row that no longer
-    // qualifies as an auto-load/activation target: not found (empty map) or
-    // archived. Pure and side-effect-free — used by MainController's
-    // recipe-auto-load stale-check and unit-testable directly, without
-    // constructing a MainController (which needs its full subsystem
-    // closure — BLE, MQTT, ShotServer, etc. — that recipe logic alone does
-    // not).
+    // True when a recipeReady()-shaped map no longer qualifies as an
+    // auto-load/activation target: not found (empty map) or archived.
     static bool isRecipeStale(const QVariantMap& recipe);
     static QVector<InventoryRecipe> loadInventoryStatic(QSqlDatabase& db, bool archived = false,
                                                         bool* querySucceeded = nullptr);
@@ -459,9 +380,7 @@ public:
     // uniqueness guard (block-duplicate-active-names). A blank name never matches.
     static qint64 findRecipeByNameStatic(QSqlDatabase& db, const QString& name, qint64 excludeId = 0);
 
-    // How many non-archived recipes name this profile. Drives the warning shown
-    // before deleting a profile; see countRecipesUsingProfile below for why the
-    // comparison is exact.
+    // See countRecipesUsingProfile above.
     static int countRecipesUsingProfileStatic(QSqlDatabase& db, const QString& profileTitle);
     // Update only the columns named in `fields` (camelCase Recipe keys).
     static bool updateRecipeFieldsStatic(QSqlDatabase& db, qint64 recipeId, const QVariantMap& fields,
@@ -475,62 +394,48 @@ public:
     // remain. offset = legacy absolute − the profile's espresso_temperature,
     // resolved from profileTempsByTitle (the caller's snapshot of the profile
     // catalog) with the recipe's embedded profile_json as fallback;
-    // unresolvable → 0 (a delta against an unknown baseline is meaningless;
-    // logged), |offset| < 0.05 → 0. Returns false when the pass could not run
+    // unresolvable → 0 (logged), |offset| < 0.05 → 0. Returns false when the pass could not run
     // to completion; outConvertedCount (optional) reports how many rows were
     // converted before any failure.
     static bool convertLegacyTempOffsetsStatic(QSqlDatabase& db,
                                                const QHash<QString, double>& profileTempsByTitle,
                                                int* outConvertedCount = nullptr);
 
-    // Async wrapper for the conversion pass. Called by MainController at
-    // startup (before the active-recipe restore read is queued) and again
+    // Called by MainController at startup (before the active-recipe restore read is queued) and again
     // after a device transfer / backup import lands unconverted rows. Emits
     // recipesChanged() when at least one row was converted — including a
     // partial pass that then failed; the remaining rows keep their NULL
     // marker and retry next launch.
     void requestLegacyTempOffsetConversion(const QHash<QString, double>& profileTempsByTitle);
 
-    // Roll-on-finish (synchronous core): relink the finished bag's
-    // non-archived recipes to the newest open bag of the same bean identity,
-    // skipping dup-guard collisions. Returns the moved recipe ids (empty when
-    // no successor bag exists or everything collided); *outTargetBagId names
-    // the successor when one was found.
+    // Synchronous core of requestRelinkForFinishedBag. Returns the moved
+    // recipe ids; *outTargetBagId names the successor when one was found.
     static QVector<qint64> relinkForFinishedBagStatic(QSqlDatabase& db, qint64 finishedBagId,
                                                       qint64* outTargetBagId = nullptr);
 
-    // Wake-on-restock (synchronous core): relink stale non-archived recipes
-    // matching the new bag's bean identity onto it, most recently used
-    // first, same dup-guard (so twin recipes wake one at a time). Returns
-    // the moved recipe ids.
+    // Synchronous core of requestRelinkForRestockedBag. The dup-guard makes
+    // twin recipes wake one at a time.
     static QVector<qint64> relinkForRestockedBagStatic(QSqlDatabase& db, qint64 newBagId);
 
     // Copy recipes rows from srcDb into destDb (device transfer / backup
     // restore), mirroring CoffeeBagStorage::importBagsStatic. Row ids change on
     // insert — outIdMap records old->new so the caller can remap shots.recipe_id.
     // Merge mode maps a source recipe matching an existing dest recipe
-    // (case-insensitive name + profile_title + bean identity) to the existing
-    // row instead of inserting a duplicate; replace mode clears dest recipes
-    // first. Runs inside the caller's destDb
-    // transaction. packageIdMap remaps each source recipe's equipment_id to the
-    // imported package's new dest id (EquipmentStorage::importEquipmentStatic
-    // runs first); a source equipment_id absent from the map becomes NULL.
-    // bagIdMap likewise remaps the source recipe's bag_id to the imported
-    // bag's new dest id (CoffeeBagStorage::importBagsStatic runs first); a
-    // source bag_id absent from the map becomes NULL → the stale display
-    // state, exactly like a finished-and-gone bag. The bean identity fields
-    // carry verbatim (they are the relink matching key). archived state is
-    // preserved so shot provenance never dangles.
+    // (case-insensitive name + profile_title) to the existing row instead of
+    // inserting a duplicate; replace mode clears dest recipes first. Runs
+    // inside the caller's destDb transaction. packageIdMap and bagIdMap remap
+    // equipment_id and bag_id to the dest ids
+    // (EquipmentStorage::importEquipmentStatic and
+    // CoffeeBagStorage::importBagsStatic run first); an id absent from its map
+    // becomes NULL. archived state is preserved so shot provenance never
+    // dangles.
     static bool importRecipesStatic(QSqlDatabase& srcDb, QSqlDatabase& destDb, bool merge,
                                     QHash<qint64, qint64>& outIdMap,
                                     const QHash<qint64, qint64>& packageIdMap,
                                     const QHash<qint64, qint64>& bagIdMap);
 
     // True when no background CRUD work is queued, running, or waiting to
-    // deliver its result — see ShotHistoryStorage::isDbWorkIdle() for the full
-    // rationale (same shape, same worker type). This was the one storage of the
-    // four carrying a SerialDbWorker without the accessor, which is why a
-    // shutdown drain could not cover it.
+    // deliver its result — see ShotHistoryStorage::isDbWorkIdle().
     bool isDbWorkIdle() const;
 
 signals:
@@ -538,14 +443,10 @@ signals:
     void lastEquipmentForDrinkTypeReady(const QString& drinkType, qint64 equipmentId);
     void recipeReady(qint64 recipeId, const QVariantMap& recipe); // map empty if not found
     // Terminal failure signal for requestRecipe(), emitted instead of
-    // recipeReady when the DB connection itself failed to open (or the
-    // storage isn't initialized yet) — as opposed to a genuine open-but-
-    // not-found, which recipeReady's empty-map contract already covers.
-    // Only requestRecipe() emits this; the other read-only refreshes
-    // (inventory/archived) still silently skip on open failure since a
-    // background list refresh can safely retry next cycle, but a caller
-    // waiting on one specific id (recipe-auto-load) needs a terminal signal
-    // either way so it doesn't hang forever on a pending flag.
+    // recipeReady when the DB failed to open or the storage isn't initialized
+    // (not-found is recipeReady's empty map). Only requestRecipe() emits this:
+    // list refreshes can retry next cycle, but a caller waiting on one id
+    // (recipe-auto-load) needs a terminal signal so it never hangs.
     void recipeCheckFailed(qint64 recipeId);
     // recipe empty when the id was not found (activation must fail cleanly).
     void recipeActivationReady(qint64 recipeId, const QVariantMap& recipe,
@@ -570,11 +471,7 @@ signals:
     // Domain event emitted after every committed deletion, including requests
     // completed through request-scoped callbacks that suppress recipeDeleted.
     void recipeRemoved(qint64 recipeId);
-    // An automatic relink moved `movedRecipeIds` onto bag `targetBagId`
-    // (roll-on-finish or wake-on-restock). Drives the courtesy toast —
-    // count + target bag name — and lets MainController refresh the active
-    // recipe cache when it was among the moved. Only emitted when at least
-    // one recipe actually moved.
+    // Roll-on-finish or wake-on-restock; only emitted when at least one recipe moved.
     void recipesRelinked(const QVariantList& movedRecipeIds, qint64 targetBagId,
                          const QString& targetBagName);
     // A roll-on-finish ran: emitted whenever its database work ran, after the
@@ -582,7 +479,6 @@ signals:
     // can follow in the same step.
     void finishedBagRolled(qint64 finishedBagId, qint64 successorBagId,
                            const QVariantList& movedRecipeIds);
-    // Coarse "something changed" signal so views can re-request the inventory.
     void recipesChanged();
 
 private:

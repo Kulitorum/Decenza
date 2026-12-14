@@ -499,7 +499,7 @@ private slots:
     }
 
     // A sleep held for a connect that then FAILS must not reach the next connect.
-    // BleTransport retries on the same object (bletransport.cpp:113-137), so a
+    // BleTransport retries on the same object (bletransport.cpp:109-126), so a
     // failed attempt reaches onTransportDisconnected() and never disconnect() —
     // the only teardown that used to clear the flags. Left set, the next connect
     // suppressed its own wake for a sleep belonging to a dead attempt, and the

@@ -6,7 +6,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
-// Shared editor bounds/defaults and CRT uniform defaults. No host state.
+// No host state.
 namespace ThemeEditorOptions {
 struct ShaderParameter {
     const char* id;

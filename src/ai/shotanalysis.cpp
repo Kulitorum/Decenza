@@ -7,9 +7,6 @@
 
 namespace {
 
-// Locate the HistoryPhaseMarker span that contains time `t`. Returns the
-// phase's isFlowMode flag via out param. Falls back to the last phase for
-// times past all markers. Returns false when phases is empty (no mode known).
 bool phaseAtTime(const QList<HistoryPhaseMarker>& phases, double t, bool* outIsFlowMode)
 {
     if (phases.isEmpty()) return false;
@@ -22,14 +19,10 @@ bool phaseAtTime(const QList<HistoryPhaseMarker>& phases, double t, bool* outIsF
     return true;
 }
 
-// Interpolate value from a (time, value) series at time t. Returns std::nan
-// when the series is empty or t falls outside [first.x, last.x] — callers
-// treat that as "no goal data for this moment."
 double lookupOrNaN(const QVector<QPointF>& data, double t)
 {
     if (data.isEmpty()) return std::nan("");
     if (t < data.first().x() || t > data.last().x()) return std::nan("");
-    // Linear interpolation between the nearest bracketing samples.
     for (qsizetype i = 1; i < data.size(); ++i) {
         if (data[i].x() >= t) {
             const double x0 = data[i - 1].x();
@@ -55,22 +48,12 @@ ShotAnalysis::ChannelingSeverity ShotAnalysis::detectChannelingFromDerivative(
     if (outMaxSpikeTime) *outMaxSpikeTime = 0.0;
     if (conductanceDerivative.isEmpty()) return ChannelingSeverity::None;
 
-    // Empty windows mean either (a) buildChannelingWindows had phase data
-    // but found no stationary+converged time range — the shot was all-ramp,
-    // no reliable analysis possible — or (b) the caller explicitly wants
-    // silence. Either way, return None rather than silently falling back
-    // to an unrestricted detector that would re-flag every lever/ramp shot.
-    // Callers that want unrestricted detection should pass a single
-    // whole-pour window explicitly (see buildChannelingWindows, which emits
-    // that when phase data is absent).
+    // An unrestricted fallback here would re-flag every lever/ramp shot.
     if (windows.isEmpty()) return ChannelingSeverity::None;
 
     const double analysisStart = pourStart + CHANNELING_DC_POUR_SKIP_SEC;
-    // Trim the final CHANNELING_DC_POUR_SKIP_END_SEC of pour. Flat-pressure
-    // profiles (E61, Classic Italian) naturally see dC/dt climb at the end
-    // because flow keeps rising from puck erosion — that's a dialing
-    // observation, not a puck-integrity failure. Mirror the existing
-    // start-skip so both transition fringes are excluded.
+    // Flat-pressure profiles (E61, Classic Italian) see dC/dt climb at the end
+    // as puck erosion raises flow: a dialing observation, not a puck failure.
     const double analysisEnd = pourEnd - CHANNELING_DC_POUR_SKIP_END_SEC;
     double maxSpike = 0.0;
     double maxSpikeTime = 0.0;
@@ -83,15 +66,10 @@ ShotAnalysis::ChannelingSeverity ShotAnalysis::detectChannelingFromDerivative(
         return false;
     };
 
-    // The detector counts BOTH signs of dC/dt as channeling. The textbook
-    // channel signature is positive (flow surges, pressure dips,
-    // conductance jumps up), but the post-channel collapse — flow drops
-    // toward zero while pressure stays roughly stable — produces sustained
-    // negative dC/dt of equal diagnostic value. Distinguishing that real
-    // signal from the lever pressure-rise pattern (also negative dC/dt, but
-    // caused by intentional pressure ramping rather than puck failure) is
-    // the window builder's job: see buildChannelingWindows, which masks out
-    // samples where pressure is rapidly climbing.
+    // Both signs count: a channel raises conductance, and the post-channel
+    // collapse (flow drops, pressure steady) gives sustained negative dC/dt.
+    // The lever pressure rise, also negative, is masked by
+    // buildChannelingWindows.
     for (const auto& pt : conductanceDerivative) {
         if (pt.x() < analysisStart) continue;
         if (pt.x() > analysisEnd) break;
@@ -124,27 +102,21 @@ QVector<ShotAnalysis::DetectionWindow> ShotAnalysis::buildChannelingWindows(
     QVector<DetectionWindow> windows;
     if (pourEnd <= pourStart) return windows;
 
-    // No phase data: return a single whole-pour window so
-    // detectChannelingFromDerivative runs unrestricted. This preserves
-    // detector coverage on legacy shots that predate phase-marker storage.
-    // An empty return is reserved for "phases exist but no stationary
-    // window qualifies" — the detector treats that as a silent deliberate
-    // pass instead of falling back to unrestricted false positives.
+    // Legacy shots predating phase-marker storage: one whole-pour window, so
+    // the detector runs unrestricted.
     if (phases.isEmpty()) {
         windows.append({pourStart, pourEnd});
         return windows;
     }
 
-    // Walk pressure samples as the "time grid" for evaluation. Pressure is
-    // always populated and runs the full shot. Flow samples may be missing
-    // during early fill on some scales; pressure gives a stable time axis.
+    // Pressure is the time grid: it always spans the full shot, while flow
+    // can be missing during early fill on some scales.
     const QVector<QPointF>& grid = !pressure.isEmpty() ? pressure : flow;
     if (grid.isEmpty()) return windows;
 
     DetectionWindow current{-1.0, -1.0};
     auto flushCurrent = [&]() {
         if (current.start >= 0 && current.end > current.start) {
-            // Merge into previous window if the gap is small (≤ WINDOW_GAP_MERGE_SEC).
             if (!windows.isEmpty()
                 && current.start - windows.last().end <= WINDOW_GAP_MERGE_SEC) {
                 windows.last().end = current.end;
@@ -155,10 +127,8 @@ QVector<ShotAnalysis::DetectionWindow> ShotAnalysis::buildChannelingWindows(
         current = {-1.0, -1.0};
     };
 
-    // Trim both ends of the pour so the window bounds match what
-    // detectChannelingFromDerivative will actually analyze — otherwise
-    // windows silently overstate their coverage by up to
-    // CHANNELING_DC_POUR_SKIP_END_SEC at the tail.
+    // Same trims as detectChannelingFromDerivative, so windows do not
+    // overstate coverage.
     const double analysisStart = pourStart + CHANNELING_DC_POUR_SKIP_SEC;
     const double analysisEnd = pourEnd - CHANNELING_DC_POUR_SKIP_END_SEC;
 
@@ -181,29 +151,22 @@ QVector<ShotAnalysis::DetectionWindow> ShotAnalysis::buildChannelingWindows(
         const double goalFut = lookupOrNaN(goalSeries, t + WINDOW_HALF_SEC);
         const double actual = lookupOrNaN(actualSeries, t);
 
-        // No goal data at this moment (outside series bounds or sentinel) → skip.
         if (std::isnan(goalNow) || std::isnan(goalPast) || std::isnan(goalFut)
             || std::isnan(actual)) {
             flushCurrent();
             continue;
         }
         if (goalNow < WINDOW_MIN_GOAL) {
-            // Goal is zero/sentinel here — no active control → skip.
             flushCurrent();
             continue;
         }
 
-        // For pressure-mode phases, exclude low-pressure preinfusion soaks (e.g.
-        // Londinium / Adaptive 3-bar soak). Puck-wetting dC/dt fluctuations at
-        // soak pressure produce the same elevated signal as channeling, but are
-        // not diagnostic — the puck is still absorbing water, not being extracted.
-        // Flow-mode phases bypass this gate (their goalSeries is flow, not pressure).
+        // Low-pressure soak: see WINDOW_MIN_EXTRACTION_BAR.
         if (!isFlowMode && goalNow < WINDOW_MIN_EXTRACTION_BAR) {
             flushCurrent();
             continue;
         }
 
-        // Stationarity: both past and future goal values within WINDOW_STATIONARY_REL of goalNow.
         const double relPast = std::abs(goalPast - goalNow) / goalNow;
         const double relFut = std::abs(goalFut - goalNow) / goalNow;
         if (relPast > WINDOW_STATIONARY_REL || relFut > WINDOW_STATIONARY_REL) {
@@ -211,43 +174,24 @@ QVector<ShotAnalysis::DetectionWindow> ShotAnalysis::buildChannelingWindows(
             continue;
         }
 
-        // Convergence: actual within WINDOW_CONVERGED_REL of goalNow.
         const double convergenceErr = std::abs(actual - goalNow) / goalNow;
         if (convergenceErr > WINDOW_CONVERGED_REL) {
             flushCurrent();
             continue;
         }
 
-        // Exclude samples where pressure is RISING fast, regardless of phase
-        // mode. Two intentional ramp dynamics produce the same conductance-
-        // drop signature that the dC/dt detector would otherwise read as
-        // sustained channeling:
-        //
-        //   * Flow-mode lever rise: flow goal is steady (e.g. 7.5 ml/s
-        //     preinfusion) while the puck builds pressure under a
-        //     pressure-ceiling exit condition. Cremina, Damian LRv3,
-        //     80's Espresso preinfusion all hit this.
-        //
-        //   * Pressure-mode rise-and-hold: pressure goal is locked at the
-        //     target (e.g. 7.8 bar) but actual pressure is still ramping
-        //     toward it. The convergence check (|actual - goal| / goal ≤
-        //     0.15) admits samples while actual is within 15 % of goal,
-        //     even when actual is still rising fast — and during that
-        //     final leg, dC/dt clamps at the negative floor as conductance
-        //     drops with pressure. Shot 889 (a clean 35.6 g extraction on
-        //     80's Espresso) tripped this and falsely fired channeling.
-        //
-        // Direction matters: real puck failures collapse flow under
-        // approximately stable pressure, so pressure stays in-window. Bloom
-        // transitions and pressure-mode → flow-mode handoffs see pressure
-        // FALL rapidly — those are legitimate channeling signals (or
-        // expected transients) and must not be masked, so we only fence on
-        // rises here. The dC/dt detector counts both signs of conductance
-        // change as channeling (flow-surge gushers and post-channel flow
-        // collapse), and neither failure mode coincides with pressure
-        // climbing past the WINDOW_STATIONARY_REL threshold under a
-        // converged-and-held goal — so excluding rising-pressure samples
-        // doesn't mask either signature in pressure mode.
+        // Exclude samples where pressure is RISING fast, in either mode. Two
+        // intentional ramps drop conductance the way a channel does:
+        //   * Flow-mode lever rise: steady flow goal (e.g. 7.5 ml/s) while
+        //     the puck builds pressure toward a ceiling exit (Cremina,
+        //     Damian LRv3, 80's Espresso preinfusion).
+        //   * Pressure-mode rise-and-hold: actual within 15 % of a locked
+        //     goal (e.g. 7.8 bar) passes convergence while still ramping, and
+        //     dC/dt clamps at its negative floor. Shot 889, a clean 35.6 g
+        //     80's Espresso, falsely fired channeling this way.
+        // Only rises are fenced. Real puck failures collapse flow under
+        // roughly stable pressure, and falling pressure (bloom, pressure →
+        // flow handoff) is a real signal or an expected transient.
         {
             const double pressureNow = lookupOrNaN(pressure, t);
             const double pressureFut = lookupOrNaN(pressure, t + WINDOW_HALF_SEC);
@@ -259,7 +203,6 @@ QVector<ShotAnalysis::DetectionWindow> ShotAnalysis::buildChannelingWindows(
             }
         }
 
-        // Sample qualifies. Extend or start the current window.
         if (current.start < 0) {
             current.start = t;
         }
@@ -275,10 +218,8 @@ bool ShotAnalysis::shouldSkipChannelingCheck(const QString& beverageType,
                                                double pourStart, double pourEnd)
 {
     QString bev = beverageType.toLower();
-    // Non-espresso modes: filter/pourover brew through a paper filter, tea
-    // steeps, steam is a manual health check, cleaning/calibration flow hot
-    // water through an empty portafilter. None of these have a puck whose
-    // integrity dC/dt can meaningfully score.
+    // No puck for dC/dt to score: paper filter, steeping, a steam health
+    // check, or water through an empty portafilter.
     if (bev == QStringLiteral("filter")
         || bev == QStringLiteral("pourover")
         || bev == QStringLiteral("tea")
@@ -286,7 +227,6 @@ bool ShotAnalysis::shouldSkipChannelingCheck(const QString& beverageType,
         || bev == QStringLiteral("cleaning"))
         return true;
 
-    // Check for turbo: avg flow during extraction > threshold
     if (pourStart < pourEnd && !flowData.isEmpty()) {
         double sum = 0;
         int count = 0;
@@ -337,13 +277,8 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
         return result;
     }
 
-    // Yield-overshoot ("gusher") arm. Fires independently of any pressure/flow
-    // window because a gusher by definition can't sustain pressure long enough
-    // to gate the pressure-mode choke arms. Catches shots like 18 g → 40 g
-    // target, 56 g actual at grind 11 — the puck offered too little resistance,
-    // water blew through, the shot finished much heavier than intended. Same
-    // precondition as the choked-puck yield arm (target > 0 && final > 0); both
-    // arms are mutually exclusive on yield ratio (one < 0.85, the other > 1.20).
+    // Gusher arm (see YIELD_OVERSHOOT_RATIO_MIN): no pressure/flow window,
+    // since a gusher never sustains pressure.
     if (targetWeightG > 0.0 && finalWeightG > 0.0
         && (finalWeightG / targetWeightG) > YIELD_OVERSHOOT_RATIO_MIN) {
         result.hasData = true;
@@ -353,51 +288,25 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
     if (pourStart >= pourEnd || flow.isEmpty())
         return result;
 
-    // Build inclusive flow-mode time ranges from phase markers. A sample at
-    // time t qualifies only when it falls inside a flow-mode phase; this
-    // gates out pressure-controlled phases whose "flow goal" is really a
-    // safety limiter (80's Espresso rise+decline, Cremina lever, Londinium
-    // pour, etc.) — comparing actual flow against that ceiling is the
-    // canonical false-positive source.
-    //
-    // Two boundary trims (see GRIND_*_SKIP_SEC in shotanalysis.h) apply
-    // within each flow-mode range so we don't average pump-ramp lag or the
-    // post-limiter-engaged tail. Without them the lever preinfusion shape
-    // (pump-ramp at start + pressure ceiling activates at end) reads as a
-    // sustained "too fine" delta even on clean shots.
+    // Arm 1 counts only samples inside flow-mode phases: in pressure-controlled
+    // phases the "flow goal" is a safety limiter (80's Espresso rise+decline,
+    // Cremina lever, Londinium pour), the classic false-positive source. The
+    // GRIND_*_SKIP_SEC trims apply within each range.
     struct Range { double start; double end; double limitBar = 0.0; };
     QVector<Range> flowModeRanges;
-    // Arm 1 (flow-vs-goal averaging) only runs when we have profile context.
-    // When matchProfileKey returned empty (no exact alias, no #1198 prefix
-    // hit, no editor-type default), the "flow goal" series may be a safety
-    // limiter, a ramp-down command, or a pump-ramp curve rather than a
-    // target the puck should track — averaging actuals against it produces
-    // false-positive grind diagnoses. Leaving flowModeRanges empty here
-    // skips the averaging block below; sampleCount and delta stay zero,
-    // hasData stays false from Arm 1's perspective. Arm 2 (choked-puck +
-    // yield-shortfall + yield-overshoot) runs unconditionally — those
-    // arms read physics-level signals (mean pressurized flow, yield
-    // ratio) that don't depend on profile shape. `skipped` is
-    // deliberately NOT set; the projection then falls into
-    // grindCoverage="notAnalyzable" when Arm 2 also has no data, distinct
-    // from grind_check_skip's "skipped" coverage. See openspec change
-    // skip-grind-arm1-when-kb-unresolved.
+    // Without profile context (no exact alias, #1198 prefix hit or editor-type
+    // default) the "flow goal" may be a limiter, ramp-down or pump-ramp curve,
+    // so Arm 1 is skipped by leaving flowModeRanges empty
+    // (skip-grind-arm1-when-kb-unresolved).
     if (profileKbResolved && !phases.isEmpty()) {
-        // Pump-ramp trim applies to the first flow-mode phase that
-        // coincides with pourStart — that's the one where the pump goes
-        // from idle to commanded flow. A flow-mode phase that starts
-        // before pourStart (e.g. a fill phase) has its samples filtered
-        // out by the pour-window gate below anyway; consuming the
-        // "first seen" flag on it would silently skip the trim where it
-        // actually belongs. The 0.1 s margin absorbs BLE timestamp jitter.
+        // The pump-ramp trim belongs to the first flow-mode phase at
+        // pourStart, where the pump leaves idle; an earlier fill phase is
+        // dropped by the pour-window gate anyway and must not consume it.
+        // The 0.1 s margin absorbs BLE timestamp jitter.
         //
-        // Both trims are gated on the resulting range staying at least
-        // kMinPostTrimRangeSec long. On extreme puck-failure shots —
-        // where the firmware bails out within a couple of seconds because
-        // the puck offers no resistance — the first flow-mode phase can
-        // be a fraction of a second. Trimming 0.5 s off the front of that
-        // phase would leave nothing to analyze and the detector would
-        // silently report no-data instead of catching the obvious gusher.
+        // Both trims must leave kMinPostTrimRangeSec: on extreme puck
+        // failures the first flow-mode phase can be a fraction of a second,
+        // and trimming it away would report no data instead of the gusher.
         constexpr double kMinPostTrimRangeSec = 1.0;
         bool firstFlowModeAtPourStartSeen = false;
         for (qsizetype i = 0; i < phases.size(); ++i) {
@@ -411,11 +320,9 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
                 }
                 firstFlowModeAtPourStartSeen = true;
             }
-            // Trim on both confirmed "pressure" and "pressure_unconfirmed" — an
-            // unconfirmed pressure exit is usually a real limiter engagement whose
-            // threshold crossing fell between BLE samples, and trimming a
-            // maybe-clean tail is harmless (kMinPostTrimRangeSec guards below)
-            // while including a limiter-suppressed tail biases toward "too fine".
+            // Also "pressure_unconfirmed": usually a real limiter engagement
+            // that crossed between BLE samples. Trimming a clean tail is
+            // harmless; keeping a limiter-suppressed one biases toward "too fine".
             if (i + 1 < phases.size()
                 && (phases[i + 1].transitionReason.compare(
                         QStringLiteral("pressure"), Qt::CaseInsensitive) == 0
@@ -431,8 +338,7 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
             if (end > start) flowModeRanges.append({start, end, limit});
         }
     }
-    // Flow-vs-goal averaging path. Skipped when no flow-mode windows
-    // qualify or when the profile carries no flow goal.
+    // Arm 1: flow-vs-goal averaging.
     if (!flowModeRanges.isEmpty() && !flowGoal.isEmpty()) {
         auto rangeAt = [&flowModeRanges](double t) -> const Range* {
             for (const auto& r : flowModeRanges) {
@@ -451,21 +357,8 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
             if (!range) continue;
             const double goal = findValueAtTime(flowGoal, t);
             if (goal < FLOW_GOAL_MIN_AVG) continue;  // preinfusion sentinel / unset goal
-            // Stationarity gate: skip samples where flow_goal is changing
-            // rapidly across ±FLOW_GOAL_STATIONARY_HALF_SEC. Excludes
-            // dynamic-bloom decay frames (pump=flow with flow=0) whose
-            // "goal" series is a firmware-generated ramp-down, not a target
-            // the puck is supposed to track. See FLOW_GOAL_STATIONARY_REL
-            // for the motivating false-positive (issue #1128).
-            //
-            // Uses findValueAtTime (which clamps to first/last sample
-            // out-of-bounds) rather than lookupOrNaN: extreme short
-            // puck-failure shots (sub-second flow-mode phases) have legitimate
-            // flat-goal signals where the past/future half-window extends
-            // outside the series. NaN-skipping would silence those genuine
-            // gushers; clamping to the actual first/last value preserves the
-            // signal because the comparison is still against the real
-            // stationary value, not a sentinel.
+            // Stationarity gate (#1128); see FLOW_GOAL_STATIONARY_REL for why
+            // it clamps rather than using lookupOrNaN.
             const double goalPast = findValueAtTime(
                 flowGoal, t - FLOW_GOAL_STATIONARY_HALF_SEC);
             const double goalFut = findValueAtTime(
@@ -494,15 +387,10 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
         }
     }
 
-    // Choked-puck check, restricted to pressure-mode portions of the pour.
-    // Runs in addition to the flow-vs-goal path (not as a fallback) because
-    // shots like 80's Espresso have a healthy flow-mode preinfusion that
-    // makes delta ≈ 0 — the choke happens entirely in the pressure-mode
-    // tail and is invisible to the flow-vs-goal averaging. When phases
-    // carry no pressure-mode markers (lever profiles labeled isFlowMode=true
-    // throughout), treat the whole pour window as a candidate; the per-
-    // sample CHOKED_PRESSURE_MIN_BAR gate still restricts to actually-
-    // pressurized portions.
+    // Arm 2: choked-puck check on pressure-mode portions of the pour. With no
+    // pressure-mode markers (lever profiles marked isFlowMode throughout) the
+    // whole pour is a candidate; the per-sample CHOKED_PRESSURE_MIN_BAR gate
+    // still restricts it to pressurized samples.
     if (pressure.isEmpty())
         return result;
 
@@ -548,12 +436,9 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
         prevValid = true;
     }
 
-    // Record the gate inputs unconditionally so consumers can answer
-    // "why didn't this badge fire?" even on gate-fail paths. `gatePassed`
-    // tracks the flow-arm gate (the original 15s ≥ 4 bar gate) — that's
-    // the specific gate shot 745 was silenced by before PR Kulitorum/Decenza#966 split the arms.
-    // The yield arm has a looser gate (flowSamples ≥ 5), diagnosable from
-    // the raw `flowSamples` field.
+    // Recorded on gate failure too. `gatePassed` is the flow arm's 15s ≥ 4 bar
+    // gate, which silenced shot 745 before PR Kulitorum/Decenza#966 split the
+    // arms; the yield arm's looser gate is readable from `flowSamples`.
     result.gateRan = true;
     result.gateFlowSamples = flowSamples;
     result.gatePressurizedDurationSec = pressurizedDuration;
@@ -562,16 +447,10 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
         ? finalWeightG / targetWeightG : 0.0;
     result.gatePassed = flowSamples >= 5 && pressurizedDuration >= CHOKED_DURATION_MIN_SEC;
 
-    // Two arms with split gates:
-    //  - Flow arm needs sustained pressurized flow (≥ 15s ≥ 4 bar) to
-    //    compute a meaningful mean-flow average.
-    //  - Yield arm only needs ≥ 5 pressurized samples (puck saw
-    //    meaningful pressure briefly); its diagnosis is yield-based
-    //    and does not read mean pressurized flow.
-    // The shared gate previously hid shot 745-class misses (Adaptive v2,
-    // 35s pour, 64% yield, ~8.8 s pressurized) — silenced by the 15s gate
-    // even though the yield arm could have spoken. See openspec change
-    // tighten-grind-yield-shortfall-arm and #963.
+    // Split gates: the flow arm needs sustained pressure (≥ 15s ≥ 4 bar) for a
+    // meaningful mean; the yield arm needs only ≥ 5 pressurized samples. A
+    // shared gate missed shot 745 (Adaptive v2, 35s pour, 64% yield, ~8.8 s
+    // pressurized). See #963 (tighten-grind-yield-shortfall-arm).
     if (flowSamples >= 5) {
         const bool flowArmGatesPassed = result.gatePassed;
 
@@ -581,17 +460,10 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
         }
 
         // Yield-ratio arm: same diagnosis (grind too fine), milder severity.
-        // Catches shots like 745 (Adaptive v2, 64% of target with brief
-        // pressurized window). finalWeightG works on either real or virtual
-        // scale (FlowScale integrates flow with dose-aware puck-absorption
-        // compensation), so this fires headless too.
         const bool yieldShortfall = targetWeightG > 0.0
             && finalWeightG > 0.0
             && (finalWeightG / targetWeightG) < CHOKED_YIELD_RATIO_MAX;
 
-        // hasData when any arm could speak: the flow arm's gates passed
-        // (regardless of whether choke fired) OR the yield arm fired.
-        // Verified-clean still requires the strong flow-arm gates.
         if (flowArmGatesPassed || yieldShortfall) {
             result.hasData = true;
         }
@@ -605,16 +477,9 @@ ShotAnalysis::GrindCheck ShotAnalysis::analyzeFlowVsGoal(
                    && !result.yieldOvershoot
                    && !result.limiterPinned
                    && std::abs(result.delta) <= FLOW_DEVIATION_THRESHOLD) {
-            // Flow-arm gates passed, no choke fired, no overshoot, and
-            // Arm 1 (if it ran) found delta within tolerance. The puck
-            // behaved through a sustained pressurized pour — strong verify.
             result.verifiedClean = true;
-            // Leave sampleCount as Arm 1 set it. Arm 1 assigns sampleCount
-            // before its own count >= 5 gate, so the value here is whatever
-            // Arm 1 saw — could be the qualifying-samples count (≥ 5) when
-            // Arm 1 produced data, a partial count (1-4) when Arm 1 ran
-            // but didn't pass its gate, or 0 when Arm 1's block was
-            // bypassed entirely (empty flowModeRanges or no flowGoal).
+            // sampleCount stays as Arm 1 set it, before its own ≥ 5 gate, so
+            // it can be 0-4 here.
         }
     }
 
@@ -643,9 +508,7 @@ bool ShotAnalysis::detectPourTruncated(const QVector<QPointF>& pressure,
                                         double pourStart, double pourEnd,
                                         const QString& beverageType)
 {
-    // Non-espresso modes legitimately run below PRESSURE_FLOOR_BAR (tea
-    // steeps cold, pourover runs at a few bar max, cleaning just flushes).
-    // Skip entirely — same rule the channeling/grind detectors use.
+    // Non-espresso modes legitimately run below PRESSURE_FLOOR_BAR.
     const QString bev = beverageType.toLower();
     if (bev == QStringLiteral("filter")
         || bev == QStringLiteral("pourover")
@@ -656,10 +519,8 @@ bool ShotAnalysis::detectPourTruncated(const QVector<QPointF>& pressure,
 
     if (pressure.size() < 10 || pourEnd <= pourStart) return false;
 
-    // Scan the pour window for peak pressure. We look only inside the pour
-    // (not the entire sample range) because some profiles briefly spike
-    // during fill before the puck is engaged — that's not diagnostic of
-    // whether extraction actually built pressure.
+    // Pour window only: some profiles spike briefly during fill, before the
+    // puck is engaged.
     double peakBar = 0.0;
     for (const auto& pt : pressure) {
         if (pt.x() < pourStart) continue;
@@ -699,46 +560,29 @@ bool ShotAnalysis::detectSkipFirstFrame(const QList<HistoryPhaseMarker>& phases,
             continue;
         }
 
-        // A first frame that exited on its OWN confirmed exit condition (a
-        // pressure/flow/weight target) executed as designed — it was not skipped.
-        // DE1 preinfusion/fill frames routinely exit early, long before their
-        // configured max duration, which is exactly what they are meant to do.
-        // The first non-zero frame's marker records why the PRECEDING frame
-        // exited. (Same transitionReason signal analyzeFlowVsGoal — called by
-        // detectGrindIssue — reads.) Only CONFIRMED reasons suppress here —
-        // MainController records "pressure"/"flow"/"weight" when the sensor
-        // exit was satisfied at the transition sample, OR when the threshold
-        // was reached by extrapolating one sample forward at the measured
-        // per-sample rate of change (#1813: the machine crosses its threshold
-        // between BLE samples on any fast-moving frame — see
-        // FrameExit::inferReason in machine/frameexitreason.h, which gives no
-        // tolerance to a flat or receding signal, or to a transition with no
-        // preceding sample). The unconfirmed variants
-        // ("pressure_unconfirmed"/"flow_unconfirmed"),
-        // "time", and empty (old data) all fall through to the duration checks
-        // below: a genuinely skipped frame lands in MainController's
-        // unconfirmed branch, so trusting those hints would mask the very bug
-        // this detector exists to catch. Intentionally exact-match.
+        // A first frame that exited on its own CONFIRMED condition ran as
+        // designed: preinfusion/fill frames routinely exit long before their
+        // max duration. The first non-zero frame's marker records why the
+        // PRECEDING frame exited. MainController records "pressure"/"flow"/
+        // "weight" when the exit held at the transition sample or by one-sample
+        // extrapolation (#1813; FrameExit::inferReason in
+        // machine/frameexitreason.h, which gives no tolerance to a flat or
+        // receding signal). "*_unconfirmed", "time" and empty (old data) fall
+        // through: a genuinely skipped frame lands in the unconfirmed branch,
+        // so trusting those would mask this bug. Intentionally exact-match.
         if (phase.transitionReason.compare(QStringLiteral("pressure"), Qt::CaseInsensitive) == 0
                 || phase.transitionReason.compare(QStringLiteral("flow"), Qt::CaseInsensitive) == 0
                 || phase.transitionReason.compare(QStringLiteral("weight"), Qt::CaseInsensitive) == 0)
             return false;
 
-        // FW-bug branch: frame 0 was never observed before a non-zero frame.
-        // Mirror the de1app Tcl plugin's hard 2 s window — that plugin polls
-        // during extraction and can only catch it before t=2 s, so for parity
-        // we only flag here within that same window.
+        // FW-bug branch: parity with the de1app Tcl plugin, which polls during
+        // extraction and can only catch it before t=2 s.
         if (!sawFrameZero)
             return phase.time < 2.0;
 
-        // Short-first-step branch: frame 0 was observed; judge whether it
-        // ran long enough. The de1app Tcl plugin uses a hard 2 s wall, which
-        // false-positives on profiles configured with frame[0].seconds == 2
-        // because BLE notification jitter routinely lands the frame-1 marker
-        // a few hundred ms early. When the configured first-frame duration
-        // is known, compare against half of configured (capped at 2 s) so a
-        // 1.87 s actual on a 2 s configured frame — 94 % of plan — does not
-        // flag.
+        // Short-first-step branch: BLE jitter lands the frame-1 marker a few
+        // hundred ms early, so a 1.87 s actual on a 2 s configured frame (94 %
+        // of plan) must not flag.
         return phase.time < skipFirstFrameCutoffSec(firstFrameConfiguredSeconds);
     }
 
@@ -774,10 +618,8 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
         line["type"] = QStringLiteral("observation");
         line["kind"] = QStringLiteral("insufficient_data");
         lines.append(line);
-        // Leave detectors at defaults — every "checked" flag stays false,
-        // signalling "no analysis was possible" to MCP consumers. Set
-        // verdictCategory explicitly so consumers performing strict enum
-        // matches don't see an empty string for this edge case.
+        // Detectors stay at defaults (every `checked` false); the category is
+        // set so strict enum matches never see an empty string.
         d.verdictCategory = QStringLiteral("insufficientData");
         return result;
     }
@@ -795,13 +637,9 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
     d.pourEndSec = pourEnd;
 
     // --- Pour-truncated detection (runs first; dominates the cascade) ---
-    // When peak pressure stayed below PRESSURE_FLOOR_BAR the puck never built,
-    // so channeling / flow-trend / grind blocks are all
-    // reading off curves the failed puck didn't produce. Skip those blocks
-    // entirely when this fires, and emit a single "Puck failed" warning +
-    // verdict that names the meta-action ("don't tune off this shot"). Peak
-    // pressure is computed locally for the warning text — detectPourTruncated
-    // doesn't return it.
+    // The channeling / flow-trend / grind blocks would read curves the failed
+    // puck did not produce, so they are skipped. detectPourTruncated does not
+    // return the peak; it is computed here for the warning text.
     const bool pourTruncated = detectPourTruncated(pressure, pourStart, pourEnd, beverageType);
     d.pourTruncated = pourTruncated;
     double peakPressureBar = 0.0;
@@ -820,13 +658,6 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
         || analysisFlags.contains(QStringLiteral("channeling_expected"));
 
     if (!skipChanneling && !conductanceDerivative.isEmpty()) {
-        // Build mode-aware inclusion windows. Pressure-mode phases with a
-        // ramping pressureGoal (lever decline, post-preinfusion pour ramps)
-        // are excluded; flow-mode phases with a stationary flowGoal qualify.
-        // buildChannelingWindows emits a whole-pour fallback when phases is
-        // empty so legacy shots still get analyzed; when phases are present
-        // but nothing qualifies (all-ramp shot) it returns empty and the
-        // detector stays silent rather than re-flagging on noise.
         const QVector<DetectionWindow> windows = buildChannelingWindows(
             pressure, flow, pressureGoal, flowGoal, phases, pourStart, pourEnd);
 
@@ -857,9 +688,8 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
     }
 
     // --- Flow trend during extraction ---
-    // Skipped for profiles where declining/rising flow is intentional (e.g. Cremina lever).
-    // Suppressed when pourTruncated fires — rising/falling flow is meaningless on a puck
-    // that never built pressure.
+    // Skipped where rising/falling flow is intentional (e.g. Cremina lever), and
+    // on a truncated pour, where it is meaningless.
     const bool flowTrendOk = analysisFlags.contains(QStringLiteral("flow_trend_ok"));
     if (!pourTruncated && !flowTrendOk && pourStart > 0 && pourEnd > pourStart && flow.size() > 10) {
         double flowStartSum = 0, flowEndSum = 0;
@@ -918,18 +748,9 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
     }
 
     // --- Flow vs goal (grind direction) ---
-    // Phase-mode aware: averages only across flow-controlled phases where
-    // flow goal is an actual target (not a safety limiter riding on top of
-    // a pressure-controlled pour). The choked-puck check inside
-    // analyzeFlowVsGoal() also runs additively on pressure-mode portions of
-    // the pour, so a shot with a healthy flow-mode preinfusion AND a choked
-    // pressure-mode tail can have both delta near zero and chokedPuck true.
-    //
-    // Suppressed when pourTruncated fires: with peak < 2.5 bar the flow-mode
-    // phases tracked the preinfusion goal perfectly (puck wasn't holding
-    // water back) so delta sits at ~0, and the pressure-mode arms can never
-    // satisfy their 4 bar / 15 s gate. The detector reads "no signal," which
-    // would FP a "Clean shot" verdict on a puck failure.
+    // Suppressed on a truncated pour: with peak < 2.5 bar delta sits at ~0 and
+    // the pressure-mode arms never reach 4 bar, so it would read "no signal"
+    // and give a false "Clean shot" verdict.
     const GrindCheck grind = pourTruncated
         ? GrindCheck{}
         : analyzeFlowVsGoal(flow, flowGoal, phases,
@@ -938,12 +759,8 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
                             pressure,
                             targetWeightG, finalWeightG,
                             profileKbResolved, framePressureLimitsBar);
-    // Mirror channelingChecked / flowTrendChecked: `checked` reflects whether
-    // the detector ran, not whether it was reachable. pourTruncated cascade
-    // and the beverage / grind_check_skip skip path both leave grindChecked
-    // false so MCP consumers don't misread `checked == true` + `hasData ==
-    // false` as "ran but found nothing" when the detector was actually
-    // suppressed by config.
+    // Like the other `checked` flags: false when suppressed, so `hasData ==
+    // false` is not misread as "ran but found nothing".
     d.grindChecked = !pourTruncated && !grind.skipped;
     d.grindHasData = grind.hasData;
     d.grindChokedPuck = grind.chokedPuck;
@@ -958,13 +775,8 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
     d.grindGatePressurizedDurationSec = grind.gatePressurizedDurationSec;
     d.grindGateMeanPressurizedFlowMlPerSec = grind.gateMeanPressurizedFlowMlPerSec;
     d.grindGateYieldRatio = grind.gateYieldRatio;
-    // Coverage signal: distinguishes "verified clean" from "no usable data
-    // on this profile shape" so the dialog can stop claiming "Puck held
-    // well." on shots where the detector simply couldn't see anything.
-    // Suppressed when pourTruncated fires (the cascade dominator already
-    // explains why the grind block was skipped). Also empty when the pour
-    // window is degenerate — pourEnd <= pourStart means the marker stream
-    // was malformed (legacy time-base bug); nothing useful to say.
+    // Coverage (see DetectorResults::grindCoverage). pourEnd <= pourStart
+    // means a malformed marker stream (legacy time-base bug).
     if (!pourTruncated && pourEnd > pourStart) {
         if (grind.skipped) {
             d.grindCoverage = QStringLiteral("skipped");
@@ -973,25 +785,15 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
         } else if (!grind.hasData) {
             d.grindCoverage = QStringLiteral("notAnalyzable");
         } else {
-            // hasData=true but not verifiedClean → an actual issue fired
-            // (chokedPuck, yieldOvershoot, or large delta). Coverage is
-            // still "verified" because the detector ran and produced
-            // data — coverage signals data availability, not health
-            // outcome. The specific diagnosis is in grindDirection and
-            // the verdict.
+            // An issue fired; coverage is data availability, not health.
             d.grindCoverage = QStringLiteral("verified");
         }
     }
     if (grind.hasData) {
         if (grind.yieldOvershoot) {
-            // Gusher: yield blew past target by > 20%. The puck offered too
-            // little resistance and the shot finished much heavier than
-            // intended. Phase-agnostic \u2014 the arm runs purely off yield
-            // ratio. Pre-empts both chokedPuck (the two arms can only
-            // co-fire from chokedPuck's flow sub-arm, which a gusher cannot
-            // satisfy in practice \u2014 and even then, gusher is the more
-            // applicable diagnosis) and the directional flow-vs-goal
-            // caution. Order matches the verdict cascade below.
+            // Gusher. Ranked above chokedPuck (they co-fire only via its flow
+            // sub-arm, which a gusher cannot satisfy in practice) and the
+            // directional cautions, matching the verdict cascade.
             d.grindDirection = QStringLiteral("yieldOvershoot");
             const double overG = finalWeightG - targetWeightG;
             QVariantMap line;
@@ -1036,18 +838,8 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
         } else {
             d.grindDirection = QStringLiteral("onTarget");
             if (grind.verifiedClean) {
-                // Positive "we saw a healthy pressurized pour" signal.
-                // Two arms can drive verifiedClean: Arm 1's flow-vs-goal
-                // averaging (sampleCount > 0) OR — on a KB-unresolved
-                // profile where Arm 1 was skipped (openspec
-                // skip-grind-arm1-when-kb-unresolved) — Arm 2's
-                // sustained-pressurized flow gate alone. The line text
-                // honestly names which signal fired so a reader doesn't
-                // mistake an Arm-2-only verify for an Arm-1 measurement
-                // (Arm 1 didn't run; we have no flow-vs-goal observation
-                // to cite). Today's verdict on lever / two-frame
-                // profiles infers "Clean" from no-data; this line
-                // confirms it from data on either path.
+                // With sampleCount == 0 Arm 1 never ran (e.g. a KB-unresolved
+                // profile), so the text must not claim a flow-vs-goal result.
                 QVariantMap line;
                 if (grind.sampleCount > 0) {
                     line["text"] = QStringLiteral("Grind tracked goal during pour");
@@ -1060,12 +852,9 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
             }
         }
     } else if (d.grindCoverage == QStringLiteral("notAnalyzable")) {
-        // Espresso shot, non-degenerate window, but neither arm produced
-        // data. Common on simple two-frame profiles (Preinfusion + Pour:
-        // A-Flow, La Pavoni, Malabar, Italian Style) where Arm 1's
-        // flow-mode windows lie entirely before pourStart and Arm 2's
-        // pressurized-duration gate isn't met. Stop pretending the puck
-        // held well — say so out loud.
+        // Common on two-frame Preinfusion + Pour profiles (A-Flow, La Pavoni,
+        // Malabar, Italian Style): Arm 1's flow-mode windows end before
+        // pourStart and Arm 2's pressurized-duration gate is not met.
         QVariantMap line;
         line["text"] = QStringLiteral("Could not analyze grind on this profile shape — "
             "check flow trend, channeling, and taste instead");
@@ -1075,13 +864,8 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
     }
 
     // --- Pour truncated (puck failure) ---
-    // Detection ran at the top of the function; this block emits the
-    // user-facing warning line. The cause list spans the full population:
-    // grind way too coarse, distribution failure (massive channel), no/loose
-    // puck or missing basket, severe underdose, or a profile that doesn't
-    // enforce a pressure cap (high flow goal with no ceiling). The user
-    // can't discriminate among those from the curve — verdict below tells
-    // them to fix prep and pull again rather than tune off this shot.
+    // The curve cannot tell the causes apart, so the verdict says to fix prep
+    // and pull again rather than tune off this shot.
     if (pourTruncated) {
         QVariantMap line;
         line["text"] = QStringLiteral("Pour never pressurized (peak %1 bar) \u2014 "
@@ -1095,11 +879,6 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
     }
 
     // --- Skip-first-frame ---
-    // Re-derive from phase markers (already available) so analyzeShot() does not
-    // need a separate skipFirstFrameDetected parameter. Catches FW bug (machine
-    // never executed frame 0) or profile first step running far shorter than
-    // configured. firstFrameConfiguredSeconds (when known) avoids false-positives
-    // on profiles with frame[0].seconds == 2.
     const bool skipFirstFrame = detectSkipFirstFrame(
         phases, expectedFrameCount, firstFrameConfiguredSeconds);
     d.skipFirstFrame = skipFirstFrame;
@@ -1114,16 +893,11 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
     }
 
     // --- Expert-recommended operating band (change: flag-off-expert-band-in-shot-summary) ---
-    // Soft, observational, taste-deferring: the shot's peak pressure /
-    // extraction flow ran outside the band an expert source recommends for
-    // this profile (axis + band cited per profile, resolved by canonical
-    // KB-section identity). Absent band → strict no-op (byte-identical).
-    // Hard-gated against the curve-knowable confounders (pour-truncated,
-    // channeling); bean freshness is out of scope here (D8 — analyzeShot
-    // has no freshness input; that gate stays the advisor-prose layer's
-    // job). Never states a grind direction (band-vs-actual is confounded —
-    // D3/#1155). Touches no badge (D11); a dedicated verdictCategory
-    // (`expertBandDeviation`) is set in the verdict cascade below.
+    // Soft, taste-deferring observation that peak pressure or extraction flow
+    // ran outside the profile's cited band. Gated on the curve-knowable
+    // confounders (pour truncated, channeling); bean freshness is left to the
+    // advisor prose (D8). Never states a grind direction, since band-vs-actual
+    // is confounded (D3/#1155), and touches no badge (D11).
     bool expertBandFired = false;
     if (expertBand && !pourTruncated) {
         const ExpertBand& band = *expertBand;
@@ -1134,9 +908,7 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
             double observed = std::numeric_limits<double>::quiet_NaN();
             QString axisLabel, unit;
             if (band.axis == ExpertBand::Axis::PressurePeak) {
-                // Peak pressure across the pour window (the pour-truncated
-                // path only populates peakPressureBar when it fires, so
-                // compute it here independently over the same window).
+                // peakPressureBar is only populated when pour-truncated fires.
                 double pk = 0.0;
                 for (const auto& pt : pressure) {
                     if (pt.x() < pourStart) continue;
@@ -1147,27 +919,14 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
                 axisLabel = QStringLiteral("peak pressure");
                 unit = QStringLiteral("bar");
             } else if (band.axis == ExpertBand::Axis::ExtractionFlow) {
-                // SUSTAINED (median) flow across the pour window — NOT peak.
-                // A flow band asks "what flow did this shot actually run
-                // at" (a floor: did it sustain ≥X; a ceiling: did it run
-                // ≤X). Peak is wrong for that: a flow-controlled profile
-                // commands a setpoint, so the pump momentarily touches it
-                // on every shot — peak ≈ commanded flow even when the
-                // pressure limiter has choked the real flow far below it
-                // (e.g. Rao Allongé too-fine: mean ~2–3 ml/s, peak still
-                // ~4.5). Median over the pour window is the honest "flow
-                // this shot ran at", robust to the brief setpoint touch and
-                // to transient dips. NOTE: this is an INDEPENDENT absolute-
-                // flow median, not the `analyzeFlowVsGoal` result A2.2's
-                // wording referenced — that computes a goal-relative DELTA
-                // (gated to flow-mode/stationary/min-goal windows), which is
-                // the wrong quantity to compare against an absolute floor.
-                // The median is unfiltered over the pour window: correct
-                // for the only shipped flow row (Allongé commands a ~constant
-                // 4.5 ml/s for the whole pour), but a future flow profile
-                // whose pour mixes fill/extraction at different flow rates
-                // would need a flow-mode-scoped window here. Empty window →
-                // observed stays NaN → strict no-op (never fire on absent data).
+                // SUSTAINED (median) flow, not peak: a flow-controlled profile
+                // touches its setpoint on every shot, so peak ≈ commanded flow
+                // even when the limiter has choked real flow far below it (Rao
+                // Allongé too fine: mean ~2–3 ml/s, peak ~4.5). An absolute
+                // median, not analyzeFlowVsGoal's goal-relative delta.
+                // Unfiltered over the pour, which suits Allongé (~constant
+                // 4.5 ml/s); a pour mixing flow rates would need a
+                // flow-mode-scoped window. Empty window → NaN → no-op.
                 std::vector<double> fv;
                 for (const auto& fp : flow) {
                     if (fp.x() < pourStart) continue;
@@ -1197,11 +956,8 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
                 expertBandFired = true;
                 d.expertBandMissFraction = belowFloor ? (*band.lo - observed) / *band.lo
                                                       : (observed - *band.hi) / *band.hi;
-                // Band-shape-aware phrasing. Two-sided keeps the exact
-                // pre-reshape wording ("outside the LO–HI band"); a
-                // one-sided cited rail (floor/ceiling — e.g. Allongé
-                // "reach ~X ml/s") names only the bound it actually has,
-                // never a fabricated opposite edge.
+                // A one-sided rail (e.g. Allongé "reach ~X ml/s") names only
+                // the bound it has.
                 QString bandClause;
                 if (band.lo && band.hi)
                     bandClause = QStringLiteral("outside the %1–%2 band")
@@ -1238,56 +994,32 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
 
     QVariantMap verdict;
     if (pourTruncated) {
-        // Dominates over every other signal. Lead with the meta-action
-        // ("don't tune off this shot") because peak pressure never built —
-        // the channeling / grind detectors are reading off curves the
-        // failed puck didn't produce, so their silence (or any drift they
-        // happen to flag) is not a tuning signal. Naming the unreliable
-        // detectors explicitly is important: a user who sees no Channeling
-        // chip might otherwise assume "OK at least no channeling," which is
-        // wrong on a puck failure.
+        // Names the unreliable detectors, or a user seeing no Channeling chip
+        // would assume there was no channeling.
         d.verdictCategory = QStringLiteral("puckTruncated");
         verdict["text"] = QStringLiteral("Verdict: Don't tune off this shot \u2014 "
             "peak pressure never built, so the other quality signals "
             "(channeling, grind direction) are unreliable. Check prep "
             "(dose, distribution, basket, grind) and pull another.");
     } else if (skipFirstFrame) {
-        // Skip-first-frame is a machine/profile issue, not puck integrity — give specific advice
-        // so the user isn't told to adjust grind when the real fix is a power-cycle.
+        // A machine/profile issue: the fix is a power-cycle, not grind.
         d.verdictCategory = QStringLiteral("skipFirstFrame");
         verdict["text"] = QStringLiteral("Verdict: First profile step was skipped \u2014 "
             "power-cycle the machine to fix a firmware bug, "
             "or review the profile's first step settings.");
     } else if (grind.yieldOvershoot) {
-        // The mirror of the choked-puck verdict: yield blew past target by
-        // > 20%, the puck offered too little resistance. Mutually exclusive
-        // with chokedPuck only on the yield-ratio sub-arm (one < 0.85, the
-        // other > 1.20); chokedPuck's flow sub-arm could in principle co-
-        // fire, but a gusher cannot satisfy the 15 s \u00d7 4 bar gate in
-        // practice. yieldOvershoot is the more applicable diagnosis when
-        // both flag, so it sits above chokedPuck here. Both deserve their
-        // own emphatic verdict rather than collapsing into the generic
-        // "Puck integrity issue" line below.
+        // Above chokedPuck: the more applicable diagnosis if both flag.
         d.verdictCategory = QStringLiteral("yieldOvershoot");
         verdict["text"] = QStringLiteral("Verdict: Pour gushed past target \u2014 grind way too coarse. Grind much finer.");
     } else if (grind.chokedPuck) {
-        // Pressure built but the puck refused to extract \u2014 the diagnosis is
-        // unambiguously "grind way too fine," not a distribution problem.
-        // Pre-empts the generic "Puck integrity issue" verdict that the
-        // hasWarning branch below would otherwise emit. Sits below
-        // skipFirstFrame because a frame-skip bug can synthesise extraction
-        // dynamics that look like a choke (frame 1 takes over a profile
-        // step that holds high pressure with low flow); fixing the machine
-        // is the prerequisite, after which the user can re-evaluate grind.
+        // Unambiguously too fine, not distribution. Below skipFirstFrame
+        // because a frame skip can synthesise a choke (frame 1 holding high
+        // pressure at low flow); fix the machine first.
         d.verdictCategory = QStringLiteral("chokedPuck");
         verdict["text"] = QStringLiteral("Verdict: Puck choked \u2014 grind way too fine. Coarsen significantly.");
     } else if (hasWarning) {
-        // Channeling is a puck-prep finding. The flow-vs-goal grind direction
-        // signal is independent — it only indicates direction when it fired
-        // on its own. Do not collapse the two into "Puck collapsed — grind
-        // too fine": sustained dC/dt elevation doesn't tell us which
-        // direction grind is off, and a real collapse would show as a
-        // gusher, not the slow shot that the old heuristic often matched.
+        // Channeling does not say which way grind is off (a real collapse
+        // gushes), so only a grind signal that fired on its own adds one.
         const bool grindFine = grind.hasData
             && (grind.limiterPinned || grind.delta < -FLOW_DEVIATION_THRESHOLD);
         const bool grindCoarse = grind.hasData && grind.delta > FLOW_DEVIATION_THRESHOLD;
@@ -1302,9 +1034,6 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
             verdict["text"] = QStringLiteral("Verdict: Puck integrity issue \u2014 improve distribution.");
         }
     } else if (hasCaution) {
-        // No puck-integrity warning: if the only caution is a grind direction,
-        // name the direction explicitly rather than giving a generic "minor
-        // issues" verdict.
         const bool grindFine = grind.hasData
             && (grind.limiterPinned || grind.delta < -FLOW_DEVIATION_THRESHOLD);
         const bool grindCoarse = grind.hasData && grind.delta > FLOW_DEVIATION_THRESHOLD;
@@ -1319,21 +1048,13 @@ ShotAnalysis::AnalysisResult ShotAnalysis::analyzeShot(
             verdict["text"] = QStringLiteral("Verdict: Decent shot with minor issues to watch.");
         }
     } else if (expertBandFired) {
-        // D13: an observation-only band finding doesn't move verdictCategory
-        // off "clean" via the hasWarning/hasCaution path (the line type is
-        // deliberately "observation"), so a dedicated category surfaces the
-        // D12 tint without raising the line's authority. Ordered BELOW every
-        // real-fault / hasWarning / hasCaution verdict (a true fault always
-        // dominates; the band line then stays a corroborating summary line)
-        // and ABOVE cleanGrindNotAnalyzable/clean. Non-directional and
-        // taste-deferring — never a grind verdict (D3/#1155).
+        // D13: the band line is an "observation", so it never reaches
+        // hasWarning/hasCaution; this category surfaces the D12 tint. Below
+        // every real fault, above clean. Never a grind verdict (D3/#1155).
         d.verdictCategory = QStringLiteral("expertBandDeviation");
         verdict["text"] = QStringLiteral("Verdict: Ran outside this "
             "profile's expert-recommended band — judge by taste.");
     } else if (d.grindCoverage == QStringLiteral("notAnalyzable")) {
-        // No warnings, no cautions, but the grind detector silently bailed
-        // on this profile shape — the cascade has been claiming "Puck held
-        // well." on these shots regardless of actual grind. Be honest.
         d.verdictCategory = QStringLiteral("cleanGrindNotAnalyzable");
         verdict["text"] = QStringLiteral("Verdict: Clean shot, but grind could not be evaluated for this profile shape.");
     } else {

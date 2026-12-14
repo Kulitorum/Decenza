@@ -16,7 +16,6 @@
 #include <QGuiApplication>
 #include "version.h"
 
-// Compute steam health progress and status from tracker state
 struct SteamHealthInfo {
     bool hasData = false;
     int sessionCount = 0;
@@ -35,10 +34,8 @@ static SteamHealthInfo computeSteamHealth(SteamHealthTracker* tracker)
     info.hasData = tracker->hasData();
 
     if (!info.hasData) {
-        // Differentiate fresh-install, first-baseline-in-progress, and
-        // post-reset states so an AI agent asking "what's my steam health"
-        // can explain *why* there's no trend yet. Mirrors the QML
-        // settings screen's establishing-baseline messaging.
+        // Distinguish fresh-install, first baseline and post-reset so an agent
+        // can explain why there's no trend yet. Mirrors the QML settings screen.
         const int total = tracker->minSessionsForTrend();
         switch (tracker->baselineState()) {
         case SteamHealthTracker::EstablishingAfterReset:
@@ -100,7 +97,6 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
                           MachineState* machineState, MainController* mainController,
                           ProfileManager* profileManager)
 {
-    // machine_get_state
     registry->registerTool(
         "machine_get_state",
         "Get current machine state: phase, connection status, readiness, heating, water level, "
@@ -147,7 +143,6 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
             link["mimeType"] = "application/json";
             result["_resourceLinks"] = QJsonArray{ link };
 
-            // Steam health — only included when status is "monitor" or "warning"
             if (mainController) {
                 auto info = computeSteamHealth(mainController->steamHealthTracker());
                 if (info.hasData && info.status != QStringLiteral("healthy")) {
@@ -165,9 +160,8 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
         },
         "read", McpTierCore);
 
-    // app_get_info — diagnostics block previously embedded in machine_get_state.
-    // Split out so tight polling loops (monitoring a shot) don't re-ship ~10
-    // unchanging fields per response (#988).
+    // Separate from machine_get_state so polling loops don't
+    // re-ship ~10 unchanging fields per response (#988).
     registry->registerTool(
         "app_get_info",
         "Get app and device info: appVersion, buildNumber, qtVersion, OS, kernel, "
@@ -178,11 +172,9 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
         [](const QJsonObject&) -> QJsonObject {
             QJsonObject platform;
             platform["appVersion"] = QString(VERSION_STRING);
-            // appVersion alone does not identify a build. v2.0.4 shipped three times
-            // (3552, 3553, 3554) with materially different code -- pre-releases are
-            // re-cut against a rolling version, and the release notes already carry a
-            // `Build:` line for exactly this reason. Without it, a field diagnosis over
-            // MCP cannot tell whether a fix under investigation is even present.
+            // appVersion alone does not identify a build: v2.0.4 shipped three times
+            // (3552, 3553, 3554) with materially different code, since pre-releases
+            // are re-cut against a rolling version.
             platform["buildNumber"] = versionCode();
             platform["qtVersion"] = QString(qVersion());
             platform["os"] = QSysInfo::prettyProductName().simplified();
@@ -218,7 +210,6 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
         },
         "read", McpTierNiche);
 
-    // machine_get_telemetry
     registry->registerTool(
         "machine_get_telemetry",
         "Get live telemetry: pressure, flow, temperature, weight, goal values. During a shot, also returns time-series data so far.",
@@ -247,7 +238,6 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
             link["mimeType"] = "application/json";
             result["_resourceLinks"] = QJsonArray{ link };
 
-            // Include time-series data during active shot
             if (mainController && machineState && machineState->isFlowing()) {
                 auto* model = mainController->shotDataModel();
                 if (model) {
@@ -271,7 +261,6 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
         },
         "read", McpTierCore);
 
-    // steam_get_health
     registry->registerTool(
         "steam_get_health",
         "Get detailed steam system health: baseline and current pressure/temperature, "
@@ -284,12 +273,9 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
             QJsonObject result;
             auto* tracker = mainController ? mainController->steamHealthTracker() : nullptr;
             if (!tracker) {
-                // Without a tracker every field below is default-constructed, and
-                // `status` comes out as "" — unreadable, and a violation of the
-                // human-readable-enum convention on its own. Distinct from
-                // `hasData: false`, which means the tracker is there and has seen
-                // no steam sessions yet. Keep the two apart: one is "ask again
-                // after you steam", the other is "this app cannot answer".
+                // Distinct from `hasData: false` (tracker present, no sessions
+                // yet): that is "ask again after you steam", this is "this app
+                // cannot answer". Without it `status` would come out as "".
                 result["error"] = "Steam health tracker not available";
                 return result;
             }

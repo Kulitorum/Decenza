@@ -11,22 +11,18 @@ class ScaleDevice;
 
 class ScaleFactory {
 public:
-    // Detect scale type from BLE device info
     static ScaleType detectScaleType(const QBluetoothDeviceInfo& device);
 
-    // Create appropriate scale instance (auto-detect type from device name)
     static std::unique_ptr<ScaleDevice> createScale(const QBluetoothDeviceInfo& device, QObject* parent = nullptr);
 
     // Create scale with explicit type (for direct connect without device name)
     static std::unique_ptr<ScaleDevice> createScale(const QBluetoothDeviceInfo& device, const QString& typeName, QObject* parent = nullptr);
 
-    // Check if a device is a known scale
     static bool isKnownScale(const QBluetoothDeviceInfo& device);
 
-    // Get human-readable name for scale type
     static QString scaleTypeName(ScaleType type);
 
-    // Canonical type-id for a scale type (mirrors ScaleDevice::type(), e.g. "decent").
+    // Mirrors ScaleDevice::type(), e.g. "decent".
     static QString scaleTypeId(ScaleType type);
 
     // Normalize any legacy display-name or id string to the canonical type-id.
@@ -42,11 +38,9 @@ public:
         if (isRefractometerName(name))
             return false;
         // "mb ti" is a short form the Microbalance Ti may advertise under, carrying
-        // neither "difluid" nor "microbalance". Beanconqueror's DifluidMicrobalanceTi
-        // matches "microbalance ti" and "mb ti", which is where this string comes from
-        // — neither DiFluid's docs nor ours records the Ti's actual advertised name, so
-        // it is unconfirmed against hardware. A Ti advertising the long form already
-        // matched via "microbalance"; this only adds the short one.
+        // neither "difluid" nor "microbalance". It comes from Beanconqueror's
+        // DifluidMicrobalanceTi ("microbalance ti", "mb ti") and is unconfirmed
+        // against hardware: no doc records the Ti's actual advertised name.
         return name.contains(QLatin1String("difluid")) ||
                name.contains(QLatin1String("microbalance")) ||
                name.contains(QLatin1String("mb ti"));

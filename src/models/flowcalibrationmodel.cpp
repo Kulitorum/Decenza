@@ -143,16 +143,15 @@ void FlowCalibrationModel::selectShot(int index) {
 void FlowCalibrationModel::save() {
     if (m_settings) {
         m_settings->setFlowCalibrationMultiplier(m_multiplier);
-        // Signal connection in MainController sends it to the machine
+        // MainController's connection sends it to the machine.
     }
 }
 
 void FlowCalibrationModel::loadCurrentShot() {
     if (m_currentIndex < 0 || m_currentIndex >= m_shotIds.size() || !m_storage || m_loading) return;
 
-    // Once selection changes, the previous shot is no longer the selected
-    // result. Clear its curves before the asynchronous read so a database
-    // failure cannot leave a successful-looking overlay for the wrong index.
+    // Clear before the async read so a database failure cannot leave the
+    // previous shot's overlay showing for the new index.
     m_originalFlow.clear();
     m_recalculatedFlow.clear();
     m_weightFlowRate.clear();
@@ -214,18 +213,9 @@ void FlowCalibrationModel::applyShotRecord(const ShotRecord& record) {
     m_originalFlow = record.flow;
     m_weightFlowRate = record.weightFlowRate;
     m_pressure = record.pressure;
-    // The multiplier this shot actually POURED under (shots.flow_calibration,
-    // migration 39). recalculateFlow() below divides the stored flow curve by it
-    // and multiplies by the slider's value — the same replay Decent's own
-    // Graphical Flow Calibrator does. Without it every shot was replayed as if
-    // it had been recorded at 1.0, so on any machine whose multiplier is not 1.0
-    // the two curves were being overlaid at the wrong scale — on this page,
-    // whose entire purpose is judging that overlay by eye.
-    //
-    // 0.0 means the shot predates the column (or was imported, or is a dev fake).
-    // The guard in recalculateFlow() falls back to 1.0 there, which is the old
-    // behaviour and the only defensible guess; shotRecordedMultiplier lets the
-    // UI say so rather than implying it knows.
+    // shots.flow_calibration (migration 39). recalculateFlow() replays the curve
+    // from it to the slider's value, as Decent's Graphical Flow Calibrator does.
+    // 0.0 (predates the column) replays from 1.0, the only defensible guess.
     m_shotMultiplier = record.flowCalibration;
 
     m_maxTime = 60.0;

@@ -27,8 +27,7 @@ public:
     int sampleCount() const { return static_cast<int>(m_pressurePoints.size()); }
     qint64 revision() const { return m_revision; }
 
-    // Atomically replace the complete graph after validating every curve.
-    // Used by the paired Wasm client; native ingestion keeps using clear/add*.
+    // Paired Wasm client only; native ingestion uses clear/add*.
     bool replaceSnapshot(qint64 revision, double rawTime,
                          const QVector<QPointF>& pressure,
                          const QVector<QPointF>& flow,
@@ -40,21 +39,18 @@ public:
                         const QVector<QPointF>& temperature,
                         const QVector<QPointF>* flowGoals = nullptr);
 
-    // Goal-curve points as a list of QPointF, bound straight to LineSeries.values.
+    // Bound straight to LineSeries.values.
     QVariantList flowGoalPoints() const;
 
-    // Register fast renderers for live data series (QSGGeometryNode, pre-allocated VBO)
     Q_INVOKABLE void registerFastSeries(FastLineRenderer* pressure, FastLineRenderer* flow,
                                          FastLineRenderer* temperature);
 
-    // Session summary accessors (used by SteamHealthTracker after steaming ends)
-    // All skip the first 2 seconds of data (pressure is intentionally high at start)
+    // Skip the first TRIM_SECONDS: pressure is intentionally high at start.
     double averagePressure() const;
     double peakPressure() const;
     double averageTemperature() const;
     double peakTemperature() const;
 
-    // Raw data access for post-session threshold counting and calibration analysis
     const QVector<QPointF>& pressureData() const { return m_pressurePoints; }
     const QVector<QPointF>& flowData() const { return m_flowPoints; }
     const QVector<QPointF>& temperatureData() const { return m_temperaturePoints; }
@@ -62,7 +58,7 @@ public:
 public slots:
     void clear();
 
-    // Data ingestion - vector append, chart update deferred to 33ms timer
+    // Chart update deferred to the flush timer.
     void addSample(double time, double pressure, double flow, double temperature);
     void addFlowGoalPoint(double time, double flowGoal);
 
@@ -72,31 +68,27 @@ signals:
     void rawTimeChanged();
     void revisionChanged();
     void flowGoalPointsChanged();
-    void flushed();  // Emitted after 33ms timer flushes new data to renderers
+    void flushed();
 
 private slots:
     void onFlushTimerTick();
 
 private:
-    // Data storage - fast vector appends
     QVector<QPointF> m_pressurePoints;
     QVector<QPointF> m_flowPoints;
     QVector<QPointF> m_temperaturePoints;
     QVector<QPointF> m_flowGoalPoints;
 
-    // Fast renderers for live data series (QSGGeometryNode, pre-allocated VBO)
     QPointer<FastLineRenderer> m_fastPressure;
     QPointer<FastLineRenderer> m_fastFlow;
     QPointer<FastLineRenderer> m_fastTemperature;
 
-    // Last-flushed index per fast series (for incremental appends)
     qsizetype m_lastFlushedPressure = 0;
     qsizetype m_lastFlushedFlow = 0;
     qsizetype m_lastFlushedTemp = 0;
 
     bool m_flowGoalDirty = false;
 
-    // Batched update timer (30fps)
     QTimer* m_flushTimer = nullptr;
     bool m_dirty = false;
 
@@ -109,5 +101,5 @@ private:
 
     static constexpr int FLUSH_INTERVAL_MS = 33;   // ~30fps chart updates
     static constexpr int INITIAL_CAPACITY = 600;    // Pre-allocate for 2min at 5Hz
-    static constexpr double TRIM_SECONDS = 2.0;     // Skip first 2s for summary stats
+    static constexpr double TRIM_SECONDS = 2.0;
 };

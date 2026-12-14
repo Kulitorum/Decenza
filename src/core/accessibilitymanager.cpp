@@ -21,44 +21,16 @@ std::atomic<int> AccessibilityManager::s_instanceCount{0};
 
 AccessibilityManager::AccessibilityManager(QObject *parent)
     : QObject(parent)
-    // m_settings is the app-wide store (see appsettings.h), matching every
-    // settings_*.cpp domain class.
 {
-    // Exactly one of these should ever exist. Builds 3574 and 3575 had two, and
-    // this counter is what named the second — it fired on 3575 and the cause is
-    // now known and closed: the QML engine was constructing its own.
+    // Builds 3574 and 3575 had two, and this counter named the second: with a
+    // defaulted `parent`, Qt tests is_default_constructible before create()
+    // (qqmlprivate.h:195-198), chose `new T` (:212), and QML talked to its own
+    // orphan with its own QTextToSpeech. Closed by AccessibilityManagerForeign
+    // (contextsingletons_qml.h); docs/CLAUDE_MD/QML_GOTCHAS.md has the account.
+    // Kept as a silent regression guard, unlike the #582 diagnostics.
     //
-    // Qt tests is_default_constructible BEFORE it looks for a create() factory
-    // when it picks a QML_SINGLETON's construction mode (qqmlprivate.h:195-198),
-    // and this class's constructor took `QObject *parent = nullptr`. So Qt chose
-    // `new T` (:190), create() was never called, and the instance main.cpp
-    // main.cpp published was ignored — QML talked to Qt's orphan
-    // while the MCP server and announceCoaching held main.cpp's object, each with
-    // its own live QTextToSpeech. Closed by moving the registration to a
-    // QML_FOREIGN wrapper (AccessibilityManagerForeign, contextsingletons_qml.h),
-    // which is what Qt documents for exposing an object the app already owns and
-    // which cannot hit this at all — a foreign type takes Qt's FactoryWrapper
-    // branch before constructibility is ever tested.
-    // docs/CLAUDE_MD/QML_GOTCHAS.md has the full account.
-    //
-    // So this is now a REGRESSION guard for a closed bug rather than a hunt for an
-    // open one, and that is why it stays: the failure it catches is silent, and it
-    // costs an int.
-    //
-    // Never decremented, deliberately: the production object is main.cpp's stack
-    // object and lives for the process, so there is no construct-destroy-construct
-    // path to confuse this with a second live instance. The test-only
-    // TestSkipAudioInit constructor does not increment at all — tests legitimately
-    // build many, and counting them would bury the real signal in permanent noise.
-    //
-    // Atomic is now belt-and-braces rather than necessary — the construction that
-    // caused this was Qt's, on the GUI thread during engine.load() — but it costs
-    // nothing and a counter that races would be a poor witness.
-    //
-    // Kept permanently rather than as a probe: it asserts an invariant that
-    // holds today, costs an int, and says nothing at all when the app is well.
-    // That is the difference between this and the #582 diagnostics, which
-    // narrated a healthy startup 14 lines at a time.
+    // Never decremented: the production object lives for the process. The
+    // TestSkipAudioInit constructor does not increment, since tests build many.
     const int instanceOrdinal = ++s_instanceCount;
     if (instanceOrdinal > 1) {
         A11Y_WARN_STDERR("Lifetime",
@@ -75,9 +47,8 @@ AccessibilityManager::AccessibilityManager(QObject *parent)
     initTts();
     if (m_enabled && m_tickEnabled)
         initTickSound();
-    // The capture ding is a general UI cue (not accessibility-gated), so pre-load
-    // it at startup regardless of accessibility/tick state — otherwise the very
-    // first capture would play nothing while the sound is still loading.
+    // Not accessibility-gated; pre-loaded or the first capture plays nothing
+    // while the sound is still loading.
     initDingSound();
 }
 
@@ -85,19 +56,13 @@ AccessibilityManager::AccessibilityManager(QObject *parent)
 AccessibilityManager::AccessibilityManager(TestSkipAudioInit, QObject *parent)
     : QObject(parent)
 {
-    // Deliberately skip loadSettings() so tests
-    // don't inherit whatever the dev machine has persisted. Member
-    // defaults from the header (m_enabled=false, m_ttsEnabled=true, etc.)
-    // give a deterministic starting state. Skip initTts() / initTickSound()
-    // for the same reason — tests override the dispatch virtuals.
+    // No loadSettings(), so tests don't inherit what the dev machine persisted.
 }
 #endif
 
 AccessibilityManager::~AccessibilityManager()
 {
     // Don't call m_tts->stop() here - it causes race conditions with Android TTS
-    // shutdown() should have been called already via aboutToQuit
-    // The QObject parent-child relationship will handle deletion
 }
 
 void AccessibilityManager::shutdown()
@@ -107,19 +72,15 @@ void AccessibilityManager::shutdown()
 
     A11Y_LOG_STDERR("Lifetime", QStringLiteral("shutting down"));
 
-    // Disconnect all signals from TTS to prevent callbacks during shutdown
     if (m_tts) {
         disconnect(m_tts, nullptr, this, nullptr);
 
-        // Only try to stop if TTS is in a valid state
-        // This minimizes the window for race conditions
+        // Stopping only while speaking minimizes the window for race conditions.
         if (m_tts->state() == QTextToSpeech::Speaking ||
             m_tts->state() == QTextToSpeech::Synthesizing) {
             m_tts->stop();
         }
 
-        // Don't delete m_tts - it's a child QObject and will be cleaned up
-        // Setting to nullptr prevents any further use
         m_tts = nullptr;
     }
 
@@ -139,7 +100,6 @@ void AccessibilityManager::loadSettings()
     m_tickSoundIndex = m_settings.value("accessibility/tickSoundIndex", 1).toInt();
     m_tickVolume = m_settings.value("accessibility/tickVolume", 100).toInt();
 
-    // Extraction announcement settings
     m_extractionAnnouncementsEnabled = m_settings.value("accessibility/extractionAnnouncementsEnabled", true).toBool();
     m_extractionAnnouncementInterval = m_settings.value("accessibility/extractionAnnouncementInterval", 5).toInt();
     m_extractionAnnouncementMode = m_settings.value("accessibility/extractionAnnouncementMode", "both").toString();
@@ -153,7 +113,6 @@ void AccessibilityManager::saveSettings()
     m_settings.setValue("accessibility/tickSoundIndex", m_tickSoundIndex);
     m_settings.setValue("accessibility/tickVolume", m_tickVolume);
 
-    // Extraction announcement settings
     m_settings.setValue("accessibility/extractionAnnouncementsEnabled", m_extractionAnnouncementsEnabled);
     m_settings.setValue("accessibility/extractionAnnouncementInterval", m_extractionAnnouncementInterval);
     m_settings.setValue("accessibility/extractionAnnouncementMode", m_extractionAnnouncementMode);
@@ -163,17 +122,12 @@ void AccessibilityManager::saveSettings()
 
 void AccessibilityManager::initTts()
 {
-    // Idempotent, like initTickSound() and initDingSound() above. A second run
-    // would leak the first QTextToSpeech (parented, so it lives to shutdown)
-    // AND leave its stateChanged handler connected, so every Ready would run
-    // onLanguageChanged() twice.
+    // A second run would leak the first QTextToSpeech AND leave its stateChanged
+    // handler connected, so every Ready would run onLanguageChanged() twice.
     //
-    // This is not hypothetical: session 2026-08-30T14:05:45 on the SM-X210 shows
-    // the whole block twice, at 0.908 s and again at 2.034 s, from a build whose
-    // only construction site is main.cpp's stack AccessibilityManager. WHO calls
-    // it twice is not established — the singleton's create() never constructs,
-    // and the type is not QML-creatable — so the warning below is here to name
-    // the second caller in the next log rather than to assert a cause.
+    // Session 2026-08-30T14:05:45 on the SM-X210 shows the block twice, at
+    // 0.908 s and 2.034 s. WHO calls it twice is not established; the warning
+    // is there to name the second caller in the next log.
     if (m_tts) {
         A11Y_WARN_STDERR("Tts",
             QStringLiteral("initTts() called again — TTS is already initialised; ignoring. "
@@ -185,8 +139,7 @@ void AccessibilityManager::initTts()
     auto engines = QTextToSpeech::availableEngines();
     A11Y_LOG_STDERR("Tts", QStringLiteral("available engines: %1").arg(engines.join(u", ")));
 
-    // On Android, use "android" engine which delegates to system TTS settings
-    // This respects the user's preferred engine and voice from Android preferences
+    // "android" delegates to the user's system TTS engine and voice.
 #ifdef Q_OS_ANDROID
     if (engines.contains("android")) {
         m_tts = new QTextToSpeech("android", this);
@@ -204,7 +157,6 @@ void AccessibilityManager::initTts()
             A11Y_WARN_STDERR("Tts", QStringLiteral("error: %1").arg(m_tts->errorString()));
         } else if (state == QTextToSpeech::Ready) {
             A11Y_LOG_STDERR("Tts", QStringLiteral("ready"));
-            // Sync locale with app language
             if (m_translationManager) {
                 onLanguageChanged();
             }
@@ -215,9 +167,8 @@ void AccessibilityManager::initTts()
 void AccessibilityManager::initTickSound()
 {
     if (m_tickSounds[0])
-        return;  // Already initialized
+        return;
 
-    // Pre-load all 4 tick sounds for instant playback
     qreal vol = m_tickVolume / 100.0;
     for (int i = 0; i < 4; i++) {
         m_tickSounds[i] = new QSoundEffect(this);
@@ -229,9 +180,8 @@ void AccessibilityManager::initTickSound()
 void AccessibilityManager::initDingSound()
 {
     if (m_dingSound)
-        return;  // already loaded
-    // Weight-capture confirmation ding — near-full volume (0.9), independent of
-    // the tick / accessibility volume since it is a general UI cue.
+        return;
+    // Independent of the tick volume: a general UI cue.
     m_dingSound = new QSoundEffect(this);
     m_dingSound->setSource(QUrl("qrc:/sounds/ding.wav"));
     m_dingSound->setVolume(0.9);
@@ -240,10 +190,7 @@ void AccessibilityManager::initDingSound()
 void AccessibilityManager::playCaptureDing()
 {
     if (m_shuttingDown) return;
-    initDingSound();  // no-op after the first call / startup pre-load
-    // Gate on Ready like playTick() — playing during the async load window (or on
-    // a failed load) is a silent no-op, so don't bother. The startup pre-load
-    // means this is almost always Ready by the first capture.
+    initDingSound();
     if (m_dingSound && m_dingSound->status() == QSoundEffect::Ready)
         m_dingSound->play();
 }
@@ -265,10 +212,7 @@ void AccessibilityManager::setEnabledImpl(bool enabled, bool announce)
 
     if (!announce) return;
 
-    // Announce the change. Bypass announce()'s m_enabled guard intentionally —
-    // we want "Accessibility disabled" to play even though m_enabled is now
-    // false. routeAnnouncement() still respects isScreenReaderActive(), so we
-    // don't double-speak when TalkBack/VoiceOver is on.
+    // Not announce(): "Accessibility disabled" must play with m_enabled now false.
     routeAnnouncement(m_enabled ? QStringLiteral("Accessibility enabled")
                                 : QStringLiteral("Accessibility disabled"),
                       /*interrupt=*/false);
@@ -300,7 +244,6 @@ void AccessibilityManager::setTickSoundIndex(int index)
 
     initTickSound();
 
-    // Play the selected sound immediately (all sounds are pre-loaded)
     int idx = index - 1;
     if (idx >= 0 && idx < 4 && m_tickSounds[idx] && m_tickSounds[idx]->status() == QSoundEffect::Ready) {
         m_tickSounds[idx]->play();
@@ -317,7 +260,6 @@ void AccessibilityManager::setTickVolume(int volume)
 
     initTickSound();
 
-    // Update all sound volumes
     qreal vol = volume / 100.0;
     for (int i = 0; i < 4; i++) {
         if (m_tickSounds[i]) {
@@ -325,7 +267,6 @@ void AccessibilityManager::setTickVolume(int volume)
         }
     }
 
-    // Play preview
     playTick();
 }
 
@@ -346,7 +287,7 @@ void AccessibilityManager::setExtractionAnnouncementsEnabled(bool enabled)
 
 void AccessibilityManager::setExtractionAnnouncementInterval(int seconds)
 {
-    seconds = qBound(5, seconds, 30);  // 5-30 seconds
+    seconds = qBound(5, seconds, 30);
     if (m_extractionAnnouncementInterval == seconds) return;
     m_extractionAnnouncementInterval = seconds;
     saveSettings();
@@ -355,10 +296,9 @@ void AccessibilityManager::setExtractionAnnouncementInterval(int seconds)
 
 void AccessibilityManager::setExtractionAnnouncementMode(const QString& mode)
 {
-    // Valid modes: "timed", "milestones_only", "both"
     QString validMode = mode;
     if (mode != "timed" && mode != "milestones_only" && mode != "both") {
-        validMode = "both";  // Default
+        validMode = "both";
     }
     if (m_extractionAnnouncementMode == validMode) return;
     m_extractionAnnouncementMode = validMode;
@@ -366,9 +306,8 @@ void AccessibilityManager::setExtractionAnnouncementMode(const QString& mode)
     emit extractionAnnouncementModeChanged();
 }
 
-// Truncate announcement text for diagnostic logs. Announcement text often
-// contains user-entered content (bean brand, profile name, grinder model);
-// log a length and a short preview rather than the full string.
+// Announcement text often contains user-entered content (bean brand, profile
+// name, grinder model), so logs get a short preview.
 static QString a11yLogPreview(const QString& text)
 {
     constexpr int kMax = 40;
@@ -384,10 +323,7 @@ void AccessibilityManager::routeAnnouncement(const QString& text, bool interrupt
     const QString preview = a11yLogPreview(text);
 
     if (screenReader) {
-        // Route to the OS screen reader. Suppress QTextToSpeech even if
-        // ttsEnabled is true — that's the bug fix (no overlap with TalkBack /
-        // VoiceOver). dispatchPlatformAnnouncement() handles the empty-window
-        // null guard internally and logs path=dropped if it can't deliver.
+        // No TTS even if ttsEnabled, so it never overlaps TalkBack / VoiceOver.
         dispatchPlatformAnnouncement(text, interrupt);
         A11Y_INFO_STDERR("Route", QStringLiteral("path=platform source=%1 len=%2 preview=%3")
                                       .arg(screenReaderSourceName()).arg(text.size()).arg(preview));
@@ -395,10 +331,8 @@ void AccessibilityManager::routeAnnouncement(const QString& text, bool interrupt
     }
 
     if (m_ttsEnabled) {
-        // dispatchTtsAnnouncement() handles the m_tts null check internally.
-        // Don't gate the call on m_tts here — tests override the virtual and
-        // need it called even when m_tts is intentionally absent (the
-        // TestSkipAudioInit ctor leaves it null on purpose).
+        // Not gated on m_tts: tests override the virtual and need it called with
+        // m_tts null (TestSkipAudioInit).
         dispatchTtsAnnouncement(text, interrupt);
         A11Y_INFO_STDERR("Route", QStringLiteral("path=tts isActive=false len=%1 preview=%2")
                                       .arg(text.size()).arg(preview));
@@ -417,15 +351,9 @@ void AccessibilityManager::announce(const QString& text, bool interrupt)
 
 void AccessibilityManager::announceCoaching(const QString& text, bool interrupt)
 {
-    // Deliberately bypasses BOTH accessibility voice gates — m_enabled (the
-    // master switch) AND m_ttsEnabled (the "Voice Announcements" toggle).
-    // Coaching voice has its own opt-in (Settings.app.steamCoachAudioEnabled,
-    // gated at the emitter) and must speak with all accessibility settings
-    // off — like playCaptureDing(), it is a product feature, not an
-    // accessibility cue. Going through routeAnnouncement() would silently
-    // re-gate on m_ttsEnabled (the exact silent-dead-voice defect class this
-    // entry point exists to fix), so route directly: prefer the screen reader
-    // when active (no TTS overlap — same rule as routeAnnouncement), else TTS.
+    // Its own opt-in is Settings.app.steamCoachAudioEnabled, gated at the
+    // emitter. routeAnnouncement() would re-gate on m_ttsEnabled, so its
+    // screen-reader rule is repeated here.
     if (m_shuttingDown) return;
     const QString preview = a11yLogPreview(text);
     if (isScreenReaderActive()) {
@@ -434,8 +362,6 @@ void AccessibilityManager::announceCoaching(const QString& text, bool interrupt)
                                       .arg(screenReaderSourceName()).arg(text.size()).arg(preview));
         return;
     }
-    // dispatchTtsAnnouncement() handles the m_tts null check internally (and
-    // tests override the virtual with m_tts intentionally absent).
     dispatchTtsAnnouncement(text, interrupt);
     A11Y_INFO_STDERR("Route", QStringLiteral("path=tts coaching=true len=%1 preview=%2")
                                   .arg(text.size()).arg(preview));
@@ -443,11 +369,9 @@ void AccessibilityManager::announceCoaching(const QString& text, bool interrupt)
 
 QString AccessibilityManager::screenReaderSourceName() const
 {
-    // "platform-probe" means a real API said a reader is running (VoiceOver,
-    // SPI_GETSCREENREADER). "qt-fallback" means nobody could say and we used
-    // QAccessible::isActive(), which reports ATTACHMENT, not speech — the thing
-    // that left this app silent. On Linux the fallback is known wrong. If a
-    // silence report carries source=qt-fallback, that is the cause, not a clue.
+    // "qt-fallback" means QAccessible::isActive(), which reports ATTACHMENT, not
+    // speech — the thing that left this app silent, and known wrong on Linux. A
+    // silence report with source=qt-fallback has its cause, not a clue.
     return m_screenReaderSource == ScreenReaderSource::PlatformProbe
                ? QStringLiteral("platform-probe")
                : QStringLiteral("qt-fallback");
@@ -456,16 +380,9 @@ QString AccessibilityManager::screenReaderSourceName() const
 bool AccessibilityManager::isScreenReaderActive() const
 {
 #ifndef QT_NO_ACCESSIBILITY
-    // Ask the platform whether a reader is actually RUNNING before falling back
-    // to Qt's "an assistive client attached" flag. See screenreaderprobe.h —
-    // the two are different questions, and answering routing with the second
-    // one is what left this app silent on a Mac with VoiceOver off.
+    // A reader RUNNING and an assistive client ATTACHED are different questions;
+    // see screenreaderprobe.h.
     const std::optional<bool> platform = decenzaPlatformScreenReaderActive();
-    // A platform that answered decided this; anything else (Android, where
-    // isActive() is a good proxy; Linux, where it is not — see the header; or a
-    // platform call that declined to answer) falls back to Qt. The route log
-    // reports which, so the two are distinguishable in a submitted log rather
-    // than both reading as a confirmed platform decision.
     m_screenReaderSource = platform ? ScreenReaderSource::PlatformProbe
                                     : ScreenReaderSource::Fallback;
     return decenzaResolveScreenReaderActive(platform, QAccessible::isActive());
@@ -477,11 +394,9 @@ bool AccessibilityManager::isScreenReaderActive() const
 void AccessibilityManager::dispatchPlatformAnnouncement(const QString& text, bool assertive)
 {
 #ifndef QT_NO_ACCESSIBILITY
-    // Prefer the focused window so AT-SPI / Narrator associate the event with
-    // the active UIA tree. Fall back to scanning topLevelWindows() if there's
-    // no focused window (very early startup, or backgrounded). Decenza opens
-    // GHCSimulatorWindow as a separate top-level in debug builds, so the
-    // first-match scan can pick the wrong target.
+    // The focused window, so AT-SPI / Narrator associate the event with the
+    // active UIA tree. The scan is only a fallback: debug builds open
+    // GHCSimulatorWindow as a separate top-level, so first-match can be wrong.
     QQuickWindow* target = qobject_cast<QQuickWindow*>(QGuiApplication::focusWindow());
     if (!target) {
         const auto windows = QGuiApplication::topLevelWindows();
@@ -494,8 +409,7 @@ void AccessibilityManager::dispatchPlatformAnnouncement(const QString& text, boo
     }
 
     if (!target) {
-        // qInfo (not qDebug) so dropped announcements show up in transcripts —
-        // this is the case most likely to be reported as a "missed announcement".
+        // INFO: the case most likely to be reported as a "missed announcement".
         A11Y_INFO_STDERR("Route", QStringLiteral("announce path=dropped reason=no-window len=%1")
                                       .arg(text.size()));
         return;
@@ -513,9 +427,7 @@ void AccessibilityManager::dispatchPlatformAnnouncement(const QString& text, boo
 
 void AccessibilityManager::dispatchTtsAnnouncement(const QString& text, bool interrupt)
 {
-    // Match the m_shuttingDown guard pattern used by every public method on
-    // this class — ~DE1Device-style teardown can fire signals into here if a
-    // queued announcement is delivered between m_shuttingDown=true and
+    // A queued announcement can arrive between m_shuttingDown=true and
     // m_tts=nullptr inside shutdown().
     if (m_shuttingDown || !m_tts) return;
     if (interrupt) {
@@ -528,9 +440,7 @@ void AccessibilityManager::announceLabel(const QString& text)
 {
     if (m_shuttingDown || !m_enabled) return;
 
-    // When a screen reader is active, route through it and skip the local
-    // pitch/rate trick — TalkBack/VoiceOver handle their own prosody, and we
-    // must not double-speak. Same fix as announce().
+    // TalkBack/VoiceOver handle their own prosody.
     if (isScreenReaderActive()) {
         dispatchPlatformAnnouncement(text, /*assertive=*/false);
         A11Y_INFO_STDERR("Route", QStringLiteral("announceLabel path=platform source=%1 len=%2 preview=%3")
@@ -541,8 +451,6 @@ void AccessibilityManager::announceLabel(const QString& text)
     if (!m_ttsEnabled) return;
 
     if (m_tts) {
-        // Sighted-user TTS path. Lower pitch + faster rate for labels so
-        // they're distinguishable from interactive announcements.
         double originalPitch = m_tts->pitch();
         double originalRate = m_tts->rate();
         m_tts->setPitch(-0.3);
@@ -553,10 +461,8 @@ void AccessibilityManager::announceLabel(const QString& text)
         m_tts->setPitch(originalPitch);
         m_tts->setRate(originalRate);
     } else {
-        // m_tts is only null in tests (TestSkipAudioInit). Route through the
-        // same dispatcher the tests override — there's no pitch/rate dance
-        // available without a real QTextToSpeech, but this preserves the
-        // "TTS path was chosen" assertion for unit tests.
+        // m_tts is only null in tests (TestSkipAudioInit), which assert the TTS
+        // path through this override.
         dispatchTtsAnnouncement(text, /*interrupt=*/false);
     }
     A11Y_INFO_STDERR("Route", QStringLiteral("announceLabel path=tts isActive=false len=%1 preview=%2")
@@ -569,7 +475,7 @@ void AccessibilityManager::playTick()
 
     initTickSound();
 
-    int idx = m_tickSoundIndex - 1;  // Convert 1-4 to 0-3
+    int idx = m_tickSoundIndex - 1;
     if (idx >= 0 && idx < 4 && m_tickSounds[idx] && m_tickSounds[idx]->status() == QSoundEffect::Ready) {
         m_tickSounds[idx]->play();
     }
@@ -584,12 +490,9 @@ void AccessibilityManager::toggleEnabled()
 {
     if (m_shuttingDown) return;
 
-    // Skip setEnabled()'s own announcement and emit a single Assertive one
-    // here. Otherwise both fire on the platform path (TalkBack would hear
-    // Polite + Assertive back to back — no platform-level cancellation
-    // exists between QAccessibleAnnouncementEvent dispatches). On the TTS
-    // path, interrupt=true maps to stop()+say() so the announcement always
-    // wins out — appropriate for a backdoor-gesture confirmation.
+    // One Assertive announcement: TalkBack would otherwise hear Polite +
+    // Assertive back to back, as nothing cancels between
+    // QAccessibleAnnouncementEvent dispatches.
     setEnabledImpl(!m_enabled, /*announce=*/false);
     routeAnnouncement(m_enabled ? QStringLiteral("Accessibility enabled")
                                 : QStringLiteral("Accessibility disabled"),
@@ -608,7 +511,6 @@ void AccessibilityManager::setTranslationManager(TranslationManager* translation
         connect(m_translationManager, &TranslationManager::currentLanguageChanged,
                 this, &AccessibilityManager::onLanguageChanged);
 
-        // Set initial locale
         onLanguageChanged();
     }
 }
@@ -626,16 +528,13 @@ void AccessibilityManager::onLanguageChanged()
     QLocale locale(langCode);
 
 #ifdef Q_OS_ANDROID
-    // On Android, just set the locale directly without calling availableLocales().
-    // availableLocales() triggers getAvailableLocales() in Java which returns null
-    // on some devices (e.g. Decent tablets), causing a fatal JNI abort that
-    // C++ try/catch cannot intercept. setLocale() is safe — if the locale isn't
-    // supported, Android TTS silently falls back to the system default.
+    // Not availableLocales(): its Java getAvailableLocales() returns null on some
+    // devices (e.g. Decent tablets), a fatal JNI abort C++ cannot catch. An
+    // unsupported locale falls back to the system default.
     m_tts->setLocale(locale);
     A11Y_LOG_STDERR("Tts", QStringLiteral("locale set to %1 for language %2")
                                .arg(locale.name(), langCode));
 #else
-    // On desktop, check available locales before setting
     QList<QLocale> availableLocales = m_tts->availableLocales();
     if (availableLocales.isEmpty()) {
         A11Y_LOG_STDERR("Tts", QStringLiteral("no locales available — using system default"));

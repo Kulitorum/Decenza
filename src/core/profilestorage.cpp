@@ -17,7 +17,6 @@
 ProfileStorage::ProfileStorage(QObject* parent)
     : QObject(parent)
 {
-    // Check if user previously skipped setup
     AppSettings settings;
     m_setupSkipped = settings.value("storage/setupSkipped", false).toBool();
 
@@ -25,7 +24,6 @@ ProfileStorage::ProfileStorage(QObject* parent)
              << "needsSetup:" << needsSetup()
              << "setupSkipped:" << m_setupSkipped;
 
-    // Migrate any existing profiles to external storage if permission is granted
     if (isConfigured()) {
         migrateProfilesToExternal();
     }
@@ -47,7 +45,7 @@ bool ProfileStorage::isConfigured() const {
 bool ProfileStorage::needsSetup() const {
 #ifdef Q_OS_ANDROID
     if (m_setupSkipped) {
-        return false; // User already skipped
+        return false;
     }
     // Need setup on Android 6+ if permission not granted
     bool needsPermission = QJniObject::callStaticMethod<jboolean>(
@@ -59,13 +57,12 @@ bool ProfileStorage::needsSetup() const {
     }
     return !isConfigured();
 #else
-    return false; // Desktop doesn't need setup
+    return false;
 #endif
 }
 
 void ProfileStorage::selectFolder() {
 #ifdef Q_OS_ANDROID
-    // Open settings to grant permission
     QJniObject::callStaticMethod<void>(
         "io/github/kulitorum/decenza_de1/StorageHelper",
         "requestStoragePermission",
@@ -163,7 +160,6 @@ QStringList ProfileStorage::listProfiles() const {
     QStringList filters;
     filters << "*.json";
 
-    // Check external storage (Documents/Decenza) if configured
     if (isConfigured()) {
         QString extPath = externalProfilesPath();
         if (!extPath.isEmpty()) {
@@ -182,7 +178,6 @@ QStringList ProfileStorage::listProfiles() const {
         }
     }
 
-    // Also check fallback path
     QDir fallbackDir(fallbackPath());
     if (fallbackDir.exists()) {
         QStringList files = fallbackDir.entryList(filters, QDir::Files);
@@ -200,7 +195,6 @@ QStringList ProfileStorage::listProfiles() const {
 }
 
 QString ProfileStorage::readProfile(const QString& filename) const {
-    // Try external storage first
     if (isConfigured()) {
         QString extPath = externalProfilesPath();
         if (!extPath.isEmpty()) {
@@ -212,7 +206,6 @@ QString ProfileStorage::readProfile(const QString& filename) const {
         }
     }
 
-    // Try fallback path
     QString path = fallbackPath() + "/" + filename + ".json";
     QFile file(path);
     if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
@@ -223,7 +216,6 @@ QString ProfileStorage::readProfile(const QString& filename) const {
 }
 
 bool ProfileStorage::writeProfile(const QString& filename, const QString& content) {
-    // Write to external storage if configured
     if (isConfigured()) {
         QString extPath = externalProfilesPath();
         if (!extPath.isEmpty()) {
@@ -237,7 +229,6 @@ bool ProfileStorage::writeProfile(const QString& filename, const QString& conten
         }
     }
 
-    // Fall back to app-internal storage
     QString path = fallbackPath() + "/" + filename + ".json";
     if (writeProfileContentToPath(path, content.toUtf8())) {
         DIAG_DEBUG(PROFILES, "ProfileStorage") << "Wrote to fallback:" << path;
@@ -265,7 +256,6 @@ bool ProfileStorage::writeProfileContentToPath(const QString& path, const QByteA
 bool ProfileStorage::deleteProfile(const QString& filename) {
     bool deleted = false;
 
-    // Try external storage
     if (isConfigured()) {
         QString extPath = externalProfilesPath();
         if (!extPath.isEmpty()) {
@@ -277,7 +267,6 @@ bool ProfileStorage::deleteProfile(const QString& filename) {
         }
     }
 
-    // Also try fallback path
     QString path = fallbackPath() + "/" + filename + ".json";
     if (QFile::exists(path) && QFile::remove(path)) {
         DIAG_DEBUG(PROFILES, "ProfileStorage") << "Deleted from fallback:" << path;
@@ -288,7 +277,6 @@ bool ProfileStorage::deleteProfile(const QString& filename) {
 }
 
 bool ProfileStorage::profileExists(const QString& filename) const {
-    // Check external storage
     if (isConfigured()) {
         QString extPath = externalProfilesPath();
         if (!extPath.isEmpty()) {
@@ -299,7 +287,6 @@ bool ProfileStorage::profileExists(const QString& filename) const {
         }
     }
 
-    // Check fallback path
     QString path = fallbackPath() + "/" + filename + ".json";
     return QFile::exists(path);
 }
@@ -321,7 +308,6 @@ void ProfileStorage::checkPermissionAndNotify() {
     bool configured = isConfigured();
     DIAG_DEBUG(PROFILES, "ProfileStorage") << "Permission check - configured:" << configured;
 
-    // If permission was just granted, migrate existing profiles
     if (configured) {
         migrateProfilesToExternal();
     }
@@ -343,13 +329,11 @@ void ProfileStorage::migrateProfilesToExternal() {
         return;
     }
 
-    // Create external directory if needed
     QDir extDir(extPath);
     if (!extDir.exists()) {
         extDir.mkpath(".");
     }
 
-    // Find profiles in fallback (internal) storage
     QDir fallbackDir(fallbackPath());
     if (!fallbackDir.exists()) {
         DIAG_DEBUG(PROFILES, "ProfileStorage") << "No fallback profiles to migrate";
@@ -369,16 +353,13 @@ void ProfileStorage::migrateProfilesToExternal() {
         QString srcPath = fallbackDir.filePath(file);
         QString destPath = extDir.filePath(file);
 
-        // Only migrate if not already in external storage
         if (QFile::exists(destPath)) {
             DIAG_DEBUG(PROFILES, "ProfileStorage") << "Profile already in external, skipping:" << file;
             continue;
         }
 
-        // Copy to external storage
         if (QFile::copy(srcPath, destPath)) {
             DIAG_DEBUG(PROFILES, "ProfileStorage") << "Migrated profile:" << file;
-            // Remove from internal storage after successful copy
             QFile::remove(srcPath);
             migrated++;
         } else {

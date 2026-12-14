@@ -11,7 +11,6 @@
 
 void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1Device* device)
 {
-    // devices_list
     registry->registerTool(
         "devices_list",
         "List discovered BLE devices (DE1 machines and scales found during scanning)",
@@ -39,7 +38,6 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
         },
         "read");
 
-    // devices_scan
     registry->registerTool(
         "devices_scan",
         "Start scanning for BLE devices (DE1 machines and scales). Results appear in devices_list after a few seconds.",
@@ -57,8 +55,7 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
         },
         "control");
 
-    // devices_wifi — browse for WiFi scales, then read what the browse found.
-    // Diagnostic pair: two verbs of one operation, always used together.
+    // devices_wifi: a diagnostic pair, two verbs always used together.
     const QVector<McpToolAction> wifiActions{
         McpRegistryHelpers::syncAction("browse", "control",
         [bleManager](const QJsonObject& args) -> QJsonObject {
@@ -75,21 +72,14 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
             else
                 MdnsResolver::setBrowseBackend(MdnsResolver::BrowseBackend::Auto);
 
-            // The hostname half, selected separately. A browse and an A-record
-            // lookup are different queries with different failure modes — a
-            // firmware that answers a DNS-SD browse can still ignore a bare A
-            // query — so pinning one says nothing about the other.
+            // The hostname half, selected separately: a firmware that answers a
+            // DNS-SD browse can still ignore a bare A query.
             const QString resolver = args.value("resolver").toString(QStringLiteral("auto")).toLower();
 #ifdef Q_OS_ANDROID
             if (resolver == QStringLiteral("system")) {
-                // NOT symmetric with `backend`, and that asymmetry is the whole
-                // reason this is refused rather than substituted. Pinning the
-                // browse backend on Android is harmless because there is only one
-                // compiled there, so the request quietly resolves to what already
-                // runs. Pinning the RESOLVER to "system" really does take effect,
-                // and Android's getaddrinfo returns NXDOMAIN for every ".local"
-                // name — so the setting is process-wide and sticky, and one call
-                // would leave hostname discovery dead until the app restarts.
+                // Refused, unlike `backend` (only one is compiled on Android):
+                // this setting is process-wide and sticky, and Android's
+                // getaddrinfo returns NXDOMAIN for every ".local" name.
                 result["error"] = "resolver=system is refused on Android: its getaddrinfo "
                                   "returns NXDOMAIN for .local, so this would disable "
                                   "hostname discovery for the rest of the session. Use "
@@ -106,12 +96,9 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
             else
                 MdnsResolver::setHostnameResolver(MdnsResolver::HostnameResolver::Auto);
 
-            // The source port our own queries go out from. Not a variant of the
-            // two above: they choose an implementation, this changes what the
-            // RESPONDER is obliged to do — a query from 5353 is answered by
-            // multicast, one from an ephemeral port must be unicast back to us.
-            // See MdnsResolver::QueryPort for why both measurements on record
-            // disagree and why this is settled by forcing each, not by argument.
+            // The source port our queries go out from, which changes what the
+            // RESPONDER must do: a query from 5353 is answered by multicast, one
+            // from an ephemeral port by unicast. See MdnsResolver::QueryPort.
             const QString queryPort = args.value("queryPort").toString(QStringLiteral("auto")).toLower();
             if (queryPort == QStringLiteral("mdns"))
                 MdnsResolver::setQueryPort(MdnsResolver::QueryPort::Mdns);
@@ -129,9 +116,8 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
             result["backendActive"] = MdnsResolver::activeBrowseBackendName();
             result["resolverRequested"] = resolver;
             result["resolverActive"] = MdnsResolver::activeHostnameResolverName();
-            // The policy, not the outcome: the port a socket actually bound to is
-            // per call and is reported in the log as srcPort=, because a 5353
-            // bind can fail on one call and succeed on the next.
+            // The policy, not the outcome: the bound port is per call, logged as
+            // srcPort=.
             result["queryPortRequested"] = MdnsResolver::queryPortName();
             result["timeoutMs"] = timeoutMs;
             result["message"] = QString("WiFi discovery started using the %1 browse backend and the "
@@ -166,15 +152,11 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
             result["results"] = arr;
             result["count"] = arr.size();
             result["backendActive"] = MdnsResolver::activeBrowseBackendName();
-            // Reported beside the results, not only at browse time: a reader
-            // looking at `foundBy: "fallback"` (or its absence) needs to know
-            // which resolver produced it, and the two calls may be minutes apart.
+            // Beside the results too: browse and results may be minutes apart.
             result["resolverActive"] = MdnsResolver::activeHostnameResolverName();
             result["queryPortRequested"] = MdnsResolver::queryPortName();
-            // A count of 0 is ambiguous on its own. False here means the
-            // transport could not run — no backend, socket refused, Local
-            // Network permission denied — which is a completely different
-            // problem from a LAN with no scales on it.
+            // False means the transport could not run (no backend, socket
+            // refused, Local Network denied), not a LAN with no scales.
             result["browseRan"] = bleManager->lastWifiBrowseRan();
             result["fallbackProbeRan"] = bleManager->lastWifiProbeRan();
             return result;
@@ -210,7 +192,6 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
         },
         wifiActions);
 
-    // devices_connect_scale
     registry->registerTool(
         "devices_connect_scale",
         "Connect to a scale by its BLE address. Use devices_list to find available scales.",
@@ -240,7 +221,6 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
         },
         "control");
 
-    // devices_connection_status
     registry->registerTool(
         "devices_connection_status",
         "Get connection status of the DE1 machine and scale, including the "
@@ -254,36 +234,23 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
             }
             result["bleAvailable"] = bleManager != nullptr;
 
-            // Scale connection-priority (dual-HIGH backoff) state. Persisted,
-            // epoch-scoped: a same-epoch restart rehydrates it; a deliberate
-            // epoch bump, or this MCP reset, re-detects from scratch.
+            // Persisted, epoch-scoped: a same-epoch restart rehydrates it; a deliberate
+            // epoch bump, or devices_reset_scale_priority, re-detects from scratch.
             QJsonObject sp;
             const bool latched = bleManager && bleManager->scaleSkipHighPriority();
             sp["scaleLinkPriority"] = latched ? "balanced" : "high";
             sp["latchedToBalanced"] = latched;
-            // "Not suppressed by the latch" — not a guarantee detection is
-            // armed right now (that additionally needs a scale connected at
-            // HIGH; the latch is the dominant signal).
+            // "Not suppressed by the latch" — arming also needs a scale
+            // connected at HIGH.
             sp["detectionActive"] = !latched;
-            // Epoch-scoped QSettings persistence: the classification persists
-            // across all builds sharing detectionEpoch; a same-epoch restart
-            // keeps it latched (no detection window). It re-detects only on a
-            // deliberate epoch bump (a release that changed BLE handling /
-            // re-classifies everyone) or via devices_reset_scale_priority.
             sp["persisted"] = true;
             sp["persistenceScope"] = "epoch";
-            // The active detection epoch (always reported, latched or not).
             sp["detectionEpoch"] = BLEManager::kBleDetectionEpoch;
             if (latched) {
                 sp["triggerKind"] = bleManager->scaleSkipHighTriggerKind();
-                // Diagnostic ONLY — the versionCode that last classified this
-                // device. NOT the rehydrate gate (the epoch is); surfaced so
-                // the "classified by build N" field-triage trail survives.
-                // ALWAYS emitted when latched: a migrated-legacy / pre-build
-                // record has buildCode 0 — exactly the population under triage
-                // right after this ships, so absence-of-provenance must be an
-                // explicit string, never a silently-missing field (the very
-                // "diagnostic black hole" this feature exists to avoid).
+                // Diagnostic ONLY (the epoch is the rehydrate gate). A legacy or
+                // pre-build record has buildCode 0, reported as an explicit
+                // string rather than a missing field.
                 const int byBuild = bleManager->scaleSkipHighBuildCode();
                 if (byBuild > 0)
                     sp["classifiedByBuildCode"] = byBuild;
@@ -310,9 +277,7 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
                     }
                 }
             }
-            // Backoff policy mode (observe-mode change) + recent observe
-            // events. backoffMode is always reported so the active policy is
-            // never hidden; the event list is empty unless observe has fired.
+            // The event list is empty unless observe mode has fired.
             if (bleManager) {
                 sp["backoffMode"] = BLEManager::backoffModeToString(
                     bleManager->backoffMode());
@@ -321,14 +286,12 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
                 for (const auto& e : recent) {
                     QJsonObject ev;
                     ev["kind"] = e.kind;                 // wouldBackoff | recovered
-                    ev["triggerKind"] = e.triggerKind;   // human-readable
+                    ev["triggerKind"] = e.triggerKind;
                     if (e.time.isValid()) {
                         ev["timeIso8601"] = e.time
                             .toOffsetFromUtc(e.time.offsetFromUtc())
                             .toString(Qt::ISODate);
                     }
-                    // Unit-suffixed per kind (CLAUDE.md MCP conventions):
-                    // a stall that would have backed off vs. a recovered gap.
                     if (e.kind == QLatin1String("recovered"))
                         ev["gapSec"] = e.durationSec;
                     else
@@ -343,12 +306,8 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
         },
         "read");
 
-    // devices_reset_scale_priority — clears the dual-HIGH backoff latch, both
-    // in-memory AND the persisted (epoch-scoped) record (the only operator
-    // path; there is intentionally no UI). Takes effect on the next scale
-    // (re)connect's detection pass: eventually-consistent, no forced teardown
-    // of a live connection. Durable: a restart will NOT rehydrate it (the
-    // clear wipes the epoch key too — the device re-detects from scratch).
+    // The only operator path to clear the dual-HIGH backoff latch; there is
+    // intentionally no UI.
     registry->registerTool(
         "devices_reset_scale_priority",
         "Reset (clear) the scale connection-priority dual-HIGH backoff latch — "
@@ -370,9 +329,7 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
                 return result;
             }
             const bool wasLatched = bleManager->scaleSkipHighPriority();
-            // Marshalled to the BLEManager thread; this handler cannot confirm
-            // the clear executed, so report it as accepted/queued rather than
-            // asserting a verified-complete state change.
+            // Queued to the BLEManager thread, so reported as accepted, not done.
             QMetaObject::invokeMethod(bleManager, [bleManager]() {
                 bleManager->clearScaleSkipHighPriority();
             }, Qt::QueuedConnection);
@@ -390,13 +347,8 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
         },
         "control");
 
-    // devices_set_scale_priority_mode — sets the persistent backoff policy
-    // mode (observe-mode change). Follows devices_reset_scale_priority's
-    // eventually-consistent, queued-to-the-BLEManager-thread contract (this
-    // handler reports accepted/queued, NOT verified-applied — the persist
-    // runs after it returns). It additionally enforces the `confirmed` gate
-    // for real (the reset tool advertises `confirmed` but does not read it);
-    // do not assume confirmation parity with that tool.
+    // Same queued, accepted-not-applied contract as devices_reset_scale_priority
+    // (OpenSpec scale-priority-backoff-observe-mode).
     registry->registerTool(
         "devices_set_scale_priority_mode",
         "Set the scale connection-priority backoff policy. 'enforce' (default) latches the link to "
@@ -425,19 +377,13 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
                                   "\"observe\" (mode unchanged)";
                 return result;
             }
-            // NOTE: do NOT check `confirmed` here. McpServer strips the
-            // `confirmed` key before invoking any handler (mcpserver.cpp:
-            // "Strip the confirmed key before passing to tool handler"), and
-            // the chat-confirmation handshake is owned entirely by the server
-            // via needsChatConfirmation(). A handler-side `confirmed` check is
-            // unreachable-true and makes the tool permanently uninvokable
-            // (it shipped that way in PR Kulitorum/Decenza#1219). Confirmation for this tool is
-            // enforced by listing it in McpServer::needsChatConfirmation().
+            // Do NOT check `confirmed` here: McpServer strips the key before
+            // any handler runs and owns confirmation via needsChatConfirmation(),
+            // so a handler-side check makes the tool uninvokable (shipped that
+            // way in PR Kulitorum/Decenza#1219).
             const QString prev = BLEManager::backoffModeToString(
                 bleManager->backoffMode());
             const auto target = BLEManager::backoffModeFromString(mode);
-            // Marshalled to the BLEManager thread (like the reset tool); this
-            // handler reports accepted/queued, not verified-applied.
             QMetaObject::invokeMethod(bleManager, [bleManager, target]() {
                 bleManager->setBackoffMode(target);
             }, Qt::QueuedConnection);
@@ -465,7 +411,6 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
         },
         "control");
 
-    // devices_connect_de1
     registry->registerTool(
         "devices_connect_de1",
         "Connect to a DE1 machine by its BLE address. Use devices_list to find available machines.",
@@ -488,19 +433,10 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
                 return result;
             }
             if (device->isConnected()) {
-                // The requested end state already holds, so this is a success —
-                // but it must be distinguishable from a connection this call
-                // started, and it must not throw away the address the caller
-                // named. Previously it returned a bare `message`: neither
-                // `success` nor `error`, a third state a model cannot classify,
-                // and it discarded the address entirely.
-                //
-                // Note what is still NOT answered: whether the connected machine
-                // is the one that was asked for. DE1Device exposes no address
-                // getter, and adding one to answer a question nobody has asked is
-                // not this change's business. No MCP surface reports it today —
-                // devices_connection_status does NOT, despite the name of its
-                // `machineAddress` field, which carries the literal string
+                // Success, distinguishable from a connection this call started.
+                // Whether the connected machine is the one asked for is NOT
+                // answered: DE1Device exposes no address getter, and
+                // devices_connection_status's `machineAddress` carries only
                 // "connected" or "disconnected".
                 result["success"] = true;
                 result["alreadyConnected"] = true;
@@ -518,7 +454,6 @@ void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1D
         },
         "control");
 
-    // devices_disconnect_scale
     registry->registerTool(
         "devices_disconnect_scale",
         "Disconnect and forget the currently connected BLE scale. "

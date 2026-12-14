@@ -9,9 +9,8 @@
 
 namespace BasketAliases {
 
-// The cross-sectional shape of the basket's brewing chamber. This is the
-// single most useful "what kind of basket is it" axis for an AI advisor,
-// because it changes how the puck behaves under flow:
+// The brewing chamber's cross-section, the most useful "what kind of basket"
+// axis for an AI advisor, because it changes how the puck behaves under flow:
 //   Straight : vertical walls, holes carried right out to the edge. The
 //              competition/precision geometry (VST, IMS, Weber Unibasket,
 //              Pesado HE, Normcore). Full ~58mm active puck face, most even
@@ -31,13 +30,10 @@ namespace BasketAliases {
 // DE1's flow/pressure profiling, so they have no place on a Decent machine.
 enum class WallProfile { Straight, Tapered, Stepped, Convex };
 
-// How freely the basket passes water at a FIXED grind — the relative flow
-// characteristic. This is the cross-basket knowledge an AI advisor wants: it
-// can't be read off a single shot (flow on a fixed basket is constant), but it
-// lets the advisor reason when a user SWITCHES baskets or wants to recreate a
-// shot on different gear. e.g. a Weber Unibasket (Open) flows faster than a
-// Decent stock double (Standard) at the same grind, so moving to it means
-// grinding a touch finer to hold the same shot time.
+// How freely the basket passes water at a FIXED grind. It can't be read off a
+// single shot, but lets the advisor reason when a user SWITCHES baskets: a
+// Weber Unibasket (Open) flows faster than a Decent stock double (Standard),
+// so moving to it means grinding a touch finer.
 //   Restrictive : finer filtration / lower open area, slower flow (IMS
 //                 SuperFine 170µm, Normcore 0.18mm 'reduced flow', stock
 //                 stamped baskets).
@@ -46,13 +42,9 @@ enum class WallProfile { Straight, Tapered, Stepped, Convex };
 //   Open        : holes carried to the edge / high open area / full-coverage
 //                 patterns, noticeably faster (Weber Unibasket, Pesado HE,
 //                 Wafo Spirit).
-// This is intentionally COARSE — it gives the AI the DIRECTION of a grind
-// change across baskets, not a magnitude. Reliable magnitude comes from the
-// user's own per-basket shot history (equipment_id linkage + grind learning),
-// not from a spec number.
-// Compared for equality only (e.g. `flow != Standard` in summary());
-// declaration order is NOT load-bearing — don't rely on Restrictive <
-// Standard < Open as an ordered scale.
+// Intentionally COARSE: the DIRECTION of a grind change, not a magnitude, which
+// comes from the user's per-basket shot history (equipment_id + grind learning).
+// Compared for equality only; declaration order is NOT an ordered scale.
 enum class FlowRate { Restrictive, Standard, Open };
 
 struct BasketEntry {
@@ -63,11 +55,9 @@ struct BasketEntry {
     double doseMinG;         // recommended dose range, low end (grams)
     double doseMaxG;         // recommended dose range, high end (grams)
     WallProfile wall = WallProfile::Straight;
-    // True for a laser-drilled / tolerance-controlled "precision" basket
-    // (VST ±20µm, IMS competition, Weber, Pesado, Normcore, S-Works billet,
-    // and the precision-inspected Decent stock). Uniform holes + even open
-    // area give repeatable shots and remove a confound from flow telemetry;
-    // stock-stamped baskets vary, so "same grind, different time" may be the
+    // Laser-drilled / tolerance-controlled (VST ±20µm, IMS competition, Weber,
+    // Pesado, Normcore, S-Works billet, the precision-inspected Decent stock).
+    // Stock-stamped baskets vary, so "same grind, different time" may be the
     // basket rather than the user.
     bool precision = false;
     FlowRate flow = FlowRate::Standard;  // relative flow at a fixed grind
@@ -202,7 +192,6 @@ inline QVector<BasketEntry> allBaskets()
     return entries;
 }
 
-// Map a wall profile to a short human/AI-readable word.
 inline QString wallProfileName(WallProfile w)
 {
     switch (w) {
@@ -214,7 +203,6 @@ inline QString wallProfileName(WallProfile w)
     return QStringLiteral("straight");
 }
 
-// Map a flow class to a short human/AI-readable word.
 inline QString flowRateName(FlowRate f)
 {
     switch (f) {
@@ -225,9 +213,8 @@ inline QString flowRateName(FlowRate f)
     return QStringLiteral("standard");
 }
 
-// Case-insensitive lookup by alias, longest-match-first (so "vst 18g ridgeless"
-// beats "vst"). Mirrors GrinderAliases::lookup. Returns found=false when no
-// alias matches; callers fall back to plain-numeric / no-enrichment behaviour.
+// Longest match wins, so "vst 18g ridgeless" beats "vst". Mirrors
+// GrinderAliases::lookup.
 inline LookupResult lookup(const QString& rawBasketString)
 {
     LookupResult result;
@@ -240,7 +227,6 @@ inline LookupResult lookup(const QString& rawBasketString)
     qsizetype bestLen = 0;
     const BasketEntry* bestMatch = nullptr;
 
-    // First pass: exact alias match
     for (const auto& entry : baskets) {
         for (const auto& alias : entry.aliases) {
             if (lower == alias && alias.length() > bestLen) {
@@ -250,7 +236,7 @@ inline LookupResult lookup(const QString& rawBasketString)
         }
     }
 
-    // Second pass: substring match (for strings like "VST 18g (ridgeless)")
+    // For strings like "VST 18g (ridgeless)".
     if (!bestMatch) {
         for (const auto& entry : baskets) {
             for (const auto& alias : entry.aliases) {
@@ -275,7 +261,6 @@ inline LookupResult lookup(const QString& rawBasketString)
     return result;
 }
 
-// All known brands, unique and sorted (drives the vendor picker, like grinders).
 inline QStringList allBrands()
 {
     QStringList brands;
@@ -287,9 +272,8 @@ inline QStringList allBrands()
     return brands;
 }
 
-// All known models for a brand, sorted by dose size ascending (smallest first).
-// Model names lead with their size, so a size-ordered list reads as a clean
-// numeric progression in the picker; ties keep registry order (stable sort).
+// By dose: model names lead with their size, so the picker reads as a clean
+// numeric progression.
 inline QStringList modelsForBrand(const QString& brand)
 {
     std::vector<std::pair<double, QString>> rows;
@@ -305,8 +289,6 @@ inline QStringList modelsForBrand(const QString& brand)
     return models;
 }
 
-// Find the registry entry for an exact brand+model (case-insensitive).
-// Returns nullptr when not found.
 inline const BasketEntry* findEntry(const QString& brand, const QString& model)
 {
     const auto& baskets = allBaskets();
@@ -318,19 +300,14 @@ inline const BasketEntry* findEntry(const QString& brand, const QString& model)
     return nullptr;
 }
 
-// Resolve a raw basket string (e.g. a free-text shot field) to a registry
-// entry by alias in one call. Returns nullptr when no alias matches.
 inline const BasketEntry* findEntryByAlias(const QString& raw)
 {
     const LookupResult r = lookup(raw);
     return r.found ? findEntry(r.brand, r.model) : nullptr;
 }
 
-// Build a compact, AI-facing summary of a basket's brewing-relevant traits.
-// e.g. the Pesado HE row renders as:
-//   "58mm, straight-wall, precision, open flow, 17-19g, 715 holes @300µm".
-// Empty/zero fields are omitted so unpublished specs don't read as zeros, and
-// the "standard" flow class is omitted (it's the unremarkable default).
+// Pesado HE: "58mm, straight-wall, precision, open flow, 17-19g, 715 holes @300µm".
+// Zero fields are omitted so unpublished specs don't read as zeros.
 inline QString summary(const BasketEntry& b)
 {
     QStringList parts;

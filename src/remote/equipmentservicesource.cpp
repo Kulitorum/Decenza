@@ -177,8 +177,7 @@ void NativeEquipmentServiceSource::refresh()
     }
     // Keep the last complete inventory available while a refresh runs. Other
     // clients may still be performing a valid operation against that snapshot;
-    // storage's atomic preconditions remain the authority for writes. A failed
-    // read below invalidates readiness until a later successful refresh.
+    // storage's atomic preconditions remain the authority for writes.
     setErrorMessage(QString());
     setLoading(true);
     startInventoryRead();

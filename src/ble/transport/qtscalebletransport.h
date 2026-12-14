@@ -9,11 +9,7 @@
 #include <QElapsedTimer>
 #include "bleprioritydetector.h"
 
-/**
- * Qt-based BLE transport implementation.
- * Uses QLowEnergyController and QLowEnergyService.
- * Works well on desktop platforms.
- */
+// QLowEnergyController-based transport (Android, Windows, Linux).
 class QtScaleBleTransport : public ScaleBleTransport {
     Q_OBJECT
 
@@ -66,60 +62,42 @@ private slots:
 
 private:
     void log(const QString& message);
-    void warn(const QString& message);  // WARN tier, for significant events
+    void warn(const QString& message);
     QLowEnergyService* getOrCreateService(const QBluetoothUuid& serviceUuid);
     void connectServiceSignals(QLowEnergyService* service);
-    // Disconnect; existing scale auto-reconnect brings this same transport
-    // object back, and onControllerConnected() then skips HIGH (the detector
-    // has latched skip-HIGH) so the link comes up at BALANCED.
+    // Disconnect; scale auto-reconnect brings this same transport back, and
+    // onControllerConnected() then skips HIGH so the link comes up at BALANCED.
     // `triggerKind` is the stable MCP/diagnostic tag for the latch metadata
     // ("de1-fault-cluster" or "scale-feed-stall").
     void triggerScaleBackoff(const char* reason, const QString& triggerKind);
-    // Observe-mode counterpart of triggerScaleBackoff(): WARN-logs the
-    // would-have-fired event and records it on the BLEManager observe ring,
-    // but takes NO action (no latch, no disconnect, link stays HIGH).
-    // `stallSec` < 0 means "not applicable" (e.g. DE1-fault-cluster).
+    // Observe-mode counterpart of triggerScaleBackoff(): records the event on the
+    // BLEManager observe ring and takes NO action. `stallSec` < 0 means "not
+    // applicable" (e.g. DE1-fault-cluster).
     void logWouldBackoff(const QString& reason, const QString& triggerKind,
                          double stallSec);
-    int64_t nowMs();  // monotonic ms for the detector window
-    // True only when the controller is connected/discovered. Guards write/read/
-    // notify so a periodic write (e.g. a scale heartbeat) issued after the link
-    // dropped isn't handed to a torn-down QLowEnergyController — the same
-    // write-to-a-dead-link bug class as the iOS-only crashes #1400/#1405, applied
-    // here defensively. This is the Android + Windows/Linux scale+refractometer
-    // transport (Darwin uses CoreBluetoothScaleBleTransport, which got its own
-    // guard; the DE1's BleTransport got the matching write guard).
+    int64_t nowMs();
+    // Guards write/read/notify so a periodic write (e.g. a scale heartbeat) after
+    // the link dropped isn't handed to a torn-down QLowEnergyController — the bug
+    // class of the iOS crashes #1400/#1405.
     bool isLinkReady() const;
 
     QLowEnergyController* m_controller = nullptr;
     QMap<QBluetoothUuid, QLowEnergyService*> m_services;
     QString m_deviceName;
     // Canonical identity from getDeviceIdentifier() (ble/bledeviceid.h), used for
-    // duplicate-connect detection. The comment here used to say "UUID on iOS,
-    // address on other platforms", which is the belief that caused the macOS
-    // null-address bug — macOS is CoreBluetooth too and exposes no MAC either.
-    // Ask the shared helper, do not restate the rule.
-    //
-    // An `m_deviceAddress` sat beside this holding a bare `address().toString()`,
-    // i.e. the unguarded form. It was written on every connect and read nowhere,
-    // so it was a live copy of the bug waiting for its first reader; deleted.
+    // duplicate-connect detection. macOS exposes no MAC either: ask the helper,
+    // do not restate the rule.
     QString m_deviceId;
     bool m_connected = false;
-    // True from EspressoPreheating through shot end (fed by MachineState in
-    // main.cpp). Gates triggerScaleBackoff(): defer the teardown while a shot
-    // is in progress, bounce only when idle. #1176.
+    // Gates triggerScaleBackoff(): defer the teardown during a shot (#1176).
     bool m_shotActive = false;
 
-    // False when this transport drives a non-scale link (refractometer): the
-    // connection-priority enforcement and scale-feed-stall detection are
-    // scale-only and would destabilize / log-spam a device that never sends
-    // weight. Default true keeps every scale path unchanged.
+    // False for a non-scale link: priority enforcement and feed-stall detection
+    // would destabilize a device that never sends weight.
     bool m_connectionPriorityManaged = true;
 
-    // Connection-priority backoff. Pure decision logic in a Qt-free helper
-    // (unit-tested in isolation); it lives on this transport, which persists
-    // across the backoff-induced reconnect, so the latched skip-HIGH state
-    // survives the bounce.
+    // Lives on this transport, which persists across the backoff-induced
+    // reconnect, so the latched skip-HIGH state survives the bounce.
     BlePriorityDetector m_priority;
-    QElapsedTimer m_clock;  // monotonic source feeding m_priority's window
+    QElapsedTimer m_clock;
 };

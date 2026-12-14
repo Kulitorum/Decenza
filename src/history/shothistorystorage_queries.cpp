@@ -1,18 +1,4 @@
-// ShotHistoryStorage queries — filtered list, recents-by-kbId, auto-favorites,
-// distinct-value getters, grinder context. Split out of the main TU so the
-// query / read-projection code lives separately from DB lifecycle, save,
-// load+recompute, and the badge cascade. All concerns share the same
-// `ShotHistoryStorage` class — these are member function definitions in a
-// separate translation unit, no behaviour or API change.
-//
-// Owning concerns (per openspec/changes/split-shothistorystorage-by-concern/):
-//   - filtered queries: requestShotsFilteredForRequest + buildFilterQuery + parseFilterMap +
-//     formatFtsQuery (FTS5 query construction) + s_sortColumnMap (sort-column whitelist).
-//   - recents-by-kbId: loadRecentShotsByKbIdStatic.
-//   - distinct-value getters: queryDistinctList + getDistinct* getters +
-//     sortGrinderSettings.
-//   - auto-favorites: requestAutoFavorites + requestAutoFavoriteGroupDetails.
-//   - grinder context: queryGrinderContext.
+// Split out by openspec/changes/split-shothistorystorage-by-concern/.
 
 #include "core/diagnosticlogging.h"
 #include "shothistorystorage.h"
@@ -88,14 +74,9 @@ bool queryDistinctValues(QSqlDatabase& db, const QString& sql,
     return true;
 }
 
-// LIKE-escaping, in ONE place. Three sites now build a contains-match against a
-// user-typed string (the grinder identity clause, the `recipe:` keyword filter,
-// and the free-text recipe-name clause); each was free to forget a
-// metacharacter on its own, and a forgotten one is not a crash — it silently
-// turns a user's literal '%' or '_' into a wildcard.
-//
-// Order matters: backslash MUST be doubled first, or the backslashes this adds
-// for '%' and '_' get escaped a second time.
+// LIKE-escaping, in ONE place: a forgotten metacharacter silently turns a
+// user's literal '%' or '_' into a wildcard. Backslash MUST be doubled first,
+// or the backslashes this adds for '%' and '_' get escaped a second time.
 QString escapeLikeWildcards(const QString& in)
 {
     QString out = in;
@@ -103,11 +84,9 @@ QString escapeLikeWildcards(const QString& in)
     return out;
 }
 
-// Inline SQL literal for a contains-match on ONE term. Every recipe/grinder
-// clause is spliced into the SQL string rather than bound, because the number of
-// terms varies with what the user typed and positional binds would have to be
-// reordered to match. Single quotes are doubled here because the value lands
-// inside a string literal; wildcards are escaped above, so user input is inert.
+// Inline SQL literal for a contains-match on ONE term. Spliced rather than
+// bound because the term count varies with what the user typed. Quotes are
+// doubled and wildcards escaped, so user input is inert.
 QString likeContainsLiteral(const QString& in)
 {
     QString v = escapeLikeWildcards(in.trimmed().toLower());
@@ -116,15 +95,9 @@ QString likeContainsLiteral(const QString& in)
 }
 
 // A word-order-INDEPENDENT contains-match: every whitespace-separated term must
-// appear somewhere in `expr`, in any order. Returns "" for an empty input so the
-// caller can skip the clause entirely.
-//
-// Why this exists: FTS5 treats space-separated terms as AND regardless of order,
-// so a free-text search reaches beans and profiles however the user types them.
-// The two clauses that resolve the OTHER tables (recipe name, grinder identity)
-// LIKEd the whole raw search string, so "dad monday" found "Dad Monday" and
-// "monday dad" found nothing — same query, same data, silently different answer
-// depending on word order. Splitting matches what the FTS half already does.
+// appear somewhere in `expr`, in any order, as FTS5 treats terms — so "monday
+// dad" finds "Dad Monday". Returns "" for an empty input so the caller can skip
+// the clause entirely.
 QString likeAllTermsLiteral(const QString& expr, const QString& in)
 {
     const QStringList terms = in.trimmed().split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
@@ -139,20 +112,9 @@ QString likeAllTermsLiteral(const QString& expr, const QString& in)
 
 } // namespace
 
-// Where getDistinctGrinderBrands() touches the database. Runs the query
-// synchronously on m_db and returns the non-empty values in the order the SQL
-// asked for.
-//
-// These used to go through an async cache: a getter returned {} on a miss, kicked
-// off a background fetch, and relied on a distinctCacheReady() signal to make QML
-// re-evaluate. That is the bug this change removes — requestDistinctCache()
-// cleared every key
-// but refilled only six bare columns, so composite keys were dropped by every
-// shot save, and a re-fetch overtaken by a refresh was discarded in silence with
-// nobody left to re-ask. Worse, the cache was invalidated far more often than it
-// was read: every shot save, delete, and metadata edit (a rating, a note, one
-// taste slider) wiped it and kicked a six-query refresh, to serve dialogs that
-// might not open at all.
+// Deliberately uncached — a cache here was invalidated far more often than it
+// was read (every shot save, delete and metadata edit kicked a six-query
+// refresh) and dropped keys it never refilled.
 //
 // Measured live on a real 18.5 MB / 1,124-shot database, fresh connection per
 // run: 0.36-1.9 ms per column, 4.66 ms for all six. On a 16x copy (157 MB):
@@ -182,12 +144,9 @@ ShotFilter ShotHistoryStorage::parseFilterMap(const QVariantMap& filterMap)
     filter.grinderBurrs = filterMap.value("grinderBurrs").toString();
     filter.grinderSetting = filterMap.value("grinderSetting").toString();
     // Not value(key, -1): QVariantMap returns the default only when the key is
-    // ABSENT, so a present-but-malformed value (null, a non-numeric string) would
-    // convert to 0 — and 0 is a real bucket here, the unpackaged pool, so a bad
-    // value would silently scope to the wrong group instead of being ignored.
-    // bagId two hundred lines down guards the same shape; its guard is allowed to
-    // be simpler because a bag id is AUTOINCREMENT and never 0, which is exactly
-    // what is not true of an equipment bucket.
+    // ABSENT, so a present-but-malformed value would convert to 0 — a real
+    // bucket here, the unpackaged pool — and silently scope to the wrong group.
+    // bagId can be simpler because a bag id is AUTOINCREMENT and never 0.
     {
         const QVariant rawEquipmentId = filterMap.value("equipmentId");
         bool equipmentIdOk = false;
@@ -226,18 +185,12 @@ ShotFilter ShotHistoryStorage::parseFilterMap(const QVariantMap& filterMap)
 }
 
 // EVERY column here is qualified `shots.`, and new ones must be too. The data
-// query this feeds now reads `FROM shots LEFT JOIN recipes r` (history-recipe-
-// identity), and the two tables collide on TEN names. SQLite
-// rejects an ambiguous bare name outright ("ambiguous column name"), so the
-// failure is loud — but it lands at runtime, not at compile time, and only for
-// the filters that happen to name a colliding column.
-//
-// Do NOT hand-maintain the list. An earlier version of this comment enumerated
-// six names, omitted `profile_json`, and that omission is precisely what broke
-// the MCP shots_list query when the same join was added there. Recompute from
-// the two CREATE TABLEs plus their ALTER TABLE ADD COLUMN migrations if you
-// ever need it; qualifying unconditionally is what makes the list not matter.
-// Qualified names stay valid in the count query, which does NOT join.
+// query this feeds reads `FROM shots LEFT JOIN recipes r` (history-recipe-
+// identity), and the two tables collide on TEN names; SQLite rejects an
+// ambiguous bare name at runtime, only for the filters that name one. Do NOT
+// hand-maintain the list of collisions — qualifying unconditionally is what
+// makes it not matter. Qualified names stay valid in the count query, which
+// does NOT join.
 QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantList& bindValues)
 {
     QStringList conditions;
@@ -257,9 +210,7 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
     }
     // Grinder identity filters resolve through the equipment_id pointer rather
     // than the dropped grinder_brand/model/burrs columns (add-equipment-packages
-    // task 4.1): match the equipment_items grinder row, then keep shots pointing
-    // at one of those packages. The three fields combine into one subquery so
-    // any subset (brand only, brand+model, …) works.
+    // task 4.1).
     {
         QStringList grinderItemConds;
         QVariantList grinderItemBinds;
@@ -281,10 +232,9 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
             bindValues << grinderItemBinds;
         }
     }
-    // Exact package. Applied INSTEAD of nothing — it composes with the grinder
-    // identity conditions above, but a caller that knows the package (an
-    // auto-favourite card) passes this and gets the card's own set rather than
-    // every basket that shares the grinder.
+    // Exact package. Composes with the grinder identity conditions above; a
+    // caller that knows the package (an auto-favourite card) gets the card's own
+    // set rather than every basket that shares the grinder.
     if (filter.equipmentId >= 0)
         conditions << AdviceScope(filter.equipmentId).sql(QStringLiteral("shots"));
     if (!filter.grinderSetting.isEmpty()) {
@@ -297,18 +247,11 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
     }
     // Identity keywords resolve through a SUBQUERY on the other table rather
     // than through the display join, so they work identically in the count
-    // query, which does not join. One helper because the shape — and especially
-    // the empty-term sentinel — is subtle enough to have needed a paragraph of
-    // comment each time it was written out:
+    // query, which does not join.
     //
-    // a whitespace-only term is an explicit NO-MATCH, never a no-op. The search
+    // A whitespace-only term is an explicit NO-MATCH, never a no-op: the search
     // box sends `" "` for an explicitly empty quoted term (`recipe:""`,
-    // `bag:""`), and a clause that treated that as "nothing to filter by" would
-    // return EVERYTHING — the opposite of what the user asked for.
-    //
-    // Terms are spliced as literals rather than bound because the term count
-    // varies with what was typed; likeAllTermsLiteral escapes each one, so user
-    // input stays inert.
+    // `bag:""`), and treating that as nothing to filter would return EVERYTHING.
     auto identitySubquery = [&](const QString& fkCol, const QString& table,
                                 const QString& identityExpr, const QString& term) {
         if (term.isEmpty())
@@ -322,11 +265,9 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
 
     // Recipe identity (history-recipe-identity). recipeId is the exact
     // tap-through: an id, so a rename cannot move it and two same-named recipes
-    // stay distinct. recipeName is the `recipe:` keyword — a case-insensitive
-    // substring on recipes.name ONLY, which is what makes it narrower than the
-    // free-text clause in requestShotsFilteredForRequest. Word-order independent, matching
-    // that clause and FTS: recipe:"tuesday dad" means the same recipe as
-    // "dad tuesday".
+    // stay distinct. recipeName is the `recipe:` keyword — a case-insensitive,
+    // word-order-independent substring on recipes.name ONLY, narrower than the
+    // free-text clause in requestShotsFilteredForRequest.
     if (filter.recipeId > 0) {
         conditions << "shots.recipe_id = ?";
         bindValues << filter.recipeId;
@@ -335,34 +276,26 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
                      QStringLiteral("LOWER(name)"), filter.recipeName);
 
     // Bag identity (history-bag-filter), the same two scopes. bagIdIsSet()
-    // rather than a hand-rolled `> 0` — bagid.h defines the sentinel once and
-    // says in as many words not to re-spell it here.
-    //
-    // What that guard actually protects against is NOT pre-bag shots: a NULL
-    // bag_id fails `bag_id = 0` under SQL three-valued logic no matter what the
-    // guard is (verified against sqlite3; an earlier version of this comment
-    // claimed otherwise and was wrong in the opposite direction). It protects
-    // against parseFilterMap yielding 0 for a present-but-malformed value —
-    // coffee_bags.id is INTEGER PRIMARY KEY AUTOINCREMENT, never 0, so a filter
-    // of 0 would return an empty history rather than an over-broad one.
+    // (bagid.h) guards against parseFilterMap yielding 0 for a malformed value —
+    // coffee_bags.id is AUTOINCREMENT, never 0 — not against pre-bag shots: a
+    // NULL bag_id fails `bag_id = 0` under SQL three-valued logic regardless
+    // (verified against sqlite3).
     if (bagIdIsSet(filter.bagId)) {
         conditions << BagJoin::col(BagJoin::Field::BagId, shotsTable) + QStringLiteral(" = ?");
         bindValues << filter.bagId;
     }
     // ONE concatenated identity expression rather than three OR'd columns, so
     // word-order independence works ACROSS fields: bag:"guji 2026-07" matches a
-    // coffee named Guji roasted in July, which a per-column OR would miss
-    // (neither column holds both terms). Roast dates are matched as stored —
-    // usually ISO (YYYY-MM-DD), though a migrated shot keeps whatever form it
-    // recorded — so "july" matches nothing. Same construction as
+    // coffee named Guji roasted in July, which a per-column OR would miss.
+    // Roast dates match as stored (usually ISO; a migrated shot keeps its own
+    // form), so "july" matches nothing. Same construction as
     // grinderIdentityExpr in requestShotsFilteredForRequest.
     //
-    // It matches what each shot recorded — its own bean values row — so a
-    // renamed bag's older shots keep answering to the old name. Every column
-    // qualified, so a renamed column is a hard "no such column" the error path
-    // reports rather than a correlated match on some other table. Request to
-    // results, M5 Max debug build, median / worst: 6,111 shots 5 / 7 ms;
-    // 24,444 shots 7 / 9 ms.
+    // It matches each shot's own bean values row, so a renamed bag's older
+    // shots keep answering to the old name. Every column qualified, so a renamed
+    // column is a hard "no such column" rather than a correlated match on some
+    // other table. Request to results, M5 Max debug build, median / worst:
+    // 6,111 shots 5 / 7 ms; 24,444 shots 7 / 9 ms.
     identitySubquery(shotsTable + QStringLiteral(".bean_values_id"), QStringLiteral("bean_values"),
                      QStringLiteral("LOWER(IFNULL(bean_values.coffee_name,'') || ' ' "
                                     "|| IFNULL(bean_values.roaster_name,'') || ' ' "
@@ -428,8 +361,6 @@ QString ShotHistoryStorage::formatFtsQuery(const QString& userInput)
         return QString();
     }
 
-    // Replace common punctuation with spaces so "d-flo" becomes "d flo"
-    // This matches how FTS5 tokenizes the indexed data
     QString normalized = cleaned;
     normalized.replace(QRegularExpression("[\\-/\\.]"), " ");
 
@@ -437,27 +368,21 @@ QString ShotHistoryStorage::formatFtsQuery(const QString& userInput)
     QStringList terms;
 
     for (const QString& word : words) {
-        // Escape double quotes by doubling them
         QString escaped = word;
         escaped.replace('"', "\"\"");
-        // Escape single quotes (for SQL string literal embedding)
+        // For SQL string literal embedding
         escaped.replace('\'', "''");
-        // Use prefix matching with * for partial word matches
-        // Wrap in quotes to handle special characters
+        // Quoted for special characters; * makes it a prefix match
         terms << QString("\"%1\"*").arg(escaped);
     }
 
-    // Join with AND (implicit in FTS5 when space-separated)
+    // AND is implicit in FTS5 between space-separated terms
     return terms.join(" ");
 }
 
-// Whitelist for sort columns — maps user-facing keys to SQL ORDER BY expressions
-
-// Values are spliced into the data query's ORDER BY, which JOINs `recipes` — so
-// they are qualified for the same reason buildFilterQuery's are. None of these
-// nine names collides with a `recipes` column TODAY; qualifying anyway is what
-// stops a future column addition from emptying the whole history list through a
-// sort nobody re-tested.
+// A whitelist. Qualified because the data query JOINs `recipes`: none collides TODAY, but a
+// future column would otherwise empty the whole history list through a sort
+// nobody re-tested.
 static const QHash<QString, QString> s_sortColumnMap = {
     {"timestamp",        "shots.timestamp"},
     {"profile_name",     "LOWER(shots.profile_name)"},
@@ -482,7 +407,6 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
 
     const QString dbPath = m_dbPath;
 
-    // Build SQL on main thread (pure computation, fast)
     ShotFilter filter = parseFilterMap(filterMap);
     QVariantList bindValues;
     QString whereClause = buildFilterQuery(filter, bindValues);
@@ -495,14 +419,11 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
     if (!filter.searchText.isEmpty())
         ftsQuery = formatFtsQuery(filter.searchText);
 
-    // Grinder identity is no longer in shots_fts (migration 23), so a free-text
-    // search resolves the term against equipment_items and matches shots via the
-    // equipment_id pointer (add-equipment-packages 4b.6) — without this, typing a
-    // grinder name like "niche" finds nothing. Substring LIKE on the combined
-    // brand/model/burrs identity, OR'd with the FTS hit below. Built by
-    // concatenation (NOT QString::arg): the escaped LIKE value carries '%'
-    // wildcards that would collide with arg's %N placeholders. The literal is
-    // single-quote- and wildcard-escaped (ESCAPE '\') so user input is inert.
+    // Grinder identity is not in shots_fts (migration 23), so a free-text search
+    // resolves the term against equipment_items and matches shots via the
+    // equipment_id pointer (add-equipment-packages 4b.6), OR'd with the FTS hit
+    // below. Built by concatenation (NOT QString::arg): the escaped LIKE value
+    // carries '%' wildcards that would collide with arg's %N placeholders.
     QString grinderMatchClause;
     if (!ftsQuery.isEmpty()) {
         const QString grinderIdentityExpr = QStringLiteral(
@@ -539,13 +460,9 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
         textMatchClause = QStringLiteral("(") + perWord.join(QStringLiteral(" AND ")) + QStringLiteral(")");
     }
 
-    // A recipe's name lives in `recipes`, not in shots_fts (which is external-
-    // content on `shots` and so can only ever index shots columns), so a bare
-    // search term reaches it the same way a grinder name does: resolve the term
-    // against the other table and match shots through the id pointer. Without
-    // this, typing a recipe's name finds nothing at all — and for the many users
-    // who replace the wizard's suggested name with one of their own, that name
-    // is the ONLY handle they would think to type.
+    // A recipe's name lives in `recipes`, not in shots_fts (external-content on
+    // `shots`, so it indexes only shots columns), so a bare search term reaches
+    // it the way a grinder name does: through the id pointer.
     QString recipeMatchClause;
     if (!ftsQuery.isEmpty()) {
         const QString recipeTerms = likeAllTermsLiteral(QStringLiteral("LOWER(name)"),
@@ -556,14 +473,9 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
                 + recipeTerms + QStringLiteral(")");
     }
 
-    // ONE column list, read positionally below. It used to be written out twice
-    // — once per branch — against a single positional reader, so adding a column
-    // to one copy and not the other would have mis-assigned every field after
-    // it, silently, with no compiler or test able to see it.
-    //
-    // Every name is qualified `shots.`: the display join below brings in
-    // `recipes`, and the two tables collide on ten names — see the note on
-    // buildFilterQuery for why that count is not enumerated here.
+    // ONE column list for both branches, read positionally below. Every name is
+    // qualified `shots.`: the display join brings in `recipes` — see the note on
+    // buildFilterQuery.
     static const QString kShotListColumns = QStringLiteral(
         "shots.id, shots.uuid, shots.timestamp, shots.profile_name, shots.duration_seconds, "
         "shots.final_weight, shots.dose_weight, %1, %2, "
@@ -579,12 +491,9 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
              BagJoin::col(BagJoin::Field::BagId, QStringLiteral("shots")));
 
     // Recipe identity is resolved HERE, in the list query, and never per row: a
-    // RecipeResolver in the delegate (correct on the shot page, which shows one
-    // shot) would be one async database request per visible row, re-fired on
-    // every scroll recycle. The join is on the recipes primary key, inside a
-    // query that already runs off the main thread, and adds no per-row work —
-    // nothing to cache. (Deliberately no row-count figure here: an unmeasured
-    // "it's a small table" is the kind of premise that stops being re-derived.)
+    // RecipeResolver in the delegate would be one async database request per
+    // visible row, re-fired on every scroll recycle. The join is on the recipes
+    // primary key, off the main thread, and adds no per-row work.
     //
     // LEFT, not INNER: a shot with no recipe must still be listed. Name, type
     // and archived arrive NULL for those rows and read as empty/0 below.
@@ -620,7 +529,6 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
                    + whereClause;
     }
 
-    // Separate bind values: data query gets limit+offset appended
     QVariantList countBindValues = bindValues;
     bindValues << limit << offset;
 
@@ -638,12 +546,8 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
                 QMap<PortalFitKey, std::optional<PortalTailAnalyzer::CalibrationFit>> portalFits;
                 // Data query
                 QSqlQuery query(db);
-                // Every failure below used to fall through silently, leaving results
-                // empty and totalCount 0 — which reaches the user as the ordinary
-                // "no shots" empty state, indistinguishable from a broken query.
-                // That is exactly how an unqualified column emptied the MCP
-                // shots_list tool without anyone noticing, and this list now depends
-                // on a second table too.
+                // Every failure below is logged and reported: otherwise it reaches
+                // the user as the ordinary "no shots" empty state.
                 if (!query.prepare(sql)) {
                     queryError = query.lastError().text();
                     DIAG_WARN(STORAGE, "ShotHistoryStorage") << "shot list prepare failed -" << queryError;
@@ -684,15 +588,13 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
                             shot["grindIssueDetected"] = query.value(18).toInt() != 0;
                             shot["skipFirstFrameDetected"] = query.value(19).toInt() != 0;
                             shot["pourTruncatedDetected"] = query.value(20).toInt() != 0;
-                            shot["rpm"] = query.value(21).toLongLong();  // RPM half of the dial-in
+                            shot["rpm"] = query.value(21).toLongLong();
 
                             // Recipe identity, live from the join — NOT snapshotted onto
                             // the shot. Safe because a recipe with linked shots can only
-                            // be archived, never hard-deleted, so recipe_id always
-                            // resolves; renaming a recipe therefore relabels its whole
-                            // history, which is the same rule shot-recipe-card already
-                            // applies on the shot page. NULL for a shot with no recipe:
-                            // recipeId reads 0, the rest empty/false.
+                            // be archived, never hard-deleted; renaming one relabels its
+                            // whole history, as shot-recipe-card does on the shot page.
+                            // NULL for a shot with no recipe: recipeId reads 0.
                             shot["recipeId"] = query.value(22).toLongLong();
                             shot["recipeName"] = query.value(23).toString();
                             shot["recipeDrinkType"] = query.value(24).toString();
@@ -809,9 +711,8 @@ QVariantList ShotHistoryStorage::loadRecentShotsByKbIdStatic(QSqlDatabase& db, c
 
     QSqlQuery query(db);
     if (!query.prepare(sql)) {
-        // kbId and bucket named: this failure surfaces as "the advisor sees no
-        // history", and the bucket is now embedded in the SQL rather than bound,
-        // so it is not recoverable from a bind list in the log.
+        // kbId and bucket named: this surfaces as "the advisor sees no history",
+        // and the bucket is embedded in the SQL rather than bound.
         DIAG_WARN(STORAGE, "ShotHistoryStorage") << "loadRecentShotsByKbIdStatic: prepare failed for kbId"
                    << kbId << "bucket" << scope.bucket() << ":" << query.lastError().text();
         return results;
@@ -845,10 +746,9 @@ QVariantList ShotHistoryStorage::loadRecentShotsByKbIdStatic(QSqlDatabase& db, c
             shot["targetWeightG"] = query.value("yield_override").toDouble();
             shot["profileJson"] = query.value("profile_json").toString();
             shot["beverageType"] = query.value("beverage_type").toString();
-            // Bean storage lifecycle (bean-freshness-followup): needed for the
-            // dialInSessions per-shot hoist/override. Sparse-emit so an unset
-            // field stays absent from the map (ShotProjection::fromVariantMap
-            // defaults it empty), matching the toVariantMap sparse convention.
+            // Bean storage lifecycle (bean-freshness-followup), for the
+            // dialInSessions per-shot hoist/override. Sparse-emit, matching the
+            // ShotProjection::toVariantMap convention.
             {
                 for (Field f : {Field::FrozenDate, Field::DefrostDate, Field::StorageHint, Field::OpenedDate}) {
                     const QString v = BagJoin::value(query, f);
@@ -865,10 +765,8 @@ QVariantList ShotHistoryStorage::loadRecentShotsByKbIdStatic(QSqlDatabase& db, c
                     shot["stoppedBy"] = sb;
             }
 
-            // ISO 8601 with timezone for API/AI consumption (CLAUDE.md convention).
-            // Written into ShotProjection::timestampIso so it does not collide with
-            // dateTime, which convertShotRecord populates with a locale-formatted
-            // display string for QML.
+            // ISO 8601 with timezone for API/AI consumption (CLAUDE.md convention),
+            // apart from convertShotRecord's locale-formatted `dateTime` for QML.
             QDateTime dt = QDateTime::fromSecsSinceEpoch(ts);
             shot["timestampIso"] = dt.toOffsetFromUtc(dt.offsetFromUtc()).toString(Qt::ISODate);
 
@@ -954,7 +852,6 @@ QVariantMap ShotHistoryStorage::loadRankedProfilesForBeanStatic(QSqlDatabase& db
             {roastLevel, beanBrand, beanType});
     }
 
-    // Dedupe: a profile already in tier ① never repeats in tier ②.
     QSet<QString> seen;
     for (const QVariant& v : std::as_const(withBean))
         seen.insert(v.toMap().value(QStringLiteral("profileName")).toString());
@@ -1060,12 +957,10 @@ QVariantMap ShotHistoryStorage::loadLatestShotForBeanProfileStatic(QSqlDatabase&
     shot["temperatureOverrideC"] = query.value("temperature_override").toDouble();
     shot["grinderSetting"] = query.value("grinder_setting").toString();
     shot["rpm"] = query.value("rpm").toLongLong();
-    // The shot's yield anchor (add-yield-ratio-anchor). The recipe wizard
-    // prefills from this: without the mode it can only ever see grams, so a
-    // bean+profile last pulled at 1:2 would seed a recipe with that ratio
-    // FLATTENED to a frozen weight — the exact loss this change exists to
-    // stop. Same NULL relabel as loadShotRecordStatic (a pre-34 row reads
-    // absolute when a target was recorded, else none).
+    // The shot's yield anchor (add-yield-ratio-anchor), so the recipe wizard
+    // prefills a 1:2 ratio rather than FLATTENING it to a frozen weight. Same
+    // NULL relabel as loadShotRecordStatic (a pre-34 row reads absolute when a
+    // target was recorded, else none).
     const QVariant modeVal = query.value("yield_mode");
     shot["yieldMode"] = YieldSpec::normalizedMode(modeVal.toString());
     shot["yieldAnchorValue"] = query.value("yield_anchor_value").toDouble();
@@ -1421,9 +1316,8 @@ void ShotHistoryStorage::requestGrindContextForRequest(const QString& requestId,
                 while (query.next()) {
                     const QString setting = query.value(0).toString();
                     bytes += setting.toUtf8().size();
-                    // The service serializes this list to remote QML. Fail the
-                    // whole snapshot explicitly instead of allocating or
-                    // shipping an unbounded history-derived catalog.
+                    // Serialized to remote QML: fail the whole snapshot rather
+                    // than ship an unbounded history-derived catalog.
                     if (observed.size() >= 8192 || bytes > 512 * 1024) {
                         context.insert(QStringLiteral("error"),
                                        QStringLiteral("tooManySettings"));
@@ -1454,8 +1348,6 @@ QVariantMap ShotHistoryStorage::loadLatestGrindForBeanStatic(QSqlDatabase& db,
                                                              const QString& roastLevel,
                                                              qint64 equipmentId)
 {
-    // Exact bean identity first; same roast level as the similar-bean
-    // fallback. Only shots that actually recorded a grind qualify.
     const auto tryQuery = [&db](const QString& where, const QVariantList& binds) -> QVariantMap {
         QVariantMap grind;
         QSqlQuery query(db);
@@ -1494,10 +1386,9 @@ QVariantMap ShotHistoryStorage::loadLatestGrindForBeanStatic(QSqlDatabase& db,
         // equipmentId is an integer we control — formatting it is injection-safe.
         selPred = QStringLiteral(" AND equipment_id = %1").arg(QString::number(equipmentId));
 
-        // Resolve the selected package's grinder(brand/model/burrs) + basket
-        // (brand/model) identity from its first row of each kind, the canonical
-        // row EquipmentStorage reads. COALESCE to '' so an absent item reads as "no
-        // grinder" / "no basket" and matches other packages lacking the same.
+        // First row of each kind: the canonical row EquipmentStorage reads.
+        // COALESCE to '' so an absent item reads as "no grinder" / "no basket"
+        // and matches other packages lacking the same.
         QString gBrand, gModel, gBurrs, bBrand, bModel;
         {
             QSqlQuery idq(db);
@@ -1554,9 +1445,8 @@ QVariantMap ShotHistoryStorage::loadLatestGrindForBeanStatic(QSqlDatabase& db,
         .arg(BagJoin::col(BagJoin::Field::RoastLevel, QStringLiteral("shots")));
     const QVariantList roastBinds = {roastLevel};
 
-    // Run one lane (bean or roast) scoped by an equipment clause. The base
-    // predicate's '?' bind first, then the clause's (the subquery's identity
-    // values), matching their left-to-right order in the composed SQL.
+    // The base predicate's '?' bind first, then the clause's (the subquery's
+    // identity values), matching their left-to-right order in the composed SQL.
     const auto lane = [&](const QString& baseWhere, const QVariantList& baseBinds,
                           const QString& equipClause, const QVariantList& equipBinds,
                           const char* level) -> QVariantMap {
@@ -1592,7 +1482,7 @@ QVariantMap ShotHistoryStorage::loadLatestGrindForBeanStatic(QSqlDatabase& db,
         return {};
     }
 
-    // Unscoped (equipmentId <= 0): original behavior, byte-identical.
+    // Unscoped (equipmentId <= 0).
     if (haveBean) {
         QVariantMap r = lane(beanWhere, beanBinds, QString(), {}, "bean");
         if (!r.isEmpty()) return r;
@@ -1604,27 +1494,16 @@ QVariantMap ShotHistoryStorage::loadLatestGrindForBeanStatic(QSqlDatabase& db,
     return {};
 }
 
-// convertShotRecord (the QVariantMap projection consumed by requestShot,
-// ShotServer, and the AI advisor) lives in shothistorystorage_serialize.cpp.
-
-
-// Estimator: the "common smallest adjustment" — the finest gap between the
-// user's observed settings that they make REPEATEDLY. This is the single source
-// of truth for a grinder's effective step, shared by the widget and the AI
+// Estimator: the "common smallest adjustment" — the SMALLEST gap between the
+// user's observed settings that occurs at least twice. The single source of
+// truth for a grinder's effective step, shared by the widget and the AI
 // grinderContext. `sortedDistinct` MUST be sorted ascending and de-duplicated.
-// Returns 0 when it cannot derive (fewer than 2 distinct values) so callers
-// apply their own default.
+// Returns 0 below 2 distinct values so callers apply their own default.
 //
-// Why smallest-repeated rather than the raw minimum or the modal gap:
-//   - raw minimum: a single mistyped setting (an 8.1 among 7.5/8/8.5/9) creates
-//     a one-off 0.1 gap that would force the step to 0.1 forever.
-//   - modal (most common) gap: a user who mostly makes coarse moves (0.5) with
-//     occasional fine ones gets 0.5, hiding the 0.25 their grinder actually does.
-// The step is the finest increment the user genuinely dials — the grinder's
-// effective resolution. So take the SMALLEST gap that occurs at least twice: a
-// real, repeated fine move survives; a lone typo or a one-off jump when
-// switching beans (occurring once) is skipped. Fall back to the smallest gap
-// only when nothing repeats (very sparse history). Clamped to a 0.05 floor.
+// Not the raw minimum: one mistyped 8.1 among 7.5/8/8.5/9 would force a 0.1
+// step forever. Not the modal gap: mostly-0.5 moves would hide the 0.25 the
+// grinder actually does. Falls back to the smallest gap only when nothing
+// repeats. Clamped to a 0.05 floor.
 static double deriveGrindStep(const QList<double>& sortedDistinct)
 {
     if (sortedDistinct.size() < 2)
@@ -1641,43 +1520,29 @@ static double deriveGrindStep(const QList<double>& sortedDistinct)
     if (freq.isEmpty())
         return 0.0;
 
-    // Smallest gap the user makes repeatedly (>= 2). Ascending iteration returns
-    // the first such gap = the smallest common adjustment.
+    // Ascending iteration: the first gap with count >= 2 is the smallest.
     for (auto it = freq.constBegin(); it != freq.constEnd(); ++it) {
         if (it.value() >= 2)
             return it.key() < 0.05 ? 0.05 : it.key();
     }
 
-    // Nothing repeats (sparse/scattered history): fall back to the smallest gap.
     const double smallest = freq.constBegin().key();
     return smallest < 0.05 ? 0.05 : smallest;
 }
 
-// The grinder's distinct NUMERIC settings, sorted. The step is a property of the
-// grinder (its effective dial resolution), not of the bean or the drink, so this
-// is deliberately not scoped to either.
+// The step is a property of the grinder (its effective dial resolution), not of
+// the bean or the drink, so this is deliberately not scoped to either. Returns
+// the values rather than the step so callers can derive AND report from one query.
 //
-// Returning the values rather than the step is what lets both callers derive AND
-// report from one query: the widget needs the sample count for its log line, and
-// the AI's queryGrinderContext needs the values themselves.
-//
-// An empty model means "no grinder selected" and pools every grinder's history —
-// including shots with no equipment row at all. That is a LAST RESORT, not a
-// neutral default: pooling mixes every grinder's dial resolution into one
-// estimate, and the caller gets no signal that it did. It reads as correct to a
-// one-grinder user because the pool IS their grinder, so nothing has ever
-// flagged it; it was found by reading the log attached to #1726, where the
-// post-shot review reached this branch with an empty model.
-//
-// So callers must exhaust their own identity first: the grind picker's
-// grindContext request resolves to the ACTIVE grinder before querying, and
-// queryGrinderContext returns early on an empty model and never reaches here.
-//
-// What still legitimately pools is a user with no grinder anywhere — no
-// injected identity and none selected — for whom every grinder IS the only
-// pool available, and a grinder whose own history is too thin to derive from,
-// where grindStepStatic() prefers the pool to a blind 1.0 default. Both are second
-// attempts after a scoped one failed, never a first choice.
+// An empty model pools every grinder's history, including shots with no
+// equipment row. That is a LAST RESORT: it mixes every grinder's resolution
+// into one estimate with no signal to the caller, and reads as correct to a
+// one-grinder user (found from the log on #1726). So callers exhaust their own
+// identity first: the grind picker's grindContext request resolves to the
+// ACTIVE grinder, and queryGrinderContext returns early on an empty model.
+// Pooling remains for a user with no grinder anywhere, and for a grinder whose
+// own history is too thin, where grindStepStatic() prefers the pool to a blind
+// 1.0 default — both second attempts, never a first choice.
 //
 // Served by idx_shots_equip_grind (migration 40). Without it this is a full
 // `SCAN shots` whose cost tracks table BYTES, not row count, because a page read
@@ -1685,20 +1550,17 @@ static double deriveGrindStep(const QList<double>& sortedDistinct)
 // USING COVERING INDEX` and the table is never opened.
 //
 // Measured: 435 ms and 483 ms for this and its RPM twin on a 5,788-shot Android
-// database (user log 2026-09-01) — then a ~0.9 s hang on picker open, when both
-// ran on the main thread. Desktop SQLite on
-// synthetic copies: 3.6 / 5.1 / 10.5 ms at 13.6 / 24.2 / 61.1 MB before, 0.17 ms
-// after. Do not judge an unindexed variant by the desktop figures — the gap
-// between 10.5 ms and 483 ms is the machine this has to hold for.
+// database (user log 2026-09-01) — a ~0.9 s hang on picker open when both ran on
+// the main thread. Desktop SQLite on synthetic copies: 3.6 / 5.1 / 10.5 ms at
+// 13.6 / 24.2 / 61.1 MB before, 0.17 ms after. Do not judge an unindexed variant
+// by the desktop figures — the gap between 10.5 ms and 483 ms is the machine
+// this has to hold for.
 //
-// Two call paths reach it, both on background threads: the grind picker's
-// grindContext request (grindStepStatic) and queryGrinderContext (below), which
-// builds the AI dialing/advisor context.
+// Both callers (grindStepStatic, queryGrinderContext) run on background threads.
 //
-// `queryOk` reports whether the QUERY ran, not whether it found anything. A failed
-// query and a grinder with no numeric history both yield an empty list, and the
-// caller must not treat them the same way: grindStepStatic pools only after a
-// query that ran.
+// `queryOk` reports whether the QUERY ran, not whether it found anything: a
+// failed query and a grinder with no numeric history both yield an empty list,
+// and grindStepStatic pools only after a query that ran.
 static QList<double> grinderWideNumericSettings(QSqlDatabase& db, const QString& grinderModel,
                                                 bool* queryOk = nullptr)
 {
@@ -1739,14 +1601,11 @@ static QList<double> grinderWideNumericSettings(QSqlDatabase& db, const QString&
 // column (rpm > 0 = a real dial-in), so the widget and the AI grinderContext
 // never disagree.
 //
-// REQUIRES a non-empty model — unlike its settings sibling there is no
-// all-grinders branch, because pooling RPMs across different grinders describes
+// REQUIRES a non-empty model: pooling RPMs across different grinders describes
 // no real dial. Both callers guard for that.
 //
-// Same shape and same cost as grinderWideNumericSettings above — see its comment
-// for the measurements and for why the covering index matters more on slow
-// storage. Served by idx_shots_equip_rpm (migration 40), over the integer rpm
-// column instead of the text one.
+// Same shape and cost as grinderWideNumericSettings — see its measurements.
+// Served by idx_shots_equip_rpm (migration 40).
 static QList<double> grinderWideRpms(QSqlDatabase& db, const QString& grinderModel)
 {
     QSqlQuery q(db);
@@ -1784,9 +1643,8 @@ GrinderContext ShotHistoryStorage::queryGrinderContext(QSqlDatabase& db,
     ctx.beverageType = beverageType.isEmpty() ? QStringLiteral("espresso") : beverageType;
 
     // Package-scoped, not grinder-scoped: a setting dialled on another basket is
-    // not one this user dialled on this gear. The scope implies the grinder, so
-    // the grinder-model subquery and its `:model` bind are gone.
-    // ctx.stepSize is the grinder-wide half — see grinderWideNumericSettings().
+    // not one this user dialled on this gear. ctx.stepSize is the grinder-wide
+    // half — see grinderWideNumericSettings().
     const QString shotsTable = QStringLiteral("shots");
     const QString brandMatch = QStringLiteral(" AND ")
         + BagJoin::fieldMatchSql(BagJoin::Field::Roaster, QStringLiteral(":brand"), shotsTable);
@@ -1839,12 +1697,9 @@ GrinderContext ShotHistoryStorage::queryGrinderContext(QSqlDatabase& db,
 
     QList<double> numeric(numericSet.begin(), numericSet.end());
     std::sort(numeric.begin(), numeric.end());
-    // stepSize is a GRINDER property, not bean- or beverage-scoped: derive it
-    // grinder-model-wide (all beans/beverages) so it reflects the grinder's true
-    // resolution and matches the widget exactly — a user who mostly makes coarse
-    // moves on the current bean still gets the fine step their grinder can do.
-    // (settingsObserved / min / max stay bean-scoped below — those are per-bean
-    // context, unlike the step.)
+    // stepSize is a GRINDER property: derived grinder-model-wide so it matches
+    // the widget, and a user making coarse moves on this bean still gets the
+    // grinder's fine step. settingsObserved / min / max stay bean-scoped.
     ctx.stepSize = deriveGrindStep(grinderWideNumericSettings(db, grinderModel));
     // min/max stay gated on an all-numeric history — a mixed list has no
     // meaningful numeric range to report.
@@ -1854,7 +1709,7 @@ GrinderContext ShotHistoryStorage::queryGrinderContext(QSqlDatabase& db,
     }
 
     // Scoped like settingsObserved. rpm > 0 = a real dial-in; ORDER BY rpm makes
-    // first()/last() the min/max. ctx.rpmStepSize is the grinder-wide half.
+    // first()/last() the min/max.
     {
         QString rpmSql = QStringLiteral(
             "SELECT DISTINCT rpm FROM shots ") + BagJoin::joins(shotsTable)
@@ -1894,18 +1749,14 @@ GrinderContext ShotHistoryStorage::queryGrinderContext(QSqlDatabase& db,
 }
 
 
-// The model compare is case- and whitespace-FOLDED so it agrees with the identity
-// lookup that decides two packages are the same gear
-// (findPackageByGrinderIdentityStatic, which has always used LOWER). An exact
-// compare meant a model string differing only in case or padding — two packages
-// the write path considers the same grinder — read back as a grinder with NO
-// history. That is invisible: an empty result is indistinguishable from a new
-// grinder, so the step silently falls back to 1.0 and the wheel loses the
-// resolution the user actually dials.
+// The model compare is case- and whitespace-FOLDED so it agrees with
+// findPackageByGrinderIdentityStatic, which decides two packages are the same
+// gear. An exact compare would read a model differing only in case or padding
+// as a grinder with NO history — indistinguishable from a new grinder — and the
+// step would silently fall back to 1.0.
 //
-// One definition for every model-scoped lookup in THIS file — there were six
-// hand-written copies, which is exactly the drift CLAUDE.md's centralization rule
-// describes. %1 is the placeholder style the call site uses (":model" or "?").
+// One definition for every model-scoped lookup in THIS file. %1 is the
+// placeholder style the call site uses (":model" or "?").
 QString ShotHistoryStorage::grinderModelMatchSql(const QString& placeholder)
 {
     return QStringLiteral(
@@ -1955,7 +1806,6 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
     const QString dbPath = m_dbPath;
     auto destroyed = m_destroyed;
 
-    // Build SQL on main thread (pure string manipulation, fast)
     QString selectColumns;
     QString groupColumns;
     QString joinConditions;
@@ -1979,12 +1829,9 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
         groupColumns = "COALESCE(profile_name, '')";
         joinConditions = "COALESCE(s.profile_name, '') = g.gb_profile_name";
     } else if (groupBy == "bean_profile_grinder" || weightAware) {
-        // Grinder identity is the equipment_id pointer, not the dropped
-        // grinder_brand/model columns (add-equipment-packages task 4.1).
-        // Grouping on equipment_id is equivalent to the old brand+model key
-        // (shots with the same identity share a package) and additionally
-        // honours burrs, which the old key ignored. grinder_setting (per-shot
-        // dial-in) stays in the key so different settings still split cards.
+        // Grinder identity is the equipment_id pointer (add-equipment-packages
+        // task 4.1), which also honours burrs. grinder_setting (per-shot dial-in)
+        // stays in the key so different settings still split cards.
         selectColumns = beanSelect + ", "
                         "COALESCE(profile_name, '') AS gb_profile_name, "
                         "COALESCE(equipment_id, 0) AS gb_equipment_id, "
@@ -2052,33 +1899,21 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
         "FROM shots s %8 "
         "LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder' "
         "LEFT JOIN equipment_packages ep ON ep.id = s.equipment_id "
-        // The recipe's own profile MUST equal the group's profile. A favourites
-        // card is a bean+profile group and a recipe is a bean+profile+extras, so
-        // the two are the same grain — a card captioned with a recipe built on a
-        // different profile contradicts the line right below it. That is not
-        // hypothetical: a 65-shot `D-Flow / Q` group was captioned with an
-        // A-Flow recipe, because the card takes the LATEST shot's recipe and that
-        // recipe covered 3 of the 65.
+        // The recipe's own profile MUST equal the group's profile: a card is a
+        // bean+profile group, so a recipe on a different profile contradicts the
+        // line right below it (a 65-shot `D-Flow / Q` group was captioned with an
+        // A-Flow recipe that covered 3 of the 65).
         //
-        // Deliberately NOT unanimity across the group. It reads as the stricter,
-        // safer rule, but measured against a real 1,100-shot database exactly ONE
-        // group would still qualify — the feature would be dead rather than
-        // careful. Profile agreement removes the contradiction; the residual is
-        // that a matching-profile recipe may describe only some of the group's
-        // shots, which is coherent rather than self-contradicting.
+        // Deliberately NOT unanimity across the group: measured against a real
+        // 1,100-shot database, exactly ONE group would qualify. A matching-profile
+        // recipe may describe only some of the group's shots, which is coherent.
         "INNER JOIN ("
         "  SELECT %1, MAX(timestamp) as max_ts, "
         "  COUNT(*) as shot_count, "
         // The card may claim a recipe only when the group used exactly ONE.
-        // COUNT(DISTINCT) ignores NULLs, which is deliberate: a card is allowed
-        // to mix recipe and recipe-less shots, so long as the grouping itself
-        // makes sense. Two different recipes in one group means there is no
-        // single answer and the card says nothing.
-        //
-        // Taking the LATEST shot's recipe instead — which this did first — put an
-        // A-Flow recipe on a 65-shot D-Flow card, because that recipe covered 3
-        // of the 65. Requiring EVERY shot to carry it was the other overcorrection:
-        // measured against a real 1,100-shot database, one group qualified.
+        // COUNT(DISTINCT) ignores NULLs, deliberately: a card may mix recipe and
+        // recipe-less shots. Two different recipes means no single answer, and
+        // the card says nothing.
         "  COUNT(DISTINCT recipe_id) as gb_recipe_variants, "
         "  MAX(recipe_id) as gb_recipe_id, "
 
@@ -2113,14 +1948,11 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
                     QVariantMap entry;
                     entry["shotId"] = query.value("id").toLongLong();
                     entry["recipeId"] = query.value("recipe_id").toLongLong();
-                    // UNCONDITIONAL, unlike the sparse emit everywhere else in this
-                    // feature — deliberately. These rows go to a QML ListModel via
-                    // append(), and a ListModel takes its roles from the FIRST item
-                    // appended: if the newest favorite happened to have no recipe,
-                    // sparse-emitting would leave the role undeclared and every
-                    // later row's recipe silently dropped. Empty string is the
-                    // "no recipe" value here; the delegate gates on recipeId AND a
-                    // non-empty name.
+                    // UNCONDITIONAL, unlike the sparse emit elsewhere: a QML
+                    // ListModel takes its roles from the FIRST item appended, so a
+                    // newest favorite with no recipe would silently drop every later
+                    // row's recipe. Empty string means "no recipe"; the delegate
+                    // gates on recipeId AND a non-empty name.
                     entry["recipeName"] = query.value("recipe_name").toString();
                     entry["recipeDrinkType"] = query.value("recipe_drink_type").toString();
                     entry["recipeArchived"] = query.value("recipe_archived").toInt() != 0;
@@ -2188,7 +2020,6 @@ void ShotHistoryStorage::requestAutoFavoriteGroupDetails(const QString& groupBy,
     const QString dbPath = m_dbPath;
     auto destroyed = m_destroyed;
 
-    // Build WHERE clause on main thread (pure computation, fast)
     const QString shotsTable = QStringLiteral("shots");
     QStringList conditions{
         QStringLiteral("(COALESCE(%1, '') != '' OR COALESCE(profile_name, '') != '')")
@@ -2207,11 +2038,7 @@ void ShotHistoryStorage::requestAutoFavoriteGroupDetails(const QString& groupBy,
 
     // Every mode that KEYS on the package must also scope its stats to it, or
     // the card counts one package and its details average another. The two
-    // coarse modes (bean, profile) deliberately span packages, so they are the
-    // two branches below without a scope. This used to approximate the package
-    // with correlated brand+model subqueries, which pulled in every package
-    // sharing a brand and model — two baskets on one grinder grouped apart and
-    // then shared one set of stats.
+    // coarse modes (bean, profile) deliberately span packages.
     if (groupBy == "bean") {
         addBean();
     } else if (groupBy == "profile") {
@@ -2222,10 +2049,9 @@ void ShotHistoryStorage::requestAutoFavoriteGroupDetails(const QString& groupBy,
         conditions << AdviceScope(equipmentId).sql(QStringLiteral("shots"));
         addCondition("grinder_setting", grinderSetting);
         if (groupBy == "bean_profile_grinder_weight") {
-            // Match requestAutoFavorites's weight-mode bucketing exactly so stats scope
-            // to the same (dose bucket, target yield) group the card belongs to. The
-            // card itself displays the latest shot's raw dose, but the group boundary
-            // is the rounded bucket.
+            // Match requestAutoFavorites's weight-mode bucketing exactly: the card
+            // displays the latest shot's raw dose, but the group boundary is the
+            // rounded bucket.
             conditions << "ROUND(COALESCE(dose_weight, 0) * 2) / 2.0 = ?";
             bindValues << doseBucket;
             conditions << "COALESCE(yield_override, 0) = ?";
@@ -2340,33 +2166,22 @@ double ShotHistoryStorage::grindStepStatic(QSqlDatabase& db, const QString& grin
     return step > 0.0 ? step : 1.0;
 }
 
-// See the declaration for why this exists. Three small queries rather than one
-// clever one: SQLite cannot tell a numeric setting from a text one, and that
-// distinction is the whole point — "1102 shots, 0 numeric" and "0 shots" both
+// Three small queries rather than one clever one: SQLite cannot tell a numeric
+// setting from a text one, and that distinction is the whole point — "1102 shots, 0 numeric" and "0 shots" both
 // derive no step and mean opposite things.
 void ShotHistoryStorage::logGrinderCensus()
 {
     const QString dbPath = m_dbPath;
     runOnDbThread([dbPath]() {
         withTempDb(dbPath, "shs_census", [](QSqlDatabase& db) {
-            // Keyed on the folded model, because that is what the step query
-            // matches on (grinderModelMatchSql folds case and whitespace). Two
-            // packages spelled "Niche Zero" and "niche zero" are ONE grinder to
-            // every query this census is meant to explain, and reporting them
-            // as two rows would invent a discrepancy that does not exist. The
-            // first spelling seen is kept for display.
-            // Numeric settings are deduped as DOUBLES, not as strings, because
-            // that is what deriveGrindStep() sees: grinderWideNumericSettings
-            // parses into a QSet<double>, so "3", "3.0" and "03" are ONE sample
-            // to the step and would be three to a string count. That is not
-            // hypothetical here — GrindRowSource writes the setting with
-            // toFixed() at a width derived from the current step, so one dial
-            // position genuinely lands in history at several decimal widths as
-            // the step changes. Both log lines say "distinct numeric setting(s)"
-            // precisely so a reader can compare them; if they counted different
-            // things, the census would manufacture the false diagnosis it exists
-            // to prevent. Deduping here also makes the case-folded key hold: two
-            // spellings of one grinder collapse instead of counting twice.
+            // Keyed on the folded model, as grinderModelMatchSql matches: "Niche
+            // Zero" and "niche zero" are ONE grinder to every query this census
+            // explains. The first spelling seen is kept for display.
+            // Numeric settings are deduped as DOUBLES, as deriveGrindStep() sees
+            // them: "3", "3.0" and "03" are ONE sample, and GrindRowSource writes
+            // settings with toFixed() at a step-derived width, so one dial
+            // position lands in history at several decimal widths. Both log lines
+            // say "distinct numeric setting(s)" so a reader can compare them.
             struct Row {
                 QString display;
                 qint64 shots = 0;
@@ -2384,10 +2199,8 @@ void ShotHistoryStorage::logGrinderCensus()
             if (!q.exec(QStringLiteral(
                     // COUNT(DISTINCT s.id), not COUNT(*): nothing constrains
                     // equipment_items to one grinder row per package (no unique
-                    // key on (package_id, kind), which is why readers elsewhere
-                    // use ORDER BY id LIMIT 1), and a second grinder row would
-                    // double-count every shot on that package — making this line
-                    // disagree with the shot total logged beside it at startup.
+                    // key on (package_id, kind)), and a second grinder row would
+                    // double-count every shot on that package.
                     "SELECT COALESCE(eg.model, ''), COUNT(DISTINCT s.id) FROM shots s "
                     "LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id "
                     "AND eg.kind = 'grinder' "
@@ -2451,10 +2264,7 @@ void ShotHistoryStorage::logGrinderCensus()
                     "SELECT DISTINCT COALESCE(model, '') FROM equipment_items "
                     "WHERE kind = 'grinder' AND TRIM(COALESCE(model, '')) != ''"))) {
                 // Warn but carry on, unlike the two above: their results ARE the
-                // census, while this query only ADDS zero-shot grinders. What must
-                // not happen is losing it silently — a census that quietly drops
-                // the row proving "this grinder owns nothing" fails at exactly the
-                // job it was added for.
+                // census, while this query only ADDS zero-shot grinders.
                 EQUIP_WARN_STDERR("Census",
                                   QStringLiteral("grinder list query failed, zero-shot "
                                                  "grinders omitted below: %1")
@@ -2490,7 +2300,6 @@ void ShotHistoryStorage::sortGrinderSettings(QStringList& settings)
         return;
     }
 
-    // Check if all values parse as numbers
     bool allNumeric = true;
     for (const QString& setting : settings) {
         bool ok = false;
@@ -2502,12 +2311,10 @@ void ShotHistoryStorage::sortGrinderSettings(QStringList& settings)
     }
 
     if (allNumeric) {
-        // Sort numerically
         std::sort(settings.begin(), settings.end(), [](const QString& a, const QString& b) {
             return a.toDouble() < b.toDouble();
         });
     } else {
-        // Sort alphabetically with natural ordering
         std::sort(settings.begin(), settings.end(), [](const QString& a, const QString& b) {
             return QString::localeAwareCompare(a, b) < 0;
         });

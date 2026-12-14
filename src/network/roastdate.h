@@ -6,27 +6,19 @@
 #include <QRegularExpression>
 
 // Normalize a stored roast-date string to ISO yyyy-MM-dd for the Visualizer
-// payload. New (bean-bag) shots already store ISO, but legacy pre-bag shots
-// stored the user's *display* format (e.g. US "12.15.2025"), and uploading
-// one would ship that string verbatim.
+// payload. Bean-bag shots store ISO; legacy pre-bag shots stored the user's
+// display format (e.g. US "12.15.2025").
 //
-// Visualizer parses roast_date server-side with Date.strptime(user's Visualizer
-// date format) and only falls back to a lenient Date.parse on failure
-// (app/models/concerns/date_parseable.rb). A dot-separated localized string is
-// therefore parsed correctly only when it matches the viewer's date setting,
-// and is otherwise misread or dropped. An unambiguous dash-separated ISO date
-// always misses the strptime path (Visualizer's UI only offers dot-separated
-// formats: dd.mm.yyyy / mm.dd.yyyy / yyyy.mm.dd) and takes the Date.parse
-// fallback, resolving identically for every user — which keeps Coffee
-// Management's (roaster, name, parsed-date) bag matching correct.
-//
-// Header-only + pure so the uploader and tests share one definition without
-// link-time coupling (mirrors BeanBaseBlob).
+// Visualizer parses roast_date with Date.strptime(user's Visualizer date
+// format), falling back to Date.parse (app/models/concerns/date_parseable.rb),
+// so a dot-separated string is read correctly only when it matches the
+// viewer's setting. ISO always misses strptime (the UI offers only dot formats)
+// and resolves identically for every user, which keeps Coffee Management's
+// (roaster, name, parsed-date) bag matching correct.
 namespace RoastDate {
 
-// True iff the active locale writes the month before the day (US "MM/DD").
-// Used only to disambiguate a numeric date that parses validly under *both*
-// orders — the same order the legacy display string was originally written in.
+// Only for a numeric date valid under *both* orders: the legacy display string
+// was written in the locale's order.
 inline bool localePrefersMonthFirst()
 {
     const QString fmt = QLocale().dateFormat(QLocale::ShortFormat);
@@ -37,12 +29,7 @@ inline bool localePrefersMonthFirst()
     return mPos < dPos;
 }
 
-// Coerce `raw` to ISO yyyy-MM-dd, or return it unchanged when it isn't a date
-// we can confidently parse. Handles 3-part numeric dates separated by '/', '.',
-// or '-'. A 4-digit leading group is read year-first (unambiguous). Otherwise
-// the trailing group must be a 4-digit year and the lead two groups are
-// month/day: when only one order yields a valid calendar date we take it, and
-// when both do (e.g. 01.02.2025) we fall back to the locale's component order.
+// `raw` unchanged when it is not a date we can confidently parse.
 inline QString toIso(const QString& raw);
 
 // The day a stored roast date names, for comparing two of them: de1app's "--"
@@ -63,7 +50,7 @@ inline QString toIso(const QString& raw)
         QStringLiteral("^(\\d{1,4})[\\/.\\-](\\d{1,2})[\\/.\\-](\\d{1,4})$"));
     const QRegularExpressionMatch m = re.match(s);
     if (!m.hasMatch())
-        return raw;  // not a recognizable numeric date — leave it alone
+        return raw;
 
     const int g1 = m.captured(1).toInt();
     const int g2 = m.captured(2).toInt();
@@ -87,7 +74,7 @@ inline QString toIso(const QString& raw)
         return monthFirst.toString(Qt::ISODate);
     if (dayFirst.isValid())
         return dayFirst.toString(Qt::ISODate);
-    return raw;  // neither order is a real calendar date
+    return raw;
 }
 
 }  // namespace RoastDate

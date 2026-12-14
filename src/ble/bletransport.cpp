@@ -17,7 +17,6 @@
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
 
-// Store DE1 address in Android SharedPreferences for shutdown service
 static void storeDE1AddressForShutdown(const QString& address) {
     QJniObject context = QJniObject::callStaticObjectMethod(
         "org/qtproject/qt/android/QtNative",
@@ -96,9 +95,8 @@ BleTransport::BleTransport(QObject* parent, BleGattQueue* queue)
     : DE1Transport(parent)
     , m_gattQueue(queue ? queue : &BleGattQueue::instance())
 {
-    // The outer bound on an operation the platform never answers. Retry and
-    // abandonment are the queue's; this only says "no answer at all is also an
-    // answer". See the member's declaration for why there is exactly one.
+    // Retry and abandonment are the queue's; this only says "no answer at all
+    // is also an answer".
     m_operationTimeoutTimer.setSingleShot(true);
     connect(&m_operationTimeoutTimer, &QTimer::timeout, this, [this]() {
         if (m_gattQueue->inFlightRequester() != this) return;
@@ -108,21 +106,18 @@ BleTransport::BleTransport(QObject* parent, BleGattQueue* queue)
         m_gattQueue->noteFailed(this);
     });
 
-    // Connect watchdog: fires only if a connect attempt is still wedged in
-    // Connecting at the deadline (see header). Aborts the hung controller and
-    // synthesizes disconnected() so the normal retry path recreates it (#1303).
+    // See the header (#1303).
     m_connectWatchdogTimer.setSingleShot(true);
     m_connectWatchdogTimer.setInterval(CONNECT_WATCHDOG_MS);
     connect(&m_connectWatchdogTimer, &QTimer::timeout, this, [this]() {
         m_connectWatchdogTimer.stop();  // belt-and-suspenders: don't let a re-entrant Connecting re-arm us
         if (!m_controller || m_controller->state() != QLowEnergyController::ConnectingState) {
-            return;  // resolved between the timeout firing and now — nothing to do
+            return;
         }
         warn(QString("Connect watchdog: stuck in Connecting for %1s — aborting hung "
                      "attempt and synthesizing disconnected()").arg(CONNECT_WATCHDOG_MS / 1000));
-        // Abort the wedged GATT connect. The next connectToDevice() (driven by
-        // the reconnect loop after the synthesized disconnect) does its own
-        // "Cleaning up previous controller" teardown and recreate.
+        // The next connectToDevice(), from the reconnect loop, tears down and
+        // recreates the controller.
         m_controller->disconnectFromDevice();
         if (!m_disconnectedEmittedForAttempt) {
             m_disconnectedEmittedForAttempt = true;
@@ -154,18 +149,10 @@ void BleTransport::write(const QBluetoothUuid& uuid, const QByteArray& data) {
 
 void BleTransport::writeUrgent(const QBluetoothUuid& uuid, const QByteArray& data) {
     // Urgency is queue POSITION, never a bypass: this jumps ahead of everything
-    // waiting but still waits for whatever is outstanding, on this device or any
-    // other. That is the whole guarantee the queue provides.
+    // waiting but still waits for whatever is outstanding, on any device.
     //
-    // It does NOT clear — callers that need to clear (SAW, sleep) do so
-    // explicitly first — so ensureChargerOn() on app suspend cannot drop pending
-    // extraction frames.
-    //
-    // The write it carries used to be issued synchronously when nothing was in
-    // flight, and now waits one event-loop turn for the queue's posted dispatch.
-    // That costs nothing real: QLowEnergyService::writeCharacteristic is itself
-    // asynchronous, so the synchronous call only ever reached Qt's own per-
-    // controller queue, which needs the same event loop to drain.
+    // It does NOT clear — callers that need to (SAW, sleep) do so first — so
+    // ensureChargerOn() on app suspend cannot drop pending extraction frames.
     submitWrite(uuid, data, /*toFront=*/true);
 }
 
@@ -175,8 +162,7 @@ void BleTransport::read(const QBluetoothUuid& uuid) {
 
 void BleTransport::subscribe(const QBluetoothUuid& uuid) {
     // Ad-hoc subscribe outside the connect sequence — the firmware updater's
-    // FW_MAP_REQUEST. Not a required stream: nothing about the machine's
-    // usability depends on it.
+    // FW_MAP_REQUEST.
     submitSubscribe(uuid, /*required=*/false);
 }
 
@@ -186,33 +172,22 @@ void BleTransport::subscribeAll() {
 
     m_streamsNotEnabled.clear();
 
-    // One queue entry per stream, then the marker that reports the link ready,
-    // then the initial reads. FIFO ordering is what makes this a plain list
-    // instead of the hand-rolled recursion it replaces — the sequencing, the
-    // one-at-a-time confirmation and the late-ACK matching are all the queue's
-    // now.
+    // FIFO ordering does the sequencing.
     //
-    // Enabling notifications one confirmed step at a time still matters for the
-    // reason it always did: a one-shot MMR read issued once connected() fires
-    // can have its response notification sent by the DE1 before the client has
-    // finished enabling notifications for READ_FROM_MMR, and that response is
-    // then silently dropped with no recovery — unlike a repeating stream such as
-    // STATE_INFO, which self-heals on the next push.
+    // Notifications are enabled one confirmed step at a time because a
+    // one-shot MMR read issued once connected() fires can have its response
+    // sent before READ_FROM_MMR notifications are enabled, and is then
+    // silently dropped — unlike STATE_INFO, which self-heals on the next push.
     //
-    // The two required streams are checked for a SUBMISSION-time failure and
-    // stop the sequence. failRequiredStream()'s forget() expresses "do not
-    // report connected" by dropping the ready marker, and at this point the
-    // marker has not been submitted yet — so on this path, unlike on the
-    // abandonment path, returning is what stops it being queued at all.
+    // A SUBMISSION-time failure of a required stream must return here: the
+    // ready marker is not queued yet, so forget() cannot drop it.
     if (!submitSubscribe(DE1::Characteristic::STATE_INFO,  /*required=*/true)) return;
     if (!submitSubscribe(DE1::Characteristic::SHOT_SAMPLE, /*required=*/true)) return;
     submitSubscribe(DE1::Characteristic::WATER_LEVELS,  /*required=*/false);
     submitSubscribe(DE1::Characteristic::READ_FROM_MMR, /*required=*/false);
     submitSubscribe(DE1::Characteristic::TEMPERATURES,  /*required=*/false);
-    // Sensor calibration replies. Not required: a machine or transport that
-    // cannot notify here must still connect normally — the calibration wizards
-    // then show their values as unavailable and refuse to write, rather than the
-    // whole connection failing over a screen almost nobody opens.
+    // Sensor calibration replies. Not required: without them the calibration
+    // wizards show values as unavailable and refuse to write.
     submitSubscribe(DE1::Characteristic::CALIBRATION,   /*required=*/false);
     // SHOT_SETTINGS is intentionally NOT subscribed: the DE1 firmware does
     // not push notifications on writes (confirmed in de1app's de1_comms.tcl).
@@ -221,9 +196,8 @@ void BleTransport::subscribeAll() {
 
     submitReadyMarker();
 
-    // Queued after the marker, exactly as before: these are plain GATT reads
-    // (request/response over the same ATT transaction), so they don't share the
-    // CCCD-vs-notification race and connected() need not wait on them.
+    // Plain GATT request/response reads don't share the CCCD-vs-notification
+    // race, so connected() need not wait on them.
     read(DE1::Characteristic::VERSION);
     read(DE1::Characteristic::STATE_INFO);
     read(DE1::Characteristic::WATER_LEVELS);
@@ -232,17 +206,15 @@ void BleTransport::subscribeAll() {
 
 void BleTransport::disconnect() {
     flushFirmwareWriteTiming(QStringLiteral("disconnect"));
-    // Releases the slot if we hold it and drops everything of ours still
-    // waiting, including any half-finished subscribeAll() sequence — a
-    // torn-down connection's queued work must not bleed into the next attempt,
-    // and a dead link must not hold the radio for every other device.
+    // Releases the slot and drops everything of ours still waiting, so a
+    // torn-down connection's work cannot bleed into the next attempt or hold
+    // the radio for every other device.
     m_operationTimeoutTimer.stop();
     m_gattQueue->forget(this);
     forgetWriteFailureState();
 
-    // Invalidate liveness so a torn-down connection's stale timestamp can't
-    // make the very next fresh connect look like a zombie before its first
-    // notification arrives (the ready marker re-baselines it on connected()).
+    // So a stale timestamp can't make the next fresh connect look like a
+    // zombie; the ready marker re-baselines it.
     m_notificationLiveness.invalidate();
     m_livenessTeardownStarted = false;
 
@@ -264,21 +236,16 @@ void BleTransport::disconnect() {
     stopAndroidKeepalive();
 
     emit disconnected();
-    // Reset the synthesis flag AFTER the emit so any listener that re-enters
-    // connectToDevice() on this signal (expected: DE1Device's reconnect path)
-    // starts the next attempt with a clean slate. Without this, a manual
-    // disconnect() following the stateChanged synthesizer would leave the
-    // flag stuck at true; the next attempt's connectToDevice() does its own
-    // reset so this is defence in depth, not strictly required.
+    // AFTER the emit, so a listener re-entering connectToDevice() on this
+    // signal starts clean. Defence in depth: connectToDevice() resets it too.
     m_disconnectedEmittedForAttempt = false;
 }
 
 qsizetype BleTransport::clearQueue() {
-    // clearCommands() counts the in-flight operation as well as the queued ones,
-    // which is what this caller needs: it is about to change machine state and
-    // must invalidate the MMR dedup cache if an MMR write was mid-air. Under-
-    // report there and m_lastMMRValues claims the DE1 holds a value it never
-    // received. Connect setup is kept, so its operation clock keeps running.
+    // Counts the in-flight operation too: the caller must invalidate the MMR
+    // dedup cache if an MMR write was mid-air, or m_lastMMRValues claims a
+    // value the DE1 never received. Connect setup is kept, so its operation
+    // clock keeps running.
     const qsizetype dropped = m_gattQueue->clearCommands(this);
     if (m_gattQueue->inFlightRequester() != this)
         m_operationTimeoutTimer.stop();
@@ -286,11 +253,9 @@ qsizetype BleTransport::clearQueue() {
 }
 
 qsizetype BleTransport::discardQueued(const QList<QBluetoothUuid>& uuids) {
-    // Scoped to this transport's own entries, and deliberately does NOT touch
-    // the in-flight operation — the asymmetry with clearQueue() above. Here the
-    // caller is withdrawing work it queued itself, and an operation already
-    // dispatched has either landed or is being retried. Counting it would report
-    // a cancellation that did not happen.
+    // Deliberately does NOT touch the in-flight operation, unlike clearQueue():
+    // a dispatched operation has landed or is being retried, so counting it
+    // would report a cancellation that did not happen.
     return m_gattQueue->discard(this, uuids);
 }
 
@@ -309,12 +274,9 @@ void BleTransport::connectToDevice(const QBluetoothDeviceInfo& device) {
 
     bool zombieReconnect = false;
     if (isConnected()) {
-        // Normally a redundant connect is a no-op. But a zombie link reports
-        // connected and ACKs writes while silently delivering no notifications
-        // — the reconnect ladder would then skip here forever and the DE1 UI
-        // would freeze on stale data. If notifications have gone stale past the
-        // threshold, treat this as a real (not redundant) reconnect: fall
-        // through to teardown + fresh connect instead of returning.
+        // A zombie link reports connected and ACKs writes while delivering no
+        // notifications, so the reconnect ladder would skip here forever. Past
+        // the stale threshold, fall through to teardown + fresh connect.
         const bool notificationsStale =
             m_notificationLiveness.isValid()
             && m_notificationLiveness.elapsed() > NOTIFICATION_STALE_MS;
@@ -334,14 +296,11 @@ void BleTransport::connectToDevice(const QBluetoothDeviceInfo& device) {
         disconnect();
     }
 
-    // Report the zombie fault only AFTER teardown. disconnect() emits
-    // disconnected(), which flips BLEManager's m_de1Connected to false — so the
-    // wedge detector's `!m_de1Connected` gate now passes and this fault can
-    // actually contribute (emitting before teardown left it inert). It also
-    // avoids running the fault handlers re-entrantly in the middle of teardown.
-    // A single zombie fault only records the timestamp; sustained-wedge
-    // recovery still needs its confirm window, so this cannot power-cycle the
-    // adapter out from under the fresh connect started just below.
+    // Only AFTER teardown: disconnect() flips BLEManager's m_de1Connected to
+    // false, so the wedge detector's `!m_de1Connected` gate passes, and the
+    // fault handlers do not run re-entrantly mid-teardown. One zombie fault
+    // only records a timestamp, so it cannot power-cycle the adapter under the
+    // fresh connect below.
     if (zombieReconnect) {
         emit de1LinkFault(QStringLiteral("zombie-link"));
     }
@@ -349,17 +308,8 @@ void BleTransport::connectToDevice(const QBluetoothDeviceInfo& device) {
     m_disconnectedEmittedForAttempt = false;
     m_linkEstablishedForAttempt = false;
 
-    // DEBUG. I promoted this to INFO on the argument that a failed connect would
-    // otherwise be invisible, then checked what actually precedes it: on the
-    // scan path BLEManager has just logged "Found DE1: <name> (<id>)" with the
-    // same identifier, and on the direct-wake path "Direct wake: connecting to
-    // <name> at <addr>". A third telling of the same fact on BOTH THOSE PATHS.
-    //
-    // Not on all four, though — DE1Device::connectToDevice is also called by the
-    // `devices_connect_de1` MCP tool and by the connections-page device list, and
-    // neither is preceded by either line (the list's "Found DE1:" may be many
-    // minutes old). DE1Device::connectToDevice carries the INFO for those, at the
-    // one layer every caller passes through.
+    // DEBUG: DE1Device::connectToDevice carries the INFO, at the one layer
+    // every caller passes through.
     log(QStringLiteral("Connecting to DE1 at %1").arg(deviceId));
 
     if (!setupController(device))
@@ -371,37 +321,25 @@ void BleTransport::connectToDevice(const QBluetoothDeviceInfo& device) {
 // -- Private slots --
 
 void BleTransport::onControllerConnected() {
-    // The one shared BLE lifecycle event, in the shared words: the same line
-    // every scale driver prints, so a reader comparing a DE1 log to a scale log
-    // is comparing identical text.
     info(DECENZA_BLE_MSG_TRANSPORT_CONNECTED);
     m_linkEstablishedForAttempt = true;
 
     // Connection-priority for the DE1 link (#342, #1093/#1176, design D8).
     // A default-constructed QLowEnergyConnectionParameters has minimumInterval
     // 7.5 ms, which Qt maps to BluetoothGatt.CONNECTION_PRIORITY_HIGH on
-    // Android (interval < 30 ms ⇒ HIGH) — reducing the BLE connection interval
-    // from the default ~30-50 ms to ~11-15 ms so Android GC pauses delay
-    // notification delivery less.
+    // Android (interval < 30 ms ⇒ HIGH) — reducing the interval from ~30-50 ms
+    // to ~11-15 ms so Android GC pauses delay notification delivery less.
     //
     // EXCEPT when the dual-HIGH-incapable latch is set: a proven-weak radio
-    // cannot sustain TWO HIGH GATT links (scale + DE1) — the scale-only
-    // backoff (PR Kulitorum/Decenza#1185) is insufficient because a lone HIGH DE1 still starves
-    // even a BALANCED scale (field log, #1176 shot-2). So the latched device
-    // skips HIGH here too and runs the DE1 at the platform-default BALANCED
-    // interval — both links BALANCED, the known-good config (matches de1app,
-    // which requests no priority at all). The latch is the SAME app-run /
-    // persisted BLEManager latch the scale transport consults (it is a
-    // device-level property, not per-link). Eventually-consistent: a latch
-    // set mid-run takes effect on the DE1's next connect — we do NOT
-    // renegotiate a live link (consistent with the scale path / PR Kulitorum/Decenza#1185).
-    // Capable hardware never latches ⇒ DE1 keeps HIGH ⇒ no regression.
-    // Logged in BOTH branches: this is the only DE1-side connection-priority
-    // log line — it closes the long-standing DE1-priority observability gap.
-    // (Android never confirms the negotiated interval: the Qt
-    // connectionUpdated() signal exists but Android's BLE stack does not
-    // reliably fire the underlying onConnectionUpdated callback, so Qt never
-    // emits it in practice — no negotiated-interval feedback is available.)
+    // cannot sustain TWO HIGH links, and a lone HIGH DE1 still starves even a
+    // BALANCED scale (#1176 shot-2), so scale-only backoff (PR
+    // Kulitorum/Decenza#1185) is not enough. Both links then run BALANCED, as
+    // de1app does. The latch is the same device-level BLEManager latch the
+    // scale transport consults; one set mid-run takes effect on the next
+    // connect — a live link is not renegotiated.
+    // Logged in both branches because Android never confirms the negotiated
+    // interval: its stack does not reliably fire onConnectionUpdated, so Qt's
+    // connectionUpdated() never arrives in practice.
 #ifndef DECENZA_TESTING
     if (auto* mgr = BLEManager::instance(); mgr && mgr->scaleSkipHighPriority()) {
         log(QStringLiteral("DE1 connection-priority: skipping HIGH (%1) — DE1 link stays at BALANCED")
@@ -412,11 +350,7 @@ void BleTransport::onControllerConnected() {
         m_controller->requestConnectionUpdate(params);
     }
 #else
-    // Test build: blemanager.h is intentionally not included (see the
-    // #ifndef DECENZA_TESTING include guard at the top of this file) and
-    // blemanager.cpp is not linked, so BLEManager::instance() is unavailable
-    // here — keep the original unconditional HIGH request. Production builds
-    // (DECENZA_TESTING never defined) always take the latch-aware branch above.
+    // Test build: blemanager.cpp is not linked, so there is no latch to consult.
     QLowEnergyConnectionParameters params;
     m_controller->requestConnectionUpdate(params);
 #endif
@@ -429,15 +363,14 @@ void BleTransport::onControllerDisconnected() {
     info(DECENZA_BLE_MSG_TRANSPORT_DISCONNECTED);
     stopAndroidKeepalive();
 
-    // Clear pending BLE operations to prevent writes against a dead connection,
-    // which causes DeadObjectException crashes on Android (issue #189)
+    // A write against a dead connection causes DeadObjectException crashes on
+    // Android (#189).
     m_operationTimeoutTimer.stop();
     m_gattQueue->forget(this);
     m_characteristicsReady = false;
     m_notificationLiveness.invalidate();
     m_livenessTeardownStarted = false;
-    // Failures observed while a link was already dying must not be carried
-    // into the next connection, where they would make a healthy link look
+    // Failures from a dying link would make the next, healthy one look
     // write-dead after one more abandoned write.
     forgetWriteFailureState();
 
@@ -453,80 +386,49 @@ void BleTransport::onControllerError(QLowEnergyController::Error error) {
         m_controller ? m_controller->state() : QLowEnergyController::UnconnectedState);
     warn(QString("!!! CONTROLLER ERROR: %1 (state=%2) !!!").arg(errorName, stateName));
 
-    // A controller error never raises a modal. The whole path used to, and the
-    // dialog it produced carried no information the user could act on: a bare
-    // "Connection error" box with a single OK button, restating what the status
-    // bar's machineStatus widget already says in words — a red icon and
-    // "Disconnected" (qml/components/layout/items/MachineStatusItem.qml, present
-    // by default per settings_network.cpp and drawn on every page).
+    // A controller error never raises a modal: it would only restate the
+    // status bar's "Disconnected" (qml/components/layout/items/MachineStatusItem.qml).
+    // In #1658 it fired on every app start — the direct-wake connect runs
+    // before an overnight-off DE1 finishes powering up — while the reconnect
+    // ladder recovered the link 26-118 s later in all 7 affected sessions (one
+    // report, not a system property). See also #1093 and #1423.
     //
-    // In the #1658 reporter's log it fired on every app start — they switch the
-    // DE1 off overnight, and the direct-wake connect to the saved address
-    // (main.cpp's startup path) runs before the machine finishes powering up —
-    // while the reconnect ladder recovered the link 26-118 s later in every one
-    // of the 7 affected sessions. Those figures are from that one report, not a
-    // measured system property. AuthorizationError had already been carved out
-    // for the same reason (#1093), as had write-retry exhaustion (#1423); this
-    // finishes the job for the rest of the enum.
-    //
-    // Where the actionable ones go instead, stated with their real scope rather
-    // than as blanket coverage:
+    // The actionable cases are raised elsewhere:
     //   - permissions: BLEManager::onScanError (all platforms — the DE1 connect
-    //     path always runs a scan alongside, see tryDirectConnectToDE1) and
-    //     requestBluetoothPermission (Android/iOS only);
+    //     path always runs a scan alongside) and requestBluetoothPermission
+    //     (Android/iOS only);
     //   - an adapter that will not come back up: finishAdapterRecovery, Android
-    //     only, since that is the only platform that power-cycles the radio;
-    //   - a link that connects but yields no DE1 service: the retry-exhausted
-    //     branch below ("try toggling Bluetooth off/on"), all platforms.
-    // On desktop a controller-level MissingPermissionsError or
-    // InvalidBluetoothAdapterError is therefore log-only. That is deliberate:
-    // the scan agent raises the same condition with a better message, and the
-    // warn line above carries it into the debug log the issue template collects.
+    //     only;
+    //   - a link with no DE1 service: onServiceDiscoveryFinished, all platforms.
+    // So on desktop a controller-level MissingPermissionsError or
+    // InvalidBluetoothAdapterError is log-only, deliberately.
 
     // The link-teardown family is the dual-HIGH BLE-contention signature (#1093
     // AuthorizationError, #1176 ConnectionError, #1238 RemoteHostClosedError).
-    // Surface it to the connection-priority coordinator. Scale-agnostic: this
-    // layer does not know a scale exists; the coordinator only acts on it after
-    // a scale has requested HIGH priority.
+    // Scale-agnostic: the coordinator only acts on it after a scale has
+    // requested HIGH priority.
     //
     // An attempt that never reached Connected reports "connect-failed": a DE1
     // that is switched off fails exactly this way (ConnectionError after ~10 s
-    // on Android), so this layer cannot call it contention. The scale
-    // coordinator decides with what BLEManager saw advertising.
+    // on Android), so this layer cannot call it contention.
     if (bleControllerErrorIsLinkTeardown(error)) {
         emit de1LinkFault(m_linkEstablishedForAttempt ? QStringLiteral("controller-error")
                                                       : QStringLiteral("connect-failed"));
     }
 
-    // Both Linux diagnostics below are guarded out of test builds, for the same
-    // reason as the BLEManager block further down but with a sharper edge: they
-    // are the only two things in this function that behave differently by
-    // platform, and both are invisible on a macOS dev machine.
-    //
-    //   - logLinuxBtDiagnosticsOnce() is genuinely a no-op off Linux, but ON
-    //     Linux it spawns a detached QThread running up to three 2-second
-    //     QProcess calls, cleaned up via a queued deleteLater. A QTEST_MAIN
-    //     process returns straight after qExec, so that deleteLater never gets
-    //     an event-loop turn and the thread leaks — which only the nightly
-    //     Linux ASan job can see, since LSan does not exist on macOS.
-    //   - the setcap hint calls linuxMissing(), whose first call ALSO warns
-    //     about CAP_NET_ADMIN. Unprivileged CI runners have no CAP_NET_ADMIN,
-    //     so on Linux an UnknownRemoteDeviceError emits two extra qWarnings
-    //     that a test's QTest::failOnWarning() would fail on.
-    //
-    // Neither is behaviour — both are diagnostics for a human reading the debug
-    // log — so a test build losing them costs nothing.
+    // Both Linux diagnostics are guarded out of test builds, and both only
+    // show on Linux:
+    //   - logLinuxBtDiagnosticsOnce() spawns a detached QThread of up to three
+    //     2-second QProcess calls, cleaned up by a queued deleteLater that a
+    //     QTEST_MAIN process never runs, so the thread leaks (nightly Linux ASan).
+    //   - linuxMissing()'s first call warns about CAP_NET_ADMIN, which CI
+    //     runners lack, and QTest::failOnWarning() would fail on it.
+    // Both are diagnostics only, so a test build loses nothing.
 #ifndef DECENZA_TESTING
-    // Dump a one-shot Linux BT diagnostics block into the debug log the
-    // first time any transport error fires. The issue template attaches
-    // the debug log to every bug report, so this flows to maintainers
-    // automatically. No-op on non-Linux.
     BleCapability::logLinuxBtDiagnosticsOnce();
 
     // On Linux, UnknownRemoteDeviceError usually means the process lacks
-    // CAP_NET_ADMIN and BlueZ guessed the address type wrong. Only log the
-    // setcap hint when we've actually detected the capability is missing —
-    // otherwise we'd mislead users whose error has a different cause.
+    // CAP_NET_ADMIN and BlueZ guessed the address type wrong.
     if (error == QLowEnergyController::UnknownRemoteDeviceError
         && BleCapability::linuxMissing()) {
         warn(QStringLiteral("Linux hint: run `%1` and restart the app "
@@ -535,32 +437,24 @@ void BleTransport::onControllerError(QLowEnergyController::Error error) {
     }
 #endif
 
-    // Caps are fine but the DE1 still couldn't be resolved — almost always
-    // a stale BlueZ cache after an OS upgrade. Ask BLEManager to surface
-    // the recovery dialog (it de-dupes; only the first call per session
-    // fires the signal). Linux-only: macOS/iOS/Android surface
-    // UnknownRemoteDeviceError for unrelated reasons (Core Bluetooth cache,
-    // Android scan-restart races) where the bluetoothctl/systemctl recovery
-    // steps are irrelevant and confusing.
+    // Caps are fine but the DE1 still couldn't be resolved — almost always a
+    // stale BlueZ cache after an OS upgrade. BLEManager de-dupes the recovery
+    // dialog per session. Linux-only: other platforms raise
+    // UnknownRemoteDeviceError for unrelated reasons, where the
+    // bluetoothctl/systemctl steps would mislead.
 #if !defined(DECENZA_TESTING) && defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
-    // Guarded out of test builds: test targets link bletransport.cpp
-    // without blemanager.cpp, and pulling blemanager.cpp in would drag in
-    // most of the BLE stack (scales, refractometers, permissions).
+    // Test targets link bletransport.cpp without blemanager.cpp.
     if (error == QLowEnergyController::UnknownRemoteDeviceError
         && !BleCapability::linuxMissing()) {
         if (auto* m = BLEManager::instance()) m->requestBluezCacheHint();
     }
 #endif
 
-    // Synthesize disconnected() so the upper layer treats the attempt as
-    // terminated. Without this, DE1Device::m_connecting stays true forever
-    // after a connect-time error like UnknownRemoteDeviceError, and the
-    // !isConnecting() guard in the de1Discovered handler (main.cpp) silently
-    // drops every subsequent scan-triggered retry. Qt's stateChanged →
-    // UnconnectedState synthesis at setupController() handles the common
-    // case, but BlueZ does not reliably transition to Unconnected after
-    // UnknownRemoteDeviceError when the device isn't in the adapter cache.
-    // The m_disconnectedEmittedForAttempt guard de-dupes if Qt fires later.
+    // Without this, DE1Device::m_connecting stays true after a connect-time
+    // error and the de1Discovered handler's !isConnecting() guard (main.cpp)
+    // drops every later retry. The stateChanged synthesis in setupController()
+    // covers the common case, but BlueZ does not reliably reach Unconnected
+    // after UnknownRemoteDeviceError for a device not in the adapter cache.
     if (!m_disconnectedEmittedForAttempt) {
         m_disconnectedEmittedForAttempt = true;
         log("Controller error — synthesizing disconnected() so retry path can fire");
@@ -573,8 +467,7 @@ void BleTransport::onServiceDiscovered(const QBluetoothUuid& uuid) {
     if (uuid == DE1::SERVICE_UUID) {
         m_service = m_controller->createServiceObject(uuid, this);
         if (m_service) {
-            // Use Qt::QueuedConnection for all service signals - fixes iOS CoreBluetooth
-            // threading issues where callbacks arrive on CoreBluetooth thread
+            // Queued: on iOS the callbacks arrive on the CoreBluetooth thread.
             auto qc = Qt::QueuedConnection;
             connect(m_service, &QLowEnergyService::stateChanged,
                     this, &BleTransport::onServiceStateChanged, qc);
@@ -584,8 +477,7 @@ void BleTransport::onServiceDiscovered(const QBluetoothUuid& uuid) {
                     this, &BleTransport::onCharacteristicRead, qc);
             connect(m_service, &QLowEnergyService::characteristicWritten,
                     this, [this](const QLowEnergyCharacteristic& c, const QByteArray& value) {
-                        // Capture only a timestamp on the emitting thread; all state
-                        // and consumers retain their queued delivery on our thread.
+                        // Only the timestamp is taken on the emitting thread.
                         const qint64 signalAt = FirmwareWriteTiming::nowNs();
                         QMetaObject::invokeMethod(this, [this, c, value, signalAt]() {
                             onCharacteristicWritten(c, value, signalAt);
@@ -597,39 +489,24 @@ void BleTransport::onServiceDiscovered(const QBluetoothUuid& uuid) {
                     this, [this](QLowEnergyService::ServiceError error) {
                 const QString name = bleServiceErrorName(error);
                 switch (error) {
-                // OperationError is the one Qt emits most: every synchronous
-                // rejection sets it, NOT the per-operation errors below.
-                // qlowenergyservice.cpp does it in discoverDetails (:581),
-                // readCharacteristic (:650), writeCharacteristic (:724) and
-                // writeDescriptor — a null controller, a service that is not
-                // RemoteServiceDiscovered, or a characteristic the service does
-                // not contain. Left in the default arm it raised a user-facing
-                // error and never released the slot, so one rejection cost every
-                // device on the radio 5 s, or 20 s if it landed during discovery.
+                // OperationError is what every synchronous rejection sets, NOT
+                // the per-operation errors below: qlowenergyservice.cpp in
+                // discoverDetails (:581), readCharacteristic (:650),
+                // writeCharacteristic (:724) and writeDescriptor. Unhandled, one
+                // rejection held the slot for every device on the radio 5 s, or
+                // 20 s during discovery.
                 case QLowEnergyService::OperationError:
                 case QLowEnergyService::CharacteristicWriteError:
                 case QLowEnergyService::CharacteristicReadError:
                 case QLowEnergyService::DescriptorWriteError: {
-                    // The operation in flight has failed, definitively and now.
-                    // Retry (if its budget allows) and abandonment are the
-                    // queue's; this only reports the outcome and releases the
-                    // clock.
-                    //
-                    // DescriptorWriteError used to be swallowed at DEBUG as
-                    // "common on Windows". It is the #1819 signal: three CCCD
-                    // writes were rejected at +45 ms while a scale ran discovery
-                    // on the same stack, each was then waited out for a full
-                    // 3 s, and the machine was reported CONNECTED with no
-                    // telemetry enabled. INFO, because the audience is the user
-                    // reading the connections view — which filters to INFO — and
-                    // not the protocol detail DEBUG is for.
                     if (m_gattQueue->inFlightRequester() != this) {
                         log(QString("%1 with no operation of ours in flight — ignored").arg(name));
                         break;
                     }
-                    // Only the descriptor case is INFO (#1819, above). A failed
-                    // read or write is retried by the queue, whose exhaustion is
-                    // the WARN; each retry on its own is DEBUG.
+                    // DescriptorWriteError is INFO because it is the #1819
+                    // signal: CCCD writes rejected at +45 ms while a scale ran
+                    // discovery, leaving a CONNECTED machine with no telemetry.
+                    // A failed read or write is DEBUG; its exhaustion is the WARN.
                     const QString failed = QString("%1 on %2 — the operation failed and will be "
                                                    "retried if its budget allows")
                                                .arg(name, m_gattQueue->inFlightKey().toString().mid(1, 8));
@@ -637,12 +514,9 @@ void BleTransport::onServiceDiscovered(const QBluetoothUuid& uuid) {
                         info(failed);
                     else
                         log(failed);
-                    // Intentionally NOT a de1LinkFault: a single transient
-                    // failure that then succeeds is normal even on capable
-                    // hardware. Only exhaustion and connection-teardown errors
-                    // count toward the dual-HIGH signature (design D1) —
-                    // counting every retry produced false positives on healthy
-                    // devices.
+                    // NOT a de1LinkFault: a single transient failure is normal
+                    // even on capable hardware. Only exhaustion and teardown
+                    // errors count toward the dual-HIGH signature (design D1).
                     m_operationTimeoutTimer.stop();
                     m_gattQueue->noteFailed(this);
                     break;
@@ -653,11 +527,8 @@ void BleTransport::onServiceDiscovered(const QBluetoothUuid& uuid) {
                     log(QString("Descriptor read error (suppressed): %1").arg(name));
                     break;
                 default:
-                    // Log BEFORE emitting. This branch used to emit straight to
-                    // the UI with no log call at all, so a user could report
-                    // "Service error: 5" and the debug log they attached would
-                    // not contain it anywhere — the one error they named was
-                    // the one thing undiagnosable from the capture (#1586).
+                    // Logged as well as emitted, so the error a user reports is
+                    // in the debug log they attach (#1586).
                     warn(QString("SERVICE ERROR: %1").arg(name));
                     emit errorOccurred(QString("Service error: %1").arg(name));
                     break;
@@ -693,9 +564,8 @@ void BleTransport::onServiceStateChanged(QLowEnergyService::ServiceState state) 
             || m_gattQueue->inFlightKey() != DE1::SERVICE_UUID) {
             return;
         }
-        // Definitive: discovery is not going to complete. Left unhandled it
-        // burned the full DISCOVERY_TIMEOUT_MS with no output at all, and the
-        // whole radio with it.
+        // Definitive: otherwise discovery holds the whole radio for the full
+        // DISCOVERY_TIMEOUT_MS.
         warn(QStringLiteral("DE1 service became invalid — characteristic discovery "
                             "cannot complete; the connection attempt will be retried"));
         m_operationTimeoutTimer.stop();
@@ -707,14 +577,12 @@ void BleTransport::onServiceStateChanged(QLowEnergyService::ServiceState state) 
         emitQueueDrainedIfIdle();
         setupService();
         m_characteristicsReady = true;
-        // INFO: the machine is addressable from here on, which is the moment a
-        // user is waiting for. Its absence after "service found" is the
-        // fingerprint of a half-open link.
+        // INFO: its absence after "service found" is the fingerprint of a
+        // half-open link.
         info(QString("Characteristics ready: %1 registered").arg(m_characteristics.size()));
-        // Discovery window closed — peer scales can resume normal write traffic.
-    
+
 #ifdef Q_OS_ANDROID
-        // Store address for shutdown service (handles swipe-to-kill)
+        // For the shutdown service: handles swipe-to-kill.
         if (m_controller) {
             storeDE1AddressForShutdown(m_controller->remoteAddress().toString());
         }
@@ -723,26 +591,20 @@ void BleTransport::onServiceStateChanged(QLowEnergyService::ServiceState state) 
         m_androidKeepalive = true;
 #endif
 
-        // connected() is emitted by the ready marker subscribeAll() queues
-        // behind the notification subscriptions, once every one of them has
-        // been confirmed — see subscribeAll() for why it cannot fire here.
+        // connected() comes from the ready marker, once every subscription is
+        // confirmed — see subscribeAll().
         subscribeAll();
     }
 }
 
 void BleTransport::onCharacteristicChanged(const QLowEnergyCharacteristic& c, const QByteArray& value) {
-    // An unsolicited push. Proof the link is delivering data, so it restarts the
-    // liveness clock the zombie-link check in connectToDevice() consults — but
-    // it ends no operation, which is why onCharacteristicRead below is a
-    // separate slot rather than this one wired to both signals.
     m_notificationLiveness.restart();
     emit dataReceived(c.uuid(), value);
 }
 
 void BleTransport::onCharacteristicRead(const QLowEnergyCharacteristic& c, const QByteArray& value) {
-    // Delivered exactly like a push, and additionally ends the read holding the
-    // slot. Delivery first so a consumer sees the value before anything else is
-    // dispatched; the queue posts its next dispatch either way.
+    // Delivery first, so a consumer sees the value before anything else is
+    // dispatched.
     onCharacteristicChanged(c, value);
     completeOperation(c.uuid());
     emitQueueDrainedIfIdle();
@@ -750,23 +612,17 @@ void BleTransport::onCharacteristicRead(const QLowEnergyCharacteristic& c, const
 
 void BleTransport::onDescriptorWritten(const QLowEnergyDescriptor& descriptor, const QByteArray& value) {
     Q_UNUSED(value);
-    // Ends the CCCD write holding the slot, and only that one. A late ACK for a
-    // subscription already abandoned would otherwise release whatever holds the
-    // slot now — including another device's operation. This is the whole of what
-    // the old ACK matcher did, once the sequencing it also carried became the
-    // queue's job.
+    // Ends the CCCD write holding the slot, and only that one: a late ACK for
+    // an abandoned subscription would otherwise release whatever holds the slot
+    // now, including another device's operation.
     if (descriptor != cccdFor(m_gattQueue->inFlightKey())) {
-        // Every other misattribution guard in this file logs its drop. A CCCD ACK
-        // that fails to match is what a stalled subscribe looks like from outside.
+        // An unmatched CCCD ACK is what a stalled subscribe looks like from outside.
         log(QStringLiteral("Descriptor ACK did not match the subscribe in flight — ignored"));
         return;
     }
     completeOperation(m_gattQueue->inFlightKey());
-    // Every other terminal-success path emits this; a subscribe that happened to
-    // be our last outstanding work reported nothing, and main.cpp waits on it at
-    // exit to know the sleep and charger writes went out. Last, for the same
-    // reason as in onCharacteristicWritten: a consumer reached from a completion
-    // may enqueue, and "drained" must not be claimed ahead of that.
+    // main.cpp waits on this at exit to know the sleep and charger writes went
+    // out. Last, because a consumer reached from a completion may enqueue.
     emitQueueDrainedIfIdle();
 }
 
@@ -776,11 +632,8 @@ void BleTransport::onCharacteristicWritten(const QLowEnergyCharacteristic& c, co
     const bool measured = ownsInFlight(c.uuid())
         && c.uuid() == DE1::Characteristic::WRITE_TO_MMR
         && m_firmwareWriteTiming.acknowledged(value, signalAtNs ? signalAtNs : enteredAt, enteredAt);
-    // Guarded, like completeOperation() below it. An ACK for a write already
-    // abandoned at the clock would otherwise zero the consecutive-failure run and
-    // print "accepting writes again" about a link that is not — and a late ACK is
-    // precisely the pattern of a link that is sick, so the detector would be
-    // defeated by its own evidence.
+    // Guarded: a late ACK for an already-abandoned write is precisely the
+    // pattern of a sick link, and must not zero the consecutive-failure run.
     if (ownsInFlight(c.uuid())) noteWriteSucceeded();
     completeOperation(c.uuid());
     const qint64 releasedAt = measured ? FirmwareWriteTiming::nowNs() : 0;
@@ -820,8 +673,8 @@ bool BleTransport::setupController(const QBluetoothDeviceInfo& device) {
         return false;
     }
 
-    // Use Qt::QueuedConnection for all BLE signals - fixes iOS CoreBluetooth threading
-    // issues where callbacks arrive on CoreBluetooth thread and cause re-entrancy/crash
+    // Queued: on iOS the callbacks arrive on the CoreBluetooth thread and
+    // re-enter or crash.
     auto qc = Qt::QueuedConnection;
     connect(m_controller, &QLowEnergyController::connected,
             this, &BleTransport::onControllerConnected, qc);
@@ -833,17 +686,10 @@ bool BleTransport::setupController(const QBluetoothDeviceInfo& device) {
             this, &BleTransport::onServiceDiscovered, qc);
     connect(m_controller, &QLowEnergyController::discoveryFinished,
             this, &BleTransport::onServiceDiscoveryFinished, qc);
-    // Log all controller state changes for debugging, and synthesize a
-    // disconnected() signal for failed connect attempts.
-    //
-    // Qt's QLowEnergyController::disconnected() signal only fires on a
-    // Connected→Disconnected transition — NOT when a connection attempt fails
-    // (Connecting→Unconnected without ever reaching Connected). Without a
-    // synthesized emission, DE1Device::m_connecting would stick at true
-    // forever after a failed retry, and the reconnect loop (plus the
-    // de1Discovered handler) would bail out every subsequent attempt with
-    // "already connected/connecting". This was the root cause of the
-    // "DE1 reboot → app never reconnects until restarted" bug.
+    // Qt's disconnected() fires only on Connected→Disconnected, NOT when an
+    // attempt fails Connecting→Unconnected. Without the synthesized emission
+    // DE1Device::m_connecting sticks at true and every later attempt bails
+    // out as "already connecting" — the app never reconnects after a DE1 reboot.
     connect(m_controller, &QLowEnergyController::stateChanged, this, [this](QLowEnergyController::ControllerState state) {
         QString stateName;
         switch (state) {
@@ -857,7 +703,6 @@ bool BleTransport::setupController(const QBluetoothDeviceInfo& device) {
         }
         this->log(QString("Controller state: %1").arg(stateName));
 
-        // Connect watchdog: arm while Connecting, disarm on any resolution.
         if (state == QLowEnergyController::ConnectingState) {
             m_connectWatchdogTimer.start();
         } else {
@@ -866,9 +711,6 @@ bool BleTransport::setupController(const QBluetoothDeviceInfo& device) {
 
         if (state == QLowEnergyController::UnconnectedState
             && !m_disconnectedEmittedForAttempt) {
-            // Terminal failure of a connect attempt — Qt won't fire
-            // disconnected() for us, so synthesize it. The flag prevents
-            // double-emission if Qt's native disconnected() also fires.
             m_disconnectedEmittedForAttempt = true;
             this->log("Connection attempt failed — synthesizing disconnected()");
             emit disconnected();
@@ -882,17 +724,11 @@ void BleTransport::setupService() {
     if (!m_service) return;
 
     const QList<QLowEnergyCharacteristic> chars = m_service->characteristics();
-    // One line, not one per characteristic: the set is constant per firmware, so
-    // the per-char form was one line per characteristic of the same answer on
-    // every connect. Every uuid/props pair is still here.
+    // One line, not one per characteristic: the set is constant per firmware.
     //
-    // The count is 18 on a DE1+ running firmware v1358 — the 2026-08-30 SM-X210
-    // session logged 18 "Char 0000a0NN" lines followed by the caller's
-    // "Characteristics ready: 18 registered" (onServiceStateChanged, :722).
-    // Stated as an observation of one
-    // machine rather than a property of the protocol: de1characteristics.h names
-    // only the 13 Decenza uses, so the device exposing more than we name is the
-    // expected case, not a discrepancy.
+    // 18 on a DE1+ running firmware v1358 (2026-08-30 SM-X210 session) — one
+    // machine, not a protocol property. de1characteristics.h names only the 13
+    // Decenza uses, so the device exposing more is expected.
     QStringList summary;
     summary.reserve(chars.size());
     for (const auto& c : chars) {
@@ -905,11 +741,8 @@ void BleTransport::setupService() {
 }
 
 void BleTransport::writeCharacteristic(const QBluetoothUuid& uuid, const QByteArray& data) {
-    // Called only as a queued operation's issue step, and every path out of here
-    // must reach the platform or release the slot. A path that does neither
-    // wedges every device until something else forces a teardown — the failure
-    // mode these early returns were free of only because nothing was waiting on
-    // them.
+    // Called only as a queued operation's issue step: every path out must reach
+    // the platform or release the slot, or every device wedges.
     if (!linkAcceptsGattOperations(uuid, QStringLiteral("write"))) {
         m_gattQueue->noteFailed(this);
         return;
@@ -932,10 +765,6 @@ void BleTransport::flushFirmwareWriteTiming(const QString& reason) {
 
 bool BleTransport::linkAcceptsGattOperations(const QBluetoothUuid& uuid,
                                              const QString& verb) {
-    // One predicate for all three issue callbacks. It used to be open-coded in
-    // writeCharacteristic() only, which is how read and subscribe came to issue
-    // against a link that had gone: the check existed, it just was not where the
-    // other two could reach it.
     if (!m_service || !m_characteristics.contains(uuid)) {
         log(QString("%1(%2) skipped - %3")
                 .arg(verb, uuid.toString().mid(1, 8),
@@ -961,19 +790,14 @@ bool BleTransport::linkAcceptsGattOperations(const QBluetoothUuid& uuid,
 
 void BleTransport::noteWriteAbandoned() {
     ++m_consecutiveWriteFailures;
-    // An abandoned write is the app's earliest evidence that the link is not
-    // working, and on an otherwise idle DE1 it is the ONLY thing that happens
-    // for the next minute — the 60 s MMR keepalive is the sole guaranteed
-    // periodic write. Both episodes in debug-2.log reached this line 22.5 s
-    // before Qt reported the controller Unconnected, and nothing looked at the
-    // link in between.
+    // The earliest evidence the link is not working: on an idle DE1 the 60 s
+    // MMR keepalive is the only guaranteed write. Both episodes in debug-2.log
+    // reached this line 22.5 s before Qt reported the controller Unconnected.
     evaluateLinkLiveness();
     if (m_consecutiveWriteFailures < WRITE_DEAD_LINK_THRESHOLD)
         return;
 
     if (m_writeDeadLinkReported) {
-        // Already reported; restate the run periodically so the log carries how
-        // bad it got, not just that it started. See WRITE_DEAD_LINK_RESTATE.
         if ((m_consecutiveWriteFailures - WRITE_DEAD_LINK_THRESHOLD) % WRITE_DEAD_LINK_RESTATE == 0) {
             warn(QString("DE1 link still not accepting writes: %1 consecutive "
                          "writes abandoned so far.")
@@ -985,18 +809,12 @@ void BleTransport::noteWriteAbandoned() {
     m_writeDeadLinkReported = true;
 
     // Deliberately not corroborated against m_controller->state(). decaid
-    // confirms its equivalent finding with an OS connection-state query and
-    // treats an inconclusive answer as changing nothing
-    // (universal_ble_transport.dart:466-483) — a good rule, but Qt's
-    // QLowEnergyController::state() is not that query. It reports what Qt
-    // believes, and Qt believing the link is up is precisely the condition
-    // being reported here, so reading it could only ever confirm what we
-    // already know. Adding it would look like corroboration while supplying
-    // none.
+    // confirms with an OS connection-state query
+    // (universal_ble_transport.dart:466-483), but Qt's state() reports only
+    // what Qt believes, and Qt believing the link is up is the condition being
+    // reported here.
     //
-    // WARN, and written to stand alone: these logs are read by users and by
-    // their AI assistants, who have no knowledge of this subsystem, so a bare
-    // failure count would be uninterpretable.
+    // Written to stand alone: users and their AI assistants read these logs.
     warn(QString("DE1 link has stopped accepting writes: %1 consecutive writes "
                  "abandoned after exhausting their retries, while the link "
                  "still reports itself connected. Commands sent to the machine "
@@ -1009,29 +827,17 @@ void BleTransport::noteWriteAbandoned() {
 
 bool BleTransport::shouldRecoverAfterAbandonedWrite(qint64 silentMs) {
     // Two independent signals have to agree: a write has just exhausted its
-    // retries (the caller only reaches here on that path), and the DE1 has also
-    // stopped sending. Either alone is weak — writes fail transiently, and a
-    // quiet period is only suspicious against a cadence nobody has measured —
-    // but together they say the link is carrying nothing in either direction.
+    // retries (the only path here), and the DE1 has also stopped sending.
     //
-    // There is deliberately no silence-alone arm and no "leave it alone while
-    // the machine is busy" arm. Both were written and removed. The busy guard
-    // could never release: its input came from MachineState::phaseChanged,
-    // driven by the very notifications being measured, so once the link went
-    // quiet the phase froze and the deferral held forever. The silence-alone
-    // arm was unjustifiable from evidence: it would have run ~5850 times over
-    // the 97.6 h of the log this came from, betting each time on an unmeasured
-    // cadence, while catching neither of the two real episodes that this path
-    // does not already catch.
+    // No "leave it alone while the machine is busy" arm: its input would be
+    // MachineState::phaseChanged, driven by the very notifications being
+    // measured, so once the link went quiet the deferral would hold forever.
     return silentMs > NOTIFICATION_STALE_CORROBORATED_MS;
 }
 
 void BleTransport::evaluateLinkLiveness() {
-    // One teardown per episode: a failing link produces a burst of abandoned
-    // writes, and each one lands here.
     if (m_livenessTeardownStarted) return;
     if (!isConnected()) return;
-    // No baseline yet (never connected, or torn down) — nothing to measure.
     if (!m_notificationLiveness.isValid()) return;
 
     const qint64 silentMs = m_notificationLiveness.elapsed();
@@ -1043,44 +849,29 @@ void BleTransport::evaluateLinkLiveness() {
                  "machine is not receiving commands in this state.")
              .arg(silentMs));
 
-    // Queued, never inline. This runs inside a GATT operation's own failure
-    // callback, and disconnect() tears down the controller the callback is
-    // unwinding from — the same re-entrancy the zombie path in connectToDevice()
-    // avoids by ordering its fault emit after the teardown.
+    // Queued, never inline: this runs inside a GATT operation's failure
+    // callback, and disconnect() tears down the controller it is unwinding from.
     QMetaObject::invokeMethod(this, [this]() {
         if (!isConnected()) {
-            // The platform reported the drop first; its own path owns the
-            // reconnect and starting a second one here would race it. Nothing
-            // was torn down here, so nothing is pending a recovery report.
+            // The platform reported the drop first; its path owns the reconnect.
             log(QStringLiteral("liveness teardown skipped — the link already went "
                                "away on its own"));
             return;
         }
         disconnect();
-        // No "the link recovered" counterpart is logged here. One was written
-        // and removed: DE1Device::connectToDevice() builds a NEW BleTransport
-        // for every reconnect attempt and deleteLater()s this one, so a flag
-        // set on this object could never be read by the instance that actually
-        // reconnects. The reconnect is already visible at INFO through the
-        // ordinary connect path ("DE1 CONNECTED (BLE)").
+        // No recovery line here: DE1Device::connectToDevice() builds a NEW
+        // BleTransport per reconnect, and the reconnect is already at INFO.
         //
-        // Deliberately NO de1LinkFault here. de1LinkFault is wired
-        // unconditionally to ScaleBleTransport::onDe1LinkFault (main.cpp),
-        // which feeds the dual-HIGH scale-priority detector — a latch that
-        // persists across restarts until devices_reset_scale_priority and that
-        // its own comment marks KNOWN OVER-EAGER (#1691: one keepalive
-        // exhaustion latched it on a desktop). Raising a new fault kind off a
-        // threshold whose cadence is unmeasured would let this permanently
-        // demote every scale to BALANCED. The teardown's own disconnected()
-        // drives everything this recovery needs.
+        // Deliberately NO de1LinkFault: it feeds the dual-HIGH scale-priority
+        // latch, which persists across restarts and is KNOWN OVER-EAGER (#1691:
+        // one keepalive exhaustion latched it on a desktop). A threshold on an
+        // unmeasured cadence could permanently demote every scale to BALANCED.
     }, Qt::QueuedConnection);
 }
 
 void BleTransport::noteWriteSucceeded() {
     if (m_writeDeadLinkReported) {
-        // INFO, not DEBUG: this is the other half of a WARN a user has already
-        // seen, and it carries the peak — the number the threshold was derived
-        // from and the one a later reader needs to judge severity.
+        // INFO: the other half of a WARN the user has seen, carrying the peak.
         info(QString("DE1 link is accepting writes again. The run reached %1 "
                      "consecutive abandoned writes before recovering.")
                  .arg(m_consecutiveWriteFailures));
@@ -1132,15 +923,12 @@ BleGattQueue::Operation BleTransport::operationFor(const QBluetoothUuid& key,
     op.requester = this;
     op.key = key;
     op.label = QStringLiteral("%1 %2").arg(verb, key.toString().mid(1, 8));
-    // Named, not positional: both fields are ints, so a swapped pair would
-    // compile clean and turn a 5-retry/500 ms policy into 500 retries.
+    // Named, not positional: both fields are ints.
     op.policy.maxRetries = MAX_WRITE_RETRIES;
     op.policy.retryDelayMs = WRITE_RETRY_DELAY_MS;
     op.connectSetup = m_submittingConnectSetup;
     op.issue = [this, timeoutMs, ownedIssue = std::move(issue)]() {
-        // Armed here rather than by the callers so it covers retries too: the
-        // queue calls ownedIssue() again for each one, and a retry that also goes
-        // unanswered must be bounded exactly like the first attempt.
+        // Armed here so it covers retries too: the queue calls issue again for each.
         m_operationTimeoutTimer.start(timeoutMs);
         ownedIssue();
     };
@@ -1155,16 +943,11 @@ void BleTransport::submitWrite(const QBluetoothUuid& uuid, const QByteArray& dat
         m_operationTimeoutTimer.stop();
         warn(QString("Write FAILED after %1 retries (uuid=%2, %3 bytes)")
                  .arg(MAX_WRITE_RETRIES).arg(uuid.toString().mid(1, 8)).arg(data.size()));
-        // Deliberately no errorOccurred (user-facing): retry exhaustion means
-        // the link is dead and the reconnect ladder takes over — typically
-        // self-healing in seconds. Surfacing it queued stale "Connection Error"
-        // modals behind the screensaver (#1423). Persistent failures still reach
-        // the user via the reconnect path's own errors.
+        // No errorOccurred: the reconnect ladder takes over, and surfacing it
+        // queued stale "Connection Error" modals behind the screensaver (#1423).
         //
-        // Count BEFORE the emit. de1LinkFault runs its consumers synchronously,
-        // and one of them reaching disconnect() would run
-        // forgetWriteFailureState() and zero the counter, so the increment would
-        // restart the episode from 1 on exactly the links that fault hardest.
+        // Count BEFORE the emit: a synchronous de1LinkFault consumer reaching
+        // disconnect() zeroes the counter.
         noteWriteAbandoned();
         flushFirmwareWriteTiming(QStringLiteral("write-abandoned"));
         emit writeAbandoned(uuid, data);
@@ -1178,20 +961,16 @@ void BleTransport::submitWrite(const QBluetoothUuid& uuid, const QByteArray& dat
 }
 
 void BleTransport::submitRead(const QBluetoothUuid& uuid) {
-    // Queued rather than issued, so a read runs after the writes ahead of it.
-    // Issued straight away, a read placed right after a write returns the
-    // pre-write value and defeats read-after-write verification.
+    // Queued, so a read after a write returns the post-write value.
     if (!m_service || !m_characteristics.contains(uuid)) {
         log(QString("read(%1) skipped - %2")
                 .arg(uuid.toString().mid(1, 8), !m_service ? "no service" : "unknown characteristic"));
         return;
     }
     auto op = operationFor(uuid, QStringLiteral("read"), [this, uuid]() {
-        // Re-checked at DISPATCH, not just at submission. Every controller and
-        // service signal here is a Qt::QueuedConnection, so the link can go down
-        // between the two and forget() will not have run yet. Issuing then is the
-        // write-to-a-dead-link path that crashes inside DarwinBTCentralManager
-        // (#1400/#1405), and it would hold the shared slot to the clock.
+        // Re-checked at DISPATCH: the link can go down before the queued
+        // forget() runs, and issuing then crashes inside DarwinBTCentralManager
+        // (#1400/#1405).
         if (!linkAcceptsGattOperations(uuid, QStringLiteral("read"))) {
             m_gattQueue->noteFailed(this);
             return;
@@ -1201,8 +980,7 @@ void BleTransport::submitRead(const QBluetoothUuid& uuid) {
     op.onAbandoned = [this, uuid]() {
         m_operationTimeoutTimer.stop();
         // No de1LinkFault and no writeAbandoned: a lost read leaves a value
-        // unknown, where a lost write leaves the machine holding something other
-        // than what it was told. Different severity, so a different close-out.
+        // unknown; a lost write leaves the machine holding the wrong one.
         warn(QString("Read FAILED after %1 retries (uuid=%2)")
                  .arg(MAX_WRITE_RETRIES).arg(uuid.toString().mid(1, 8)));
         emitQueueDrainedIfIdle();
@@ -1211,28 +989,16 @@ void BleTransport::submitRead(const QBluetoothUuid& uuid) {
 }
 
 bool BleTransport::submitSubscribe(const QBluetoothUuid& uuid, bool required) {
-    // Checked at submission, not at issue: the characteristic map is fully
-    // populated before subscribeAll() runs, so either of these is a permanent
-    // fact about this connection and retrying it five times would only delay
-    // saying so.
-    //
-    // RETURNS FALSE when the stream is permanently unavailable, and
-    // subscribeAll() must stop on a required one. This is not decoration: a
-    // failure found HERE reaches failRequiredStream() before the ready marker
-    // has been submitted, so the forget() it performs drops nothing and the
-    // marker is queued immediately afterwards — the machine reports CONNECTED
-    // with STATE_INFO never enabled, which is #1819 exactly. The abandonment
-    // path below has the opposite ordering and forget() is sufficient there.
+    // Checked at submission, not at issue: the characteristic map is complete
+    // before subscribeAll() runs, so these are permanent facts about this
+    // connection. A failure HERE reaches failRequiredStream() before the ready
+    // marker is queued, so the caller must stop on false or the machine
+    // reports CONNECTED with STATE_INFO never enabled (#1819).
     if (!m_service || !m_characteristics.contains(uuid)) {
-        // Expected during teardown, and a caller subscribing to something this
-        // DE1 does not expose is not a fault of the link. DEBUG, like the
-        // matching guard in submitRead().
+        // DEBUG: expected during teardown, and not a fault of the link.
         log(QString("subscribe(%1) skipped - %2")
                 .arg(uuid.toString().mid(1, 8), !m_service ? "no service" : "unknown characteristic"));
-        // Recorded here as well as on abandonment. The ready marker makes a
-        // POSITIVE statement about which telemetry is live, so a stream that
-        // was skipped rather than abandoned must still appear in the exception
-        // list or that statement is false.
+        // Skipped streams count too, or the ready marker's list is false.
         m_streamsNotEnabled.append(uuid.toString().mid(1, 8));
         if (required) failRequiredStream(uuid);
         return false;
@@ -1246,8 +1012,7 @@ bool BleTransport::submitSubscribe(const QBluetoothUuid& uuid, bool required) {
     }
 
     auto op = operationFor(uuid, QStringLiteral("subscribe"), [this, uuid]() {
-        // Same dispatch-time re-check as read and write. A CCCD enable IS a
-        // write, so the dead-link crash path applies to it in full.
+        // A CCCD enable IS a write, so the dead-link crash path applies.
         if (!linkAcceptsGattOperations(uuid, QStringLiteral("subscribe"))) {
             m_gattQueue->noteFailed(this);
             return;
@@ -1267,10 +1032,7 @@ bool BleTransport::submitSubscribe(const QBluetoothUuid& uuid, bool required) {
 }
 
 void BleTransport::failRequiredStream(const QBluetoothUuid& uuid) {
-    // Written to stand alone: these logs are read by users and by their AI
-    // assistants, who have no knowledge of this subsystem. The failure this
-    // describes is the one #1819 reported — a machine that says CONNECTED and
-    // then does nothing a user can see.
+    // Written to stand alone, for users and their AI assistants (#1819).
     warn(QString("DE1 connection failed: %1 is a stream the machine cannot be "
                  "used without, and notifications for it could not be enabled. "
                  "Without it there is no live chart, no shot detection and no "
@@ -1279,25 +1041,19 @@ void BleTransport::failRequiredStream(const QBluetoothUuid& uuid) {
                  "the Connections page, or over MCP with devices_connect_de1.")
              .arg(uuid.toString().mid(1, 8)));
 
-    // Reaches evaluateBleWedge() via BLEManager, which needs a fault on record
-    // before it will act — a DE1 stuck mid-subscribe with a scale connected is
-    // otherwise caught by nothing.
+    // evaluateBleWedge() needs a fault on record before it will act on a DE1
+    // stuck mid-subscribe with a scale connected.
     emit de1LinkFault(QStringLiteral("subscribe-failed"));
 
-    // Drops everything of ours still queued, which includes the ready marker.
-    // That is how "do not report connected" is expressed: no flag to set, no
-    // flag to forget to clear.
+    // Drops the ready marker with the rest, which is how "do not report
+    // connected" is expressed.
     m_gattQueue->forget(this);
 }
 
 void BleTransport::submitDiscovery() {
-    // Characteristic discovery is not a read or a write, but it occupies the
-    // same radio, and in the #1819 capture it was a peripheral in discovery that
-    // the DE1's rejected CCCD writes ran against. Queueing it on both sides is
-    // what closes that; a queue only one participant submits to orders nothing.
-    //
-    // Keyed by the service, which is what its completion — stateChanged ->
-    // RemoteServiceDiscovered — reports.
+    // Discovery occupies the same radio: in #1819 the DE1's rejected CCCD
+    // writes ran against a peripheral in discovery. Keyed by the service,
+    // which is what RemoteServiceDiscovered reports.
     const QScopedValueRollback<bool> setup(m_submittingConnectSetup, true);
     auto op = operationFor(DE1::SERVICE_UUID, QStringLiteral("discover"), [this]() {
         if (!m_service) {
@@ -1324,8 +1080,6 @@ void BleTransport::submitReadyMarker() {
     op.label = QStringLiteral("de1 ready");
     op.connectSetup = true;
     op.issue = [this]() {
-        // One positive statement of what the machine will actually send. INFO,
-        // because this is the connect narrative a user reads.
         if (m_streamsNotEnabled.isEmpty()) {
             info(QStringLiteral("DE1 telemetry live: state, shot samples, water level, "
                                 "MMR responses, temperatures, calibration replies"));
@@ -1334,9 +1088,8 @@ void BleTransport::submitReadyMarker() {
                          "until the next reconnect")
                      .arg(m_streamsNotEnabled.join(QStringLiteral(", "))));
         }
-        // Baseline the liveness clock here so a link that connects but never
-        // pushes a single notification also ages out and is caught as a zombie
-        // on the next reconnect attempt — not just one that goes quiet later.
+        // Baselined here so a link that never pushes a single notification
+        // also ages out as a zombie.
         m_notificationLiveness.start();
         m_livenessTeardownStarted = false;
         emit connected();

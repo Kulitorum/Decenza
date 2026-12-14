@@ -1,8 +1,8 @@
 #include "core/diagnosticlogging.h"
 #include "profile/de1apptclfields.h"
 
-#include "profile/profile.h"       // profileJsonToDouble / profileJsonToBool
-#include "profile/profilejson.h"   // ProfileJson::enc — the writer's precision policy
+#include "profile/profile.h"
+#include "profile/profilejson.h"
 
 #include <QJsonArray>
 #include <QJsonValue>
@@ -11,15 +11,11 @@
 namespace De1AppTcl {
 
 // The prefix match covers `settings_2c2` as well as `settings_2c`, which is correct:
-// de1app treats `2c2` as a legacy alias and normalises it to `2c` before anything
-// reads the type — on load via `::profile::fix_profile_type` (`de1plus/profile.tcl`,
-// applied into `::settings` in `vars.tcl` ahead of `sync_from_legacy`), and on save
-// via a separate inline check in `vars.tcl`'s save path rather than that same
-// function. de1app's stop-target switches name
-// `settings_2c` alone and so *appear* to say otherwise — they cannot, because `2c2`
-// is normalised away before it reaches them. No profile in de1app, Decenza or Decaid
-// carries the type, so this is a note against re-reading those switches the wrong way,
-// not a live concern.
+// de1app normalises the legacy `2c2` alias to `2c` before anything reads the type —
+// on load via `::profile::fix_profile_type` (`de1plus/profile.tcl`, applied into
+// `::settings` in `vars.tcl` ahead of `sync_from_legacy`), and on save via an inline
+// check in `vars.tcl`. So de1app's stop-target switches naming `settings_2c` alone do
+// not say otherwise. No profile in de1app, Decenza or Decaid carries the type.
 bool isAdvancedType(const QString& profileType)
 {
     return profileType.startsWith(QLatin1String("settings_2c"));
@@ -29,8 +25,7 @@ const QVector<ScalarField>& scalarFields()
 {
     // clang-format off
     static const QVector<ScalarField> kFields = {
-        // --- The four dual-spelled fields. Which spelling wins depends on the
-        // profile type; everything else below reads the same key either way. ---
+        // --- The four dual-spelled fields ---
         { QStringLiteral("target_weight"),
           QStringLiteral("final_desired_shot_weight"),
           QStringLiteral("final_desired_shot_weight_advanced"),
@@ -75,8 +70,8 @@ const QVector<ScalarField>& scalarFields()
 
         // --- de1app's per-profile dose. In profile_vars (vars.tcl:3305), so de1app
         // writes it on every save, but only the Streamline skin populates it
-        // (skins/Streamline/skin.tcl:2550-2556) — which is why none of the 88 shipped
-        // profiles carries one and this went unnoticed. Decenza's equivalent is the
+        // (skins/Streamline/skin.tcl:2550-2556), so none of the 88 shipped profiles
+        // carries one. Decenza's equivalent is the
         // recommended_dose / has_recommended_dose pair; the companion flag cannot be
         // set from this table (readScalar yields a bare double), so it is set in
         // Profile::loadFromTclString.
@@ -142,14 +137,12 @@ const QVector<ScalarField>& scalarFields()
           QStringLiteral("profile_hide"), Kind::Boolean },
         // insert_preinfusion_pause CHANGES THE SHOT in de1app: binary.tcl:880
         // prepends a 2-second pause frame when it is 1
-        // (`set this_profile [concat [list $pause] $this_profile]`, :891). It is
-        // compared, not waved through as unmodelled metadata — dropping it would
-        // make de1app pour one more frame than we do from the same file.
+        // (`set this_profile [concat [list $pause] $this_profile]`, :891), so it is
+        // compared, not waved through as metadata.
         //
         // Decenza carries the flag but does NOT yet implement the pause. All
-        // three stock profiles that have it set it to 0, so nothing diverges
-        // today; a profile that sets it to 1 would. Comparing it is what makes
-        // that visible rather than silent.
+        // three stock profiles that have it set it to 0; a profile that sets it to
+        // 1 would diverge, and comparing it makes that visible.
         { QStringLiteral("insert_preinfusion_pause"), QStringLiteral("insert_preinfusion_pause"),
           QStringLiteral("insert_preinfusion_pause"), Kind::Boolean },
     };
@@ -162,32 +155,24 @@ namespace {
 // Keys whose value is PROSE, and whose bare (unbraced, unquoted) form is therefore
 // read to the end of the line rather than to the first space.
 //
-// This deliberately diverges from Tcl. A profile file is read with `array set`,
-// which treats the whole thing as a flat key/value list, so `profile_title D-Flow / Q`
-// yields profile_title -> "D-Flow" plus a stray "/" -> "Q" (verified with tclsh).
-// de1app never trips this because it braces every multi-word value — all 88 of its
-// profiles do, and zero carry a bare multi-word value at depth 0. Visualizer's `.tcl`
-// export does NOT brace the title, so every multi-word title from that export
-// truncates: "D-Flow / Q" becomes "D-Flow", "Damian's Q" becomes "Damian's".
-//
-// The cost of matching Tcl here is real and one-sided: the profile loses its
-// slash-prefix category and so drops out of its editor group, its filename collides
-// with the next download of the same family, and in DE1APP ITSELF it loses the editor
-// entirely — the dispatch takes the first 8 characters of the title and compares them
-// against the literal "D-Flow /":
+// This deliberately diverges from Tcl. A profile file is read with `array set`, a
+// flat key/value list, so `profile_title D-Flow / Q` yields profile_title -> "D-Flow"
+// plus a stray "/" -> "Q" (verified with tclsh). de1app braces every multi-word value
+// (all 88 of its profiles), but Visualizer's `.tcl` export does NOT brace the title, so
+// "D-Flow / Q" would become "D-Flow". That costs the profile its slash-prefix editor
+// group, collides its filename, and in de1app itself loses the editor: the dispatch
+// compares the title's first 8 characters against the literal "D-Flow /":
 //     set title_test [string range [ifexists ::settings(profile_title)] 0 7]
-// (plugins/D_Flow_Espresso_Profile/plugin.tcl:196-197, in `proc prep`; the same test is
-// repeated inline at :1144-1152). Six characters cannot satisfy it. Decenza's own writer braces properly, so re-saving repairs the file
-// for every app downstream.
+// (plugins/D_Flow_Espresso_Profile/plugin.tcl:196-197, in `proc prep`; repeated inline
+// at :1144-1152). Decenza's own writer braces properly, so re-saving repairs the file.
 //
 // STRICTLY PROSE ONLY. An enum or a code must NOT be added here: `beverage_type` is
 // written bare across the de1app corpus in eight values (espresso x44,
 // tea_portafilter x11, calibrate x5, cleaning x3, pourover x3, filter x2, manual,
-// tea), and reading a malformed line whole would yield an unmatchable string and
-// silently drop a classification that drives tea/pourover handling and travels on to
-// Visualizer and Decaid. For those, first-token truncation is the CORRECT recovery.
-// `original_profile_title` is likewise excluded: Decenza models it nowhere, so
-// including it would put an unhandled key into uncoveredTclKeys().
+// tea), and reading a malformed line whole would yield an unmatchable string that
+// drops the tea/pourover classification. For those, first-token truncation is the
+// CORRECT recovery. `original_profile_title` is excluded too: Decenza models it
+// nowhere, so including it would put an unhandled key into uncoveredTclKeys().
 bool isFreeTextKey(const QString& key)
 {
     return key == QLatin1String("profile_title")
@@ -195,26 +180,17 @@ bool isFreeTextKey(const QString& key)
         || key == QLatin1String("profile_notes");
 }
 
-// NO COMMENT STRIPPING. An earlier revision trimmed a trailing `;#` or ` #` from a
-// bare value on the theory that a hand-edited profile might carry a Tcl comment. It
-// cannot: a profile file is consumed as a flat key/value list (`array set`), where no
-// command is ever parsed, so neither `#` nor `;` has comment syntax anywhere in it.
-// The stripping had no case to serve and one real victim — a profile titled
-// `Blend #3` is written bare by Visualizer (the brace heuristic needs word/space/word
-// and `#` is not a word character) and would have imported as `Blend`, reintroducing
-// the exact truncation this rule exists to prevent.
+// NO COMMENT STRIPPING. A profile file is consumed as a flat key/value list
+// (`array set`), where no command is parsed, so neither `#` nor `;` is comment
+// syntax in it. Visualizer writes a title like `Blend #3` bare (its brace heuristic
+// needs word/space/word), and stripping would import it as `Blend`.
 
 }  // namespace
 
 QList<QPair<QString, QString>> topLevelAssignments(const QString& content)
 {
-    // ONE definition of "a top-level assignment", used by extractValue() and
-    // assignedTclKeys() alike. They used to disagree: assignedTclKeys tracked
-    // brace depth so prose inside profile_notes was not mistaken for a key,
-    // while extractValue searched the raw string and took the first hit in FORM
-    // order (braced, then quoted, then bare) rather than position order. A note
-    // reading "I tested this at maximum_flow 6" therefore beat the profile's own
-    // `maximum_flow 2.5`, and the machine got 6.
+    // Tracking brace depth stops a note reading
+    // "I tested this at maximum_flow 6" beating the profile's own `maximum_flow 2.5`.
     static const QRegularExpression reAssign(
         QStringLiteral("^[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]+(.*)$"));
 
@@ -232,8 +208,7 @@ QList<QPair<QString, QString>> topLevelAssignments(const QString& content)
                 QString rest = m.captured(2).trimmed();
 
                 if (rest.startsWith(QLatin1Char('{'))) {
-                    // A braced value may run past this line (profile_notes,
-                    // advanced_shot). Accumulate until the braces balance.
+                    // May run past this line (profile_notes, advanced_shot).
                     QString buf;
                     int d = 0;
                     qsizetype j = i;
@@ -315,11 +290,9 @@ ScalarRead readScalar(const QString& content, const QString& canonical,
     }
 
     // No table entry for this canonical name. Every caller passes a string
-    // literal, so this is a typo in the reader, not bad input — and it would
-    // otherwise be a silent no-op leaving the member at its constructor
-    // default, which is the exact signature of the drift this file exists to
-    // prevent (espresso_pressure read 9.2 on 23 profiles because 9.2 is the
-    // default, not because any file said so).
+    // literal, so this is a typo in the reader — and a silent no-op would leave
+    // the member at its default, the drift this file exists to prevent
+    // (espresso_pressure read 9.2 on 23 profiles because 9.2 is the default).
     Q_ASSERT_X(false, "De1AppTcl::readScalar", qPrintable(canonical));
     DIAG_WARN(PROFILES, "De1AppTcl") << "readScalar: no table entry for canonical key" << canonical
                << "— value left at the caller's default" << fallback;
@@ -337,7 +310,7 @@ const QStringList& nonScalarTclKeys()
         QStringLiteral("beverage_type"),
         QStringLiteral("read_only"),
         QStringLiteral("advanced_shot"),
-        // Language: preserved verbatim as the JSON `lang` key. Not a scalar.
+        // Preserved verbatim as the JSON `lang` key.
         QStringLiteral("profile_language"),
         // NumberOfPreinfuseFrames. de1app stores a literal here but DERIVES the
         // value during frame generation for simple profiles, so comparing the
@@ -363,9 +336,8 @@ const QStringList& nonScalarTclKeys()
 
         // de1app's save-only bookkeeping. `profile.tcl:658` writes these three
         // alongside profile_vars whenever it saves, so ANY real de1app-authored file
-        // carries them — none of de1app's own 88 shipped profiles do, which is why
-        // they went unnoticed until a genuine third-party export was added to the
-        // corpus (tests/data/malformed_tcl/).
+        // carries them, though none of de1app's own 88 shipped profiles do (a
+        // third-party export is in tests/data/malformed_tcl/).
         //
         // Not modelled, deliberately:
         //   profile_filename        — the storage name, which Decenza derives from the
@@ -477,15 +449,10 @@ QVector<ScalarDiff> compareScalars(const QString& tclContent, const QJsonObject&
         }
 
         if (f.kind == Kind::Boolean) {
-            // Both sides go through profileJsonToBool, and both check `ok`.
-            // Its own contract (profile.h) says a caller COMPARING two values
-            // must check it — "letting an uninterpretable value fall back to a
-            // default is precisely how the parity audit compared "1" against
-            // false and certified them equal". This function IS the parity
-            // audit, and it previously ignored `ok` on the JSON side and used a
-            // second, string-based truthiness rule on the Tcl side. Those two
-            // rules disagreed on real values: "0.0" is true to one, false to
-            // the other.
+            // Both sides go through profileJsonToBool, and both check `ok`, as
+            // its contract (profile.h) requires of a caller COMPARING two values.
+            // Two different truthiness rules disagree on real values: "0.0" is
+            // true to one, false to the other.
             bool tclOk = false, jsonOk = false;
             const bool tclOn  = profileJsonToBool(QJsonValue(raw.trimmed()), false, &tclOk);
             const bool jsonOn = profileJsonToBool(jv, false, &jsonOk);

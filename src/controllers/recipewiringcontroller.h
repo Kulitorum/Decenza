@@ -10,8 +10,8 @@
 // it with synchronous fakes. MainController forwards the recipe/dial Qt signals
 // to these methods and implements the four ports over the real objects.
 //
-// m_applyingRecipe stays on MainController (it guards the activation body,
-// which did not move) and is passed in to the methods that read it.
+// m_applyingRecipe stays on MainController (it guards the activation body) and
+// is passed in to the methods that read it.
 class RecipeWiringController {
 public:
     RecipeWiringController(DialPort& dial, RecipeStorePort& store, LiveStatePort& state,
@@ -45,8 +45,6 @@ public:
 
     // --- Inbound RecipeStorage signals.
 
-    // recipeUpdated: echo-guard decrement (even on a failed stamp), else arm
-    // the edit-refresh flag and re-read.
     void onRecipeUpdated(qint64 recipeId, bool success);
 
     // Request-scoped (web) updates emit these two back to back instead of
@@ -55,15 +53,13 @@ public:
     void onRecipeChangedWithSnapshot(qint64 recipeId, const QVariantMap& recipe);
     void onRecipeChanged(qint64 recipeId);
 
-    // recipeReady: consume the edit-refresh flag, then refresh from the row.
     void onRecipeReady(qint64 recipeId, const QVariantMap& recipe);
 
-    // Dial → recipe write-through, with the equality guard and the self-write
-    // counter increment.
+    // Dial → recipe write-through.
     void stampActiveRecipe(bool applyingRecipe, const QString& field, const QVariant& value);
 
-    // Deactivate-on-ingredient-swap decisions. True iff the caller should
-    // deactivate; the effect stays in MainController::deactivateRecipe().
+    // Deactivate-on-ingredient-swap decisions; the effect stays in
+    // MainController::deactivateRecipe().
     bool shouldDeactivateOnBagChange(bool applyingRecipe) const;
     bool shouldDeactivateOnEquipmentChange(bool applyingRecipe) const;
     bool shouldDeactivateOnProfileChange(const QString& loadedProfileTitle) const;
@@ -77,7 +73,7 @@ public:
         m_pendingRecipeSelfWrites = 0;
         m_refreshDialFromRecipeEdit = false;
     }
-    // Adopt the activated row. Does not emit — applyActivatedRecipe does.
+    // Does not emit — applyActivatedRecipe does.
     void setActiveRecipeCache(const QVariantMap& recipe, qint64 linkedBagId) {
         m_activeRecipe = recipe;
         m_activeRecipe.insert(QStringLiteral("resolvedBagId"), linkedBagId);
@@ -99,8 +95,6 @@ public:
     }
 
 private:
-    // Deactivate if empty/archived/diverged; else update the cache, dose rung
-    // and steam, and on an edit re-seed the brew overrides and grind/rpm.
     void refreshFromRow(qint64 recipeId, const QVariantMap& recipe, bool refreshDial);
 
     DialPort& m_dial;

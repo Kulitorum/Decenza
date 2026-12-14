@@ -37,15 +37,11 @@ void acquireLocked()
     // to g_jService (qtbase/src/corelib/kernel/qjnihelpers.cpp:390-399), as the
     // native-interface docs state outright
     // (qtbase/src/corelib/platform/android/qandroidnativeinterface.cpp:52-54).
+    // g_jActivity is not cleared on pause.
     //
     // That is fine here and needs no workaround: since API 24, getSystemService
     // resolves WIFI_SERVICE through the application context internally, so the
     // old WifiManager-leaks-the-Activity hazard does not apply on our minSdk 28.
-    //
-    // An earlier version of this comment asserted the opposite — "the APPLICATION
-    // context, not the activity", and that the activity is null in the background
-    // (g_jActivity is not cleared on pause). Both were wrong and neither was
-    // sourced. Left recorded because the next reader would otherwise build on it.
     QJniObject context = QNativeInterface::QAndroidApplication::context();
     if (!context.isValid()) {
         if (!g_warned) {
@@ -95,10 +91,9 @@ void acquireLocked()
     lock.callMethod<void>("acquire");
     g_lock = lock;
     g_warned = false;  // a later failure is news again
-    // INFO, not DEBUG. Whether this lock was actually held is the first question
-    // a "browse ran and found nothing" report has to answer, and the connections
-    // views default to minLevel INFO — at DEBUG this line is absent from exactly
-    // the place someone diagnosing that report would look.
+    // INFO, not DEBUG: whether this lock was held is the first question a
+    // "browse found nothing" report asks, and the connections views default to
+    // minLevel INFO.
     NETWORK_INFO_STDERR("MulticastLock", QStringLiteral("acquired"));
 }
 
@@ -123,20 +118,12 @@ Holder::Holder()
 {
     QMutexLocker lock(&g_mutex);
     ++g_holders;
-    // Retry on EVERY Holder while the lock is not held, not just the 0->1 edge.
-    // acquireLocked() has three failure returns, and each leaves g_holders
-    // already non-zero — so an edge-only attempt meant one transient failure
-    // (no context yet at startup, say) left every overlapping Holder running
-    // with the Wi-Fi multicast filter ON until the count drained to zero.
-    //
-    // Overlap is the normal case, not a corner: one scan takes a Holder for the
-    // 15 s browse and one per concurrent A-record probe, and the reconnect
-    // ladder's own WifiScaleDiscovery can add another. So a single early failure
-    // silently disabled multicast for the whole scan — which is the invisible
-    // failure this class exists to close, reappearing one level up.
-    //
-    // acquireLocked() returns immediately when the lock is already valid, so the
-    // repeat call costs a branch in the common case.
+    // Retry on EVERY Holder while the lock is not held, not just the 0->1 edge:
+    // after one transient failure (no context yet at startup, say) an edge-only
+    // attempt would leave every overlapping Holder with the multicast filter ON
+    // until the count drained to zero. Overlap is normal — one scan takes a
+    // Holder for the 15 s browse plus one per concurrent A-record probe, and the
+    // reconnect ladder's WifiScaleDiscovery can add another.
     acquireLocked();
 }
 

@@ -7,17 +7,13 @@
 // offline replay cannot drift from the app.
 namespace Settling {
 
-inline constexpr int SETTLING_WINDOW_SIZE = 6;         // 6-sample circular buffer
+inline constexpr int SETTLING_WINDOW_SIZE = 6;
 inline constexpr double SETTLING_AVG_THRESHOLD = 0.3;  // Max avg drift to declare stable (g)
 inline constexpr int SETTLING_STABLE_MS = 1000;        // How long avg must be stable (ms)
-// Minimum time the stability gate must hold continuously before
-// m_lastCleanSettlingAvg is captured (#1280). Filters out transient
-// gate-fires during noisy/oscillating settles — a single sample whose
-// window avg happens to satisfy the gate must NOT be persisted as a
-// "clean" value to fall back to on cup-removal. 250 ms ≈ 3 consecutive
-// samples at the typical ~100 ms scale cadence; shorter than
-// SETTLING_STABLE_MS so the fallback still applies to a 700 ms plateau
-// (Mark's #1280 case) without waiting for full settlement.
+// How long the stability gate must hold before m_lastCleanSettlingAvg is captured
+// (#1280), so one sample that satisfies it in a noisy settle is not kept as the
+// cup-removal fallback. 250 ms ≈ 3 samples at the ~100 ms scale cadence; shorter than
+// SETTLING_STABLE_MS so it still covers a 700 ms plateau (Mark's #1280 case).
 inline constexpr int SETTLING_CLEAN_CAPTURE_MS = 250;
 // Drip limits, measured from the settle base (below). On 362 undisturbed tablet shots
 // (Oct 2026) drip after settling started, divided by the flow at the stop, was p99

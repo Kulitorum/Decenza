@@ -57,7 +57,7 @@ PortalController::PortalController(BelkaPortalDevice* device, SettingsHardware* 
             device->setExtractionActive(false);
             model->markPortalGap();
         }
-        // Refill counted as busy once stranded PORTAL after link loss; isOperating() excludes it.
+        // isOperating() excludes Refill; counting it as busy strands PORTAL after link loss.
         device->setMachineBusy(machine->isOperating());
     };
     connect(machine, &MachineState::phaseChanged, this, updateMachine);

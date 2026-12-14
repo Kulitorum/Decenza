@@ -342,7 +342,7 @@ private slots:
         QSignalSpy cupSpy(&wp, &WeightProcessor::untaredCupDetected);
 
         // Some scales alternate a loaded reading with a near-zero one (documented
-        // at weightprocessor.cpp:103-109, "e.g. 200, 0, 200, 0"). Each real zero
+        // at weightprocessor.cpp:125-126, "200, 0, 200, 0"). Each real zero
         // is a big-enough step to get spike-rejected (so m_lastRawWeight is never
         // updated to it), and the next stale-cached high reading is then accepted
         // normally — so a naive streak counter that only resets on a qualifying

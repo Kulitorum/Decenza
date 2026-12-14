@@ -16,7 +16,6 @@ struct SteamPitcherSnapshot {
     static bool parse(const QJsonObject& object, SteamPitcherSnapshot* snapshot,
                       QString* error = nullptr);
 
-    // Project native settings data to the stable, read-only remote schema.
     // Invalid optional user-preset fields are omitted while the row itself is
     // retained, so this does not fabricate values or shift selection indexes.
     static SteamPitcherSnapshot project(const QVariantList& presets, int selectedIndex);

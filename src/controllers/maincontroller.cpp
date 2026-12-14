@@ -92,19 +92,16 @@
 #include <QTimer>
 
 // ShotSettings drift: the DE1 reporting back something other than what we
-// commanded, and the resend ladder that answers it. Aliased rather than typing
-// the tag at each of the seven sites — one misspelling in a file this size is
-// invisible, and the line it produces is silently absent from every
-// [DE1][SettingsDrift] search. See LOGGING.md, "Alias the macro, never copy its
-// body".
+// commanded, and the resend ladder that answers it. Aliased so a misspelt tag
+// cannot drop a line from [DE1][SettingsDrift] searches. See LOGGING.md, "Alias
+// the macro, never copy its body".
 #define DRIFT_LOG(msg)  DE1_LOG_TAGGED("SettingsDrift", msg)
 #define DRIFT_INFO(msg) DE1_INFO_TAGGED("SettingsDrift", msg)
 #define DRIFT_WARN(msg) DE1_WARN_TAGGED("SettingsDrift", msg)
 
 // Collapse key for the drift ladder's terminal WARN — see
-// MainController::m_driftGiveUpLog. A constant rather than the line's text: the
-// text embeds the resend count, so keying on it would open a run per count
-// value and close none of them.
+// MainController::m_driftGiveUpLog. A constant, not the line's text, which
+// embeds the resend count.
 namespace {
 QJsonObject parseHotWaterBlock(const QString& json);
 QString compactJson(const QJsonObject& object);
@@ -149,8 +146,6 @@ MainController::MainController(QNetworkAccessManager* networkManager,
                                ProfileStorage* profileStorage,
                                QObject* parent)
     : QObject(parent)
-    // Order matches the declaration order in the header; members are always
-    // initialised in declaration order regardless of how they are listed here.
     , m_networkManager(networkManager)
     , m_settings(settings)
     , m_device(device)
@@ -167,9 +162,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     }
 
     // The one place the steam-heater target is decided. Created before
-    // ProfileManager because ProfileManager resolves through it too — a second,
-    // drifted copy of this rule inside uploadCurrentProfile() is what made a
-    // recipe activation's heater state get silently overwritten.
+    // ProfileManager because ProfileManager resolves through it too.
     m_steamHeaterPolicy = new SteamHeaterPolicy(m_settings, this);
     connect(this, &MainController::activeRecipeChanged, this, [this] {
         m_steamHeaterPolicy->setActiveRecipe(m_recipeWiring.activeRecipe());
@@ -187,16 +180,10 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     // Every one of these can flip the answer: the two settings, the transient
     // flag, and which pitcher is effective.
     //
-    // The push belongs HERE, on the change, not at each writer. Every caller
-    // that stored one of these settings had to remember to call
-    // applySteamSettings() afterwards, and the ones that forgot were invisible:
-    // the QML switches remembered, the MCP settings_set never did, so setting
-    // the steam temperature over MCP moved the number on screen and left the
-    // boiler on its old target until something unrelated happened to write. Now
-    // no writer has to remember — MCP, the web UI, a settings import and QML all
-    // reach the machine by the same route. The BLE layer dedups an unchanged
-    // payload, so the redundant pushes from paths that DO still call
-    // applySteamSettings() cost nothing on the wire.
+    // The push belongs HERE, on the change, not at each writer, so MCP, the web
+    // UI, a settings import and QML all reach the machine without having to
+    // remember applySteamSettings(). The BLE layer dedups an unchanged payload,
+    // so redundant pushes cost nothing on the wire.
     for (auto signal : {&SettingsBrew::keepWarmWhenIdleChanged,
                         &SettingsBrew::letRecipeDecideChanged,
                         &SettingsBrew::steamDisabledChanged,
@@ -213,7 +200,6 @@ MainController::MainController(QNetworkAccessManager* networkManager,
         });
     }
 
-    // Create ProfileManager — owns all profile lifecycle operations
     m_profileManager = new ProfileManager(m_settings, m_device, m_machineState, m_profileStorage,
                                           m_steamHeaterPolicy, this);
 
@@ -273,9 +259,6 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             m_device->requestIdle();
     });
 
-    // Create LiveSteamCoach — local, real-time during-steam coaching cues. It
-    // subscribes itself to MachineState phase/shot-time changes and reads the
-    // target steam duration from Settings; no AI/network/DB in the hot path.
     m_liveSteamCoach = new LiveSteamCoach(m_machineState, m_settings, this);
     connect(m_preparation, &PreparationState::changed, this, [this] {
         if (m_liveSteamCoach && m_preparation)
@@ -283,30 +266,25 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     });
     m_liveSteamCoach->setDurationMilkDerived(m_preparation->steamTimeoutScaled());
 
-    // Connect to shot sample updates
     if (m_device) {
         connect(m_device, &DE1Device::shotSampleReceived,
                 this, &MainController::onShotSampleReceived);
 
-        // Apply user settings immediately after device sends its initial (hardcoded) settings.
-        // BleTransport's FIFO queue guarantees our writes follow the initial writes.
+        // BleTransport's FIFO queue guarantees these writes follow the device's
+        // initial (hardcoded) settings.
         connect(m_device, &DE1Device::initialSettingsComplete,
                 this, &MainController::applyAllSettings);
 
-        // Verify that the DE1 stored what we commanded. Fires on every
-        // SHOT_SETTINGS indication from the DE1 (the characteristic is
-        // subscribed in BleTransport::subscribeAll()) and on the one-time
-        // read issued by subscribeAll() at connect time.
+        // Fires on every SHOT_SETTINGS indication (subscribed in
+        // BleTransport::subscribeAll()) and on its one-time read at connect.
         connect(m_device, &DE1Device::shotSettingsReported,
                 this, &MainController::onShotSettingsReported);
     }
-    // Send water refill level to machine when setting changes
     if (m_settings && m_device) {
         connect(m_settings->app(), &SettingsApp::waterRefillPointChanged,
                 this, &MainController::applyWaterRefillLevel);
     }
 
-    // Apply refill kit override when setting changes or when kit detection completes.
     // Kit state also gates the effective refill level (see applyWaterRefillLevel), so
     // re-send the refill level on those transitions too.
     if (m_settings && m_device) {
@@ -320,7 +298,6 @@ MainController::MainController(QNetworkAccessManager* networkManager,
                 this, &MainController::applyWaterRefillLevel);
     }
 
-    // Apply flow calibration multiplier when setting changes
     if (m_settings && m_device) {
         connect(m_settings->calibration(), &SettingsCalibration::flowCalibrationMultiplierChanged,
                 this, &MainController::applyFlowCalibration);
@@ -329,7 +306,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
         connect(m_settings->calibration(), &SettingsCalibration::perProfileFlowCalibrationChanged,
                 this, &MainController::applyFlowCalibration);
     }
-    // Apply heater tweaks when any calibration setting changes (debounced to avoid BLE flood)
+    // Debounced to avoid a BLE flood.
     m_heaterTweaksTimer.setSingleShot(true);
     m_heaterTweaksTimer.setInterval(300);
     connect(&m_heaterTweaksTimer, &QTimer::timeout, this, &MainController::applyHeaterTweaks);
@@ -345,7 +322,6 @@ MainController::MainController(QNetworkAccessManager* networkManager,
         connect(hw, &SettingsHardware::steamTwoTapStopChanged, this, startHeaterTimer);
         connect(hw, &SettingsHardware::fanThresholdChanged, this, startHeaterTimer);
     }
-    // Connect to machine state events
     if (m_machineState) {
         const auto reviewOperationKind = [this] {
             using Phase = MachineState::Phase;
@@ -393,9 +369,8 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             // aligned across mixed machine operations.
             m_endedEspressoOperations.enqueue(ended);
         });
-        // Note: shotEnded -> onShotEnded is NOT connected here.
-        // Instead, ShotTimingController::shotProcessingReady -> onShotEnded is connected in main.cpp
-        // This ensures shot processing waits for SAW settling if needed.
+        // shotEnded -> onShotEnded is NOT connected here: main.cpp connects
+        // ShotTimingController::shotProcessingReady instead, so processing waits for SAW settling.
         // Move the already-latched token into the processing queue before
         // ShotTimingController handles the same direct signal. SAW completion
         // can be delayed until a later shot starts, so these queues preserve
@@ -428,8 +403,6 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             }
         });
 
-        // Clear temporary steam disable when machine goes to sleep or disconnects
-        // so it resets to normal behavior on next wake/reconnect
         connect(m_machineState, &MachineState::phaseChanged, this, [this]() {
             auto phase = m_machineState->phase();
             const int previousPhase = m_lastPhaseForSteam;
@@ -438,12 +411,9 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             const bool dormant = phase == MachineState::Phase::Sleep
                               || phase == MachineState::Phase::Disconnected;
             if (dormant) {
-                // A descale hold outranks this. The hold exists to keep the steam boiler
-                // cooling towards 60 °C, and that wait routinely spans an auto-sleep: the
-                // phase is Idle while waiting, so the sleep countdown runs and the machine
-                // sleeps mid-cool-down. Clearing the veto here — and then re-asserting the
-                // resolved target on wake, below — put the boiler back on heat in exactly
-                // the scenario the hold was built for.
+                // A descale hold outranks this: its wait for the boiler to cool to 60 °C
+                // routinely spans an auto-sleep, and clearing the veto here (then
+                // re-asserting on wake, below) would put the boiler back on heat.
                 if (m_settings && m_settings->brew()->steamDisabled() && !m_descaleHeaterHold) {
                     DIAG_DEBUG(APP, "MainController") << "Machine entering" << m_machineState->phaseString() << "- clearing temporary steamDisabled flag";
                     m_settings->brew()->setSteamDisabled(false);
@@ -457,25 +427,15 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             }
 
             // Coming BACK from dormant — waking, or connecting for the first
-            // time this run — re-assert the resolved target.
+            // time this run — re-assert the resolved target. The block above
+            // clears the transient veto and sends nothing, so without this the
+            // machine keeps whatever it was last told (e.g. 0 from a persisted
+            // steamDisabled).
             //
-            // The block above clears the transient veto and sends nothing, so
-            // without this the machine keeps whatever it was last told. Observed
-            // on a simulated DE1: the app launched with a persisted
-            // steamDisabled, pushed TargetSteamTemp=0, then cleared the flag on
-            // the Disconnected→connected transition and never re-sent — leaving
-            // a boiler commanded off while every setting said it should be warm,
-            // and the settings screen reading "Current: 0°C" instead of "Off"
-            // because the RESOLVED state was (correctly) on.
-            //
-            // "Never seen a phase yet" (-1) counts as dormant, and that is the
-            // STARTUP case, not an edge case: nothing else pushes ShotSettings
-            // when a machine first becomes live. The profile upload used to
-            // carry the steam target along by accident, but it runs before the
-            // device is connected — in simulator mode the log shows loadProfile
-            // ahead of "Simulated DE1 attached" — so its write is dropped and
-            // never retried. Verified on a running simulated DE1: every input
-            // said warm/160 while the machine sat at 0 from launch.
+            // "Never seen a phase yet" (-1) counts as dormant: that is STARTUP,
+            // and nothing else pushes ShotSettings when a machine first becomes
+            // live — the profile upload runs before the device is connected, so
+            // its write is dropped.
             const bool wasDormant = previousPhase < 0
                                  || previousPhase == static_cast<int>(MachineState::Phase::Sleep)
                                  || previousPhase == static_cast<int>(MachineState::Phase::Disconnected);
@@ -518,7 +478,6 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             }
         });
     }
-    // Create visualizer uploader and importer
     m_visualizer = new VisualizerUploader(m_networkManager, m_settings, this);
     m_visualizer->setDevice(m_device);
     m_visualizerImporter = new VisualizerImporter(m_networkManager, this, m_settings, this);
@@ -526,12 +485,9 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     m_communitySettings = new CommunitySettingsClient(m_networkManager, m_settings, this);
     m_decentAccount = new DecentAccount(m_networkManager, m_settings->decent(), this);
 
-    // Create shot history storage and comparison model
     m_shotHistory = new ShotHistoryStorage(this);
     m_shotHistory->initialize();
-    // Mirror the startup-seeded latest-shot id (initialize() reads MAX(id))
-    // so QML's MainController.lastSavedShotId is valid across restarts —
-    // no emit needed: QML bindings haven't been created yet.
+    // No emit: QML bindings haven't been created yet.
     m_lastSavedShotId = m_shotHistory->lastSavedShotId();
     m_shotReviewBaselines = ShotReviewBaselines(m_lastSavedShotId);
     connect(m_shotHistory, &QObject::destroyed, this, [this]() { m_savingShot = false; });
@@ -585,10 +541,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
         if (m_shotHistory->isReady()) m_shotUploads->resumeMissingRuns();
     });
 
-    // profile-usage-history: ProfileManager owns the usage data (profileUsage,
-    // fed to the picker and usage-mode favorites resort); ShotHistoryStorage
-    // owns the threaded query. Refreshed at startup (here) and after every
-    // shot save, per the spec.
+    // profile-usage-history: refreshed at startup and after every shot save.
     connect(m_shotHistory, &ShotHistoryStorage::profileUsageReady,
             m_profileManager, &ProfileManager::setProfileUsage);
     connect(m_shotHistory, &ShotHistoryStorage::shotSaved, this, [this](qint64) {
@@ -596,21 +549,17 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     });
     m_shotHistory->requestProfileUsage();
 
-    // Coffee bag storage shares the shot history database (coffee_bags
-    // table, created by initialize() above).
+    // coffee_bags is created by m_shotHistory->initialize() above.
     m_bagStorage = new CoffeeBagStorage(this);
     m_bagStorage->initialize(m_shotHistory->databasePath());
     m_settings->dye()->setBagStorage(m_bagStorage);
 
-    // Equipment storage shares the same database (equipment_packages +
-    // equipment_items tables, created by initialize() above). The active package is
-    // dye/activeEquipmentId.
+    // Its tables are created by m_shotHistory->initialize() above.
     m_equipmentStorage = new EquipmentStorage(this);
     m_equipmentStorage->initialize(m_shotHistory->databasePath());
     m_settings->dye()->setEquipmentStorage(m_equipmentStorage);
 
 
-    // Recipe storage shares the same database (recipes table).
     // Wired BEFORE the clearBrewOverrides connection below on purpose: the
     // deactivate-on-bag-swap watcher inside must see the swap first, so the
     // override reset that follows a bag change cannot be stamped onto a
@@ -620,14 +569,12 @@ MainController::MainController(QNetworkAccessManager* networkManager,
         return m_profileManager->recipeBrewDefaultsSnapshot();
     });
     m_recipeStorage->initialize(m_shotHistory->databasePath());
-    // The deferred temp-offset conversion must be queued on the
-    // serialized recipe worker BEFORE setupRecipeConnections() — whose tail
-    // enqueues the startup active-recipe restore read — so that read (and
-    // every later one; the worker is FIFO) sees converted values. Queued
-    // after, the first post-upgrade launch would cache the active recipe
-    // with tempOffsetC 0 and paint its designed temperature as a phantom
-    // override for a whole session. ProfileManager scanned its catalog in
-    // its constructor, so the title→temperature snapshot is ready.
+    // The deferred temp-offset conversion must be queued on the FIFO recipe
+    // worker BEFORE setupRecipeConnections(), whose tail enqueues the startup
+    // active-recipe restore read, so that read sees converted values (else the
+    // designed temperature shows as a phantom override for a session).
+    // ProfileManager scanned its catalog in its constructor, so the
+    // title→temperature snapshot is ready.
     requestRecipeTempOffsetConversion();
     setupRecipeConnections();
 
@@ -637,8 +584,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     // SettingsDye when the bag loads). Loading a favorite or historical shot
     // is NOT affected: applyLoadedShotMetadata re-applies that shot's saved
     // overrides AFTER the bag change (this is a synchronous direct
-    // connection), so the loaded settings win. Connected here — after the
-    // startup migration adoption above — so adoption doesn't reset anything.
+    // connection), so the loaded settings win.
     connect(m_settings->dye(), &SettingsDye::activeBagIdChanged, this, [this]() {
         if (m_profileManager && !m_applyingShotReview)
             m_profileManager->clearBrewOverrides();
@@ -652,38 +598,27 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     // mode is "none" leaves the brew at the profile default the clear set.
     //
     // This walks the FULL ladder (recipe -> bag -> profile) rather than just
-    // vetoing the bag while a recipe is active. The veto looked equivalent
-    // and was not: the activeBagIdChanged clear above has already wiped the
-    // session anchor by the time this runs, so declining to re-arm doesn't
-    // leave the recipe's anchor standing — it leaves NOTHING standing, and
-    // targetWeight() drops to the profile while every surface keeps
-    // rendering the recipe's ratio (activeBaselineYieldMode reads the recipe
-    // row, not the session). Whatever this handler declines to arm, the
-    // clear has already taken away.
+    // vetoing the bag while a recipe is active: the activeBagIdChanged clear
+    // above has already wiped the session anchor, so whatever this handler
+    // declines to arm is gone, and targetWeight() would drop to the profile
+    // while every surface still renders the recipe's ratio.
     //
-    // A bean-linked recipe deactivates on the bag change (the
-    // activeBagIdChanged handler below) before this fires, so it lands in
-    // the no-recipe branch. The recipe branches below are what a recipe with
-    // NO bean link needs — it survives the switch and must keep its anchor —
-    // and what the spec's "recipe mode none falls through to the bag" rung
-    // needs.
+    // A bean-linked recipe deactivates on the bag change before this fires,
+    // so it lands in the no-recipe branch. The recipe branches serve a recipe
+    // with NO bean link, and the spec's "recipe mode none falls through to the
+    // bag" rung.
     connect(m_settings->dye(), &SettingsDye::activeBagYieldSpecApplied, this,
             [this](double value, const QString& mode) {
         if (!m_settings || !m_settings->brew())
             return;
         if (m_settings->dye()->activeRecipeId() >= 0) {
             if (m_recipeWiring.activeRecipe().isEmpty()) {
-                // A recipe is active BY ID but its row hasn't arrived yet.
-                // This is STARTUP, not a bean switch: the bag read and the
-                // recipe read are separate async workers and the bag's is
-                // enqueued first, so this handler routinely runs before the
-                // recipe cache exists. The ladder can't be walked without its
-                // top rung — and crucially, unlike a bean switch, nothing has
-                // cleared the session anchor here: it was restored from
-                // settings and already IS the recipe's. Arming the bag's over
-                // it would silently demote a ratio recipe to its bean's grams
-                // on every launch. Leave it standing; the recipe's own load
-                // path owns re-seeding.
+                // A recipe is active BY ID but its row hasn't arrived yet:
+                // STARTUP, where the bag's async read is enqueued before the
+                // recipe's. Nothing has cleared the session anchor — restored
+                // from settings, it already IS the recipe's — so arming the
+                // bag's would demote a ratio recipe to its bean's grams on
+                // every launch. The recipe's own load path owns re-seeding.
                 return;
             }
             const QString recipeMode =
@@ -712,12 +647,8 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     // bag and persist the remote ids back onto it.
     m_visualizer->setLocalDbPath(m_shotHistory->databasePath());
 
-    // Push a bag edit to its already-synced Visualizer bag, gated on the SAME
-    // toggle as shot metadata updates (bag sync follows shot sync). The signal
-    // fires only when a Visualizer-stored field changed (CoffeeBagStorage owns
-    // that test); updateBagOnVisualizer additionally no-ops for an account
-    // without Coffee Management and for a bag with no visualizerBagId. Create/link still rides auto-upload via
-    // the post-upload sync chain — this handles the edit-an-existing-bag case.
+    // Gated on the SAME toggle as shot metadata updates (bag sync follows shot
+    // sync). Create/link rides the post-upload sync chain instead.
     connect(m_bagStorage, &CoffeeBagStorage::bagVisualizerFieldsChanged, this,
             [this](qint64 bagId) {
         if (m_visualizer && m_settings && m_settings->visualizer()->visualizerActive()
@@ -725,13 +656,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             m_visualizer->updateBagOnVisualizer(bagId);
     });
 
-    // Authoritative C++ writeback: a successful Visualizer upload
-    // persists its returned id to the originating local shot row here,
-    // independent of any UI page. (Previously only a transient
-    // PostShotReviewPage handler did this, so uploads
-    // silently went unrecorded when the review page was disabled,
-    // auto-closed, or navigated away before the ~1s round-trip — see
-    // OpenSpec change persist-visualizer-id-in-controller.)
+    // Here, independent of any UI page (persist-visualizer-id-in-controller).
     connect(m_visualizer, &VisualizerUploader::uploadSucceededForShot, this,
             [this](qint64 dbShotId, const QString& visualizerId, const QString& url, qint64 seq, qint64 valuesId) {
         if (dbShotId <= 0 || visualizerId.isEmpty()) {
@@ -781,11 +706,9 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     });
 
     // A pass ignores re-entry while it runs, so a bag unlinked mid-pass leaves
-    // its shots flagged but unseen by the snapshot already draining. Re-draining
-    // on completion picks them up now instead of at the next bag change or
-    // launch. Terminates because repairShotBeans emits nothing for an empty
-    // snapshot AND clears the flag it is gated on — both halves are needed, and
-    // both live there, not here.
+    // its shots flagged but unseen by the snapshot already draining; re-drain on
+    // completion. Terminates because repairShotBeans emits nothing for an empty
+    // snapshot AND clears the flag it is gated on.
     connect(m_visualizer, &VisualizerUploader::beanRepairFinished, this, [this](int, bool) {
         if (m_visualizer && m_visualizer->beanRepairMissedWork())
             processVisualizerBeanRepair();
@@ -802,34 +725,26 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     connect(m_bagStorage, &CoffeeBagStorage::bagsChanged, this,
             [this]() { processVisualizerBeanRepair(); });
 
-    // Create shot importer for importing .shot files from DE1 app
     m_shotImporter = new ShotImporter(m_shotHistory, this);
 
-    // Create profile converter for batch converting DE1 app profiles
     m_profileConverter = new ProfileConverter(this);
 
-    // Create profile importer for importing profiles from DE1 tablet
     m_profileImporter = new ProfileImporter(this, settings, this);
 
     m_shotComparison = new ShotComparisonModel(this);
     m_shotComparison->setStorage(m_shotHistory);
 
-    // Create debug logger for shot diagnostics
-    // It captures all qDebug/qWarning/etc. output during shot extraction
     m_shotDebugLogger = new ShotDebugLogger(this);
-    // Create shot server for remote access to shot data
     m_shotServer = new ShotServer(m_shotHistory, m_device, this);
     m_shotServer->setSettings(m_settings);
     m_shotServer->setProfileStorage(m_profileStorage);
     if (m_settings) {
         m_shotServer->setPort(m_settings->network()->shotServerPort());
 
-        // Start server if enabled in settings
         if (m_settings->network()->shotServerEnabled()) {
             m_shotServer->start();
         }
 
-        // React to settings changes
         connect(m_settings->network(), &SettingsNetwork::shotServerEnabledChanged, this, [this]() {
             if (m_settings->network()->shotServerEnabled()) {
                 m_shotServer->start();
@@ -858,24 +773,18 @@ MainController::MainController(QNetworkAccessManager* networkManager,
         });
     }
 
-    // Set MachineState on ShotServer for home automation API
     m_shotServer->setMachineState(m_machineState);
     // MainController for the recipes/bags/equipment web surfaces (add-recipes)
     m_shotServer->setMainController(this);
 
-    // Create MQTT client for home automation
     m_mqttClient = new MqttClient(m_device, m_machineState, m_settings, m_settings->mqtt(), this);
-
-    // Pass MainController reference for shot history access
     m_mqttClient->setMainController(this);
 
-    // Handle profile selection via MQTT
     connect(m_mqttClient, &MqttClient::profileSelectRequested, this, [this](const QString& profileName) {
         DIAG_DEBUG(NETWORK, "MainController") << "MQTT profile selection requested:" << profileName;
         m_profileManager->loadProfile(profileName);
     });
 
-    // Update MQTT with current profile when it changes
     connect(m_profileManager, &ProfileManager::currentProfileChanged, this, [this]() {
         if (m_mqttClient) {
             m_mqttClient->setCurrentProfile(m_profileManager->currentProfile().title());
@@ -886,7 +795,6 @@ MainController::MainController(QNetworkAccessManager* networkManager,
         }
     });
 
-    // Steam on/off commands
     connect(m_mqttClient, &MqttClient::steamOnRequested, this, [this]() {
         startSteamHeating(QStringLiteral("mqtt-steam-on"));
     });
@@ -1018,7 +926,6 @@ MainController::MainController(QNetworkAccessManager* networkManager,
                 m_mqttClient->setLastShot(last);
             });
 
-    // Steam settings changes -> republish state
     connect(m_settings->brew(), &SettingsBrew::steamDisabledChanged, m_mqttClient, &MqttClient::onSteamSettingsChanged);
     connect(m_settings->brew(), &SettingsBrew::keepWarmWhenIdleChanged, m_mqttClient, &MqttClient::onSteamSettingsChanged);
     connect(m_settings->brew(), &SettingsBrew::letRecipeDecideChanged, m_mqttClient, &MqttClient::onSteamSettingsChanged);
@@ -1044,7 +951,6 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     // loads changes the id without activeRecipeChanged.
     connect(m_settings->dye(), &SettingsDye::activeRecipeIdChanged, this, &MainController::brewBaselineChanged);
 
-    // Auto-connect MQTT if enabled
     if (m_settings && m_settings->mqtt()->mqttEnabled() && !m_settings->mqtt()->mqttBrokerHost().isEmpty()) {
         // Deferred call ensures construction completes first.
         // MQTT connects to an external broker over TCP — no BLE dependency.
@@ -1055,18 +961,16 @@ MainController::MainController(QNetworkAccessManager* networkManager,
         }, Qt::QueuedConnection);
     }
 
-    // Initialize location provider and shot reporter for decenza.coffee shot map
+    // For the decenza.coffee shot map.
     m_locationProvider = new LocationProvider(m_networkManager, this);
     m_shotReporter = new ShotReporter(m_networkManager, m_settings, m_locationProvider, this);
 
     m_locationProvider->startPositioning();
 
-    // Request location update if shot reporting is enabled
     if (m_settings && m_settings->value("shotmap/enabled", false).toBool()) {
         m_locationProvider->requestUpdate();
     }
 
-    // Initialize update checker
     m_updateChecker = new UpdateChecker(m_networkManager, m_settings, this);
     m_hdsFirmwareUpdate = new HdsFirmwareUpdateController(m_networkManager, this);
 
@@ -1081,9 +985,6 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     connect(m_updateChecker, &UpdateChecker::periodicCheckTriggered,
             m_difluidFirmwareUpdate, &DiFluidFirmwareUpdateController::checkForUpdates);
 
-    // Initialize DE1 firmware update pipeline. FirmwareUpdater is wired to
-    // DE1Device for BLE writes, to MachineState for the precondition gate,
-    // and exposes a QProperty for QML.
     m_firmwareAssetCache = new DE1::Firmware::FirmwareAssetCache(this);
     if (m_settings) {
         m_firmwareAssetCache->setChannel(m_settings->app()->firmwareEarlyAccess()
@@ -1095,13 +996,9 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             m_firmwareAssetCache->setChannel(m_settings->app()->firmwareEarlyAccess()
                 ? DE1::Firmware::FirmwareAssetCache::Channel::EarlyAccess
                 : DE1::Firmware::FirmwareAssetCache::Channel::Stable);
-            // Re-check immediately so the UI reflects the new channel's
-            // available version without waiting for the weekly poll.
-            // dismissLingeringFailure() wipes any stale Failed state from a
-            // prior check (e.g. a transient network error in the weekly
-            // auto-check) so the "Update failed" error strip doesn't briefly
-            // re-render beneath the channel toggle while the new check
-            // resolves.
+            // Re-check immediately for the new channel. dismissLingeringFailure()
+            // first, so a stale Failed state from a prior check doesn't flash
+            // the "Update failed" strip while the new check resolves.
             if (m_firmwareUpdater) {
                 m_firmwareUpdater->dismissLingeringFailure();
                 m_firmwareUpdater->checkForUpdate();
@@ -1126,10 +1023,8 @@ MainController::MainController(QNetworkAccessManager* networkManager,
                 return false;
         }
     });
-    // Auto-check cadence: startup (30 s after construction) + weekly
-    // thereafter. firmware/lastCheckedAt in QSettings persists the last
-    // check so a user who relaunches the app daily doesn't re-check on
-    // every launch.
+    // firmware/lastCheckedAt persists so a daily relaunch doesn't re-check
+    // on every launch.
     const qint64 nowSec = QDateTime::currentSecsSinceEpoch();
     const qint64 lastCheckedAt = m_settings
         ? m_settings->value("firmware/lastCheckedAt", 0).toLongLong() : 0;
@@ -1153,13 +1048,11 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     });
     m_firmwareCheckTimer->start();
 
-    // Create data migration client for importing from other devices
     m_dataMigration = new DataMigrationClient(m_networkManager, this);
     m_dataMigration->setSettings(m_settings);
     m_dataMigration->setProfileStorage(m_profileStorage);
     m_dataMigration->setShotHistoryStorage(m_shotHistory);
 
-    // Connect ProfileManager's profileUploadBlocked to ShotDebugLogger
     connect(m_profileManager, &ProfileManager::profileUploadBlocked, this, [this](const QString& phaseString, const QString& stackTrace) {
         if (m_shotDebugLogger) {
             m_shotDebugLogger->logInfo(QString("BLOCKED uploadCurrentProfile() during %1\n%2")
@@ -1169,20 +1062,16 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     });
 
     // Re-run the temp-offset conversion after any import that can land
-    // legacy-source rows (the startup pass ran before setupRecipeConnections,
-    // see the constructor's storage block). A device transfer imports profile
-    // FILES too, and this C++ connect fires before the QML page's
-    // onImportComplete → ProfileManager.refreshProfiles() — so rescan the
-    // catalog HERE first, or the conversion would snapshot the pre-import
-    // catalog, fail to resolve the transferred recipes' profiles, and drop
-    // their temperature pins permanently.
+    // legacy-source rows.
     connect(m_shotHistory, &ShotHistoryStorage::importDatabaseFinished, this,
             [this](bool success) {
         if (success)
             requestRecipeTempOffsetConversion();
     });
-    // A failed or cancelled transfer may already have persisted profiles too.
-    // Refresh only after all import work has drained, including those cases.
+    // A device transfer imports profile FILES too (a failed or cancelled one may
+    // already have), so rescan the catalog here, before QML's refreshProfiles(),
+    // or the conversion snapshots the pre-import catalog and drops the
+    // transferred recipes' temperature pins.
     connect(m_dataMigration, &DataMigrationClient::isImportingChanged, this,
             [this]() {
         if (m_dataMigration->isImporting())
@@ -1240,14 +1129,11 @@ void MainController::loadShotWithMetadataForRequest(const QString& requestId, qi
         return;
     }
 
-    // Load shot record on a background thread to avoid blocking the UI
     const QString dbPath = m_shotHistory->databasePath();
     QPointer<MainController> self(this);
 
-    // NOTE: QPointer is NOT thread-safe — it tracks QObject destruction via the main
-    // event loop. The background thread captures `self` by value but MUST NOT dereference
-    // it. All dereferences occur inside the QueuedConnection callback, which runs on the
-    // main thread where QPointer's tracking is valid.
+    // QPointer is NOT thread-safe: the background thread captures `self` but MUST NOT
+    // dereference it. Only the QueuedConnection callback, on the main thread, does.
     QThread* thread = QThread::create([self, dbPath, shotId, requestId]() {
         ShotRecord record;
         qint64 matchedBagId = -1;
@@ -1275,7 +1161,6 @@ void MainController::loadShotWithMetadataForRequest(const QString& requestId, qi
             DIAG_WARN(STORAGE, "MainController") << "loadShotWithMetadata: Failed to open DB for shot" << shotId;
         }
 
-        // Apply metadata on main thread (interacts with QML state and BLE)
         QMetaObject::invokeMethod(qApp, [self, shotId, matchedBagId, equipmentId, requestId,
                                          sameGrinder, ownedRecord = std::move(record)]() {
             if (self) self->applyLoadedShotMetadata(shotId, ownedRecord, matchedBagId,
@@ -1296,7 +1181,6 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
         return;
     }
 
-    // Load the profile - prefer installed profile, fall back to stored JSON
     QString filename = m_profileManager->findProfileByTitle(shotRecord.summary.profileName);
     DIAG_DEBUG(STORAGE, "MainController") << "applyLoadedShotMetadata: profileTitle=" << shotRecord.summary.profileName
              << "filename=" << filename;
@@ -1310,7 +1194,6 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
         DIAG_WARN(STORAGE, "MainController") << "applyLoadedShotMetadata: No profile data available for shot";
     }
 
-    // Copy metadata to DYE settings
     if (m_settings) {
         // bean-values "Loading a shot's settings writes no bean value": the
         // shot's bag becomes active and its current values are the bean; a
@@ -1352,46 +1235,25 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
         }
         m_settings->dye()->setDyeBarista(shotRecord.barista);
 
-        // Restore dose (input parameter, not a result).
-        //
-        // A shot replay is NOT one of the three standing dose sources, so it
-        // does not CONSULT the ladder (dose-source-precedence) — it restores
-        // what that shot was actually pulled with, whoever owns the rung.
-        //
-        // It does still MOVE the ladder, and that is intended rather than a leak
-        // in the gate: setDyeBeanWeight writes through to the bag selected a few
-        // lines above ("the shot's values win over the bag's last-used values;
-        // via write-through the bag adopts them") and stamps the active recipe,
-        // so after a replay the replayed dose genuinely IS what those rows hold.
-        // The rung following it is the cache staying truthful, not overreach.
-        //
-        // Queued so it lands after ProfileManager::loadProfile's own deferred
-        // setDyeBeanWeight(recommendedDose), which may already be armed. That
-        // write now re-checks the ladder when it lands rather than when it was
-        // armed, so this is belt-and-braces for the replay's own value rather
-        // than the only thing standing between them.
+        // A shot replay does not CONSULT the dose ladder (dose-source-precedence)
+        // — it restores what that shot was pulled with. It does MOVE it, as
+        // intended: setDyeBeanWeight writes through to the bag selected above and
+        // stamps the active recipe, so the replayed dose IS what those rows hold.
         queueDoseWrite(shotRecord.summary.doseWeight);
-        // Note: Don't copy finalWeight/TDS/EY - those are shot results, not inputs
-        // (bag selection happened above, before the field writes)
+        // Don't copy finalWeight/TDS/EY - those are shot results, not inputs
 
-        // Apply brew overrides from history on top of profile defaults (set by loadProfile).
         // A frozen historical value that matches the freshly-loaded profile's own
-        // default is NOT an override (Bug A: pre-fix shots saved the default here) —
-        // only a genuinely-different value arms the flag, so the Shot Plan highlight
-        // can't latch on from a coincidental snapshot.
+        // default is NOT an override (older shots saved the default here), so the
+        // Shot Plan highlight can't latch on from a coincidental snapshot.
         bool hasOverrides = false;
         if (armTemperatureOverrideIfDiffers(shotRecord.temperatureOverride))
             hasOverrides = true;
 
         // Yield restore is anchor-aware (add-yield-ratio-anchor): a shot that
-        // genuinely carried a RATIO restores the ratio — 1:2 against today's
-        // dose — which is what "brew this again" means for a ratio shot (and
-        // consistent with a ratio surviving profile loads). Absolute shots —
-        // including every legacy shot, whose backfilled "absolute" anchor may
-        // really be a volume-profile fabrication — restore frozen grams
-        // exactly as before, with the Bug-A comparison surviving for them
-        // alone: a frozen absolute matching the freshly-loaded profile's own
-        // default is not an override.
+        // carried a RATIO restores the ratio against today's dose. Absolute
+        // shots — including every legacy shot, whose backfilled "absolute"
+        // anchor may be a volume-profile fabrication — restore frozen grams,
+        // with the matches-the-profile-default comparison below.
         if (shotRecord.yieldMode == QLatin1String("ratio")
             && shotRecord.yieldAnchorValue > 0) {
             m_settings->brew()->setBrewRatioAnchor(shotRecord.yieldAnchorValue);
@@ -1423,24 +1285,21 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
                        ? QString::number(shotRecord.summary.finalWeight) + " (from actual)"
                        : "none"));
 
-        // Re-upload profile with history overrides applied
-        // loadProfile() already uploaded with profile defaults; now we have the actual overrides
+        // loadProfile() already uploaded with profile defaults.
         if (hasOverrides) {
             m_profileManager->uploadCurrentProfile();
         }
     }
 
     // Queue the success signal so it fires after the queued setDyeBeanWeight above
-    // (Qt drains queued events FIFO per-thread). Otherwise AutoFavoritesPage would
-    // pop to IdlePage and auto-open the brew dialog before the dose setter ran,
-    // briefly showing the profile default instead of the bucketed dose.
+    // (Qt drains queued events FIFO per-thread); otherwise the brew dialog
+    // AutoFavoritesPage opens would briefly show the profile default dose.
     QMetaObject::invokeMethod(this, [this, shotId, requestId]() {
         finishShotMetadataLoad(shotId, true, requestId);
     }, Qt::QueuedConnection);
 }
 
-// Queue the dose write
-// so it lands after loadProfile's own deferred setDyeBeanWeight(recommendedDose).
+// Queued so it lands after loadProfile's own deferred setDyeBeanWeight(recommendedDose).
 void MainController::queueDoseWrite(double grams)
 {
     if (grams <= 0)
@@ -1451,12 +1310,10 @@ void MainController::queueDoseWrite(double grams)
     }, Qt::QueuedConnection);
 }
 
-// Shared guard: arm a temperature override only when it genuinely differs from the
-// freshly-loaded profile's own default (a matching value is not an override). Returns
-// whether it armed. Synchronous — call AFTER loadProfile, as both callers do.
+// A value matching the freshly-loaded profile's default is not an override.
+// Call AFTER loadProfile, with m_settings non-null.
 bool MainController::armTemperatureOverrideIfDiffers(double tempC)
 {
-    // The replay tail calls this inside `if (m_settings)`, after loadProfile.
     if (tempC > 0
         && qAbs(tempC - m_profileManager->currentProfile().espressoTemperature()) > 0.1) {
         m_settings->brew()->setTemperatureOverride(tempC);
@@ -1470,15 +1327,10 @@ QString MainController::communityRecipeName(const QString& coffee, const QString
     return CommunityHelpers::recipeName(coffee, profileTitle);
 }
 
-// Bean Search: apply a community suggestion as a NEW recipe, then activate it —
-// recipes are the single activation path, so the user's existing recipe and bag
-// are never rewritten. `s` is the top profile row (title/doseG/ratio/grind/
-// grinderMatched, plus the card's bagId and coffee name) and the fetched
-// profileJson. The profile is the anchor: if it is neither installed nor fetched,
-// nothing is created. The recipe uses the profile's own temperature (the
-// suggestion's temperature IS that profile's), links the card's bag and the active
-// equipment, and carries a grind only when the community's
-// grinder matches yours — an explicitly empty grind leaves your dial alone.
+// A NEW recipe, because recipes are the single activation path: the user's
+// existing recipe and bag are never rewritten. No profile installed or fetched
+// means nothing is created. The suggestion's temperature IS that profile's; an
+// explicitly empty grind (grinder mismatch) leaves your dial alone.
 void MainController::applyCommunitySuggestion(const QVariantMap& s)
 {
     const QString key = s.value(QStringLiteral("key")).toString();
@@ -1556,16 +1408,12 @@ void MainController::applyCommunitySuggestion(const QVariantMap& s)
 // ---------------------------------------------------------------------------
 // Recipes (add-recipes)
 //
-// A recipe is the whole drink: profile + linked bag + equipment + dose/yield/
-// temp + the recipe's own grind + steam block. This is the SINGLE activation path —
-// QML pill taps, MCP recipe_activate, and the web /activate route all land
-// here, so activation semantics cannot drift between surfaces.
+// The SINGLE activation path — QML, MCP recipe_activate and the web /activate
+// route all land here, so activation semantics cannot drift between surfaces.
 // ---------------------------------------------------------------------------
 
 namespace {
 
-// Fixed blocks carry volume/mode; ratio blocks carry waterToEspressoRatio.
-// Both retain the vessel snapshot and before/after order by value.
 QJsonObject parseHotWaterBlock(const QString& json) {
     if (json.isEmpty())
         return QJsonObject();
@@ -1580,26 +1428,19 @@ QString compactJson(const QJsonObject& o) {
 } // namespace
 
 void MainController::setupRecipeConnections() {
-    // Activation bundles arrive here from the storage worker.
     connect(m_recipeStorage, &RecipeStorage::recipeActivationReady, this,
             &MainController::applyActivatedRecipe);
 
     // recipe-auto-load: loadAutoLoadRecipeIfNeeded() requests the target
     // recipe by id to check existence/archived state before activating
-    // (RecipeStorage has no synchronous accessor). Filtered on
-    // m_pendingAutoLoadRecipeId so it only reacts to its own request, not
-    // every recipeReady the app fires (e.g. the active-recipe cache refresh
-    // connection below). m_pendingAutoLoadRecheckId is the edit-time
-    // counterpart below — handled in the same slot since both wait on the
-    // same signal, but it never reaches activateRecipe().
+    // (RecipeStorage has no synchronous accessor). The edit-time re-check
+    // (m_pendingAutoLoadRecheckId) shares this slot but never activates.
     connect(m_recipeStorage, &RecipeStorage::recipeReady, this,
             [this](qint64 recipeId, const QVariantMap& recipe) {
         if (recipeId == m_pendingAutoLoadRecheckId) {
             m_pendingAutoLoadRecheckId = -1;
-            // Proactive re-check only ever clears a newly-stale pin — never
-            // activates, or merely editing the pinned recipe while a
-            // different one is active (or none is) would silently switch
-            // the live session onto it.
+            // Only ever clears a newly-stale pin — activating would switch the
+            // live session merely because the pinned recipe was edited.
             if (RecipeStorage::isRecipeStale(recipe)) {
                 DIAG_DEBUG(AUTOLOAD, "MainController") << "auto-load recipe" << recipeId
                          << "no longer available - clearing";
@@ -1621,11 +1462,9 @@ void MainController::setupRecipeConnections() {
         DIAG_DEBUG(AUTOLOAD, "MainController") << "loading auto-load recipe" << recipeId;
         activateRecipe(recipeId);
     });
-    // recipe-auto-load: a DB-open failure on either request above leaves its
-    // pending flag set forever unless cleared here — recipeReady never fires
-    // for that id. This does not clear the setting itself (a transient open
-    // failure isn't proof the row is stale); the next trigger, or the next
-    // edit, tries again.
+    // recipe-auto-load: on a DB-open failure recipeReady never fires, so clear
+    // the pending flag here. The setting stays (a transient failure isn't proof
+    // the row is stale); the next trigger or edit tries again.
     connect(m_recipeStorage, &RecipeStorage::recipeCheckFailed, this,
             [this](qint64 recipeId) {
         if (recipeId == m_pendingAutoLoadRecipeId) {
@@ -1640,12 +1479,9 @@ void MainController::setupRecipeConnections() {
         }
     });
 
-    // recipe-auto-load: proactively re-check the auto-load target the moment
-    // IT is the row that changed, rather than waiting for the next trigger to
-    // discover it was archived out from under the setting — mirrors the
-    // active-recipe recipeUpdated/recipeReady pair below, which re-reads on
-    // update and does its own archived check in the recipeReady half. Never
-    // activates — see the recipeReady handler above.
+    // recipe-auto-load: re-check the auto-load target the moment IT is the row
+    // that changed, rather than at the next trigger. Never activates — see the
+    // recipeReady handler above.
     connect(m_recipeStorage, &RecipeStorage::recipeUpdated, this,
             [this](qint64 recipeId, bool success) {
         if (!success || !m_settings || recipeId != m_settings->dye()->autoLoadRecipeId())
@@ -1663,9 +1499,8 @@ void MainController::setupRecipeConnections() {
         m_pendingAutoLoadRecheckId = recipeId;
         m_recipeStorage->requestRecipe(recipeId);
     });
-    // Deletion has no row left to re-read — clear directly. Also cancels any
-    // in-flight request for this id so a slower recipeReady/recipeCheckFailed
-    // arrival can't act on a now-stale pending flag and double-fire the
+    // Deletion has no row left to re-read — clear directly, and cancel any
+    // in-flight request for this id so a late reply can't double-fire the
     // signal below.
     connect(m_recipeStorage, &RecipeStorage::recipeRemoved, this,
             [this](qint64 recipeId) {
@@ -1680,11 +1515,8 @@ void MainController::setupRecipeConnections() {
         emit autoLoadRecipeStaleCleared();
     });
 
-    // --- Relink lifecycle (recipe-bag-lifecycle): recipes follow bag
-    // inventory events, silently and dup-guarded — roll-on-finish when a
-    // bag leaves inventory, wake-on-restock when a new bag arrives. Pure
-    // event hooks on the storage signals (no polling, no timers); the
-    // courtesy toast lives in main.qml on recipesRelinked.
+    // --- Relink lifecycle (recipe-bag-lifecycle): silent and dup-guarded;
+    // the courtesy toast lives in main.qml on recipesRelinked.
     connect(m_bagStorage, &CoffeeBagStorage::bagFinished, this, [this](qint64 bagId) {
         m_recipeStorage->requestRelinkForFinishedBag(bagId);
     });
@@ -1738,8 +1570,7 @@ void MainController::setupRecipeConnections() {
         }
     });
 
-    // Keep the active-recipe cache fresh after edits (composer, MCP, web,
-    // our own stamps). recipeUpdated fires for every update, success or not.
+    // recipeUpdated fires for every update, success or not.
     connect(m_recipeStorage, &RecipeStorage::recipeUpdated, this,
             [this](qint64 recipeId, bool success) {
         m_recipeWiring.onRecipeUpdated(recipeId, success);
@@ -1756,8 +1587,7 @@ void MainController::setupRecipeConnections() {
         m_recipeWiring.onRecipeChanged(recipeId);
     });
 
-    // Cache refresh + startup restore both land here; the decisions live in
-    // RecipeWiringController::onRecipeReady.
+    // Cache refresh + startup restore both land here.
     connect(m_recipeStorage, &RecipeStorage::recipeReady, this,
             [this](qint64 recipeId, const QVariantMap& recipe) {
         m_recipeWiring.onRecipeReady(recipeId, recipe);
@@ -1767,23 +1597,13 @@ void MainController::setupRecipeConnections() {
     // an ingredient means the user has left it). Each watcher compares the
     // new value against the recipe's OWN ingredient, so re-selecting the
     // same thing (or the startup auto-load of the recipe's profile) never
-    // deactivates, and a recipe without that rung doesn't own the choice.
+    // deactivates, and a recipe without that rung doesn't own the choice
+    // (the profile watcher gates on ownership via Recipe::profileDiverged).
     //
-    // That last clause was true of the bag and equipment watchers and FALSE of
-    // the profile one, which compared raw and so deactivated a profile-less tea
-    // recipe on every profile change. It is now true of all three: the profile
-    // watcher asks Recipe::profileDiverged, which gates on ownership first.
-    //
-    // Note what these watchers CANNOT see. Each needs the active-recipe cache,
-    // which is filled by an async row read issued from setupRecipeConnections(), so
-    // none of them can fire during startup — and the profile is fully loaded by
-    // then (ProfileManager's constructor does it inline). The restored-recipe
-    // reconcile in the recipeReady handler above is what covers that window;
-    // without it a recipe restored beside a different profile stayed active and
-    // stamped its id onto every shot that followed.
-    //
-    // Each decision is a RecipeWiringController::shouldDeactivateOn* call; the
-    // deactivation itself stays here.
+    // None of these can fire during startup: each needs the active-recipe
+    // cache, filled by an async read, and the profile is loaded before then.
+    // The restored-recipe reconcile in the recipeReady handler covers that
+    // window.
     connect(m_settings->dye(), &SettingsDye::activeBagIdChanged, this, [this]() {
         if (m_recipeWiring.shouldDeactivateOnBagChange(m_applyingRecipe))
             deactivateRecipe();
@@ -1804,9 +1624,7 @@ void MainController::setupRecipeConnections() {
     // The steam pitcher and the water vessel are ingredients too (#1895): the
     // user picking a different one is making a different drink, not editing
     // this one. Only the SELECTION deactivates — a preset edit is not a swap,
-    // and the milk weight is captured automatically at the end of steaming, so
-    // deactivating on it would drop every milk recipe just before its own shot
-    // is saved.
+    // and the milk weight is captured automatically at the end of steaming.
     connect(m_settings->brew(), &SettingsBrew::selectedSteamPitcherChanged, this, [this]() {
         if (!m_recipeWiring.shouldDeactivateOnPitcherChange(m_applyingRecipe))
             return;
@@ -1830,19 +1648,14 @@ void MainController::setupRecipeConnections() {
     });
     // Deleting a profile is the one lifecycle event that changes what a title
     // resolves to without changing what is loaded, so currentProfileChanged
-    // never fires for it and the watcher above cannot see it. ProfileManager
-    // does not know recipes exist; it reports the deletion and this decides
-    // what it means, beside the other deactivation watchers.
+    // never fires for it. ProfileManager does not know recipes exist; this
+    // decides what the deletion means.
     connect(m_profileManager, &ProfileManager::profileDeleted, this,
             [this](const QString& deletedTitle) {
-        // Recipes OTHER than the active one are not touched: they are not
-        // modified or repaired, they simply show as missing their profile
-        // wherever they are listed.
+        // Recipes OTHER than the active one are not touched; they simply show
+        // as missing their profile wherever they are listed.
         if (m_recipeWiring.shouldDeactivateOnProfileDeleted(m_applyingRecipe, deletedTitle)) {
-            // Logged for the same reason the reconcile branch above logs: this
-            // app is diagnosed from user-submitted logs, and "my recipe
-            // deselected itself" with no trace anywhere leaves the reader
-            // nothing to find. deactivateRecipe() logs nothing of its own.
+            // deactivateRecipe() logs nothing of its own.
             DIAG_WARN(RECIPES, "MainController") << "profile" << deletedTitle
                        << "was deleted and the active recipe names it - deactivating";
             deactivateRecipe();
@@ -1856,28 +1669,20 @@ void MainController::setupRecipeConnections() {
         const double dose = m_settings->dye()->dyeBeanWeight();
         stampActiveRecipe(QStringLiteral("doseG"), dose);
         // Keep the dose ladder's rung in step with the stamp: a dose dialed
-        // while a recipe is active BECOMES that recipe's dose, so the recipe
-        // now occupies the top rung even if it began with none. Without this,
-        // dialing a dose onto a grind-only recipe would leave the rung reading
-        // empty and the next profile load would overwrite the dialed value
-        // (dose-source-precedence).
+        // while a recipe is active BECOMES that recipe's dose, or the next
+        // profile load would overwrite it (dose-source-precedence).
         //
-        // The conditions MIRROR stampActiveRecipe's, m_recipeStorage included —
-        // the rung may only claim a dose the stamp actually persisted — plus
-        // the profile-less exclusion activation applies: a hot-water tea holds
-        // no shot dose, so it must not climb onto the rung and lock the bag and
-        // profile out of a value it never designs.
+        // The conditions MIRROR stampActiveRecipe's — the rung may only claim a
+        // dose the stamp persisted — plus activation's profile-less exclusion:
+        // a hot-water tea designs no shot dose.
         const int recipeId = m_settings->dye()->activeRecipeId();
         if (!m_applyingRecipe && !m_recipeWiring.activeRecipe().isEmpty() && m_recipeStorage && recipeId > 0
             && !m_recipeWiring.activeRecipe().value(QStringLiteral("profileTitle")).toString().trimmed().isEmpty())
             m_settings->dye()->setActiveRecipe(recipeId, dose);
     });
-    // Yield/temp are per-brew OVERRIDES, not tweaks: they live in Settings.brew
-    // only and are never auto-stamped onto the recipe from the live dial
-    // (recipe-aware-brew-settings). The recipe's yieldG/tempOffsetC change
-    // only through explicit recipe edits — Brew Settings' "Update Recipe"
-    // button, the composer, MCP/web recipe_update — mirroring how a profile's
-    // target/temperature never follow the dial either.
+    // Yield/temp are per-brew OVERRIDES, never auto-stamped onto the recipe from
+    // the live dial (recipe-aware-brew-settings); only explicit recipe edits
+    // change the recipe's yieldG/tempOffsetC.
     // Grind/rpm edits stamp the active recipe's own grind. Grind-less drink
     // types skip the stamp (DrinkTypes::hasGrind, incl. its legacy-row caveat).
     connect(m_settings->dye(), &SettingsDye::dyeGrinderSettingChanged, this, [this]() {
@@ -1892,11 +1697,9 @@ void MainController::setupRecipeConnections() {
     // selection watchers above deactivate instead. tst_RecipeStorage's
     // onlyDialInValuesStampTheActiveRecipe holds the absence.
 
-    // selectedRecipeId (the synchronous pill-selection marker) follows
-    // activeRecipeId in steady state: a successful activation sets activeRecipeId
-    // (confirming our optimistic lead), and an external deactivation clears it —
-    // both should move the pill highlight. activateRecipe() sets the optimistic
-    // lead; this keeps it honest afterwards.
+    // selectedRecipeId follows activeRecipeId in steady state: a successful
+    // activation confirms activateRecipe()'s optimistic lead, and an external
+    // deactivation clears it.
     connect(m_settings->dye(), &SettingsDye::activeRecipeIdChanged, this, [this]() {
         const qint64 activeId = m_settings->dye()->activeRecipeId();
         if (!m_pendingHomeRecipeStartRequestId.isEmpty()
@@ -1943,9 +1746,8 @@ void MainController::setupRecipeConnections() {
         });
     }
 
-    // Startup restore: the persisted selection survives a restart (the live
-    // settings already persist on their own — nothing is re-applied; this
-    // only restores the pill highlight and the active-recipe cache).
+    // Startup restore: only the pill highlight and the active-recipe cache;
+    // the live settings persist on their own, so nothing is re-applied.
     const int savedRecipeId = m_settings->dye()->activeRecipeId();
     m_recipeSelection.reset(savedRecipeId);
     if (savedRecipeId > 0)
@@ -1960,37 +1762,24 @@ void MainController::activateRecipe(qint64 recipeId) {
     }
     if (!m_recipeStorage) {
         DIAG_WARN(RECIPES, "MainController") << "activateRecipe" << recipeId << "- no recipe storage, activation failed";
-        // Paired, like the two bail sites in applyActivatedRecipe. Without it
-        // this path keeps the silently-reverting pill this change exists to
-        // remove — and makes "accompanies every recipeActivated(id, false)"
-        // false. No profile title to name: we never got as far as reading the
-        // row.
+        // Every recipeActivated(id, false) is paired with recipeActivationFailed.
         emit recipeActivationFailed(recipeId, QString(), QString());
         emit recipeActivated(recipeId, false);
         return;
     }
-    // Optimistically select it NOW (synchronous), before the async DB read +
-    // BLE upload, so the "tap the selected pill again to start" gesture works on
-    // the very next tap. The model also cancels any deferred start armed for a
-    // different recipe. Confirmed on success / rolled back on failure (see the
-    // activeRecipeIdChanged + recipeActivated connects in the constructor).
+    // Optimistically select it NOW, before the async DB read + BLE upload, so
+    // "tap the selected pill again to start" works on the very next tap. The
+    // model also cancels any deferred start armed for a different recipe.
     DIAG_DEBUG(RECIPES, "MainController") << "activateRecipe" << recipeId << "- selecting + requesting activation";
     if (m_recipeSelection.onActivate(recipeId))
         emit selectedRecipeIdChanged();
-    // Same-id re-activation (re-tapping the active recipe, e.g. after an edit
-    // to push its values to the Shot Plan — the #1466/#1471 flow): re-push the
-    // in-memory cache through the apply stages instead of doing a fresh DB
-    // read. The cache already holds our own optimistic stamps AND external
-    // edits (the recipeUpdated re-read keeps it fresh), while a fresh read can
-    // race an in-flight write-through of the user's own just-made edit and
-    // revert it (Bug B2, fix-recipe-grind-integrity). The bag map is passed
-    // EMPTY on purpose: the bag is already the active bag with live identity
-    // fields — applyActivatedRecipe skips the identity re-apply for an empty
-    // map, so a stale or restart-restored cache can never write old (or
-    // blank) bean fields through to the bag row. First activation and any
-    // different-id activation still read fresh — and so does a bag-link
-    // change since activation (relink / re-point): resolvedBagId is then
-    // stale, so bagId != resolvedBagId falls through to the full fresh read.
+    // Same-id re-activation (the #1466/#1471 flow): re-push the in-memory
+    // cache instead of a fresh DB read, which can race an in-flight
+    // write-through of the user's own edit and revert it
+    // (fix-recipe-grind-integrity). The bag map is EMPTY on purpose, so a
+    // stale cache never writes old bean fields through to the bag row. A
+    // bag-link change since activation leaves bagId != resolvedBagId and falls
+    // through to the fresh read.
     if (m_settings && recipeId == m_settings->dye()->activeRecipeId()
         && !m_recipeWiring.activeRecipe().isEmpty()
         && m_recipeWiring.activeRecipe().value(QStringLiteral("bagId")).toLongLong()
@@ -2115,22 +1904,17 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
         return;
     }
 
-    // Profile — installed by title, stored JSON as fallback (the same rule
-    // as applyLoadedShotMetadata). loadProfile resets brew overrides to the
-    // profile defaults; the recipe's own overrides re-apply below.
+    // loadProfile resets brew overrides to the profile defaults; the recipe's
+    // own overrides re-apply below.
     //
     // The profile IS the drink — if neither the titled profile is installed
-    // nor a JSON fallback exists (e.g. an MCP/web recipe whose profileTitle
-    // was mistyped, or the profile was later deleted), activation must FAIL,
-    // not silently light up the pill while the machine keeps the previously
-    // loaded profile. Bail before any state changes so the caller can report
-    // the failure honestly.
+    // nor a JSON fallback exists, activation must FAIL before any state
+    // changes, not light up the pill on the previously loaded profile.
     //
     // Exception (add-recipe-wizard-tea): a PROFILE-LESS recipe — no title,
     // hot-water block present — is a valid hot-water drink (tea). It skips
-    // every profile-coupled stage below (profile load, dose write, yield/temp
-    // overrides, steam-heater hold) and leaves the loaded espresso profile
-    // untouched: the machine action is the user starting Hot Water.
+    // every profile-coupled stage below and leaves the loaded espresso profile
+    // untouched.
     const QString profileTitle = recipe.value("profileTitle").toString();
     const QString profileJson = recipe.value("profileJson").toString();
     const bool profileLess = profileTitle.trimmed().isEmpty()
@@ -2140,9 +1924,7 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
     if (filename.isEmpty() && profileJson.isEmpty() && !profileLess) {
         DIAG_WARN(RECIPES, "MainController") << "applyActivatedRecipe: no profile data for recipe" << recipeId
                    << "(title" << profileTitle << "not installed, no JSON) - activation failed";
-        // Name the profile: it is the value the user must change in the recipe
-        // editor, and the recipe list is already marking this recipe for the
-        // same reason.
+        // Name the profile: it is the value the user must change in the editor.
         emit recipeActivationFailed(recipeId, recipe.value(QStringLiteral("name")).toString(),
                                     profileTitle);
         emit recipeActivated(recipeId, false);
@@ -2151,12 +1933,9 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
 
     const quint64 applyGeneration = m_recipeApplyQueue.begin();
     m_applyingRecipe = true;
-    // Clear any leaked self-write count from a prior recipe (a stamp whose
-    // echo arrived after the recipe was deactivated/switched never got a
-    // chance to decrement) so it can't swallow this recipe's first edit — and
-    // likewise drop a leaked edit-refresh flag: an edit re-read that never
-    // reached recipeReady before this switch must not push a stale grind onto
-    // the newly-active recipe's first read.
+    // Drop a leaked self-write count and edit-refresh flag from a prior
+    // recipe, so neither swallows this recipe's first edit or pushes a stale
+    // grind onto its first read.
     m_recipeWiring.onActivationStarting();
 
     if (!profileLess) {
@@ -2172,27 +1951,21 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
         auto* dye = m_settings->dye();
 
         // Bag: select keep-fields. Its bagReady applies the bag's bean from
-        // the row, without writing it back, and keeps the session fields set
-        // below. Writing the bundle's snapshot here instead would write it
-        // through to the bag, reverting any edit made since the bundle was
-        // read. An already-active bag keeps its live fields. A bean-less
-        // recipe (linkedBagId <= 0) CLEARS the active bag: the session must
-        // not stay attributed to — or write its grind into — whatever bag
-        // happened to be laying around (fix-recipe-grind-integrity). The
-        // deactivation watcher is guarded by m_applyingRecipe, so the clear
-        // can't self-deactivate us.
+        // the row without writing it back; writing the bundle's snapshot
+        // instead would revert any edit made since the bundle was read. A
+        // bean-less recipe CLEARS the active bag, so the session is not
+        // attributed to whatever bag was active (fix-recipe-grind-integrity).
+        // m_applyingRecipe keeps the clear from self-deactivating us.
         if (linkedBagId > 0) {
             dye->setActiveBagKeepFields(static_cast<int>(linkedBagId));
         } else {
             dye->setActiveBagId(-1);
         }
 
-        // A recipe without an equipment choice keeps the current package.
         const qint64 equipmentId = recipe.value("equipmentId").toLongLong();
         if (equipmentId > 0)
             dye->setActiveEquipmentId(equipmentId);
 
-        // An empty recipe grind leaves the current dial untouched.
         const QString grind = recipe.value("grindPinned").toString();
         if (!grind.isEmpty()) {
             dye->setDyeGrinderSetting(grind);
@@ -2202,15 +1975,13 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
         }
 
         // Dose — the recipe is the top rung of the dose ladder
-        // (dose-source-precedence). Profile-less recipes skip it: dyeBeanWeight
-        // is espresso-shot metadata, and a hot-water tea's leaf dose is not a
-        // shot dose.
+        // (dose-source-precedence). Profile-less recipes skip it: a hot-water
+        // tea's leaf dose is not a shot dose.
         //
-        // The rung itself is claimed at the bottom of this function, together
-        // with the id — see setActiveRecipe. Only the LIVE dose is written
-        // here, and it stays QUEUED so it lands after the id is set and
-        // m_applyingRecipe is cleared; writing it inline would stamp the dose
-        // onto the recipe we are leaving.
+        // The rung is claimed at the bottom with the id (setActiveRecipe). The
+        // LIVE dose stays QUEUED so it lands after the id is set and
+        // m_applyingRecipe is cleared; inline, it would stamp the recipe we
+        // are leaving.
         const double doseG = recipe.value("doseG").toDouble();
         if (doseG > 0 && !profileLess) {
             queueRecipeBrewWrite([doseG](Settings* settings) {
@@ -2218,14 +1989,10 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
             });
         }
 
-        // Yield / temperature overrides on top of the profile defaults.
-        // Profile-less recipes have no profile to override or re-upload.
-        // Shared with the active-recipe EDIT refresh — see the helper.
         if (!profileLess && applyRecipeBrewOverrides(recipe, linkedBag))
             m_profileManager->uploadCurrentProfile();
 
-        // Steam block: pitcher (the pitcher preset IS the steam spec —
-        // duration/flow/temperature live on it), milk weight, heater intent.
+        // The pitcher preset IS the steam spec: duration/flow/temperature live on it.
         const QJsonObject steam = SteamHeaterPolicy::recipeSteam(recipe);
         {
             auto* brew = m_settings->brew();
@@ -2242,14 +2009,10 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
                 int index = SteamCalculations::indexOfName(presets.mid(0, realCount), pitcherName);
                 if (index < 0) {
                     // The snapshotted pitcher was deleted — resurrect it from
-                    // the recipe's own values so the drink steams as saved
-                    // (snapshot-not-reference; visible, not silent). Never for
-                    // the built-in entry: that arrives as the marker above, and
-                    // recreating it as a user preset would put two "Heater off"
-                    // rows in the picker.
-                    // With its rate: without one the recreated pitcher weighs
-                    // milk and then steams for the fixed time. A recipe saved
-                    // before pitchers had rates stores none, and passes none.
+                    // the recipe's own values (snapshot-not-reference). Never
+                    // the built-in: that arrives as the marker above. With its
+                    // rate, or the recreated pitcher steams for the fixed time;
+                    // a recipe saved before pitchers had rates passes none.
                     std::optional<double> rate;
                     if (steam.contains("secondsPerGram"))
                         rate = steam.value("secondsPerGram").toDouble();
@@ -2272,18 +2035,14 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
                             << "- using the no-pitcher setting";
                     }
                 }
-                // A refused recreate names no pitcher: selecting "the last one"
-                // steamed the drink with an unrelated pitcher, or with the heater off.
+                // A refused recreate names no pitcher: never fall back to "the
+                // last one", an unrelated pitcher.
                 if (index >= 0)
                     overrideIndex = index;
                 else if (brew->letRecipeDecide())
                     overrideIndex = SettingsBrew::HeaterOffPitcherIndex;
             }
             // Selects AND applies the pitcher's own duration/flow/temperature.
-            // This used to be a bare setSelectedSteamCup(), which stored the
-            // index without applying anything — so activating a recipe heated
-            // to whatever global temperature was last written rather than to
-            // its own pitcher's.
             setRecipeSteamPitcherOverride(overrideIndex);
 
             const double milkG = steam.value("milkWeightG").toDouble();
@@ -2293,21 +2052,15 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
 
         m_recipeWiring.setActiveRecipeCache(recipe, linkedBagId);
 
-        // Hot-water block (Americano): opt-in, vessel-carried. Re-select the
-        // snapshotted vessel by name so its values become the live hot-water
-        // settings; recreate the preset from the snapshot if it was deleted
-        // (snapshot-not-reference, mirroring the pitcher path above). Unlike
-        // steam there is NO heater hold — hot water needs no multi-minute
-        // pre-warm — so a milk-less hot-water recipe never lit the steam heater
-        // when recipe control is enabled.
-        // Water publishes after the queued dose/yield generation completes.
+        // Hot-water block (Americano): no heater hold, and not applied here —
+        // refreshRecipeWater() publishes it after the queued dose/yield
+        // generation completes.
 
         // Selection state last, so the watchers above never see a half-
-        // applied recipe. Id and dose land in ONE call: the dose ladder must
-        // never name this recipe while still holding the previous one's dose,
-        // and a profile-less recipe claims the rung with 0 so the ladder falls
-        // through to the bag rather than stranding on a rung it does not
-        // occupy (dose-source-precedence).
+        // applied recipe. Id and dose land in ONE call so the dose ladder never
+        // names this recipe with the previous one's dose; a profile-less recipe
+        // claims the rung with 0 so the ladder falls through to the bag
+        // (dose-source-precedence).
         dye->setActiveRecipe(static_cast<int>(recipeId),
                              profileLess ? 0.0 : recipe.value("doseG").toDouble());
     } else {
@@ -2320,9 +2073,8 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
     m_recipeStorage->requestTouchLastUsed(recipeId);
     m_applyingRecipe = false;
 
-    // Queued: lands after the queued dose write, so
-    // a UI navigating on this signal shows the recipe's dose, not the
-    // profile default.
+    // Queued after the dose write, so a UI navigating on this signal shows the
+    // recipe's dose, not the profile default.
     m_recipeApplyQueue.finishLater(this, applyGeneration,
         [this, recipeId, name = recipe.value("name").toString()](bool current) {
         if (!current || activeRecipeId() != recipeId) {
@@ -2343,19 +2095,15 @@ void MainController::queueRecipeBrewWrite(std::function<void(Settings*)> write)
     });
 }
 
-// Apply a recipe's yield/temperature spec to the SESSION overrides, replacing
-// whatever was armed. Shared by activation and the active-recipe edit refresh:
-// editing the active recipe re-seeds the live brew from it, exactly as
-// re-activating would. Without that, the dialed value stays armed while the
-// baseline moves to the edited spec, so the freshly-edited recipe reads as an
-// "override" of itself — edit the yield to 50 and the plan shows an amber
-// "50.0 -> 36.0g" while the shot still targets the old 36.
+// Replaces whatever was armed. Shared by activation and the active-recipe edit
+// refresh, so an edited recipe never reads as an "override" of itself while the
+// shot still targets the old value.
 //
-// `linkedBag` is the activation bundle's bag snapshot; pass an empty map to
-// resolve the bag rung from the live dye cache instead (the edit refresh and
-// the same-id re-activation contract both do).
+// `linkedBag` is the activation bundle's bag snapshot; an empty map resolves the
+// bag rung from the live dye cache instead (the edit refresh and the same-id
+// re-activation both do).
 //
-// Returns true when any override was armed — the caller re-uploads the profile
+// Returns true when any override was armed; the caller re-uploads the profile
 // so the temperature reaches the machine frames.
 bool MainController::applyRecipeBrewOverrides(const QVariantMap& recipe,
                                               const QVariantMap& linkedBag)
@@ -2364,28 +2112,18 @@ bool MainController::applyRecipeBrewOverrides(const QVariantMap& recipe,
         return false;
     bool hasOverrides = false;
     // Activation reflects ONLY this recipe's own overrides: clear
-    // whatever session anchor was armed before, unconditionally.
-    // This cannot be left to the loadProfile reset — a profile load
-    // keeps a ratio anchor within a beverage group, and the
-    // bag-switch clear doesn't fire when the recipe's bag is already
-    // active — so without this explicit clear a stale session ratio
-    // from the previous setup would leak into a yield-less recipe.
+    // whatever session anchor was armed before, unconditionally. The
+    // loadProfile reset keeps a ratio anchor within a beverage group, and
+    // the bag-switch clear doesn't fire when the recipe's bag is already
+    // active, so a stale ratio would leak into a yield-less recipe.
     m_settings->brew()->clearAllBrewOverrides();
-    // The recipe's yield spec applies VERBATIM — value and mode
-    // (add-yield-ratio-anchor). A ratio is always a deliberate
-    // anchor, even when it derives exactly the profile's target
-    // (no Bug-A gram comparison for ratios — that would discard
-    // the anchor precisely when it coincides with the profile).
-    // The ratio anchor write is QUEUED, matching the queued dose
-    // write above, so its first resolution multiplies the recipe's
-    // own dose and never the stale pre-activation one (the yield
-    // used to be written synchronously here while the dose was
-    // queued — the write-order bug). An absolute yield doesn't
-    // depend on the dose, so it stays synchronous, and the "a value
-    // matching the profile default is not an override" rule
-    // survives for it alone. Mode "none" arms nothing: the ladder
-    // falls through to the bag's spec (applied by the bag watcher),
-    // then the profile.
+    // The recipe's yield spec applies VERBATIM (add-yield-ratio-anchor). A
+    // ratio is always a deliberate anchor, even when it derives exactly the
+    // profile's target. Its write is QUEUED, like the dose write, so its
+    // first resolution multiplies the recipe's own dose. An absolute yield
+    // doesn't depend on the dose, so it stays synchronous, with the "a value
+    // matching the profile default is not an override" rule. Mode "none"
+    // falls through to the bag's spec, then the profile.
     const double yieldValue = recipe.value("yieldValue").toDouble();
     const QString yieldMode = YieldSpec::normalizedMode(recipe.value("yieldMode").toString());
     if (yieldMode == YieldSpec::modeRatio() && yieldValue > 0) {
@@ -2398,18 +2136,12 @@ bool MainController::applyRecipeBrewOverrides(const QVariantMap& recipe,
         m_settings->brew()->setBrewYieldOverride(yieldValue);
         hasOverrides = true;
     } else if (!YieldSpec::isSet(yieldMode) || yieldValue <= 0) {
-        // The recipe designs no yield: the ladder falls through to
-        // its linked bag's spec. Recipe-driven bag selection goes
-        // through the keep-fields path, which deliberately does NOT
-        // re-arm the session from the bag — so the fall-through is
-        // applied here, explicitly, from the activation bundle's own
-        // bag snapshot (falling back to the dye cache for the
-        // same-id re-activation contract, whose bundle bag map is
-        // empty). Armed exactly like a manual bean switch — the
-        // spec verbatim, no profile-default comparison (a bag's
-        // anchor is first-class, not a deviation) — and QUEUED like
-        // the ratio arm above so a bag ratio resolves against the
-        // recipe's queued dose, never the stale one.
+        // The recipe designs no yield: fall through to its linked bag's
+        // spec. The keep-fields bag selection does NOT re-arm the session
+        // from the bag, so it is applied here from the bundle's bag snapshot
+        // (or the dye cache when that map is empty). Armed like a manual
+        // bean switch — verbatim, no profile-default comparison — and QUEUED
+        // so a bag ratio resolves against the recipe's queued dose.
         double bagValue = linkedBag.value("yieldValue").toDouble();
         QString bagMode = YieldSpec::normalizedMode(
             linkedBag.value("yieldMode").toString());
@@ -2428,8 +2160,7 @@ bool MainController::applyRecipeBrewOverrides(const QVariantMap& recipe,
     // (recipe-relative-temp-offset): the brew temperature is computed
     // profileTemp + offset at activation, so the recipe follows any
     // later profile temperature edit. Offset 0 is unambiguous "brew at
-    // the profile's temperature" — no coincidental-default comparison
-    // needed (the old Bug-A guard).
+    // the profile's temperature" — no coincidental-default comparison.
     const double tempOffsetC = recipe.value("tempOffsetC").toDouble();
     const double profileTempC = m_profileManager->currentProfile().espressoTemperature();
     if (qAbs(tempOffsetC) > 0.05 && profileTempC > 0) {
@@ -2437,9 +2168,7 @@ bool MainController::applyRecipeBrewOverrides(const QVariantMap& recipe,
         hasOverrides = true;
     } else if (qAbs(tempOffsetC) > 0.05) {
         // A real offset with no profile temperature to anchor on: the
-        // shot brews at whatever the machine holds. Loud, because the
-        // user asked for "profile −3°" and silently not getting it is
-        // undebuggable.
+        // shot brews at whatever the machine holds, so say so.
         DIAG_WARN(RECIPES, "MainController") << "applyActivatedRecipe: recipe" << recipe.value("name").toString()
                    << "has temp offset" << tempOffsetC
                    << "but the loaded profile reports no espresso_temperature"
@@ -2565,19 +2294,15 @@ void MainController::loadAutoLoadRecipeIfNeeded() {
         return;
 
     if (recipeId == m_settings->dye()->activeRecipeId())
-        return; // Already active
+        return;
 
     // Existence/archived state is checked via the async recipeReady path
-    // (see setupRecipeConnections) — RecipeStorage has no synchronous
-    // accessor for a single row.
+    // (see setupRecipeConnections).
     m_pendingAutoLoadRecipeId = recipeId;
     m_recipeStorage->requestRecipe(recipeId);
 }
 
 void MainController::stampActiveRecipe(const QString& field, const QVariant& value) {
-    // The adapter keeps the null-object guard (the controller's ports deref
-    // m_recipeStorage / m_settings); the equality guard, self-write counter and
-    // the actual stamp live in RecipeWiringController::stampActiveRecipe.
     if (!m_recipeStorage || !m_settings)
         return;
     m_recipeWiring.stampActiveRecipe(m_applyingRecipe, field, value);
@@ -2690,11 +2415,8 @@ QString MainController::currentSteamSpecJson() const {
     }
     const QVariantMap pitcher = brew->getSteamPitcherPreset(brew->selectedSteamPitcher());
     if (SettingsBrew::isHeaterOffPitcher(pitcher)) {
-        // "Heater off" is a CHOICE and has to be recorded as one. Dropping it —
-        // which is what this did, because the built-in carries no name or values
-        // worth snapshotting — made it indistinguishable from a recipe that
-        // names no pitcher, so a drink saved with the heater deliberately off
-        // reopened as one that had simply never been asked.
+        // "Heater off" is a CHOICE and has to be recorded as one, or it reads
+        // back as a recipe that names no pitcher.
         o.insert("heaterOff", true);
     } else if (!pitcher.isEmpty()) {
         if (waitForShot)
@@ -2724,10 +2446,7 @@ ShotMetadata MainController::buildShotMetadataFromSettings() const {
     // simulated one. Per-shot measurements (beanWeight, drinkWeight) and
     // per-shot provenance (yieldMode, yieldAnchorValue) are deliberately absent:
     // each caller supplies them, so the reasoning about where a weight comes
-    // from stays next to the assignment. A third copy of this block lived in
-    // uploadPendingShot() until that dead method was deleted; centralizing is
-    // what stops the next copy drifting (CLAUDE.md, "Centralize anything
-    // produced at more than one site").
+    // from stays next to the assignment.
     ShotMetadata metadata;
     metadata.beanBrand = m_settings->dye()->dyeBeanBrand();
     metadata.beanType = m_settings->dye()->dyeBeanType();
@@ -2771,9 +2490,8 @@ void MainController::onShotSettingsReported(double deviceSteamTargetC, int devic
                                              double deviceHotWaterTempC, int deviceHotWaterVolMl,
                                              double deviceGroupTargetC) {
     // A drift episode that ends by the link going away must still produce a
-    // terminal line, or the reader gets the mismatch and its resends and then
-    // nothing — the failure half of a narrative. Nothing below pumps the event
-    // loop, so this is the only connected check the resend needs.
+    // terminal line. Nothing below pumps the event loop, so this is the only
+    // connected check the resend needs.
     if (!m_device || !m_device->isConnected() || !m_settings) {
         if (m_shotSettingsDriftResendCount > 0) {
             logDriftEnd(m_driftGiveUpLog, QStringLiteral(
@@ -2784,9 +2502,8 @@ void MainController::onShotSettingsReported(double deviceSteamTargetC, int devic
         return;
     }
 
-    // What THIS report was expected to carry, not the newest write — reading
-    // commanded* here is what made a burst of writes warn about a dropped write
-    // that never happened. See DE1Device::m_pendingShotSettings.
+    // What THIS report was expected to carry, not the newest write, or a burst
+    // of writes reads as a dropped write. See DE1Device::m_pendingShotSettings.
     const double expectedSteam = m_device->expectedSteamTargetC();
     const int expectedDuration = m_device->expectedSteamDurationSec();
     const double expectedHotWaterTemp = m_device->expectedHotWaterTempC();
@@ -2804,8 +2521,7 @@ void MainController::onShotSettingsReported(double deviceSteamTargetC, int devic
         return;
     }
 
-    // Same tolerance DE1Device matches in-flight echoes with — one definition,
-    // so the two cannot disagree about whether a value came back unchanged.
+    // Same tolerance DE1Device matches in-flight echoes with.
     constexpr double kTempToleranceC = DE1Device::kShotSettingsTempToleranceC;
 
     // Compare reported against what WE WROTE — "did the DE1 honor this write?"
@@ -2841,7 +2557,6 @@ void MainController::onShotSettingsReported(double deviceSteamTargetC, int devic
     }
 
     if (!steamDrift && !durationDrift && !hotWaterTempDrift && !hotWaterVolDrift && !groupDrift) {
-        // DE1 stored what we sent. Reset retry bookkeeping.
         if (m_shotSettingsDriftResendCount > 0) {
             logDriftEnd(m_driftGiveUpLog, QString(
                 "resolved after %1 resend(s) — DE1 stored "
@@ -2854,13 +2569,8 @@ void MainController::onShotSettingsReported(double deviceSteamTargetC, int devic
                 .arg(deviceGroupTargetC, 0, 'f', 2));
             m_shotSettingsDriftResendCount = 0;
         }
-        // Outside the count>0 guard above, though not because a reachable state
-        // needs it: every reset of m_shotSettingsDriftResendCount is already
-        // paired with a flush, and the give-up branch never resets the counter,
-        // so a pending tally always coexists with count >= kMaxDriftResendAttempts.
-        // Kept unguarded because the flush's precondition is "a tally exists",
-        // which is what flush() itself tests, and coupling it to a counter it
-        // does not depend on is how the next edit to that counter breaks this.
+        // Outside the count>0 guard on purpose: the flush's precondition is "a
+        // tally exists", which flush() itself tests, not the counter.
         flushDriftGiveUpLog();
         return;
     }
@@ -2868,8 +2578,6 @@ void MainController::onShotSettingsReported(double deviceSteamTargetC, int devic
     // Drift: the report matched no write still awaiting confirmation, so it is
     // the DE1's answer to our newest one and it does not carry what we sent.
 
-    // Classify for the log so we can scan `grep SettingsDrift` in bug
-    // reports and immediately see what happened.
     QString summary;
     if (steamDrift) {
         if (expectedSteam == 0.0 && deviceSteamTargetC > 0.0) {
@@ -2925,18 +2633,12 @@ void MainController::onShotSettingsReported(double deviceSteamTargetC, int devic
 
     // No rate limiter here. Each resend queues its own read-back
     // (DE1Device::resendLastShotSettings), so a still-drifting report is that
-    // resend's answer and must advance the ladder to the next rung. Gating on an
-    // "is a resend in flight" flag consumed exactly that report without counting
-    // it, so the ladder stalled at attempt 1, kMaxDriftResendAttempts was never
-    // reached, and the episode ended on a WARN with no terminal line — the
-    // failure half of a narrative, which LOGGING.md exists to prevent. The ladder
-    // cannot spin: it is bounded below and advances only on a report.
+    // resend's answer and must advance the ladder; an "in flight" gate would
+    // swallow it and stall the ladder at attempt 1. It cannot spin: it advances
+    // only on a report.
     if (m_shotSettingsDriftResendCount >= kMaxDriftResendAttempts) {
-        // Collapsed, because this branch returns without latching and is
-        // therefore re-entered on every later drifting indication — see
-        // m_driftGiveUpLog for the measured 60-in-6.7-seconds this produced.
-        // The first one warns; the rest are counted and reported by whichever
-        // reset ends the episode.
+        // Collapsed — see m_driftGiveUpLog. The first one warns; the rest are
+        // counted and reported by whichever reset ends the episode.
         const QString text = QString(
             "giving up after %1 resend attempts — DE1 not honoring ShotSettings")
             .arg(m_shotSettingsDriftResendCount);
@@ -2952,21 +2654,14 @@ void MainController::onShotSettingsReported(double deviceSteamTargetC, int devic
     DRIFT_LOG(QString(
         "resending last ShotSettings payload (attempt %1 of %2)")
         .arg(m_shotSettingsDriftResendCount).arg(kMaxDriftResendAttempts));
-    // Re-assert exactly what we last commanded — do NOT re-derive from
-    // Settings via sendMachineSettings(). Some code paths (startSteamHeating,
-    // softStopSteam, setSteamTimeoutImmediate) deliberately write values that
-    // diverge from Settings, and re-deriving would clobber them.
+    // Not sendMachineSettings(): re-deriving would clobber the deliberate
+    // divergences described above (#746).
     m_device->resendLastShotSettings();
 }
 
-// Ends a "giving up" episode: reports how many further drifting indications hit
-// the exhausted ladder, then forgets the key so the next episode starts clean.
-//
-// Called from all three places the ladder resets. Each of those already logs an
-// INFO resolution line, and this rides immediately after it so the count lands
-// beside the outcome rather than adrift from it. Without the flush the tally
-// would surface on the NEXT episode's first WARN, dating this drift to a later
-// one — logcollapse.h's documented misattribution.
+// Called right after each of the three ladder resets' resolution lines. Without
+// it the tally would surface on the NEXT episode's first WARN — logcollapse.h's
+// documented misattribution.
 void MainController::flushDriftGiveUpLog()
 {
     const LogCollapse::Collapsed collapsed =
@@ -2983,15 +2678,11 @@ void MainController::sendMachineSettings(const QString& reason) {
     if (!m_device || !m_device->isConnected() || !m_settings) return;
 
     // Resolved, never derived here — SteamHeaterPolicy is the only place the
-    // rule lives, and this function is a SEND path: it must not mutate the
-    // inputs it is about to read. (It used to clear a stale session flag inline,
-    // which put a second, invisible piece of the rule in the sender. The flag is
-    // now cleared where the user expresses the intent — selectSteamPitcher.)
+    // rule lives, and this SEND path must not mutate the inputs it reads.
     const double steamTemp = m_steamHeaterPolicy->commandedTemperatureC();
 
     double groupTemp = getGroupTemperature();
 
-    // 1. ShotSettings (single write with all temperatures).
     // DE1Device::setShotSettings() records the write so onShotSettingsReported()
     // can score the DE1's answer against it.
     m_device->setShotSettings(
@@ -3006,14 +2697,11 @@ void MainController::sendMachineSettings(const QString& reason) {
     const QString mmrReason = reason.isEmpty()
         ? QStringLiteral("sendMachineSettings") : reason;
 
-    // 2. Steam flow MMR
     m_device->writeMMR(DE1::MMR::STEAM_FLOW, m_settings->brew()->steamFlow(), mmrReason);
 
-    // 3. Flush flow MMR (value × 10)
     int flowValue = static_cast<int>(m_settings->brew()->flushFlow() * 10);
     m_device->writeMMR(DE1::MMR::FLUSH_FLOW_RATE, flowValue, mmrReason);
 
-    // 4. Flush timeout MMR (value × 10)
     int secondsValue = static_cast<int>(m_settings->brew()->flushSeconds() * 10);
     m_device->writeMMR(DE1::MMR::FLUSH_TIMEOUT, secondsValue, mmrReason);
 }
@@ -3028,17 +2716,12 @@ void MainController::selectSteamPitcher(int index) {
     // Only captured milk scales the time, never a load resting on the scale.
     const double milk = m_preparation ? m_preparation->sessionMeasuredMilkG() : 0.0;
 
-    // Switch, not if/else, and deliberately without a `default`: this dispatch
-    // shipped as an if/else that handled two of the enum's three states, so a
-    // stale index fell into the "real pitcher" branch. -Wswitch now makes a
-    // fourth state a build error rather than a silent fall-through.
+    // Deliberately no `default`: -Wswitch makes a new state a build error.
     const SettingsBrew::PitcherApply applied = brew->applySteamPitcherValues(index, milk);
     switch (applied) {
     case SettingsBrew::PitcherApply::Missing:
-        // A stale index wrote NOTHING, so there is no pitcher behind this
-        // selection. Treating it as a real pitcher cleared the transient veto
-        // and then steamed with whatever numbers happened to be in Settings —
-        // a machine steaming to parameters nobody chose. Fail safe to cold.
+        // A stale index wrote NOTHING, so steaming now would use parameters
+        // nobody chose. Fail safe to cold.
         DIAG_WARN(STEAM, "MainController") << "steam pitcher" << index
                    << "no longer exists — leaving the heater cold rather than"
                       " steaming with stale values";
@@ -3177,9 +2860,6 @@ bool MainController::adjustSteamPageTimeout(int delta)
         return false;
     }
 
-    // Keep the old native sequence together: update the stored timeout, unlock
-    // weight-derived timing, then send the live timeout or deliberately start
-    // heating when the user adjusts it from the settings view.
     const qint64 adjustedTimeout = static_cast<qint64>(brew->steamTimeout()) + delta;
     const int newTimeout = static_cast<int>(qBound(qint64{5}, adjustedTimeout, qint64{120}));
     brew->setSteamTimeout(newTimeout);
@@ -3304,10 +2984,9 @@ void MainController::applyFlushSettings() {
 
 void MainController::drainDbWork(int timeoutMs, DrainReason reason) {
     // isDbWriteWorkIdle() on the shot history, not isDbWorkIdle(): the latter also
-    // counts detached read/backup/import threads, which SerialDbWorker never
-    // tracks and ~SerialDbWorker therefore cannot discard. Waiting on those spent
-    // the whole budget on a quit-during-backup for nothing. The other three have
-    // no detached threads, so their isDbWorkIdle() is already write-only.
+    // counts detached read/backup/import threads, which ~SerialDbWorker cannot
+    // discard, so waiting on them would spend the budget for nothing. The other
+    // three have no detached threads.
     const auto allIdle = [this]() {
         return (!m_shotHistory      || m_shotHistory->isDbWriteWorkIdle())
             && (!m_bagStorage       || m_bagStorage->isDbWorkIdle())
@@ -3317,13 +2996,9 @@ void MainController::drainDbWork(int timeoutMs, DrainReason reason) {
 
     const bool exiting = (reason == DrainReason::Exiting);
 
-    // Log the quiet path too. This is the COMMON outcome — nothing queued, nothing
-    // to wait for — and it used to return in silence, which made "the drain ran and
-    // found nothing" indistinguishable from "the drain never ran". That matters
-    // most where it can least be checked: on Android the suspend call site cannot
-    // be exercised from a desktop build, and this line is the only evidence that
-    // it fires at all. It cost a wrong answer once already, reading a shutdown log
-    // that had run the drain and said nothing about it.
+    // Log the quiet (common) path too, so "the drain ran and found nothing" is
+    // distinguishable from "the drain never ran" — on Android this line is the
+    // only evidence the suspend call site fires.
     if (allIdle()) {
         STORAGE_LOG_STDERR("Drain", exiting ? QStringLiteral("nothing queued at exit")
                                            : QStringLiteral("nothing queued at backgrounding"));
@@ -3331,9 +3006,7 @@ void MainController::drainDbWork(int timeoutMs, DrainReason reason) {
     }
 
     // Polled, not signalled: the workers count outstanding tasks in an atomic and
-    // emit nothing when it reaches zero, so there is no edge to connect to. This
-    // is the periodic-task case the timer rule allows, not a timer standing in
-    // for a condition — the condition is checked directly on every tick.
+    // emit nothing when it reaches zero, so there is no edge to connect to.
     QEventLoop loop;
     QTimer poll;
     poll.setInterval(20);
@@ -3343,11 +3016,9 @@ void MainController::drainDbWork(int timeoutMs, DrainReason reason) {
     });
     QTimer::singleShot(timeoutMs, &loop, [&loop]() { loop.quit(); });
     poll.start();
-    // ExcludeUserInputEvents is load-bearing, not tidiness: a second tap on Quit
-    // delivered inside this loop reaches QCoreApplication::exit(), which exits
-    // EVERY loop in data->eventLoops (qcoreapplication.cpp:1547-1556) — including
-    // this one — abandoning the drain and discarding the write it is saving. The
-    // quit-site comment claimed this protection before the flag was actually here.
+    // ExcludeUserInputEvents is load-bearing: a second tap on Quit delivered inside
+    // this loop reaches QCoreApplication::exit(), which exits EVERY loop in
+    // data->eventLoops (qcoreapplication.cpp:1529-1533), abandoning the drain.
     loop.exec(QEventLoop::ExcludeUserInputEvents);
 
     if (allIdle()) {
@@ -3356,28 +3027,20 @@ void MainController::drainDbWork(int timeoutMs, DrainReason reason) {
         return;
     }
 
-    // Name the storage. Four collapse into one message otherwise, and which one
-    // is stuck is the only fact that makes this actionable.
+    // Which storage is stuck is the only fact that makes this actionable.
     QStringList stuck;
     if (m_shotHistory      && !m_shotHistory->isDbWriteWorkIdle()) stuck << "shots";
     if (m_bagStorage       && !m_bagStorage->isDbWorkIdle())       stuck << "bags";
     if (m_equipmentStorage && !m_equipmentStorage->isDbWorkIdle()) stuck << "equipment";
     if (m_recipeStorage    && !m_recipeStorage->isDbWorkIdle())    stuck << "recipes";
 
-    // Deliberately does NOT tell the reader to look for ~SerialDbWorker's
-    // "destroyed with N DB task(s) still queued" line. That fires during static
-    // teardown, after AsyncLogger::uninstall() has already closed the log — so it
-    // reaches stderr/logcat and never the debug log a user submits. Pointing them
-    // at a line that cannot be there is worse than not mentioning it.
-    //
-    // Nor does it claim the writes ARE lost. The workers keep running through the
-    // rest of shutdown, and ~SerialDbWorker quits and then WAITS, so a task
-    // already in flight still commits; only queued-but-unstarted ones are dropped.
-    // WARN only when exiting. On the backgrounding path the app keeps running and
-    // the worker finishes moments later, so a timeout there is the ordinary
-    // outcome, not a fault — and that path fires on every app switch. Warning on
-    // it is what LOGGING.md means by training readers to skim the tier that says
-    // "look here".
+    // Does NOT point at ~SerialDbWorker's "destroyed with N DB task(s) still
+    // queued" line: that fires after AsyncLogger::uninstall() closed the log, so
+    // it never reaches a submitted debug log. Nor does it claim the writes ARE
+    // lost: ~SerialDbWorker quits and then WAITS, so a task in flight still
+    // commits.
+    // WARN only when exiting. Backgrounding fires on every app switch and the
+    // app keeps running, so a timeout there is the ordinary outcome.
     if (exiting)
         STORAGE_WARN_STDERR("Drain", QString(
             "did not drain within %1 ms. Still busy: %2 - whether a queued write "
@@ -3394,11 +3057,8 @@ void MainController::applyAllSettings() {
     // Fresh connection — reset ShotSettings drift bookkeeping so a prior
     // session's exhausted retry budget doesn't permanently disable auto-heal.
     //
-    // Say so when there was something to discard. Zeroing the counter silently
-    // also suppresses the "resolved after N resend(s)" line on the next clean
-    // report, because that line is gated on the counter being non-zero — so a
-    // drift that ended in a reconnect left the WARN as the last word a reader
-    // ever saw.
+    // Say so when there was something to discard: zeroing the counter also
+    // suppresses the next "resolved after N resend(s)" line.
     if (m_shotSettingsDriftResendCount > 0) {
         logDriftEnd(m_driftGiveUpLog,
                     QString("drift ladder reset by reconnect after %1 resend(s) — "
@@ -3408,21 +3068,12 @@ void MainController::applyAllSettings() {
     flushDriftGiveUpLog();
     m_shotSettingsDriftResendCount = 0;
 
-    // 1. Upload current profile (espresso)
     if (m_profileManager->currentProfile().mode() == Profile::Mode::FrameBased) {
         m_profileManager->uploadCurrentProfileOnConnect();
     }
-
-    // 2. Apply steam/hot water/flush settings (unified)
     sendMachineSettings(QStringLiteral("applyAllSettings"));
-
-    // 3. Apply water refill level
     applyWaterRefillLevel();
-
-    // 4. Apply refill kit override
     applyRefillKitOverride();
-
-    // 5. Apply flow calibration multiplier
     applyFlowCalibration();
 
     // Note: heater tweaks are NOT sent here — matching de1app's save_settings_to_de1()
@@ -3436,9 +3087,7 @@ void MainController::applyWaterRefillLevel() {
     // When the refill kit is active (forced on, or auto-detected), the kit keeps the
     // reservoir topped up — so suppress the firmware-side "Refill" phase by sending the
     // slider's floor value (3mm). If the reservoir does run nearly empty (e.g. kit
-    // failure), the firmware will still raise Refill once raw level reaches 3mm. The
-    // user's stored waterRefillPoint is preserved untouched and resumes whenever the
-    // kit is forced off.
+    // failure), the firmware will still raise Refill once raw level reaches 3mm.
     //
     // In auto-detect mode (override == 2), refillKitDetected starts at -1 until the
     // MMR read completes, so the first apply on connect uses the user's stored value;
@@ -3471,17 +3120,10 @@ void MainController::noteAutoFlowCalRejection(const QString& profileName,
     auto* cal = m_settings->calibration();
     cal->noteFlowCalRejection(profileName, reason);
 
-    // Per-shot skips are logged at DEBUG where they happen, or not at all when
-    // the reason is already plain elsewhere in the log. What has never been
-    // visible anywhere is the CUMULATIVE case: a profile that can
-    // never calibrate looks exactly like one that has simply not been pulled
-    // yet. Once a full batch's worth of shots has been rejected in a row, that
-    // is no longer a run of bad luck, and it is a user-audience fact — so INFO,
-    // which is the tier the connections views actually show.
-    // Repeat once per batch-worth of failures rather than only at the first.
-    // Strict equality fired at run-length 5 and never again, so a user 30 shots
-    // into a profile that can never calibrate submitted a log with no cumulative
-    // line in it at all — the exact retrieval case this marker was registered for.
+    // Per-shot skips are logged at DEBUG where they happen. The CUMULATIVE case
+    // — a profile that can never calibrate looks like one not yet pulled — is a
+    // user-audience fact once a full batch has been rejected in a row, so INFO.
+    // Repeated once per batch-worth of failures, not only at the first.
     const int rejected = cal->flowCalRejectedShots(profileName);
     const int batch = static_cast<int>(SettingsCalibration::kFlowCalBatchSize);
     if (rejected >= batch && rejected % batch == 0) {
@@ -3514,9 +3156,7 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     }
     // The multiplier currently in effect: the EMA baseline the batch median is
     // blended into, and the reference for the 3% deadband. NOT what the ideal is
-    // computed from — that is the shot's own latched value, which may differ if
-    // something wrote a new multiplier mid-shot. Read after the name check so it
-    // is never resolved for a profile we have already rejected.
+    // computed from — that is the shot's own latched value.
     const double currentEffective =
         m_settings->calibration()->effectiveFlowCalibration(profileName);
 
@@ -3527,13 +3167,9 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
                             && m_bleManager->scaleDevice()->isConnected()
                             && m_bleManager->scaleDevice()->type() != "flow";
     if (!hasPhysicalScale) {
-        // Counted but NOT logged. For a user with no scale this is permanent, so
-        // the count matters — it is what the MCP surface reads, and what turns
-        // "0 of 5 shots collected" into a real answer. A log line would not: the
-        // [Scale] lines already state there is no scale connected, so this would
-        // restate a derivable fact once per shot forever. The rate-limited
-        // cumulative line in noteAutoFlowCalRejection() is the one that carries
-        // the reason to a reader.
+        // Counted (the MCP surface reads the count) but NOT logged: the [Scale]
+        // lines already say no scale is connected, and noteAutoFlowCalRejection()'s
+        // cumulative line carries the reason.
         noteAutoFlowCalRejection(profileName,
             QStringLiteral("no physical scale is connected — auto calibration needs real "
                            "weight data and cannot use the derived flow scale"));
@@ -3574,11 +3210,9 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     constexpr double kMaxScaleDataGap = 1.0;         // seconds - max distance to nearest weight flow point
     constexpr double kMinWindowDuration = 1.5;       // seconds — shorter profiles (e.g. Adaptive v2) have brief steady phases
     constexpr int    kMinWindowSamples = 7;          // ~1.5s at 5Hz pressure sampling
-    // Sanity lower bound. Shared with the persistence bound rather than re-typed: a
-    // computed value below it would be refused by setProfileFlowCalibration() anyway,
-    // so two copies could only ever drift into a value auto-cal produces and the store
-    // then rejects. (The UPPER bound is deliberately not shared — see below, it is
-    // firmware-dependent and tighter than what persistence accepts.)
+    // Sanity lower bound, shared with the persistence bound that
+    // setProfileFlowCalibration() enforces. (The UPPER bound is deliberately not
+    // shared: it is firmware-dependent and tighter.)
     constexpr double kCalibrationMin = SettingsCalibration::kProfileFlowCalMin;
     // Sanity upper bound. Keeps auto-cal ~10% below the firmware-side cap so the algorithm
     // has headroom before hitting the hard firmware limit:
@@ -3613,8 +3247,6 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
         }
     }
 
-    // Find the best steady-pour window: stable pressure above minimum + meaningful weight flow.
-    // We track the best (longest) qualifying window found across the entire shot.
     double bestStart = -1, bestEnd = -1;
     double bestSumMF = 0, bestSumWF = 0;
     qsizetype bestCount = 0;
@@ -3624,7 +3256,6 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     qsizetype winCount = 0;
     double winLastT = -1;
 
-    // Finish the current window: save as best if longest, then reset for next window
     auto finishWindow = [&]() {
         if (winStart >= 0 && (winLastT - winStart) > (bestEnd - bestStart)) {
             bestStart = winStart;
@@ -3642,12 +3273,11 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     // Cursors for nearest-point/interpolation search (both arrays are time-sorted)
     qsizetype wfCursor = 0;
     qsizetype mfCursor = 1;
-    int mfMissCount = 0;  // Tracks flow interpolation misses for diagnostics
+    int mfMissCount = 0;
 
     for (qsizetype i = 1; i < pressureData.size(); ++i) {
         double dt = pressureData[i].x() - pressureData[i - 1].x();
         if (dt <= 0) continue;
-        // Use smoothed pressure for dpdt to filter PID jitter
         double dpdt = qAbs(smoothedPressure[i] - smoothedPressure[i - 1]) / dt;
         // Use original pressure for minimum pressure check (smoothing could mask real drops)
         double pressure = pressureData[i].y();
@@ -3660,7 +3290,6 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
             continue;
         }
 
-        // Require stable pressure AND minimum pressure.
         // The minimum pressure rejects empty-portafilter / no-coffee shots where
         // water flows freely through the basket with near-zero back-pressure.
         if (dpdt > kMaxPressureChangeRate || pressure < kMinPressure) {
@@ -3687,7 +3316,6 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
             continue;
         }
 
-        // Find machine flow at this time (linear interpolation, using cursor)
         double mf = 0;
         for (qsizetype j = mfCursor; j < flowData.size(); ++j) {
             if (flowData[j].x() >= t) {
@@ -3722,7 +3350,6 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
             continue;
         }
 
-        // Extend or start window
         if (winStart < 0) {
             winStart = t;
         }
@@ -3732,7 +3359,6 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
         winCount++;
     }
 
-    // Check the final window
     finishWindow();
 
     double windowDuration = bestEnd - bestStart;
@@ -3767,21 +3393,15 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
 
     // Classify the pump-control mode active during the steady window. Since v6
     // this selects the off-target check (flow windows only), NOT the formula —
-    // both modes compute the same ideal.
+    // both modes compute the same ideal (docs/CLAUDE_MD/AUTO_FLOW_CALIBRATION.md,
+    // "Why the pre-v6 formula converged on √e"). Hybrid profiles (e.g. ASL9-3 —
+    // pressure declines + a flow-controlled tail) need window-level
+    // classification: the steady window almost always lands in the pressure
+    // declines, so anchoring to the tail's flow target produces false rejections.
     //
-    // It does NOT mean what a comment here used to say: that anchoring a flow
-    // window to reported flow "creates a feedback loop, factor drifts down over
-    // time". That was v3's premise, and v6 exists because it is wrong — see
-    // docs/CLAUDE_MD/AUTO_FLOW_CALIBRATION.md, "Why the pre-v6 formula converged on √e". Hybrid profiles (e.g. ASL9-3 — pressure declines + a
-    // flow-controlled tail) need window-level classification: the steady
-    // window almost always lands in the pressure declines, so anchoring to
-    // the tail's flow target produces false rejections and spurious
-    // multiplier jumps.
-    //
-    // classifyAutoFlowCalWindow() uses the shot's PhaseMarker stream to
-    // determine which frames the window actually touched. If no markers are
-    // available (very short shots, legacy data), it reports fallback and we
-    // reuse the old profile-level scan so calibration still runs.
+    // classifyAutoFlowCalWindow() uses the shot's PhaseMarker stream to find the
+    // frames the window touched; with no markers (very short shots, legacy
+    // data) it reports fallback to the profile-level scan.
     const auto& steps = m_profileManager->currentProfile().steps();
     QList<FrameTransition> transitions;
     {
@@ -3809,12 +3429,10 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     bool isFlowProfile = false;
 
     if (cls.fallbackToProfileScan) {
-        // No phase markers — fall back to the historical profile-level scan.
-        // Skips preinfusion frames because those are almost always flow-
-        // controlled even on pressure profiles. Shares isActiveFlowFrame()/
-        // pickClosestFlowTarget() with classifyAutoFlowCalWindow() so this
-        // fallback can't drift from the marker-based path on what counts as
-        // a flow frame or how a target-distance tie resolves.
+        // No phase markers — fall back to the profile-level scan. Skips
+        // preinfusion frames, which are almost always flow-controlled even on
+        // pressure profiles. Shares isActiveFlowFrame()/pickClosestFlowTarget()
+        // with classifyAutoFlowCalWindow() so the two paths cannot drift.
         int preinfuseCount = m_profileManager->currentProfile().preinfuseFrameCount();
         QList<int> remainingIndices;
         for (qsizetype i = preinfuseCount; i < steps.size(); ++i) {
@@ -3845,11 +3463,9 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     // target for the rest of the frame. Such a window is SKIPPED — it measured
     // the pump model at a rate this profile does not pour at.
     //
-    // Why skip rather than re-route through the other formula (what 2.0.4 did),
-    // the measured spread that makes it non-obvious, and why the check is
-    // undershoot-only: autoFlowCalWindowTargetCheck() in
+    // Why skip rather than re-route through the other formula, and why the
+    // check is undershoot-only: autoFlowCalWindowTargetCheck() in
     // autoflowcalclassifier.h, and docs/CLAUDE_MD/AUTO_FLOW_CALIBRATION.md.
-    // Do not reinstate the re-route without new evidence.
     if (isFlowProfile) {
         AutoFlowCalTargetCheck targetCheck = autoFlowCalWindowTargetCheck(
             meanMachineFlow, profileTargetFlow, kAutoFlowCalDeviationThreshold);
@@ -3874,40 +3490,24 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     // ONE ratio guard for both modes, on the two quantities the formula below
     // actually divides. Reject a window where reported flow and the scale's
     // weight flow disagree beyond [0.75, 1.35] — channeling, a slipping scale,
-    // a cup knocked mid-pour.
+    // a cup knocked mid-pour. Since the off-target check above is
+    // undershoot-only, an OVERSHOOTING window would otherwise drive the ideal
+    // arbitrarily low.
     //
-    // This used to be two guards, the flow arm comparing the frame's TARGET
-    // against weight flow. That pairing was closed while the flow branch
-    // computed weightFlow/(targetFlow*density): the guard bounded that ideal by
-    // construction. v6 divides by meanMachineFlow instead, which a
-    // target-vs-weight guard never constrained — and since the off-target check
-    // above is deliberately undershoot-only, an OVERSHOOTING window could pass
-    // it and still drive the ideal arbitrarily low. Guarding the formula's own
-    // inputs closes that, and drops the two arms' unstated density asymmetry
-    // (one divided by 0.963, the other did not) at the same time.
+    // Guard the DENSITY-ADJUSTED ratio (density 0.963), not the raw one: `ideal`
+    // is `C * weightFlow / (machineFlow * density)`, so `machineFlow * density /
+    // weightFlow` is what bounds it. Guarding the raw ratio would move the band
+    // to [0.722, 1.300] and newly reject an over-calibrated machine — precisely
+    // the one that needs to come down.
     //
-    // Guard the DENSITY-ADJUSTED ratio, not the raw one. `ideal` is
-    // `C * weightFlow / (machineFlow * density)`, so the quantity that bounds it
-    // is `machineFlow * density / weightFlow` — which is what the old FLOW arm
-    // compared (`targetFlow * density / weightFlow`, and targetFlow ~= machineFlow
-    // on a window that passed the check above). The old PRESSURE arm omitted the
-    // density factor, and merging onto that one would have moved the flow band
-    // from C/e in [0.75, 1.35] to [0.722, 1.300] — newly rejecting an
-    // over-calibrated machine, which is precisely the machine that needs to come
-    // down. Merging onto the flow arm's quantity keeps that band and fixes the
-    // pressure arm's missing density at the same time.
-    //
-    // The band is a CAPTURE RANGE, and worth knowing: it bounds `ideal` to
-    // `C * [0.741, 1.333]`, so a batch cannot measure a pump-model error more
-    // than a third away from the multiplier currently in effect. Two machines in
-    // AUTO_FLOW_CALIBRATION.md's table sit near that edge at the shipped default
-    // of 1.0, where convergence takes an extra batch or two rather than the
-    // "two or three" the doc quotes for a 20% error.
+    // The band is a CAPTURE RANGE: it bounds `ideal` to `C * [0.741, 1.333]`, so
+    // a batch cannot measure a pump-model error more than a third away from the
+    // current multiplier. Two machines in AUTO_FLOW_CALIBRATION.md's table sit
+    // near that edge at the default of 1.0, needing an extra batch or two.
     const double densityAdjustedRatio = windowRatio * kAutoFlowCalWaterDensity93C;
     if (densityAdjustedRatio > kMaxWindowRatio || densityAdjustedRatio < kMinWindowRatio) {
-        // Both ratios, both named: the bound tests raw * density, and printing
-        // only the adjusted one beside the two raw flows invited a reader to
-        // divide them and get a different number.
+        // Both ratios, both named: the bound tests raw * density, so a reader
+        // dividing the two raw flows gets a different number.
         CAL_DETAIL("AutoFlow") << windowModeLabel << "window density-adjusted ratio"
                  << densityAdjustedRatio << "(raw" << windowRatio << "x density"
                  << kAutoFlowCalWaterDensity93C << "; reported" << meanMachineFlow
@@ -3927,25 +3527,17 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     // over water the model says was delivered — which is the number the stored
     // multiplier is meant to equal.
     //
-    // WHY this replaced the flow branch's target-anchored expression in v6, why
-    // the old one settled on the SQUARE ROOT of that error, and the measurements
-    // behind it: docs/CLAUDE_MD/AUTO_FLOW_CALIBRATION.md, "Why the pre-v6
-    // formula converged on sqrt(e)". Read it before changing this line. The
-    // expression it replaced was chosen from a plausible argument the data does
-    // not support, and that argument is still persuasive on its face.
+    // Read docs/CLAUDE_MD/AUTO_FLOW_CALIBRATION.md, "Why the pre-v6 formula
+    // converged on sqrt(e)", before changing this line: the target-anchored
+    // expression it replaced rests on a plausible argument the data does not
+    // support.
     //
     // pouredMultiplier is the shot-start latch rather than a live read:
-    // reportedFlow carries whatever multiplier was in effect DURING the pour, so
-    // pairing it with a value written mid-shot (the MCP flow_calibration tool
-    // does exactly that) would compute an ideal from two different calibrations.
-    // A shot that never latched is SKIPPED rather than computed against the live
-    // multiplier. Substituting one would put an ideal derived from an assumed
-    // calibration into a median whose whole premise is that every member was
-    // measured under the same one — the premise the v4–v6 batch clears
-    // protected. It would also disagree with the record: that shot
-    // saves flow_calibration as NULL, so the database would say "unknown" while
-    // the batch had consumed a guess, and nobody replaying the column could
-    // reproduce the number.
+    // reportedFlow carries the multiplier in effect DURING the pour, and the MCP
+    // flow_calibration tool can write one mid-shot. A shot that never latched is
+    // SKIPPED: a guessed multiplier would contaminate a median whose premise is
+    // that every member was measured under the same one, and that shot saves
+    // flow_calibration as NULL anyway.
     if (pouredMultiplier <= 0.0) {
         CAL_DETAIL("AutoFlow") << "no shot-start latch — skipping (cannot tell which"
                  << "multiplier this shot poured under, and guessing would contaminate"
@@ -3967,12 +3559,9 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
         return;
     }
 
-    // The clamp used to be unreachable on the flow branch: the old
-    // target-anchored expression was bounded to roughly [0.74, 1.33] by the
-    // ratio guard alone. v6's ideal scales with the current multiplier, so a
-    // legitimate window on an already-high machine can exceed the bound — and a
-    // silently clamped value entering the batch median is exactly the kind of
-    // number nobody can explain later. Report it.
+    // The ideal scales with the current multiplier, so a legitimate window on an
+    // already-high machine can exceed the bound. Report the clamp: a silently
+    // clamped value in the batch median is a number nobody can explain later.
     double ideal = qBound(kCalibrationMin, rawIdeal, kCalibrationMax);
     if (!qFuzzyCompare(ideal, rawIdeal)) {
         CAL_WARN("AutoFlow") << "computed multiplier" << rawIdeal << "clamped to"
@@ -3985,13 +3574,9 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     // flag shots where the computed value looks unusually high — helps catch scale bias
     // before it walks the calibration to absurd values.
     //
-    // Tested against the RAW value, not the clamped one. Testing the clamped
-    // value destroyed the magnitude this warning exists to report, and on
-    // pre-1337 firmware kCalibrationMax is itself 1.8, so the condition could
-    // never fire at all on the machines it was written for.
-    // Suppressed when the clamp above already reported the same number: on
-    // pre-1337 firmware kCalibrationMax IS 1.8, so both conditions describe one
-    // event and firing both writes it twice in different words.
+    // Tested against the RAW value, so the magnitude survives. Suppressed on
+    // pre-1337 firmware, where kCalibrationMax IS 1.8 and the clamp warning
+    // above already reported the same event.
     constexpr double kClassicCeiling = 1.8;
     if (rawIdeal > kClassicCeiling && kCalibrationMax > kClassicCeiling) {
         CAL_WARN("AutoFlow") << "computed multiplier" << rawIdeal
@@ -4016,21 +3601,17 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
              << "mode:" << windowModeLabel;
 
     if (pending.size() < kBatchSize) {
-        return;  // Keep accumulating — don't update C yet
+        return;
     }
 
-    // Batch complete — compute median
     std::sort(pending.begin(), pending.end());
     qsizetype n = pending.size();
     double median = (n % 2 == 0)
         ? (pending[n / 2 - 1] + pending[n / 2]) / 2.0
         : pending[n / 2];
 
-    // Clear the batch now that we've consumed it
     m_settings->calibration()->clearFlowCalPendingIdeals(profileName);
 
-
-    // On first calibration for this profile, use median directly (no history to blend with)
     double computed = m_settings->calibration()->hasProfileFlowCalibration(profileName)
         ? kAutoFlowCalBatchEmaAlpha * median + (1.0 - kAutoFlowCalBatchEmaAlpha) * currentEffective
         : median;
@@ -4042,7 +3623,6 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     // would silently reject the write and auto-cal would stop converging for that profile.
     computed = qBound(kCalibrationMin, computed, kCalibrationMax);
 
-    // Only update if meaningfully different (> 3% change)
     if (currentEffective > 0.01 && qAbs(computed - currentEffective) / currentEffective < kChangeThreshold) {
         CAL_INFO("AutoFlow") << "batch median" << median << "≈ current" << currentEffective
                  << "(computed" << computed << "< 3% change, skipping)";
@@ -4065,14 +3645,13 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
 
     emit flowCalibrationAutoUpdated(m_profileManager->currentProfile().title(), oldValue, computed);
 
-    // Update global to median of espresso per-profile values (helps new profiles converge faster)
+    // Helps new profiles converge faster.
     updateGlobalFromPerProfileMedian();
 }
 
 void MainController::updateGlobalFromPerProfileMedian() {
     QJsonObject map = m_settings->calibration()->allProfileFlowCalibrations();
 
-    // Collect multipliers from espresso profiles only
     QVector<double> values;
     values.reserve(map.size());
     for (auto it = map.begin(); it != map.end(); ++it) {
@@ -4110,7 +3689,6 @@ void MainController::updateGlobalFromPerProfileMedian() {
         ? (values[n/2 - 1] + values[n/2]) / 2.0
         : values[n/2];
 
-    // Only update if meaningfully different (>2% change)
     double current = m_settings->calibration()->flowCalibrationMultiplier();
     if (current > 0.01 && qAbs(median - current) / current < 0.02) return;
 
@@ -4143,10 +3721,7 @@ double MainController::getGroupTemperature() const {
 
 bool MainController::pushShotSettings(double steamTempC, const QString& reason) {
     if (!m_device || !m_device->isConnected() || !m_settings) {
-        // Say so. The callers below used to log "Turned off steam heater" whether
-        // or not the command left the app, so a log read during a disconnect
-        // asserted something that had not happened. applyHeaterTweaks in this
-        // same file logs exactly this skip — local precedent this did not follow.
+        // Say so, so the log never claims a command that did not leave the app.
         DIAG_DEBUG(DE1, "MainController") << "pushShotSettings: skipped," << reason
                  << "(device connected:" << (m_device && m_device->isConnected()) << ")";
         return false;
@@ -4200,15 +3775,12 @@ void MainController::setSteamTemperatureImmediate(double temp) {
 
     m_settings->brew()->setSteamTemperature(temp);
 
-    // Clear steamDisabled flag when user actively changes temperature
     if (!m_descaleHeaterHold && m_settings->brew()->steamDisabled()) {
         m_settings->brew()->setSteamDisabled(false);
     }
 
     // Resolved, not `temp`: with the heater off, moving the target temperature
-    // stores the new value without waking the boiler. The old code sent `temp`
-    // straight through, so nudging the slider was an undocumented second way to
-    // turn the heater on.
+    // stores the new value without waking the boiler.
     pushShotSettings(m_steamHeaterPolicy->commandedTemperatureC(),
                      QStringLiteral("setSteamTemperatureImmediate"));
 
@@ -4241,9 +3813,7 @@ void MainController::releaseSteamEventPermission() {
     if (!m_steamHeaterPolicy) return;
     m_steamHeaterPolicy->setEventPermission(false);
     // Re-resolve rather than sending 0: a user with Keep warm when idle on, or
-    // a milk recipe still under way, keeps the boiler. The QML used to send 0
-    // unconditionally here, which is what made steaming once turn the heater
-    // off for a keep-warm user.
+    // a milk recipe still under way, keeps the boiler.
     pushShotSettings(m_steamHeaterPolicy->commandedTemperatureC(),
                      QStringLiteral("steam-event-ended"));
 }
@@ -4264,11 +3834,9 @@ void MainController::turnOffSteamHeater() {
 void MainController::beginDescaleHeaterHold() {
     if (!m_settings) return;
 
-    // Snapshot ONCE, assert EVERY time. Those are different concerns and collapsing them
-    // was a bug: the veto can be cleared out from under a live hold — selecting any pitcher
-    // does it deliberately (PitcherApply::Applied), as does a sleep or a disconnect — and an
-    // early return here left the page saying "the steam heater has been turned off for you"
-    // over a boiler that was heating.
+    // Snapshot ONCE, assert EVERY time: the veto can be cleared out from under a live hold
+    // (selecting any pitcher does it deliberately, PitcherApply::Applied), so an early
+    // return would leave the page claiming the heater is off over a heating boiler.
     if (!m_descaleHeaterHold) {
         snapshotForDescaleHeaterHold();
         m_descaleHeaterHold = true;
@@ -4282,17 +3850,13 @@ void MainController::snapshotForDescaleHeaterHold() {
     // Snapshot the ONE input this hold disturbs and can legitimately put back: the
     // transient steamDisabled veto.
     //
-    // Deliberately NOT the event permission, though turnOffSteamHeater() clears that too.
-    // SteamHeaterPolicy documents it as "transient, revoked on the return to Idle and never
-    // restored by a settings re-send" (steamheaterpolicy.h) — it means a steam action is
-    // under way RIGHT NOW. This hold routinely spans the hour the boiler takes to reach
-    // 60 °C, by which time any such action is long over, so writing a captured `true` back
-    // would fabricate a grant for an event that has certainly ended. That grant then
-    // outranks every veto. Clearing it on entry is correct and final.
+    // Deliberately NOT the event permission: it means a steam action is under way RIGHT
+    // NOW (steamheaterpolicy.h), and this hold routinely spans the hour the boiler takes to
+    // reach 60 °C, so restoring a captured `true` would fabricate a grant that outranks
+    // every veto.
     //
-    // Deliberately NOT the selected pitcher either. turnOffSteamHeater() does not touch the
-    // selection, so there is nothing to restore, and putting a stale pitcher back an hour
-    // later would silently change what the user has since chosen to steam with.
+    // Deliberately NOT the selected pitcher either: turnOffSteamHeater() does not touch it,
+    // and restoring it an hour later would override what the user has since chosen.
     m_descaleHeaterHoldPrevSteamDisabled = m_settings->brew()->steamDisabled();
 }
 
@@ -4302,13 +3866,9 @@ void MainController::endDescaleHeaterHold() {
     m_descaleHeaterHold = false;
     // Put the INPUT back and let the policy resolve, rather than asserting an on/off
     // outcome — and never via startSteamHeating(), which grants event permission that
-    // short-circuits every veto and persists with nothing here to release it. With the flag
-    // restored, "Heater off", Keep warm when idle and Let the recipe decide each decide
-    // exactly what they decided before the descale, because the hold never touched them.
+    // short-circuits every veto and persists with nothing here to release it.
     m_settings->brew()->setSteamDisabled(m_descaleHeaterHoldPrevSteamDisabled);
-    // One string rather than streamed fragments, because qDebug() puts a space between
-    // arguments and `<< ")"` rendered as "restored to false )". noquote() because it then
-    // wraps a QString in quotes, which is the other half of the same papercut.
+    // One string with noquote(): streamed fragments get qDebug()'s separating spaces.
     DIAG_DEBUG(DE1, "MainController").noquote()
              << QStringLiteral("Descale heater hold released (steamDisabled restored to %1)")
                     .arg(m_descaleHeaterHoldPrevSteamDisabled ? QStringLiteral("true")
@@ -4325,9 +3885,6 @@ void MainController::abandonDescaleHeaterHold() {
 }
 
 void MainController::toggleSteamHeater(const QString& reason) {
-    // One place decides which direction "toggle" means. Two QML sites carried
-    // this if/else, and the comment on one of them records that a sweep which
-    // changed the condition missed the other.
     if (steamHeaterOn())
         turnOffSteamHeater();
     else
@@ -4350,28 +3907,17 @@ void MainController::setSteamFlowImmediate(int flow) {
 
     m_settings->brew()->setSteamFlow(flow);
 
-    // Unverified, like the other two sites that write this register
-    // (sendMachineSettings and startSteamHeating). This used to be a
-    // writeMMRVerified, which made 0x803828 the one register whose assurance
-    // level depended on which code path last touched it — so whether the
-    // setting was checked was decided by how the user reached it, and that is
-    // not something a log or the machine's behaviour can tell you afterwards.
+    // Unverified, like the other two sites that write 0x803828
+    // (sendMachineSettings and startSteamHeating), so its assurance level does
+    // not depend on which path touched it. On-device testing needed zero
+    // retries across many slider drags; an MMR read is itself a write —
+    // sendMMRReadRequest() writes 20 bytes to a005 (de1device.cpp:1009-1017); and
+    // neither reference implementation verifies an MMR write (de1app's
+    // mmr_write, de1_comms.tcl:1086; decaid's _mmrWriteRawPermitted,
+    // unified_de1.mmr.dart:116), while both retry MMR reads.
     //
-    // Levelled DOWN rather than up, for three reasons. The verified site's own
-    // comment recorded on-device testing showing zero retries were ever needed
-    // across many slider drags, so it was insurance against something not
-    // observed. An MMR read is itself a write — sendMMRReadRequest() writes 20
-    // bytes to a005 (de1device.cpp:777-785) — so a read-back costs a second
-    // write plus a retry ladder of further a005 writes, on the link whose write
-    // failures would be the only reason to want it. And neither reference
-    // implementation verifies an MMR write at all (de1app's mmr_write,
-    // de1_comms.tcl:1086; decaid's _mmrWriteRawPermitted,
-    // unified_de1.mmr.dart:116), while both retry MMR reads — which is the
-    // asymmetry this protocol actually justifies.
-    //
-    // writeMMR's dedup cache (PR Kulitorum/Decenza#773) now applies here, where writeMMRVerified's
-    // force=true bypassed it, so a slider dragged back to its current value no
-    // longer writes at all.
+    // writeMMR's dedup cache (PR Kulitorum/Decenza#773) applies, so a slider
+    // dragged back to its current value does not write at all.
     m_device->writeMMR(DE1::MMR::STEAM_FLOW, flow,
                        QStringLiteral("setSteamFlowImmediate"));
 
@@ -4385,7 +3931,6 @@ void MainController::setSteamTimeoutImmediate(int timeout) {
 
     double groupTemp = getGroupTemperature();
 
-    // Send all shot settings with updated timeout
     m_device->setShotSettings(
         m_settings->brew()->steamTemperature(),
         timeout,
@@ -4403,7 +3948,6 @@ void MainController::softStopSteam() {
 
     double groupTemp = getGroupTemperature();
 
-    // Send shot settings with 1-second timeout to trigger elapsed > target stop
     // This stops steam without triggering the purge sequence (which requestIdle() would do)
     // Does NOT save to settings - just sends the command
     m_device->setShotSettings(
@@ -4419,11 +3963,9 @@ void MainController::softStopSteam() {
 }
 
 void MainController::reportShotStopReason(const QString& reason) {
-    // #1161: QML pushes its resolved stopReason here whenever it changes
-    // (single onStopReasonChanged handler covering all stop entry points).
-    // We only store it — the actual stop command is still issued by the
-    // existing QML/device path, unchanged. onShotEnded() maps this to the
-    // persisted stoppedBy, with SAW/SAV C++ state taking precedence.
+    // #1161: only stored — the stop command itself is issued by the QML/device
+    // path. onShotEnded() maps this to the persisted stoppedBy, with SAW/SAV
+    // C++ state taking precedence.
     m_pendingStopReason = reason;
 }
 
@@ -4511,39 +4053,25 @@ void MainController::onEspressoCycleStarted() {
         m_shotReviewBaselines.started(m_espressoOperationId, *setup, currentHotWaterSpecJson());
     emit espressoOperationIdChanged();
 
-    // #1161: clear the prior shot's QML-reported stop reason at cycle
-    // start so it can't bleed into this shot's stoppedBy. (QML also resets
-    // its own stopReason to "" on shotStarted; this is belt-and-suspenders
-    // and independent of QML/C++ signal ordering.)
+    // #1161: clear the prior shot's QML-reported stop reason so it can't bleed
+    // into this shot's stoppedBy, independent of QML/C++ signal ordering.
     m_pendingStopReason.clear();
 
-    // Safety check: abort shot if user has a saved scale but it's not connected,
-    // AND the current profile actually uses weight (stop-at-weight or frame exit weights).
-    // This prevents running a shot without weight tracking when the user expects it.
     // The machine may have been started from the group head button, so we can only
     // abort here (during preheat) — before any water flows.
-    // Volume-based profiles can proceed without a physical scale.
-    // Skip this check if any real scale (BLE or USB) is currently active.
-    // Gated on the SCALE simulator, not the DE1 one. This used to read
-    // isDisabled() back when the DE1 simulator flag also meant "no scale" — it
-    // no longer does, so with DE1 simulation on and a real scale saved but
-    // disconnected, that reading would skip the pre-shot safety abort entirely.
+    // Gated on the SCALE simulator, not the DE1 one: DE1 simulation no longer
+    // implies "no scale".
     //
-    // savedScaleIsSimulated() excludes the simulator's synthetic primary. It
-    // satisfies hasSavedScale() but is not a real scale, so counting it would
-    // abort every stop-at-weight shot in a simulator build the moment the
-    // Simulated Scale switch is off — a debug-workflow break, not a safety win.
+    // savedScaleIsSimulated() excludes the simulator's synthetic primary, which
+    // satisfies hasSavedScale() but is not a real scale.
     if (m_bleManager && !m_bleManager->isScaleSimulated()
         && m_bleManager->hasSavedScale() && !m_bleManager->savedScaleIsSimulated()) {
-        // Check if any real scale is connected (BLE scale, USB scale, etc.)
         ScaleDevice* activeScale = m_machineState ? m_machineState->scale() : nullptr;
         bool hasRealScale = activeScale && activeScale->isConnected()
                             && activeScale->type() != QStringLiteral("flow");
         if (!hasRealScale) {
-            // Check if the profile actually needs a scale
             bool profileNeedsScale = (m_profileManager->currentProfile().targetWeight() > 0);
             if (!profileNeedsScale) {
-                // Also check per-frame exit weights
                 for (const auto& step : m_profileManager->currentProfile().steps()) {
                     if (step.exitWeight > 0) {
                         profileNeedsScale = true;
@@ -4575,10 +4103,8 @@ void MainController::onEspressoCycleStarted() {
         DIAG_WARN(SHOT, "MainController") << "No timing controller!";
     }
 
-    // Clear the graph for the new espresso cycle (previous shot is now saved).
-    // Espresso elapsed time is sourced from m_timingController->shotTime();
-    // its m_displayTimeBase reset happens inside m_timingController->startShot()
-    // above, so we don't keep a parallel anchor here.
+    // Elapsed time comes from m_timingController->shotTime(), reset by
+    // startShot() above, so there is no parallel anchor here.
     m_lastShotTime = 0;
     m_extractionStarted = false;
     m_lastFrameNumber = -1;
@@ -4598,7 +4124,7 @@ void MainController::onEspressoCycleStarted() {
         m_shotDataModel->clear();
     }
 
-    // Reset FlowScale and set dose for puck absorption compensation
+    // The dose feeds puck absorption compensation.
     if (m_flowScale) {
         m_flowScale->tare();
         double dose = m_settings ? m_settings->dye()->dyeBeanWeight() : 0.0;
@@ -4613,13 +4139,11 @@ void MainController::onEspressoCycleStarted() {
             pushShotSettings(m_steamHeaterPolicy->commandedTemperatureC(), QStringLiteral("espresso-start"));
     }
 
-    // Start debug logging for this shot
     if (m_shotDebugLogger) {
         m_shotDebugLogger->startCapture();
         m_shotDebugLogger->logInfo(QString("Profile: %1").arg(m_profileManager->currentProfile().title()));
     }
 
-    // Clear shot notes if setting is enabled
     if (m_settings && m_settings->visualizer()->visualizerClearNotesOnStart()) {
         m_settings->dye()->setDyeShotNotes("");
     }
@@ -4661,7 +4185,6 @@ void MainController::onShotEnded() {
     double shotYieldAnchorValue = 0.0;
 
     if (m_settings) {
-        // Temperature: user override OR profile's espresso temperature
         if (m_settings->brew()->hasTemperatureOverride()) {
             shotTemperatureOverride = m_settings->brew()->temperatureOverride();
         } else {
@@ -4669,45 +4192,34 @@ void MainController::onShotEnded() {
         }
 
         // Yield: the shot's START-OF-SHOT snapshot — the resolved grams that
-        // actually ran (targetWeight() is the ladder's evaluation point; a
-        // ratio never lands in yield_override, which stays the
-        // resolved-grams column every detector reads) plus the anchor that
-        // produced them, recorded as intent (shots.yield_mode /
-        // yield_anchor_value): stored, never derived at read time, so a
-        // post-shot dose correction cannot rewrite it.
+        // ran (yield_override stays the resolved-grams column every detector
+        // reads) plus the anchor that produced them, stored as intent
+        // (shots.yield_mode / yield_anchor_value) so a post-shot dose
+        // correction cannot rewrite it.
         //
-        // Read the SNAPSHOT, never the live session. This path runs after
-        // SAW settling — by then the shot latch has released, so re-reading
-        // the session would record whatever it drifted to during the pour
-        // rather than what the machine used: weigh the next dose while the
-        // cup fills and a 1:2.5 shot that ran to 45 g would record 50 g; a
-        // bean switch mid-pour would record the profile default. The latch
-        // keeps the machine honest; this keeps the record honest.
+        // Read the SNAPSHOT, never the live session: this runs after SAW
+        // settling, when the latch has released, so weighing the next dose
+        // while the cup fills would turn a 1:2.5 shot that ran to 45 g into
+        // a recorded 50 g.
         if (m_profileManager->hasShotSnapshot()) {
             shotTargetWeight = m_profileManager->latchedTargetG();
             shotYieldMode = m_profileManager->latchedYieldMode();
             shotYieldAnchorValue = m_profileManager->latchedYieldAnchorValue();
         } else if (m_profileManager->currentProfile().targetWeight() > 0) {
             // No snapshot (a shot that never signalled cycle-start): fall
-            // back to the profile default, as before.
+            // back to the profile default.
             shotTargetWeight = m_profileManager->currentProfile().targetWeight();
         }
     }
 
-    // Take the flow-cal latch NOW, before any early return below can skip the
-    // save path. The latch is armed from espressoCycleStarted unconditionally
-    // (main.cpp), so a maintenance rinse or a cycle that never extracted arms it
-    // too; if those returned without clearing it, the NEXT shot whose cycle-start
-    // was missed would stamp this cycle's multiplier — from a different profile,
-    // with nothing in the record to say so. Reading and clearing in one place
-    // makes "the value belongs to exactly the shot that latched it" a property of
-    // the code rather than of which return happened to run.
+    // Take the flow-cal latch NOW, before any early return below. It is armed
+    // from espressoCycleStarted unconditionally (main.cpp), so a maintenance
+    // rinse arms it too; left set, the NEXT shot whose cycle-start was missed
+    // would stamp this cycle's multiplier.
     const double shotFlowCalibration =
         m_profileManager ? m_profileManager->takeFlowCalibrationLatch() : 0.0;
 
-    // Only process espresso shots that actually extracted
     if (!m_extractionStarted || !m_settings || !m_shotDataModel) {
-        // Stop debug logging even if we don't save
         if (m_shotDebugLogger) {
             m_shotDebugLogger->stopCapture();
         }
@@ -4719,8 +4231,7 @@ void MainController::onShotEnded() {
     if (m_profileManager) {
         const QString beverageType = m_profileManager->currentProfile().beverageType();
         if (Profile::isMaintenanceBeverageType(beverageType)) {
-            // Log the skip — this is the one maintenance gate with no other user-visible
-            // trace, and "my shot didn't get saved" is undiagnosable without it.
+            // Log the skip — this gate has no other user-visible trace.
             DIAG_INFO(SHOT, "MainController") << "Skipping shot history for maintenance profile, beverage_type:" << beverageType;
             if (m_shotDebugLogger)
                 m_shotDebugLogger->stopCapture();
@@ -4731,19 +4242,16 @@ void MainController::onShotEnded() {
 
     // Use extraction end time (excludes SAW settling phase) for accurate duration.
     // extractionDuration() is set for all shots (SAW and non-SAW) in endShot().
-    // Falls back to rawTime only if timing controller is unavailable.
     double duration = (m_timingController && m_timingController->extractionDuration() > 0)
         ? m_timingController->extractionDuration()
         : m_shotDataModel->rawTime();
 
     double doseWeight = m_settings->dye()->dyeBeanWeight();
-    // If DYE dose is unset (0), fall back to profile's recommended dose
     if (doseWeight <= 0 && m_profileManager->currentProfile().hasRecommendedDose())
         doseWeight = m_profileManager->currentProfile().recommendedDose();
 
     // Get final weight from timing controller (post-settling weight for SAW shots includes
     // drip after stop; for non-SAW shots this is the instantaneous weight at stop time).
-    // Fall back to last recorded scale data, then estimate from volume.
     double finalWeight = 0;
     const auto& cumulativeWeight = m_shotDataModel->cumulativeWeightData();
     if (m_timingController && m_timingController->currentWeight() > 0) {
@@ -4760,11 +4268,9 @@ void MainController::onShotEnded() {
         DIAG_DEBUG(SHOT, "MainController") << "No scale weight recorded: estimated weight from" << cumulativeVolume << "ml ->" << finalWeight << "g";
     }
 
-    // Record at the scale's real resolution (~0.1 g). The raw cumulative-weight
-    // reading carries float noise (e.g. 35.36518272805495 g); rounding once here,
-    // at the source, keeps every consumer rational — the shot record, the DYE
-    // drink-weight metadata, the Visualizer upload, MCP, and exports — without
-    // sprinkling rounding across each of them.
+    // Record at the scale's real resolution (~0.1 g). The raw reading carries
+    // float noise (e.g. 35.36518272805495 g); rounding once here, at the source,
+    // covers every consumer.
     if (finalWeight > 0)
         finalWeight = std::round(finalWeight * 10.0) / 10.0;
 
@@ -4787,29 +4293,21 @@ void MainController::onShotEnded() {
     // this post-processing matches de1app's smoothing level for storage and visualizer export.
     m_shotDataModel->smoothWeightFlowRate();
 
-    // Auto flow calibration: compute per-profile multiplier from this shot's data.
     // Must run before stopCapture() so its debug output is included in the shot log.
     //
-    // Gated on the aborted-shot verdict, which is otherwise not reached until
-    // the classifier further down. A false start, or a group flush pulled with
-    // an espresso profile loaded, is classified aborted (abortedshotclassifier.h)
-    // — so no window is even considered (kMinWindowStartTime) and the shot records
-    // a rejection. It is then DISCARDED and never written to history, leaving the
-    // rejection counter pointing at shots the user cannot find anywhere. That is
-    // the same wrong-place-to-look the counter exists to prevent.
+    // Gated on the aborted-shot verdict: an aborted shot (abortedshotclassifier.h)
+    // is DISCARDED, so a rejection counted for it would point at a shot the user
+    // cannot find anywhere.
     const bool shotWasAborted = shotYield.aborted;
     if (!shotWasAborted)
         computeAutoFlowCalibration(shotFlowCalibration);
 
-    // Stop debug logging and get the captured log
     QString debugLog;
     if (m_shotDebugLogger) {
         m_shotDebugLogger->stopCapture();
         debugLog = m_shotDebugLogger->getCapturedLog();
     }
 
-    // Build metadata for history. The sticky DYE fields come from the shared
-    // helper; what follows is what only THIS shot can supply.
     ShotMetadata metadata = buildShotMetadataFromSettings();
     metadata.hotWaterJson = waterSpec;
     metadata.hotWaterResultJson = ShotWaterResult::fromMap(m_waterResultJoin.result(completedOperationId)).toJson();
@@ -4825,29 +4323,17 @@ void MainController::onShotEnded() {
     // alongside the resolved grams in shotTargetWeight (what ran).
     metadata.yieldMode = shotYieldMode;
     metadata.yieldAnchorValue = shotYieldAnchorValue;
-    // The multiplier this shot POURED under, taken and cleared above before any
-    // early return could skip it. Not a live read: computeAutoFlowCalibration()
-    // ran earlier in this function and may have just written a new per-profile
-    // value, and recording that would claim the shot ran at a multiplier it
-    // produced. 0 here means the shot never latched, and saves as NULL.
+    // The multiplier this shot POURED under — not a live read, which
+    // computeAutoFlowCalibration() above may have just changed. 0 means the
+    // shot never latched, and saves as NULL.
     metadata.flowCalibration = shotFlowCalibration;
 
-    // #1161: classify why the shot ended so the dial-in advisor
-    // can discount yield/duration on manually-stopped shots (their
-    // yield is user-chosen, not an extraction outcome). Precedence,
-    // in order:
-    //   1. SAW (wasSawTriggered, backed by m_stopAtWeightTriggered)
-    //      — C++ ground truth, survives settling, wins outright.
-    //   2. SAV (wasVolumeStopped) — C++ ground truth.
-    //   3. QML stopReason "manual" — a deliberate user stop.
-    //   4. QML stopReason "weight" — defensive fallback for a
-    //      weight stop the C++ SAW flag did not capture (e.g. a
-    //      QML-side weight signal without onSawTriggered); normally
-    //      branch 1 already handled it.
-    //   5. else → "profileEnd": profile ran its course OR the DE1's
-    //      own hardware button (the BLE protocol cannot distinguish
-    //      those). The consumer treats a sub-target "profileEnd"
-    //      like "manual", covering the DE1-button case.
+    // #1161: classify why the shot ended so the dial-in advisor can discount
+    // manually-stopped shots. SAW and SAV are C++ ground truth and win, then QML
+    // "manual"; QML "weight" is a fallback for a weight stop the SAW flag missed. Anything
+    // else is "profileEnd": the profile ran its course OR the DE1's own button
+    // (BLE cannot distinguish them), so the consumer treats a sub-target
+    // "profileEnd" like "manual".
     QString stoppedBy;
     if (m_timingController && m_timingController->wasSawTriggered())
         stoppedBy = QStringLiteral("weight");
@@ -4873,14 +4359,8 @@ void MainController::onShotEnded() {
     // evidence are in abortedshotclassifier.h.
     {
         const bool aborted = shotWasAborted;
-        // Prefix is deliberately NOT bracketed. A leading "[token]" is the
-        // grammar of a registered subsystem marker, and a reader cannot tell
-        // "[discard-classifier]" from "[Scale]" by looking at it — so a
-        // bracketed prefix here advertises a subsystem query that returns one
-        // line per shot and nothing else. This is a single decision record, not
-        // a subsystem anyone greps as a group; it does not want a marker, so it
-        // must not look like it has one.
-        // The shot's one outcome line: how it ended and against what target.
+        // The shot's one outcome line. Prefix deliberately NOT bracketed: a
+        // leading "[token]" is the grammar of a registered subsystem marker.
         DIAG_INFO(SHOT, "MainController").noquote() << QStringLiteral("Shot save filter: extractionDurationSec=%1 finalWeightG=%2 "
                                                                      "targetWeightG=%3 stoppedBy=%4 verdict=%5 action=%6")
             .arg(QString::number(duration, 'f', 3),
@@ -4893,32 +4373,27 @@ void MainController::onShotEnded() {
 
         if (aborted) {
             emit shotDiscarded(duration, shotYield.measuredG);
-            // Skip save, skip auto-upload, skip post-shot review navigation.
             // Reset extraction flag so subsequent operations don't re-trigger shot logic.
             m_extractionStarted = false;
             return;
         }
     }
 
-    // Always save shot to local history (async — DB work runs on background thread)
     if (m_shotHistory && m_shotHistory->isReady()) {
         if (m_savingShot) {
             DIAG_WARN(STORAGE, "MainController") << "Shot save already in progress, skipping";
         } else {
             m_savingShot = true;
 
-            // Connect to shotSavedWithUuid for completion (single-shot, auto-disconnects)
             connect(m_shotHistory, &ShotHistoryStorage::shotSavedWithUuid, this,
                     [this, finalWeight, showPostShot, duration,
                      completedOperationId, reviewSetup, doseWeight, stampBagId = metadata.bagId,
                      waterResultIncluded = !metadata.hotWaterResultJson.isEmpty()](qint64 shotId, const QString& uuid) {
                 // Stamp the actual dose onto the active bag ("last used with
-                // this bag" — the dose may come from SAW/profile settings rather
-                // than a manual edit). Independent of save success: a failed
-                // stamp is logged inside storage and never blocks the shot save.
-                // Sent after the save so its committed row also carries the
-                // opened date the save stamped. The yield is never stamped
-                // (add-yield-ratio-anchor): it changes only through "Update Bag".
+                // this bag"), independent of save success. Sent after the save
+                // so its committed row also carries the opened date the save
+                // stamped. The yield is never stamped (add-yield-ratio-anchor):
+                // it changes only through "Update Bag".
                 if (m_bagStorage && bagIdIsSet(stampBagId)) {
                     QVariantMap stamp;
                     if (doseWeight > 0)
@@ -4933,34 +4408,27 @@ void MainController::onShotEnded() {
 
                 if (shotId > 0) {  // ShotHistoryStorage logs "Saved shot <id>"
 
-                    // Store shot ID for post-shot review page (so it can edit the saved shot)
                     m_lastSavedShotId = shotId;
                     m_lastSavedShotOperationId = completedOperationId;
                     m_shotReviewBaselines.saved(shotId, reviewSetup);
                     emit lastSavedShotIdChanged();
 
-                    // Hand the finalized pair to last-shot summarizers (the Home
-                    // Screen widget) while it is still in scope — `duration` and
-                    // `finalWeight` are captured by value, so they describe THIS
-                    // shot no matter what the live models hold by now.
+                    // `duration` and `finalWeight` are captured by value, so they
+                    // describe THIS shot whatever the live models hold by now.
                     emit shotPersisted(shotId, duration, finalWeight);
 
                     // Uploaded from the saved row, so only a shot that saved is uploaded.
                     m_shotUploads->shotSaved(shotId);
 
-                    // Update the drink weight with actual final weight from this shot
                     m_settings->dye()->setDyeDrinkWeight(finalWeight);
 
-                    // Reset shot-specific metadata for the next shot
                     // Bean/grinder info persists (sticky), but per-shot fields reset.
                     m_settings->dye()->setDyeShotNotes("");
                     m_settings->dye()->setDyeDrinkTds(0);
                     m_settings->dye()->setDyeDrinkEy(0);
 
-                    // Force QSettings to sync to disk immediately
                     m_settings->sync();
 
-                    // Now that we have a valid shot ID, show the metadata page
                     if (showPostShot) {
                         DIAG_DEBUG(SHOT, "MainController") << "Showing post-shot review page with shotId:" << shotId;
                         emit shotEndedShowMetadataForOperation(shotId, completedOperationId);
@@ -4968,9 +4436,7 @@ void MainController::onShotEnded() {
                 } else {
                     DIAG_WARN(STORAGE, "MainController") << "Failed to save shot to history (returned" << shotId << ") - metadata preserved for next attempt";
                     // Deliberately NOT zeroing m_lastSavedShotId: a failed save
-                    // does not change which stored shot is newest, and zeroing
-                    // killed every "most recent shot" consumer (review-page
-                    // sticky-sync gate, Last Shot widget) until restart.
+                    // does not change which stored shot is newest.
 
                     // Leave the espresso page either way; 0 tells the handler
                     // there is no shot to review (it must NOT open the prior
@@ -4993,7 +4459,6 @@ void MainController::onShotEnded() {
                 metadata, debugLog,
                 shotTemperatureOverride, shotTargetWeight, stoppedBy);
 
-
             // Pulling a shot with a recipe active bumps its MRU standing
             // (the idle pills order by last use, add-recipes).
             if (m_recipeStorage && metadata.recipeId > 0)
@@ -5008,12 +4473,10 @@ void MainController::onShotEnded() {
         }
     }
 
-    // Report shot to decenza.coffee shot map
     if (m_shotReporter && m_shotReporter->isEnabled()) {
         m_shotReporter->reportShot(m_profileManager->currentProfile().title(), "Decent DE1");
     }
 
-    // Log final shot state for debugging early exits
     const auto& pressureData = m_shotDataModel->pressureData();
     const auto& flowData = m_shotDataModel->flowData();
     double finalPressure = pressureData.isEmpty() ? 0 : pressureData.last().y();
@@ -5024,13 +4487,8 @@ void MainController::onShotEnded() {
              << "Final P:" << QString::number(finalPressure, 'f', 2) << "bar"
              << "Final F:" << QString::number(finalFlow, 'f', 2) << "ml/s";
 
-    // Auto-upload goes through ShotUploads::shotSaved from the shotSaved
-    // callback above, once the row exists. Do NOT upload here — before
-    // save there is no row to upload from or to link.
-
-    // Note: shotEndedShowMetadataForOperation is emitted from the shotSaved callback above,
-    // after m_lastSavedShotId is set, so PostShotReviewPage gets a valid shot ID.
-    // That path logs the outcome ("Showing post-shot review page"), so nothing here.
+    // Auto-upload and shotEndedShowMetadataForOperation both happen in the
+    // shotSaved callback above, once the row exists — never here.
 
     // Reset extraction flag so that subsequent Steam/HotWater/Flush operations
     // don't incorrectly trigger shot metadata page or upload
@@ -5042,10 +4500,8 @@ void MainController::generateFakeShotData() {
 
     DIAG_DEBUG(SHOT, "DEV") << "Generating fake shot data for testing";
 
-    // Clear existing data
     m_shotDataModel->clear();
 
-    // Generate ~30 seconds of realistic espresso data at 5Hz (150 samples)
     const double sampleRate = 0.2;  // 5Hz = 0.2s between samples
     const double totalDuration = 30.0;
     const int numSamples = static_cast<int>(totalDuration / sampleRate);
@@ -5055,7 +4511,6 @@ void MainController::generateFakeShotData() {
     const double rampEnd = 12.0;
     const double steadyEnd = 25.0;
 
-    // Helper for small random noise
     auto noise = [](double range) {
         return (QRandomGenerator::global()->bounded(100) / 100.0) * range;
     };
@@ -5106,29 +4561,23 @@ void MainController::generateFakeShotData() {
             weight = 36.0 + progress * 4.0;  // 36-40g
         }
 
-        // Derive weight flow rate (g/s) from weight delta
         double weightFlowRate = (i > 0) ? (weight - prevWeight) / sampleRate : 0.0;
         prevWeight = weight;
 
-        // addSample(time, pressure, flow, temperature, mixTemp, pressureGoal, flowGoal, temperatureGoal, temperatureMixGoal, frameNumber, isFlowMode)
         // Simulation uses pressure mode (isFlowMode = false)
         m_shotDataModel->addSample(t, pressure, flow, temperature, temperature, pressureGoal, flowGoal, 92.0, 93.0, frameNumber, false);
         m_shotDataModel->addWeightSample(t, weight, weightFlowRate);
     }
 
-    // Add phase markers (simulation uses pressure mode)
     m_shotDataModel->addPhaseMarker(0.0, "Preinfusion", 0, false);
     m_shotDataModel->addPhaseMarker(preinfusionEnd, "Extraction", 1, false);
     m_shotDataModel->addPhaseMarker(steadyEnd, "Ending", 3, false);
 
-    // The simulated shot's weights, read by the save block below. Locals, not
-    // members: nothing outside this call needs them.
     const double simulatedFinalWeight = 40.0;
     const double simulatedDoseWeight = 18.0;
 
     DIAG_DEBUG(SHOT, "DEV") << "Generated" << numSamples << "fake samples";
 
-    // Save simulated shot to history (like a real shot, async)
     if (m_shotHistory && m_shotHistory->isReady() && m_settings) {
         if (m_savingShot) {
             DIAG_WARN(SHOT, "DEV") << "Shot save already in progress, skipping simulated shot";
@@ -5140,7 +4589,6 @@ void MainController::generateFakeShotData() {
             ShotMetadata metadata = buildShotMetadataFromSettings();
             metadata.beanWeight = simulatedDoseWeight;
 
-            // Use current profile's temperature and target weight as overrides
             double temperatureOverride = m_profileManager->currentProfile().espressoTemperature();
             double targetWeight = m_profileManager->currentProfile().targetWeight();
 
@@ -5157,14 +4605,9 @@ void MainController::generateFakeShotData() {
                     if (!requestId.isEmpty())
                         emit simulatedShotRequestCompleted(requestId, true, shotId);
 
-                    // Deliberately NOT setDyeDrinkWeight() here, unlike the real
-                    // espresso path: this shot's weight is invented, and that
-                    // setting is real persisted user data — written from the
-                    // review page (PostShotReviewPage.qml:844), carried in the
-                    // settings transfer, and readable over MCP. A dev gesture
-                    // should not plant a made-up yield in it.
+                    // Deliberately NOT setDyeDrinkWeight(): this shot's weight is
+                    // invented, and that setting is real persisted user data.
 
-                    // Reset shot-specific metadata for next shot
                     m_settings->dye()->setDyeShotNotes("");
                     m_settings->dye()->setDyeDrinkTds(0);
                     m_settings->dye()->setDyeDrinkEy(0);
@@ -5177,10 +4620,8 @@ void MainController::generateFakeShotData() {
             }, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
 
             // metadata.flowCalibration is deliberately left at 0 (= not
-            // recorded). This shot's curves are invented, so no multiplier
-            // produced them; stamping the current one would put a measurement
-            // nobody took into the record — the same reason this path already
-            // refuses to write a made-up yield into setDyeDrinkWeight() above.
+            // recorded): this shot's curves are invented, so no multiplier
+            // produced them.
             m_shotHistory->saveShot(
                 m_shotDataModel, m_profileManager->currentProfilePtr(),
                 totalDuration, simulatedFinalWeight, simulatedDoseWeight,
@@ -5224,42 +4665,34 @@ void MainController::factoryResetAndQuit()
 {
     DIAG_WARN(APP, "MainController") << "factoryResetAndQuit() - Starting factory reset";
 
-    // 1. Stop the web server so it can't serve during wipe
+    // So it can't serve during the wipe.
     if (m_shotServer) {
         m_shotServer->stop();
     }
 
-    // 2. Close the shot database so files can be deleted
+    // So its files can be deleted.
     if (m_shotHistory) {
         m_shotHistory->close();
     }
 
-    // 3. Wipe all data
     m_settings->factoryReset();
 
-    // 4. Platform-specific exit
 #ifdef Q_OS_ANDROID
-    // Launch system uninstall dialog
     QJniObject::callStaticMethod<void>(
         "io/github/kulitorum/decenza_de1/StorageHelper",
         "requestUninstall",
         "()V");
 #endif
 
-    // 5. Quit the app — QUEUED, not a direct call.
+    // QUEUED, not a direct call.
     //
     // This runs from a QML onClicked handler (SettingsHistoryDataTab.qml), and
-    // QCoreApplication::quit() reaches aboutToQuit synchronously, so a direct
-    // call leaves that handler on the stack for the whole of shutdown. Anything
-    // in aboutToQuit that pumps events — the BLE drain, and now drainDbWork() —
-    // would then be a nested event loop beneath a live QML handler, which is the
-    // qFatal in qqmldata.cpp:415-441 that aborted shipped iOS 2.0.0 (#1692),
-    // not merely a slowdown.
-    //
-    // Posting it lands aboutToQuit on a clean stack, which is exactly what
-    // QQmlApplicationEngine already does for Qt.quit() (it connects the QML
-    // engine's quit signal with Qt::QueuedConnection, qqmlapplicationengine.cpp).
-    // So the ordinary Quit button was always safe and this path was the outlier.
+    // QCoreApplication::quit() reaches aboutToQuit synchronously. aboutToQuit
+    // pumps events (the BLE drain, drainDbWork()), and a nested event loop
+    // beneath a live QML handler is the qFatal in qqmldata.cpp:415-441 that
+    // aborted shipped iOS 2.0.0 (#1692). Posting it lands aboutToQuit on a
+    // clean stack, as QQmlApplicationEngine does for Qt.quit()
+    // (qqmlapplicationengine.cpp).
     QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
 }
 
@@ -5311,7 +4744,6 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
 
     MachineState::Phase phase = m_machineState->phase();
 
-    // Forward flow samples to MachineState for FlowScale during any dispensing phase
     bool isDispensingPhase = (phase == MachineState::Phase::Preinfusion ||
                               phase == MachineState::Phase::Pouring ||
                               phase == MachineState::Phase::Steaming ||
@@ -5329,25 +4761,21 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
         if (deltaTime > 0 && deltaTime < 1.0) {
             m_machineState->onFlowSample(sample.groupFlow, deltaTime);
 
-            // Note: FlowScale is fed by MachineState when it is the active scale (no physical scale).
-            // Shadow feeding when a physical scale is present was only used for FlowScale Compare
-            // logging and has been removed to reduce main-thread load on slow devices.
+            // FlowScale is fed by MachineState only when it is the active scale (no physical
+            // scale); no shadow feeding, to keep main-thread load down on slow devices.
         }
     }
     m_lastSampleTime = sample.timer;
 
-    // Record steam data only while steam is actually flowing. isFlowing()
-    // returns true only for SubState::Steaming or SubState::Pouring (whitelist);
-    // all other Steaming-phase substates (Puffing, Ending, FinalHeating, etc.)
-    // are excluded. Without this gate, post-flow purge/wind-down samples inflate
-    // rawTime() and skew SteamHealth's avg/peak metrics with non-steaming data.
+    // Record steam data only while steam is actually flowing (isFlowing() is
+    // true only for SubState::Steaming/Pouring). Purge/wind-down samples would
+    // inflate rawTime() and skew SteamHealth's avg/peak metrics.
     bool steamFlowing = (phase == MachineState::Phase::Steaming
                          && m_machineState->isFlowing());
     if (steamFlowing && m_steamDataModel) {
         if (m_steamStartTimeMs == 0) {
             m_steamStartTimeMs = QDateTime::currentMSecsSinceEpoch();
             m_steamDataModel->clear();
-            // Add flow goal line from current settings
             double flowGoal = m_settings->brew()->steamFlow() / 100.0;
             m_steamDataModel->addFlowGoalPoint(0, flowGoal);
             m_steamDataModel->addFlowGoalPoint(m_settings->brew()->steamTimeout(), flowGoal);
@@ -5357,12 +4785,11 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
         double t = (QDateTime::currentMSecsSinceEpoch() - m_steamStartTimeMs) / 1000.0;
         m_steamDataModel->addSample(t, sample.groupPressure, sample.groupFlow, sample.steamTemp);
 
-        // Live threshold warnings
         if (m_steamHealthTracker)
             m_steamHealthTracker->onSample(sample.groupPressure, sample.steamTemp);
     }
 
-    // Record shot data only during active espresso phases OR during settling (for drip visualization)
+    // Settling samples are kept for the drip visualization.
     bool isEspressoPhase = (phase == MachineState::Phase::Preinfusion ||
                            phase == MachineState::Phase::Pouring);
     bool isSettling = m_timingController && m_timingController->isSawSettling();
@@ -5381,9 +4808,8 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
     m_lastFlow = sample.groupFlow;
 
     // Determine active pump mode for current frame (to show only active goal
-    // curve). Computed early so the values can be passed to ShotTimingController
-    // below — its onShotSample is the single anchor point for shot-elapsed
-    // time, and we route everything through its shotTime() afterward.
+    // curve). Computed early so the values can be passed to ShotTimingController,
+    // the single anchor for shot-elapsed time.
     double pressureGoal = sample.setPressureGoal;
     double flowGoal = sample.setFlowGoal;
     bool isFlowMode = false;
@@ -5393,22 +4819,17 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
         if (fi >= 0 && fi < steps.size()) {
             isFlowMode = steps[fi].isFlowControl();
             if (isFlowMode) {
-                pressureGoal = 0;  // Flow mode - hide pressure goal
+                pressureGoal = 0;
             } else {
-                flowGoal = 0;      // Pressure mode - hide flow goal
+                flowGoal = 0;
             }
         }
     }
 
-    // Forward to ShotTimingController FIRST so ITS m_displayTimeBase anchor
-    // and ITS m_extractionStarted flag are up to date before we read
-    // shotTime() below. (Both classes happen to have an m_extractionStarted
-    // member; the one referenced here is ShotTimingController's, which is
-    // what shotTime() consults.) Anchoring through a single source of truth
-    // keeps phase markers and graph data points on the same t=0 origin —
-    // otherwise MainController could fire one BLE sample earlier than the
-    // timing controller, and the two would disagree by the inter-sample
-    // interval.
+    // Forward to ShotTimingController FIRST so its m_displayTimeBase anchor
+    // and its own m_extractionStarted are up to date before shotTime() is read
+    // below. One anchor keeps phase markers and graph points on the same t=0;
+    // otherwise the two could disagree by one inter-sample interval.
     if (m_timingController) {
         m_timingController->onShotSample(sample, pressureGoal, flowGoal, sample.setTempGoal,
                                           sample.frameNumber, isFlowMode);
@@ -5417,7 +4838,6 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
     double time = m_timingController ? m_timingController->shotTime() : 0.0;
     m_lastShotTime = time;
 
-    // Mark when extraction actually starts (transition from preheating to preinfusion/pouring)
     bool isExtracting = (phase == MachineState::Phase::Preinfusion ||
                         phase == MachineState::Phase::Pouring ||
                         phase == MachineState::Phase::Ending);
@@ -5428,36 +4848,30 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
         m_shotDataModel->markExtractionStart(time);
     }
 
-    // Update filtered goals for QML (zeroed for non-active mode)
     if (m_filteredGoalPressure != pressureGoal || m_filteredGoalFlow != flowGoal) {
         m_filteredGoalPressure = pressureGoal;
         m_filteredGoalFlow = flowGoal;
         emit goalsChanged();
     }
 
-    // Detect frame changes and add markers with frame names from profile
-    // Only track during actual extraction phases (not preheating - frame numbers are unreliable then)
+    // Not during preheating: frame numbers are unreliable then.
     if (isExtracting && sample.frameNumber >= 0 && sample.frameNumber != m_lastFrameNumber) {
         QString frameName;
         int frameIndex = sample.frameNumber;
 
-        // Look up frame name from current profile
         const auto& steps = m_profileManager->currentProfile().steps();
         if (frameIndex >= 0 && frameIndex < steps.size()) {
             frameName = steps[frameIndex].name;
         }
 
-        // Fall back to frame number if no name
         if (frameName.isEmpty()) {
             frameName = QString("F%1").arg(frameIndex);
         }
 
         // The machine reported a non-zero frame without the app ever having
-        // seen frame 0 — the firmware skip that ShotAnalysis' skip-first-frame
-        // detector exists to catch, observed live. Name the firmware build:
-        // this is reported against specific builds (#1813 cites v1333 and
-        // v1352) and a submitted log otherwise leaves the reader guessing
-        // which one produced it.
+        // seen frame 0 — the firmware skip ShotAnalysis' skip-first-frame
+        // detector catches, observed live. Name the firmware build: it is
+        // reported against specific builds (#1813 cites v1333 and v1352).
         if (m_lastFrameNumber < 0 && sample.frameNumber > 0) {
             DIAG_WARN(DE1, "MainController") << "extraction opened at frame" << sample.frameNumber
                        << "- frame 0 never reported by the machine (firmware skip)"
@@ -5465,7 +4879,6 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
                        << "t:" << time;
         }
 
-        // Determine transition reason for the PREVIOUS frame that just exited
         QString transitionReason;
         int prevFrameIndex = m_lastFrameNumber;
         if (prevFrameIndex >= 0 && prevFrameIndex < steps.size()) {
@@ -5509,14 +4922,9 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
             // Frame 0 ending unconfirmed and shorter than the detector's
             // cutoff is the exact shape that makes
             // ShotAnalysis::detectSkipFirstFrame badge the shot "First step
-            // skipped". The cutoff comes from the detector's own helper rather
-            // than a copy of its formula, so this line predicts the badge
-            // instead of approximating it and cannot drift out of agreement
-            // with it. Logged with the firmware build so a report of that badge
-            // can be answered from the log alone: whether the frame ran, for
-            // how long, against what threshold, and on which firmware. (The
-            // detector additionally requires a profile of 2+ frames, which any
-            // frame change proves.)
+            // skipped". The cutoff comes from the detector's own helper, so
+            // this line predicts the badge exactly. (The detector also requires
+            // 2+ frames, which any frame change proves.)
             const double skipCutoffSec =
                 ShotAnalysis::skipFirstFrameCutoffSec(prevFrame.seconds);
             if (prevFrameIndex == 0 && frameElapsed < skipCutoffSec
@@ -5537,11 +4945,10 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
         }
 
         m_shotDataModel->addPhaseMarker(time, frameName, frameIndex, isFlowMode, transitionReason);
-        m_frameStartTime = time;  // Record start time of new frame
+        m_frameStartTime = time;
         m_lastFrameNumber = sample.frameNumber;
         m_currentFrameName = frameName;  // Store for accessibility QML binding
 
-        // Notify of frame change (tick sound + transition reason for UI pill)
         emit frameChanged(frameIndex, frameName, transitionReason);
     }
 
@@ -5553,7 +4960,6 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
         return;
     }
 
-    // Add sample data to graph
     // Two transposable pairs of same-typed °C args: (headTemp, mixTemp) and
     // (setTempGoal, setMixTempGoal). A consistent swap of both stays plausible
     // — mix does run above basket — so label them at the call site.
@@ -5572,16 +4978,12 @@ void MainController::onScaleWeightChanged(double weight) {
         return;
     }
 
-    // Weight processing (LSLR, SOW, per-frame exits) is now handled by WeightProcessor
-    // on a dedicated worker thread. It receives weight samples directly from the scale
-    // and feeds ShotTimingController via flowRatesReady signal.
+    // Weight processing (LSLR, SOW, per-frame exits) is handled by WeightProcessor
+    // on a dedicated worker thread, feeding ShotTimingController via flowRatesReady.
 
-    // FlowScale comparison logging: log both physical scale and FlowScale estimated weight
-    // during espresso extraction to validate puck absorption model.
-    // Disabled when a physical BT scale is connected - the comparison logging is not needed
-    // and running it at 5Hz on the main thread adds load on slow devices.
-    // Also disabled in simulator mode - SimulatedScale isn't a BT scale so btScaleConnected
-    // would be false, but FlowScale never receives flow samples there (raw/est always 0).
+    // FlowScale comparison logging, to validate the puck absorption model.
+    // Disabled with a physical BT scale connected (5Hz main-thread load on slow
+    // devices), and in simulator mode, where FlowScale never receives flow samples.
     bool btScaleConnected = m_bleManager && m_bleManager->scaleDevice() &&
                             m_bleManager->scaleDevice()->isConnected();
     bool simulatorScaleActive = m_machineState->scale() &&
@@ -5595,7 +4997,7 @@ void MainController::onScaleWeightChanged(double weight) {
             double estimatedWeight = m_flowScale->weight();
             double rawFlow = m_flowScale->rawFlowIntegral();
             double error = estimatedWeight - weight;
-            // Unbracketed for the same reason as ExtractionTrack above.
+            // Unbracketed: "[token]" is subsystem-marker grammar.
             DIAG_DEBUG(SHOT, "MainController").nospace() << "FlowScale Compare: "
                 << "time=" << QString::number(m_lastShotTime, 'f', 1) << "s"
                 << " scale=" << QString::number(weight, 'f', 1) << "g"
@@ -5632,11 +5034,7 @@ void MainController::processVisualizerBeanRepair()
     // No run-once flag and no library walk: the queue IS the state. Shots are
     // flagged where their bag's borrowed canonical link is dropped (migration 38
     // and the storage rule), and each flag is cleared once the server confirms
-    // that shot needs nothing. An empty queue costs one scan on the DB worker.
-    //
-    // The result handler is connected once, at setup — see the note there. A
-    // single-shot connection per call would stack handlers that one emission
-    // consumes together, leaving later requests with nobody listening.
+    // that shot needs nothing. The result handler is connected once, at setup.
     m_shotHistory->requestPendingBeanRepairs();
 }
 

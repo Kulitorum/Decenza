@@ -12,12 +12,10 @@
 class ScaleBleTransport;
 
 /**
- * DiFluidRS — BLE driver for the DiFluid RS Extract (DFT-RS01) refractometer.
- *
- * Encrypted protocol on service 0x00FA, characteristic FF01; the codec is
- * difluidframe.h. The link is reported connected only once a device-info
- * reply has decrypted and verified, so a firmware with a different key fails
- * at connect instead of producing readings.
+ * DiFluid RS Extract (DFT-RS01): service 0x00FA, characteristic FF01, codec in
+ * difluidframe.h. Reported connected only once a device-info reply has decrypted
+ * and verified, so a firmware with a different key fails at connect instead of
+ * producing readings.
  *
  * Every measurement result is emitted, including ones the device's own button
  * starts. TDS outside ±MAX_PLAUSIBLE_TDS is dropped here; the lower-bound filter

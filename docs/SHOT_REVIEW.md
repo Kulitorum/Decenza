@@ -800,7 +800,7 @@ document's gate semantics are unaffected.
 ### Residual gap (Issue #894)
 
 `requestShotsFilteredForRequest` → `buildFilterQuery()`
-(`shothistorystorage_queries.cpp:242`) builds badge filters against the **stored
+(`shothistorystorage_queries.cpp:194`) builds badge filters against the **stored
 columns**, not the recomputed values. The MCP `shots_list` tool reads the
 same stored columns. So a shot whose recomputed badges no longer match the
 stored values is consistent in the detail view (after one open, lazy persist

@@ -14,20 +14,11 @@
 #include "../profile/profile.h"
 
 /**
- * DE1Simulator - Simulates DE1 espresso machine behavior
- *
  * Physics model based on research from:
  * - Coffee ad Astra: Puck resistance studies (R² ∝ Flow² / ΔP)
  * - Darcy's law for flow through porous media
  * - Thermal mass modeling for group head
  * - Perlin noise for natural-looking variations
- *
- * Realistic behaviors:
- * - Puck swelling during saturation (resistance increases)
- * - Oil extraction causing resistance decline
- * - Micro-channeling events
- * - Pump response lag and system inertia
- * - Thermal lag from group head mass
  */
 class DE1Simulator : public QObject {
     Q_OBJECT
@@ -75,15 +66,11 @@ public slots:
     void stop();
     void goToSleep();
     void wakeUp();
-    // Skip to next profile frame (mirrors DE1::State::SkipToNext from the real machine).
-    // No-op outside espresso (Preinfusion/Pouring substates).
+    // Mirrors DE1::State::SkipToNext. No-op outside espresso (Preinfusion/Pouring).
     void skipFrame();
 
-    // Target steam temperature from the app's ShotSettings write. A target of 0
-    // means "heater off" (Off preset / steamDisabled). The sim doesn't model a
-    // thermal ramp — it snaps m_steamTemp to target (or to ambient ~25C when
-    // target is 0) and emits idleSteamTempChanged so DE1Device's steam temp
-    // property reflects the commanded state instead of a stale hardcoded value.
+    // 0 means "heater off" (Off preset / steamDisabled). No thermal ramp: snaps
+    // m_steamTemp to target (or to ambient ~25C when target is 0).
     void setTargetSteamTemp(double targetC);
 
 signals:
@@ -91,8 +78,8 @@ signals:
     void stateChanged();
     void subStateChanged();
     void shotSampleReceived(const ShotSample& sample);
-    void scaleWeightChanged(double weight);  // Simulated scale output
-    void idleSteamTempChanged(double steamTempC);  // Fired when target changes (idle thermal update)
+    void scaleWeightChanged(double weight);
+    void idleSteamTempChanged(double steamTempC);
 
 private slots:
     void onSimulationTimerTick();
@@ -101,7 +88,7 @@ private:
     void setState(DE1::State state, DE1::SubState subState);
     void startOperation(DE1::State state);
     void stopOperation();
-    // Zero the shared yield accumulator and publish the new zero to the scale.
+    // Also publishes the zero to the scale.
     void resetYield();
 
     // Profile execution
@@ -117,10 +104,10 @@ private:
     double calculatePressure(double flow, double resistance);
 
     // Noise generation for realistic variations
-    double perlinNoise1D(double x);              // Smooth coherent noise
-    double fractalNoise(double x, int octaves);  // Multi-frequency noise
-    double channelNoise(double time);            // Micro-channeling events
-    void initNoisePermutation();                 // Initialize noise tables
+    double perlinNoise1D(double x);
+    double fractalNoise(double x, int octaves);
+    double channelNoise(double time);
+    void initNoisePermutation();
 
     // State
     bool m_running = false;
@@ -134,7 +121,7 @@ private:
     double m_frameVolume = 0.0;
 
     // Dose and grind affect puck resistance
-    double m_dose = 18.0;        // grams of coffee (default 18g)
+    double m_dose = 18.0;        // grams
     double m_grindFactor = 1.0;  // finer grind = higher factor = more resistance
 
     // Timing
@@ -148,23 +135,23 @@ private:
     double m_pressure = 0.0;
     double m_flow = 0.0;
     double m_groupTemp = 93.0;   // Start preheated (machine must be hot to start shot)
-    double m_mixTemp = 91.5;     // Slightly lower than group temp
+    double m_mixTemp = 91.5;
     double m_steamTemp = 140.0;
 
     // System dynamics - for smooth ramping
-    double m_pressureVelocity = 0.0;  // Rate of pressure change (for inertia)
-    double m_flowVelocity = 0.0;      // Rate of flow change
-    double m_targetPressure = 0.0;    // What we're ramping toward
+    double m_pressureVelocity = 0.0;  // for inertia
+    double m_flowVelocity = 0.0;
+    double m_targetPressure = 0.0;
     double m_targetFlow = 0.0;
 
     // Volume tracking
     double m_totalVolume = 0.0;     // Total water into puck
     double m_outputVolume = 0.0;    // Water that has exited puck (yield)
-    double m_scaleWeight = 0.0;     // Simulated scale reading
+    double m_scaleWeight = 0.0;
 
     // Plumbing state
     double m_plumbingVolume = 0.0;      // Water accumulated in hoses during preheat
-    double m_plumbingPressure = 0.0;    // Pressure built up in plumbing
+    double m_plumbingPressure = 0.0;
 
     // Puck physics state
     double m_puckResistance = 4.0;
@@ -172,17 +159,17 @@ private:
     bool m_puckFilled = false;
 
     // Channeling simulation
-    double m_channelIntensity = 0.0;  // Current channeling level (0-1)
-    double m_lastChannelTime = 0.0;   // When last channel event started
+    double m_channelIntensity = 0.0;  // 0-1
+    double m_lastChannelTime = 0.0;
 
     // Ending phase tracking
-    double m_endingStartTime = 0.0;   // When ending phase began
+    double m_endingStartTime = 0.0;
     double m_flowAtEndingStart = 0.0;
     double m_pressureAtEndingStart = 0.0;
 
     // Descale/clean simulation
-    int m_descaleStep = 0;            // Current descale substate (8-12)
-    double m_descaleStepStart = 0.0;  // When current step started
+    int m_descaleStep = 0;            // substate 8-12
+    double m_descaleStepStart = 0.0;
 
     // Noise permutation table (for Perlin noise)
     std::array<int, 512> m_perm;
@@ -192,17 +179,16 @@ private:
     // Based on research from Coffee ad Astra, Barista Hustle, and espresso physics papers
 
     // Timing
-    static constexpr double PREHEAT_DURATION = 5.0;       // Seconds valve stays closed (builds pressure)
+    static constexpr double PREHEAT_DURATION = 5.0;       // seconds valve stays closed
 
     // Plumbing model (valve closed during preheat)
     // Water compresses in hoses, building pressure before valve opens
-    static constexpr double PLUMBING_COMPLIANCE = 0.15;   // ml/bar - how much volume per bar of pressure
+    static constexpr double PLUMBING_COMPLIANCE = 0.15;   // ml/bar
     static constexpr double PREHEAT_PUMP_FLOW = 2.5;      // ml/s pump rate during preheat
 
     // Puck resistance model (Darcy's law based)
-    // Lower resistance for easier flow simulation
     // R = k * P / Q - lower values = more flow at same pressure
-    static constexpr double REFERENCE_DOSE = 18.0;        // Grams - baseline for resistance calc
+    static constexpr double REFERENCE_DOSE = 18.0;        // grams
     static constexpr double REFERENCE_GRIND = 25.0;       // Grind setting where factor = 1.0
     static constexpr double BASELINE_RESISTANCE = 2.5;    // Fresh dry puck at reference dose/grind
     static constexpr double PEAK_RESISTANCE = 3.5;        // After coffee swells (~40% increase)
@@ -231,7 +217,7 @@ private:
     // Once the puck is saturated, most water flows through as coffee — real espresso
     // extraction is ~85-90% efficient. 36ml SAV should produce ~30g in cup, not ~15g.
     static constexpr double DRIP_START_EFFICIENCY = 0.82; // Initial output/input ratio (puck already saturated)
-    static constexpr double DRIP_MAX_EFFICIENCY = 0.92;   // Maximum efficiency
+    static constexpr double DRIP_MAX_EFFICIENCY = 0.92;
     static constexpr double EFFICIENCY_RAMP_ML = 8.0;     // ml output to reach max efficiency (fast — puck is already wet)
 
     // Noise characteristics - subtle for well-prepared puck
@@ -240,7 +226,7 @@ private:
     static constexpr double NOISE_RESISTANCE_AMP = 0.03;  // ±3% resistance variation
 
     // Channeling disabled - simulates a well-prepared puck
-    static constexpr double CHANNEL_PROBABILITY = 0.0;    // No channeling events
+    static constexpr double CHANNEL_PROBABILITY = 0.0;
     static constexpr double CHANNEL_DURATION = 1.5;       // (unused when probability is 0)
     static constexpr double CHANNEL_RESISTANCE_DROP = 0.15; // (unused when probability is 0)
 

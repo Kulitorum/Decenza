@@ -46,9 +46,8 @@ namespace {
 ScaleType ScaleFactory::detectScaleType(const QBluetoothDeviceInfo& device) {
     QString name = device.name().toLower();
 
-    // Check each scale type by name pattern
     if (isDecentScale(name)) return ScaleType::DecentScale;
-    // All Acaia scales (Lunar, Pearl, Pyxis) now use unified AcaiaScale with auto-detection
+    // Lunar, Pearl, Pyxis: one AcaiaScale, protocol detected on connect
     if (isAcaiaPyxis(name) || isAcaiaScale(name)) return ScaleType::Acaia;
     if (isFelicitaScale(name)) return ScaleType::Felicita;
     if (isSkaleScale(name)) return ScaleType::Skale;
@@ -116,7 +115,6 @@ ScaleType ScaleFactory::resolveScaleType(const QString& name) {
     if (lower == "decent-usb") return ScaleType::DecentScaleUsb;
     if (lower == "decent") return ScaleType::DecentScale;
     if (lower == "solo_barista") return ScaleType::SoloBarista;
-    // Then fall through to is*() helpers for display names and BLE device names
     if (isDecentScale(lower)) return ScaleType::DecentScale;
     // Consolidate Pyxis into Acaia, matching detectScaleType (unified AcaiaScale)
     if (isAcaiaPyxis(lower) || isAcaiaScale(lower)) return ScaleType::Acaia;
@@ -138,7 +136,6 @@ std::unique_ptr<ScaleDevice> ScaleFactory::createScale(const QBluetoothDeviceInf
     ScaleType type = resolveScaleType(typeName);
 
     if (type == ScaleType::Unknown) {
-        // Fall back to detection from device name
         return createScale(device, parent);
     }
 
@@ -181,7 +178,6 @@ std::unique_ptr<ScaleDevice> ScaleFactory::createScale(const QBluetoothDeviceInf
 
 // Display-name / id mappings live in the dependency-free ScaleTypeIds unit so
 // core (Settings) and tests can normalize type-ids without linking ScaleFactory.
-// These ScaleFactory methods are thin forwarders preserving the existing API.
 QString ScaleFactory::scaleTypeName(ScaleType type) {
     return ScaleTypeIds::scaleTypeName(type);
 }
@@ -200,7 +196,6 @@ bool ScaleFactory::isDecentScale(const QString& name) {
 }
 
 bool ScaleFactory::isAcaiaScale(const QString& name) {
-    // Acaia scales: ACAIA, LUNAR, PEARL, PROCH
     return name.contains("acaia") ||
            name.contains("lunar") ||
            name.contains("pearl") ||
@@ -228,7 +223,7 @@ bool ScaleFactory::isHiroiaJimmy(const QString& name) {
 bool ScaleFactory::isBookooScale(const QString& name) {
     // Match bookoo_sc (Themis scale) but NOT bookoo_em (Espresso Monitor pressure sensor)
     if (name.contains("bookoo_em")) {
-        return false;  // Espresso Monitor is a pressure sensor, not a scale
+        return false;
     }
     return name.contains("bookoo") ||
            name.contains("bkscale");

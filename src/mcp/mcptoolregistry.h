@@ -13,50 +13,39 @@
 #include <algorithm>
 #include <functional>
 
-// Synchronous tool handler: takes arguments, returns result immediately.
 using McpToolHandler = std::function<QJsonObject(const QJsonObject& arguments)>;
 
-// Async tool handler: takes arguments and a respond callback.
-// The handler runs the work on a background thread and calls respond(result)
-// on the main thread when done. The respond callback sends the HTTP response.
+// Must call respond(result) on the main thread.
 using McpAsyncToolHandler = std::function<void(const QJsonObject& arguments,
                                                std::function<void(QJsonObject)> respond)>;
 
-// Why a registry lookup failed. The JSON-RPC code a caller should emit differs
-// per reason (a bad name is a bad *request*; a dispatch or access fault is
-// server-side), and the alternative to this enum is matching on the `errorOut`
-// TEXT — which silently stops working the day someone rewords a message.
-// Shared by the tool and resource registries; the latter includes this header.
+// Why a registry lookup failed, so a caller picks the JSON-RPC code without
+// matching on the `errorOut` text. Shared by the tool and resource registries.
 enum class McpRegistryFailure {
     None,
-    NotFound,       // no tool/resource of that name or URI is registered
+    NotFound,
     WrongDispatch,  // registered, but reached through the wrong sync/async path
-    AccessDenied,   // registered, but above the caller's access level
+    AccessDenied,
 };
 
-// One verb of a merged tool. A family that used to be N tools (`steam_pitcher_add`,
-// `steam_pitcher_delete`, …) becomes one tool whose `action` argument selects the
-// verb, and each verb keeps its OWN category and confirmation policy — the two
-// things that used to be looked up by tool name and would otherwise collapse onto
-// the family's most dangerous member.
+// One verb of a merged tool, selected by the `action` argument. Each verb keeps
+// its OWN category and confirmation policy rather than inheriting the family's
+// most dangerous member's.
 struct McpToolAction {
     QString name;               // the `action` value, e.g. "list", "delete"
     QString category;           // "read", "control", or "settings"
     QString confirmDescription; // shown in the confirmation dialog / chat payload
-    McpToolHandler handler;     // sync handler (null when asyncHandler is set)
+    McpToolHandler handler;     // null when asyncHandler is set
     McpAsyncToolHandler asyncHandler;
 
-    // Confirmation is the presence of the wording for it. There is deliberately no
-    // separate bool: two fields meaning one thing can disagree, and the failure that
-    // matters here is silent — a `confirm = true` with no description raises a dialog
-    // that does not say what it will do.
+    // Confirmation is the presence of the wording for it; no separate bool that
+    // could raise a dialog without saying what it will do.
     bool confirms() const { return !confirmDescription.isEmpty(); }
 };
 
 // Where a tool sorts in `tools/list`. Clients truncate long tool lists, so the
-// order is not cosmetic: it decides what a client loses. Emitted order is
-// (tier, name), so the niche tail goes first and the same build always presents
-// the same order.
+// order decides what a client loses. Emitted order is (tier, name), so a
+// truncating client loses the niche tail.
 enum McpToolTier {
     // 0: what a dial-in conversation reaches for — machine control and state,
     //    shots, dialing, profiles, recipes, scale, settings.
@@ -65,26 +54,21 @@ enum McpToolTier {
     McpTierStandard = 1,
     // 2: real but rarely first — the Home Assistant bridge, themes, backups,
     //    saved AI conversations, bean search, one-shot diagnostics.
-    //
-    // Do not read these lists as an inventory: they say what the tiers are FOR.
-    // Which tools are in each is the registration sites, and only those.
     McpTierNiche = 2,
 };
 
 struct McpToolDefinition {
     QString name;
     QString description;
-    QJsonObject inputSchema;    // JSON Schema for the tool's parameters
-    McpToolHandler handler;     // sync handler (null for async tools)
-    McpAsyncToolHandler asyncHandler; // async handler (null for sync tools)
+    QJsonObject inputSchema;
+    McpToolHandler handler;
+    McpAsyncToolHandler asyncHandler;
     QString category;           // "read", "control", or "settings" (see actions)
     bool isAsync = false;
     McpToolTier tier = McpTierStandard;
     QVector<McpToolAction> actions;  // empty for a single-verb tool
 };
 
-// What the server needs to know before dispatching a call: whether to confirm,
-// and what to tell the user it is about to do.
 struct McpConfirmationRequirement {
     bool required = false;
     QString actionId;     // "steam_pitcher.delete", or just the tool name if unmerged
@@ -102,25 +86,15 @@ namespace McpRegistryHelpers {
         return parts.join(QLatin1Char(' '));
     }
 
-    // Read an SVG from qrc and encode as a data: URI suitable for the
-    // MCP `icons[].src` field (2025-11-25). Returns an empty string on miss.
+    // For MCP `icons[].src` (2025-11-25).
     //
-    // RESOURCES ONLY, and only where the URI maps to an icon of its own.
-    //
-    // Tools used to carry these: 216 KB of a ~312 KB `tools/list` (measured), with
-    // 41 of 97 tools shipping the SAME 2292-byte generic fallback because their name
-    // prefix was not in the map and the map had a default. Resources keep icons
-    // because the handful that map to one map to DIFFERENT ones; iconQrcForResource()
-    // now returns empty rather than defaulting, so a new resource family cannot
-    // silently re-buy the fallback.
+    // RESOURCES ONLY, and only where the URI maps to an icon of its own. On tools
+    // they were 216 KB of a ~312 KB `tools/list` (measured), 41 of 97 tools
+    // shipping the SAME 2292-byte fallback.
     inline QString iconDataUri(const QString& qrcPath) {
-        // An empty path is "this family has no icon" — the documented answer from
-        // iconQrcForResource() below, not a miss to be discovered by opening it.
-        // QFile("").open() takes the filesystem engine and emits
-        // "QFSFileEngine::open: No file name specified" (qtbase/src/corelib/io/
-        // qfsfileengine.cpp:204), once per iconless resource per resources/list —
-        // 15 warning lines per MCP client connect on a shipped build, crowding the
-        // ring buffer that field diagnosis reads.
+        // QFile("").open() emits "QFSFileEngine::open: No file name specified"
+        // (qtbase/src/corelib/io/qfsfileengine.cpp:204) — 15 warning lines per
+        // MCP client connect.
         if (qrcPath.isEmpty()) return QString();
         QFile f(qrcPath);
         if (!f.open(QIODevice::ReadOnly)) return QString();
@@ -129,13 +103,9 @@ namespace McpRegistryHelpers {
             + QString::fromLatin1(svg.toBase64());
     }
 
-    // Map a resource URI scheme path to a qrc icon path. Empty means NO icon, and
-    // that is the right answer for a family with no icon of its own: a default here
-    // is how 41 of 97 tools came to ship the same 2292-byte drawing. The
-    // decenza://tools/<topic> documentation resources are 15 records that would have
-    // fallen through to exactly that fallback — ~46 KB of identical base64 on every
-    // resources/list, the same defect this change removed from tools/list, one
-    // listing over.
+    // Map a resource URI to a qrc icon path. Empty means NO icon, never a default:
+    // the 15 decenza://tools/<topic> resources would add ~46 KB of identical
+    // base64 to every resources/list.
     inline QString iconQrcForResource(const QString& uri) {
         if (uri.startsWith(QStringLiteral("decenza://machine"))) return ":/icons/decent-de1.svg";
         if (uri.startsWith(QStringLiteral("decenza://shots")))   return ":/icons/Graph.svg";
@@ -155,9 +125,6 @@ namespace McpRegistryHelpers {
         return QJsonArray{ icon };
     }
 
-    // Build one verb of a merged tool. Confirmation is implied by supplying the
-    // wording for it: an action that needs a dialog has to say what the dialog will
-    // tell the user, so there is no bool that can disagree with the text beside it.
     inline McpToolAction syncAction(const QString& name, const QString& category,
                                     McpToolHandler handler,
                                     const QString& confirmDescription = QString())
@@ -182,8 +149,7 @@ namespace McpRegistryHelpers {
         return a;
     }
 
-    // The `action` property every merged tool declares, with its enum filled in
-    // from the actions themselves so the schema cannot drift from the dispatch.
+    // The enum is filled from the actions so the schema cannot drift from dispatch.
     inline QJsonObject actionProperty(const QVector<McpToolAction>& actions,
                                       const QString& description)
     {
@@ -194,8 +160,7 @@ namespace McpRegistryHelpers {
                            {"description", description}};
     }
 
-    // Stamp a tool/resource input schema with the JSON Schema 2020-12 dialect
-    // declaration (2025-11-25). No-op if the schema already declares `$schema`.
+    // MCP 2025-11-25.
     inline QJsonObject withJsonSchemaDialect(QJsonObject schema) {
         if (!schema.contains(QStringLiteral("$schema")))
             schema[QStringLiteral("$schema")] = QStringLiteral("https://json-schema.org/draft/2020-12/schema");
@@ -240,18 +205,13 @@ public:
         m_tools[name] = tool;
     }
 
-    // Register a merged tool: one name, one schema, N verbs selected by `action`.
+    // Dispatch is uniformly ASYNC so a family mixing sync and async verbs needs no
+    // special case; a sync action's result goes to respond() inline, on the main
+    // thread.
     //
-    // Dispatch is uniformly ASYNC even when every action is synchronous, so that a
-    // family mixing the two (`auto_load` reads sync, writes async) needs no special
-    // case anywhere. A sync action's result is handed to respond() inline, on the
-    // thread that called it, which is the main thread — the same place a sync tool's
-    // return value was already produced.
-    //
-    // `action` is required and has no default. An absent or unrecognised action is an
-    // error naming the valid values; it is NOT a shortcut past the gate, because
-    // categoryFor()/confirmationFor() below resolve an unmatched action to the tool's
-    // most restrictive one before this handler is ever reached.
+    // An absent or unrecognised action is an error naming the valid values, never
+    // a shortcut past the gate: categoryFor()/confirmationFor() resolve it to the
+    // tool's most restrictive verb first.
     void registerActionTool(const QString& name, const QString& description,
                             const QJsonObject& inputSchema,
                             const QVector<McpToolAction>& actions,
@@ -261,9 +221,8 @@ public:
         McpToolDefinition tool;
         tool.name = name;
         tool.description = description;
-        // The `action` property is injected here, never written at a registration
-        // site: its enum comes from the actions themselves, so the schema a client
-        // validates against cannot drift from what dispatch will accept.
+        // Injected here, never at a registration site, so the schema cannot drift
+        // from what dispatch accepts.
         QJsonObject schema = inputSchema;
         QJsonObject props = schema.value("properties").toObject();
         props["action"] = McpRegistryHelpers::actionProperty(actions, actionDescription);
@@ -276,10 +235,7 @@ public:
         tool.actions = actions;
         tool.isAsync = true;
         tool.tier = tier;
-        // Kept in step with the actions purely as a safe default: every reader that
-        // has the call's arguments uses categoryFor() and takes the merged branch
-        // before reaching this field. It is the value anything added later would see
-        // if it forgot to, and the strictest verb is the right thing to see.
+        // A safe default only: readers with the call's arguments use categoryFor().
         tool.category = strictestCategory(actions);
         tool.asyncHandler = [actions, name](const QJsonObject& args,
                                             std::function<void(QJsonObject)> respond) {
@@ -287,9 +243,8 @@ public:
             for (const McpToolAction& a : actions) {
                 if (a.name != requested) continue;
                 if (a.asyncHandler) { a.asyncHandler(args, std::move(respond)); return; }
-                // An action with neither handler set is a registration bug, but calling
-                // a null std::function throws out of a socket read and takes the app
-                // with it. A machine controller does not abort on a network request.
+                // A registration bug, but calling a null std::function would throw
+                // out of a socket read and take the app with it.
                 if (!a.handler) {
                     respond(QJsonObject{{"error",
                         QStringLiteral("%1 action \"%2\" has no handler registered")
@@ -312,10 +267,8 @@ public:
         m_tools[name] = tool;
     }
 
-    // The category that governs THIS call: the named action's own category, or —
-    // when `action` is missing or unknown — the tool's most restrictive one.
-    // Failing closed matters: the alternative lets a caller omit an argument to be
-    // gated as a read, and only then discover it was asking to delete something.
+    // A missing or unknown `action` gets the most restrictive category, so
+    // omitting an argument cannot get a call gated as a read.
     QString categoryFor(const QString& name, const QJsonObject& args) const
     {
         auto it = m_tools.constFind(name);
@@ -328,8 +281,7 @@ public:
         return strictestCategory(tool.actions);
     }
 
-    // Whether this call must be confirmed, and what to say it will do. Unmerged
-    // tools report nothing here — McpServer keeps its own name list for those.
+    // Unmerged tools report nothing here — McpServer keeps its own name list for those.
     McpConfirmationRequirement confirmationFor(const QString& name, const QJsonObject& args) const
     {
         McpConfirmationRequirement req;
@@ -344,13 +296,9 @@ public:
             req.description = a.confirmDescription;
             return req;
         }
-        // Unmatched action: confirm if ANY verb of this tool would have, so that a
-        // malformed call cannot be the cheap way past the dialog.
-        //
-        // The wording is about the unrecognised action, NOT borrowed from the first
-        // confirmable verb. Borrowing it put "Start pulling an espresso shot" on the
-        // machine for a call that would then be rejected — and a confirmation net
-        // works only while the dialog is worth reading.
+        // Unmatched action: confirm if ANY verb would have, so a malformed call is
+        // not the cheap way past the dialog. The wording describes the unrecognised
+        // action, never a borrowed verb's ("Start pulling an espresso shot").
         for (const McpToolAction& a : actions) {
             if (!a.confirms()) continue;
             QStringList valid;
@@ -368,7 +316,6 @@ public:
         return req;
     }
 
-    // The tool's declared actions, for tests and for error messages.
     QStringList actionNames(const QString& name) const
     {
         QStringList names;
@@ -378,20 +325,16 @@ public:
         return names;
     }
 
-    // List all tools. Tools above the current access level are still listed
-    // (so the AI knows they exist) but their descriptions note the required level.
-    // Access is enforced in callTool — restricted tools return an error when called.
+    // Tools above the access level are still listed so the AI knows they exist;
+    // access is enforced in callTool.
     // 0 = Monitor (read only), 1 = Control (read + control), 2 = Full (all)
     //
     // protocolVersion gates spec-versioned optional fields. Strict clients reject
     // tools/list responses containing fields from a newer spec than was negotiated,
     // which surfaces as the server connecting with zero tools.
     //
-    // Emission order is (tier, name), never hash order. Real clients truncate this
-    // list — ChatGPT exposed 87 of 97 tools — and under hash order WHICH tools they
-    // dropped was arbitrary and changed between runs of the same build, so a missing
-    // tool looked like a bug in that tool. Sorted, a truncating client always loses
-    // the same niche tail.
+    // Emission order is (tier, name), never hash order: real clients truncate this
+    // list (ChatGPT exposed 87 of 97 tools), and hash order varies between runs.
     //
     // No `icons` here at any protocol version: see iconDataUri() above.
     QJsonArray listTools(int accessLevel, const QString& protocolVersion) const
@@ -419,10 +362,8 @@ public:
 
             QJsonObject toolJson;
             toolJson["name"] = tool.name;
-            // MCP 2025-06-18: human-readable display name distinct from the
-            // programmatic `name`, auto-derived from snake_case. Unconditional —
-            // it arrived at what is now the lowest revision this server serves,
-            // so no version it can negotiate lacks the field.
+            // MCP 2025-06-18 `title`. Unconditional: that is the lowest revision
+            // this server negotiates.
             toolJson["title"] = McpRegistryHelpers::deriveTitle(tool.name);
             if (required > accessLevel) {
                 int reqClamped = qBound(0, required, 2);
@@ -440,12 +381,9 @@ public:
         return result;
     }
 
-    // Call a tool, checking access level.
-    // Arguments are normalized against the tool's input schema before dispatch —
-    // MCP clients may send integers as strings (especially after the confirmation
-    // round-trip where args are serialized to JSON text and re-parsed).
-    // `failureOut`, when supplied, classifies a failure so the caller can pick a
-    // JSON-RPC code without reading `errorOut`'s wording.
+    // Arguments are normalized against the input schema: MCP clients may send
+    // integers as strings, especially after the confirmation round-trip where
+    // args are serialized to JSON text and re-parsed.
     QJsonObject callTool(const QString& name, const QJsonObject& arguments,
                          int accessLevel, QString& errorOut,
                          McpRegistryFailure* failureOut = nullptr) const
@@ -472,10 +410,8 @@ public:
         return tool.handler(normalizeArguments(arguments, tool.inputSchema));
     }
 
-    // Call an async tool, checking access level. Returns true if dispatched.
-    // By convention, each handler must invoke respond() on the main thread
-    // via QMetaObject::invokeMethod(qApp, ..., Qt::QueuedConnection).
-    // The registry does not enforce this — it is the handler's responsibility.
+    // Returns true if dispatched. Each handler must invoke respond() on the main
+    // thread (unenforced).
     bool callAsyncTool(const QString& name, const QJsonObject& arguments,
                        int accessLevel, QString& errorOut,
                        std::function<void(QJsonObject)> respond,
@@ -511,8 +447,6 @@ public:
     }
 
 private:
-    // Coerce string-typed values to the type declared in the tool's inputSchema.
-    // MCP clients may send "123" instead of 123 after a confirmation round-trip.
     static QJsonObject normalizeArguments(const QJsonObject& args, const QJsonObject& schema)
     {
         QJsonObject properties = schema["properties"].toObject();
@@ -520,7 +454,7 @@ private:
 
         QJsonObject normalized = args;
         for (auto it = args.begin(); it != args.end(); ++it) {
-            if (!it.value().isString()) continue;  // only coerce strings
+            if (!it.value().isString()) continue;
             QJsonObject prop = properties[it.key()].toObject();
             QString type = prop["type"].toString();
             if (type == "integer") {
@@ -552,11 +486,8 @@ private:
     // gets gated as, and what legacy single-category readers see.
     static QString strictestCategory(const QVector<McpToolAction>& actions)
     {
-        // No actions at all is a registration bug, and the two derivations must not
-        // disagree about it: leastRestrictiveLevel() denies an empty list, so this
-        // returns an unrecognised category, which categoryMinLevel() also denies.
-        // Seeding with "read" instead made an actionless tool list as DISABLED while
-        // passing the gate at Monitor.
+        // No actions is a registration bug; return an unrecognised category so the
+        // gate denies it, as leastRestrictiveLevel() does for the listing.
         if (actions.isEmpty()) return QString();
         QString strictest = QStringLiteral("read");
         for (const McpToolAction& a : actions)

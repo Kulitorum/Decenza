@@ -120,7 +120,7 @@ private:
     // two queued bag writes happened to land before the stack object went out of
     // scope, and failed as
     //   "CoffeeBagStorageWorker" destroyed with 2 DB task(s) still queued
-    //     — those writes are being discarded.        (dbutils.h:245)
+    //     — those writes are being discarded.        (dbutils.h:268)
     // Drain the bag storage BEFORE drainDbWorkAndClose(), because that close()
     // removes the shared connection this worker is still using.
     static void drainBagDbWork(CoffeeBagStorage& bagStorage) {

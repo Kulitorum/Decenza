@@ -8,17 +8,16 @@
 GHCSimulator::GHCSimulator(QObject* parent)
     : QObject(parent)
 {
-    // Initialize all LEDs to off (dark gray)
+    // Off (dark gray)
     setAllLeds(QColor(30, 30, 30));
 }
 
 void GHCSimulator::mainWindowActivated()
 {
-    // Prevent infinite loop: main activates -> raises GHC -> GHC activates -> raises main -> ...
     if (m_isRaisingWindows) return;
     m_isRaisingWindows = true;
     emit raiseGhcWindow();
-    // Reset flag after a short delay to allow the raise to complete
+    // Reset on the next event-loop pass, once the raise has been delivered
     QMetaObject::invokeMethod(this, [this]() { m_isRaisingWindows = false; }, Qt::QueuedConnection);
 }
 
@@ -75,7 +74,6 @@ void GHCSimulator::onSimulatorStateChanged()
     DE1::State state = m_simulator->state();
     ActiveFunction newFunction = ActiveFunction::None;
 
-    // Reset all LEDs to off
     setAllLeds(QColor(30, 30, 30));
 
     switch (state) {
@@ -180,7 +178,6 @@ void GHCSimulator::pressStop()
     m_stopPressed = true;
     emit stopPressedChanged();
 
-    // Show red LEDs when stop is pressed
     setAllLeds(QColor(255, 50, 50));
 
     if (m_simulator) {
@@ -195,7 +192,6 @@ void GHCSimulator::releaseStop()
     m_stopPressed = false;
     emit stopPressedChanged();
 
-    // Return to normal state
     if (m_simulator) {
         onSimulatorStateChanged();
     } else {
@@ -212,7 +208,6 @@ void GHCSimulator::onStateChanged()
     DE1::State state = m_device->state();
     ActiveFunction newFunction = ActiveFunction::None;
 
-    // Reset all LEDs to off
     setAllLeds(QColor(30, 30, 30));
 
     switch (state) {
@@ -223,15 +218,13 @@ void GHCSimulator::onStateChanged()
 
     case DE1::State::Steam:
         newFunction = ActiveFunction::Steam;
-        // Steam: light up LEDs 2, 3, 4 (right side, near steam button)
-        setLedRange(2, 3, QColor(100, 150, 255));  // Light blue for steam
+        setLedRange(2, 3, QColor(100, 150, 255));
         emit ledColorsChanged();
         break;
 
     case DE1::State::HotWater:
         newFunction = ActiveFunction::HotWater;
-        // Hot water: light up LEDs 11, 0, 1 (top, near hot water button)
-        m_leds[11] = QColor(255, 200, 100);  // Warm orange
+        m_leds[11] = QColor(255, 200, 100);
         m_leds[0] = QColor(255, 200, 100);
         m_leds[1] = QColor(255, 200, 100);
         emit ledColorsChanged();
@@ -239,13 +232,11 @@ void GHCSimulator::onStateChanged()
 
     case DE1::State::HotWaterRinse:  // Flush
         newFunction = ActiveFunction::Flush;
-        // Flush: light up LEDs 8, 9, 10 (left side, near flush button)
-        setLedRange(8, 3, QColor(100, 200, 255));  // Cyan for flush
+        setLedRange(8, 3, QColor(100, 200, 255));
         emit ledColorsChanged();
         break;
 
     default:
-        // Idle or other states - LEDs stay off
         break;
     }
 
@@ -266,28 +257,22 @@ void GHCSimulator::onShotSample(double pressure, double flow)
 
 void GHCSimulator::updateEspressoLeds(double pressure, double flow)
 {
-    // Reset all LEDs to off
     for (int i = 0; i < LED_COUNT; ++i) {
         m_leds[i] = QColor(30, 30, 30);
     }
 
-    // "Dot" style display like the real GHC - value shown as a position on the ring
-    // If value falls between LEDs, brightness is distributed proportionally
-    // e.g., value 4.5 shows LED 4 at 50% and LED 5 at 50%
-
-    // Pressure position (0-12 bar maps to 0-12 LEDs)
+    // "Dot" display like the real GHC: a value between LEDs splits brightness
+    // proportionally (4.5 lights LEDs 4 and 5 at 50%).
     double pressurePos = qBound(0.0, (pressure / MAX_PRESSURE) * LED_COUNT, static_cast<double>(LED_COUNT - 1));
     int pressureLed1 = static_cast<int>(pressurePos);
     int pressureLed2 = (pressureLed1 + 1) % LED_COUNT;
     double pressureFrac = pressurePos - pressureLed1;
 
-    // Flow position (0-6 ml/s maps to 0-12 LEDs)
     double flowPos = qBound(0.0, (flow / MAX_FLOW) * LED_COUNT, static_cast<double>(LED_COUNT - 1));
     int flowLed1 = static_cast<int>(flowPos);
     int flowLed2 = (flowLed1 + 1) % LED_COUNT;
     double flowFrac = flowPos - flowLed1;
 
-    // Apply pressure (green) - distributed across adjacent LEDs
     if (pressure > 0.1) {
         int green1 = static_cast<int>(200 * (1.0 - pressureFrac));
         int green2 = static_cast<int>(200 * pressureFrac);
@@ -297,7 +282,6 @@ void GHCSimulator::updateEspressoLeds(double pressure, double flow)
         }
     }
 
-    // Apply flow (blue) - distributed across adjacent LEDs
     if (flow > 0.1) {
         int blue1 = static_cast<int>(200 * (1.0 - flowFrac));
         int blue2 = static_cast<int>(200 * flowFrac);

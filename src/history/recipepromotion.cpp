@@ -41,22 +41,19 @@ QVariantMap fieldsFromShotRecord(const ShotRecord& record, const QString& name,
     fields.insert("name", name);
     fields.insert("profileTitle", record.summary.profileName);
     fields.insert("profileJson", record.profileJson);
-    // The shot's bag is the recipe's bean; a shot with no bag gives a bean-less recipe.
     fields.insert("bagId", record.bagId > 0 ? record.bagId : 0);
     fields.insert("equipmentId", record.equipmentId);
     fields.insert("doseG", record.summary.doseWeight);
     // Promotion COPIES the shot's yield anchor — mode and value — never
     // reconstructing a ratio from target ÷ dose (add-yield-ratio-anchor).
     // dose_weight is post-shot editable; a corrected dose would mint a ratio
-    // nobody chose. A 1:2 shot therefore promotes to a 1:2 recipe, a legacy
-    // shot (backfilled absolute) to an absolute one — exactly as it recorded.
+    // nobody chose.
     if (record.yieldMode == QLatin1String("ratio")
         || record.yieldMode == QLatin1String("absolute")) {
         fields.insert("yieldValue", record.yieldAnchorValue);
         fields.insert("yieldMode", record.yieldMode);
     } else if (record.targetWeight > 0) {
-        // No recorded anchor (external import): the recorded target promotes
-        // as an absolute, matching pre-anchor behaviour.
+        // No recorded anchor (external import).
         fields.insert("yieldValue", record.targetWeight);
         fields.insert("yieldMode", QStringLiteral("absolute"));
     } else {
@@ -64,10 +61,8 @@ QVariantMap fieldsFromShotRecord(const ShotRecord& record, const QString& name,
     }
     // The shot's temperature override is a frozen ABSOLUTE; the recipe stores
     // a SIGNED OFFSET against its profile (recipe-relative-temp-offset).
-    // Convert against the shot's own profile snapshot — the profile as it was
-    // when the shot was pulled, which is what the override was relative to.
-    // No snapshot (or no override) → no pin: a delta against an unknown
-    // baseline is meaningless.
+    // Convert against the shot's own profile snapshot, which is what the
+    // override was relative to.
     double tempOffsetC = 0;
     if (record.temperatureOverride > 0 && !record.profileJson.isEmpty()) {
         const QJsonObject profile =
@@ -87,16 +82,12 @@ QVariantMap fieldsFromShotRecord(const ShotRecord& record, const QString& name,
         }
     }
     fields.insert("tempOffsetC", tempOffsetC);
-    // The shot's own recorded dial is the recipe's grind — the exact grind
-    // that produced the shot being promoted (grind always lives on the
-    // recipe; the old empty-means-inherit encoding is retired).
     fields.insert("grindPinned", record.grinderSetting);
     fields.insert("rpmPinned", record.rpm);
     fields.insert("steamJson", steamJson);
     // Hot water carries verbatim from the shot snapshot only — NO
-    // current-settings fallback (that would force a shot pulled while an
-    // Americano recipe is active into an Americano, mirroring the composer's
-    // deliberate choice).
+    // current-settings fallback, which would turn a shot pulled while an
+    // Americano recipe is active into an Americano.
     fields.insert("hotWaterJson", record.hotWaterJson);
     fields.insert("createdFromShotId", record.summary.id);
     return fields;

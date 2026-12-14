@@ -180,10 +180,10 @@ three A-Flow built-ins (`default-dark`, `default-like-dflow`, `default-light`), 
 
 **What Decenza does, and why it is right:**
 
-- **Carried** — `Profile::loadFromTclString()` passes it through (`profile.cpp:1452`), so a
+- **Carried** — `Profile::loadFromTclString()` passes it through (`profile.cpp:1185`), so a
   Decenza-written file still means the right thing to de1app and we do not silently clear someone's
   setting.
-- **Compared** — `De1AppTcl::scalarFields()` includes it (`de1apptclfields.cpp:152`), so a built-in
+- **Compared** — `De1AppTcl::scalarFields()` includes it (`de1apptclfields.cpp:146`), so a built-in
   that gains or loses it fails `tst_tclimport::builtinScalarParity` instead of drifting quietly.
 - **Not materialised** — no pause frame is ever generated.
 
@@ -191,7 +191,7 @@ three A-Flow built-ins (`default-dark`, `default-like-dflow`, `default-light`), 
 the obvious one: it feeds `toJsonObject()`, not the wire, so a pause added there is stored, and
 re-exporting to `.tcl` hands de1app a profile with the frame *and* the flag — it prepends a second
 one. And the DE1 reports `sample.frameNumber` straight into `m_currentProfile->steps()[...]`
-(`shottimingcontroller.cpp:163`, `maincontroller.cpp:4095`), so a frame the machine has and
+(`shottimingcontroller.cpp:219`, `maincontroller.cpp:4860`), so a frame the machine has and
 `m_steps` does not puts every frame label, timeline, chart overlay, skip-frame and history record
 off by one for the whole shot.
 

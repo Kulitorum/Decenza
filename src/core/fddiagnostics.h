@@ -9,8 +9,7 @@
 // diagnostic request must not emit hundreds of lines into the persisted log.
 namespace FdDiagnostics {
 
-// Returns a JSON-friendly snapshot of every currently open descriptor. Socket
-// descriptors include their inode and, when procfs exposes it, protocol, state
+// Socket descriptors include their inode and, when procfs exposes it, protocol, state
 // and endpoints. `supported` is false on platforms without the Linux procfs
 // layout; that is an explicit unsupported result, never an empty census.
 QJsonObject snapshot();

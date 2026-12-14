@@ -20,18 +20,7 @@
 #include <QDebug>
 
 // Alias the shared DE1 helpers (src/ble/de1logging.h) — never copy a body.
-//
-// The tags are the sub-prefixes this file already used, now inside the [DE1]
-// marker, so one [DE1] search returns the whole machine. Most per-area greps
-// still work by substring — `[MMR]`, `[Phase]`, `[ShotSettings]` are unchanged
-// inside `[DE1][MMR]` and so on. TWO DELIBERATELY DO NOT:
-//   - `[firmware]` is now the tag "Firmware". A case-sensitive
-//     `grep '\[firmware\]'` returns nothing; search `[DE1][Firmware]`.
-//   - `[WaterLevels]` (plural, setWaterRefillLevel) and `[WaterLevel]`
-//     (singular, parseWaterLevel) were two spellings of one area and are now
-//     both "WaterLevel".
-// Between those two and `[BLE DE1]`/`[DE1]`, this file carried nine distinct
-// prefixes before this change, not five.
+// Tags sit inside the [DE1] marker, so one [DE1] search returns the whole machine.
 #define DEVICE_LOG(msg)         DE1_LOG_TAGGED("Device", msg)
 #define DEVICE_INFO(msg)        DE1_INFO_TAGGED("Device", msg)
 #define DEVICE_WARN(msg)        DE1_WARN_TAGGED("Device", msg)
@@ -65,29 +54,19 @@ qint64 monotonicMsNow()
 DE1Device::DE1Device(QObject* parent)
     : QObject(parent)
 {
-    // 10 s is plenty: a full upload is header + ~5–10 frames, each a single
-    // write-with-response. If we pass this cap, the BLE link is almost
-    // certainly wedged and we should surface a failure rather than hang.
+    // A full upload is header + ~5–10 writes-with-response; past 10 s the link
+    // is wedged, so fail rather than hang.
     m_uploadTimeoutTimer.setSingleShot(true);
     m_uploadTimeoutTimer.setInterval(10000);
     connect(&m_uploadTimeoutTimer, &QTimer::timeout, this, [this]() {
         finishProfileUpload(false, QStringLiteral("timeout waiting for write ACKs"));
     });
 
-    // Sweeps m_pendingMMRReads for one-shot MMR reads (GHC info, machine
-    // identity, heater voltage, refill-kit status) that haven't gotten a
-    // response in time. Repeating rather than single-shot: started on the first
-    // pending read, stopped once the table drains, so it's inert outside a
-    // connect window.
     m_mmrReadRetryTimer.setInterval(250);
     connect(&m_mmrReadRetryTimer, &QTimer::timeout, this, &DE1Device::checkMMRReadTimeouts);
 
-    // Fires the deferred startEspresso() once the profile-upload settle window
-    // elapses (see startEspresso()). A stoppable member timer, NOT a fire-and-
-    // forget QTimer::singleShot: a disconnect inside the window must be able to
-    // CANCEL the pending start (onTransportDisconnected stops it), otherwise the
-    // shot would fire on whatever link exists when it elapses — including a
-    // fresh reconnect the user never asked to start a shot on.
+    // A disconnect stops this, or the shot would fire on a reconnect the user
+    // never asked to start a shot on.
     m_espressoSettleTimer.setSingleShot(true);
     connect(&m_espressoSettleTimer, &QTimer::timeout, this, [this]() {
         m_espressoStartDeferred = false;
@@ -104,7 +83,6 @@ DE1Device::~DE1Device() {
 void DE1Device::setTransport(DE1Transport* transport) {
     if (m_transport != transport)
         m_steamPurgeRequest = SteamPurgeRequest::None;
-    // Disconnect old transport signals if any
     if (m_transport) {
         QObject::disconnect(m_transport, nullptr, this, nullptr);
     }
@@ -161,12 +139,7 @@ QString DE1Device::connectionType() const {
 // -- Transport signal handlers --
 
 void DE1Device::onTransportConnected() {
-    // The canonical "the machine is usable now" line, and the counterpart in
-    // onTransportDisconnected below. Every transport announces its own
-    // connection in its own terms ("Transport connected" for BLE, "Port opened"
-    // for serial); neither says the DE1 is up, and reading the INFO set as a
-    // story left a hole exactly where a user looks first. Names the transport
-    // because which one carried the session is the next question asked.
+    // The one "machine usable" line; transports log only their own link terms.
     DEVICE_INFO(QStringLiteral("DE1 CONNECTED (%1)").arg(connectionType()));
     m_linkWasUp = true;
     m_connecting = false;
@@ -175,14 +148,11 @@ void DE1Device::onTransportConnected() {
     emit guiEnabledChanged();
 
     // Wake the machine (Idle, as de1app does on connect) only when the app is
-    // awake or someone asked for a wake while the link was down. Machine and app
-    // wake together — at app start, by the auto-wake timer, or by a person — and
-    // a reconnect is none of those (#1976). A sleep asked for while connecting
-    // wins: one already Sent needs nothing further; one still Owed goes through
-    // goToSleep() rather than a plain write, so its urgent write jumps the
-    // initial reads queued behind the setup and the machine is asleep before its
-    // state is read. Read first, the screensaver saw the pre-sleep state and
-    // bounced to the idle page.
+    // awake or a wake was asked for while the link was down; a reconnect alone
+    // never wakes it (#1976). A sleep asked for while connecting wins. One still
+    // Owed goes through goToSleep() so its urgent write jumps the initial reads
+    // and the machine is asleep before its state is read; otherwise the
+    // screensaver sees the pre-sleep state and bounces to the idle page.
     const ConnectSleep pendingSleep = m_connectSleep;
     m_connectSleep = ConnectSleep::None;
     const bool wakeOwed = m_wakeOwed;
@@ -207,31 +177,19 @@ void DE1Device::onTransportConnected() {
         break;
     }
 
-    // Send initial settings once the transport signals a full connection.
-    // Previously called from parseVersion(), but on Linux/BlueZ the VERSION
-    // characteristic can be readable while the service is still in
-    // RemoteServiceDiscovering state, so write characteristics were not yet
-    // available and MMR writes silently failed. At this point Qt has reached
-    // RemoteServiceDiscovered and all characteristics are populated. Verified
-    // on Linux; other platforms (macOS, Windows, Android, iOS) should behave
-    // the same since RemoteServiceDiscovered is a Qt-level guarantee, but have
-    // not been explicitly regression-tested for this ordering.
-    // VERSION read (which triggers parseVersion) is still in the subscribeAll()
-    // queue, so firmware version will be populated shortly after.
+    // Not from parseVersion(): on Linux/BlueZ VERSION can be readable while the
+    // service is still RemoteServiceDiscovering, and MMR writes then silently
+    // fail. Here Qt has reached RemoteServiceDiscovered. Verified on Linux only.
+    // The VERSION read is still queued behind subscribeAll().
     sendInitialSettings();
 }
 
 void DE1Device::onTransportDisconnected() {
-    // The keepalive run ends here. Without this its suppressed tally sat in the
-    // table across the whole disconnect, and the first keepalive after a
-    // reconnect — possibly hours later — printed carrying the PREVIOUS session's
-    // count, annotated with a span measured to the moment a reader is looking at
-    // it. Keyed by MMR address, which this function does not enumerate, so it
-    // flushes all of them.
+    // The keepalive run ends here, or the first keepalive after a reconnect
+    // would print the PREVIOUS session's count.
     for (const auto& [addressKey, collapsed] :
          m_keepaliveLog.flushAll(QDateTime::currentMSecsSinceEpoch())) {
-        // The collapse key is the address in hex (see writeMMR), so it round-trips
-        // back to a number and through the same describer every other MMR line uses.
+        // The collapse key is the address in hex (see writeMMR).
         bool keyIsAddress = false;
         const uint32_t address = addressKey.toUInt(&keyIsAddress, 16);
         MMR_LOG(QStringLiteral("keepalive %1%2")
@@ -239,47 +197,28 @@ void DE1Device::onTransportDisconnected() {
                          LogCollapse::suffix(collapsed)));
     }
 
-    // The water-level filter's run ends here too. Re-seeding on the next connect is what stops the
-    // reconnect showing the tank refilling from wherever the last session left the average, and
-    // clearing the log endpoints stops the first line of the new session claiming a delta measured
-    // against the old one.
+    // Re-seed the water-level filter and clear the log endpoints, so the next
+    // session neither ramps from the old average nor logs a delta against it.
     m_waterLevelSeeded = false;
     m_lastLoggedWaterLevelMm = -1000.0;
     m_lastLoggedWaterLevelMl = -1;
 
-    // Elided-write runs end here as well. Keyed by the message text, which this function does not
-    // enumerate, so flushAll() — and the key IS the line to print, under its own tag.
+    // Elided-write runs end here as well; the key IS the line to print.
     const qint64 skipFlushMs = QDateTime::currentMSecsSinceEpoch();
     for (const auto& [text, collapsed] : m_mmrSkipLog.flushAll(skipFlushMs))
         MMR_LOG(text + LogCollapse::suffix(collapsed));
     for (const auto& [text, collapsed] : m_shotSettingsSkipLog.flushAll(skipFlushMs))
         SHOTSETTINGS_LOG(text + LogCollapse::suffix(collapsed));
 
-    // Tier by whether the machine was BUSY, because that is what separates a
-    // fault from a shutdown, and nothing else here can.
-    //
-    // A flat INFO would hide a mid-shot drop: none of the other warnings covers it.
-    //   - de1LinkFault fires on controller errors, write-retry exhaustion and
-    //     zombie links. BLEManager::onDe1LinkFault's own contract says it fires
-    //     "never on plain device-absence" — and a machine switched off at the
-    //     wall IS plain absence.
-    //   - The write-abandoned WARN needs a write in flight. Mid-shot the app is
-    //     mostly receiving, so m_writeTimeoutTimer is not even running.
-    //   - The reconnect ladder in main.cpp logs entirely at qDebug, with no
-    //     marker. It is not a backstop at any tier.
-    // And on Apple platforms Qt raises no error to reach onControllerError at
-    // all: qlowenergycontroller_darwin.mm's _q_disconnected() emits disconnected()
+    // Tier by whether the machine was BUSY: that separates a fault from a
+    // shutdown. No other warning covers a mid-shot drop: de1LinkFault never
+    // fires on plain device-absence (a machine switched off at the wall), the
+    // write-abandoned WARN needs a write in flight, and on Apple platforms
+    // qlowenergycontroller_darwin.mm's _q_disconnected() emits disconnected()
     // without setError() (RemoteHostClosedError appears only in the bluez and
-    // winrt backends). So a mid-shot DE1 drop on macOS/iOS produced ZERO lines
-    // above INFO — while pulling the USB cable produced three WARNs.
-    //
-    // Gating on the state resolves the ambiguity instead of surrendering to it: a
-    // drop while the machine is doing something is unambiguously a fault, and an
-    // idle/sleeping drop is the shutdown case that must stay quiet.
-    // Listed as the QUIET states rather than the busy ones, so a firmware state
-    // added later defaults to being reported rather than to silence. Init and
-    // NoRequest are in here because they are transient/unknown at startup and a
-    // false alarm there would be its own cry-wolf.
+    // winrt backends).
+    // Listed as the QUIET states, so a firmware state added later defaults to
+    // being reported. Init and NoRequest are transient/unknown at startup.
     const bool wasResting = (m_state == DE1::State::Sleep
                              || m_state == DE1::State::GoingToSleep
                              || m_state == DE1::State::Idle
@@ -287,8 +226,7 @@ void DE1Device::onTransportDisconnected() {
                              || m_state == DE1::State::Init
                              || m_state == DE1::State::NoRequest);
     // A failed attempt reaches here too (BleTransport synthesizes disconnected()),
-    // and m_state is then whatever the LAST session ended in: a "DISCONNECTED
-    // (was Sleep)" for a link that never came up read as a real drop.
+    // with m_state left from the LAST session.
     if (!std::exchange(m_linkWasUp, false)) {
         DEVICE_INFO(QStringLiteral("Connect attempt failed before the DE1 was ready"));
     } else if (!wasResting) {
@@ -306,15 +244,13 @@ void DE1Device::onTransportDisconnected() {
     m_pendingMaintenanceState = DE1::State::NoRequest;
     m_steamPurgeRequest = SteamPurgeRequest::None;
 
-    // Restore the permissive default so a GHC machine's "false" doesn't carry
-    // into the next connection and block its start buttons until (or unless)
-    // the fresh GHC MMR read returns. setIsHeadless only emits on a change.
+    // Restore the permissive default so a GHC machine's "false" doesn't block
+    // the next connection's start buttons until its GHC read returns.
     setIsHeadless(true);
     m_ghcStatusKnown = false;
 
-    // Clear ShotSettings tracking so a reconnect doesn't compare the DE1's
-    // post-reconnect indication against a stale commanded value from the
-    // previous session (which would log a spurious drift).
+    // So a reconnect's indication isn't compared against the previous
+    // session's commanded values (a spurious drift).
     m_commandedSteamTargetC = -1.0;
     m_commandedSteamDurationSec = -1;
     m_commandedHotWaterTempC = -1.0;
@@ -324,14 +260,10 @@ void DE1Device::onTransportDisconnected() {
     m_shotSettingsNeedRetry = false;
     m_pendingShotSettings.clear();
     m_expectedShotSettings = {};
-    // Clear the MMR dedup cache so a reconnect re-writes real values rather
-    // than trusting cached values from the previous session (the DE1 may have
-    // power-cycled or had its firmware state reset between sessions).
+    // The DE1 may have power-cycled between sessions.
     m_lastMMRValues.clear();
-    // Calibration offsets are facts about ONE machine. Keeping them across a
-    // reconnect means connecting to a second DE1 and showing the first's values
-    // — and the wizard's Apply gate is exactly "has this machine answered", so a
-    // stale true opens a write against a baseline this machine never reported.
+    // Calibration offsets are facts about ONE machine, and the wizard's Apply
+    // gate is "has this machine answered".
     clearCalibrationCache();
     // Same for the serial: a first Decent upload is filed under it.
     if (m_serialNumber != 0 || m_serialNumberRead) {
@@ -339,14 +271,11 @@ void DE1Device::onTransportDisconnected() {
         m_serialNumberRead = false;
         emit serialNumberChanged();
     }
-    // Stop chasing reads for a connection that no longer exists — a reconnect
-    // re-issues them fresh via sendInitialSettings().
+    // A reconnect re-issues these via sendInitialSettings().
     m_pendingMMRReads.clear();
     m_mmrReadRetryTimer.stop();
-    // Drop any pending profile-upload settle window — it belongs to the dead
-    // connection's upload, not the next one's. Stopping the settle timer CANCELS
-    // an armed deferred start outright, so it can't fire an unrequested shot on
-    // a reconnect that lands within the window.
+    // The settle window belongs to the dead connection's upload; stopping the
+    // timer cancels an armed deferred start.
     m_lastProfileUploadCompleteMs = 0;
     m_espressoStartDeferred = false;
     m_espressoSettleTimer.stop();
@@ -355,42 +284,29 @@ void DE1Device::onTransportDisconnected() {
     m_deviceHotWaterTempC = -1.0;
     m_deviceHotWaterVolMl = -1;
     m_deviceGroupTargetC = -1.0;
-    // Emit the NOTIFY signal so any QML binding on deviceSteamTargetC /
-    // deviceGroupTargetC sees the reset and doesn't keep displaying the
-    // previous session's values until a fresh indication arrives.
+    // So QML bindings see the reset rather than the previous session's values.
     emit shotSettingsReported(-1.0, -1, -1.0, -1, -1.0);
 
-    // If an upload was in flight when the transport dropped, surface it as
-    // a non-retryable "BLE disconnect during upload" failure *now* rather
-    // than letting the 10 s m_uploadTimeoutTimer eventually fire with a
-    // "timeout waiting for write ACKs" reason. The timeout path is
-    // classified retryable, which would incorrectly bump ProfileManager's
-    // retry counter after the disconnect has already reset it — leading to
-    // the communication-failure dialog appearing after 4 post-reconnect
-    // failures instead of 5. The reconnect path (initialSettingsComplete
-    // -> applyAllSettings -> uploadCurrentProfile) re-uploads on its own,
-    // so we don't need to retry from here.
+    // Fail an in-flight upload now as non-retryable, rather than let the 10 s
+    // timeout fire as a retryable one and bump ProfileManager's retry counter
+    // after the disconnect reset it. The reconnect path
+    // (initialSettingsComplete -> applyAllSettings -> uploadCurrentProfile)
+    // re-uploads on its own.
     if (m_profileUploadInProgress) {
         finishProfileUpload(false, QStringLiteral("BLE disconnect during upload"));
     }
 
     // Reset substate so a stale value (in particular Error_NoAC) cannot outlive the
-    // connection it was reported on. Without this, a machine that dropped while its
-    // standby switch was cutting AC would show the no-AC warning forever — even after
-    // the switch was flipped back and the app reconnected — since nothing would arrive
-    // to change it. m_state is left alone here: it already drives no per-value cleanup
-    // the way substate's warning does, and callers read connectedChanged()/guiEnabled
-    // rather than m_state to learn the link is down.
+    // connection it was reported on; nothing else would arrive to clear it. m_state
+    // is left alone: callers read connectedChanged()/guiEnabled to learn the link is down.
     if (m_subState != DE1::SubState::Ready) {
         m_subState = DE1::SubState::Ready;
         emit subStateChanged();
     }
 
-    // Both teardown paths clear the held sleep, not just disconnect(): a failed
-    // attempt reaches here without passing through disconnect(). Left set, it would suppress
-    // the NEXT connect's wake on behalf of a connection that is already dead.
-    // m_wakeOwed deliberately survives: a wake asked for while the link was down
-    // is owed to whichever attempt finally connects.
+    // Cleared here as well as in disconnect(): a failed attempt reaches here
+    // without it, and a held sleep would suppress the NEXT connect's wake.
+    // m_wakeOwed survives: it is owed to whichever attempt finally connects.
     m_connectSleep = ConnectSleep::None;
 
     m_connecting = false;
@@ -442,9 +358,7 @@ void DE1Device::onTransportWriteComplete(const QBluetoothUuid& uuid, const QByte
     if (m_steamPurgeRequest == SteamPurgeRequest::Pending && isSteamPurgeWrite(uuid, data))
         m_steamPurgeRequest = SteamPurgeRequest::Acknowledged;
 
-    // SAW stop latency instrumentation (worker trigger -> urgent write -> BLE ack).
-    // Carries [SAW], not [DE1]: it measures stop-at-weight, which is shot logic
-    // rather than the machine.
+    // Logged as [SAW], not [DE1]: stop-at-weight is shot logic.
     if (m_sawStopWritePending
         && uuid == DE1::Characteristic::REQUESTED_STATE
         && data.size() == 1
@@ -453,15 +367,10 @@ void DE1Device::onTransportWriteComplete(const QBluetoothUuid& uuid, const QByte
         qint64 dispatchMs = m_lastSawWriteMs - m_lastSawTriggerMs;
         qint64 bleAckMs = ackMs - m_lastSawWriteMs;
         qint64 totalMs = ackMs - m_lastSawTriggerMs;
-        // Tier by what happened, not by importance. A normal stop is developer
-        // detail and belongs at DEBUG among the rest; a slow one is the single
-        // most consequential thing in the log for that shot, and per LOGGING.md
-        // a fault whose reader can only find it by scrolling through the normal
-        // case is a fault nobody reads.
-        //
-        // bleAckMs now spans the shared GATT queue, so it includes any wait
-        // behind another device's operation — the queue's own FOREIGN_WAIT_WARN
-        // line names which one. Read the two together.
+        // A normal stop is DEBUG detail; a slow one is the most consequential
+        // line for that shot. bleAckMs spans the shared GATT queue, including
+        // any wait behind another device, which the queue's FOREIGN_WAIT_WARN
+        // line names.
         if (bleAckMs >= SAW_SLOW_ACK_WARN_MS) {
             SAW_WARN_STDERR("Latency", QStringLiteral(
                 "the stop-at-weight command took %1 ms to reach the machine "
@@ -524,12 +433,9 @@ void DE1Device::setSimulationMode(bool enabled) {
         m_waterLevelMl = 872;
         m_firmwareBuildNumber = 1342;
         m_firmwareVersion = QStringLiteral("BLE v4.0.0, API v4\nFW v10.5.0, API v250\npcb=1.3, model=DE1PRO, firmware=v1342");
-        // A simulated machine reports a nominal heater voltage, like a real one.
-        // Without it the Heater Calibration popup shows "your machine has not
-        // reported one" forever off hardware, which is indistinguishable from
-        // the readback being broken — the same hole the calibration reads had.
-        // 120 rather than 1120: the simulated machine MEASURED it, it was not
-        // told (see bucketHeaterVoltage for what the >1000 forms mean).
+        // A simulated machine reports a heater voltage like a real one, or the
+        // Heater Calibration popup waits forever off hardware. 120 rather than
+        // 1120: it MEASURED it (see bucketHeaterVoltage for the >1000 forms).
         m_heaterVoltage = 120;
         emit heaterVoltageChanged();
         emit stateChanged();
@@ -586,13 +492,9 @@ void DE1Device::setSimulatedIdleSteamTemp(double steamTempC) {
     if (!m_simulationMode) return;
     if (qFuzzyCompare(m_steamTemp, steamTempC)) return;
     m_steamTemp = steamTempC;
-    // steamTemperature's NOTIFY is shotSampleReceived, so fire a sample to
-    // wake QML bindings. Populate steamTemp + headTemp + mixTemp from our
-    // cached members (so those properties aren't clobbered to zero); all
-    // other sample fields (pressure, flow, goals, timer, frame) are
-    // zero-initialized. The caller (DE1Simulator::setTargetSteamTemp) only
-    // invokes this when idle — never during an active Steam/Espresso
-    // session — so the zeros won't land on the live graphs.
+    // steamTemperature's NOTIFY is shotSampleReceived. The temperatures come
+    // from our cached members; other fields are zero, which is safe because
+    // DE1Simulator::setTargetSteamTemp calls this only when idle.
     ShotSample sample;
     sample.timestamp = QDateTime::currentMSecsSinceEpoch();
     sample.steamTemp = m_steamTemp;
@@ -624,7 +526,6 @@ void DE1Device::connectToDevice(const QString& address) {
 }
 
 void DE1Device::connectToDevice(const QBluetoothDeviceInfo& device) {
-    // Don't reconnect if already connected or connecting
     if (isConnected()) {
         DEVICE_LOG(QStringLiteral("connectToDevice skipped — already connected"));
         return;
@@ -634,7 +535,6 @@ void DE1Device::connectToDevice(const QBluetoothDeviceInfo& device) {
         return;
     }
 
-    // Clean up any existing transport
     if (m_transport) {
         disconnect();
     }
@@ -642,16 +542,12 @@ void DE1Device::connectToDevice(const QBluetoothDeviceInfo& device) {
     m_connecting = true;
     emit connectingChanged();
 
-    // The one INFO for "an attempt started", at the one layer EVERY caller passes
-    // through. BLEManager's scan and direct-wake paths announce themselves before
-    // getting here, but the other two callers — the `devices_connect_de1` MCP tool
-    // and the connections-page device list — do not, so an attempt initiated by an
-    // assistant left nothing at INFO+ for that same assistant to read back.
-    // BleTransport's equivalent stays DEBUG; see the note there.
+    // The one INFO for "an attempt started", at the layer EVERY caller passes
+    // through (the `devices_connect_de1` MCP tool and the connections-page list
+    // announce nothing themselves).
     DEVICE_INFO(QStringLiteral("Connect attempt starting for %1")
                     .arg(getDeviceIdentifier(device)));
 
-    // Create a new BleTransport and wire it up (DE1Device owns it)
     auto* bleTransport = new BleTransport(this);
     setTransport(bleTransport);
     m_ownsTransport = true;
@@ -659,9 +555,6 @@ void DE1Device::connectToDevice(const QBluetoothDeviceInfo& device) {
 }
 
 void DE1Device::disconnect() {
-    // Surface any in-flight profile upload as a failure before we tear down
-    // the transport — otherwise listeners (ProfileManager, QML) would never
-    // see a resolution for this attempt.
     if (m_profileUploadInProgress) {
         finishProfileUpload(false, QStringLiteral("BLE disconnect during upload"));
     }
@@ -670,22 +563,18 @@ void DE1Device::disconnect() {
     m_sawStopWritePending = false;
     m_lastSawTriggerMs = 0;
     m_lastSawWriteMs = 0;
-    // Also cleared in onTransportDisconnected(), which this function deliberately
-    // prevents from running (it drops the transport's signals just below to avoid
-    // double-emitting). Both teardown paths have to clear it: this one is the
-    // BLE<->USB transport switch (main.cpp's USBManager::de1Discovered handler) and the
-    // Android dead-binder BLE recovery in main.cpp, after which a stale "this machine has answered"
-    // opens a write against a baseline the new machine never reported.
+    // Also cleared in onTransportDisconnected(), which this function prevents
+    // from running. This path is the BLE<->USB transport switch (main.cpp's
+    // USBManager::de1Discovered handler) and the Android dead-binder BLE
+    // recovery, possibly onto a different machine.
     clearCalibrationCache();
 
     if (m_transport) {
-        // Disconnect signals FIRST to prevent re-entrant emissions
-        // (BleTransport::disconnect() emits disconnected(), which would
-        // trigger onTransportDisconnected() and double-emit our signals)
+        // Disconnect signals FIRST: BleTransport::disconnect() emits
+        // disconnected(), which would double-emit our signals.
         QObject::disconnect(m_transport, nullptr, this, nullptr);
         m_transport->disconnect();
-        // Only delete transports we created (connectToDevice). External
-        // transports (USB via setTransport) are owned by their creator.
+        // External transports (USB via setTransport) are owned by their creator.
         if (m_ownsTransport) {
             m_transport->deleteLater();
         }
@@ -710,12 +599,9 @@ namespace {
 //     DescaleReturn    120 s     ------------------------
 //                               total          720 s
 //
-// So descale progress is not an estimate — it is a schedule, and the substate
-// boundary resyncs it. Water hardness and tank temperature do not change these
-// numbers; the two runs were on different days from different starting levels.
-//
-// If a machine ever disagrees, the boundaries are logged ([DE1][Descale]) on every
-// run, so a submitted log says so directly rather than requiring a repro.
+// So progress is a schedule, resynced at each substate boundary. The two runs were
+// on different days from different starting levels. The boundaries are logged
+// ([DE1][Descale]) on every run, so a machine that disagrees shows in its log.
 struct DescaleStep {
     DE1::SubState subState;
     int seconds;
@@ -729,7 +615,6 @@ constexpr DescaleStep kDescaleSchedule[] = {
 };
 constexpr int kDescaleStepCount = static_cast<int>(std::size(kDescaleSchedule));
 
-// Seconds of the schedule completed before the step at `index` (0-based) begins.
 constexpr int descaleSecondsBefore(int index) {
     int total = 0;
     for (int i = 0; i < index && i < kDescaleStepCount; ++i) {
@@ -739,7 +624,6 @@ constexpr int descaleSecondsBefore(int index) {
 }
 constexpr int kDescaleTotalSeconds = descaleSecondsBefore(kDescaleStepCount);
 
-// 0-based position of a substate in the schedule, or -1 if it is not a descale step.
 int descaleStepPosition(DE1::SubState subState) {
     for (int i = 0; i < kDescaleStepCount; ++i) {
         if (kDescaleSchedule[i].subState == subState) return i;
@@ -771,12 +655,8 @@ void DE1Device::parseStateInfo(const QByteArray& data) {
     bool subStateChanged = (newSubState != m_subState);
 
     if (stateChanged) {
-        // Water carried here so a phase change is self-contained. Only the corrected figure: the
-        // "raw" half was this same number minus the constant sensor offset, reconstructed inline
-        // rather than read from anywhere, which is as clear a demonstration as there could be that
-        // it carried nothing.
-        // Before this connection's first reading the fields hold 0 or the last
-        // session's level, neither of which was measured now.
+        // Water carried here so a phase change is self-contained. Before this
+        // connection's first reading the fields hold 0 or the last session's level.
         const QString water = m_waterLevelSeeded
             ? QStringLiteral("water %1 mm, %2 ml").arg(m_waterLevelMm, 0, 'f', 1).arg(m_waterLevelMl)
             : QStringLiteral("water not yet read");
@@ -789,8 +669,6 @@ void DE1Device::parseStateInfo(const QByteArray& data) {
     updateSteamPurgeRequest();
     updateDescaleProgressState(previousState, previousSubState);
 
-    // A maintenance request held back because the machine was cold goes out as soon
-    // as the machine reports it is no longer heating.
     if (m_pendingMaintenanceState != DE1::State::NoRequest && (stateChanged || subStateChanged)) {
         flushPendingMaintenanceState();
     }
@@ -882,7 +760,6 @@ void DE1Device::updateDescaleProgressState(DE1::State previousState,
         m_descaleTimer.invalidate();
     }
 
-    // Both BLE packets and simulator state changes reach this same update path.
     updateDescaleProgress();
 }
 
@@ -897,8 +774,7 @@ void DE1Device::updateDescaleProgress() {
 
     const int position = (m_state == DE1::State::Descale) ? descaleStepPosition(m_subState) : -1;
     if (position < 0 || !m_descaleTimer.isValid()) {
-        // Not in a descale step: Descale/Ready at the very start or the very end, or
-        // not descaling at all. Report no progress rather than a stale figure.
+        // Includes Descale/Ready at the very start and end of a descale.
         m_descaleProgress = 0.0;
         m_descaleStepIndex = 0;
         m_descaleSecondsRemaining = 0;
@@ -924,9 +800,8 @@ void DE1Device::updateDescaleProgress() {
                    (m_descaleTimer.elapsed() - m_descaleStepStartMs) / 1000.0,
                    static_cast<double>(stepDuration));
         const double done = secondsBeforeStep + stepElapsed;
-        // Never reaches 1.0 from the schedule alone. The bar reads 100% only when
-        // the machine actually leaves Descale, which is the whole defect this
-        // replaces: the old bar showed 100% for the 420 s of the final step.
+        // Never reaches 1.0 from the schedule alone: the bar reads 100% only when
+        // the machine actually leaves Descale.
         m_descaleProgress = qBound(0.0, done / totalDuration, 0.999);
         m_descaleStepIndex = position + 1;
         m_descaleSecondsRemaining = qMax(0, qRound(totalDuration - done));
@@ -948,16 +823,13 @@ void DE1Device::parseShotSample(const QByteArray& data) {
     ShotSample sample;
     sample.timestamp = QDateTime::currentMSecsSinceEpoch();
 
-    // Detect BLE spec based on packet size
     bool newSpec = (data.size() >= 19);
 
     if (newSpec) {
-        // NEW BLE SPEC (>= 1.0): 19 bytes
         sample.timer = BinaryCodec::decodeShortBE(data, 0) / 100.0;
         sample.groupPressure = BinaryCodec::decodeShortBE(data, 2) / 4096.0;
         sample.groupFlow = BinaryCodec::decodeShortBE(data, 4) / 4096.0;
         sample.mixTemp = BinaryCodec::decodeShortBE(data, 6) / 256.0;
-        // HeadTemp is 24-bit: U24P16 format
         sample.headTemp = BinaryCodec::decode3CharToU24P16(d[8], d[9], d[10]);
         sample.setMixTempGoal = BinaryCodec::decodeShortBE(data, 11) / 256.0;  // SetMixTemp
         sample.setTempGoal = BinaryCodec::decodeShortBE(data, 13) / 256.0;  // SetHeadTemp
@@ -966,7 +838,6 @@ void DE1Device::parseShotSample(const QByteArray& data) {
         sample.frameNumber = d[17];
         sample.steamTemp = d[18];
     } else if (data.size() >= 17) {
-        // OLD BLE SPEC (< 1.0): 17 bytes
         sample.timer = BinaryCodec::decodeShortBE(data, 0) / 100.0;
         sample.groupPressure = d[2] / 16.0;
         sample.groupFlow = d[3] / 16.0;
@@ -982,7 +853,6 @@ void DE1Device::parseShotSample(const QByteArray& data) {
         return;
     }
 
-    // Update internal state
     m_pressure = sample.groupPressure;
     m_flow = sample.groupFlow;
     m_mixTemp = sample.mixTemp;
@@ -998,15 +868,12 @@ void DE1Device::parseShotSample(const QByteArray& data) {
 void DE1Device::parseWaterLevel(const QByteArray& data) {
     if (data.size() < 2) return;
 
-    // Convert raw sensor reading to mm (U16P8 format: divide by 256)
     double rawMm = BinaryCodec::decodeU16P8(BinaryCodec::decodeShortBE(data, 0));
 
-    // Apply sensor offset correction (sensor is mounted 5mm above water intake)
+    // The sensor is mounted 5 mm above the water intake.
     constexpr double SENSOR_OFFSET = 5.0;
     const double sampleMm = rawMm + SENSOR_OFFSET;
 
-    // Low-pass the sample before anything reads it. See WATER_LEVEL_SMOOTHING_ALPHA in the header
-    // for why this is a filter and not a bigger threshold.
     if (!m_waterLevelSeeded) {
         m_waterLevelMm = sampleMm;
         m_waterLevelSeeded = true;
@@ -1035,33 +902,18 @@ void DE1Device::parseWaterLevel(const QByteArray& data) {
         m_waterLevelMl = mmToMl[index];
     }
 
-    // Calculate percentage from volume: 0% = empty, 100% = full (40mm = 1104ml)
-    // Uses ml (volume) rather than mm (height) so the percentage reflects actual
-    // tank fullness and is independent of the refill warning threshold.
+    // By volume, not height, so it reflects tank fullness and is independent of
+    // the refill warning threshold.
     constexpr int FULL_ML = 1104;  // mmToMl[40], matching de1app water_level_full_point
     m_waterLevel = qBound(0.0, (static_cast<double>(m_waterLevelMl) / FULL_ML) * 100.0, 100.0);
 
-    // Only emit when water level changes by at least 0.5% or ml changes
     if (qAbs(m_waterLevel - m_lastEmittedWaterLevel) >= 0.5
         || m_waterLevelMl != m_lastEmittedWaterLevelMl) {
-        // Log on a coarser gate than the emit — see m_lastLoggedWaterLevelMm. 2 mm is above the
-        // smoothed signal's residual dither and below anything a person would call a change in
-        // level: a refill, a shot's worth of draw, or the tank running down all clear it.
+        // Log on a coarser gate than the emit. 2 mm is above the smoothed signal's residual
+        // dither and below a refill, a shot's worth of draw, or the tank running down.
         if (qAbs(m_waterLevelMm - m_lastLoggedWaterLevelMm) >= WATER_LEVEL_LOG_HYSTERESIS_MM) {
-            // What the line has to answer is "what happened to the water", and neither a bare
-            // reading nor a pair of readings answers it — 564 ml is not a fact anyone can act on
-            // without knowing it was 732 ml a moment ago and that the machine was pulling a shot.
-            // So: the move, and the state that caused it.
-            //
-            // `raw` is deliberately gone. It was `displayed` minus a compile-time constant
-            // (SENSOR_OFFSET), so the two could never disagree and printing both doubled the width
-            // of every line to say one thing twice. The Phase line proved it by reconstructing raw
-            // as `m_waterLevelMm - 5.0` rather than reading a stored value.
-            //
-            // The state is the machine's, NOT a classification of the event. The tempting version
-            // of this line tags a large positive delta "[refill]" — but that is a guess with a
-            // threshold behind it, and a reader given "+616 ml [Idle]" can draw the same conclusion
-            // from evidence instead of being told it.
+            // The move and the machine's state, not a classification: a reader given
+            // "+616 ml [Idle]" can conclude "refill" from evidence.
             if (m_lastLoggedWaterLevelMl < 0) {
                 WATER_LOG(QStringLiteral("%1 ml (%2 mm) first reading [%3]")
                               .arg(m_waterLevelMl)
@@ -1103,23 +955,15 @@ void DE1Device::parseVersion(const QByteArray& data) {
     uint16_t fwCommits = (static_cast<uint16_t>(d[7]) << 8) | d[8];
     int fwChanges = d[9];
 
-    // Line 1: BLE version (matches de1app format)
+    // de1app's format.
     m_firmwareVersion = QString("BLE v%1.%2.%3, API v%4")
         .arg(bleRelease, 0, 'f', 1).arg(bleChanges).arg(bleCommits).arg(bleApi);
-    // Line 2: FW version (only if different SHA, matching de1app)
     m_firmwareVersion += QString("\nFW v%1.%2.%3, API v%4")
         .arg(fwRelease, 0, 'f', 1).arg(fwChanges).arg(fwCommits).arg(fwApi);
     emit firmwareVersionChanged();
-
-    // NOTE: sendInitialSettings() is now called from onTransportConnected()
-    // instead of here, to ensure write characteristics are available first.
-    // On some platforms (Linux/BlueZ), VERSION arrives before the service
-    // reaches RemoteServiceDiscovered state, causing MMR writes to fail.
 }
 
 void DE1Device::rebuildVersionLine3() {
-    // Build the third line: "pcb=1.3, model=DE1PRO, firmware=v1342"
-    // Only emit once we have at least the firmware build number
     if (m_firmwareBuildNumber == 0) return;
 
     // Strip any existing third line
@@ -1213,11 +1057,9 @@ void DE1Device::checkMMRReadTimeouts() {
                                 "existing/default value")
                      .arg(DE1::MMR::describeAddress(address), reason));
 
-        // GHC_INFO is the one exhausted read with a behavioral (not just
-        // display) consequence: isHeadless stays at its permissive default, so
-        // the app shows in-app start controls whose availability it could not
-        // actually confirm with the machine. Spell that out — the other reads
-        // (identity strings, heater voltage, refill-kit) only affect display.
+        // GHC_INFO is the one exhausted read with a behavioral consequence:
+        // isHeadless stays at its permissive default. The others only affect
+        // display.
         if (address == DE1::MMR::GHC_INFO) {
             MMR_WARN(QStringLiteral(
                 "GHC status unconfirmed after retries — in-app start availability reflects "
@@ -1237,12 +1079,10 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
 
     const uint8_t* d = reinterpret_cast<const uint8_t*>(data.constData());
 
-    // Extract address (big endian)
     uint32_t address = (static_cast<uint32_t>(d[1]) << 16) |
                        (static_cast<uint32_t>(d[2]) << 8) |
                        static_cast<uint32_t>(d[3]);
 
-    // Check if this is GHC_INFO response
     if (address == DE1::MMR::GHC_INFO) {
         m_ghcStatusKnown = true;
         uint8_t ghcStatus = d[4];
@@ -1276,7 +1116,7 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
             emit isHeadlessChanged();
         }
     }
-    // CPU board model (address 0x800008) — e.g. 1300 = pcb 1.3
+    // 1300 = pcb 1.3
     else if (address == DE1::MMR::CPU_BOARD_MODEL) {
         if (data.size() >= 8) {
             uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
@@ -1287,7 +1127,6 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
             rebuildVersionLine3();
         }
     }
-    // Machine model (address 0x80000C) — 1=DE1, 2=DE1+, 3=DE1PRO, etc.
     else if (address == DE1::MMR::MACHINE_MODEL) {
         if (data.size() >= 8) {
             uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
@@ -1298,7 +1137,6 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
             rebuildVersionLine3();
         }
     }
-    // Firmware build number (address 0x800010) — e.g. 1342 for "v1342"
     else if (address == DE1::MMR::FIRMWARE_VERSION) {
         if (data.size() >= 8) {
             uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
@@ -1309,7 +1147,6 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
             rebuildVersionLine3();
         }
     }
-    // Heater voltage (address 0x803834) — e.g. 110, 120, 220, 230
     else if (address == DE1::MMR::HEATER_VOLTAGE) {
         if (data.size() >= 8) {
             uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
@@ -1324,7 +1161,7 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
             }
         }
     }
-    // Serial number (address 0x803830). de1app's get_sn reads the same register.
+    // de1app's get_sn reads the same register.
     else if (address == DE1::MMR::SERIAL_NUMBER) {
         if (data.size() >= 8) {
             uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
@@ -1341,7 +1178,6 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
             }
         }
     }
-    // Check if this is REFILL_KIT response (address 0x80385C)
     else if (address == DE1::MMR::REFILL_KIT) {
         uint8_t kitStatus = d[4];
 
@@ -1356,10 +1192,8 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
         }
     }
 
-    // A response for this address arrived (whether or not its content matched
-    // what the address-specific handling above expected) — clear the "no
-    // response at all" timeout tracking. This sits below every other handler so
-    // they still see the response first (additive, no early return).
+    // Below every handler so they see the response first. Handlers above must not
+    // return early, or the read stays pending and is retried after it was answered.
     auto pendingReadIt = m_pendingMMRReads.find(address);
     if (pendingReadIt != m_pendingMMRReads.end()) {
         m_pendingMMRReads.erase(pendingReadIt);
@@ -1432,9 +1266,8 @@ void DE1Device::requestState(DE1::State state) {
 
 void DE1Device::writeRequestedState(DE1::State state, StateWrite urgency) {
     trackSteamPurgeRequest(state);
-    // A wake that never reached the machine reads exactly like one the app never
-    // sent, and the field log could not separate them: this was the only state
-    // write with no line of its own (SM-X210, 2026-09-19).
+    // Separates a wake that never reached the machine from one the app never
+    // sent (SM-X210, 2026-09-19).
     DEVICE_LOG(QStringLiteral("Requesting state: %1%2")
                    .arg(DE1::stateToString(state),
                         urgency == StateWrite::Urgent ? QStringLiteral(" (urgent)") : QString()));
@@ -1446,28 +1279,22 @@ void DE1Device::writeRequestedState(DE1::State state, StateWrite urgency) {
 }
 
 void DE1Device::startEspresso() {
-    // One log for every start surface (profile/recipe pills, MCP, GHC sim): if a
-    // shot fails to start, the debug log shows whether the BLE command was even
-    // issued and the machine state at the time. The gate that can block BEFORE
-    // this point (isHeadless / machine-ready) is logged QML-side.
+    // One log for every start surface (profile/recipe pills, MCP, GHC sim). The
+    // gate that can block BEFORE this point (isHeadless / machine-ready) is
+    // logged QML-side.
     DEVICE_LOG(QStringLiteral("startEspresso: state=%1 headless=%2 sim=%3")
                    .arg(DE1::stateToString(m_state))
                    .arg(m_isHeadless ? "yes" : "no")
                    .arg(m_simulationMode ? "yes" : "no"));
 
-    // Settle window after a profile upload before the Espresso state change is
-    // allowed through. The DE1 firmware writes the shot descriptor to internal
-    // flash on the final frame/tail write and only clears its internal
-    // "download in progress" flag when that flash write returns — a
-    // state=Espresso request that arrives first makes the firmware abort to
-    // HeaterDown right after preinfusion (matches Decaid's profileDownloadGuard
-    // and its cited firmware bug report). The flash write is not observable over
-    // BLE, so this is a genuine timing gap with no event to key on — a fixed
-    // settle window is a deliberate, documented exception to the project's
-    // "no timers as guards" rule (see the harden-de1-ble-reliability design,
-    // Decision 5). Recipe activation uploads the profile and then immediately
-    // calls startEspresso(), so this is the common path, not an edge case.
-    // Skip in simulation (no real firmware to race).
+    // Settle window after a profile upload. The firmware writes the shot
+    // descriptor to flash on the final frame write and clears its "download in
+    // progress" flag only when that returns; an Espresso request arriving first
+    // aborts to HeaterDown right after preinfusion (as Decaid's
+    // profileDownloadGuard and its cited firmware bug report). The flash write
+    // is not observable over BLE, so a fixed window is a deliberate exception
+    // to the "no timers as guards" rule (harden-de1-ble-reliability design,
+    // Decision 5). Recipe activation hits this on every start.
     if (!m_simulationMode && !m_espressoStartDeferred && m_lastProfileUploadCompleteMs > 0) {
         const qint64 sinceUploadMs = monotonicMsNow() - m_lastProfileUploadCompleteMs;
         if (sinceUploadMs < PROFILE_UPLOAD_SETTLE_MS) {
@@ -1475,22 +1302,15 @@ void DE1Device::startEspresso() {
                 static_cast<int>(PROFILE_UPLOAD_SETTLE_MS - sinceUploadMs);
             DEVICE_LOG(QStringLiteral("startEspresso: deferring %1 ms for profile-upload settle")
                            .arg(remainingMs));
-            // Arm a single deferred start via the stoppable member timer. The
-            // flag (not zeroing the timestamp) is what a concurrent second
-            // startEspresso() checks below — so a double-tap inside the window
-            // can't slip an immediate start past the settle. The timer's handler
-            // clears the flag and re-runs; by then the window has elapsed (or,
-            // if a newer upload landed, re-defers). A disconnect cancels it (see
-            // onTransportDisconnected) so a queued shot can't fire on a fresh
-            // reconnect the user never requested a shot on.
+            // The flag stops a double-tap slipping an immediate start past the
+            // settle. The handler clears it and re-runs (re-deferring if a newer
+            // upload landed); a disconnect cancels it.
             m_espressoStartDeferred = true;
             m_espressoSettleTimer.start(remainingMs);
             return;
         }
     }
 
-    // A deferred start is already armed — don't issue a second immediate start
-    // racing it (would defeat the settle window above).
     if (m_espressoStartDeferred) return;
 
     writeMMR(DE1::MMR::GHC_MODE, 1, QStringLiteral("startEspresso"));
@@ -1578,21 +1398,14 @@ void DE1Device::startClean() {
     requestMaintenanceState(DE1::State::Clean);
 }
 
-// Descale, Clean and AirPurge share one failure: on a GHC machine running firmware
-// below 1356, the firmware DROPS the request while the machine is still heating. The
-// button does nothing, reports nothing, and the user is left tapping it. Route all
-// three through here so the workaround cannot be added to one and forgotten on the
-// others — which is how it stood: three identical one-line bodies, none of them
-// handling it.
 void DE1Device::requestMaintenanceState(DE1::State state) {
     if (applyColdMaintenanceWorkaround(state)) {
-        return;  // Deferred; goes out when the machine reports it has left preheat.
+        return;
     }
     requestState(state);
 }
 
-// True while the machine is still coming up to temperature — the window in which old
-// firmware discards a maintenance request. Substate carries this during Heating; the
+// The window in which old firmware discards a maintenance request. The
 // Espresso-preheat substate is included because the machine reports it from Idle too.
 bool DE1Device::isMachineHeating() const {
     return m_state == DE1::State::Busy
@@ -1606,22 +1419,14 @@ bool DE1Device::isMachineHeating() const {
 // profile whose group target is 1°C and whose tank target is 0, which makes the
 // machine stop preheating, then send the state once it has.
 //
-// de1app and Decaid both then wait a fixed second. We wait for the machine to SAY it
-// left preheat instead — same intent, no timer, and a slow machine is not raced.
+// de1app and Decaid both then wait a fixed second; we wait for the machine to SAY it
+// left preheat, so a slow machine is not raced.
 bool DE1Device::applyColdMaintenanceWorkaround(DE1::State state) {
     // firmwareBuildNumber() is 0 until the MMR identity read returns (MMR::FIRMWARE_VERSION
-    // in parseMMRRead) — a few seconds after connect, or never on a machine whose MMR reads
-    // fail. Unknown counts as OLD, matching Decaid and de1app.
-    //
-    // Not a coin flip: a machine new enough to honour a cold maintenance request is new
-    // enough to REPORT its build, so a missing build number is itself evidence of an old
-    // or unhealthy machine. Applying the workaround is the safe direction.
-    //
-    // The costs agree. Assuming new when the machine is old drops the request silently —
-    // the button does nothing, with no error, which is the defect this function exists to
-    // remove. Assuming old when the machine is new uploads a throwaway 1C profile and waits
-    // for preheat to end; the descale still runs, and DescalingPage re-uploads the real
-    // profile on exit.
+    // in parseMMRResponse), or never on a machine whose MMR reads fail. Unknown counts as
+    // OLD, matching Decaid and de1app: a machine new enough to honour the request is new
+    // enough to report its build. Wrongly assuming old only uploads a throwaway 1C profile
+    // and waits for preheat; DescalingPage re-uploads the real profile on exit.
     const int build = firmwareBuildNumber();
     const bool firmwareDropsColdRequests = build < kColdMaintenanceMinFirmwareBuild;
     const bool ghcPresent = !m_ghcStatusKnown || !isHeadless();
@@ -1652,9 +1457,6 @@ bool DE1Device::applyColdMaintenanceWorkaround(DE1::State state) {
     return true;
 }
 
-// The deferred half of applyColdMaintenanceWorkaround. Called from parseStateInfo on
-// every state/substate change, so the request goes out on the first packet showing
-// the machine is no longer heating.
 void DE1Device::flushPendingMaintenanceState() {
     // A group-head operation supersedes the deferred drain before stateChanged
     // can navigate away from Transport. Heating substates can belong to that
@@ -1742,9 +1544,7 @@ bool DE1Device::goToSleep() {
 #endif
 
     // Never send sleep during a firmware flash: writing to REQUESTED_STATE
-    // mid-flash can disrupt the bootloader and risk bricking. The MMR-write
-    // guard catches MMR traffic but sleep uses a direct writeUrgent on
-    // REQUESTED_STATE and would otherwise bypass it.
+    // mid-flash can disrupt the bootloader and risk bricking.
     if (m_firmwareFlashInProgress) {
         DEVICE_WARN(QStringLiteral("Sleep requested during firmware flash, dropping"));
         return false;
@@ -1752,7 +1552,6 @@ bool DE1Device::goToSleep() {
 
     m_wakeOwed = false;  // a later sleep supersedes a wake still owed to the connect
 
-    // If a profile upload is in progress, defer sleep until it completes.
     if (m_profileUploadInProgress) {
         DEVICE_LOG(QStringLiteral("Sleep requested during profile upload, deferring until "
                                   "upload completes"));
@@ -1771,18 +1570,16 @@ bool DE1Device::goToSleep() {
                                        "it will be sent once the connection is ready"));
             return false;
         }
-        // Ready enough to carry it, so it goes out below and the connect owes
-        // nothing — but must still not follow it with a wake. Sent counts the
-        // write, not its delivery: writeUrgent() is queue POSITION
-        // (bletransport.cpp:173-176), so an abandoned write loses this sleep.
-        // Accepted, against a connect that re-sent one every time.
+        // Ready enough to carry it; the connect must still not follow it with a
+        // wake. Sent counts the write, not its delivery: writeUrgent() is queue
+        // POSITION (bletransport.cpp:151-155), so an abandoned write loses this
+        // sleep. Accepted.
         m_connectSleep = ConnectSleep::Sent;
     }
 
     if (!m_transport) return false;
     clearTransportQueue();
 
-    // Send sleep command directly (don't queue it)
     writeRequestedState(DE1::State::Sleep, StateWrite::Urgent);
     return true;
 }
@@ -1792,10 +1589,8 @@ void DE1Device::wakeUp() {
     // owed to the connect, which sends the Idle even if the app is asleep.
     if (m_connecting && !isConnected()) {
         if (m_connectSleep == ConnectSleep::Owed) {
-            // The other half of goToSleep()'s "it will be sent once the
-            // connection is ready", which is INFO and otherwise never resolves.
-            // Only for an Owed sleep: one already Sent cannot be unsent, and
-            // saying so would resolve a line that was never logged.
+            // Resolves goToSleep()'s INFO "it will be sent once the connection
+            // is ready". Only for Owed: one already Sent cannot be unsent.
             DEVICE_INFO(QStringLiteral("Wake requested while still connecting; the sleep "
                                        "requested earlier will not be sent"));
         }
@@ -1849,8 +1644,7 @@ void DE1Device::uploadProfile(const Profile& profile) {
 
     if (!m_transport) return;
     if (dropDeviceWriteIfFirmwareFlash("uploadProfile")) {
-        // Emit so ProfileManager's m_uploadInFlight gate is always released — without
-        // this, the gate stays permanently stuck if the call is dropped here.
+        // Emit so ProfileManager's m_uploadInFlight gate is always released.
         emit profileUploaded(false, QStringLiteral("firmware flash in progress"));
         return;
     }
@@ -1867,14 +1661,10 @@ void DE1Device::uploadProfile(const Profile& profile) {
     writeTankPreheatForProfile(profile);
 }
 
-// Tank preheat follows the active profile: de1app's de1_send_shot_frames
-// writes this MMR with every shot-frame send — the profile's
+// de1app's de1_send_shot_frames writes this MMR with every shot-frame send:
 // tank_desired_water_temperature for advanced (settings_2c) profiles, 0 for
-// all others — so each upload overrides or clears the previous preheat.
-// de1app's gate is an artifact of its UI (only advanced profiles can edit
-// the field); we honor the parsed field on every profile type. 0 disables
-// preheat; 45 is de1app's range-check ceiling. writeMMR's dedup cache
-// elides repeat uploads of the same value.
+// all others, an artifact of its UI. We honor the parsed field on every
+// profile type. 0 disables preheat; 45 is de1app's range-check ceiling.
 void DE1Device::writeTankPreheatForProfile(const Profile& profile) {
     const uint32_t tankTemp = static_cast<uint32_t>(
         qBound(0, qRound(profile.tankDesiredWaterTemperature()), 45));
@@ -1884,12 +1674,9 @@ void DE1Device::writeTankPreheatForProfile(const Profile& profile) {
 
 // -- Profile upload frame-ACK verification --
 //
-// The DE1's write-with-response ACK for FRAME_WRITE echoes the leading byte
-// (FrameToWrite) of the frame that was accepted. de1app uses that echo to
-// verify frames were not silently dropped or reordered — see
-// confirm_de1_send_shot_frames_worked in de1app's de1_comms.tcl. We mirror
-// that here: record the expected leading bytes, collect them from each ACK,
-// and on completion verify the two lists match exactly.
+// The FRAME_WRITE ACK echoes the leading byte (FrameToWrite) of the accepted
+// frame. Like confirm_de1_send_shot_frames_worked in de1app's de1_comms.tcl,
+// we compare those echoes with the queued frames to catch drops or reorders.
 
 void DE1Device::onWriteAbandoned(const QBluetoothUuid& uuid, const QByteArray& data) {
     if (m_steamPurgeRequest == SteamPurgeRequest::Pending && isSteamPurgeWrite(uuid, data))
@@ -1897,29 +1684,18 @@ void DE1Device::onWriteAbandoned(const QBluetoothUuid& uuid, const QByteArray& d
 
     if (uuid != DE1::Characteristic::WRITE_TO_MMR || data.size() < 4) return;
 
-    // m_lastMMRValues is recorded at DISPATCH (writeMMR, below), so it says
-    // "what we tried to send", not "what the DE1 has". Those are the same thing
-    // right up until a write is abandoned — and then the cache is a standing
-    // false claim: the next write of that same value is elided as unchanged
-    // (":1566"), so the setting becomes unreachable for the rest of the
-    // connection with nothing on screen to say so. Dropping the entry here
-    // turns a permanent loss back into a transient one.
-    //
-    // This matters more than it used to. Read-back verification used to catch
-    // exactly this case for the one register that had it and logged
-    // "verify FAILED for 0x803828 expected=N"; that is gone, and the retry
-    // budget is shorter, so abandonment is both more likely and no longer
-    // announced anywhere else.
+    // m_lastMMRValues is recorded at DISPATCH, so after an abandoned write it is
+    // a false claim: the next write of that value would be elided as unchanged
+    // and the setting unreachable for the connection. Dropping the entry turns
+    // a permanent loss back into a transient one.
     const uint32_t address = (static_cast<uint32_t>(static_cast<uint8_t>(data[1])) << 16)
                            | (static_cast<uint32_t>(static_cast<uint8_t>(data[2])) << 8)
                            |  static_cast<uint32_t>(static_cast<uint8_t>(data[3]));
 
     m_lastMMRValues.remove(address);
 
-    // The transport's own line can only say "20 bytes to a005". Name the
-    // register, because this is now the only record that a specific machine
-    // setting did not land, and these logs are read by users and their AI
-    // assistants who cannot decode an MMR payload from a byte count.
+    // The transport's own line can only say "20 bytes to a005"; this is the
+    // only record of which setting did not land.
     MMR_WARN(QStringLiteral("write ABANDONED for %1 — the setting did not reach "
                             "the machine. Cached value dropped so a later write of "
                             "the same value is not skipped as unchanged.")
@@ -1929,23 +1705,11 @@ void DE1Device::onWriteAbandoned(const QBluetoothUuid& uuid, const QByteArray& d
 qsizetype DE1Device::discardQueuedProfileWrites() {
     if (!m_transport) return 0;
 
-    // HEADER_WRITE and FRAME_WRITE carry profile frames and nothing else, and
-    // uploadProfile() is now their only producer, so the characteristic alone
-    // identifies this operation's work. That was NOT true when this was
-    // written: writeHeader()/writeFrame() were public slots writing the same
-    // two characteristics outside any upload tracker, which would have made
-    // this function entitled to discard work it did not own. They had no
-    // callers anywhere and were deleted in the same change, so the invariant
-    // is structural rather than a coincidence of the current call graph. Deliberately
-    // NOT the tank-preheat MMR write that uploadProfile() issues after the
-    // frames: it goes to WRITE_TO_MMR alongside unrelated settings, and it is
-    // idempotent — the next upload records its own value in m_lastMMRValues, so
-    // a stale queued preheat is at worst one superseded write, never a wrong
-    // final state.
-    //
-    // That is also why this needs no m_lastMMRValues invalidation, which
-    // clearCommandQueue() does pair with its clear (:1205-1226). The dedup
-    // cache only covers MMR registers, and no MMR write is discarded here.
+    // uploadProfile() is the only producer of HEADER_WRITE and FRAME_WRITE, so
+    // the characteristic alone identifies this operation's work. Not the
+    // tank-preheat MMR write: it shares WRITE_TO_MMR with unrelated settings,
+    // and a stale queued preheat is at worst one superseded write. Since no
+    // MMR write is discarded, m_lastMMRValues needs no invalidation.
     const qsizetype dropped = m_transport->discardQueued(
         {DE1::Characteristic::HEADER_WRITE, DE1::Characteristic::FRAME_WRITE});
     if (dropped > 0) {
@@ -1959,21 +1723,12 @@ qsizetype DE1Device::discardQueuedProfileWrites() {
 void DE1Device::startProfileUploadTracking(const QString& profileTitle,
                                            const QList<QByteArray>& frames)
 {
-    // Cancel any still-in-flight tracker. This should be rare (the guard is
-    // primarily for defensive coding against callers that re-issue an upload
-    // before the previous one drained), but if it happens we want to surface
-    // the earlier attempt as a failure rather than silently drop it.
+    // Surface a still-in-flight attempt as a failure rather than drop it. Its
+    // queued frames are discarded inside finishProfileUpload(false); only a
+    // producer withdraws its own work (de1app's rule).
     if (m_profileUploadInProgress) {
         finishProfileUpload(false, QStringLiteral("superseded by a new upload"));
     }
-    // No discard here. The supersede path reaches it through
-    // finishProfileUpload(false) on the line above, which is also the failure
-    // path, so one call site covers both — and an unconditional discard here
-    // would run a queue scan on every upload and, worse, entitle this function
-    // to throw away HEADER_WRITE/FRAME_WRITE queued by anything else. Only a
-    // producer withdraws its own work (de1app's rule: the removal sits with
-    // the code about to enqueue the replacement, never at a shared choke
-    // point).
 
     m_uploadProfileTitle = profileTitle;
     m_uploadExpectedFrameBytes.clear();
@@ -1999,24 +1754,18 @@ void DE1Device::onProfileUploadWriteComplete(const QBluetoothUuid& uuid,
                                              const QByteArray& data)
 {
     if (uuid == DE1::Characteristic::HEADER_WRITE) {
-        // Treat every HEADER_WRITE completion as a barrier. Any FRAME_WRITE
-        // acks observed before this point were leftovers from a write batch
-        // queued before our upload (notably the basic-profile header+frames
-        // in sendInitialSettings(), which run on every BLE (re)connect and
-        // drain between when our tracker attaches and when our own header
-        // is ACKed). Clearing on the header ensures the seen-sequence only
-        // reflects frames that followed our own header.
+        // Every HEADER_WRITE completion is a barrier: earlier FRAME_WRITE acks
+        // belong to a batch queued before ours (notably sendInitialSettings()'s
+        // basic profile on every (re)connect).
         m_uploadSeenFrameBytes.clear();
         m_uploadHeaderAcked = true;
     } else if (uuid == DE1::Characteristic::FRAME_WRITE) {
-        // Ignore any FRAME_WRITE acks that arrive before the header barrier —
-        // those belong to a prior (non-tracked) write batch.
         if (!m_uploadHeaderAcked) return;
         m_uploadSeenFrameBytes.append(data.isEmpty()
                                           ? 0
                                           : static_cast<uint8_t>(data.at(0)));
     } else {
-        return;  // Unrelated write (MMR, ShotSettings, etc.)
+        return;
     }
 
     const bool allFrames =
@@ -2024,8 +1773,6 @@ void DE1Device::onProfileUploadWriteComplete(const QBluetoothUuid& uuid,
     const bool allRequired = m_uploadHeaderAcked && allFrames;
     if (!allRequired) return;
 
-    // All the writes we expected have been ACKed by the BLE stack — now
-    // verify the frame sequence came back in order.
     bool sequenceMatches =
         (m_uploadSeenFrameBytes.size() == m_uploadExpectedFrameBytes.size());
     if (sequenceMatches) {
@@ -2072,36 +1819,18 @@ void DE1Device::finishProfileUpload(bool success, const QString& reason)
     }
     m_profileUploadInProgress = false;
 
-    // A failed upload withdraws its own remaining frames.
-    //
-    // This is what actually produced the #1466 stacking, and it is NOT the
-    // missing retry guard it looked like: ProfileManager already refuses to
-    // start an upload while one is in flight (m_uploadInFlight,
-    // profilemanager.cpp:2176), and it arms the retry timer only from inside
-    // the profileUploaded handler (:247) — so a retry cannot overlap the
-    // ATTEMPT. What it can overlap is the attempt's WRITES. m_uploadTimeoutTimer
-    // is 10 s (de1device.cpp:79) while a single timing-out write occupied the link far
-    // longer than that, so the tracker gave up, released the gate, and the
-    // retry was issued into a queue still holding every frame of the attempt
-    // that had just been declared failed. Guarding harder upstream would not
-    // have helped; withdrawing the dead frames here is what closes it.
-    //
-    // Only on failure. A successful upload has no frames left to withdraw, and
-    // calling it there would only add a queue scan per upload.
+    // A failed upload withdraws its own remaining frames (#1466). ProfileManager
+    // never overlaps ATTEMPTS (m_uploadInFlight, profilemanager.cpp:2069), but
+    // the 10 s m_uploadTimeoutTimer can expire while a timing-out write holds the
+    // link, and the retry then queued behind every frame of the failed attempt.
     if (!success)
         discardQueuedProfileWrites();
 
-    // Use .noquote() so QString reasons/titles land as plain text (no
-    // surrounding quotes), making the messages scannable in the debug log
-    // and stable for test-harness filters to match against.
     if (success) {
-        // Stamp the completion time so a startEspresso() queued right behind
-        // this upload (the recipe-activation path) settles for the firmware's
-        // internal flash write before requesting the state change.
+        // Starts the settle window for a startEspresso() queued right behind
+        // this upload (the recipe-activation path).
         m_lastProfileUploadCompleteMs = monotonicMsNow();
-        // INFO both ways: whether the machine took the profile is the difference
-        // between "my shot ran the wrong curve" being a bug report and being
-        // answerable from the log.
+        // INFO both ways: it answers "my shot ran the wrong curve" from the log.
         DEVICE_INFO(QStringLiteral("Profile upload verified — %1 frame(s) ACKed in order for "
                                   "profile %2")
                         .arg(m_uploadExpectedFrameBytes.size())
@@ -2111,7 +1840,6 @@ void DE1Device::finishProfileUpload(bool success, const QString& reason)
                         .arg(reason.isEmpty() ? QStringLiteral("unknown reason") : reason));
     }
 
-    // Clear accumulated tracking state so a subsequent upload starts clean.
     m_uploadExpectedFrameBytes.clear();
     m_uploadSeenFrameBytes.clear();
     m_uploadHeaderAcked = false;
@@ -2119,9 +1847,8 @@ void DE1Device::finishProfileUpload(bool success, const QString& reason)
 
     emit profileUploaded(success, reason);
 
-    // Deferred sleep only applies on a successful upload; on failure we drop
-    // the pending sleep instead of trying to put a DE1 to sleep whose profile
-    // state we can't vouch for. The caller can re-issue goToSleep() if needed.
+    // On failure the deferred sleep is dropped: we can't vouch for the DE1's
+    // profile state. The caller can re-issue goToSleep().
     if (m_sleepPendingAfterUpload) {
         m_sleepPendingAfterUpload = false;
         if (success) {
@@ -2132,11 +1859,6 @@ void DE1Device::finishProfileUpload(bool success, const QString& reason)
 }
 
 QByteArray DE1Device::buildMMRPayload(uint32_t address, uint32_t value) {
-    // MMR Write format (20 bytes):
-    // Byte 0: Length (0x04 for 4-byte value)
-    // Bytes 1-3: Address (big endian)
-    // Bytes 4-7: Value (little endian)
-    // Bytes 8-19: Padding (zeros)
     QByteArray data(20, 0);
     data[0] = 0x04;
     data[1] = (address >> 16) & 0xFF;
@@ -2180,16 +1902,9 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
                          const QString& reason, bool force) {
     if (!m_transport) return;
 
-    // Firmware flash active: MMR writes travel on the same BLE
-    // characteristic (A006) that carries firmware chunks. An MMR packet
-    // (length byte 4) landing mid-stream between firmware chunks
-    // (length byte 16) would corrupt the bootloader's address tracking
-    // and force a failed verify + full retry. Drop the write noisily so
-    // any regression — e.g. a future periodic MMR writer fired from a
-    // timer — shows up in the logs rather than silently killing an
-    // update. Dual-bank flash makes a corrupted upload recoverable
-    // (active bank is untouched), but forcing the user through a second
-    // 15-minute upload over BLE is still worth preventing.
+    // Dropped noisily during a flash (see setFirmwareFlashInProgress) so a
+    // regression shows in the logs. Dual-bank flash makes a corrupted upload
+    // recoverable, but a second 15-minute upload over BLE is worth preventing.
     if (dropIfFirmwareFlashInProgress(address, value, reason, "write")) {
         return;
     }
@@ -2197,43 +1912,19 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
     const QString reasonSuffix = reason.isEmpty()
         ? QString() : QStringLiteral(" [%1]").arg(reason);
 
-    // Dedup: skip the BLE write when this register's cached value matches.
-    // Matches the setShotSettings pattern (see PR Kulitorum/Decenza#773). Multiple convergent
-    // callers — applyFlushSettings/applySteamSettings/applyHotWaterSettings/
-    // sendMachineSettings — otherwise produce bursts of identical MMR writes
-    // when distinct UI paths (page activation, preset selection, slider
-    // commit, GHC-initiated operation entry) each re-apply the same values.
-    // `force` opts out for callers with refresh semantics (USB charger's
-    // 10-minute auto-enable timeout means we must keep reasserting even when
-    // the value is unchanged).
+    // Dedup, as setShotSettings does (PR Kulitorum/Decenza#773): convergent callers
+    // (applyFlushSettings/applySteamSettings/applyHotWaterSettings/
+    // sendMachineSettings) re-apply the same values on page activation,
+    // preset selection, slider commit and GHC operation entry.
     auto it = m_lastMMRValues.constFind(address);
     const bool valueUnchanged = (it != m_lastMMRValues.constEnd() && it.value() == value);
 
     if (!force && valueUnchanged) {
         // Once per distinct (register, value, caller) per session — see m_mmrSkipLog.
-        // KEY IS THE TEXT, and must stay that way: onTransportDisconnected()
-        // flushes this table and prints what flushAll() returns, which is the
-        // KEY (logcollapse.h). Any key that is not the whole line turns a
-        // flushed tally into a fragment with no verb.
-        //
-        // Keying on the caller instead was tried and reverted. Be precise about
-        // what that variant was, because the obvious half-reconstruction of it
-        // behaves the opposite way and a reviewer did reconstruct it that way:
-        // it moved BOTH halves to the caller — key = reason AND text = a
-        // register-less "values already current [reason]". Only the text matters
-        // for suppression (shouldLog emits whenever the text changed, whatever
-        // the key — logcollapse.h:105), so keeping the full text under a caller
-        // key would have made this NOISIER, re-emitting on every alternation.
-        //
-        // With both halves collapsed it did suppress, and that was the problem:
-        // the second REGISTER a caller ever elided is a distinct event, not a
-        // repeat, and it would have gone unlogged for the whole session.
-        //
-        // It was also solving nothing. kChangesOnly never re-emits an unchanged
-        // text, so the 2026-08-29 session — 17.5 hours, many wakes — carries
-        // wake-steam-reassert's three lines exactly once, at 6.562-6.565 s. Its
-        // other three-line groups are different CALLERS (applySteamSettings,
-        // steam-setting-changed, applyFlushSettings), each a distinct fact.
+        // KEY IS THE TEXT: onTransportDisconnected() prints the keys flushAll()
+        // returns (logcollapse.h), so any other key flushes a fragment. Keying
+        // on the caller would also re-emit on every alternation, since shouldLog
+        // emits whenever the text changes (logcollapse.h:81).
         const QString text = QStringLiteral("write skipped: %1 unchanged%2")
                                  .arg(DE1::MMR::describeRegister(address, value),
                                       reasonSuffix);
@@ -2244,24 +1935,14 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
         return;
     }
 
-    // Log the dispatched write. Three tags so grep counts stay accurate:
-    //   "[DE1][MMR] write:"       — value changed since the last write to this
-    //                                 address.
-    //   "[DE1][MMR] retry-write:" — force=true + unchanged, with a "-retry"
-    //                                 suffix on the reason. No caller produces
-    //                                 this today: it existed for
-    //                                 writeMMRVerified's re-write, which is
-    //                                 gone. Kept because it is the tag in every
-    //                                 historical log and removing it would make
-    //                                 those lines fall into "keepalive", which
-    //                                 is exactly the miscount the split was
-    //                                 added to prevent.
-    //   "[DE1][MMR] keepalive:"   — force=true + unchanged from any other caller.
-    //                          In practice that's only BatteryManager's 60 s
-    //                          USB-charger refresh.
-    // Before this split a wedge log showed a 5 s "Write timeout" out of nowhere
-    // because the write that actually started the timeout never logged anything
-    // (see #1309).
+    // Log every dispatched write, so a "Write timeout" can be traced to the
+    // write that started it (#1309). Three tags keep grep counts accurate:
+    //   "write:"       — value changed since the last write to this address.
+    //   "retry-write:" — force=true + unchanged with a "-retry" reason suffix.
+    //                    No caller produces it today; kept so such lines never
+    //                    count as keepalives.
+    //   "keepalive:"   — force=true + unchanged from any other caller; in
+    //                    practice BatteryManager's 60 s USB-charger refresh.
     QString tag;
     if (!valueUnchanged) {
         tag = QStringLiteral("write");
@@ -2273,10 +1954,8 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
     const QString msg = QStringLiteral("%1: %2%3")
         .arg(tag, DE1::MMR::describeRegister(address, value), reasonSuffix);
 
-    // Only the keepalive tag is collapsed. "write" is by definition a value that changed and
-    // "retry-write" means something already went wrong — both are rare and both are the lines a
-    // wedge investigation reads (#1309), so they always print. The keepalive is the one that says
-    // the same thing every minute for as long as the app runs.
+    // Only the keepalive tag is collapsed; the other two are rare and are what a
+    // wedge investigation reads (#1309).
     if (tag == QLatin1String("keepalive")) {
         LogCollapse::Collapsed collapsed;
         const QString key = QString::number(address, 16);
@@ -2302,9 +1981,6 @@ void DE1Device::writeMMRUrgent(uint32_t address, uint32_t value, const QString& 
     MMR_LOG(QStringLiteral("write urgent: %1%2")
                 .arg(DE1::MMR::describeRegister(address, value), reasonSuffix));
 
-    // Urgent writes always go through (no dedup check), but we still update
-    // the cache so a subsequent non-urgent writeMMR with the same value
-    // correctly dedups against what we just sent.
     m_lastMMRValues.insert(address, value);
     m_transport->writeUrgent(DE1::Characteristic::WRITE_TO_MMR, buildMMRPayload(address, value));
 }
@@ -2346,13 +2022,10 @@ void DE1Device::writeFirmwareChunk(uint32_t address, const QByteArray& payload16
     if (!m_transport) return;
     QByteArray packet = DE1::Firmware::buildChunk(address, payload16);
     if (packet.isEmpty()) {
-        // buildChunk rejects payload size != 16; drop silently rather than
-        // ship a malformed packet. Bug will be caught by the §3 test, not
-        // by the DE1 after thousands of other chunks already got through.
+        // buildChunk rejects payload size != 16.
         return;
     }
-    // Intentionally does NOT touch m_lastMMRValues. See the header comment
-    // on writeFirmwareChunk for why.
+    // Does NOT touch m_lastMMRValues; see the header's firmware-update section.
     m_transport->write(DE1::Characteristic::WRITE_TO_MMR, packet);
 }
 
@@ -2376,9 +2049,8 @@ void DE1Device::setUsbChargerOn(bool on, bool force) {
         m_usbChargerOn = on;
     }
 
-    // force=true must bypass writeMMR's per-register dedup — the DE1's 10-min
-    // auto-enable timeout requires us to keep reasserting the commanded value
-    // even when unchanged, otherwise the DE1 will silently override us.
+    // force=true bypasses writeMMR's dedup: the DE1's 10-min auto-enable
+    // timeout silently overrides a value that is not reasserted.
     writeMMR(DE1::MMR::USB_CHARGER, on ? 1 : 0,
              QStringLiteral("setUsbChargerOn"), force);
 
@@ -2435,8 +2107,6 @@ void DE1Device::requestRefillKitStatus() {
 
 namespace {
 
-// Names for the log line, so a submitted log reads as prose rather than as two
-// integers a reader has to decode against this file.
 QString calibrationTargetName(DE1::Calibration::Target target) {
     switch (target) {
         case DE1::Calibration::Target::Flow:        return QStringLiteral("flow");
@@ -2469,27 +2139,21 @@ bool DE1Device::sendCalibration(DE1::Calibration::Target target,
     }
 #endif
     if (!m_transport) {
-        // Loud rather than silent. A calibration wizard whose reads go nowhere
-        // sits on "not read yet" with nothing to explain it, and the reader
-        // cannot tell a request that was refused from one never made.
+        // Loud, so a refused request differs from one never made.
         CAL_WARN("Sensor") << "cannot" << calibrationCommandName(command)
                            << calibrationTargetName(target) << "— no transport";
         return false;
     }
     if (dropDeviceWriteIfFirmwareFlash("sendCalibration")) {
-        // dropDeviceWriteIfFirmwareFlash logs on [DE1], not [Calibration]. Say it
-        // again here so one `grep` for this subsystem returns the whole story of
-        // why a correction did not land — the rule CLAUDE.md states about a
-        // subsystem whose lines scatter across markers.
+        // dropDeviceWriteIfFirmwareFlash logs on [DE1]; repeated here so one
+        // [Calibration] grep tells the whole story.
         CAL_WARN("Sensor") << "cannot" << calibrationCommandName(command)
                            << calibrationTargetName(target) << "— firmware flash in progress";
         return false;
     }
 
     DE1::Calibration::Record record;
-    // A write needs the firmware's key; a read is sent with 1. Neither is a
-    // magic number here — both are named in de1characteristics.h with their
-    // de1app source lines.
+    // Both keys are sourced in de1characteristics.h.
     record.writeKey = (command == DE1::Calibration::Command::Write)
                           ? DE1::Calibration::WRITE_KEY
                           : DE1::Calibration::READ_KEY;
@@ -2498,9 +2162,7 @@ bool DE1Device::sendCalibration(DE1::Calibration::Target target,
     record.reported = reported;
     record.measured = measured;
 
-    // INFO, not DEBUG: "why did my pressure calibration change" is a user
-    // question, and the connections views filter to INFO. A write recorded only
-    // at DEBUG is absent from the log a user actually submits.
+    // INFO: "why did my pressure calibration change" is a user question.
     CAL_INFO("Sensor") << calibrationCommandName(command) << calibrationTargetName(target)
                        << "reported=" << reported << "measured=" << measured;
 
@@ -2524,23 +2186,16 @@ void DE1Device::clearCalibrationCache() {
         m_storedCalibration[i].reset();
     }
     if (!had) return;
-    // Worth a line: the wizard's Apply gate is "has the machine answered", so a
-    // reader seeing it go unavailable mid-session should find the reason here.
+    // Explains the wizard's Apply going unavailable mid-session.
     CAL_INFO("Sensor") << "calibration cache cleared — values belong to one machine";
     emit calibrationChanged();
 }
 
 #ifdef DECENZA_SIMULATOR
-// A simulated machine's answer, enough to exercise the wizard off hardware.
-//
-// The arithmetic is no longer a guess: measured on a real DE1 (2026-08-29), a
-// write moves the stored offset by a TENTH of (measured - reported). Two points,
-// +0.2 -> +0.02 and +0.4 -> +0.04. Reads all return the current stored value,
-// CalCommand 3 included.
-//
-// Still not firmware source, so this remains a MODEL of observed behaviour
-// rather than a statement about the implementation — but it is now a model with
-// data behind it.
+// A simulated machine's answer, a MODEL of behaviour measured on a real DE1
+// (2026-08-29): a write moves the stored offset by a TENTH of (measured -
+// reported), +0.2 -> +0.02 and +0.4 -> +0.04. Reads all return the current
+// stored value, CalCommand 3 included.
 void DE1Device::simulateCalibrationReply(DE1::Calibration::Target target,
                                          DE1::Calibration::Command command,
                                          double reported,
@@ -2549,10 +2204,6 @@ void DE1Device::simulateCalibrationReply(DE1::Calibration::Target target,
     if (!isCalibrationTarget(index)) return;
 
     if (command == DE1::Calibration::Command::Write) {
-        // A TENTH of the requested correction, matching the machine. Applying
-        // the whole delta here would make the simulator converge in one pass
-        // while hardware takes several, and anyone testing off-hardware would
-        // conclude the real thing was broken.
         m_simStoredCalibration[index] += (measured - reported) * kFirmwareCorrectionFraction;
         CAL_INFO("Sensor") << "simulated machine stored"
                            << calibrationTargetName(target)
@@ -2560,13 +2211,10 @@ void DE1Device::simulateCalibrationReply(DE1::Calibration::Target target,
     }
 
     DE1::Calibration::Record reply;
-    // WriteKey 0 marks a reply that carries a real value, exactly as the machine
-    // marks one — so the simulated path goes through the same demux.
+    // WriteKey 0 marks a value-carrying reply, as the machine marks one.
     reply.writeKey = DE1::Calibration::REPLY_VALUE_KEY;
     reply.command  = command;
     reply.target   = target;
-    // Every read answers with the current stored offset, including CalCommand 3
-    // — which is what the machine does.
     reply.measured = m_simStoredCalibration[index];
     parseCalibration(DE1::Calibration::packRecord(reply));
 }
@@ -2585,8 +2233,7 @@ bool DE1Device::hasStoredCalibration(int target) const {
 // A012 carries three kinds of traffic: echoes of our reads, echoes of our
 // writes, and the machine's real stored value. Only the last has WriteKey == 0
 // (de1app's calibration_ble_received, de1plus/bluetooth.tcl:3344), and only the
-// last may update anything — an echo of our own write treated as authoritative
-// would make a REFUSED write look like it succeeded.
+// last may update anything, or a REFUSED write would look like it succeeded.
 void DE1Device::parseCalibration(const QByteArray& data) {
     const auto record = DE1::Calibration::parseRecord(data);
     if (!record) {
@@ -2596,8 +2243,7 @@ void DE1Device::parseCalibration(const QByteArray& data) {
     }
 
     if (!DE1::Calibration::replyCarriesValue(*record)) {
-        // Expected and frequent — every read and write we send comes back this
-        // way. DEBUG because it is mechanics, not an outcome a user needs.
+        // Expected: every read and write we send comes back this way.
         CAL_DETAIL("Sensor") << "echo for" << calibrationTargetName(record->target)
                              << calibrationCommandName(record->command);
         return;
@@ -2607,17 +2253,13 @@ void DE1Device::parseCalibration(const QByteArray& data) {
     if (!isCalibrationTarget(index)) return;
 
     // Every value-carrying reply is the CURRENT stored offset, whatever command
-    // it answers. Measured on hardware: CalCommand 3 ("read factory") returns
-    // the same number as CalCommand 0, and both move together after a write. So
-    // there is one slot per target, not two.
+    // it answers (measured on hardware: CalCommand 3 "read factory" matches
+    // CalCommand 0), so one slot per target.
     auto& slot = m_storedCalibration[index];
 
     if (slot.has_value() && qFuzzyCompare(*slot + 1.0, record->measured + 1.0)) {
-        // NOT silent. The read-back after a write is this feature's only
-        // confirmation, and a firmware-REFUSED write produces exactly this
-        // branch: the machine answers with the pre-write value and the dedupe
-        // matches. Returning without a word makes that indistinguishable from no
-        // reply at all, which is the same hole one layer out.
+        // NOT silent: a firmware-REFUSED write lands here, answering with the
+        // pre-write value, and must differ from no reply at all.
         CAL_DETAIL("Sensor") << "stored" << calibrationTargetName(record->target)
                              << "confirmed unchanged at" << record->measured;
         return;
@@ -2630,22 +2272,16 @@ void DE1Device::parseCalibration(const QByteArray& data) {
 }
 
 int DE1Device::bucketHeaterVoltage(int raw) {
-    // Returns 0 when the readback falls in neither band. That is "we could not
-    // classify this", NOT "the machine said it does not know" — what the DE1
-    // actually emits when it has not measured is not established here, and an
-    // earlier version of this comment stated it as fact on decaid's authority.
-    // decaid's sentinel is -1 and is likewise a catch-all, not a firmware claim.
-    //
-    // The bands and the above-1000 subtraction ARE sourced: decaid's
+    // 0 means "we could not classify this", NOT "the machine does not know":
+    // what the DE1 emits when it has not measured is not established.
+    // The bands and the above-1000 subtraction are from decaid's
     // De1HeaterVoltage.fromInt (lib/src/models/device/de1_interface.dart:134),
-    // whose own comment explains >1000 as "already set" — i.e. told rather than
-    // measured.
+    // which explains >1000 as "already set", i.e. told rather than measured.
     int volts = raw > 1000 ? raw - 1000 : raw;
     if (volts >= 90 && volts <= 150) return 120;
     if (volts >= 180 && volts <= 260) return 230;
     if (raw != 0) {
-        // A nonzero value we cannot place renders identically to "nothing
-        // reported", so name it here or the two are indistinguishable.
+        // Renders identically to "nothing reported", so name it here.
         CAL_WARN("Sensor") << "heater voltage readback" << raw
                            << "falls in neither band — showing as unknown";
     }
@@ -2653,26 +2289,19 @@ int DE1Device::bucketHeaterVoltage(int raw) {
 }
 
 void DE1Device::setHeaterVoltage(int volts) {
-    // Refuse anything else rather than clamping to the nearest: the two legal
-    // values are far apart and a caller asking for something between them is
-    // confused, not approximating. Running the heater at the wrong nominal
-    // voltage is the failure this guard exists for.
+    // Refuse rather than clamp: a caller asking for something between the two
+    // legal values is confused, not approximating.
     if (volts != 120 && volts != 230) {
         CAL_WARN("Sensor") << "heater voltage refused, expected 120 or 230, got" << volts;
         return;
     }
-    // The INFO goes AFTER the transport check, not before the write. writeMMR
-    // opens with a bare unlogged `if (!m_transport) return;`, so logging first
-    // asserts a completed action for a write that never left the app.
+    // writeMMR returns unlogged without a transport, so check before the INFO.
     if (!m_transport) {
         CAL_WARN("Sensor") << "heater voltage" << volts << "not sent — no transport";
         return;
     }
 #ifdef DECENZA_SIMULATOR
     if (m_simulationMode) {
-        // The simulated machine accepts it and reports it back, so the selected
-        // button moves — the same loop the real one runs through writeMMR and a
-        // readback.
         CAL_INFO("Sensor") << "heater voltage =" << volts << "(simulated)";
         if (m_heaterVoltage != volts) {
             m_heaterVoltage = volts;
@@ -2684,10 +2313,8 @@ void DE1Device::setHeaterVoltage(int volts) {
     CAL_INFO("Sensor") << "heater voltage =" << volts;
     writeMMR(DE1::MMR::HEATER_VOLTAGE, static_cast<uint32_t>(volts),
              QStringLiteral("setHeaterVoltage"));
-    // Read back rather than trusting what we sent — HEATER_VOLTAGE is otherwise
-    // only read once at connect, so without this the displayed value and the
-    // selected button stay on the OLD voltage for the rest of the session even
-    // though the write landed. Same contract the calibration path follows.
+    // Read back: HEATER_VOLTAGE is otherwise read only at connect, so the
+    // display would stay on the OLD voltage for the session.
     issueMMRReadWithRetry(DE1::MMR::HEATER_VOLTAGE, QStringLiteral("heater voltage"));
 }
 
@@ -2698,9 +2325,8 @@ void DE1Device::sendInitialSettings() {
     // decision on connectedChanged, which onTransportConnected() emits before
     // calling this. A write here ran second and overrode it for up to 60 s.
 
-    // CRITICAL: Set fan temperature threshold via MMR.
-    // Default DE1 fan runs continuously; threshold > 0 means fan only runs when
-    // internal temp exceeds this value. 0 = always on (DE1 firmware default).
+    // Fan temperature threshold: the fan runs only above it; 0 = always on
+    // (the DE1 firmware default).
     writeMMR(DE1::MMR::FAN_THRESHOLD, m_settings ? m_settings->fanThreshold() : 60,
              QStringLiteral("connect-setup"));
 
@@ -2716,9 +2342,8 @@ void DE1Device::sendInitialSettings() {
         writeMMR(DE1::MMR::STEAM_HIGHFLOW_START, 70, kTweaks);
         writeMMR(DE1::MMR::TANK_TEMP_THRESHOLD, 0, kTweaks);
     } else {
-        // No Settings object: de1app's documented defaults. Tagged distinctly —
-        // a log showing these values is a log where the app had no settings to
-        // apply, which is a different fault from a user having chosen them.
+        // No Settings object: de1app's documented defaults, tagged distinctly
+        // from values a user chose.
         const QString kDefaults = QStringLiteral("heater-tweaks-defaults");
         writeMMR(DE1::MMR::PHASE1_FLOW_RATE, 20, kDefaults);
         writeMMR(DE1::MMR::PHASE2_FLOW_RATE, 40, kDefaults);
@@ -2730,42 +2355,25 @@ void DE1Device::sendInitialSettings() {
         writeMMR(DE1::MMR::TANK_TEMP_THRESHOLD, 0, kDefaults);
     }
 
-    // NOTE: de1app's equivalent (later_new_de1_connection_setup →
-    // de1_send_shot_frames) writes the user's current profile here, not a
-    // stub. We used to write a hardcoded 1-frame 9-bar profile ("to trigger
-    // wake-up response") — it served no purpose beyond being overwritten by
-    // MainController::applyAllSettings() ~500 ms later, and its leftover
-    // FRAME_WRITE acks leaked into the next profile-upload tracker (see
-    // onProfileUploadWriteComplete's HEADER_WRITE barrier). The user's real
-    // profile is sent after `initialSettingsComplete` fires, so there's
-    // nothing to send here.
+    // No profile here, unlike de1app (later_new_de1_connection_setup →
+    // de1_send_shot_frames): the user's profile and steam/hot-water settings
+    // go out from MainController::applyAllSettings() on initialSettingsComplete.
+    // Hardcoded stand-ins would briefly set wrong values on the DE1 and pollute
+    // the drift detector's commanded state.
 
-    // Read GHC info via MMR. Timeout+retry (issueMMRReadWithRetry) guards
-    // against the post-connect subscription race dropping this one-shot
-    // response silently — see the harden-de1-ble-reliability change.
     issueMMRReadWithRetry(DE1::MMR::GHC_INFO, QStringLiteral("GHC info"));
 
-    // Read machine identity MMRs (CPU board model, machine model, firmware build)
-    // These populate the third line of the firmware version string
+    // Identity reads populate the third line of the firmware version string.
     issueMMRReadWithRetry(DE1::MMR::CPU_BOARD_MODEL, QStringLiteral("CPU board model"));
     issueMMRReadWithRetry(DE1::MMR::MACHINE_MODEL, QStringLiteral("machine model"));
     issueMMRReadWithRetry(DE1::MMR::FIRMWARE_VERSION, QStringLiteral("firmware build number"));
     issueMMRReadWithRetry(DE1::MMR::HEATER_VOLTAGE, QStringLiteral("heater voltage"));
     issueMMRReadWithRetry(DE1::MMR::SERIAL_NUMBER, QStringLiteral("serial number"));
 
-    // Read refill kit status
     requestRefillKitStatus();
 
-    // NOTE: de1app sends the user's steam/hotwater settings here
-    // (de1_send_steam_hotwater_settings). We skip it — the user's real
-    // settings are sent by MainController::applyAllSettings() which fires
-    // immediately after initialSettingsComplete via signal/slot. Writing
-    // hardcoded defaults here would briefly set wrong values on the DE1
-    // (steam=0, group=93) and pollute the drift detector's commanded state.
-
-    // Signal that initial settings are complete. MainController connects
-    // to this to apply user settings (profile upload, steam/hotwater/flush
-    // settings, water refill level, flow calibration).
+    // MainController applies user settings (profile upload, steam/hotwater/
+    // flush settings, water refill level, flow calibration) on this.
     emit initialSettingsComplete();
 }
 
@@ -2773,13 +2381,8 @@ void DE1Device::setShotSettings(double steamTemp, int steamDuration,
                                 double hotWaterTemp, int hotWaterVolume,
                                 double groupTemp,
                                 const QString& reason) {
-    // In simulation mode, forward the commanded steam target to the simulator
-    // so its m_steamTemp reflects what the app asked for (including Off
-    // presets where steamTemp=0 means "heater off"). Sim mode has no BLE
-    // transport, so the real-path dedupe check, characteristic write, and
-    // read-back verification are all skipped. m_lastShotSettingsPayload is
-    // intentionally left untouched — drift detection only runs against real
-    // DE1 indications, which never fire in sim mode.
+    // Simulation leaves m_lastShotSettingsPayload untouched: drift detection
+    // runs only against real DE1 indications.
 #ifdef DECENZA_SIMULATOR
     if (m_simulationMode && m_simulator) {
         m_simulator->setTargetSteamTemp(steamTemp);
@@ -2809,14 +2412,10 @@ void DE1Device::setShotSettings(double steamTemp, int steamDuration,
     const QString reasonSuffix = reason.isEmpty()
         ? QString() : QStringLiteral(" [%1]").arg(reason);
 
-    // Dedupe: skip writes whose payload exactly matches the last one sent.
-    // Multiple QML signals (DE1 state change, SteamPage activation, pitcher
-    // clicks, +5s/-5s buttons) fire startSteamHeating() with the same values
-    // during a single steam session, producing several identical BLE writes.
-    // Resends from the drift auto-heal path go through resendLastShotSettings()
-    // and bypass this function, so they're unaffected. The `[reason]` suffix
-    // attributes the elided call to its origin so we can see which convergent
-    // signal fired.
+    // Dedupe: several QML signals (DE1 state change, SteamPage activation,
+    // pitcher clicks, +5s/-5s buttons) fire startSteamHeating() with the same
+    // values in one steam session. Drift auto-heal resends go through
+    // resendLastShotSettings() and bypass this.
     if (!m_shotSettingsNeedRetry && data == m_lastShotSettingsPayload) {
         // Once per distinct (payload, caller) per session — see m_shotSettingsSkipLog.
         const QString text = QStringLiteral(
@@ -2836,9 +2435,6 @@ void DE1Device::setShotSettings(double steamTemp, int steamDuration,
         return;
     }
 
-    // Record what we're commanding so any setShotSettings() call site (main
-    // controller, profile manager, steam calibrator, …) contributes to the
-    // drift detector without each one having to remember.
     m_commandedSteamTargetC = steamTemp;
     m_commandedSteamDurationSec = steamDuration;
     m_commandedHotWaterTempC = hotWaterTemp;
@@ -2848,10 +2444,8 @@ void DE1Device::setShotSettings(double steamTemp, int steamDuration,
     pushPendingShotSettings({steamTemp, steamDuration, hotWaterTemp,
                              hotWaterVolume, groupTemp});
 
-    // Trace every write so the timeline of commanded values is visible in the
-    // debug log alongside the DE1-reported values from parseShotSettings().
-    // This is what lets us tell apart "we never wrote it" vs "we wrote it and
-    // the DE1 ignored us" vs "stale indication crossed our new write".
+    // With parseShotSettings()'s "reported:" lines, this separates "never
+    // wrote it", "the DE1 ignored us" and "stale indication crossed our write".
     SHOTSETTINGS_LOG(QStringLiteral(
         "write: steam=%1C duration=%2s hotWater=%3C vol=%4ml groupTemp=%5C%6")
         .arg(steamTemp, 0, 'f', 1)
@@ -2863,18 +2457,14 @@ void DE1Device::setShotSettings(double steamTemp, int steamDuration,
 
     m_transport->write(DE1::Characteristic::SHOT_SETTINGS, data);
 
-    // Verify the write by reading back. The DE1 firmware does NOT push
-    // notifications on the SHOT_SETTINGS characteristic when written (de1app
-    // doesn't subscribe to it either — confirmed by inspecting de1_comms.tcl).
-    // BleTransport::read() queues the read so it executes after this write
-    // completes, returning the actual stored value to parseShotSettings()
-    // which feeds MainController::onShotSettingsReported() for drift detection.
+    // Read back: the firmware does NOT notify on SHOT_SETTINGS when written
+    // (de1app doesn't subscribe either, de1_comms.tcl). BleTransport queues the
+    // read behind this write, and the answer feeds drift detection.
     m_transport->read(DE1::Characteristic::SHOT_SETTINGS);
 }
 
-// Index of the oldest unconfirmed write this report could be the answer to, or
-// -1. Compared field-by-field rather than by raw payload because bytes 5-6 are
-// hardcoded on write and we only ever assert the five values we control.
+// Oldest matching unconfirmed write, or -1. Field-by-field, not by raw payload:
+// bytes 5-6 are hardcoded on write and we assert only the five values we control.
 qsizetype DE1Device::indexOfPendingShotSettings(const ShotSettingsValues& v) const {
     for (qsizetype i = 0; i < m_pendingShotSettings.size(); ++i) {
         const ShotSettingsValues& p = m_pendingShotSettings.at(i);
@@ -2889,10 +2479,9 @@ qsizetype DE1Device::indexOfPendingShotSettings(const ShotSettingsValues& v) con
     return -1;
 }
 
-// Record a write as unconfirmed. Bounded because nothing guarantees an answer
-// for every write: SerialTransport sends no read at all, and a BLE read can be
-// abandoned. An unanswered entry would otherwise sit here for the connection,
-// and enough of them would let a stale value keep passing as an echo.
+// Bounded because nothing guarantees an answer for every write (SerialTransport
+// sends no read, a BLE read can be abandoned), and stale entries would let an
+// old value keep passing as an echo.
 void DE1Device::pushPendingShotSettings(const ShotSettingsValues& v) {
     m_shotSettingsNeedRetry = false;
     m_pendingShotSettings.append(v);
@@ -2924,9 +2513,6 @@ void DE1Device::parseShotSettings(const QByteArray& data) {
     const uint16_t groupRaw = BinaryCodec::decodeShortBE(data, 7);
     const double groupTargetC = BinaryCodec::decodeU16P8(groupRaw);
 
-    // Trace every DE1-reported value. Pair with the "[DE1][ShotSettings] write:"
-    // lines above to reconstruct the request/response timeline when
-    // diagnosing "heater didn't heat" or "steam didn't stop" reports.
     SHOTSETTINGS_LOG(QStringLiteral(
         "reported: steam=%1C duration=%2s hotWater=%3C vol=%4ml group=%5C (%6 bytes)")
         .arg(steamTargetC, 0, 'f', 1)
@@ -2936,11 +2522,9 @@ void DE1Device::parseShotSettings(const QByteArray& data) {
         .arg(groupTargetC, 0, 'f', 2)
         .arg(data.size()));
 
-    // Score this report against the write it plausibly answers. A match on any
-    // still-unconfirmed write means it is an in-flight echo; everything written
-    // before that one has been superseded, so drop those too. No match means the
-    // report is answering our newest write (or nothing of ours at all), which is
-    // the case the drift check exists for. See m_pendingShotSettings.
+    // A match on an unconfirmed write is an in-flight echo, and every write
+    // before it is superseded. No match means the report answers our newest
+    // write, which is what the drift check is for. See m_pendingShotSettings.
     const ShotSettingsValues reported{steamTargetC, steamDurationSec,
                                       hotWaterTempC, hotWaterVolMl, groupTargetC};
     const qsizetype echoed = indexOfPendingShotSettings(reported);
@@ -2963,19 +2547,9 @@ void DE1Device::parseShotSettings(const QByteArray& data) {
 }
 
 void DE1Device::resendLastShotSettings() {
-    // Not silent, but DEBUG rather than WARN. A bare return made the log assert a
-    // write that never left the process, since MainController logs "resending
-    // last ShotSettings payload" before calling here. But an empty payload is
-    // also the ordinary state before the first write ever happens — nothing is
-    // wrong then, and warning on it is what LOGGING.md means by training readers
-    // to skim the tier that means "look here". tst_ShotSettings::
-    // resendLastShotSettingsNoOpBeforeFirstWrite pins exactly that case.
-    //
-    // There is no state that distinguishes "had a payload and lost it" from
-    // "never wrote one": disconnect clears the payload AND resets the commanded
-    // values together (see onTransportDisconnected). So the tier has to suit the
-    // benign reading. MainController's own path cannot reach here empty anyway —
-    // it only resends once it has an expectation, which requires a prior write.
+    // Logged because MainController announces the resend before calling here;
+    // DEBUG because an empty payload is the ordinary state before the first
+    // write (tst_ShotSettings::resendLastShotSettingsNoOpBeforeFirstWrite).
     if (!m_transport || m_lastShotSettingsPayload.isEmpty()) {
         SHOTSETTINGS_LOG(QStringLiteral(
             "resend requested but nothing was sent — %1")
@@ -2996,7 +2570,6 @@ void DE1Device::resendLastShotSettings() {
                              m_commandedHotWaterTempC, m_commandedHotWaterVolMl,
                              m_commandedGroupTargetC});
     m_transport->write(DE1::Characteristic::SHOT_SETTINGS, m_lastShotSettingsPayload);
-    // Read back, as setShotSettings() does, so the resend has an answer of its
-    // own and the drift ladder can reach its own terminal line.
+    // Read back, as setShotSettings() does, so the resend has its own answer.
     m_transport->read(DE1::Characteristic::SHOT_SETTINGS);
 }

@@ -11,13 +11,8 @@
 
 void registerAgentTools(McpToolRegistry* registry)
 {
-    // get_agent_file
-    // Returns the current Decenza dialing-assistant system prompt and a version string tied to
-    // the Decenza app version. Any MCP client (Claude Desktop, Claude mobile, Claude Code, etc.)
-    // should call this at session start to load behavioral guidance for dialing assistance, so
-    // agent instructions evolve with app updates without manual user intervention. Claude Code
-    // Remote Control sessions additionally use the `version` to self-update a `CLAUDE.md` file in
-    // the working directory; other clients can simply read and follow the returned `content`.
+    // Claude Code Remote Control sessions use `version` to self-update a `CLAUDE.md` in the
+    // working directory.
     registry->registerTool(
         "get_agent_file",
         "Returns the Decenza dialing-assistant system prompt and version. Any MCP client should "
@@ -38,10 +33,8 @@ void registerAgentTools(McpToolRegistry* registry)
 
             const QString topic = args.value("topic").toString().trimmed();
             if (!topic.isEmpty()) {
-                // Topics are whatever is in the resource directory — never a list
-                // in code, which is one more thing to forget to update. A name
-                // with a path separator in it cannot escape the directory because
-                // the listing is what validates it, not the string.
+                // A name with a path separator cannot escape the directory: the
+                // directory listing validates it, not the string.
                 const QStringList topics = McpAgentDocs::availableTopics();
                 if (!topics.contains(topic)) {
                     result["error"] = QStringLiteral("Unknown topic \"%1\"").arg(topic);

@@ -573,7 +573,6 @@ QJsonObject compare(const QList<ShotProjection>& input, qsizetype baseIndex, Met
     out[QStringLiteral("inputs")] = inputs;
     out[QStringLiteral("unchanged")] = unchanged;
 
-    // Metrics: a row for every metric at least one shot supports.
     QJsonArray metricRows;
     for (const MetricDef& def : metricDefs()) {
         const QString key = QLatin1String(def.key);
@@ -647,11 +646,9 @@ QJsonObject compare(const QList<ShotProjection>& input, qsizetype baseIndex, Met
         std::stable_sort(ranked.begin(), ranked.end(), byScore);
         std::stable_sort(hidden.begin(), hidden.end(), byScore);
         ranked << hidden;
-        // The summary as ordered facts, each naming the words it is told in, so the
-        // app and the web page say the same thing and only format the numbers.
-        // What the user changed comes first (at most two, then a count, or "same
-        // setup" when nothing did), then what the shot did differently, then how it
-        // stopped and which badges moved, or "no notable difference" when none did.
+        // Ordered facts: what the user changed (at most two, then a count, or "same
+        // setup"), then what the shot did differently, then how it stopped and which
+        // badges moved, or "no notable difference" when none did.
         QJsonArray facts;
         if (changedInputs.isEmpty())
             facts.append(QJsonObject{ { QStringLiteral("kind"), QStringLiteral("sameSetup") } });

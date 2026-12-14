@@ -76,7 +76,7 @@ struct ShotLink {
 // What a full update sends. Not CoffeeBag: a link change goes only after a re-point.
 constexpr quint32 kAllFields = (ProfileTitle << 1) - 1;
 
-// A missing revision now fails the payload read as a unit.
+// All fields for a full update, otherwise only those edited here (0 = nothing to send).
 inline quint32 fieldsToSend(bool fullUpdate, quint32 dirty)
 {
     return fullUpdate ? kAllFields | (dirty & CoffeeBag) : dirty;

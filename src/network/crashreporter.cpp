@@ -56,7 +56,6 @@ void CrashReporter::submitReport(const QString& crashLog,
     setSubmitting(true);
     setLastError(QString());
 
-    // Build request body
     QJsonObject body;
     body["version"] = QString(VERSION_STRING);
     body["platform"] = platform();
@@ -76,12 +75,10 @@ void CrashReporter::submitReport(const QString& crashLog,
 
     DIAG_DEBUG(APP, "CrashReporter") << "Submitting crash report to" << API_URL;
 
-    // Create request
     QNetworkRequest request{QUrl(API_URL)};
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     request.setRawHeader("User-Agent", QString("Decenza/%1").arg(VERSION_STRING).toUtf8());
 
-    // Send POST request
     QNetworkReply* reply = m_networkManager.post(request, data);
     connect(reply, &QNetworkReply::finished, this, &CrashReporter::onReplyFinished);
 }
@@ -102,7 +99,6 @@ void CrashReporter::onReplyFinished()
         return;
     }
 
-    // Parse response
     QByteArray responseData = reply->readAll();
     QJsonDocument doc = QJsonDocument::fromJson(responseData);
     QJsonObject obj = doc.object();

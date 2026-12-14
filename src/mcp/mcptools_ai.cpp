@@ -28,12 +28,9 @@
 #include <QThread>
 #include <QTimer>
 
-// Hard cap on a single advisor call, sized to outlast the slowest
-// provider's own timeout so the MCP caller always gets a clean reply
-// from us rather than a dangling promise. Cloud providers cap at 60s
-// (AIProvider::ANALYSIS_TIMEOUT_MS); OllamaProvider caps at 120s
-// (LOCAL_ANALYSIS_TIMEOUT_MS). 135s adds a small buffer above the
-// Ollama path.
+// Hard cap on a single advisor call, outlasting the slowest provider's own
+// timeout: cloud providers cap at 60s (AIProvider::ANALYSIS_TIMEOUT_MS),
+// OllamaProvider at 120s (LOCAL_ANALYSIS_TIMEOUT_MS); 135s adds a buffer.
 static constexpr int kAdvisorMcpTimeoutMs = 135 * 1000;
 
 class CommunitySettingsClient;
@@ -50,13 +47,8 @@ void rejectAiEntry(const QString& kind, bool bag, const QString& reason, qint64 
 
 void registerAITools(McpToolRegistry* registry, MainController* mainController)
 {
-    // ai_advisor_invoke — registered at "control" tier (matches the
-    // McpToolRegistry::categoryMinLevel taxonomy: read/control/settings;
-    // anything else is rejected as deny-all). Makes a paid outbound
-    // call to the configured AI provider and appends the reply to the
-    // stored conversation the in-app advisor shows. The call is rejected when isAnalyzing
-    // is already true, both up-front and after the background DB load
-    // hops back to the main thread (race window).
+    // "control": a paid outbound call whose reply is appended to the in-app
+    // advisor's stored conversation.
     registry->registerAsyncTool(
         "ai_advisor_invoke",
         "Invoke the configured AI advisor over a shot's dial-in context, using the provider selected "
@@ -87,8 +79,6 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
             AIManager* ai = mainController->aiManager();
             const bool dryRun = args.value("dryRun").toBool();
 
-            // Configuration / busy gates only matter for live calls;
-            // a dry run just assembles prompts.
             if (!dryRun) {
                 if (!ai->isConfigured()) {
                     rejectAiEntry("advisor", false, "notConfigured", args.value("shot_id").toInteger());
@@ -109,7 +99,6 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                 return;
             }
 
-            // Resolve shot ID on the main thread before spawning the worker.
             qint64 shotId = args.value("shot_id").toInteger(0);
             if (shotId <= 0) shotId = shotHistory->lastSavedShotId();
 
@@ -118,10 +107,8 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
             const QString systemPromptOverride = args.value("systemPromptOverride").toString();
             QPointer<AIManager> aiPtr(ai);
 
-            // Pattern matches dialing_get_context: SQL on a background
-            // thread, then hop back to the main thread for AIManager
-            // access (AIManager owns providers + ShotSummarizer and is
-            // not thread-safe).
+            // SQL on a background thread, then back to the main thread:
+            // AIManager is not thread-safe.
             QThread* thread = QThread::create(
                 [dbPath, shotId, dryRun, userPromptOverride, systemPromptOverride,
                  aiPtr, respond]() {
@@ -153,14 +140,10 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                     shot = ShotHistoryStorage::convertShotRecord(record);
 
                     if (shot.isValid()) {
-                        // The dialing-context blocks, from the one assembler
-                        // the in-app advisor also calls, so the two surfaces
-                        // cannot ship different context for the same shot. The
-                        // struct travels whole rather than being unpacked into
-                        // one local per block: that is what kept a new block
-                        // from reaching only one of the two surfaces. Loading
-                        // the conversation turns stays here — see
-                        // buildAdvisorContextBlocks on why it is a parameter.
+                        // The one assembler the in-app advisor also calls; the
+                        // struct travels whole so a new block reaches both
+                        // surfaces. See buildAdvisorContextBlocks on why the
+                        // turns are a parameter.
                         QList<AIConversation::HistoricalAssistantTurn> turns;
                         if (!shot.profileKbId.isEmpty()) {
                             turns = AIConversation::loadRecentAssistantTurnsForKey(
@@ -185,15 +168,11 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                         respond(QJsonObject{{"error", QString("Shot not found: %1").arg(resolvedShotId)}});
                         return;
                     }
-                    // Re-fetched from the QPointer rather than reusing the outer
-                    // `ai`: this runs queued on the main thread, and the manager
-                    // may have been destroyed in between. Distinct name because
-                    // it is a distinct fact — the outer one is the pre-gate value.
+                    // Re-fetched from the QPointer: the manager may have been
+                    // destroyed since the outer gate.
                     AIManager* aiLive = aiPtr.data();
 
-                    // Re-check the busy gate on the main thread for live
-                    // calls — between the gate above and here, the user
-                    // may have triggered an in-app advisor call.
+                    // The user may have started an in-app advisor call meanwhile.
                     if (!dryRun && aiLive->isAnalyzing()) {
                         rejectAiEntry("advisor", false, "busy", resolvedShotId);
                         respond(QJsonObject{{"error", "AI advisor busy with another request — try again in a moment."}});
@@ -219,13 +198,8 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                     if (!userPromptOverride.isEmpty()) {
                         userPrompt = userPromptOverride;
                     } else {
-                        // Build the JSON envelope for the resolved shot,
-                        // then merge the four dialing-context blocks
-                        // (dialInSessions / bestRecentShot /
-                        // grinderContext from bg thread; sawPrediction
-                        // built here on the main thread). Same shape the
-                        // in-app advisor produces — both surfaces call
-                        // the same helpers in DialingBlocks.
+                        // Same shape the in-app advisor produces; sawPrediction
+                        // is built here on the main thread.
                         QJsonObject userPromptObj = aiLive->buildUserPromptObjectForShot(shot);
                         if (userPromptObj.isEmpty()) {
                             if (!dryRun) rejectAiEntry("advisor", false, "contextUnavailable", resolvedShotId);
@@ -236,8 +210,6 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                         userPrompt = ShotSummarizer::serializePayload(userPromptObj);
                     }
 
-                    // Dry-run path: return the prompts without invoking
-                    // the provider. Cost-free preview for prompt design.
                     if (dryRun) {
                         respond(QJsonObject{
                             {"shotId", static_cast<double>(resolvedShotId)},
@@ -250,15 +222,10 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                         return;
                     }
 
-                    // Live path: subscribe to AIManager's reply signals
-                    // and invoke. `done` guards against double-fire (the
-                    // provider's own timeout could fire alongside our
-                    // wrapper's timeout in a race, though rare). The
-                    // The QTimer is parented to AIManager so it dies
-                    // alongside it on app shutdown — but during normal
-                    // operation finalize() owns its lifetime explicitly
-                    // (deleteLater) so per-call timers don't accumulate
-                    // as permanent AIManager children.
+                    // `done` guards against double-fire (the provider's own
+                    // timeout racing ours). The QTimer is parented to AIManager
+                    // for shutdown, but finalize() deletes it so per-call timers
+                    // don't accumulate as AIManager children.
                     const auto operation = AIOperationLog::begin(QStringLiteral("advisor"), false, 0, resolvedShotId);
                     struct CallState {
                         bool done = false;
@@ -291,9 +258,6 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                             QObject::disconnect(state->timeoutConn);
                             QObject::disconnect(state->destroyedConn);
                         }
-                        // The QTimer is parented to AIManager; deleteLater()
-                        // also runs when the parent is destroyed, so this is
-                        // safe in both lifecycles.
                         if (state->timeout) {
                             state->timeout->stop();
                             state->timeout->deleteLater();
@@ -315,41 +279,27 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                     state->successConn = QObject::connect(aiLive, &AIManager::recommendationReceived,
                         aiLive, [finalize, aiPtrInner, shot, resolvedShotId, userPrompt](
                                 const QString& response) {
-                            // Surface the trailing structured `nextShot`
-                            // block (issue #1054) as a top-level field
-                            // alongside the prose response, so MCP
-                            // consumers don't have to re-parse it. Absent
-                            // when the response is a clarifying question
-                            // or otherwise has no recommendation — no
-                            // null placeholder.
+                            // The trailing structured `nextShot` block (#1054),
+                            // absent (no null placeholder) when the reply makes
+                            // no recommendation.
                             QJsonObject body{{"response", response}};
                             const auto structured = AIManager::parseStructuredNext(response);
                             if (structured.has_value()) {
                                 body.insert(QStringLiteral("structuredNext"), *structured);
                             }
 
-                            // Persist the turn into the conversation key
-                            // so future ai_advisor_invoke / in-app advisor
-                            // calls on the same bean+profile see this
-                            // turn in their recentAdvice block. Without
-                            // this, the MCP path was effectively silent
-                            // — AIConversation was only written by the
-                            // in-app advisor flow.
-                            //
-                            // Skip when shot identity is incomplete (no
-                            // bean or no profile name): conversationKey
-                            // would still hash to something, but using
-                            // it as an attribution anchor is unsafe.
+                            // Persist the turn so later calls on the same
+                            // bean+profile see it in recentAdvice. Skipped when
+                            // identity is incomplete: the key would still hash,
+                            // but is unsafe as an attribution anchor.
                             if (!shot.beanBrand.isEmpty()
                                 && !shot.profileName.isEmpty()) {
                                 const QString convKey = AIManager::conversationKey(shot);
                                 AIConversation::appendAssistantTurnForKey(
                                     convKey, resolvedShotId,
                                     userPrompt, response, structured);
-                                // Keep the live in-app conversation in
-                                // sync if it has the same key loaded —
-                                // otherwise its next saveToStorage will
-                                // overwrite the just-written turn.
+                                // Otherwise the live conversation's next
+                                // saveToStorage overwrites the new turn.
                                 if (aiPtrInner && aiPtrInner->conversation()
                                     && aiPtrInner->conversation()->storageKey() == convKey) {
                                     aiPtrInner->conversation()->loadFromStorage();
@@ -368,14 +318,9 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                                 QString("Advisor call timed out after %1s")
                                     .arg(kAdvisorMcpTimeoutMs / 1000)}});
                         });
-                    // If AIManager dies before any of the above signals fire
-                    // (app shutdown with a live call in flight), Qt would
-                    // auto-disconnect those receiver-bound lambdas without
-                    // ever invoking finalize — leaking `state` and stranding
-                    // `respond()`. The destroyed-signal hook makes that a
-                    // clean error rather than a hang+leak. Receiver is
-                    // QCoreApplication::instance() — it outlives AIManager,
-                    // so this connection still fires.
+                    // If AIManager dies first, Qt auto-disconnects the lambdas
+                    // above without finalize, leaking `state` and stranding
+                    // `respond()`. The receiver is the app, which outlives it.
                     state->destroyedConn = QObject::connect(aiLive, &QObject::destroyed,
                         QCoreApplication::instance(), [finalize]() {
                             finalize(QJsonObject{{"error", "AI manager destroyed before advisor reply"}});
@@ -391,14 +336,9 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
         },
         "control");
 
-    // bag_extract_details — drive the "Get info from page" pipeline remotely
-    // (add-recipe-wizard-tea): stage 1 = local page fetch -> provider
-    // extraction; stage 2 fallback = the provider fetches the URL itself via
-    // its web tool (JS-rendered shops). Read-only diagnostics: returns the
-    // extracted fields plus which stage/provider ran — it never writes the
-    // bag (apply the fields with bag action=update). Lives here (not
-    // mcptools_write.cpp) because it invokes the AI like ai_advisor_invoke:
-    // same control tier, and the lean write-tools test binary must not need
+    // The "Get info from page" pipeline (add-recipe-wizard-tea). Stage 2 is the
+    // provider fetching the URL itself (JS-rendered shops). Lives here, not in
+    // mcptools_write.cpp, so the write-tools test binary needs no
     // AIManager/BeanBaseClient moc symbols.
     registry->registerAsyncTool(
         "bag_extract_details",
@@ -437,12 +377,9 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
             }
             const QString urlOverride = args["url"].toString().trimmed();
 
-            // Chain state. Each STEP disarms after its first accept (per-step
-            // flags), and the whole thing severs all connections on the first
-            // terminal outcome (`done` + finish()). Both matter: bag-refresh
-            // and page-fetch signals are broadcast, so a concurrent
-            // requestBag/fetch for the same key would otherwise re-fire a step
-            // and torpedo this run.
+            // Each STEP disarms after its first accept, and finish() severs all
+            // connections: the page-fetch signals are broadcast, so a concurrent
+            // fetch for the same key would otherwise re-fire a step.
             struct ExtractState {
                 QString operationId;
                 QList<QMetaObject::Connection> conns;
@@ -453,10 +390,8 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                 qsizetype textChars = 0;
                 bool fetchArmed = false;    // pageTextReady/Failed accepted once
                 bool done = false;
-                // Bag context, so the response can say what the apply rule
-                // WOULD write (applied/corrections) rather than only what the
-                // page said — and so the last rung has a roaster and coffee to
-                // search for. Never written back here: this tool reads.
+                // Bag context: what the apply rule WOULD write, and what the
+                // last rung searches for. Never written back.
                 QString blob;
                 QString roaster;
                 QString coffee;
@@ -537,10 +472,7 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                         {"model", aiManager->currentModelName()},
                         {"kind", st->kind},
                         {"url", st->url},
-                        // What the shared apply rule would write to THIS bag:
-                        // empty fields filled, Bean-Base-sourced values the page
-                        // contradicts corrected, user-typed values untouched.
-                        // Advisory — the tool does not write.
+                        // Advisory: what the shared apply rule would write to THIS bag.
                         {"applied", QJsonObject::fromVariantMap(outcome.applied)},
                         {"corrections", QJsonArray::fromVariantList(outcome.corrections)},
                         {"stage1Error", st->stage1Error.isEmpty() ? QJsonValue() : QJsonValue(st->stage1Error)},
@@ -552,23 +484,16 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                 [st, finish, respond](const QString& token, const QString& error) {
                     if (st->done || token != st->url) return;
                     const int stage = st->stage;
-                    // Carry the stage-1 reason into a stage-2 failure — it is
-                    // the actual root cause the caller needs, and it otherwise
-                    // only rode along in the success response.
+                    // The stage-1 reason is the root cause of a stage-2 failure.
                     QString msg = QString("Extraction failed at stage %1: %2").arg(stage).arg(error);
                     if (stage == 2 && !st->stage1Error.isEmpty())
                         msg += QString(" (stage 1: %1)").arg(st->stage1Error);
                     finish([respond, msg]() { respond(QJsonObject{{"error", msg}}); });
                 });
 
-            // Step 1: resolve the bag (link + kind) on a background thread —
-            // NOT via the bagReady signal. requestBag has two documented
-            // no-emit paths (uninitialized storage, DB open failure); routed
-            // through them the MCP caller would hang forever and the armed
-            // connections would leak onto app-lifetime singletons, later
-            // hijacking an in-app "Get info" for the same URL. A direct
-            // withTempDb load has a guaranteed terminal (found=false on any
-            // failure), exactly like bag_update.
+            // Step 1: resolve the bag on a background thread, NOT via bagReady:
+            // requestBag has two no-emit paths (uninitialized storage, DB open
+            // failure) that would hang the caller and leak the armed connections.
             const QString dbPath = bagStorage->databasePath();
             QThread* loadThread = QThread::create(
                 [st, beanbase, dbPath, bagId, urlOverride, finish, respond]() {
@@ -584,9 +509,8 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                         if (link.isEmpty())
                             link = QJsonDocument::fromJson(bag.beanBaseData.toUtf8())
                                        .object().value(QStringLiteral("link")).toString();
-                        // A link known dead takes the search's route, like no
-                        // link at all. An explicit urlOverride is the caller's
-                        // own choice and is never second-guessed.
+                        // A link known dead takes the search's route; an
+                        // explicit urlOverride is never second-guessed.
                         if (urlOverride.isEmpty() && !link.isEmpty()
                             && !BeanBaseBlob::linkIsUsable(bag.beanBaseData, link)) {
                             deadLink = link;
@@ -612,11 +536,9 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                             return;
                         }
                         if (link.isEmpty()) {
-                            // The ladder's last rung, offered rather than taken:
-                            // ask the selected provider to FIND the page and
-                            // hand the URL back. Nothing is stored — a model's
-                            // guess becomes a bag's link only when a person
-                            // says so, here as in the app.
+                            // The last rung: the provider FINDS the page and the
+                            // URL is handed back, never stored — a model's guess
+                            // becomes a bag's link only when a person says so.
                             AIManager* ai = st->aiManager;
                             if (ai && ai->isConfigured() && ai->supportsProductPageSearch()
                                 && !st->roaster.isEmpty() && !st->coffee.isEmpty()) {
@@ -626,10 +548,8 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                                                     tea ? QStringLiteral("tea") : QStringLiteral("coffee"), bagId);
                                 return;
                             }
-                            // Naming WHICH of the two states it is: telling a
-                            // caller a bag "has no product URL" when it holds a
-                            // dead one prescribes a fix it cannot act on — it
-                            // would set the URL that is already there.
+                            // Name which state: "no product URL" for a dead one
+                            // prescribes setting the URL already there.
                             rejectAiEntry("bagExtraction", true, "noUsableLinkOrSearch", bagId);
                             finish([respond, deadLink]() { respond(QJsonObject{{"error",
                                 deadLink.isEmpty()
@@ -648,11 +568,8 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
         },
         "control", McpTierNiche);
 
-    // ai_conversations_list / ai_conversation_get — split into their own
-    // translation unit (mcptools_ai_conversations.cpp) so tests can link
-    // them against a real AIManager without dragging in this file's
-    // MainController/ShotHistoryStorage/BeanBaseClient dependencies. Same
-    // rationale as registerBeanSearchTool below.
+    // Own translation units so tests can link them without this file's
+    // MainController/ShotHistoryStorage dependencies.
     registerAIConversationTools(registry, mainController ? mainController->aiManager() : nullptr);
 
     registerBeanSearchTool(registry, mainController ? mainController->beanbase() : nullptr,

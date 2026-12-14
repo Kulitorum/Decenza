@@ -44,16 +44,16 @@ Revised after 4.4, to cut the remaining pull requests from about 20 to six (agre
 Each task: trim to design.md decision 4; verify the comment-stripped diff is empty and every source and measurement survives.
 
 - [x] 2.1 Logging headers: one explanation of tiers and suffixes in `logtags.h`, each `*logging.h` keeps only why its marker is separate; also verify `scripts/check_log_markers.py` passes
-- [ ] 2.2 `src/main.cpp`
-- [ ] 2.3 `src/ble`
-- [ ] 2.4 `src/controllers`
-- [ ] 2.5 `src/mcp`
-- [ ] 2.6 `src/profile` and `src/machine`
-- [ ] 2.7 `src/core`
-- [ ] 2.8 `src/history`
-- [ ] 2.9 `src/network`
-- [ ] 2.10 `src/ai`
-- [ ] 2.11 `src/remote` and the remaining `src/` directories
+- [x] 2.2 `src/main.cpp`
+- [x] 2.3 `src/ble`
+- [x] 2.4 `src/controllers`
+- [x] 2.5 `src/mcp`
+- [x] 2.6 `src/profile` and `src/machine`
+- [x] 2.7 `src/core`
+- [x] 2.8 `src/history`
+- [x] 2.9 `src/network`
+- [x] 2.10 `src/ai`
+- [x] 2.11 `src/remote` and the remaining `src/` directories
 - [ ] 2.12 `qml/`, keeping labels on anonymous items
 
 ## 3. Dead code

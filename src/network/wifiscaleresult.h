@@ -9,12 +9,9 @@
 /**
  * One discovered WiFi scale, from either discovery path.
  *
- * Kept in its own header (rather than inside WifiScaleDiscovery) so the pure
- * helpers below can be unit-tested without a QObject, an event loop, or a
- * network — which matters because the mDNS transport itself is only compiled on
- * non-Apple platforms, so a macOS test run can never exercise it. Everything
- * that can be decided from data rather than from packets lives here and IS
- * covered on every platform.
+ * Kept in its own header so the pure helpers below can be unit-tested without a
+ * QObject, an event loop, or a network: the mDNS transport is only compiled on
+ * non-Apple platforms, so a macOS test run cannot exercise it.
  */
 struct WifiScaleResult {
     // How this result was found. Drives dedupe precedence: a browse hit carries
@@ -40,8 +37,6 @@ Q_DECLARE_METATYPE(WifiScaleResult)
 namespace WifiScaleResultUtil {
 
 /**
- * Normalize the TXT "fw" value.
- *
  * The wire format is NOT a bare version: firmware publishes "FW: 3.1.12" —
  * a prefix plus a literal space. Strips a leading "FW:" (any case) and
  * surrounding whitespace. Anything that does not look like a version is
@@ -51,9 +46,9 @@ namespace WifiScaleResultUtil {
 QString normalizeFirmwareVersion(const QString& raw);
 
 /**
- * Build a result from a browse hit's TXT map. Every key is optional — a scale
- * on firmware 3.1.12 publishes no "name" key at all — so missing keys fall back
- * to defaults rather than failing the record.
+ * Every TXT key is optional — a scale on firmware 3.1.12 publishes no "name"
+ * key at all — so missing keys fall back to defaults rather than failing the
+ * record.
  */
 WifiScaleResult fromBrowseTxt(const QString& instanceName,
                               const QString& hostname,
@@ -62,9 +57,7 @@ WifiScaleResult fromBrowseTxt(const QString& instanceName,
                               const QMap<QString, QString>& txt);
 
 /**
- * Insert `incoming` into `set`, or merge it into the existing entry for the same
- * scale. THIS is how results actually arrive — one at a time, from two
- * concurrent discovery paths — so this is the operation worth testing.
+ * Results arrive one at a time, from two concurrent discovery paths.
  *
  * Identity is the normalized HOSTNAME, not the resolved address — DHCP moves
  * addresses, and keying on one would strand the old entry and create a new row
@@ -97,11 +90,6 @@ QString normalizeHostname(const QString& hostname);
  * One function because this string is shown in several places — Known Devices,
  * the connected-scale line in Connections, the scale's own name() — and a label
  * a user matches across screens must be spelled identically in all of them.
- *
- * displayName() below composes the DISCOVERED-row label through the same
- * wifiScaleLabel() helper, for exactly that reason: the two disagreed, and a
- * default-named scale read "Half Decent Scale (WiFi)" in the device list and
- * "Half Decent Scale (hds) (WiFi)" once connected.
  */
 QString wifiScaleDisplayName(const QString& hostname);
 
@@ -133,9 +121,8 @@ QHash<QString, QString> labelsByHostname(const QVector<WifiScaleResult>& set);
  * The label for a scale's row in the discovered-devices list.
  *
  * `ambiguous` should be true when another row in the same list would otherwise
- * carry an indistinguishable label — DNS-SD suffixes colliding instance names
- * ("Half Decent Scale" / "Half Decent Scale-2"), which tells the user nothing
- * about which scale is which. When set, the address is appended.
+ * carry an indistinguishable label (see labelsByHostname). When set, the
+ * address is appended.
  */
 QString displayName(const WifiScaleResult& result, bool ambiguous);
 

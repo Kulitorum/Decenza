@@ -108,7 +108,7 @@ void NativeSystemLogServiceSource::requestSnapshot(QString requestId,
     const QPointer<NativeSystemLogServiceSource> self(this);
     QObject* context = QCoreApplication::instance();
     // The global pool is joined before the application dispatcher is destroyed
-    // (Qt 6.12, qtbase/src/corelib/kernel/qcoreapplication.cpp:959-968).
+    // (Qt 6.12, qtbase/src/corelib/kernel/qcoreapplication.cpp:932-940).
     QThreadPool::globalInstance()->start(QRunnable::create([reader, self, context, requestId] {
         const auto snapshot = reader();
         QMetaObject::invokeMethod(context, [self, requestId, snapshot] {
@@ -145,9 +145,7 @@ void NativeSystemLogServiceSource::onLineAppended(const QString& line,
 {
     if (!m_logger)
         return;
-    // Forward exactly one untouched line. Qt Remote Objects owns transport fanout;
-    // there is no marker parsing, per-view state, or client request work on the
-    // host's logging path.
+    // No parsing or per-view work on the host's logging path; QtRO owns fanout.
     emit lineAppended(line, sequence);
 }
 
@@ -268,7 +266,7 @@ void NativeSystemLogServiceSource::prepareDownload(const QString& id, const QStr
     const QPointer<NativeSystemLogServiceSource> self(this);
     QObject* context = QCoreApplication::instance();
     // The global pool is joined before QCoreApplication dies (Qt 6.12,
-    // qtbase/src/corelib/kernel/qcoreapplication.cpp:959-968).
+    // qtbase/src/corelib/kernel/qcoreapplication.cpp:932).
     QThreadPool::globalInstance()->start(QRunnable::create(
         [self, context, reader, summary, id, clientId, format, bundleId, directory, destination, cancelled] {
         QByteArray contents;

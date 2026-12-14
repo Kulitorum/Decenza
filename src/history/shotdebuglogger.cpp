@@ -3,19 +3,15 @@
 #include <QDebug>
 #include <QDateTime>
 
-// Static members
 std::atomic<ShotDebugLogger*> ShotDebugLogger::s_instance{nullptr};
 std::atomic<QtMessageHandler> ShotDebugLogger::s_previousHandler{nullptr};
 
-// Custom message handler that captures to the logger
 static void shotDebugMessageHandler(QtMsgType type, const QMessageLogContext& context, const QString& msg)
 {
-    // Always forward to previous handler (so console still works). Read once:
-    // other threads log while the main thread starts and stops capture.
+    // Read once: other threads log while the main thread starts and stops capture.
     if (const QtMessageHandler previous = ShotDebugLogger::previousHandler())
         previous(type, context, msg);
 
-    // Capture if logger is active
     ShotDebugLogger* logger = ShotDebugLogger::instance();
     if (logger && logger->isCapturing())
         logger->handleMessage(type, msg);
@@ -29,7 +25,6 @@ ShotDebugLogger::ShotDebugLogger(QObject* parent)
 
 ShotDebugLogger::~ShotDebugLogger()
 {
-    // Restore previous handler if we're still capturing
     if (m_capturing) {
         if (const QtMessageHandler previous = s_previousHandler.load())
             qInstallMessageHandler(previous);
@@ -41,7 +36,6 @@ void ShotDebugLogger::startCapture()
 {
     QMutexLocker locker(&m_mutex);
 
-    // If already capturing, reset for new shot (don't install handler again)
     if (m_capturing) {
         m_logLines.clear();
         m_timer.start();
@@ -55,7 +49,6 @@ void ShotDebugLogger::startCapture()
     m_timer.start();
     m_capturing = true;
 
-    // Install our message handler
     s_previousHandler = qInstallMessageHandler(shotDebugMessageHandler);
 
     m_logLines << QString("[%1] START Shot capture started - %2")

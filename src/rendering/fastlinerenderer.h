@@ -10,10 +10,6 @@
 
 class FastLineRenderer : public QQuickItem {
     Q_OBJECT
-    // Compile-time registration. A runtime qmlRegisterType<>() in main.cpp is invisible to
-    // qmltyperegistrar, so the type never reaches Decenza.qmltypes and qmllint reports every
-    // use of it as "was not found. Did you add all imports and dependencies?" — 16 such
-    // warnings across four QML files for these four types, all from this one cause.
     QML_ELEMENT
 
 
@@ -44,7 +40,7 @@ public:
     double maxY() const { return m_maxY; }
     void setMaxY(double v);
 
-    // Called by ShotDataModel - fast, just appends to internal vector
+    // Called by ShotDataModel.
     Q_INVOKABLE void appendPoint(double x, double y);
     Q_INVOKABLE void clear();
     // Bulk load for viewing completed shots on page re-entry

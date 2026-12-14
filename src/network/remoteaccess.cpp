@@ -32,9 +32,7 @@ RemoteAccess::RemoteAccess(QObject* parent)
     : QObject(parent)
     , m_reaper(new QTimer(this))
 {
-    // Periodic reaper: closes idle keep-alive sockets and re-listens if the
-    // listener dropped (network flap). A genuinely periodic housekeeping task,
-    // not an event guard.
+    // Genuinely periodic housekeeping, not an event guard.
     m_reaper->setInterval(ReaperIntervalMs);
     connect(m_reaper, &QTimer::timeout, this, &RemoteAccess::onReaperTick);
     connect(this, &RemoteAccess::connectorUrlChanged, this, &RemoteAccess::noteUrlChange);
@@ -54,7 +52,7 @@ void RemoteAccess::noteUrlChange()
 
 RemoteAccess::~RemoteAccess()
 {
-    stopTunnel();   // brings the embedded node down (joins its worker) if running
+    stopTunnel();   // joins the node's worker
     stopListener();
 }
 
@@ -64,12 +62,10 @@ void RemoteAccess::setSettings(SettingsMcp* settings)
     if (!m_settings)
         return;
 
-    // Any change that affects reachability re-evaluates the listener.
     connect(m_settings, &SettingsMcp::remoteMcpEnabledChanged, this, &RemoteAccess::refresh);
     connect(m_settings, &SettingsMcp::remoteMcpModeChanged, this, &RemoteAccess::refresh);
     connect(m_settings, &SettingsMcp::remoteMcpPortChanged, this, &RemoteAccess::refresh);
 
-    // Changes that only affect the composed URL shown in the UI.
     connect(m_settings, &SettingsMcp::remoteMcpCustomBaseUrlChanged, this,
             &RemoteAccess::connectorUrlChanged);
     connect(m_settings, &SettingsMcp::remoteMcpModeChanged, this,
@@ -186,9 +182,8 @@ QString RemoteAccess::connectorUrl() const
         return base + QStringLiteral("/mcp/") + m_settings->remoteMcpToken();
     }
 
-    // Mode A (Tailscale): the Funnel FQDN comes from the embedded node once it is
-    // up — but only surface the URL once a real public-reachability probe has
-    // confirmed it actually works (login done, HTTPS certs on, Funnel granted).
+    // Mode A: only once the reachability probe has confirmed the public URL
+    // works (login done, HTTPS certs on, Funnel granted).
     if (mode == QString::fromLatin1(SettingsMcp::ModeTailscale)) {
         if (!m_tunnel || m_tunnel->certDomain().isEmpty() || !m_funnelReachable)
             return QString();
@@ -276,7 +271,7 @@ void RemoteAccess::refresh()
     // (Funnel not granted, say) must not keep the node from being started.
     if (!m_listener || !m_listener->isListening()) {
         urlsChanged();
-        return;  // listener failed to bind
+        return;
     }
     if (tunnelWanted() && McpTunnelTsnet::isAvailable())
         startTunnel();
@@ -297,8 +292,8 @@ void RemoteAccess::startListener(bool bindLoopbackOnly)
 
     if (m_listener && m_listener->isListening()) {
         if ((port == 0 || m_listener->serverPort() == port) && m_listener->serverAddress() == bindAddr)
-            return;  // already serving the right port (0: any) + interface
-        stopListener();  // port or bind changed — rebind
+            return;  // 0: any port
+        stopListener();
     }
 
     setStatus(Starting);
@@ -309,16 +304,10 @@ void RemoteAccess::startListener(bool bindLoopbackOnly)
         connect(m_listener, &QTcpServer::acceptError, this, &RemoteAccess::onAcceptError);
     }
 
-    // Start the reaper before attempting to bind: if the bind fails now (e.g. the
-    // port is transiently in use at boot), the reaper's recovery branch retries it
-    // on the next tick. Without this, a failed initial bind would stay Error until
-    // the next settings change.
+    // Before the bind, so a failed bind (port transiently in use at boot) is retried on the next
+    // tick rather than staying Error until a settings change.
     m_reaper->start();
 
-    // Mode C binds a routable interface so an off-box reverse proxy can reach it;
-    // Mode A binds loopback (the embedded tsnet node proxies from 127.0.0.1). The
-    // listener still serves only the tokenized MCP route (route gating in
-    // routeRequest), so no other ShotServer surface is ever exposed.
     if (!m_listener->listen(bindAddr, port)) {
         setStatus(Error, QStringLiteral("Could not listen on port %1: %2")
                             .arg(port).arg(m_listener->errorString()));
@@ -353,21 +342,16 @@ void RemoteAccess::startTunnel()
         });
     }
     const QString stateDir = tsnetStateDir();
-    // Node name → Funnel subdomain. Include the device name so multiple Decenza
-    // instances on one tailnet get distinct, recognisable node names (and
-    // distinct Funnel URLs). Tailscale node names allow only [a-z0-9-];
-    // sanitise the host and trim stray hyphens.
+    // Node name → Funnel subdomain, so include the device name for distinct node names and URLs
+    // on one tailnet. Tailscale node names allow only [a-z0-9-].
     QString host = QSysInfo::machineHostName().toLower();
-    // Drop any domain suffix (e.g. macOS returns "name.local") — keep just the
-    // first label so the node is "decenza-<hostname>", not "…-local".
+    // First label only (macOS returns "name.local").
     const qsizetype dot = host.indexOf('.');
     if (dot > 0)
         host = host.left(dot);
 #ifdef Q_OS_ANDROID
-    // Android doesn't expose a device hostname to apps — machineHostName()
-    // returns "localhost", which would make every Android node "decenza-localhost".
-    // Use the marketing model name (Build.MODEL, e.g. "SM-X210") instead so the
-    // node is recognisable and distinct.
+    // Android gives apps no hostname (machineHostName() is "localhost"); use Build.MODEL
+    // (e.g. "SM-X210") instead.
     if (host.isEmpty() || host == QLatin1String("localhost")) {
         const QString model = DeviceInfo::androidBuild().model;
         if (!model.isEmpty())
@@ -400,7 +384,6 @@ void RemoteAccess::onTunnelStateChanged()
         return;
     switch (m_tunnel->state()) {
     case McpTunnelTsnet::NeedsLogin:
-        // Surface the login URL (loginUrl property) and keep status "starting".
         m_funnelReachable = false;
         stopReachabilityProbe();
         setStatus(Starting, QStringLiteral("Waiting for Tailscale login"));
@@ -418,9 +401,7 @@ void RemoteAccess::onTunnelStateChanged()
         }
         break;
     case McpTunnelTsnet::Running:
-        // The node is up and Funnel is configured locally, but that is NOT proof
-        // the public URL works. Stay "starting" and probe the real Funnel URL;
-        // onReachability… flips to Active only once it responds.
+        // Funnel configured locally is not proof the public URL works: probe it first.
         if (m_funnelReachable) {
             setStatus(Active);
         } else {
@@ -451,19 +432,17 @@ void RemoteAccess::startReachabilityProbe()
         m_reachTimer->setInterval(6000);
         connect(m_reachTimer, &QTimer::timeout, this, &RemoteAccess::doReachabilityProbe);
     }
-    // New probing session: any in-flight reply from a previous session becomes
-    // stale (its generation no longer matches) and is ignored on completion.
     ++m_probeGeneration;
     m_probeFailCount = 0;
     m_probeInFlight = false;
     if (!m_reachTimer->isActive())
         m_reachTimer->start();
-    doReachabilityProbe();  // probe immediately, don't wait a full interval
+    doReachabilityProbe();
 }
 
 void RemoteAccess::stopReachabilityProbe()
 {
-    ++m_probeGeneration;   // drop any in-flight reply
+    ++m_probeGeneration;
     if (m_reachTimer)
         m_reachTimer->stop();
     m_probeInFlight = false;
@@ -477,12 +456,10 @@ void RemoteAccess::doReachabilityProbe()
     if (domain.isEmpty())
         return;
 
-    // Fetch a tokenized URL over the public internet. It leaves this machine,
-    // hits the Funnel edge, and routes back to the loopback listener — so any
-    // HTTP response proves the whole public path works. The tokenized path
-    // avoids the failed-token limiter. A GET on the connector (no SSE) creates
-    // no MCP session; with only the web route on, HEAD /web/<token> is answered
-    // with a bare 404 and admits nobody.
+    // A tokenized URL goes out through the Funnel edge and back to the loopback listener, so
+    // any HTTP response proves the public path; the token avoids the failed-token limiter. A
+    // GET on the connector (no SSE) creates no MCP session; HEAD /web/<token> gets a bare 404
+    // and admits nobody.
     const bool probeMcp = mcpRouteWanted()
         && m_settings->remoteMcpMode() == QString::fromLatin1(SettingsMcp::ModeTailscale);
     if (!probeMcp && !webRouteWanted())
@@ -502,9 +479,7 @@ void RemoteAccess::doReachabilityProbe()
         const bool hostNotFound = reply->error() == QNetworkReply::HostNotFoundError;
         const QString errStr = reply->errorString();
         reply->deleteLater();
-        // Ignore a reply from a superseded probing session (disable / mode
-        // switch / tunnel restart happened while this was in flight) — it must
-        // not flip status to Active.
+        // A superseded session (disable, mode switch, tunnel restart) must not flip to Active.
         if (gen != m_probeGeneration)
             return;
         m_probeInFlight = false;
@@ -514,12 +489,8 @@ void RemoteAccess::doReachabilityProbe()
             if (!m_funnelReachable) {
                 m_funnelReachable = true;
                 stopReachabilityProbe();
-                // Log the recovery edge. Success is what STOPS the probe
-                // (stopReachabilityProbe() just above) and it used to do so
-                // silently, so a log showing a few "probe failed" warnings and
-                // then nothing was ambiguous — recovered, or still failing
-                // off-screen? — and that is exactly how it read in practice.
-                // (Failure never stops the probe; see the branch below.)
+                // Success stops the probe, so log it: otherwise a few "probe failed" lines then
+                // silence reads as either recovered or still failing.
                 RA_INFO(QStringLiteral("Funnel reachable at %1 — remote access Active").arg(domain));
                 setStatus(Active);
                 emit connectorUrlChanged();
@@ -528,14 +499,11 @@ void RemoteAccess::doReachabilityProbe()
             return;
         }
 
-        // No HTTP response. Keep probing whatever the cause: each case below clears
-        // by itself once the public URL answers.
+        // No HTTP response: keep probing, each case clears once the URL answers.
         //
-        // Rate-limited: a failure that never clears repeats at the 6 s probe
-        // interval, 600 lines an hour against a 500-line in-memory ring
-        // (WebDebugLogger), evicting the startup lines a reader needs. So DEBUG
-        // while the outcome is open or expected, and WARN only alongside an Error
-        // status: on entering it, then once a minute.
+        // At the 6 s interval a lasting failure is 600 lines an hour against a 500-line ring
+        // (WebDebugLogger), evicting the startup lines. So DEBUG while the outcome is open, and
+        // WARN only with an Error status: on entering it, then once a minute.
         ++m_probeFailCount;
         constexpr int kProbeWarnEveryNWhileError = 10;  // 10 x 6 s = once a minute
         const QString probeLine =
@@ -673,7 +641,6 @@ void RemoteAccess::onNewConnection()
         return;
     while (QTcpSocket* socket = m_listener->nextPendingConnection()) {
         if (m_sockets.size() >= MaxConnections) {
-            // Fail closed under connection pressure — nothing leaked.
             socket->close();
             socket->deleteLater();
             continue;
@@ -747,23 +714,20 @@ void RemoteAccess::readFromSocket(QTcpSocket* socket)
 
 void RemoteAccess::processBuffer(QTcpSocket* socket)
 {
-    // Drain every complete request the buffer holds (handles keep-alive
-    // pipelining). Stops early if the socket is taken over for SSE or closed.
+    // Keep-alive requests can be pipelined.
     for (;;) {
         PendingRequest& pending = m_pending[socket];
 
         if (pending.headerEnd < 0) {
             pending.headerEnd = static_cast<int>(pending.buffer.indexOf("\r\n\r\n"));
             if (pending.headerEnd < 0) {
-                // Headers incomplete. Cap the header section independently of the
-                // body so a client that never terminates the headers can't buffer
-                // unbounded data on one connection.
+                // Cap headers apart from the body, so unterminated headers can't buffer unbounded data.
                 if (pending.buffer.size() > MaxHeaderSize) {
                     refuseRequest(socket, bufferedRequestCarriesToken(pending.buffer));
                     socket->close();
                     return;
                 }
-                return;  // wait for more header bytes
+                return;
             }
 
             pending.contentLength = 0;
@@ -773,9 +737,8 @@ void RemoteAccess::processBuffer(QTcpSocket* socket)
                     bool ok = false;
                     pending.contentLength =
                         line.mid(line.indexOf(':') + 1).trimmed().toLongLong(&ok);
-                    // A malformed Content-Length (non-numeric) must not silently
-                    // parse as 0 — that desyncs keep-alive framing (the real body
-                    // bytes would be read as the next request). Reject and close.
+                    // A malformed Content-Length must not parse as 0: the body would be read
+                    // as the next request. Reject and close.
                     if (!ok)
                         pending.contentLength = -1;
                     break;
@@ -790,13 +753,12 @@ void RemoteAccess::processBuffer(QTcpSocket* socket)
 
         const qint64 total = pending.headerEnd + 4 + pending.contentLength;
         if (pending.buffer.size() < total)
-            return;  // body incomplete
+            return;
 
         const QByteArray headerBlock = pending.buffer.left(pending.headerEnd);
         const QByteArray body = pending.buffer.mid(pending.headerEnd + 4,
                                                    static_cast<int>(pending.contentLength));
 
-        // Parse the request line (first line of the header block).
         const qsizetype lineEnd = headerBlock.indexOf("\r\n");
         const QByteArray requestLine = lineEnd >= 0 ? headerBlock.left(lineEnd) : headerBlock;
         const QList<QByteArray> parts = requestLine.split(' ');
@@ -813,7 +775,6 @@ void RemoteAccess::processBuffer(QTcpSocket* socket)
 
         routeRequest(socket, method, path, headerBlock, body);
 
-        // If the socket became an SSE stream or was closed, stop draining.
         if (socket->state() != QAbstractSocket::ConnectedState)
             return;
         if (m_mcpServer && m_mcpServer->isSseClient(socket))
@@ -824,11 +785,8 @@ void RemoteAccess::processBuffer(QTcpSocket* socket)
 }
 
 namespace {
-// Counts at which a suppressed run of unauthorized requests still writes one
-// line. Decimal rather than every-Nth so the cost is bounded no matter how hard
-// the surface is hit: three extra lines a minute buys the difference between
-// "somebody probed once" and "somebody is at ten thousand a minute", which is
-// the only thing about a rejected request that a reader can act on.
+// Counts at which a suppressed run of unauthorized requests still writes one line. Decimal, not
+// every-Nth, so at most three lines a minute tell "probed once" from "ten thousand a minute".
 bool isUnauthorizedLogMilestone(int count)
 {
     return count == 100 || count == 1000 || count == 10000;
@@ -850,24 +808,15 @@ void RemoteAccess::routeRequest(QTcpSocket* socket, const QString& method,
         const bool overLimit = failedTokenOverLimit(source);
         const int seen = m_failedAttempts.countInWindow(source);
 
-        // Never echo the attempted path; just note the source and count it.
-        //
-        // The line budget matters as much as the request budget: this surface is
-        // reachable by anyone who finds the public URL, the debug log is a
-        // fixed-size buffer, and one line per rejected request lets an
-        // unauthenticated caller evict every other subsystem's evidence from it.
-        // So log each of the first MaxFailedPerMinute, one transition line, and
-        // after that only decimal milestones — at most seven lines a minute, and
-        // each milestone carries the running count so a submitted log still
-        // distinguishes a stray probe from sustained hammering.
+        // Never echo the attempted path. The debug log is a fixed-size buffer anyone with the
+        // public URL could flood, so log the first MaxFailedPerMinute, one transition line, then
+        // only decimal milestones carrying the count: at most seven lines a minute.
         if (!overLimit) {
             RA_WARN(QStringLiteral("rejected unauthorized request from %1").arg(source));
             refuseRequest(socket, /*callerHoldsToken=*/false);
         } else {
-            // Over the failed-attempt budget for this source this minute. Drop the
-            // keep-alive connection so a scanner must reconnect (bounded by
-            // MaxConnections) instead of pipelining guesses on one socket, and log
-            // the transition exactly once per window rather than going silent.
+            // Over budget: drop the connection so a scanner must reconnect (bounded by
+            // MaxConnections) rather than pipeline guesses on one socket.
             if (m_failedAttempts.takeSuppressionLogSlot(source)) {
                 RA_WARN(QStringLiteral("further unauthorized requests from %1 will be "
                                        "dropped for the rest of this minute").arg(source));
@@ -885,8 +834,7 @@ void RemoteAccess::routeRequest(QTcpSocket* socket, const QString& method,
         return;
     }
 
-    // Authorized. Only the three MCP methods are served; anything else is a bare
-    // 404 (the token was valid, so no rate-limit penalty).
+    // The token was valid, so other methods get a 404 without a rate-limit penalty.
     if (method != QStringLiteral("POST") && method != QStringLiteral("GET")
         && method != QStringLiteral("DELETE")) {
         sendBare404(socket);
@@ -898,42 +846,22 @@ void RemoteAccess::routeRequest(QTcpSocket* socket, const QString& method,
         return;
     }
 
-    // Forward in-process. Path is rewritten to the canonical `/mcp` the LAN path
-    // uses (McpServer ignores the path); the session is flagged remote. `source`
-    // travels with it so the stateless era's rate limiter buckets and reports
-    // this caller by the same name this file logs it under — McpServer cannot
-    // work it out, since only the listener knows whether it is tunnel-proxied.
+    // Forward in-process as `/mcp`, flagged remote. `source` lets McpServer's rate limiter use
+    // the name logged here; only the listener knows whether it is tunnel-proxied.
     m_mcpServer->handleHttpRequest(socket, method, QStringLiteral("/mcp"),
                                    headerBlock, body, /*remote=*/true, source);
 }
 
 void RemoteAccess::refuseRequest(QTcpSocket* socket, bool callerHoldsToken)
 {
-    // Behind an embedded tunnel, answer a STRANGER nothing at all. A bare 404 is
-    // still a reply, and a reply confirms that the URL fronts a live service
-    // worth guessing at; a dropped connection tells a scanner nothing. The
-    // socket is closed rather than left silently open, which would hold one of
-    // MaxConnections until the idle reaper for a caller owed nothing.
+    // Behind an embedded tunnel a stranger gets nothing: a 404 confirms a live service worth
+    // guessing at. Closed, not left open, so it does not hold one of MaxConnections until the
+    // reaper. The hostname stays visible (the Funnel edge serves its own error); we just
+    // confirm nothing behind it.
     //
-    // This does NOT make the endpoint invisible, and must not be sold as if it
-    // did: the Funnel edge terminates TLS and serves its own error for a backend
-    // that hangs up, so the hostname stays visibly configured. What stops is US
-    // confirming anything about what is behind it.
-    //
-    // `callerHoldsToken` is why the framing refusals pass a flag rather than
-    // inheriting the silence: those checks fire BEFORE any token is parsed, so
-    // without it a legitimate client that trips the body cap gets a closed
-    // socket — indistinguishable from a dropped network, and therefore retried
-    // forever on a request that can never succeed. Someone who already knows the
-    // token learns nothing from a 404, so there is no reason to withhold it.
-    //
-    // Mode C keeps the 404 and the keep-alive either way for its LAN peers:
-    // there the reply goes to the user's own reverse proxy, where a silent drop
-    // reads as a broken backend.
-    //
-    // One function because four sites refuse a request — unterminated headers,
-    // oversized request, malformed Content-Length, bad token — and a policy
-    // about whether we answer strangers must not be free to drift between them.
+    // A token holder learns nothing from a 404, and a closed socket would be retried forever.
+    // Mode C keeps the 404 either way: its peer is the user's reverse proxy, where a silent
+    // drop reads as a broken backend.
     if (viaFunnel(socket) && !callerHoldsToken)
         socket->close();
     else
@@ -1048,11 +976,7 @@ void RemoteAccess::endWebSessions()
 
 bool RemoteAccess::bufferedRequestCarriesToken(const QByteArray& buffer) const
 {
-    // The request line is the FIRST line, so it is readable long before the
-    // header block terminates — which is what lets even the unterminated-header
-    // refusal tell a token holder from a stranger. No complete line yet means no
-    // claim to the token: the conservative answer, and the one that keeps a
-    // scanner from buying a reply by sending a fragment.
+    // No complete first line means no claim to the token, so a fragment cannot buy a reply.
     const qsizetype lineEnd = buffer.indexOf("\r\n");
     if (lineEnd < 0)
         return false;
@@ -1067,20 +991,10 @@ QString RemoteAccess::describeSource(const QTcpSocket* socket) const
 {
     const QHostAddress peer = socket->peerAddress();
 
-    // Mode A puts the listener on loopback and lets the embedded tsnet node
-    // proxy the public Funnel into it, so EVERY remote client arrives as
-    // 127.0.0.1 and the peer address says nothing about who called. Logged
-    // untagged it says something worse than nothing: a reader — or the field
-    // AIs that read these logs — takes a loopback address for "this is me on
-    // the tablet" and files a real scan as self-inflicted noise. That reading
-    // is why an overnight burst on this line was nearly dismissed.
-    //
-    // The tag is a claim about the LISTENER's exposure, not about the individual
-    // peer: an on-device process could also reach a loopback-bound listener, and
-    // nothing at the socket layer separates the two. Treating anything that
-    // reaches a publicly-proxied listener as public is the safe direction to be
-    // wrong in. Mode C keeps the raw address, where it is a genuine peer (the
-    // user's own reverse proxy, or the client itself).
+    // Through the Funnel every remote client arrives as 127.0.0.1, which a reader takes for
+    // "me on the tablet" and dismisses a real scan. The tag describes the listener's exposure,
+    // not the peer: an on-device process looks the same, and calling it public is the safe
+    // error. Mode C's raw address is a genuine peer.
     if (viaFunnel(socket))
         return QStringLiteral("Funnel (public internet)");
 
@@ -1108,8 +1022,6 @@ void RemoteAccess::rotateToken()
     if (!m_settings)
         return;
     m_settings->rotateRemoteMcpToken();
-    // The old capability URL must die immediately: drop every live remote
-    // connection so any in-flight session on the previous token is severed.
     closeAllSockets();
     emit connectorUrlChanged();
 }
@@ -1125,23 +1037,18 @@ void RemoteAccess::rotateWebToken()
 
 bool RemoteAccess::forgetTailscale()
 {
-    // Stop any running node first so its worker isn't touching the state dir we
-    // are about to delete (stop() closes the handle and joins the worker; the
-    // Stopped update clears authUrl/certDomain, firing the URL-changed signals).
+    // stop() joins the worker so it isn't touching the dir we delete; the Stopped update clears
+    // authUrl/certDomain and fires the URL-changed signals.
     if (m_tunnel)
         m_tunnel->stop();
 
-    // Wipe by path, not through the tunnel object: the stale identity must be
-    // clearable even when no node is live (e.g. the loopback listener failed to
-    // bind, so startTunnel() never ran and m_tunnel is null). "Already absent"
-    // counts as success — there is nothing left to clear.
+    // By path, so it works when startTunnel() never ran and m_tunnel is null.
     const QString dir = tsnetStateDir();
     const bool wiped = !QDir(dir).exists() || QDir(dir).removeRecursively();
     if (!wiped)
         RA_WARN(QStringLiteral("failed to wipe tsnet state dir %1").arg(dir));
 
-    // Bring a fresh node up (new identity → new login URL) if either route still
-    // needs it (tunnelWanted()); otherwise refresh() just settles to Off.
+    // A fresh node (new login URL) if tunnelWanted(); otherwise settles to Off.
     refresh();
     return wiped;
 }
@@ -1156,8 +1063,7 @@ void RemoteAccess::onReaperTick()
 {
     const QDateTime now = QDateTime::currentDateTimeUtc();
 
-    // Close idle keep-alive sockets (skip SSE streams — McpServer keeps those
-    // alive with its own keepalives).
+    // McpServer keeps SSE streams alive itself.
     const auto sockets = m_sockets;
     for (QTcpSocket* socket : sockets) {
         if (!socket)
@@ -1169,15 +1075,11 @@ void RemoteAccess::onReaperTick()
             socket->close();
     }
 
-    // Expired failed-attempt windows. McpRateWindow prunes on every record, but
-    // that only bounds the map while traffic CONTINUES — after a token spray
-    // stops, whatever keys were live at the last attempt would stay resident for
-    // the process lifetime. The reaper tick is what empties it, which is what the
-    // hand-rolled loop here used to do before the mechanism was shared.
+    // McpRateWindow prunes only on a record, so after a token spray stops its keys would stay
+    // resident; this tick empties them.
     m_failedAttempts.pruneNow();
 
-    // Recover from a dropped listener (e.g. interface flap) while still enabled,
-    // rebinding with the correct interface for the active mode.
+    // A dropped listener (e.g. interface flap) while still enabled.
     if ((mcpRouteWanted() || webRouteWanted()) && m_listener && !m_listener->isListening()) {
         setStatus(Reconnecting);
         startListener(/*bindLoopbackOnly=*/!lanBindWanted());

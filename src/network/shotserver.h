@@ -52,21 +52,18 @@ class TranslationManager;
 struct PendingScreensaverMediaTransfer;
 
 struct PendingRequest {
-    QByteArray headerData;          // Only headers stored in memory
+    QByteArray headerData;          // Headers, plus the body for small requests
     qint64 contentLength = -1;
     int headerEnd = -1;
-    qint64 bodyReceived = 0;        // Track bytes received
-    QFile* tempFile = nullptr;      // Stream body to temp file for large uploads
-    QString tempFilePath;           // Path to temp file
-    QElapsedTimer lastActivity;     // For timeout tracking
+    qint64 bodyReceived = 0;
+    QFile* tempFile = nullptr;      // Large upload bodies stream here
+    QString tempFilePath;
+    QElapsedTimer lastActivity;
 };
 
 class ShotServer : public QObject, public RemoteWebHost {
     Q_OBJECT
 
-    // Compile-time QML registration, so qmllint, qmlcachegen and the language server can
-    // follow MainController's property through to this class. A runtime qmlRegister* call is
-    // invisible to all three. Full rationale in src/controllers/maincontroller.h.
     QML_ELEMENT
     QML_UNCREATABLE("ShotServer is created in C++ and reached via MainController")
 
@@ -104,49 +101,37 @@ public:
     Q_INVOKABLE bool completeTotpSetup(const QString& secret, const QString& code);
     Q_INVOKABLE void resetTotpSecret();
 
-    // Screensaver video manager for personal media upload
     void setScreensaverVideoManager(ScreensaverVideoManager* manager) { m_screensaverManager = manager; }
 
-    // Settings and profiles for data migration
     void setSettings(Settings* settings);
 
     void setProfileStorage(ProfileStorage* profileStorage) { m_profileStorage = profileStorage; }
 
-    // Machine state for home automation API
     void setMachineState(MachineState* machineState) { m_machineState = machineState; }
     void setTranslationManager(TranslationManager* manager);
 
-    // MainController for the recipes/bags/equipment surfaces (add-recipes):
-    // storages + the single recipe-activation path. Non-owning.
+    // Non-owning (add-recipes).
     void setMainController(MainController* mainController);
 
-    // AI manager for layout AI assistant
     void setAIManager(AIManager* aiManager) { m_aiManager = aiManager; }
 
-
-    // Widget library for the web layout and theme editors
     void setWidgetLibrary(WidgetLibrary* library) { m_widgetLibrary = library; }
 
-    // MCP server for AI remote control
     void setMcpServer(McpServer* mcp) { m_mcpServer = mcp; }
 
-    // Remote MCP connector: live status + connector/login URLs for the web
-    // settings page (Settings.mcp holds the persisted config; this owns the
-    // running-state, composed connector URL, and Tailscale login URL).
+    // Settings.mcp holds the persisted config; this owns the running state,
+    // composed connector URL and Tailscale login URL.
     void setRemoteMcpAccess(class RemoteAccess* access) { m_remoteMcpAccess = access; }
 
-    // RemoteWebHost: Remote Web Access connections handed over by RemoteAccess.
-    // Implemented in shotserver_remoteweb.cpp.
+    // RemoteWebHost, implemented in shotserver_remoteweb.cpp.
     bool remoteWebServing() const override { return isRunning(); }
     QString createRemoteWebAdmission(const QString& userAgent) override;
     bool remoteWebAdmissionValid(const QString& admissionId) const override;
     void adoptRemoteWebConnection(QTcpSocket* socket) override;
     void endRemoteWebSessions() override;
 
-    // Relay client for Pocket app remote control
     void setRelayClient(class RelayClient* client) { m_relayClient = client; }
 
-    // System status for web telemetry
     void setBatteryManager(BatteryManager* manager) { m_batteryManager = manager; }
 
 signals:
@@ -160,7 +145,6 @@ signals:
     void remoteObjectClientOpened(const QString& clientId);
     void remoteObjectClientClosed(const QString& clientId);
 
-
 private slots:
     void onNewConnection();
     void onReadyRead();
@@ -169,13 +153,8 @@ private slots:
     void onDiscoveryDatagram();
 
 private:
-    // Collapses repeated identical request lines — see handleRequest(). Keyed BY the line, so a
-    // path is logged the first time it is requested in a server run and not again; a different
-    // path is a different key and prints at once. That is the whole value of the line — which
-    // endpoints this run touched — and a poller re-fetching one of them every 5 s adds nothing to
-    // it however long it keeps going.
-    // Episodic: a run is one server lifetime. Flushed in stop(), which is where the per-path counts
-    // are reported.
+    // Keyed by request line: each path logs once per server run, so a 5 s poller adds nothing.
+    // Flushed in stop(), which reports the per-path counts.
     LogCollapse m_requestLog{LogCollapse::kChangesOnly};
 
     void handleRequest(QTcpSocket* socket, const QByteArray& request);
@@ -245,8 +224,6 @@ private:
     QHash<QString, QPair<int, QDateTime>> m_loginAttempts;  // IP -> (attempts, window start)
     bool checkRateLimit(const QString& ip);
 
-    // Session info. One implementation, two tables: authenticator sign-ins and
-    // Remote Web Access admissions, each persisted under its own key.
     struct SessionInfo {
         QDateTime expiry;
         QString userAgent;
@@ -278,27 +255,14 @@ private:
     int m_activeWebAssetTransfers = 0;
     QList<QPointer<QThread>> m_backgroundReadThreads;
 
-    // Listen-socket health-check state. We only log on state change instead
-    // of every 30s tick — both to cut steady-state noise and so the actual
-    // signal (a flip in isListening/socketDescriptor) stands out when
-    // chasing the listen-socket invalidation bug. Sentinel `-2` distinguishes
-    // "no health check yet observed" from a valid `-1` socket descriptor.
+    // Listen-socket health check logs only on a change of isListening/socketDescriptor (30 s tick).
+    // Sentinel `-2` means "not yet observed", distinct from a valid `-1` descriptor.
     qintptr m_lastHealthFd = -2;
     bool m_lastHealthListening = false;
-    // On Android, Wi-Fi filters incoming UDP broadcast/multicast frames unless the
-    // app holds a WifiManager.MulticastLock; without one, discovery requests
-    // silently never reach us. Held for as long as the discovery socket is bound.
-    //
-    // NOT inside an #ifdef, unlike the QJniObject it replaces. MulticastLock is a
-    // no-op type off Android, and keeping the member unconditional means the two
-    // lines that manage it in start()/stop() are compiled — and therefore
-    // type-checked — on the platform this is developed on, instead of only in a
-    // CI job nobody reads until it goes red.
-    //
-    // The lock itself is shared with mDNS rather than hand-rolled here. This
-    // class used to own the only copy of that JNI, which is how three comments
-    // elsewhere came to describe the lock as held app-wide: it is held only while
-    // this server runs, and `shotServer/enabled` defaults to false.
+    // On Android, Wi-Fi drops incoming UDP broadcast/multicast unless the app holds a
+    // WifiManager.MulticastLock. Held while the discovery socket is bound, so only while this
+    // server runs (`shotServer/enabled` defaults to false). Not #ifdef'd: MulticastLock is a
+    // no-op off Android, so start()/stop() type-check on desktop too.
     std::unique_ptr<MulticastLock::Holder> m_multicastLock;
     ShotHistoryStorage* m_storage = nullptr;
     DE1Device* m_device = nullptr;
@@ -314,23 +278,17 @@ private:
     BatteryManager* m_batteryManager = nullptr;
     McpServer* m_mcpServer = nullptr;
     class RelayClient* m_relayClient = nullptr;
-    // The ONE way a socket leaves this class. Every container that can hold a
-    // socket pointer is cleared here, then the socket is closed and deleted.
+    // The ONE way a socket leaves this class: clears every container in this class that can
+    // hold it, then closes and deletes it.
     //
-    // It has to be one function because close() is NOT guaranteed to emit
-    // disconnected(). Three paths in qabstractsocket.cpp (Qt 6.11.1) skip it:
-    // close() on an UnconnectedState socket skips the disconnectFromHost() call
-    // entirely (:2650-2659); disconnectFromHost() returns early whenever write
-    // data is still pending (:2718-2725); and in ConnectingState/HostLookupState
-    // it sets pendingClose and returns (:2683-2689). The dead-client checks
-    // select for sockets in exactly those states — so a site that close()s,
-    // deleteLater()s and trusts onDisconnected() to do the bookkeeping leaves
-    // dangling pointers behind. Each call site used to maintain that bookkeeping
-    // by hand and they had already drifted apart.
+    // close() is NOT guaranteed to emit disconnected(). In qabstractsocket.cpp (Qt 6.11.1):
+    // close() on an UnconnectedState socket skips disconnectFromHost() (:2650-2659);
+    // disconnectFromHost() returns early while write data is pending (:2718-2725); and in
+    // ConnectingState/HostLookupState it sets pendingClose and returns (:2683-2689). The
+    // dead-client checks select exactly those states, so trusting onDisconnected() to do the
+    // bookkeeping leaves dangling pointers.
     //
-    // "Every container" means every one in THIS class. McpServer keeps its own
-    // SSE client list over the same sockets (McpServer::m_sseClients); that is
-    // safe without help here only because it holds QPointers.
+    // McpServer::m_sseClients holds the same sockets, safely only because it holds QPointers.
     void retireSocket(QTcpSocket* socket);
     qsizetype lanClientCount() const;
     void noteConnectionLimitRecovery();
@@ -348,17 +306,12 @@ private:
     int m_port = 8888;
     bool m_backupFullInProgress = false;
     QHash<QTcpSocket*, PendingRequest> m_pendingRequests;
-    QHash<QTcpSocket*, qint64> m_uploadProgressLog;  // Track last-logged byte offset per socket (cleaned up on disconnect)
-    QHash<QTcpSocket*, QTimer*> m_keepAliveTimers;  // Idle timers for keep-alive connections
-    // Every accepted socket, for the whole time it is alive. The other
-    // containers above each hold a SUBSET once the connection has taken a shape
-    // (mid-request, subscribed to SSE, idle between keep-alive requests), so
-    // none of them can answer "how many clients are connected right now" — which
-    // is what MAX_CONNECTIONS is enforced against. (m_pendingRequests now also
-    // gets an entry at accept, before any of those shapes is known; it is
-    // removed again the moment a request completes.)
+    QHash<QTcpSocket*, qint64> m_uploadProgressLog;  // last-logged byte offset
+    QHash<QTcpSocket*, QTimer*> m_keepAliveTimers;
+    // Every accepted socket, for its whole life — what MAX_CONNECTIONS is enforced against. The
+    // containers above each hold only a subset (mid-request, SSE, idle keep-alive).
     QSet<QTcpSocket*> m_clients;
-    bool m_atConnectionLimit = false;   // true between hitting MAX_CONNECTIONS and dropping below it
+    bool m_atConnectionLimit = false;
     int m_refusedConnections = 0;       // refusals since the limit was last hit, reported on recovery
 
     // TLS state
@@ -366,32 +319,22 @@ private:
     QSslKey m_sslKey;
 
     // Limits to prevent resource exhaustion
-    static constexpr qint64 MAX_HEADER_SIZE = 64 * 1024;           // 64 KB for headers
-    static constexpr qint64 MAX_SMALL_BODY_SIZE = 1024 * 1024;     // 1 MB kept in memory
-    static constexpr int CONNECTION_TIMEOUT_MS = 300000;           // 5 minute timeout
-    // Ceiling on simultaneously accepted clients. Not a throughput limit — it is
-    // the backstop for an unauthenticated listener bound to QHostAddress::Any and
-    // advertised over mDNS, which anything on the LAN can open a socket to
-    // without sending a byte.
-    //
-    // Counted over LAN clients only (lanClientCount()). The Tailscale Funnel
-    // points at RemoteAccess's loopback listener, never at this port; the Remote
-    // Web Access sockets it hands over are capped apart, so a phone holding the
-    // safe URL cannot take a LAN client's slot.
-    //
-    // 64 is well above real use (a browser opens ~6 per host, plus the
-    // layout/theme/MCP SSE streams, times a few devices) and far below any
-    // descriptor limit.
+    static constexpr qint64 MAX_HEADER_SIZE = 64 * 1024;
+    static constexpr qint64 MAX_SMALL_BODY_SIZE = 1024 * 1024;     // kept in memory
+    static constexpr int CONNECTION_TIMEOUT_MS = 300000;
+    // Backstop for an unauthenticated listener on QHostAddress::Any, advertised over mDNS, that
+    // anything on the LAN can open a socket to without sending a byte. Counts LAN clients only
+    // (lanClientCount()): Remote Web Access sockets are capped apart, so a phone holding the
+    // safe URL cannot take a LAN slot. 64 is well above real use (~6 per browser plus the SSE
+    // streams, times a few devices) and far below any descriptor limit.
     static constexpr int MAX_CONNECTIONS = 64;
     // A few admitted browsers at ~6 connections and a WebSocket each.
     static constexpr int MAX_REMOTE_WEB_CONNECTIONS = 32;
-    static constexpr int KEEPALIVE_TIMEOUT_S = 30;                 // Close idle keep-alive connections after 30s
-    // Deadline for a socket that has sent nothing at all since being accepted.
-    // Deliberately the same as KEEPALIVE_TIMEOUT_S: a browser that pre-connects
-    // and then idles is treated the same before its first request as after its
-    // last one, and it simply reconnects. CONNECTION_TIMEOUT_MS above stays for
-    // anything with a request actually in flight.
+    static constexpr int KEEPALIVE_TIMEOUT_S = 30;
+    // Deadline for a socket that has sent nothing since accept. Same as KEEPALIVE_TIMEOUT_S: a
+    // pre-connected idle browser is treated as after its last request, and it reconnects.
+    // CONNECTION_TIMEOUT_MS covers a request in flight.
     static constexpr int SILENT_TIMEOUT_MS = KEEPALIVE_TIMEOUT_S * 1000;
-    static constexpr int DISCOVERY_PORT = 8889;                    // UDP port for device discovery
-    static constexpr int SESSION_LIFETIME_DAYS = 90;               // Auth session cookie lifetime
+    static constexpr int DISCOVERY_PORT = 8889;                    // UDP
+    static constexpr int SESSION_LIFETIME_DAYS = 90;
 };

@@ -61,14 +61,12 @@ static QByteArray fromBase32(const QString& encoded)
 
 static QString computeTotp(const QByteArray& secret, qint64 counter)
 {
-    // Convert counter to 8-byte big-endian
     QByteArray counterBytes(8, 0);
     for (int i = 7; i >= 0; i--) {
         counterBytes[i] = static_cast<char>(counter & 0xFF);
         counter >>= 8;
     }
 
-    // HMAC-SHA1 using Qt
     QByteArray hmac = QMessageAuthenticationCode::hash(counterBytes, secret, QCryptographicHash::Sha1);
 
     // Dynamic truncation
@@ -96,8 +94,6 @@ static bool validateTotp(const QByteArray& secret, const QString& code)
     return false;
 }
 
-// ─── Helper: extract User-Agent from request ────────────────────────────────
-
 static QString extractUserAgent(const QByteArray& request)
 {
     QString requestStr = QString::fromUtf8(request);
@@ -123,7 +119,7 @@ bool ShotServer::checkRateLimit(const QString& ip)
 {
     auto now = QDateTime::currentDateTimeUtc();
 
-    // Periodic cleanup: evict stale entries to prevent unbounded memory growth
+    // Bound memory growth.
     if (m_loginAttempts.size() > 100) {
         QMutableHashIterator<QString, QPair<int, QDateTime>> cleanup(m_loginAttempts);
         while (cleanup.hasNext()) {
@@ -135,13 +131,12 @@ bool ShotServer::checkRateLimit(const QString& ip)
 
     auto it = m_loginAttempts.find(ip);
     if (it != m_loginAttempts.end()) {
-        // Reset window if older than 60 seconds
         if (it->second.secsTo(now) > 60) {
             it->first = 0;
             it->second = now;
         }
         if (it->first >= 5) {
-            return false;  // Rate limited
+            return false;
         }
         it->first++;
     } else {
@@ -154,7 +149,7 @@ bool ShotServer::checkRateLimit(const QString& ip)
 
 QVariantMap ShotServer::generateTotpSetup()
 {
-    // Generate random 20-byte secret using OS CSPRNG
+    // OS CSPRNG
     QByteArray secretBytes(20, 0);
     QRandomGenerator::system()->fillRange(
         reinterpret_cast<quint32*>(secretBytes.data()),
@@ -182,7 +177,6 @@ bool ShotServer::completeTotpSetup(const QString& secret, const QString& code)
         return false;
     }
 
-    // Store the verified secret
     if (m_settings) {
         m_settings->setValue("webAuth/totpSecret", secret);
         m_settings->sync();
@@ -222,7 +216,6 @@ void ShotServer::handleAuthRoute(QTcpSocket* socket, const QString& method, cons
         handleTotpLogin(socket, body);
     }
     else if (path == "/api/auth/reset" && method == "POST") {
-        // Require valid session to reset
         QByteArray fullRequest = socket->property("fullRequest").toByteArray();
         if (!checkSession(fullRequest)) {
             sendResponse(socket, 401, "application/json", R"({"error":"Unauthorized"})");
@@ -270,7 +263,6 @@ void ShotServer::handleTotpLogin(QTcpSocket* socket, const QByteArray& body)
         return;
     }
 
-    // Validate TOTP
     QString storedSecret = m_settings->value("webAuth/totpSecret").toString();
     QByteArray secretBytes = fromBase32(storedSecret);
 
@@ -284,7 +276,6 @@ void ShotServer::handleTotpLogin(QTcpSocket* socket, const QByteArray& body)
     if (!m_remoteWebClients.contains(socket))
         m_loginAttempts.remove(clientKey);
 
-    // Create session
     QByteArray fullRequest = socket->property("fullRequest").toByteArray();
     QString userAgent = extractUserAgent(fullRequest);
     QString token = createSession(m_sessions, kAuthSessionsKey, userAgent, SESSION_LIFETIME_DAYS);
@@ -300,7 +291,7 @@ void ShotServer::handleTotpLogin(QTcpSocket* socket, const QByteArray& body)
     sendResponse(socket, 200, "application/json", responseBody, extraHeaders);
 }
 
-// ─── Session management (unchanged from WebAuthn version) ───────────────────
+// ─── Session management ─────────────────────────────────────────────────────
 
 QString ShotServer::extractCookie(const QByteArray& request, const QString& cookieName) const
 {
@@ -338,7 +329,6 @@ bool ShotServer::requestSignedIn(const QString& routePath, const QByteArray& req
     if (isSignInRoute(routePath) || !ShotServerWebRoute::iconResource(routePath).isEmpty())
         return true;
 
-    // MCP routes can authenticate via API key (Bearer token) instead of TOTP
     if ((routePath == "/mcp" || routePath.startsWith("/mcp/")) && m_settings) {
         for (const auto& line : QString::fromUtf8(request).split("\r\n")) {
             if (!line.startsWith("Authorization:", Qt::CaseInsensitive))
@@ -408,7 +398,7 @@ void ShotServer::loadSessions(SessionTable& table, const char* settingsKey)
         info.expiry = settings.value("expiry").toDateTime();
         info.userAgent = settings.value("userAgent").toString();
         if (info.expiry > QDateTime::currentDateTimeUtc()) {
-            // Store with hash as key (old plaintext tokens get hashed on next save)
+            // Old plaintext tokens get hashed on next save.
             QString key = (tokenOrHash.length() == 64) ? tokenOrHash : hashToken(tokenOrHash);
             table[key] = info;
         }
@@ -420,7 +410,6 @@ void ShotServer::loadSessions(SessionTable& table, const char* settingsKey)
 void ShotServer::saveSessions(SessionTable& table, const char* settingsKey)
 {
     AppSettings settings;
-    // Clear expired sessions first
     QMutableHashIterator<QString, SessionInfo> it(table);
     while (it.hasNext()) {
         it.next();

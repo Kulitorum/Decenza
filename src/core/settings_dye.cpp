@@ -27,10 +27,6 @@ void SettingsDye::setBagStorage(CoffeeBagStorage* storage)
     if (!m_bagStorage)
         return;
 
-    // Refresh the dye cache whenever the active bag row changes elsewhere
-    // (bag edit dialog, Next Portion, post-shot dose stamp). Our own
-    // write-throughs are skipped in bagUpdated; a reload of the same bag is a
-    // cache refresh, not a switch (m_appliedBagId).
     connect(m_bagStorage, &CoffeeBagStorage::bagReady, this,
             [this](qint64 bagId, const QVariantMap& bag) {
                 if (bagId == m_reviewProtectedBagId) return;
@@ -38,8 +34,7 @@ void SettingsDye::setBagStorage(CoffeeBagStorage* storage)
             });
     connect(m_bagStorage, &CoffeeBagStorage::bagUpdateCommitted, this,
             [this](qint64 bagId, const QVariantMap& bag) {
-                // This event precedes bagUpdateFinished and the scoped caller's
-                // completion, so a host write is visible in SettingsDye before
+                // Precedes bagUpdateFinished, so a host write is visible here before
                 // another client can request a fresh form snapshot.
                 ++m_committedBagUpdateRows[bagId];
                 if (bagId != activeBagId()) return;
@@ -61,17 +56,13 @@ void SettingsDye::setBagStorage(CoffeeBagStorage* storage)
                     if (--published.value() <= 0)
                         m_committedBagUpdateRows.erase(published);
                 }
-                // Only the active bag concerns the dye cache. Gating here keeps
-                // an update to a DIFFERENT bag (a shot-save dose/yield stamp on a
-                // non-active bag, a concurrent edit elsewhere) from spuriously
-                // consuming a pending-self-write token — write-throughs only ever
-                // target the active bag, so a non-active bagUpdated is never our echo.
+                // Write-throughs only target the active bag, so another bag's update
+                // must not consume a pending-self-write token.
                 if (bagId != activeBagId())
                     return;
-                // Skip the refresh for our own write-throughs — the dye cache
-                // is already the source of those values; re-reading per
-                // keystroke would just churn. (requestUpdateBag always emits
-                // bagUpdated, success or fail, so the token is always consumed.)
+                // Our own write-through: the cache already holds those values.
+                // (requestUpdateBag always emits, success or fail, so the token is
+                // always consumed.)
                 if (m_pendingSelfWrites > 0) {
                     m_pendingSelfWrites--;
                     // A refused edit left the bag as it was: show its row again.
@@ -110,7 +101,7 @@ QString SettingsDye::dyeEffectiveGrinder() const
         return (dyeGrinderBrand().trimmed() + QLatin1Char(' ') + model).trimmed();
     const QString name = m_dyeEquipmentName.trimmed();
     if (!name.isEmpty())
-        return name;   // package named like a grinder (e.g. "eureka Mignon")
+        return name;
     return QString();
 }
 
@@ -119,7 +110,6 @@ void SettingsDye::applyBagRow(qint64 bagId, const QVariantMap& bag)
     if (bagId != activeBagId())
         return;
     if (bag.isEmpty()) {
-        // Active bag vanished (deleted row / failed migration map).
         DIAG_WARN(APP, "SettingsDye") << "active bag" << bagId << "not found - clearing selection";
         m_keepFieldsOnNextApply = false;
         setActiveBagId(-1);
@@ -127,8 +117,6 @@ void SettingsDye::applyBagRow(qint64 bagId, const QVariantMap& bag)
     }
     if (m_keepFieldsOnNextApply) {
         m_keepFieldsOnNextApply = false;
-        // The bean is the bag's current values (bean-values); only the session
-        // fields are kept.
         applyBagBean(bag);
         const QString frozen = bag.value("frozenDate").toString();
         const QString defrost = bag.value("defrostDate").toString();
@@ -142,8 +130,7 @@ void SettingsDye::applyBagRow(qint64 bagId, const QVariantMap& bag)
             m_activeBagOpenedDate = opened;
             emit activeBagChanged();
         }
-        // The caller owns what applies to the session (recipe activation must
-        // not have the bag's spec re-armed over the recipe's); only caches follow.
+        // Recipe activation must not have the bag's spec re-armed over the recipe's.
         refreshBagCaches(bag);
         m_appliedBagId = activeBagId();
         return;
@@ -159,18 +146,15 @@ void SettingsDye::setEquipmentStorage(EquipmentStorage* storage)
     if (!m_equipmentStorage)
         return;
 
-    // The active package is the source of truth for grinder identity; resolve it
-    // here and refresh the display cache whenever it arrives or changes.
     connect(m_equipmentStorage, &EquipmentStorage::packageReady, this,
             [this](qint64 packageId, const QVariantMap& pkg) {
                 if (packageId != activeEquipmentId())
                     return;
-                applyEquipmentIdentity(pkg);  // empty pkg (not found) clears it
+                applyEquipmentIdentity(pkg);  // empty (not found) clears it
             });
     connect(m_equipmentStorage, &EquipmentStorage::packagesChanged, this,
             [this]() {
-                // An edit to the active package (incl. a copy-on-write that left
-                // its identity in place) — re-resolve the current selection.
+                // Includes a copy-on-write that left the active id in place.
                 const qint64 id = activeEquipmentId();
                 if (id > 0)
                     m_equipmentStorage->requestPackage(id);
@@ -180,17 +164,13 @@ void SettingsDye::setEquipmentStorage(EquipmentStorage* storage)
         m_equipmentStorage->requestPackage(activeEquipmentId());
 }
 
-// Refresh the grinder-identity display cache from a resolved package map (from
-// EquipmentStorage). Display-only: the setters update the cache + QSettings
-// mirror, never the bag.
+// Display-only: never writes to the bag.
 void SettingsDye::applyEquipmentIdentity(const QVariantMap& pkg)
 {
     setDyeGrinderBrand(pkg.value("grinderBrand").toString());
     setDyeGrinderModel(pkg.value("grinderModel").toString());
     setDyeGrinderBurrs(pkg.value("grinderBurrs").toString());
 
-    // The package's display name (user-editable label; defaults to "{brand}
-    // {model}"). Surfaced so UI shows the package name, not the grinder identity.
     QString name = pkg.value("name").toString().trimmed();
     if (name.isEmpty())
         name = (dyeGrinderBrand().trimmed() + QLatin1Char(' ') + dyeGrinderModel().trimmed()).trimmed();
@@ -202,7 +182,6 @@ void SettingsDye::applyEquipmentIdentity(const QVariantMap& pkg)
     applyBasketAndPuckPrep(pkg);
 }
 
-// Basket brand/model are empty when the package has no basket.
 void SettingsDye::applyBasketAndPuckPrep(const QVariantMap& pkg)
 {
     const QString basketBrand = pkg.value("basketBrand").toString();
@@ -288,13 +267,10 @@ QString SettingsDye::dyeGrinderBrand() const {
     return m_dyeGrinderBrandCache;
 }
 
-// Grinder identity (brand/model/burrs) is RESOLVED from the active equipment
-// package (add-equipment-packages), not stored on the bag. These setters update
-// the display cache (+ a QSettings mirror for correct cold-start before the
-// package resolves) and emit — they do NOT write through to the bag. The cache
-// is refreshed from the package by applyEquipmentIdentity() whenever the active
-// package changes; callers wanting to *change* identity go through the equipment
-// package (switchToEquipment / equipment action=update), not these setters.
+// Grinder identity is RESOLVED from the active equipment package
+// (add-equipment-packages). The QSettings mirror is for cold start before the
+// package resolves; there is no bag write-through. To CHANGE identity, go through
+// the package (switchToEquipment / equipment action=update).
 void SettingsDye::setDyeGrinderBrand(const QString& value) {
     if (dyeGrinderBrand() != value) {
         m_dyeGrinderBrandCache = value;
@@ -338,8 +314,7 @@ void SettingsDye::setDyeGrinderSetting(const QString& value) {
     if (dyeGrinderSetting() != value) {
         m_dyeGrinderSettingCache = value;
         m_settings.setValue("dye/grinderSetting", value);
-        // The active package remembers its last dial; recipes are stamped
-        // independently by MainController.
+        // Recipes are stamped independently by MainController.
         writeThroughToActivePackage("lastGrindSetting", value);
         emit dyeGrinderSettingChanged();
     }
@@ -368,11 +343,10 @@ void SettingsDye::setActiveEquipmentId(qint64 id) {
         return;
     m_settings.setValue("dye/activeEquipmentId", id);
     emit activeEquipmentIdChanged();
-    // Resolve the package to refresh the grinder-identity display cache.
     if (id > 0 && m_equipmentStorage)
         m_equipmentStorage->requestPackage(id);   // -> packageReady -> applyEquipmentIdentity
     else if (id <= 0)
-        applyEquipmentIdentity({});               // no equipment -> clear identity
+        applyEquipmentIdentity({});
 }
 
 void SettingsDye::switchToEquipment(const QVariantMap& pkg) {
@@ -380,18 +354,12 @@ void SettingsDye::switchToEquipment(const QVariantMap& pkg) {
     if (id <= 0)
         return;
     setActiveEquipmentId(id);
-    // Apply the package's grinder identity to the display cache. The setters
-    // cache in QSettings only (no bag write-through); identity is owned by the
-    // equipment package and re-resolved from it on activeEquipmentId changes.
     setDyeGrinderBrand(pkg.value("grinderBrand").toString());
     setDyeGrinderModel(pkg.value("grinderModel").toString());
     setDyeGrinderBurrs(pkg.value("grinderBurrs").toString());
-    // Apply the package's last dial — grinder-scoped memory, never blank, editable.
     setDyeGrinderSetting(pkg.value("lastGrindSetting").toString());
     setDyeGrinderRpm(pkg.value("lastRpm").toInt());
-    // Refresh the basket display cache immediately (the async packageReady ->
-    // applyEquipmentIdentity will re-confirm it). The picker's pkg map carries the
-    // resolved basket identity from EquipmentPackageView::toVariantMap.
+    // Now, rather than waiting for the async packageReady to re-confirm it.
     applyBasketAndPuckPrep(pkg);
     if (m_equipmentStorage)
         m_equipmentStorage->requestTouchLastUsed(id);
@@ -426,29 +394,19 @@ QString SettingsDye::stepFromParsed(const GrinderAliases::GrinderEntry& entry,
                                     double linear, const QString& current,
                                     double deltaUnits, int decimals) {
     const double stepped = linear + deltaUnits;
-    // Below-zero candidates are skipped only on click-indexed (Compound)
-    // grinders, keyed on the grinder's registry notation — NOT the current
-    // value's written form — because a negative linear position is meaningless
-    // there however it is written ("2.5" on a Mignon still skips). A
-    // plain-numeric grinder can be a stepless collar whose zero is a user-set
-    // calibration reference (Niche Zero), where dialling finer than zero is a
-    // real operation, so negatives pass through.
+    // Keyed on the registry notation, NOT the current value's written form ("2.5" on a
+    // Mignon still skips). A stepless collar's zero is a user-set reference (Niche Zero),
+    // so plain-numeric negatives pass through.
     if (stepped < 0.0 && entry.notation == GrinderAliases::SettingNotation::Compound)
-        return QString();  // below the click-indexed dial floor → skip this row
+        return QString();
 
-    // Compound rotation ("a+b") renders in its own notation (rev/position
-    // carry-borrow). We gate on the CURRENT value actually being compound: a
-    // compound-notation grinder whose setting is recorded as a plain number
-    // (parseGrinderSetting accepts that — some Mignon users log "0.5") keeps the
-    // numeric form instead of being re-notated to "0+0.5".
+    // Gated on the CURRENT value being compound: some Mignon users log "0.5", which must
+    // not be re-notated to "0+0.5".
     if (entry.notation == GrinderAliases::SettingNotation::Compound
         && current.contains(QLatin1Char('+')))
         return GrinderAliases::formatGrinderSetting(entry, stepped);
 
-    // Plain-numeric: honor the caller's step precision (the grind widget passes
-    // the decimals of its history-derived step, up to 2), not
-    // formatGrinderSetting's fixed single decimal, then strip trailing zeros to
-    // match the display convention.
+    // The caller's step precision, not formatGrinderSetting's fixed single decimal.
     const int d = qBound(0, decimals, 3);
     QString s = QString::number(stepped, 'f', d);
     if (s.contains(QLatin1Char('.'))) {
@@ -458,19 +416,9 @@ QString SettingsDye::stepFromParsed(const GrinderAliases::GrinderEntry& entry,
     return s;
 }
 
-// One call for a whole wheel, instead of one per row.
-//
-// GrindRowSource.grindRowsFor() builds 801 candidates (grindWindowSteps: 400)
-// and every one crossed into C++ to re-resolve the same grinder and re-parse the
-// same current value. The QML profiler measured that loop at 186 ms over 8020
-// calls across ten opens — 63% of the picker's whole open — and a memo on the
-// registry lookup did not touch it, because the cost is the 801 crossings and
-// their argument marshalling, not the work behind them. Measured again after
-// memoizing the decimal count inside the loop: no change. The only thing that
-// helps is not making the calls.
-//
-// The empty strings are kept: the caller distinguishes "the catalog declined
-// this row" from "the catalog produced a value" and falls back per row.
+// One call for a whole wheel: one call per row (801 candidates) measured 186 ms over
+// 8020 calls across ten opens in the QML profiler, 63% of the picker's open, and the
+// cost was the crossings themselves, not the lookup.
 QStringList SettingsDye::stepGrinderSettingRange(const QString& brand, const QString& model,
                                                  const QString& current, double stepUnits,
                                                  int fromN, int toN, int decimals) const {
@@ -482,9 +430,7 @@ QStringList SettingsDye::stepGrinderSettingRange(const QString& brand, const QSt
     const GrinderAliases::GrinderEntry* entry = GrinderAliases::findEntry(brand, model);
     const std::optional<double> linear =
         entry ? GrinderAliases::parseGrinderSetting(*entry, current) : std::optional<double>{};
-    // A custom grinder or an unparseable value declines every row. Fill rather
-    // than return short: the caller indexes by n and a shorter list would
-    // silently shift the window.
+    // Fill rather than return short: the caller indexes by n.
     if (!entry || !linear) {
         for (int n = fromN; n <= toN; ++n)
             out.append(QString());
@@ -520,15 +466,9 @@ void SettingsDye::setDyeBeanWeight(double value) {
         m_dyeBeanWeightCache = value;
         m_settings.setValue("dye/beanWeight", value);
         writeThroughToBag("doseWeightG", value);
-        // The write-through makes this the bag's dose, so the ladder's cache
-        // has to follow it (dose-source-precedence). Without this a bag that
-        // started with no dose would keep reading as an empty rung after the
-        // user dialed one, and a later profile load would overwrite it.
-        //
-        // The condition MIRRORS writeThroughToBag's, m_bagStorage included: the
-        // cache may only claim the bag owns a dose that was actually persisted
-        // to its row. Skipped while applying a bag — there the cache is set
-        // from the row itself.
+        // The bag dose cache follows the write-through, or a later profile load would
+        // overwrite it. The condition MIRRORS
+        // writeThroughToBag's: the cache may only claim a dose actually persisted.
         if (!m_applyingBag && m_bagStorage && bagIdIsSet(activeBagId())) {
             m_activeBagDoseG = value > 0 ? value : 0;
             m_activeBagDoseResolved = true;
@@ -546,9 +486,8 @@ void SettingsDye::setDyeDrinkWeight(double value) {
     if (!qFuzzyCompare(1.0 + dyeDrinkWeight(), 1.0 + value)) {
         m_dyeDrinkWeightCache = value;
         m_settings.setValue("dye/drinkWeight", value);
-        // dyeDrinkWeight is the recorded drink weight (DYE metadata), not the
-        // bag's yield spec — the session anchor lives in Settings.brew and
-        // reaches the bag only through Update Bag. No write-through.
+        // Not the bag's yield spec, so no write-through: that reaches the bag only
+        // through Update Bag.
         emit dyeDrinkWeightChanged();
     }
 }
@@ -576,7 +515,6 @@ void SettingsDye::setDyeDrinkEy(double value) {
 }
 
 QString SettingsDye::dyeShotNotes() const {
-    // Try new key first, fall back to old key for backward compatibility
     QString notes = m_settings.value("dye/shotNotes", "").toString();
     if (notes.isEmpty()) {
         notes = m_settings.value("dye/espressoNotes", "").toString();
@@ -587,10 +525,7 @@ QString SettingsDye::dyeShotNotes() const {
 void SettingsDye::setDyeShotNotes(const QString& value) {
     if (dyeShotNotes() != value) {
         m_settings.setValue("dye/shotNotes", value);
-        // When the user clears notes, also remove the legacy key — otherwise
-        // the getter's fallback would resurrect old notes from `dye/espressoNotes`.
-        // For non-empty writes the new key shadows the old one in the getter, so
-        // the legacy key is harmless dead data until the user clears notes.
+        // Or the getter's fallback would resurrect the old notes.
         if (value.isEmpty()) {
             m_settings.remove("dye/espressoNotes");
         }
@@ -645,18 +580,15 @@ void SettingsDye::setActiveRecipeId(int recipeId) {
     if (activeRecipeId() == recipeId)
         return;
     m_settings.setValue("dye/activeRecipeId", recipeId);
-    // A different recipe is a different rung: drop the previous one's dose, and
-    // mark the rung unresolved until whoever read the row calls
-    // setActiveRecipe(). Deactivation (id <= 0) resolves immediately — "no
-    // recipe" needs no row to confirm it.
+    // Unresolved until whoever read the row calls setActiveRecipe(). "No recipe" needs
+    // no row to confirm it.
     m_activeRecipeDoseG = 0;
     m_activeRecipeDoseResolved = recipeId <= 0;
     emit activeRecipeIdChanged();
 }
 
 void SettingsDye::setActiveRecipe(int recipeId, double doseG) {
-    // Id first — setActiveRecipeId clears the dose on any change, so setting it
-    // afterwards is what keeps the pair consistent in both orders of arrival.
+    // Id first: setActiveRecipeId clears the dose on any change.
     setActiveRecipeId(recipeId);
     if (recipeId <= 0)
         return;
@@ -665,8 +597,6 @@ void SettingsDye::setActiveRecipe(int recipeId, double doseG) {
 }
 
 bool SettingsDye::doseLadderResolved() const {
-    // Only a rung that is actually SET needs its row: an unset id supplies
-    // nothing, so there is nothing to wait for.
     if (bagIdIsSet(activeBagId()) && !m_activeBagDoseResolved)
         return false;
     if (activeRecipeId() > 0 && !m_activeRecipeDoseResolved)
@@ -675,13 +605,8 @@ bool SettingsDye::doseLadderResolved() const {
 }
 
 SettingsDye::DoseOwner SettingsDye::doseOwner() const {
-    // recipe → bag → profile. A source holding no dose is SKIPPED, not read as
-    // zero: a grind-only recipe or a never-dialed bag must not strand the dose
-    // on a rung that has nothing to supply.
-    //
-    // Callers that WRITE off this answer must also check doseLadderResolved() —
-    // an unresolved rung reads as empty here, which is indistinguishable from a
-    // source that genuinely designs no dose.
+    // A source holding no dose is SKIPPED, not read as zero. Callers that WRITE off this
+    // answer must also check doseLadderResolved(): an unresolved rung reads as empty.
     if (activeRecipeId() > 0 && m_activeRecipeDoseG > 0)
         return DoseOwner::Recipe;
     if (bagIdIsSet(activeBagId()) && m_activeBagDoseG > 0)
@@ -689,8 +614,7 @@ SettingsDye::DoseOwner SettingsDye::doseOwner() const {
     return DoseOwner::Profile;
 }
 
-// Auto-load recipe (recipe-auto-load). Mutual exclusion with
-// SettingsApp::autoLoadProfileFilename is wired in Settings, not here.
+// Auto-load recipe (recipe-auto-load)
 
 int SettingsDye::autoLoadRecipeId() const {
     return m_settings.value("dye/autoLoadRecipeId", -1).toInt();
@@ -716,16 +640,15 @@ void SettingsDye::setActiveBagId(int bagId) {
     emit activeBagIdChanged();
 
     if (!bagIdIsSet(bagId)) {
-        // No bag selected: bean identity goes silent. Grinder/dose globals
-        // stay — the physical grinder didn't change.
+        // Grinder and dose stay: the physical grinder didn't change.
         applyBagBean({});
         m_activeBagFrozenDate.clear();
         m_activeBagDefrostDate.clear();
         m_activeBagStorageHint.clear();
         m_activeBagOpenedDate.clear();
-        m_activeBagYieldValue = 0;      // no bag → no yield spec
+        m_activeBagYieldValue = 0;
         m_activeBagYieldMode = QStringLiteral("none");
-        m_activeBagDoseG = 0;           // no bag → no rung, and nothing to wait for
+        m_activeBagDoseG = 0;
         m_activeBagDoseResolved = true;
         m_appliedBagId = -1;
         emit activeBagYieldSpecChanged();
@@ -733,23 +656,18 @@ void SettingsDye::setActiveBagId(int bagId) {
         return;
     }
 
-    // A different bag is a different rung: drop the previous one's dose and
-    // hold the ladder unanswerable until this bag's row lands
-    // (dose-source-precedence). Without this, the window between selecting a
-    // bag and its bagReady reads as "the bag designs no dose" — and a profile
-    // load in that window writes its own dose straight through onto the new
-    // bag's stored doseWeightG.
+    // Unanswerable until this bag's row lands, or a profile load in the window writes its
+    // own dose straight through onto the new bag's stored doseWeightG.
     m_activeBagDoseG = 0;
     m_activeBagDoseResolved = false;
-    // A switch was requested: the next row to land applies as one, even if it
-    // is the previously applied bag's (A -> B -> A before B's row arrives) or
-    // a keep-fields read is still in flight.
+    // The next row applies as a switch even if it is the previous bag's (A -> B -> A
+    // before B's row arrives) or a keep-fields read is in flight.
     m_appliedBagId = -1;
     m_keepFieldsOnNextApply = false;
 
     if (m_bagStorage) {
-        flushBagWrites();  // a read of a bag with pending fields must see them
-        m_bagStorage->requestBag(bagId);     // applies via bagReady
+        flushBagWrites();  // the read must see them
+        m_bagStorage->requestBag(bagId);
         m_bagStorage->requestTouchLastUsed(bagId);
     }
 }
@@ -761,16 +679,15 @@ void SettingsDye::setActiveBagKeepFields(int bagId)
     m_reviewProtectedBagId = -1;
     m_reviewProtectedBag.clear();
     if (!bagIdIsSet(bagId)) {
-        // Caller is about to set its own field values — just drop the bag
-        // link without the identity-clearing that setActiveBagId(-1) does.
+        // No identity-clearing: the caller is about to set its own values.
         m_settings.setValue("dye/activeBagId", -1);
         m_activeBagFrozenDate.clear();
         m_activeBagDefrostDate.clear();
         m_activeBagStorageHint.clear();
         m_activeBagOpenedDate.clear();
-        m_activeBagYieldValue = 0;      // no bag → no yield spec
+        m_activeBagYieldValue = 0;
         m_activeBagYieldMode = QStringLiteral("none");
-        m_activeBagDoseG = 0;           // no bag → no rung, and nothing to wait for
+        m_activeBagDoseG = 0;
         m_activeBagDoseResolved = true;
         m_appliedBagId = -1;
         emit activeBagYieldSpecChanged();
@@ -787,7 +704,7 @@ void SettingsDye::setActiveBagKeepFields(int bagId)
     if (m_bagStorage) {
         m_keepFieldsOnNextApply = true;
         flushBagWrites();  // see setActiveBagId
-        m_bagStorage->requestBag(bagId);     // lifecycle-only via bagReady
+        m_bagStorage->requestBag(bagId);
         m_bagStorage->requestTouchLastUsed(bagId);
     }
 }
@@ -854,7 +771,6 @@ bool SettingsDye::applyShotReviewPatch(const QVariantMap& patch, const QVariantM
         emit activeBagYieldSpecChanged();
     }
     if (bagId > 0) {
-        // The commit carried any bean correction to the bag: show its row.
         applyBagBean(committedBag);
     } else {
         // No bag: a typed bean, placed when the next shot is saved.
@@ -877,28 +793,19 @@ bool SettingsDye::applyShotReviewPatch(const QVariantMap& patch, const QVariantM
 
 void SettingsDye::applyActiveBag(const QVariantMap& bag)
 {
-    // Same-bag reload = cache refresh, not a switch (m_appliedBagId).
     const bool bagChanged = m_appliedBagId != activeBagId();
     m_appliedBagId = activeBagId();
 
-    // Guard suppresses the setters' write-through — these values just came
-    // FROM the bag.
     m_applyingBag = true;
 
-    // Bean identity always follows the bag, including empties — an absent
-    // roast date displays as silence, not as the previous bean's date.
+    // Including empties: an absent roast date must not show the previous bean's.
     applyBagBean(bag);
 
     // Caches first: doseOwner() below reads the dose rung.
     refreshBagCaches(bag);
-    // Applying the bag's dose is gated on no recipe supplying one — the
-    // dose-source-precedence ladder, the same gate coffee-bag-model already
-    // put on the bag's yield spec. Without it, an external edit to the active
-    // bag (the bag dialog, Next Portion, a post-shot stamp) re-enters here via
-    // bagReady and writes the bag's dose over the active recipe's — and since
-    // dyeBeanWeightChanged stamps the recipe, that overwrites the recipe's
-    // stored doseG too. m_applyingBag suppresses the write-through to the bag,
-    // not the stamp.
+    // Otherwise an external bag edit writes the bag's dose over the recipe's, and since
+    // dyeBeanWeightChanged stamps the recipe (m_applyingBag does not suppress that), over
+    // its stored doseG too.
     if (m_activeBagDoseG > 0 && doseOwner() != DoseOwner::Recipe)
         setDyeBeanWeight(m_activeBagDoseG);
 
@@ -917,18 +824,13 @@ void SettingsDye::applyActiveBag(const QVariantMap& bag)
         emit activeBagChanged();
     }
 
-    // The bag's yield spec drives the session anchor (Settings.brew), not the
-    // DYE drink weight — only on a switch, and after the switch's
-    // clear-to-profile reset. MainController gates it on no recipe being
-    // active (recipe outranks bag). mode "none" → the profile default stands.
+    // Drives the session anchor (Settings.brew), not the DYE drink weight.
     if (bagChanged)
         emit activeBagYieldSpecApplied(m_activeBagYieldValue, m_activeBagYieldMode);
 }
 
-// The bag's yield spec and dose rung, cached whether or not the row is
-// APPLIED: the baseline ladders, Update Bag's enable-gate and doseOwner() read
-// them, so a keep-fields load or a same-bag reload that declines to write must
-// still not leave them describing the previous row.
+// Whether or not the row is APPLIED: a keep-fields load or same-bag reload must still
+// not leave these describing the previous row.
 void SettingsDye::refreshBagCaches(const QVariantMap& bag)
 {
     m_activeBagYieldValue = bag.value("yieldValue", 0.0).toDouble();
@@ -941,9 +843,7 @@ void SettingsDye::refreshBagCaches(const QVariantMap& bag)
     m_activeBagDoseResolved = true;
 }
 
-// The one place the bean changes without a bag edit, so the bean never says
-// something the bag does not (bean-values): `bag` is the active bag's row, or
-// empty when there is none. The setters always write through.
+// `bag` is the active bag's row, or empty when there is none.
 void SettingsDye::applyBagBean(const QVariantMap& bag)
 {
     struct BeanField { const char* setting; const char* bagKey; void (SettingsDye::*changed)(); };
@@ -982,9 +882,8 @@ void SettingsDye::queueBagWrite(const QString& field, const QVariant& value)
         flushBagWrites();
     if (m_pendingBagFields.isEmpty()) {
         m_pendingBagId = bagId;
-        // Counted now, not at the flush: an echo of another writer's edit that
-        // lands first is then skipped instead of re-applying the row without
-        // these fields.
+        // Counted now, not at the flush, so an earlier echo of another writer's edit is
+        // skipped instead of re-applying the row without these fields.
         m_pendingSelfWrites++;
     }
     m_pendingBagFields.insert(field, value);

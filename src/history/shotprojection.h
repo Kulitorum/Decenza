@@ -1,19 +1,9 @@
 #pragma once
 
-// ShotProjection — typed value-type representation of a fully-loaded ShotRecord.
-//
-// Replaces the stringly-typed QVariantMap that ShotHistoryStorage::convertShotRecord
-// used to return. Field access through Q_PROPERTYs gives compile-time safety on the
-// C++ side (`shot.finalWeightG` instead of `shot["finalWeightG"].toDouble()`) while
-// QML continues to read fields by name (`shotData.finalWeightG`) because the QML
-// engine surfaces Q_PROPERTYs of a Q_GADGET as JS properties — the access syntax is
-// identical to the previous QVariantMap shape.
-//
-// Field names match the legacy QVariantMap keys exactly so QML, MCP JSON, and any
-// QVariantMap-flavoured consumers (Object.assign in QML, exporter pipeline) stay
-// compatible. toVariantMap()/toJsonObject() are provided for the few consumers
-// that still need a map (web HTML rendering, JSON serialisation for MCP, the
-// visualizer.coffee uploader's JSON builder).
+// C++ reads typed fields; QML reads them by name, since the engine surfaces a
+// Q_GADGET's Q_PROPERTYs as JS properties. Field names are the map keys that
+// toVariantMap()/toJsonObject() emit for consumers that need a map (web HTML
+// rendering, MCP JSON, the visualizer.coffee uploader).
 
 #include <QMetaType>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -75,8 +65,7 @@ class ShotProjection {
     Q_PROPERTY(QString grinderSetting MEMBER grinderSetting)
     Q_PROPERTY(qlonglong rpm MEMBER rpm)
     Q_PROPERTY(bool rpmCapable MEMBER rpmCapable)
-    // The shot's equipment package id (add-equipment-packages) — exposed so the
-    // shot editor can re-point a shot to a different package; 0 = none.
+    // Exposed so the shot editor can re-point a shot to a different package.
     Q_PROPERTY(qlonglong equipmentId MEMBER equipmentId)
     // "" = current/none, "older" = superseded by a newer package, "retired" =
     // out of inventory with no successor (add-equipment-packages 4b.7).
@@ -111,9 +100,7 @@ class ShotProjection {
     Q_PROPERTY(QString beanBaseJson MEMBER beanBaseJson)
     // Coffee bag snapshot (bean-bag-inventory): the bag this shot was pulled
     // with and the beans' freeze lifecycle at shot time (ISO dates, "" = unset).
-    // "No bag" sentinel is bagId <= 0 (default -1; the DB read maps NULL to -1)
-    // — see bagIdIsSet() in bagid.h for the canonical rule; hasBag() is the
-    // ShotProjection-typed form.
+    // "No bag" sentinel is bagId <= 0 (default -1) — see bagIdIsSet() in bagid.h.
     Q_PROPERTY(qint64 bagId MEMBER bagId)
     Q_PROPERTY(QString frozenDate MEMBER frozenDate)
     Q_PROPERTY(QString defrostDate MEMBER defrostDate)
@@ -165,11 +152,8 @@ class ShotProjection {
     Q_PROPERTY(QVariantList weight MEMBER weight)
     Q_PROPERTY(QVariantList weightFlowRate MEMBER weightFlowRate)
 
-    // summaryLines, detectorResults, phaseSummaries, phases stay loosely typed:
-    // they are nested structures or free-form lists that are themselves passed
-    // through to QML / MCP without per-field reads. Promoting them to sub-gadgets
-    // would multiply the migration surface without adding compile-time safety to
-    // any current consumer site.
+    // Loosely typed: nested structures passed through to QML / MCP without
+    // per-field reads in C++.
     Q_PROPERTY(QVariantList summaryLines MEMBER summaryLines)
     Q_PROPERTY(QVariantMap detectorResults MEMBER detectorResults)
     Q_PROPERTY(QVariantMap portalAnalysis MEMBER portalAnalysis)
@@ -204,8 +188,8 @@ public:
     // Derived from this shot's grinder identity, independent of active inventory.
     bool rpmCapable = false;
     qint64 equipmentId = 0;  // FK -> equipment_packages.id (add-equipment-packages); 0 = none
-    QString equipmentState;  // "", "older", or "retired" (add-equipment-packages 4b.7)
-    QString equipmentName;   // package display name (default "{brand} {model}")
+    QString equipmentState;
+    QString equipmentName;
     double drinkTdsPct = 0.0;
     double drinkTdsTempC = 0.0;
     double drinkEyPct = 0.0;
@@ -218,9 +202,9 @@ public:
     QString debugLog;
     double temperatureOverrideC = 0.0;
     double targetWeightG = 0.0;
-    QString yieldMode;             // add-yield-ratio-anchor: "none"|"absolute"|"ratio"
-    double yieldAnchorValue = 0.0; // grams (absolute) or dose multiplier (ratio)
-    double flowCalibration = 0.0;  // multiplier the shot poured under; 0 = not recorded
+    QString yieldMode;
+    double yieldAnchorValue = 0.0;
+    double flowCalibration = 0.0;
     QString stoppedBy;  // #1161: "weight"|"volume"|"manual"|"profileEnd"|""
     QString profileJson;
     QString profileKbId;
@@ -228,11 +212,9 @@ public:
     // to by SHAPE. Empty for a title match (its own name said so, nothing to
     // explain), a miss, or an ambiguous shape (no single entry to name).
     //
-    // Derived at load, never persisted. Distinct from the catalog's
-    // ProfileInfo::kbDerivedFrom, which answers the same question about
-    // whatever profile currently bears this shot's title — the two diverge the
-    // moment the user edits or deletes that profile, and only this one names
-    // the entry the shot's badges were actually computed under.
+    // Derived at load, never persisted. Distinct from ProfileInfo::kbDerivedFrom,
+    // which describes whatever profile currently bears this title: the two
+    // diverge once that profile is edited or deleted.
     QString profileKbDerivedFrom;
     // Compact-JSON linked-bean snapshot ("" = unlinked) — Visualizer canonical
     // or Bean Base sourced; see ShotRecord::beanBaseJson.
@@ -284,65 +266,38 @@ public:
     QVariant phaseSummaries;
     QVariantList phases;
 
-    // True when this projection holds a real shot (id != 0). convertShotRecord()
-    // returns a default-constructed ShotProjection on lookup failure; isValid()
-    // is the cheapest reliable way to detect that.
+    // convertShotRecord() returns a default-constructed projection on lookup failure.
     bool isValid() const { return id != 0; }
 
-    // Human-readable equipment package, e.g. "Niche Zero / Decent 18g Ridged".
-    // Empty when the shot has no package. The advisor scopes and keys on
-    // equipmentId; this is what a person reads for the same thing.
+    // e.g. "Niche Zero / Decent 18g Ridged"; empty when the shot has no package.
     Q_INVOKABLE QString equipmentLabel() const;
 
-    // "Is this shot linked to a coffee bag?" — the ShotProjection-typed form of
-    // the shared bagIdIsSet() predicate. Q_INVOKABLE so QML can ask the same.
     Q_INVOKABLE bool hasBag() const { return bagIdIsSet(bagId); }
 
-    // Build the legacy QVariantMap shape — same keys, same nested types as the
-    // pre-Q_GADGET convertShotRecord() return value. Callers: toJsonObject()
-    // (delegates here), tests, and QML. Direct C++ consumers in the shot-list
-    // HTML page and visualizer exporter read fields off the typed projection
-    // instead.
-    //
-    // Q_INVOKABLE because QML needs a PLAIN-JS copy of a shot it can then edit,
-    // and cannot make one itself: `Object.assign({}, shot)` and spread copy own
+    // Q_INVOKABLE because QML needs a PLAIN-JS copy of a shot it can edit and
+    // cannot make one itself: `Object.assign({}, shot)` and spread copy own
     // properties, while a gadget's Q_PROPERTYs are accessors on the prototype,
-    // so enumeration silently returns almost nothing. PostShotReviewPage
-    // answered that with a hand-written field whitelist, which is a second
-    // declaration of this function's body in another language — it fell behind
-    // twice (recipeId, then the whole equipment package, which keyed every
-    // conversation opened from that page to the unpackaged pool). One list.
+    // so enumeration silently returns almost nothing. Keep this the one field
+    // list; a QML whitelist copy drops fields as they are added.
     Q_INVOKABLE QVariantMap toVariantMap() const;
 
-    // QJsonObject form for MCP (shots_get_detail, shots_compare). Internally
-    // delegates to QJsonObject::fromVariantMap(toVariantMap()).
     QJsonObject toJsonObject() const;
 
-    // Build a ShotProjection from the legacy QVariantMap shape (or any JS
-    // object QML hands across a Q_INVOKABLE boundary). Used by Q_INVOKABLE
-    // methods that take `const ShotProjection&`: a registered QMetaType
-    // converter (see registerMetaTypeConverters() called once at startup)
-    // routes QVariantMap → ShotProjection through this method, so QML callers
-    // passing a JS object — including the plain-JS clone produced by
-    // PostShotReviewPage's clonePersistedShot (used in onShotBadgesUpdated and
-    // saveEditedShot) — still satisfy the parameter.
+    // Also backs the registered QVariantMap → ShotProjection converter
+    // (registerMetaTypeConverters()); invokables still go through coerce(),
+    // since that converter is unreliable on QML argument binding.
     static ShotProjection fromVariantMap(const QVariantMap& map);
 
-    // Coerce a QVariant arg (from a Q_INVOKABLE taking `const QVariant&`) into a
-    // ShotProjection, accepting BOTH shapes QML may hand across the boundary:
-    //   - a genuine ShotProjection gadget (e.g. the raw shotReady() wrapper), or
-    //   - a plain JS object → QVariantMap (e.g. PostShotReviewPage's
-    //     clonePersistedShot result after a badge update / metadata edit).
-    // The registered QVariantMap→ShotProjection metatype converter does NOT
-    // reliably engage on the Qt 6.11 QML→C++ invokable argument-binding path
-    // (it throws "Could not convert argument from [object Object] to
-    // ShotProjection"), so invokables that may receive an edited/cloned shot
-    // take `const QVariant&` and coerce here instead. Same approach as
-    // AIManager's coerceShot() (#1298).
+    // Accepts either a ShotProjection gadget or a plain JS object (e.g.
+    // PostShotReviewPage's clonePersistedShot result). The registered
+    // QVariantMap→ShotProjection converter does NOT reliably engage on the
+    // Qt 6.11 QML→C++ invokable argument-binding path ("Could not convert
+    // argument from [object Object] to ShotProjection"), so invokables that
+    // may receive an edited/cloned shot take `const QVariant&` and coerce here.
+    // Same approach as AIManager's coerceShot() (#1298).
     static ShotProjection coerce(const QVariant& v);
 
-    // Register the QVariantMap → ShotProjection converter. Call once at
-    // application startup (main.cpp). Idempotent across calls.
+    // Call once at application startup (main.cpp). Idempotent.
     static void registerMetaTypeConverters();
 };
 

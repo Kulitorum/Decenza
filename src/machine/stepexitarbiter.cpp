@@ -9,7 +9,7 @@ FrameExitCondition FrameExitCondition::fromExitFields(bool exitIf, const QString
                                                       double flowOver, double flowUnder)
 {
     if (!exitIf)
-        return {};  // no firmware exit on this frame
+        return {};
 
     if (exitType == QLatin1String("pressure_over"))
         return {Kind::PressureOver, pressureOver};
@@ -20,9 +20,7 @@ FrameExitCondition FrameExitCondition::fromExitFields(bool exitIf, const QString
     if (exitType == QLatin1String("flow_under"))
         return {Kind::FlowUnder, flowUnder};
 
-    // "weight" is an app-side exit (handled separately), so it correctly maps to
-    // None here. Anything else with exitIf set is unexpected — log it, since it
-    // silently disables the double-skip guard for that frame.
+    // "weight" is app-side. Anything else silently disables the double-skip guard.
     if (exitType != QLatin1String("weight")) {
         DIAG_WARN(SHOT, "StepExitArbiter") << "exitIf set with unrecognized exitType"
                    << exitType << "— frame treated as weight-only (no arbitration)";
@@ -35,7 +33,6 @@ StepExitArbiter::Verdict StepExitArbiter::evaluate(int profileFrame,
                                                    double currentPressure,
                                                    double currentFlow)
 {
-    // Non-actionable firmware exit (e.g. pressure-over 0) — treat as weight-only.
     if (!exit.isActionable()) {
         return Verdict::Fire;
     }
@@ -49,7 +46,6 @@ StepExitArbiter::Verdict StepExitArbiter::evaluate(int profileFrame,
 
     const double distance = std::abs(exit.value - sensorValue);
 
-    // Far from the firmware threshold — no race risk, fire now.
     if (distance > window) {
         m_deferrals.remove(profileFrame);
         DIAG_DEBUG(SHOT, "StepExitArbiter") << "frame" << profileFrame
@@ -58,7 +54,6 @@ StepExitArbiter::Verdict StepExitArbiter::evaluate(int profileFrame,
         return Verdict::Fire;
     }
 
-    // Near the firmware threshold — track deferral.
     DeferralState& deferral = m_deferrals[profileFrame];
     deferral.record(sensorValue);
 
@@ -99,7 +94,7 @@ void StepExitArbiter::reset()
 bool StepExitArbiter::DeferralState::isTrending(bool exitIsOver) const
 {
     if (readings.size() < 2)
-        return true;  // first sample: assume trending toward firmware exit
+        return true;
     for (qsizetype i = readings.size() - 1; i >= 1; --i) {
         const double prev = readings[i - 1];
         const double curr = readings[i];

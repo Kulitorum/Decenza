@@ -52,13 +52,12 @@ public:
     // with linkFinished, Cancelled if unlink() interrupts it.
     Q_INVOKABLE void link(const QString& email, const QString& password);
     Q_INVOKABLE void unlink();
-    // Returns the existing single-use authenticated account redirect to the
-    // requesting UI. The request ID is echoed so remote callers can route the
-    // URL only to the tab that initiated it.
+    // The request ID is echoed so remote callers route the single-use URL only
+    // to the tab that asked for it.
     void requestAccountUrl(const QString& requestId);
 
-    // Sets the Basic Authorization header. Returns false unless the account is
-    // Linked (not when the server has refused the stored credentials).
+    // False unless the account is Linked (not once the server has refused the
+    // stored credentials).
     bool applyAuth(QNetworkRequest& request) const;
     // Any authenticated call that gets HTTP 401 reports it here.
     void reportAuthFailure();

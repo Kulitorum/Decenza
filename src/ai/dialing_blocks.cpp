@@ -42,8 +42,8 @@ using ShotComparison::effectiveTargetWeightG;
 
 namespace {
 
-// Dial-in inputs only: the bean and setup already reach the payload as each shot's
-// identity overrides, and repeating them here said every such change twice.
+// Dial-in inputs only: the bean and setup already reach the payload as each
+// shot's identity overrides.
 QJsonObject changeFromPrev(const ShotProjection& prev, const ShotProjection& curr,
                            const QMap<QString, double>& prevMetrics,
                            const QMap<QString, double>& currMetrics)
@@ -52,10 +52,6 @@ QJsonObject changeFromPrev(const ShotProjection& prev, const ShotProjection& cur
                                        ShotComparison::PairInputs::DialIn);
 }
 
-// Per-shot serializer for dialInSessions. Identity/lifecycle overrides come
-// from the per-session `hoistSessionContext` output; per-shot entries emit
-// the identity and storage-lifecycle fields only when they differ from the
-// session context (otherwise the field is hoisted and absent here).
 QJsonObject shotToJson(const ShotProjection& shot,
                        const DialingHelpers::ShotIdentity& override,
                        const QStringList& unrecorded)
@@ -66,22 +62,15 @@ QJsonObject shotToJson(const ShotProjection& shot,
     h["doseG"] = shot.doseWeightG;
     h["yieldG"] = shot.finalWeightG;
     h["durationSec"] = shot.durationSec;
-    // #1158 (`pourControl`) and #1164 finding #3 (`profileName`,
-    // `targetWeightG`, `temperatureOverrideC`): these are NOT emitted here.
-    // A dial-in session is almost always one profile at one target weight
-    // and temperature, so repeating them on every shot is pure bloat.
+    // `pourControl` (#1158), `profileName`, `targetWeightG` and
+    // `temperatureOverrideC` (#1164 finding #3) are NOT emitted here:
     // buildDialInSessionsBlock hoists each to the session `context` when
-    // every shot in the session shares it (the common case → zero per-shot
-    // repetition) and emits a per-shot field only when a session genuinely
-    // mixes the value. Same dedup discipline as the grinder/bean identity
-    // hoist above.
+    // uniform and adds it per shot only when a session mixes the value.
     h["enjoyment0to100"] = shot.enjoyment0to100 > 0
         ? QJsonValue(shot.enjoyment0to100)
         : QJsonValue(QJsonValue::Null);
     h["grinderSetting"] = shot.grinderSetting;
-    // RPM is the second half of the dial-in for variable-RPM grinders and is
-    // shot-variable like grinderSetting — so it belongs on the per-shot entry,
-    // never the hoisted session context. Sparse: non-RPM shots omit it.
+    // RPM is shot-variable like grinderSetting, so it is never hoisted.
     if (shot.rpm > 0)
         h["rpm"] = shot.rpm;
     // Only what differs from the session context; see hoistSessionContext.
@@ -93,20 +82,14 @@ QJsonObject shotToJson(const ShotProjection& shot,
     if (const int age = DialingHelpers::shotRestAgeDays(shot); age >= 0)
         h["restAgeDays"] = age;
     h["notes"] = shot.espressoNotes;
-    // Structured taste taps (add-ai-taste-intake): emitted per history shot so
-    // the advisor can see how a prior shot tasted (e.g. "last time you tapped
-    // sour, you went finer and it balanced"). "" = untapped → omitted.
     if (!shot.tasteBalance.isEmpty())
         h["tasteBalance"] = shot.tasteBalance;
     if (!shot.tasteBody.isEmpty())
         h["tasteBody"] = shot.tasteBody;
-    // #1161: why the shot ended. stoppedBy varies shot-to-shot (a session
-    // can mix a SAW shot and a manually-aborted one), so it is NOT hoisted
-    // — emit per-shot. Omit the common "profileEnd"/"" (no signal: the AI
-    // falls back to yield-vs-targetWeightG there) to keep the payload lean
-    // (#1164 discipline). Emit the meaningful ones so the AI knows whether
-    // the yield was pinned ("weight"/"volume") or user-chosen and NOT
-    // dial-in diagnostic ("manual").
+    // Why the shot ended (#1161). Varies shot-to-shot, so never hoisted.
+    // "profileEnd"/"" carry no signal and are omitted (#1164); the rest say
+    // whether the yield was pinned ("weight"/"volume") or user-chosen and
+    // not dial-in diagnostic ("manual").
     if (shot.stoppedBy == QStringLiteral("manual")
         || shot.stoppedBy == QStringLiteral("weight")
         || shot.stoppedBy == QStringLiteral("volume"))
@@ -129,17 +112,14 @@ AdvisorContextBlocks buildAdvisorContextBlocks(
     AdvisorContextBlocks out;
     if (!shot.isValid()) return out;
 
-    // One scope for every block. Built from the SHOT's package, not the active
-    // one — the shot is what the advice is about, and the two differ the moment
+    // Built from the SHOT's package, not the active one: they differ the moment
     // a user swaps gear between pulling and asking.
     const AdviceScope scope(shot.equipmentId);
 
     bool historyQueryRan = false;
     out.dialInSessions = buildDialInSessionsBlock(
         db, shot.profileKbId, scope, resolvedShotId, historyLimit, &historyQueryRan);
-    // Say so when the query ran and matched nothing. Not when it failed: an
-    // error is not evidence of an empty history, and the two arrive here as the
-    // same empty array.
+    // A failed query and an empty history arrive as the same empty array.
     if (out.dialInSessions.isEmpty() && historyQueryRan)
         out.noDialInHistory = buildNoDialInHistoryBlock(shot);
     out.bestRecentShot = buildBestRecentShotBlock(
@@ -171,11 +151,10 @@ QJsonObject buildNoDialInHistoryBlock(const ShotProjection& shot)
         DialingHelpers::equipmentSetToJson(DialingHelpers::identityFromShot(shot));
     if (!equipment.isEmpty())
         block["equipment"] = equipment;
-    // What the query ACTUALLY filtered on: profile family and equipment
-    // package. There is no bean predicate in it (shothistorystorage_queries.cpp
-    // — `profile_kb_id = ?` plus the scope), and naming the bean here would
-    // invite the model to read `matchedShotCount: 0` as "never pulled this bean
-    // on this gear", which the data does not say.
+    // What the query ACTUALLY filtered on. There is no bean predicate
+    // (shothistorystorage_queries.cpp: `profile_kb_id = ?` plus the scope), so
+    // naming the bean would let the model read `matchedShotCount: 0` as "never
+    // pulled this bean on this gear".
     block["matchedOn"] = QStringLiteral(
         "profile family and equipment package — grinder, basket and puck prep together");
     block["instruction"] = QStringLiteral(
@@ -197,9 +176,7 @@ QJsonArray buildDialInSessionsBlock(QSqlDatabase& db,
 {
     QJsonArray sessions;
     if (queryRan) *queryRan = false;
-    // No profile identity is not "the query matched nothing" — nothing was
-    // asked. Leaving queryRan false keeps the caller from stating an absence it
-    // did not establish.
+    // No profile identity means nothing was asked, so queryRan stays false.
     if (profileKbId.isEmpty()) return sessions;
 
     QVariantList history = ShotHistoryStorage::loadRecentShotsByKbIdStatic(
@@ -217,8 +194,7 @@ QJsonArray buildDialInSessionsBlock(QSqlDatabase& db,
     const auto sessionIndices = DialingHelpers::groupSessions(timestamps);
 
     for (const auto& indices : sessionIndices) {
-        // Reverse indices to ASC within the session so changeFromPrev
-        // reads "older -> newer" — matching how the user iterates.
+        // ASC within the session so changeFromPrev reads "older -> newer".
         QList<ShotProjection> ordered;
         ordered.reserve(indices.size());
         for (qsizetype i = indices.size() - 1; i >= 0; --i)
@@ -231,13 +207,10 @@ QJsonArray buildDialInSessionsBlock(QSqlDatabase& db,
         const DialingHelpers::HoistedSession hoisted =
             DialingHelpers::hoistSessionContext(identities);
 
-        // Issue #1158: pour control mode per shot, from each shot's own
-        // profile steps. Hoist to session context when uniform (the common
-        // case — a session is usually one profile), emit per-shot only
-        // when a session mixes flow/pressure variants of the same kbId
-        // family (e.g. D-Flow/Q vs Damian's LM Leva). "" (no usable
-        // steps) breaks uniformity so we never assert a value we
-        // didn't derive.
+        // Pour control mode per shot (#1158). A session can mix flow/pressure
+        // variants of one kbId family (e.g. D-Flow/Q vs Damian's LM Leva).
+        // "" (no usable steps) breaks uniformity, so we never assert a value
+        // we didn't derive.
         QStringList pourControls;
         pourControls.reserve(ordered.size());
         for (const ShotProjection& s : ordered)
@@ -247,13 +220,8 @@ QJsonArray buildDialInSessionsBlock(QSqlDatabase& db,
             && std::all_of(pourControls.cbegin(), pourControls.cend(),
                            [&](const QString& p){ return p == pourControls.first(); });
 
-        // #1164 finding #3: same hoist discipline for profileName /
-        // targetWeightG / temperatureOverrideC. A dial-in session is almost
-        // always one profile at one target weight and temperature, so these
-        // repeated identically on every shot. Hoist to session context when
-        // uniform; emit per-shot only when a session genuinely mixes them.
-        // "" / 0 means "not set" and breaks uniformity, so we never hoist a
-        // value that doesn't apply to every shot in the session.
+        // Same hoist for profileName / targetWeightG / temperatureOverrideC
+        // (#1164 finding #3). "" / 0 means "not set" and breaks uniformity.
         QStringList profileNames;
         QList<double> targetWeights;
         QList<double> tempOverrides;
@@ -278,7 +246,6 @@ QJsonArray buildDialInSessionsBlock(QSqlDatabase& db,
             && std::all_of(tempOverrides.cbegin(), tempOverrides.cend(),
                            [&](double t){ return t == tempOverrides.first(); });
 
-        // Each shot's metrics once, not once per pair it sits in.
         QList<QMap<QString, double>> metrics;
         metrics.reserve(ordered.size());
         for (const ShotProjection& s : ordered) metrics << ShotComparison::metricsFor(s);
@@ -304,12 +271,8 @@ QJsonArray buildDialInSessionsBlock(QSqlDatabase& db,
         }
 
         QJsonObject contextObj = DialingHelpers::identityToJson(hoisted.context);
-        // Issue #1158: hoisted pour control mode — one field for the
-        // whole session instead of repeating it on every shot.
         if (pourControlUniform)
             contextObj["pourControl"] = pourControls.first();
-        // #1164 finding #3: hoisted profile / target weight / temperature
-        // override — one field per session instead of one per shot.
         if (profileNameUniform)
             contextObj["profileName"] = profileNames.first();
         if (targetWeightUniform)
@@ -342,10 +305,6 @@ QJsonObject buildBestRecentShotBlock(QSqlDatabase& db,
         QDateTime::currentSecsSinceEpoch()
         - kBestRecentShotWindowDays * 24 * 3600;
     QSqlQuery bestQ(db);
-    // Highest user-rated shot in the 90-day window for this profile.
-    // Falls back to nothing when the user has no rated shots — the
-    // elicitation paths (the rating slider, conversational capture) keep
-    // this pool populated.
     bestQ.prepare(
         QStringLiteral("SELECT id FROM shots "
                        "WHERE profile_kb_id = ? AND enjoyment > 0 "
@@ -362,7 +321,7 @@ QJsonObject buildBestRecentShotBlock(QSqlDatabase& db,
                    << bestQ.lastError().text() << "kbId=" << profileKbId;
         return QJsonObject();
     }
-    if (!bestQ.next()) return QJsonObject();   // no rated shot in window — documented omission
+    if (!bestQ.next()) return QJsonObject();
 
     const qint64 bestId = bestQ.value(0).toLongLong();
     ShotRecord bestRecord = ShotHistoryStorage::loadShotRecordStatic(db, bestId, nullptr, Q_FUNC_INFO);
@@ -376,30 +335,27 @@ QJsonObject buildBestRecentShotBlock(QSqlDatabase& db,
     b["doseG"] = best.doseWeightG;
     b["yieldG"] = best.finalWeightG;
     b["durationSec"] = best.durationSec;
-    // Issue #1158: same control-mode + stop-at-weight provenance as the
-    // dialInSessions entries, so the LLM applies the stop-at-weight rule when
-    // anchoring on the best shot instead of treating its yield/duration
-    // as a dial-in target.
+    // Same control-mode + stop-at-weight provenance as dialInSessions (#1158),
+    // so the LLM does not treat the anchor's yield/duration as a dial-in target.
     const QString bestPourControl = DialingBlocks::pourControlFromProfileJson(best.profileJson);
     if (!bestPourControl.isEmpty())
         b["pourControl"] = bestPourControl;
     if (best.targetWeightG > 0)
         b["targetWeightG"] = best.targetWeightG;
-    // #1161: surface why the anchor shot ended (same sparse-emit rule as
-    // shotToJson). A "manual" best shot's yield is user-chosen, so the AI
-    // should not treat it as a yield target to reproduce.
+    // Why the anchor ended (#1161), same sparse rule as shotToJson. A "manual"
+    // shot's yield is user-chosen, not a target to reproduce.
     if (best.stoppedBy == QStringLiteral("manual")
         || best.stoppedBy == QStringLiteral("weight")
         || best.stoppedBy == QStringLiteral("volume"))
         b["stoppedBy"] = best.stoppedBy;
     b["grinderSetting"] = best.grinderSetting;
     if (best.rpm > 0)
-        b["rpm"] = best.rpm;  // RPM half of the anchor's dial-in (sparse)
+        b["rpm"] = best.rpm;
     b["grinderModel"] = best.grinderModel;
     b["beanBrand"] = best.beanBrand;
     b["beanType"] = best.beanType;
     // The anchor's own bean state, so the AI can tell whether its beans were at a
-    // comparable age: its roast, storage dates and rest age at the time.
+    // comparable age.
     if (!best.roastDate.isEmpty())
         b["roastDate"] = best.roastDate;
     if (const int age = DialingHelpers::shotRestAgeDays(best); age >= 0)
@@ -415,7 +371,6 @@ QJsonObject buildBestRecentShotBlock(QSqlDatabase& db,
     if (!best.openedDate.isEmpty())
         b["openedDate"] = best.openedDate;
     b["notes"] = best.espressoNotes;
-    // Structured taste taps (add-ai-taste-intake) on the best-rated anchor shot.
     if (!best.tasteBalance.isEmpty())
         b["tasteBalance"] = best.tasteBalance;
     if (!best.tasteBody.isEmpty())
@@ -476,15 +431,11 @@ QJsonObject buildGrinderContextBlock(QSqlDatabase& db,
         grinderCtx["observedMinSetting"] = primary.minSetting;
         grinderCtx["observedMaxSetting"] = primary.maxSetting;
     }
-    // Noise-filtered typical dial increment. Emitted whenever ≥2 distinct
-    // numeric settings yielded a step (deriveGrindStep), independent of the
-    // min/max range gate above — a mixed-notation grinder can still have a
+    // Noise-filtered typical dial increment (deriveGrindStep). Independent of
+    // the range gate above: a mixed-notation grinder can still have a
     // meaningful numeric step.
     if (primary.stepSize > 0)
         grinderCtx["stepSize"] = primary.stepSize;
-    // RPM axis (variable-RPM grinders): the observed RPMs, their range, and the
-    // noise-filtered typical RPM step — the RPM counterpart of the fields above.
-    // Sparse: absent entirely for grinders with no recorded RPM history.
     if (!primary.rpmsObserved.isEmpty()) {
         QJsonArray rpmArr;
         for (int r : primary.rpmsObserved)
@@ -510,11 +461,8 @@ QJsonObject buildSawPredictionBlock(Settings* settings,
                                     ProfileManager* profileManager,
                                     const ShotProjection& currentShot)
 {
-    // Gate order: cheapest pure-shot gates first, then null-pointer guards,
-    // then the Settings/ProfileManager-dependent gates. Putting the
-    // pointer guards first would let a non-espresso or no-flow shot
-    // short-circuit on a different reason than its name implies and make
-    // gate-coverage tests confusingly entangled.
+    // Gate order is the header's: pointer guards first would let a
+    // non-espresso or no-flow shot short-circuit on the wrong reason.
     const QString bevType = currentShot.beverageType.isEmpty()
         ? QStringLiteral("espresso") : currentShot.beverageType;
     if (bevType.compare(QStringLiteral("espresso"), Qt::CaseInsensitive) != 0)
@@ -526,11 +474,10 @@ QJsonObject buildSawPredictionBlock(Settings* settings,
 
     if (!settings || !profileManager) return QJsonObject();
 
-    // Deliberately NOT settings->scaleType(). That is the saved primary, which is not
-    // necessarily the scale serving the shot path, and reading it here made the advisor
-    // report drip/tier/sample-count for a pool the learner was not training — invisible
-    // from the advisor's own output. Empty asks SettingsCalibration to resolve, which is
-    // the same answer the learner, the Calibration tab and the MCP reset tool all get.
+    // NOT settings->scaleType(): that is the saved primary, not necessarily the
+    // scale serving the shot path, so it names a pool the learner is not
+    // training. This is the answer the learner, the Calibration tab and the MCP
+    // reset tool all get.
     const QString scaleType = settings->calibration()->currentScaleType();
     const QString profileFilename = profileManager->baseProfileName();
     if (scaleType.isEmpty() || profileFilename.isEmpty()) return QJsonObject();
@@ -548,20 +495,17 @@ QJsonObject buildSawPredictionBlock(Settings* settings,
         settings->calibration()->perProfileSawHistory(profileFilename, scaleType, basketKey).size();
 
     QJsonObject sawPrediction;
-    // The pool this prediction came out of, which is the setup loaded NOW and
-    // not necessarily the one the shot was pulled on — the learner trains the
-    // active pool, and shots record no scale to key a historical one by. Named
-    // as a setup rather than left as bare `basket`/`scaleType` fields beside the
-    // shot's own data: on a review of an older shot those read as the shot's,
-    // and an advisor repeated the wrong basket back to the user.
+    // The pool this prediction came out of: the setup loaded NOW, not
+    // necessarily the shot's (shots record no scale to key a historical pool
+    // by). Grouped as a setup because bare `basket`/`scaleType` fields read as
+    // the shot's own, and an advisor repeated the wrong basket to the user.
     QJsonObject appliesTo;
     appliesTo["profileFilename"] = profileFilename;
     appliesTo["scaleType"] = scaleType;
     appliesTo["basket"] = basketKey;
-    // Flagged rather than left for the reader to diff: when the shot in hand ran
-    // on other gear or another profile, the drip figure below is not about it.
-    // Only where the comparison is honest — the pool keys on a profile FILENAME
-    // and the shot stores a title, so the profile check compares the two titles.
+    // When the shot ran on other gear or another profile, the drip figure below
+    // is not about it. The pool keys on a profile FILENAME and the shot stores a
+    // title, so the profile check compares titles.
     const QString shotBasketKey =
         SettingsCalibration::sawBasketKey(currentShot.basketBrand, currentShot.basketModel);
     if (!shotBasketKey.isEmpty() && shotBasketKey != basketKey)
@@ -589,24 +533,15 @@ QJsonObject buildSawPredictionBlock(Settings* settings,
     return sawPrediction;
 }
 
-// buildCurrentBeanBlock is defined inline in the header so test binaries
-// that link only `shotsummarizer.cpp` don't drag in this TU's DB-dependent
-// block builders (loadShotRecordStatic et al.).
-
-// ---------------------------------------------------------------------
-// recentAdvice block (issue #1053) — closed-loop coaching attribution.
-// ---------------------------------------------------------------------
+// --- recentAdvice block (#1053) ---
 
 namespace {
 
-// Adherence tolerance. Grinder matches as exact string OR numerically
-// within ±0.25 of a step (covers quarter-step grinder click rounding).
-// The "no movement" failure mode — recommendation 4.75, prior 5.0,
-// actual 5.0 — is caught by the prior-movement guard inside
-// grinderMatches, NOT by tightening this tolerance. Dose tolerance is
-// ±0.3g — tighter than measurement noise but wider than the user's
-// typical scale precision. Yield-target tolerance is ±0.5g, so a target
-// derived from a ratio (ratio × dose) still matches its rounded recommendation.
+// Adherence tolerances. Grinder: exact string OR within ±0.25 (quarter-step
+// click rounding); the "no movement" case (recommendation 4.75, prior 5.0,
+// actual 5.0) is caught by grinderMatches' prior-movement guard, NOT by
+// tightening this. Dose ±0.3g. Yield target ±0.5g, so a ratio-derived target
+// still matches its rounded recommendation.
 using ShotComparison::kGrinderStepTolerance;
 using ShotComparison::kDoseToleranceG;
 using ShotComparison::kYieldToleranceG;
@@ -621,29 +556,18 @@ enum class RecommendationKind {
     Unscoreable,  // something was asked for, but not in a form we can check
 };
 
-// Classify `structuredNext.grinderSetting`.
+// Models do write prose here ("a touch coarser than 9", GPT-5.6 Terra and
+// GPT-5.4 mini, observed live 2026-07-30), and prose cannot be scored.
 //
-// Models do write prose here — "a touch coarser than 9" (GPT-5.6 Terra),
-// "slightly coarser than 9" (GPT-5.4 mini), observed live 2026-07-30 — and
-// prose matches no recorded setting, so it cannot be scored either way.
-//
-// Two traps this has to avoid, both found in review of the first attempt:
-//
-//   1. Whitespace does NOT mean prose. Compound notation writes "1 + 4" as
-//      readily as "1+4", and every Eureka Mignon and 1Zpresso entry in the
-//      catalog uses it. Rejecting on any space silently stopped scoring all of
-//      them. GrinderAliases::looksLikeSetting() is the shared authority for the
-//      syntax, and grinderMatches() compares through the same header so the
-//      gate and the comparator agree on what a setting is.
-//   2. The JSON type is not guaranteed. The schema says string, but a model may
-//      emit `"grinderSetting": 4.75` unquoted, and QJsonValue::toString()
-//      returns an EMPTY QString for a non-string type
-//      (qtbase/src/corelib/serialization/qjsonvalue.cpp:776 — "If type() is not
-//      String, a null QString will be returned"). Read as empty that reads as
-//      "no grind change", and grinderMatches() returns true on its isEmpty()
-//      early-out — scoring a recommendation nobody can check as fully followed.
-//      classifyPositiveNumberField()/classifyStringField() apply the same rule
-//      to the other axes; see the note there about rpm having failed open.
+//   1. Whitespace does NOT mean prose: every Eureka Mignon and 1Zpresso entry
+//      uses compound notation, written "1 + 4" as readily as "1+4".
+//      GrinderAliases::looksLikeSetting() is the shared authority for the
+//      syntax, and grinderMatches() compares through the same header.
+//   2. The JSON type is not guaranteed. A model may emit an unquoted
+//      `"grinderSetting": 4.75`, and QJsonValue::toString() returns a null
+//      QString for a non-string (qtbase/src/corelib/serialization/qjsonvalue.cpp:776).
+//      Read as "no grind change", grinderMatches()' isEmpty() early-out would
+//      score it as followed.
 RecommendationKind classifyGrinderRecommendation(const QJsonObject& sn,
                                                  QString& outRecommended)
 {
@@ -674,17 +598,10 @@ RecommendationKind classifyGrinderRecommendation(const QJsonObject& sn,
     return RecommendationKind::Scoreable;
 }
 
-// Classify a structuredNext field that must be a POSITIVE NUMBER (rpm, doseG,
-// targetWeightG).
-//
-// Same hazard as grinderSetting and it must be handled the same way, because
-// the first version of this guard fixed only grinderSetting and left rpm
-// failing OPEN: QJsonValue::toInt() returns 0 for a JSON string ("rpm":
-// "1400"), for null, and for a model that writes 0 meaning "unchanged" (the
-// schema says OMIT when unchanged, and models violate the schema — that is
-// why any of this exists). rpmMatches() then treated <= 0 as a free match, so
-// a malformed rpm scored "followed": "the experiment ran". Fail closed to
-// Unscoreable instead.
+// rpm, doseG, targetWeightG. QJsonValue::toInt() returns 0 for a JSON string ("rpm":
+// "1400"), for null, and for a model that writes 0 meaning "unchanged" against
+// the schema's OMIT; read as 0, a malformed value scored "followed". Fail
+// closed to Unscoreable.
 RecommendationKind classifyPositiveNumberField(const QJsonObject& sn, const char* key,
                                                double& outValue)
 {
@@ -709,8 +626,6 @@ RecommendationKind classifyPositiveNumberField(const QJsonObject& sn, const char
     return RecommendationKind::Scoreable;
 }
 
-// Classify a structuredNext field that must be a NON-EMPTY STRING
-// (profileTitle).
 RecommendationKind classifyStringField(const QJsonObject& sn, const char* key,
                                        QString& outValue)
 {
@@ -732,19 +647,13 @@ RecommendationKind classifyStringField(const QJsonObject& sn, const char* key,
     return RecommendationKind::Scoreable;
 }
 
-// Match `actual` against `recommended` for adherence purposes. Also
-// guard against "the user kept the prior shot's setting" registering
-// as followed when the recommendation happens to be within tolerance
-// of the prior — a no-movement shot is NOT "followed" even when the
-// recommendation was close to where the user already was.
+// A no-movement
+// shot is NOT "followed" even when the recommendation was within tolerance of
+// where the user already was.
 //
-// Comparison goes through GrinderAliases so it accepts every form
-// looksLikeSetting() admits. It previously used a bare QString::toDouble(),
-// which rejects trailing text — so a recommended "23.5" against a recorded
-// "23.5 1400rpm" (the variable-RPM annotation cohort) and a recommended
-// "1 + 4" against a recorded "1+4" both scored "ignored" despite the user
-// having dialled exactly what was asked. Widening the gate without widening
-// the comparator is what made that possible.
+// Compares through GrinderAliases so it accepts every form looksLikeSetting()
+// admits: a recommended "23.5" against a recorded "23.5 1400rpm", or "1 + 4"
+// against "1+4", is a match.
 bool grinderMatches(const QString& recommendedRaw, const QString& actualRaw,
                      const QString& priorRaw)
 {
@@ -769,22 +678,14 @@ bool grinderMatches(const QString& recommendedRaw, const QString& actualRaw,
     const std::optional<double> p = GrinderAliases::leadingDialNumber(prior);
     if (!r || !a) return false;
     if (std::abs(*r - *a) > kGrinderStepTolerance + 1e-9) return false;
-    // If the user didn't move from the prior setting, this is NOT
-    // adherence — they ignored the recommendation, even though the
-    // prior happens to be close to the recommended value.
+    // No movement from the prior is NOT adherence.
     if (p && std::abs(*a - *p) <= kGrinderStepTolerance + 1e-9 && !qFuzzyCompare(*a, *r))
         return false;
     return true;
 }
 
-// RPM adherence: matched when the actual RPM lands within tolerance of the
-// recommended RPM AND the user actually moved from the prior RPM (same
-// no-movement guard as grinderMatches). RPM dials are coarse, so a ±25 RPM
-// window absorbs rounding without rewarding a shot that ignored the advice.
-//
-// `recommended` is guaranteed positive by classifyPositiveNumberField(); the
-// guard below is defence in depth, and returns FALSE rather than the free
-// match it used to give.
+// RPM dials are coarse, so a ±25 RPM window absorbs rounding without rewarding
+// a shot that ignored the advice.
 bool rpmMatches(int recommended, int actual, int prior)
 {
     if (recommended <= 0) return false;
@@ -795,40 +696,26 @@ bool rpmMatches(int recommended, int actual, int prior)
     return true;
 }
 
-// Did the user change the setup between the prior shot and this one?
+// Only for the ranges-only case, where the implicit instruction is "repeat
+// this shot": any deliberate change means the predicted repeat did not happen.
 //
-// Only for the ranges-only case, where nothing was recommended and the
-// implicit instruction is "repeat this shot, here is what I predict". Any
-// deliberate change means the predicted repeat did not happen.
+// Adherence tolerances, so scale noise and RPM rounding do not read as a
+// decision. A field needs evidence on BOTH sides: an unrecorded dose or RPM is
+// missing data, not a change.
 //
-// Tolerances are the same ones adherence scoring uses elsewhere, so scale
-// noise and RPM rounding do not read as a decision. Every field requires
-// evidence on BOTH sides before it can report a change: an unrecorded dose or
-// an unrecorded RPM is missing data, and treating it as a change would flip
-// long-settled turns to "ignored" on nothing.
-//
-// The PROFILE is deliberately not compared. buildRecentAdviceBlock only pairs
-// shots that share `profile_kb_id` — the prior is skipped when its kb id does
-// not match, and the follow-up is selected `WHERE profile_kb_id = ?` — so both
-// shots are always on the same profile by construction. Comparing the stored
-// `profileName` on top of that cannot detect a profile switch (there is none
-// to detect); it can only fire when the snapshot titles differ for the SAME
-// profile, which means the user renamed it between the two shots. A rename is
-// not a setup change, so that check was false-positive-only and is gone.
+// The PROFILE is not compared: buildRecentAdviceBlock only pairs shots that
+// share `profile_kb_id`, so a differing `profileName` can only be a rename.
 bool setupChangedFromPrior(const ShotProjection& prior, const ShotProjection& actual)
 {
-    // Grind uses the adherence tolerance, not the comparison's exact rule: a
-    // quarter-step difference is click rounding to this question.
+    // Grind uses the adherence tolerance: a quarter-step is click rounding here.
     const ShotComparison::InputDiff d = ShotComparison::diffInputs(prior, actual);
     return !ShotComparison::sameGrinderSetting(prior.grinderSetting, actual.grinderSetting)
         || d.changed(QStringLiteral("rpm"))
         || d.changed(QStringLiteral("doseG")) || d.changed(QStringLiteral("targetYieldG"));
 }
 
-// A recommended number counts as followed when the actual shot landed within
-// tolerance of it AND something moved — the same no-movement guard as
-// grinderMatches, so a recommendation that equals where the user already was
-// does not score a free "followed".
+// Same no-movement guard as grinderMatches: a recommendation that equals where
+// the user already was does not score a free "followed".
 bool numberMatches(double recommended, double actual, double prior, double tolerance)
 {
     const bool inTolerance = std::abs(recommended - actual) <= tolerance + 1e-9;
@@ -845,11 +732,8 @@ QString computeAdherence(const QJsonObject& sn, const ShotProjection& actual,
     int matched = 0;
     int total = 0;
 
-    // EVERY field goes through a classify step, and the outcome is folded in
-    // here rather than at each call site. That uniformity is the point: the
-    // first version of this guard classified grinderSetting only, and rpm went
-    // on failing open — the same bug, one field over. A fifth field added
-    // below without a classify step should look obviously wrong.
+    // EVERY field goes through a classify step, folded in here, so a new field
+    // added below without one looks obviously wrong.
     const auto fold = [&](RecommendationKind kind, auto&& scoreIt) {
         switch (kind) {
         case RecommendationKind::None:
@@ -897,33 +781,21 @@ QString computeAdherence(const QJsonObject& sn, const ShotProjection& actual,
 
     QString recommendedProfile;
     fold(classifyStringField(sn, "profileTitle", recommendedProfile), [&] {
-        // ShotProjection stores profile_name (the title); structuredNext
-        // recommends a profileTitle so both ends use the same identifier.
+        // ShotProjection's profile_name is the title, matching profileTitle.
         return recommendedProfile == actual.profileName
             && recommendedProfile != prior.profileName;
     });
     if (!anyRecommendation) {
-        // Ranges-only: no parameter changes were requested, so the implicit
-        // instruction is "run this again, here is the range I expect". That
-        // IS an experiment, and "followed" tells the model it ran.
-        //
-        // So a repeat on the same setup is "followed", but a shot the user
-        // regrinded or redosed is "ignored" — the prediction was made about a
-        // shot that never happened. Returning "followed" there made the model
-        // REVISE DIRECTION ("the experiment ran and failed", per the prompt)
-        // on an outcome its prediction never covered. Same false-"followed"
-        // class the unscoreable guard below prevents; this was the one path
-        // still exempt from it.
+        // Ranges-only: the implicit instruction is "run this again". A repeat
+        // is "followed"; a regrind or redose is "ignored", since "followed"
+        // makes the model REVISE DIRECTION on an outcome its prediction never
+        // covered.
         if (setupChangedFromPrior(prior, actual))
             return QStringLiteral("ignored");
         return QStringLiteral("followed");
     }
     // Something was recommended in a form we cannot check, so we cannot claim
-    // the experiment ran. This must NOT fall through to the ranges-only
-    // "followed" above: the system prompt reads "followed" as "the experiment
-    // ran" and tells the model to revise direction or commit harder on that
-    // basis, when in fact the user may have changed nothing. "unclear" is the
-    // conservative verdict and has its own instruction in the prompt.
+    // the experiment ran. "unclear" has its own instruction in the prompt.
     if (anyUnscoreable) return QStringLiteral("unclear");
     if (matched == total) return QStringLiteral("followed");
     if (matched == 0) return QStringLiteral("ignored");
@@ -945,40 +817,29 @@ QJsonObject computeOutcomeInPredictedRange(const QJsonObject& sn,
     out["duration"] = inRange(actual.durationSec,
         sn.value("expectedDurationSec").toArray());
 
-    // Average flow during pour, in ml/s. ShotProjection doesn't carry a
-    // peak/main flow rate field — computing one would require parsing
-    // the samples blob, which is too expensive for an attribution path.
-    // The model's expectedFlowMlPerSec is realistically targeting average
-    // pour flow; use yield/duration as a defensible proxy.
+    // Average pour flow as yield/duration: a main-flow figure would mean
+    // parsing the samples blob, too expensive for an attribution path.
     const double avgFlow = actual.durationSec > 0
         ? (actual.finalWeightG / actual.durationSec)
         : 0.0;
     out["flow"] = inRange(avgFlow,
         sn.value("expectedFlowMlPerSec").toArray());
 
-    // Pressure: only emit when expectedPeakPressureBar was on the prior
-    // turn AND we have peak-pressure data for the actual shot. The latter
-    // is currently not on ShotProjection, so we omit `pressure` for now —
-    // the spec was tightened to OPTIONAL precisely so this expensive
-    // path can be filled in by a future change.
+    // `pressure` is omitted: ShotProjection carries no peak pressure, and the
+    // spec makes it OPTIONAL.
     return out;
 }
 
-// Build a one-sentence summary derived from a structuredNext block, used
-// when the model omitted `reasoning` for some reason (older saved
-// conversations, off-spec providers).
+// For when the model omitted `reasoning` (older saved conversations, off-spec
+// providers).
 QString synthesizeRecommendationSummary(const QJsonObject& sn)
 {
     const StructuredNextSummary s = summarizeStructuredNext(sn);
     QString head = s.predictedParts.isEmpty()
         ? QStringLiteral("Hold settings")
         : QStringLiteral("Try ") + s.predictedParts.join(QStringLiteral(", "));
-    // Preserve the original both-or-nothing gate: only state an "expect"
-    // window when BOTH duration and flow are present together, not from a
-    // single asymmetric range — summarizeStructuredNext's expectedParts is
-    // per-field independent (correct for the fuller recentAdvice rendering
-    // this now shares with), so gate on the raw fields here instead of on
-    // s.expectedParts to keep this one-line fallback's wording unchanged.
+    // "expect" only when BOTH duration and flow are present. expectedParts is
+    // per-field independent, so gate on the raw fields.
     const bool hasDuration = sn.contains(QStringLiteral("expectedDurationSec"));
     const bool hasFlow = sn.contains(QStringLiteral("expectedFlowMlPerSec"));
     if (hasDuration && hasFlow && s.expectedParts.size() >= 2)
@@ -999,7 +860,6 @@ QJsonArray buildRecentAdviceBlock(QSqlDatabase& db,
         if (turn.shotId == 0) continue;
         if (turn.structuredNext.isEmpty()) continue;
 
-        // 1. Look up prior turn's shot's profile + timestamp.
         QSqlQuery q(db);
         q.prepare("SELECT profile_kb_id, timestamp FROM shots WHERE id = ?");
         q.addBindValue(static_cast<qint64>(turn.shotId));
@@ -1008,15 +868,13 @@ QJsonArray buildRecentAdviceBlock(QSqlDatabase& db,
                        << q.lastError().text() << "id=" << turn.shotId;
             continue;
         }
-        if (!q.next()) continue;  // shot deleted from history; skip
+        if (!q.next()) continue;  // shot deleted from history
 
         const QString priorKbId = q.value(0).toString();
         const qint64 priorTs = q.value(1).toLongLong();
-        if (priorKbId != in.currentProfileKbId) continue;  // cross-profile filter
+        if (priorKbId != in.currentProfileKbId) continue;
         if (priorTs <= 0) continue;
 
-        // 2. Find the next shot postdating the prior turn's shot on the
-        // same profile, excluding the current shot under analysis.
         QSqlQuery nextQ(db);
         nextQ.prepare(
             "SELECT id FROM shots "
@@ -1037,19 +895,17 @@ QJsonArray buildRecentAdviceBlock(QSqlDatabase& db,
         const ShotProjection actual = ShotHistoryStorage::convertShotRecord(nextRec);
         if (!actual.isValid()) continue;
 
-        // Load the prior turn's shot too — adherence uses it to detect
-        // "the user didn't move" cases where the recommendation happens
-        // to be within tolerance of where the user already was.
+        // Adherence needs the prior shot for its no-movement guard.
         ShotRecord priorRec = ShotHistoryStorage::loadShotRecordStatic(db, turn.shotId, nullptr, Q_FUNC_INFO);
         const ShotProjection prior = ShotHistoryStorage::convertShotRecord(priorRec);
 
-        ++turnsAgo;  // turn qualifies — claim its slot.
+        ++turnsAgo;
 
         QJsonObject userResponse;
         userResponse["actualNextShotId"] = static_cast<double>(actual.id);
         userResponse["grinderSetting"] = actual.grinderSetting;
         if (actual.rpm > 0)
-            userResponse["rpm"] = actual.rpm;  // RPM half of what the user actually did
+            userResponse["rpm"] = actual.rpm;
         userResponse["doseG"] = actual.doseWeightG;
         if (const double target = effectiveTargetWeightG(actual); target > 0)
             userResponse["targetWeightG"] = target;
@@ -1092,10 +948,9 @@ static double computeMedian(QList<double>& values)
 // Open-Questions resolution); the offline harness is tools/calib_analysis.py.
 // `kCalibCap` is the only literature-backed constant (Al-Shemmeri/Gagne;
 // docs/kb_sources/UNIVERSAL_GRIND_SETTING.md) and alone defeats #1223.
-// `kCalibConversionKey` is NEVER hardcoded — slope is a per-grinder runtime
-// output; only the *gates* are constants.
+// The conversion key is never a constant; only the *gates* are.
 constexpr double    kCalibMinPairSpanUgs    = 0.75;  // ΔUGS floor: tiny denominators amplify rounding noise
-constexpr qsizetype kCalibMinEndpointN      = 2;     // a 1-shot "median" is one noisy point (review S3)
+constexpr qsizetype kCalibMinEndpointN      = 2;     // a 1-shot "median" is one noisy point
 constexpr qsizetype kCalibMinValidatedPairs = 3;     // below this → directional only
 constexpr double kCalibMaxSpreadRatio   = 0.6;   // dimensionless: IQR ≤ ratio·|key| (grinder-portable, D1a)
 constexpr double kCalibCap              = 1.5;   // UGS beyond validated range before going directional
@@ -1155,7 +1010,7 @@ std::optional<CalibShot> loadCalibShot(QSqlDatabase& db, qint64 shotId)
 
 // The per-shot rules every calibration shot passes, mined or marked as an anchor
 // (add-grinder-ugs-calibration D4). Empty = eligible; otherwise the refusal code
-// marking an anchor reports. Mirrors the SQL filter this block used to apply.
+// marking an anchor reports.
 QString calibrationShotRejection(const QString& beverageType, double finalWeight, bool badged)
 {
     const QString bev = beverageType.toLower();
@@ -1180,7 +1035,7 @@ struct CalRow {
     QString roast;
     bool dated = false;
     bool beanOk = false;    // bean identity non-empty (batch-knowable)
-    QString batch;          // assigned below
+    QString batch;
     bool currentBatch = false;
     int enjoyment = 0;      // 0 = unrated
     // Here only because it is rated 75+: it failed a per-shot rule (badge, 15 g)
@@ -1235,7 +1090,6 @@ void selectStartingShots(const QList<CalRow>& rows, GrindCalibrationStatus& st)
         for (const CalRow& r : rows) {
             if (std::isnan(r.ugs) || !r.currentBatch || !accept(r)) continue;
             if (mode == Pick::Latest) {
-                // Least-criticised first, the newest of equals.
                 if (isGoodRating(r) && (!best || r.criticism < best->criticism
                                   || (r.criticism == best->criticism && r.ts > best->ts)))
                     best = &r;
@@ -1296,15 +1150,7 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
                                          const GrindAnchorCandidate* candidate,
                                          GrindCalibrationStatus* status)
 {
-    // Rewritten for openspec `fix-grinder-calibration-cross-profile`
-    // (issue #1223). The old pooled-all-coffee two-anchor slope produced
-    // wrong-signed/out-of-range numbers presented as fact. New model:
-    //   grind(profile, coffeeBatch) ≈ batchBaseline + UGS·conversionKey
-    // conversionKey is mined from WITHIN-BATCH paired slopes (cancels the
-    // dominant per-batch baseline), gated dimensionlessly, anchored on the
-    // starting shot (selectStartingShots), and never extrapolated past a hard
-    // UGS cap. No usable signal → directional
-    // (finer/coarser from KB ordering only), never a fabricated number.
+    // Model and gates: see the header (#1223).
     if (grinderModel.isEmpty()) {
         DIAG_DEBUG(AI, "dialing_blocks") << "buildGrinderCalibrationBlock: skipped — grinderModel empty";
         return QJsonObject();
@@ -1315,9 +1161,6 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
         return QJsonObject();
     }
 
-    // Resolved shot supplies the current roast batch (the intercept the
-    // numbers anchor on) and the current profile's UGS (the reference for
-    // directional finer/coarser).
     const std::optional<CalibShot> curOpt = loadCalibShot(db, resolvedShotId);
     if (!curOpt) {
         DIAG_DEBUG(AI, "dialing_blocks") << "buildGrinderCalibrationBlock: resolved shot invalid → empty";
@@ -1340,13 +1183,10 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
         const QString t = rd.trimmed();
         return !t.isEmpty() && t != QStringLiteral("--");
     };
-    // Bean identity must be non-empty to assert a roast batch. With no
-    // bean metadata, two shots cannot be proven to be the same coffee, so
-    // pooling them re-creates the cross-batch baseline confound (#1223)
-    // this block exists to remove. A row/shot with empty bean is
-    // "batch-unknowable": excluded from within-batch pairing and from the
-    // current-batch anchor → the block degrades to directional, the
-    // correct honest outcome (PR Kulitorum/Decenza#1236 review).
+    // Bean identity must be non-empty to assert a roast batch: pooling
+    // unidentified shots re-creates the cross-batch confound (#1223). An
+    // empty-bean row is "batch-unknowable", excluded from pairing and from the
+    // current batch, so the block degrades to directional (#1236).
     auto beanResolved = [](const QString& brand, const QString& type) {
         return !brand.trimmed().isEmpty() || !type.trimmed().isEmpty();
     };
@@ -1356,7 +1196,7 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
     const bool curDated = isDated(cur.roastDate);
     const qint64 batchGapSec = kUndatedBatchGapDays * 24 * 3600;
 
-    // Resolve the current profile's UGS for directional reference (D5a).
+    // For directional reference (D5a).
     QString curKbId = ShotSummarizer::resolveKbId(cur.profileKbId);
     if (curKbId.isEmpty())
         curKbId = ShotSummarizer::computeProfileKbId(cur.profileName);
@@ -1380,15 +1220,12 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
     // reading). A shot rated 75+ that fails the weight or badge rule is kept as
     // ratedOnly: it can start a suggestion but is never mined.
     QSqlQuery q(db);
-    // Package-scoped, like every other advice read. The endpoint medians below
-    // are pooled per (batch, kbId) before any pair is formed, so a shot from
-    // another basket corrupts the endpoint rather than merely adding a stray
-    // pair -- and this block publishes a number the user dials in.
+    // Package-scoped: endpoint medians are pooled per (batch, kbId) before any
+    // pair is formed, so a shot from another basket would corrupt an endpoint.
     //
-    // This is not a reversal of the grinder-identity folding that
-    // EquipmentStorage::findPackageByGrinderIdentityStatic() does: that answers
-    // "are these two rows the same real package", which still merges accidental
-    // forks. This answers "may these shots be compared", which baskets decide.
+    // Not at odds with EquipmentStorage::findPackageByGrinderIdentityStatic():
+    // that answers "are these the same real package"; this answers "may these
+    // shots be compared", which baskets decide.
     q.prepare(
         QStringLiteral(
         "SELECT profile_kb_id, profile_name, grinder_setting, timestamp, "
@@ -1422,12 +1259,9 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
         const double  finalW    = q.value(7).toDouble();
         const int     enj       = q.value(8).toInt();
         const double  tds       = q.value(9).toDouble();
-        // Stop-at-weight target with the SAME precedence as
-        // effectiveTargetWeightG(): the stored yield_override column wins
-        // (native Decenza SAW shots persist it there, NOT in profile_json),
-        // profile_json target_weight is only the fallback for imported
-        // shots. Reading json_extract alone dropped the common SAW dial-in
-        // cohort (no rating, no refractometer) — PR Kulitorum/Decenza#1236 review.
+        // Same precedence as effectiveTargetWeightG(): yield_override wins
+        // (native SAW shots persist it there, NOT in profile_json);
+        // profile_json target_weight is the fallback for imports (#1236).
         const double  yieldOv   = q.value(10).toDouble();
         const QVariant twv      = q.value(11);
         const double  jsonTw    = twv.isNull() ? 0.0 : twv.toString().toDouble();
@@ -1454,10 +1288,8 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
         const bool dialedIn = ratedOk || onTarget || hasTds;
         if (!dialedIn && !isAnchor) continue;
 
-        // Notation-aware parse: numeric (incl. "24 1400rpm" suffix on
-        // variable-RPM grinders) or compound "a+b" for Eureka/1Zpresso.
-        // Truly non-numeric notation (letters, "1 + 4" with spaces, etc.)
-        // still excluded — those rows are served by the directional path.
+        // Anything not numeric (incl. a "24 1400rpm" suffix) or compound "a+b"
+        // on a compound-notation grinder is served by the directional path.
         const auto setOpt = GrinderAliases::parseGrinderSetting(gEntry, setStr);
         if (!setOpt) {
             if (isAnchor) anchorRejection.insert(shotId, QStringLiteral("noSetting"));
@@ -1498,9 +1330,8 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
         rows.append(r);
     }
 
-    // The status the equipment card shows: each anchor side and why it does not
-    // count. Filled before the empty-rows return so a package whose only shots
-    // are rejected anchors still says why.
+    // Filled before the empty-rows return so a package whose only shots are
+    // rejected anchors still says why.
     GrindCalibrationStatus st;
     st.rpmCapable = rpmCapable;
     const auto describeAnchor = [&](GrindCalibrationStatus::Anchor& a, qint64 id) {
@@ -1543,7 +1374,7 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
 
     // Batch identity (D1b). Dated: bean + roastDate. Undated: per-bean
     // single-linkage clustering with a 90-day gap (sliding window, NOT a
-    // fixed calendar bucket — review S5b).
+    // fixed calendar bucket).
     {
         QHash<QString, QList<qsizetype>> undatedByBean;  // bean → row indices
         for (qsizetype i = 0; i < rows.size(); ++i) {
@@ -1622,13 +1453,10 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
         QList<double> s = slopes;
         conversionKey = computeMedian(s);  // Theil–Sen (median of pairwise)
         std::sort(s.begin(), s.end());
-        // Conservative spread: floor-index quartiles. At small n (n≤4,
-        // incl. the minimum kCalibMinValidatedPairs=3) q1=s[0], q3=s[max]
-        // so this is the FULL RANGE, not a textbook interquartile range —
-        // intentionally tighter (always fails safe → more directional,
-        // never a fabricated number). kCalibMaxSpreadRatio was tuned
-        // against this exact estimator in tools/calib_analysis.py, so the
-        // two must change together; do not "fix" to true IQR in isolation.
+        // Floor-index quartiles: at n≤4 (incl. kCalibMinValidatedPairs=3)
+        // q1=s[0], q3=s[max], so this is the FULL RANGE, intentionally
+        // tighter than a true IQR. kCalibMaxSpreadRatio was tuned against this
+        // exact estimator in tools/calib_analysis.py; change them together.
         const double q1 = s[s.size() / 4];
         const double q3 = s[(3 * s.size()) / 4];
         const double spread = q3 - q1;
@@ -1740,19 +1568,16 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
             }
         }
         if (!emittedNumber) {
-            // Directional: anchor-free, KB-ordering-only, grinder-
-            // convention-free (D5a). Reference is the CURRENT profile's
-            // UGS, not an anchor (there may be none).
+            // Directional (D5a): relative to the CURRENT profile's UGS, not an
+            // anchor (there may be none). Equal UGS, or an unplaced current
+            // profile (currentProfileUgsPlaced), gives no direction.
             p["source"] = QStringLiteral("directional");
             if (curUgsPlaced) {
                 if (e.ugs > curUgs + 1e-9)
                     p["direction"] = QStringLiteral("coarser");
                 else if (e.ugs < curUgs - 1e-9)
                     p["direction"] = QStringLiteral("finer");
-                // equal → no direction (same grind position)
             }
-            // current profile not UGS-placed → no direction; block-level
-            // flag tells the renderer to say it can't order the two.
         }
         profilesArr.append(p);
     }
@@ -1772,9 +1597,8 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
         "\"directional\" give finer/coarser only and tell the user to pull a "
         "reference shot on that profile — never a number, never a click "
         "delta. Do not multiply a UGS distance by any factor of your own.").arg(kCalibCap);
-    // Dial + RPM are two independent grind axes, and pairs are not split by RPM, so
-    // a derived `rgs` holds only at the coffeeAnchor shot's RPM; an own setting at its
-    // own shot's `rpm`.
+    // Pairs are not split by RPM, so a derived `rgs` holds only at the
+    // coffeeAnchor shot's RPM; an own setting at its own shot's `rpm`.
     // The registry fact, not deriveRpmCapable: that is true for any unknown grinder
     // so the UI can offer an RPM field.
     block["variableRpm"] = gEntry.variableRpm;

@@ -39,28 +39,20 @@
 #include <cmath>
 #include <tuple>
 
-// Auto-retry constants for failed profile uploads (see profilemanager.h for
-// the full design note). The backoff is 1s, 2s, 4s, 8s between the 4 retries,
-// then give up after the 5th total attempt and surface the communication
-// failure to the user. The cap of 8s keeps the total wall-clock before the
-// dialog shows down to ~15s of transient BLE trouble; past that, the DE1
-// very likely needs to be power-cycled.
+// Auto-retry for failed profile uploads: backoff 1s, 2s, 4s, 8s between the 4
+// retries, then the 5th failed attempt surfaces the communication failure. The
+// 8s cap means ~15s of transient BLE trouble before the dialog; past that, the
+// DE1 very likely needs to be power-cycled.
 static constexpr int kUploadRetryBaseMs = 1000;
 static constexpr int kUploadRetryMaxMs = 8000;
 static constexpr int kMaxUploadRetryAttempts = 5;
 
-// How a failed upload must be followed up. Reasons come from
-// DE1Device::profileUploaded(false, reason); matching them in one table keeps
-// the prefixes off the handler, where a second match site would be free to
-// drift from this one.
-//
-// We use startsWith() rather than exact equality so DE1Device can include
-// variable details after a stable prefix — for example "frame sequence
-// mismatch (expected [0x00, 0x01], got [0x00, 0x00])" carries the hex
-// payload in the same string. The exact prefix text is locked down by
-// tst_profileupload.cpp's `.at(1).toString()` assertions, so any future
-// rename of a reason string in finishProfileUpload() will break those tests
-// loudly before it can silently flip classification here.
+// How a failed upload must be followed up, from the reason in
+// DE1Device::profileUploaded(false, reason). startsWith() because a reason can
+// carry details after a stable prefix ("frame sequence mismatch (expected
+// [0x00, 0x01], got [0x00, 0x00])"). tst_profileupload.cpp's
+// `.at(1).toString()` assertions lock the prefixes, so renaming a reason in
+// finishProfileUpload() fails loudly instead of flipping classification here.
 enum class UploadFailureFollowUp {
     Retry,    // Transient — arm the backoff timer.
     ReArm,    // What the DE1 now holds is unknown — re-upload at the next safe moment.
@@ -71,16 +63,13 @@ static UploadFailureFollowUp classifyUploadFailure(const QString& reason) {
     // Superseded: a newer upload is already in flight — let it own the outcome.
     if (reason.startsWith(QStringLiteral("superseded")))
         return UploadFailureFollowUp::Defer;
-    // Queue cleared: flow started and cleared the queue mid-upload. A timer
-    // retry would fight the shot, but Defer is wrong too — nothing else
-    // re-uploads, and what the DE1 holds is now unknown. Frames are indexed
-    // slot writes with no commit step (profile.cpp:2298) under a header that
-    // already declared the new frame COUNT (profile.cpp:2276), so an
-    // interrupted batch leaves the machine executing that count over a MIX of
-    // new frames and the previous profile's in the slots that never arrived —
-    // and the group-head button extracts that mix without the app in the loop.
-    // ReArm restores the invariant via phaseChanged, once the machine is
-    // Idle/Ready again: after the flow, never during it.
+    // Queue cleared: flow started mid-upload. A timer retry would fight the
+    // shot, and Defer is wrong too: nothing else re-uploads. Frames are indexed
+    // slot writes with no commit step (profile.cpp:1977) under a header that
+    // already declared the new frame COUNT (profile.cpp:1955), so the machine
+    // may now run a MIX of new and previous frames, which the group-head button
+    // extracts without the app. ReArm re-uploads via phaseChanged once the
+    // machine is Idle/Ready again, never during the flow.
     if (reason.startsWith(QStringLiteral("command queue cleared")))
         return UploadFailureFollowUp::ReArm;
     // BLE disconnect: the reconnect path (initialSettingsComplete ->
@@ -88,9 +77,8 @@ static UploadFailureFollowUp classifyUploadFailure(const QString& reason) {
     // link comes back. Retrying on a timer would race with that.
     if (reason.startsWith(QStringLiteral("BLE disconnect")))
         return UploadFailureFollowUp::Defer;
-    // Firmware flash: DE1Device dropped the call because a firmware update is in
-    // progress. The reconnect path re-uploads once the flash completes and the
-    // DE1 reconnects — no timer retry needed, and it would just flood the log.
+    // Firmware flash in progress: the reconnect path re-uploads once the flash
+    // completes and the DE1 reconnects.
     if (reason.startsWith(QStringLiteral("firmware flash")))
         return UploadFailureFollowUp::Defer;
     return UploadFailureFollowUp::Retry;
@@ -109,10 +97,6 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
     , m_steamHeaterPolicy(steamHeaterPolicy)
     , m_profileStorage(profileStorage)
 {
-    // Retry pending profile upload when machine reaches Idle, Ready or Heating
-    // — phases where it's safe to write a new profile to the DE1. Sleep is not
-    // one of them: uploadCurrentProfile() defers there, so listing it would
-    // only bounce the pending upload straight back into deferral.
     if (m_machineState) {
         connect(m_machineState, &MachineState::phaseChanged, this, [this]() {
             if (m_profileRestorePending) {
@@ -128,6 +112,8 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
                 m_profileUploadPending = false;
                 return;
             }
+            // Not Sleep: uploadCurrentProfile() defers there, so listing it would only
+            // bounce the pending upload straight back into deferral.
             if (phase == MachineState::Phase::Idle || phase == MachineState::Phase::Ready ||
                 phase == MachineState::Phase::Heating) {
                 DIAG_DEBUG(PROFILES, "ProfileManager") << "Retrying pending profile upload now that the app phase is" << m_machineState->phaseString();
@@ -136,20 +122,13 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
         });
     }
 
-    // Auto-retry on failed profile uploads. When DE1Device emits a failure
-    // with a retryable reason, arm m_profileUploadRetryTimer with exponential
-    // backoff (capped at 8s). After kMaxUploadRetryAttempts consecutive
-    // failures, give up and set m_de1CommunicationFailure so the UI surfaces
-    // a "power-cycle the DE1" dialog. Only success resets the counter; a
-    // non-retryable reason returns without touching it.
     m_profileUploadRetryTimer.setSingleShot(true);
     connect(&m_profileUploadRetryTimer, &QTimer::timeout, this, [this]() {
         DIAG_DEBUG(PROFILES, "ProfileManager") << "retrying failed profile upload (attempt"
                  << m_profileUploadRetryAttempts << "of" << kMaxUploadRetryAttempts
                  << "— last failure:" << m_lastUploadFailureReason << ")";
-        // Timer is no longer active (it's firing) — the retry indicator
-        // should clear for this instant and re-arm only if the retry also
-        // fails with a retryable reason.
+        // The firing timer is inactive, so this clears the retry indicator
+        // until a retryable failure re-arms it.
         updateProfileUploadRetrying();
         uploadCurrentProfile();
     });
@@ -157,18 +136,14 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
     if (m_device) {
         connect(m_device, &DE1Device::profileUploaded, this,
                 [this](bool success, const QString& reason) {
-            // Clear the in-flight gate so the next uploadCurrentProfile() call can proceed.
-            // If a newer profile change arrived while the upload was in flight, trigger it now.
             m_uploadInFlight = false;
             bool hadPending = m_uploadPendingAfterInFlight;
             m_uploadPendingAfterInFlight = false;
 
+            // Only success resets the counter; a non-retryable reason leaves it alone.
             if (success) {
-                // A successful upload clears all retry state. If a prior
-                // communication-failure dialog is still up, leave it — the
-                // user needs to explicitly acknowledge — but restore the
-                // ability to arm a fresh retry if this succeeding upload is
-                // followed by another failure.
+                // A communication-failure dialog still up stays: the user
+                // must acknowledge it.
                 m_profileUploadRetryTimer.stop();
                 m_profileUploadRetryAttempts = 0;
                 m_lastUploadFailureReason.clear();
@@ -180,18 +155,14 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
             }
             const UploadFailureFollowUp followUp = classifyUploadFailure(reason);
             if (followUp != UploadFailureFollowUp::Retry) {
-                // Not a retry condition — don't bump the counter and don't arm
-                // the timer; it would race a shot, a newer upload, or a
-                // reconnect. A deferred profile change still rides the path
-                // that owns the re-upload.
+                // A timer would race a shot, a newer upload, or a reconnect. A
+                // deferred profile change rides the path that owns the re-upload.
                 if (hadPending || followUp == UploadFailureFollowUp::ReArm) {
                     m_profileUploadPending = true;
                 }
                 if (followUp == UploadFailureFollowUp::ReArm) {
-                    // The matching WARN is DE1Device's "Profile upload FAILED".
-                    // Say the recovery at a tier the connections views show
-                    // (they default to minLevel INFO), or a reader sees only
-                    // the failure half and concludes it never recovered.
+                    // Pairs DE1Device's "Profile upload FAILED" WARN; INFO so
+                    // the connections views (minLevel INFO) show the recovery.
                     DIAG_INFO(PROFILES, "ProfileManager")
                         << "profile upload was cleared by the machine; "
                            "re-queued and will upload when it returns to idle";
@@ -219,8 +190,6 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
                 updateProfileUploadRetrying();
                 return;
             }
-            // Exponential backoff capped at kUploadRetryMaxMs.
-            // attempts=1 -> 1000ms, 2 -> 2000ms, 3 -> 4000ms, 4 -> 8000ms.
             const int shift = qMin(m_profileUploadRetryAttempts - 1, 20);
             const int delayMs = qMin(kUploadRetryBaseMs * (1 << shift), kUploadRetryMaxMs);
             DIAG_DEBUG(PROFILES, "ProfileManager").noquote() << QStringLiteral(
@@ -232,18 +201,12 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
                 .arg(kMaxUploadRetryAttempts);
             m_profileUploadRetryTimer.start(delayMs);
             updateProfileUploadRetrying();
-            // hadPending was already consumed and m_uploadPendingAfterInFlight cleared at the top
-            // of this handler. The retry timer calls uploadCurrentProfile(), which re-reads
-            // m_currentProfile at fire time and thus naturally uploads the latest selection.
+            // The retry re-reads m_currentProfile at fire time, so it uploads
+            // the latest selection; hadPending needs no further handling.
 
-            // Safety: if a shot is already running on the DE1 (started via the
-            // group-head button before the new profile landed), the DE1 is
-            // extracting with whatever was previously in memory. Rather than
-            // let the user brew on a stale or half-uploaded profile, stop the
-            // shot immediately — same behaviour as aborting when the saved
-            // scale is not connected. The user can restart once the retry
-            // loop either succeeds or surfaces the communication-failure
-            // dialog.
+            // A shot started from the group head before the new profile landed
+            // is extracting a stale or half-uploaded profile: stop it, as when
+            // the saved scale is not connected.
             if (m_machineState && m_device) {
                 auto phase = m_machineState->phase();
                 const bool isEspressoShot =
@@ -262,18 +225,15 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
             }
         });
 
-        // On BLE disconnect, stop retrying — the reconnect path
-        // (initialSettingsComplete -> applyAllSettings -> uploadCurrentProfile)
-        // will re-upload once the link is back, and that fresh upload should
-        // start from attempt 1.
+        // The reconnect path (initialSettingsComplete -> applyAllSettings ->
+        // uploadCurrentProfile) re-uploads once the link is back, and that
+        // fresh upload should start from attempt 1.
         connect(m_device, &DE1Device::connectedChanged, this, [this]() {
             if (m_device && !m_device->isConnected()) {
-                // Safety reset: clear in-flight gate in case profileUploaded(false, "BLE disconnect")
-                // fires after this signal (signal ordering is not guaranteed).
+                // profileUploaded(false, "BLE disconnect") may fire after this
+                // signal (ordering is not guaranteed).
                 if (m_uploadPendingAfterInFlight) {
-                    // A deferred profile change was queued mid-upload. Preserve the intent
-                    // so the reconnect path (initialSettingsComplete → uploadCurrentProfile)
-                    // re-uploads the latest profile when the link comes back.
+                    // Preserve the intent so the reconnect path re-uploads the latest profile.
                     m_profileUploadPending = true;
                 }
                 m_uploadInFlight = false;
@@ -303,10 +263,9 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
 
     ensureProfileFolders();
 
-    // Load initial profile
     refreshProfiles();
 
-    // Check for temp file (modified profile from previous session)
+    // A modified profile from the previous session.
     QString tempPath = profilesPath() + "/_current.json";
     if (QFile::exists(tempPath)) {
         DIAG_DEBUG(PROFILES, "ProfileManager") << "Loading modified profile from temp file:" << tempPath;
@@ -315,10 +274,9 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
         setCurrentProfile(Profile::loadFromFile(tempPath),
                           QStringLiteral("startup restore of _current.json"));
         m_profileModified = true;
-        // Get the base profile name from settings
         if (m_settings) {
             m_baseProfileName = m_settings->app()->currentProfile();
-            // Sync selectedFavoriteProfile so UI shows correct pill
+            // So the UI shows the correct pill.
             int favoriteIndex = m_settings->app()->findFavoriteIndexByFilename(m_baseProfileName);
             m_settings->app()->setSelectedFavoriteProfile(favoriteIndex);
         }
@@ -327,7 +285,6 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
         if (m_machineState) {
             m_machineState->setTargetWeight(targetWeight());
         }
-        // Upload to machine if connected
         if (m_currentProfile.mode() == Profile::Mode::FrameBased) {
             uploadCurrentProfile();
         }
@@ -336,10 +293,9 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
     } else {
         loadDefaultProfile();
     }
-    m_profileJsonCache.clear();  // Free cached JSON after startup profile load
+    m_profileJsonCache.clear();
     m_startupLoadDone = true;
 
-    // Keep MachineState in sync when yield override changes in Settings
     if (m_settings) {
         connect(m_settings->brew(), &SettingsBrew::brewOverridesChanged, this, [this]() {
             if (m_machineState) {
@@ -349,13 +305,9 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
         });
         connect(m_settings->dye(), &SettingsDye::dyeBeanWeightChanged, this, [this]() {
             // Under a ratio anchor a dose write re-derives the gram target
-            // (add-yield-ratio-anchor): push the resolved value to
-            // MachineState like the brewOverridesChanged handler above.
-            // Mid-shot this is inert by construction — targetWeight()
-            // answers with the target latched at cycle start, so the write
-            // is a no-op (Decision 9). Under an absolute or no anchor the
-            // resolved value doesn't depend on the dose, so this is a no-op
-            // there too.
+            // (add-yield-ratio-anchor). Inert mid-shot, where targetWeight()
+            // answers with the latched target (Decision 9), and under an
+            // absolute or no anchor, which ignore the dose.
             if (m_machineState) {
                 m_machineState->setTargetWeight(targetWeight());
             }
@@ -382,15 +334,13 @@ QString ProfileManager::currentProfileName() const {
 }
 
 bool ProfileManager::isDFlowTitle(const QString& title) {
-    // Check if title indicates a D-Flow profile (matching de1app behavior)
-    // Ignores leading * (modified indicator that may come from imports)
+    // Matches de1app. Imports may carry the leading * modified marker.
     QString t = title.startsWith(QLatin1Char('*')) ? title.mid(1) : title;
     return t.startsWith(QStringLiteral("D-Flow"), Qt::CaseInsensitive);
 }
 
 bool ProfileManager::isAFlowTitle(const QString& title) {
-    // Check if title indicates an A-Flow profile (matching de1app behavior)
-    // Ignores leading * (modified indicator that may come from imports)
+    // Matches de1app. Imports may carry the leading * modified marker.
     QString t = title.startsWith(QLatin1Char('*')) ? title.mid(1) : title;
     return t.startsWith(QStringLiteral("A-Flow"), Qt::CaseInsensitive);
 }
@@ -408,24 +358,15 @@ QString ProfileManager::currentEditorType() const {
 
 double ProfileManager::targetWeight() const {
     // MID-SHOT THE RESOLVED TARGET IS FROZEN (add-yield-ratio-anchor
-    // Decision 9). Latching only the DOSE was not enough: every OTHER input
-    // to the resolution stays live during a shot — a bean switch's
-    // clearBrewOverrides, a recipe activation, an MCP/web anchor write, a
-    // profile load — and each one re-resolves and pushes the new value at
-    // MachineState, which main.cpp's forwarder hands to the WeightProcessor
-    // with no phase gate. That MOVES THE LIVE SAW TARGET: a bean switch
-    // during a pour dropped a 45 g target to 36 g and cut the shot short.
-    // Freezing the resolved value kills every path that RESOLVES THROUGH
-    // HERE at once, and keeps the display, the machine, and the shot record
-    // agreeing on the target that actually ran. It is not a guarantee about
-    // MachineState's target in general: a caller that writes
-    // setTargetWeight() with a value of its own bypasses this, latch and
-    // all. That is exactly what the deliberate +10 g bump does — so any new
-    // caller must route through targetWeight() unless it means to override a
-    // shot in flight.
-    //
-    // The deliberate mid-shot +10 g bump is unaffected — it writes
-    // MachineState::setTargetWeight() directly and never comes through here.
+    // Decision 9). Every input to the resolution stays live during a shot (a
+    // bean switch's clearBrewOverrides, a recipe activation, an MCP/web anchor
+    // write, a profile load), and each re-resolve reaches MachineState and,
+    // through main.cpp's forwarder, the WeightProcessor with no phase gate: a
+    // bean switch during a pour dropped a 45 g target to 36 g and cut the shot
+    // short. This covers only paths that resolve through here; a direct
+    // MachineState::setTargetWeight() bypasses the latch, which is how the
+    // deliberate mid-shot +10 g bump works. Any new caller must route through
+    // targetWeight() unless it means to override a shot in flight.
     return m_shotLatched ? m_latchedTargetG : configuredTargetWeight();
 }
 
@@ -447,9 +388,8 @@ double ProfileManager::configuredTargetWeight() const {
 }
 
 bool ProfileManager::brewByRatioActive() const {
-    // The stored mode is the only definition of "ratio-anchored". The old
-    // qAbs(override − profileTarget) > 0.1 inference silently dropped a
-    // ratio whose derived target happened to equal the profile's (Bug A).
+    // The stored mode is the only definition of "ratio-anchored": inferring it
+    // from grams drops a ratio whose derived target equals the profile's.
     return m_settings
         && m_settings->brew()->brewYieldMode() == YieldSpec::modeRatio();
 }
@@ -476,55 +416,32 @@ double ProfileManager::brewByRatio() const {
 }
 
 void ProfileManager::latchForShot() {
-    // Snapshot the dose, the resolved target, AND the anchor that produced
-    // it. The dose keeps the ratio display stable; the target is the
-    // load-bearing one — see targetWeight() for why latching the dose alone
-    // was insufficient; the anchor is what the shot record stores as intent
-    // (see hasShotSnapshot()).
-    // Order matters: resolve the target BEFORE arming the flag, or
-    // targetWeight() would read the not-yet-written m_latchedTargetG.
-    // Clearing first makes that ordering hold even if a previous latch was
-    // somehow never released: resolving through a still-armed latch would
-    // self-assign (targetWeight() would answer with m_latchedTargetG), so a
-    // stale target would re-latch itself on every shot and never re-resolve.
-    // The cycle-ended release makes that unreachable — this keeps a future
-    // arm/release mismatch a one-shot bug rather than a permanent one.
+    // Snapshot the dose (keeps the ratio display stable), the resolved target
+    // (the load-bearing one, see targetWeight()) and the anchor the shot record
+    // stores as intent (see hasShotSnapshot()). Clear the flag and resolve
+    // BEFORE re-arming: resolving through a still-armed latch would
+    // self-assign, so a never-released latch would re-latch its stale target
+    // on every shot.
     m_shotLatched = false;
     m_latchedDoseG = m_settings ? m_settings->dye()->dyeBeanWeight() : 0.0;
     m_latchedTargetG = targetWeight();
-    // Assigned unconditionally, like the dose above: leaving it inside the
-    // `if (m_settings)` let the PREVIOUS shot's value survive into a new latch,
-    // which is the inheritance the consume exists to prevent, reached a second
-    // way. 0.0 is the honest answer when there are no settings to read.
+    // Unconditional, so the previous shot's value can never survive into this latch.
     m_latchedFlowCalibration = 0.0;
     if (m_settings) {
         m_latchedYieldMode = m_settings->brew()->brewYieldMode();
         m_latchedYieldAnchorValue = m_settings->brew()->brewYieldOverride();
-        // The multiplier this shot is about to pour under, snapshotted for the
-        // same reason as the target above: auto flow calibration updates the
-        // per-profile value at shot END, before the save, so reading it later
-        // would record the value the shot PRODUCED rather than the one it ran
-        // at. See takeFlowCalibrationLatch().
+        // See takeFlowCalibrationLatch(): auto flow calibration rewrites the
+        // per-profile value at shot END, before the save.
         m_latchedFlowCalibration =
             m_settings->calibration()->effectiveFlowCalibration(m_baseProfileName);
     }
     m_shotSnapshotValid = true;
     m_shotLatched = true;
-    // Push the latched target so the machine and the snapshot agree BY
-    // CONSTRUCTION. main.cpp reads machineState.targetWeight() (not this
-    // value) to configure the WeightProcessor, while the shot record reads
-    // latchedTargetG() — so if MachineState were out of sync at cycle start
-    // for any reason, the shot would STOP at one number and be RECORDED at
-    // another, with nothing logged. Today the ladder's pushes keep them
-    // level and this is a no-op; it costs one comparison to stop that from
-    // being a standing assumption.
+    // main.cpp configures the WeightProcessor from machineState.targetWeight()
+    // while the shot record reads latchedTargetG(); pushing here makes them
+    // agree by construction rather than by the ladder's pushes.
     if (m_machineState)
         m_machineState->setTargetWeight(m_latchedTargetG);
-    // The latch is silent machinery that decides what the machine stops at,
-    // and it exists because a target once moved mid-pour and cut a shot
-    // short. Log the resolution so a debug log can answer "what did this
-    // shot actually target, and why" — the field diagnoses these through the
-    // log, and every latch bug so far has been invisible in it.
     const QString anchor = m_latchedYieldMode == YieldSpec::modeRatio()
         ? QStringLiteral("ratio 1:%1").arg(m_latchedYieldAnchorValue, 0, 'f', 2)
         : m_latchedYieldMode == YieldSpec::modeAbsolute()
@@ -544,11 +461,9 @@ void ProfileManager::releaseShotLatch() {
     // edit) — all of which were deliberately inert on the running shot.
     const double resolved = targetWeight();
     // This write reaches the WeightProcessor through main.cpp's ungated
-    // forwarder, so a release arriving EARLY (a BLE glitch bouncing the phase
-    // out of the espresso set mid-pour) would move the live SAW target rather
-    // than merely unlatch. Log the value whenever it actually changes: if that
-    // ever happens mid-shot, this line is the evidence, and its absence on a
-    // normal shot end is free.
+    // forwarder, so an EARLY release (a BLE glitch bouncing the phase mid-pour)
+    // would move the live SAW target. Logging only on change makes that
+    // visible at no cost on a normal shot end.
     if (!qFuzzyCompare(resolved, m_latchedTargetG))
         DIAG_DEBUG(PROFILES, "ProfileManager").noquote() << QString("latch released, re-resolved %1g -> %2g")
             .arg(m_latchedTargetG, 0, 'f', 1).arg(resolved, 0, 'f', 1);
@@ -697,36 +612,28 @@ void ProfileManager::activateBrewWithOverrides(double dose, double yieldValue,
                                                double temperature, const QString& grind,
                                                int rpm) {
     if (m_settings) {
-        // The dose ladder (dose-source-precedence) gains NO profile write
-        // target here, deliberately. The recipe stamp and the bag write-through
-        // already ride on setDyeBeanWeight, so an edit reaches whichever of the
-        // top two rungs is active. The profile is left out because the only way
-        // to write it is setCurrentProfileRecommendedDose, which marks the
-        // profile MODIFIED — so nudging the dose by 0.2 g in a dial-in dialog
-        // would dirty the loaded profile and ask to be saved. A profile's
-        // recommended dose is stored design, edited in the profile editors;
-        // Brew Settings dials the session. See the change's design notes.
+        // No profile write here (dose-source-precedence): the recipe stamp and
+        // bag write-through ride on setDyeBeanWeight, and writing the profile
+        // would go through setCurrentProfileRecommendedDose, marking it MODIFIED
+        // for a 0.2 g dial-in nudge. Brew Settings dials the session; the
+        // profile's dose is edited in the profile editors.
         m_settings->dye()->setDyeBeanWeight(dose);
         m_settings->dye()->setDyeGrinderSetting(grind);
-        // RPM is the second half of the dial-in; set it only when the caller
-        // supplied one (rpm >= 0), leaving it untouched otherwise.
         if (rpm >= 0)
             m_settings->dye()->setDyeGrinderRpm(rpm);
         const QString mode = YieldSpec::normalizedMode(yieldMode);
         if (mode == YieldSpec::modeRatio()) {
-            // A ratio is always a deliberate anchor — even when it derives
-            // exactly the profile's target. No gram comparison here.
+            // A ratio is always a deliberate anchor, even when it derives
+            // exactly the profile's target.
             m_settings->brew()->setBrewRatioAnchor(yieldValue);
-            // Keep the ratio chooser's next-dialog seed in step with the
-            // anchored value. Absolute and unanchored commits leave this
-            // preset memory alone.
+            // The ratio chooser's next-dialog seed; only ratio commits move it.
             m_settings->brew()->setLastUsedRatio(yieldValue);
         } else if (mode == YieldSpec::modeAbsolute()
                    && qAbs(yieldValue - m_currentProfile.targetWeight()) > 0.1) {
             m_settings->brew()->setBrewYieldOverride(yieldValue);
         } else {
-            // Absolute matching the profile default is not an override
-            // (Bug A rule — survives for absolute only); mode "none" clears.
+            // Absolute matching the profile default is not an override (the
+            // gram comparison applies to absolute only); mode "none" clears.
             m_settings->brew()->setBrewYieldOverride(0);
         }
         if (qAbs(temperature - m_currentProfile.espressoTemperature()) > 0.1)
@@ -734,10 +641,8 @@ void ProfileManager::activateBrewWithOverrides(double dose, double yieldValue,
         else
             m_settings->brew()->clearTemperatureOverride();
 
-        // NOTE (add-yield-ratio-anchor): the bag yield write-through that
-        // lived here is gone. The bag's yield spec is button-protected —
-        // it changes only via "Update Bag" in Brew Settings, never as a
-        // side effect of committing the dialog.
+        // No bag yield write-through (add-yield-ratio-anchor): the bag's yield
+        // spec changes only via "Update Bag" in Brew Settings.
     }
 
     DIAG_DEBUG(PROFILES, "ProfileManager") << "Brew overrides activated: dose=" << dose << "g, yield ="
@@ -746,7 +651,7 @@ void ProfileManager::activateBrewWithOverrides(double dose, double yieldValue,
 
     // MachineState sync happens via brewOverridesChanged signal connection
 
-    // Re-upload profile with temperature applied to machine frames
+    // The machine frames carry the temperature.
     uploadCurrentProfile();
 }
 
@@ -755,17 +660,13 @@ void ProfileManager::activateBrewWithOverrides(double dose, double yield, double
 }
 
 void ProfileManager::applyTemperatureOverride(double temperatureC) {
-    // The temperature branch of activateBrewWithOverrides, on its own: set-or-clear
-    // against the profile baseline so tapping the profile's own temperature disarms
-    // the override instead of pinning a redundant one. The m_settings guard mirrors
-    // the sibling; uploadCurrentProfile() runs regardless, exactly as there.
+    // The temperature branch of activateBrewWithOverrides, on its own.
     if (m_settings) {
         if (qAbs(temperatureC - m_currentProfile.espressoTemperature()) > 0.1)
             m_settings->brew()->setTemperatureOverride(temperatureC);
         else
             m_settings->brew()->clearTemperatureOverride();
     }
-    // Re-upload profile with the temperature applied to the machine frames.
     uploadCurrentProfile();
 }
 
@@ -813,11 +714,9 @@ void ProfileManager::resetBrewOverridesForLoadedProfile() {
         return;
     }
     // Startup only: persisted overrides survive the launch load, except a
-    // frozen value that happens to equal the loaded profile's own default —
-    // that is not an override. The gram comparison applies to ABSOLUTE
-    // anchors only; a persisted ratio is kept verbatim (comparing its
-    // derived grams against the profile is exactly the Bug-A inference the
-    // stored mode retires).
+    // value equal to the loaded profile's own default. The gram comparison
+    // applies to ABSOLUTE anchors only; a persisted ratio is kept verbatim
+    // (see brewByRatioActive()).
     if (brew->hasTemperatureOverride()
         && qAbs(brew->temperatureOverride() - m_currentProfile.espressoTemperature()) <= 0.1)
         brew->clearTemperatureOverride();
@@ -832,25 +731,15 @@ void ProfileManager::applyRecommendedDoseIfProfileOwnsIt() {
     if (!m_currentProfile.hasRecommendedDose() || m_currentProfile.recommendedDose() <= 0)
         return;
     // The profile is the LAST rung of the dose ladder (dose-source-precedence):
-    // an active recipe or bag that supplies a dose outranks it. This write used
-    // to be unconditional, and precedence was "whichever queued write lands
-    // last" — which only ever held for a load that a recipe activation had
-    // itself triggered. With a BAG active the damage was persistent: the write
-    // lands, setDyeBeanWeight's writeThroughToBag rewrites the bag's stored
-    // doseWeightG, and the bean's remembered dose is gone.
+    // an active recipe or bag that supplies a dose outranks it, and a write
+    // over a bag is destructive (setDyeBeanWeight rewrites its doseWeightG).
+    // The ladder is read in the queued lambda, so it also runs AFTER
+    // MainController's title-mismatch watcher may have deactivated the recipe
+    // during currentProfileChanged.
     //
-    // The ladder is consulted in the queued lambda below rather than here, so
-    // deciding late is the whole point — see the comment at the check. It also
-    // means this function reads the ladder AFTER MainController's title-mismatch
-    // watcher has had its turn: switching to a different profile deactivates the
-    // recipe during currentProfileChanged, and the write then correctly lands
-    // for a profile that really does own the dose.
-    //
-    // Startup is not a resolution point. The live dose is already persisted
-    // from the last session — whichever source won it then — while the bag and
-    // recipe rows are still loading asynchronously. Same rule
-    // resetBrewOverridesForLoadedProfile applies to the yield: persisted values
-    // survive the launch load.
+    // Startup is not a resolution point: the live dose is already persisted
+    // while the bag and recipe rows are still loading, the same rule
+    // resetBrewOverridesForLoadedProfile applies to the yield.
     if (!m_startupLoadDone)
         return;
     // Deferred to next event loop to avoid a QML signal cascade during load.
@@ -860,15 +749,10 @@ void ProfileManager::applyRecommendedDoseIfProfileOwnsIt() {
         if (!m_settings)
             return;
         auto* dye = m_settings->dye();
-        // The ladder is resolved HERE, at delivery, not where the write was
-        // armed. Both higher rungs load their row on a storage worker, and a
-        // profile load can be issued in the window between selecting a bag or
-        // recipe and its row arriving — an arm-time check reads that window as
-        // "nobody else supplies a dose" and this write then lands on top of the
-        // source that does. It is the destructive one: setDyeBeanWeight writes
-        // through to the active bag's stored doseWeightG and stamps the active
-        // recipe's doseG, so a mistimed profile load does not merely show the
-        // wrong number, it erases what the bean or the recipe remembered.
+        // Resolved HERE, at delivery: both higher rungs load their row on a
+        // storage worker, and an arm-time check in the window before the row
+        // arrives would read "nobody else supplies a dose" and then overwrite
+        // the bag's doseWeightG and the recipe's doseG.
         if (!dye->doseLadderResolved()) {
             DIAG_DEBUG(PROFILES, "ProfileManager").noquote()
                 << QStringLiteral("'%1' recommends %2 g but the bag/recipe rows have not "
@@ -879,11 +763,8 @@ void ProfileManager::applyRecommendedDoseIfProfileOwnsIt() {
             return;
         }
         if (dye->doseOwner() != SettingsDye::DoseOwner::Profile) {
-            // Deliberately suppressed and genuinely surprising, so it says so
-            // in the log: a user reporting "I loaded the 18 g profile and the
-            // dose stayed at 20" otherwise hands their AI a log with no
-            // evidence the ladder ran at all, and the likely reading is that
-            // the profile's recommendation is unset.
+            // Surprising to a user ("I loaded the 18 g profile and the dose
+            // stayed at 20"), so the log says the ladder ran.
             const bool recipeOwns = dye->doseOwner() == SettingsDye::DoseOwner::Recipe;
             DIAG_DEBUG(PROFILES, "ProfileManager").noquote()
                 << QStringLiteral("'%1' recommends %2 g but the active %3 owns the dose "
@@ -903,15 +784,6 @@ void ProfileManager::applyRecommendedDoseIfProfileOwnsIt() {
 
 // === Profile catalog ===
 
-// The ONE ProfileInfo -> QVariantMap projection every catalog accessor returns.
-//
-// There were six hand-written copies of this. Adding one field meant six
-// identical edits, and they had already drifted: the allProfilesList copy
-// emitted espressoTemperature and targetWeight while the other five did not,
-// so which fields a QML consumer could read depended on which accessor it had
-// happened to call. Nothing failed, because no screen read both. The two extra
-// fields are included here for everyone — a consumer that ignores them is
-// unaffected, and the alternative is keeping the drift as a feature.
 static QVariantMap profileInfoToVariantMap(const ProfileInfo& info)
 {
     QVariantMap profile;
@@ -937,13 +809,12 @@ QVariantList ProfileManager::availableProfiles() const {
     QVariantList result;
     for (const ProfileInfo& info : m_allProfiles) {
         QVariantMap profile;
-        profile["name"] = info.filename;  // filename for loading
-        profile["title"] = info.title;    // display title
+        profile["name"] = info.filename;
+        profile["title"] = info.title;
         profile["editorType"] = info.editorType;
         result.append(profile);
     }
 
-    // Sort by title alphabetically (case-insensitive)
     std::sort(result.begin(), result.end(), [](const QVariant& a, const QVariant& b) {
         return a.toMap()["title"].toString().compare(
             b.toMap()["title"].toString(), Qt::CaseInsensitive) < 0;
@@ -952,11 +823,6 @@ QVariantList ProfileManager::availableProfiles() const {
     return result;
 }
 
-// selectedProfiles()/allBuiltInProfiles()/cleaningProfiles()/downloadedProfiles()/
-// userCreatedProfiles() (the old six-way view combo's per-view lists) were
-// removed with rebuild-profile-picker — see the header comment above
-// allProfilesList()'s declaration.
-
 QVariantList ProfileManager::allProfilesList() const {
     QVariantList result;
 
@@ -964,7 +830,6 @@ QVariantList ProfileManager::allProfilesList() const {
         result.append(profileInfoToVariantMap(info));
     }
 
-    // Sort by title alphabetically (case-insensitive)
     std::sort(result.begin(), result.end(), [](const QVariant& a, const QVariant& b) {
         return a.toMap()["title"].toString().compare(
             b.toMap()["title"].toString(), Qt::CaseInsensitive) < 0;
@@ -1029,7 +894,6 @@ void ProfileManager::markProfileClean() {
         emit profileModifiedChanged();
         emit currentProfileChanged();  // Update the name (remove * prefix)
 
-        // Remove temp file since we're now clean
         QString tempPath = profilesPath() + "/_current.json";
         QFile::remove(tempPath);
         DIAG_DEBUG(PROFILES, "ProfileManager") << "Profile marked clean, removed temp file";
@@ -1038,10 +902,7 @@ void ProfileManager::markProfileClean() {
 
 QString ProfileManager::titleToFilename(const QString& title) const {
     // Implementation lives on Profile so the profile_sync tool and the parity
-    // tests derive the same filename the app does. This used to be its own copy
-    // with a 22-entry accent table; the tool's copy used NFD decomposition and a
-    // 50-character cap. They agreed on every shipped title and would not have
-    // agreed on the next one.
+    // tests derive the same filename the app does.
     return Profile::titleToFilename(title);
 }
 
@@ -1081,27 +942,18 @@ QString ProfileManager::beverageBucketForTitle(const QString& title) const {
 }
 
 QString ProfileManager::profileKnowledgeContent(const QString& profileTitle) const {
-    // Prefer the catalog's already-resolved id. The catalog resolves by title
-    // AND, on a miss, by profile shape; going straight to findProfileSection
-    // would redo only the title half, so a shape-resolved profile would show a
-    // lit knowledge indicator and then an empty dialog. The indicator and this
-    // lookup must agree, and they agree by reading the same resolution.
+    // Prefer the catalog's already-resolved id, which includes the shape
+    // fallback; findProfileSection redoes only the title half, so the
+    // indicator would light and the dialog open empty.
     if (const ProfileInfo* found = findProfileByTitleForKb(profileTitle)) {
         const ProfileInfo& info = *found;
         if (info.kbIds.isEmpty()) return QString();
         if (info.kbIds.size() == 1)
             return ShotSummarizer::profileKnowledgeForKbId(info.kbIds.first());
 
-        // Ambiguous shape: several documented profiles share this frame
-        // structure. Show ALL of them rather than picking one — the badges
-        // were shaped by what these entries agree on, and naming a single
-        // member would assert an identity the shape never established.
-        //
-        // Each body is preceded by its canonical name on its own line, and
-        // nothing else is inserted. No English connective belongs here: the KB
-        // prose is untranslated by nature, but a sentence this code invented
-        // would be UI text with no route to TranslationManager. The dialog
-        // adds that line, driven by profileKbCandidateNames().
+        // Ambiguous shape: show ALL candidates rather than assert one identity.
+        // Each body is preceded only by its canonical name; any explanatory
+        // sentence is UI text the dialog adds from profileKbCandidateNames().
         QStringList sections;
         sections.reserve(info.kbIds.size());
         for (const QString& id : info.kbIds) {
@@ -1122,12 +974,9 @@ QString ProfileManager::profileKnowledgeContent(const QString& profileTitle) con
 // go on (a shot's stored profile name, a selector delegate's display title).
 //
 // Title is not a key: refreshProfiles de-duplicates by FILENAME, so a
-// downloaded copy and a user "Save As" can legitimately share one. Returning
-// the first hit would let the sparkle, the "Based on X" line and the dialog
-// body each answer from whichever entry the scan happened to reach first —
-// and those sit next to each other on the same screen. When two entries
-// with one title disagree about their KB resolution there is no right answer,
-// so say so and return none rather than pick.
+// downloaded copy and a user "Save As" can share one. When same-titled entries
+// disagree about their KB resolution there is no right answer, so return none
+// rather than let the sparkle, "Based on X" and the dialog pick differently.
 const ProfileInfo* ProfileManager::findProfileByTitleForKb(const QString& profileTitle) const
 {
     const ProfileInfo* hit = nullptr;
@@ -1189,18 +1038,14 @@ QVariantMap ProfileManager::dialInDiffFor(const Profile& p) {
 }
 
 QVariantMap ProfileManager::profileDialInDiff(const QString& profileTitle) const {
-    // Through findProfileByTitleForKb rather than a bare title scan, so this
-    // answers from the same catalog entry the sparkle and the "Based on X" line
-    // do. Two same-titled profiles that disagree return nothing there, and
-    // showing a difference block for one of them would contradict that.
+    // Same catalog entry the sparkle and "Based on X" answer from: same-titled
+    // profiles that disagree return nothing there, so nothing here either.
     const ProfileInfo* found = findProfileByTitleForKb(profileTitle);
     if (!found) return dialInDiffFor(Profile());
 
-    // The catalog says this profile exists, so a lookup that finds no file is a
-    // catalog/disk divergence — refreshProfiles() built that entry FROM a file.
-    // Nobody else reports it: loadProfileByFilename only reaches the warning
-    // paths in Profile::loadFromFile behind a QFile::exists() guard, so the
-    // "entry with no file anywhere" case is silent everywhere else.
+    // refreshProfiles() built this entry FROM a file, so no file is a
+    // catalog/disk divergence, and Profile::loadFromFile's warnings sit behind
+    // a QFile::exists() guard, so nothing else reports it.
     bool onDisk = false;
     const Profile catalogProfile = loadProfileByFilename(found->filename, &onDisk);
     if (!onDisk)
@@ -1208,36 +1053,21 @@ QVariantMap ProfileManager::profileDialInDiff(const QString& profileTitle) const
                    << "but no copy exists in storage, the user folder, the downloaded"
                    << "folder or :/profiles - the profile catalog is stale";
 
-    // NOT MEASURED, and deliberately not given a number here. The work is one
-    // Profile load from disk plus up to SIX from the (in-memory) resource
-    // system, each followed by a linear field walk — bounded by the shape
-    // bucket. Six is the tea_portafilter bucket, measured by counting FILES per
-    // bucket; an earlier draft said "two", which came from
-    // shippedShapeCollisionsAreExactlyTheKnownTwo and counts distinct KB IDS
-    // per bucket, a different quantity that says nothing about file count. It runs on
-    // knowledge-dialog OPEN, a discrete user action, and the dialog assigns it
-    // to a plain property rather than binding it, so it evaluates once per open
-    // and never re-evaluates on an unrelated change. That is what makes it an
-    // acceptable inline read; a stopwatch figure would not change the decision,
-    // and inventing one would be worse than admitting there isn't one.
-    //
-    // A cold shape index adds the 48 ms documented in profileshapeindex.cpp —
-    // that one IS measured, and the catalog scan normally pays it first.
+    // NOT MEASURED. One Profile load from disk plus up to SIX from the
+    // in-memory resource system (the tea_portafilter shape bucket, counted in
+    // FILES), each a linear field walk. Acceptable inline: it runs once per
+    // knowledge-dialog OPEN, assigned to a plain property, never a binding.
+    // A cold shape index adds the 48 ms documented in profileshapeindex.cpp
+    // (measured), which the catalog scan normally pays first.
     return dialInDiffFor(catalogProfile);
 }
 
 QVariantMap ProfileManager::profileDialInDiffForJson(const QString& profileJson) const {
-    // Parsed here rather than through Profile::loadFromJsonString, which warns.
-    // A shot row with unreadable profile JSON is already reported where it is
-    // READ: profileFrameInfoFromJson in shothistorystorage_internal.cpp warns,
-    // on the unconditional shot-load path. (The shot pages parse the same string
-    // too, but inside a try/catch that returns defaults silently, so they are
-    // not a reporting site and are not evidence.) Warning again here would
-    // re-report one defect on every knowledge-dialog open, for a user who can
-    // do nothing about it, and this path has a perfectly good answer for the
-    // case: nothing can be compared, so there is no base.
-    // `|| !isObject()` matches how the owning reader defines "unparseable", so
-    // the two cannot drift into disagreeing about what the word means.
+    // Parsed here rather than through Profile::loadFromJsonString, which warns:
+    // unreadable shot profile JSON is already reported where it is READ
+    // (profileFrameInfoFromJson in shothistorystorage_internal.cpp), and
+    // re-warning on every knowledge-dialog open helps nobody. `|| !isObject()`
+    // matches that reader's definition of "unparseable".
     QJsonParseError err{};
     const QJsonDocument doc = QJsonDocument::fromJson(profileJson.toUtf8(), &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject())
@@ -1249,7 +1079,7 @@ QVariantMap ProfileManager::profileDialInDiffForJson(const QString& profileJson)
 bool ProfileManager::profileExists(const QString& filename) const {
     if (m_availableProfiles.contains(filename))
         return true;
-    // Fallback: check disk (for profiles loaded after initial scan)
+    // Profiles loaded after the initial scan.
     QString path = profilesPath() + "/" + filename + ".json";
     return QFile::exists(path);
 }
@@ -1269,7 +1099,7 @@ void ProfileManager::loadAutoLoadProfileIfNeeded() {
     }
 
     if (filename == m_baseProfileName) {
-        return; // Already active
+        return;
     }
 
     DIAG_DEBUG(PROFILES, "ProfileManager") << "loading auto-load profile" << filename;
@@ -1277,11 +1107,8 @@ void ProfileManager::loadAutoLoadProfileIfNeeded() {
 }
 
 bool ProfileManager::deleteProfile(const QString& filename) {
-    // Find the profile info. The title is captured HERE, while the catalog
-    // still holds the row — everything that references a profile does so by
-    // title, and by the time the delete has run and refreshProfiles() has
-    // rebuilt the catalog there is nothing left to resolve the filename
-    // against.
+    // Capture the title HERE: references are by title, and after
+    // refreshProfiles() nothing is left to resolve the filename against.
     ProfileSource source = ProfileSource::BuiltIn;
     QString deletedTitle;
     for (const ProfileInfo& info : m_allProfiles) {
@@ -1294,8 +1121,7 @@ bool ProfileManager::deleteProfile(const QString& filename) {
 
     bool deleted = false;
 
-    // Always try to clean up ProfileStorage copies (even for built-in profiles,
-    // since imported copies can shadow the built-in version)
+    // Built-ins too: an imported copy can shadow the built-in version.
     if (m_profileStorage && m_profileStorage->isConfigured()) {
         if (m_profileStorage->deleteProfile(filename)) {
             DIAG_DEBUG(PROFILES, "ProfileManager") << "Deleted profile from ProfileStorage:" << filename;
@@ -1303,7 +1129,6 @@ bool ProfileManager::deleteProfile(const QString& filename) {
         }
     }
 
-    // Always try to clean up local folder copies
     QString userPath = userProfilesPath() + "/" + filename + ".json";
     if (QFile::remove(userPath)) {
         DIAG_DEBUG(PROFILES, "ProfileManager") << "Deleted profile from user storage:" << userPath;
@@ -1315,14 +1140,11 @@ bool ProfileManager::deleteProfile(const QString& filename) {
         deleted = true;
     }
 
-    // Built-in profiles can't be fully deleted (they'll still show from QRC),
-    // but we cleaned up any local overrides above
+    // Built-ins still show from QRC; only their local overrides went.
     if (source == ProfileSource::BuiltIn) {
         if (deleted) {
-            // `source` defaults to BuiltIn, so a filename that was NOT in the
-            // catalog lands here too and gets diagnosed as an override cleanup
-            // it never was. Say so, or the log claims a built-in was tidied when
-            // a real profile was removed and nothing announced it.
+            // `source` defaults to BuiltIn, so a filename NOT in the catalog
+            // lands here too; say so rather than log it as an override cleanup.
             if (deletedTitle.isEmpty())
                 DIAG_WARN(PROFILES, "ProfileManager") << "Deleted" << filename
                            << "but it was not in the profile catalog — cannot resolve its title,"
@@ -1334,9 +1156,7 @@ bool ProfileManager::deleteProfile(const QString& filename) {
     }
 
     if (deleted) {
-        // Remove from favorites if it was a favorite
         if (m_settings && m_settings->app()->isFavoriteProfile(filename)) {
-            // Find index and remove
             QVariantList favorites = m_settings->app()->favoriteProfiles();
             for (qsizetype i = 0; i < favorites.size(); ++i) {
                 if (favorites[i].toMap()["filename"].toString() == filename) {
@@ -1346,30 +1166,18 @@ bool ProfileManager::deleteProfile(const QString& filename) {
             }
         }
 
-        // Eager-clear: deleting the auto-load profile makes it ineligible
         if (m_settings && m_settings->app()->autoLoadProfileFilename() == filename) {
             m_settings->app()->setAutoLoadProfileFilename("");
         }
 
-        // Refresh the profile list
         refreshProfiles();
-        // Announce the deletion AFTER the catalog is rebuilt, and only when the
-        // TITLE no longer resolves — which is the only thing any listener
-        // actually cares about, since recipes and shots reference profiles by
-        // title.
-        //
-        // The re-resolve is not belt-and-braces, it is the condition. Relying on
-        // the built-in early return above instead was wrong: refreshProfiles()
-        // classifies everything ProfileStorage lists as UserCreated and replaces
-        // the built-in catalog row with it, so deleting a file that SHADOWS a
-        // built-in never reaches that return — it would emit, MainController
-        // would deactivate the recipe, and the title would still resolve to the
-        // restored built-in. The same holds wherever two catalog rows share a
-        // title. Asking findProfileByTitle makes this signal agree with
-        // installedProfileTitles, which is what the recipe cards bind to.
-        //
-        // An empty title means the filename was not in the catalog at all —
-        // nothing could have referenced it by title, so nothing to announce.
+        // Announce only once the rebuilt catalog no longer resolves the TITLE.
+        // The re-resolve is the condition, not the built-in early return:
+        // refreshProfiles() lists a ProfileStorage file that SHADOWS a built-in
+        // as UserCreated, so deleting it never reaches that return while the
+        // title still resolves to the built-in (likewise for any two rows sharing
+        // a title). This keeps the signal in step with installedProfileTitles.
+        // An empty title was never in the catalog, so nothing referenced it.
         if (!deletedTitle.isEmpty() && findProfileByTitle(deletedTitle).isEmpty())
             emit profileDeleted(deletedTitle);
         else if (!deletedTitle.isEmpty())
@@ -1385,9 +1193,7 @@ bool ProfileManager::deleteProfile(const QString& filename) {
 // === Read-only protection ===
 
 bool ProfileManager::isCurrentProfileReadOnly() const {
-    // A profile is read-only if its own read_only flag is set (from TCL/JSON)
     if (m_currentProfile.isReadOnly()) return true;
-    // Or if it was loaded from built-in resources without a user override
     for (const ProfileInfo& info : m_allProfiles) {
         if (info.filename == m_baseProfileName)
             return info.source == ProfileSource::BuiltIn;
@@ -1401,17 +1207,15 @@ bool ProfileManager::isBuiltInFilename(const QString& filename) const {
 
 Profile ProfileManager::loadProfileByFilename(const QString& filename, bool* found) const {
     if (found) *found = true;
-    // 1. ProfileStorage (SAF folder on Android). Reads WITHOUT consuming
-    //    m_profileJsonCache — see the declaration for why loadProfile() keeps
-    //    its own walk instead of calling this.
+    // SAF folder on Android. Does not consume m_profileJsonCache; see the
+    // declaration for why loadProfile() keeps its own walk.
     if (m_profileStorage && m_profileStorage->isConfigured()) {
         const QString jsonContent = m_profileStorage->readProfile(filename);
         if (!jsonContent.isEmpty())
             return Profile::loadFromJsonString(jsonContent);
     }
 
-    // 2-4. User folder, downloaded folder, built-ins, in precedence order: a
-    //      local copy shadows the bundled one of the same name.
+    // Precedence order: a local copy shadows the bundled one of the same name.
     const QStringList paths{
         userProfilesPath() + "/" + filename + ".json",
         downloadedProfilesPath() + "/" + filename + ".json",
@@ -1426,14 +1230,12 @@ Profile ProfileManager::loadProfileByFilename(const QString& filename, bool* fou
 }
 
 QVariantMap ProfileManager::getProfileByFilename(const QString& filename) const {
-    // `found`, not isValid(): a file that exists but parses to a step-less
-    // profile still returned a (partly empty) map before this helper existed,
-    // and some caller may rely on that. Extracting the lookup must not quietly
-    // change what a malformed profile does.
+    // `found`, not isValid(): a file that parses to a step-less profile still
+    // returns a (partly empty) map, which callers may rely on.
     bool found = false;
     Profile profile = loadProfileByFilename(filename, &found);
     if (!found) {
-        return QVariantMap();  // Return empty map if not found
+        return QVariantMap();
     }
 
     // Backfill empty notes from built-in profile (handles imported copies from before notes were added)
@@ -1494,7 +1296,7 @@ QHash<QString, WaterAmount::ProfileDefaults> ProfileManager::recipeBrewDefaultsS
     QHash<QString, WaterAmount::ProfileDefaults> defaults;
     defaults.reserve(m_allProfiles.size());
     for (const auto& profile : m_allProfiles) {
-        // Match activation's first exact title and retain typed catalog metadata.
+        // First exact title wins, as in activation.
         if (!defaults.contains(profile.title)) defaults.insert(profile.title, {
             profile.targetWeight, profile.hasRecommendedDose ? profile.recommendedDose : 0.0});
     }
@@ -1523,43 +1325,24 @@ bool ProfileManager::kbProfileSuitsRoast(const QString& profileTitle, const QStr
 // === Profile loading ===
 
 // Rewrite a stored profile in the canonical encoding, but only when doing so
-// provably loses nothing.
+// provably loses nothing (on load, not as a migration: see the declaration).
+// DatabaseBackupManager copies the profile directory verbatim, so a
+// legacy-encoded file travels into backups and onto other devices, where a
+// stricter reader (Decaid) rejects it for the missing tank_temperature /
+// target_volume_count_start.
 //
-// Why on load rather than in a one-time migration: the set of files is not fixed.
-// A user drops profiles into the folder whenever they like — sideloaded, restored
-// from a backup, synced from another device — so a pass that marks itself complete
-// converts whatever happened to be present that day and ignores every later
-// arrival, which is exactly the population most likely to be legacy-encoded.
-//
-// Why it matters at all: DatabaseBackupManager copies the profile directory
-// verbatim, so a legacy-encoded file travels byte-for-byte into a backup and onto
-// another device, where a stricter reader (Decaid) rejects it outright for the
-// missing tank_temperature / target_volume_count_start.
-//
-// `filePath` empty means the profile came from ProfileStorage; the concrete file
-// is resolved below.
-//
-// The I/O here is synchronous on the main thread, against the project rule that
-// disk I/O belongs on a worker. Deliberate, and narrow: it is one read and at most
-// one write of a single profile (a few KB), in a function that already does
-// synchronous QFile::exists and Profile::loadFromFile on the same thread, and
-// saveProfile() likewise writes synchronously straight from QML. Moving only this
-// write to a worker would add a race between two loads of the same profile for no
-// measurable gain. If this ever needs to change, move the whole resolve off-thread
-// rather than this write alone.
+// Synchronous on the main thread, deliberately: one read and at most one write
+// of a few-KB profile, beside the synchronous loads loadProfile() already does.
+// Moving only this write to a worker would race two loads of the same profile;
+// move the whole resolve off-thread if it ever needs to change.
 void ProfileManager::upgradeStoredEncoding(const QString& resolvedName,
                                            const QString& filePath,
                                            const Profile& loaded) {
-    // Resolve ONE concrete file and both read and write it.
-    //
-    // ProfileStorage cannot be used as a read/write pair here: readProfile() tries
-    // external then falls back to app-internal, while writeProfile() tries external
-    // FIRST and creates the directory if absent. So a profile living only in the
-    // fallback would be read from the fallback and written to the user's shared
-    // de1plus/profiles folder — a file that was never there — leaving the copy we
-    // actually examined untouched and now divergent. Both of ProfileStorage's tiers
-    // are ordinary filesystem paths (readProfile opens them with QFile), so the
-    // resolution is done here instead.
+    // Resolve ONE concrete file and both read and write it. ProfileStorage is
+    // not a read/write pair: readProfile() falls back to app-internal, while
+    // writeProfile() writes external FIRST, so a fallback-only profile would be
+    // written to a new file in the shared de1plus/profiles folder. Both tiers
+    // are plain filesystem paths, so resolve them here.
     QString target = filePath;
     if (target.isEmpty()) {
         if (!m_profileStorage)
@@ -1573,8 +1356,7 @@ void ProfileManager::upgradeStoredEncoding(const QString& resolvedName,
             return;
     }
 
-    // Read the stored bytes back rather than trusting anything in memory. The
-    // parity check below is only meaningful against what is actually on disk.
+    // The parity check is only meaningful against what is actually on disk.
     QJsonObject original;
     {
         QFile f(target);
@@ -1587,25 +1369,18 @@ void ProfileManager::upgradeStoredEncoding(const QString& resolvedName,
 
     const QJsonObject canonical = loaded.toJsonObject();
 
-    // Already canonical — the overwhelmingly common case once a profile has been
-    // converted. Compare the parsed objects, not the bytes: whitespace that
-    // survives a round trip would otherwise rewrite the file, and bump its mtime,
-    // on every single activation.
+    // Already canonical: the common case. Compare parsed objects, not bytes, or
+    // whitespace would rewrite the file (and bump its mtime) on every activation.
     if (original == canonical)
         return;
 
-    // Audit BEFORE writing, never after. profile_sync's --rewrite-format path
-    // records why in full: an earlier revision wrote first and audited the file it
-    // had just clobbered, so by the time "DATA LOSS" appeared the original existed
-    // only in git. Here there is no git — it is the user's profile.
+    // Audit BEFORE writing, never after: this is the user's only copy.
     //
-    // This check is ONE-DIRECTIONAL by design: it walks the keys of `original` and
-    // reports what was lost or altered. It says nothing about keys the canonical
-    // form ADDS, and it must not — canonicalising a legacy file legitimately adds
-    // tank_temperature, target_volume_count_start and the simple-editor scalars, so
-    // a symmetric check would refuse every conversion. Content ADDED by the reader
-    // is therefore not caught here and has to be excluded by the caller instead;
-    // see the espressoTemperatureHealed() guard at the call site.
+    // ONE-DIRECTIONAL by design: it reports what `original` lost or altered,
+    // never what canonical ADDS (canonicalising legitimately adds
+    // tank_temperature, target_volume_count_start and the simple-editor
+    // scalars). Content the reader adds must be excluded by the caller; see the
+    // espressoTemperatureHealed() guard at the call site.
     const QStringList parity = Profile::jsonParityErrors(original, canonical);
     if (!parity.isEmpty()) {
         DIAG_WARN(PROFILES, "ProfileManager") << "leaving" << resolvedName
@@ -1624,50 +1399,39 @@ void ProfileManager::upgradeStoredEncoding(const QString& resolvedName,
 bool ProfileManager::loadProfile(const QString& profileName) {
     QString path;
     bool found = false;
-    // Which tier satisfied the load. Only the writable ones may have their
-    // encoding upgraded; `:/profiles/` is a Qt resource and cannot be written
-    // at all. Tracked explicitly rather than inferred from `path`, because the
-    // storage tier never sets `path` and an empty path would read as "resource".
+    // Which tier satisfied the load; only writable ones may have their encoding
+    // upgraded. Not inferred from `path`: the storage tier never sets it.
     enum class Origin { None, Storage, LocalFile, BuiltIn } origin = Origin::None;
 
-    // Loaded into a candidate rather than straight into m_currentProfile so the
-    // profile can be REFUSED without having already replaced the active one.
-    // Assigning first and validating after would leave a profile we just decided
-    // must not brew sitting in m_currentProfile, which is the whole failure this
-    // guards against.
+    // A candidate, so the profile can be REFUSED without having already
+    // replaced the active one.
     Profile candidate;
 
-    // Normalize: strip .json extension if present (legacy settings entries may include it)
+    // Legacy settings entries may include the .json extension.
     QString resolvedName = profileName;
     if (resolvedName.endsWith(QLatin1String(".json"), Qt::CaseInsensitive))
         resolvedName = resolvedName.chopped(5);
 
-    // User-initiated profile switch: reset any in-flight retry state so a
-    // stale retry from the previous profile doesn't count toward the new
-    // profile's attempt budget. We do NOT reset in uploadCurrentProfile()
-    // itself because the retry timer calls that function — resetting there
-    // would make kMaxUploadRetryAttempts unreachable.
+    // So a stale retry from the previous profile doesn't count toward the new
+    // profile's attempt budget. Not in uploadCurrentProfile(): the retry timer
+    // calls it, so resetting there would make kMaxUploadRetryAttempts unreachable.
     m_profileUploadRetryTimer.stop();
     m_profileUploadRetryAttempts = 0;
     m_lastUploadFailureReason.clear();
     updateProfileUploadRetrying();
 
-    // Resolve profile name: could be title or filename (MQTT publishes titles)
-
-    // First, check if it's a title (most common case from MQTT)
+    // A title (MQTT publishes titles) or a filename.
     for (auto it = m_profileTitles.begin(); it != m_profileTitles.end(); ++it) {
         if (it.value() == profileName) {
-            resolvedName = it.key();  // Found filename for this title
+            resolvedName = it.key();
             DIAG_DEBUG(PROFILES, "ProfileManager") << "loadProfile: Resolved title" << profileName << "to filename" << resolvedName;
             break;
         }
     }
 
-    // If not found as title, assume it's already a filename (fallback)
-
-    // 1. Check ProfileStorage first (SAF folder on Android)
+    // 1. ProfileStorage (SAF folder on Android)
     if (m_profileStorage && m_profileStorage->isConfigured()) {
-        // Use cached JSON from refreshProfiles() if available (avoids double-read at startup)
+        // refreshProfiles()'s cache avoids a double read at startup.
         QString jsonContent = m_profileJsonCache.take(resolvedName);
         if (jsonContent.isEmpty()) {
             jsonContent = m_profileStorage->readProfile(resolvedName);
@@ -1680,7 +1444,6 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         }
     }
 
-    // 2. Check user profiles (local fallback)
     if (!found) {
         path = userProfilesPath() + "/" + resolvedName + ".json";
         if (QFile::exists(path)) {
@@ -1690,7 +1453,6 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         }
     }
 
-    // 3. Check downloaded profiles (local fallback)
     if (!found) {
         path = downloadedProfilesPath() + "/" + resolvedName + ".json";
         if (QFile::exists(path)) {
@@ -1700,7 +1462,6 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         }
     }
 
-    // 4. Check built-in profiles
     if (!found) {
         path = ":/profiles/" + resolvedName + ".json";
         if (QFile::exists(path)) {
@@ -1710,8 +1471,8 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         }
     }
 
-    // 5. Fall back to real default — this should not happen in normal operation after
-    // startup validation removes stale references from favorites and currentProfile.
+    // Should not happen: startup validation removes stale references from
+    // favorites and currentProfile.
     if (!found) {
         DIAG_WARN(PROFILES, "ProfileManager") << "loadProfile: Profile not found:" << profileName
                    << "(resolved:" << resolvedName << ")";
@@ -1720,16 +1481,12 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         resolvedName = QStringLiteral("default");  // Track real default, not stale name
     }
 
-    // Every path that brings a profile INTO the app already refuses an invalid
-    // one (ProfileImporter, DataMigrationClient). This is the path that loads one
-    // already on disk, and it did not check — so a profile stored before the
-    // strict-import rule shipped, or dropped into the profile folder by another
-    // app or a file sync, reached the DE1 unchecked.
-    //
-    // Refusing means keeping the CURRENTLY active profile rather than falling back
-    // to default: the user asked to switch to this one, and silently brewing a
-    // different profile is the same class of surprise as brewing the bad one. The
-    // dialog names what we could not read so it can become a bug report.
+    // Import paths already refuse an invalid profile (ProfileImporter,
+    // DataMigrationClient); this catches one already on disk (stored before the
+    // strict-import rule, or dropped in by another app or a sync). Refusing keeps
+    // the CURRENT profile rather than falling back to default, which would be
+    // the same surprise as brewing the bad one. The dialog names what we could
+    // not read so it can become a bug report.
     if (found && !candidate.isValid()) {
         DIAG_WARN(PROFILES, "ProfileManager") << "loadProfile: refusing" << resolvedName
                    << "-" << candidate.validationErrors().join(QStringLiteral("; "));
@@ -1739,22 +1496,17 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         return false;
     }
 
-    // Upgrade the STORED encoding to canonical, if that is lossless.
-    //
-    // Deliberately on `candidate`, before any of the mutations below, and with two
-    // exclusions that the parity check inside cannot make for itself:
+    // Upgrade the STORED encoding to canonical, if that is lossless. On
+    // `candidate`, before the mutations below, with two exclusions the parity
+    // check cannot make for itself:
     //
     //  - `espressoTemperatureHealed()`: fromJson DERIVES a missing or stale-default
-    //    espresso_temperature from the frames, and jsonParityErrors only walks keys
-    //    present in the ORIGINAL, so an added key is invisible to it. Without this
-    //    guard the upgrade would write derived content under an "encoding" label —
-    //    exactly what this pass must never do. The repair below owns that case and
-    //    logs it as a repair.
-    //  - `isReadOnly()`: the repair below skips read-only profiles and so does this,
-    //    rather than one honouring the flag and the other quietly ignoring it.
+    //    espresso_temperature, and an added key is invisible to jsonParityErrors.
+    //    The repair below owns that case and logs it as a repair.
+    //  - `isReadOnly()`: the repair below skips read-only profiles too.
     //
-    // This pass converts ENCODING and must never change content, which is also what
-    // keeps it clear of the rule against retro-rewriting user-set data.
+    // This pass converts ENCODING and must never change content (no
+    // retro-rewriting of user-set data).
     if (found && origin != Origin::BuiltIn && origin != Origin::None
         && !candidate.isReadOnly() && !candidate.espressoTemperatureHealed()) {
         upgradeStoredEncoding(resolvedName,
@@ -1762,31 +1514,19 @@ bool ProfileManager::loadProfile(const QString& profileName) {
                               candidate);
     }
 
-    // `candidate` stays live below this line, and the two write-backs that follow
-    // deliberately serialize IT rather than m_currentProfile: setCurrentProfile() caps
-    // unlimited pressure steps, and that cap must never reach the user's file by loading.
-    //
-    // What the parity gate does with the capped copy depends on how the stored step is
-    // spelled, and neither outcome is acceptable. Where the step carries an explicit
-    // limiter — which is every profile Decenza itself wrote, since toJson() always emits
-    // one — `0.00 -> 8.00` is an altered scalar, the write is Refused, and a repair meant
-    // to run once re-warns on every load forever. Where it does not, collectParityErrors()
-    // walks only the keys the BEFORE object had, so an ADDED limiter is invisible, parity
-    // passes, and the file is rewritten with a limit the author never chose.
+    // The two write-backs below serialize `candidate`, not m_currentProfile:
+    // setCurrentProfile() caps unlimited pressure steps, and loading must never
+    // write that cap to the user's file. The parity gate would not stop it: an
+    // explicit limiter (every profile toJson() wrote) makes `0.00 -> 8.00` a
+    // Refused write that re-warns on every load, and an absent one is an ADDED
+    // key collectParityErrors() cannot see, so the cap would be written.
     if (found)
         setCurrentProfile(candidate, QStringLiteral("loadProfile ") + resolvedName);
 
-    // Persist the removal of a stored `recipe` block, so it does not survive on disk
-    // on a profile the user never re-saves.
-    //
-    // fromJson has already dropped it in memory and promoted any set dose; this is
-    // only about the copy on disk. Same shape as the espresso_temperature repair
-    // below — write once, gated on losing nothing else, in-memory-only if the
-    // profile cannot be written (qrc built-ins, read-only stores).
-    //
-    // The parity gate is what makes this work at all: without `recipe` being excused
-    // in deliberatelyDroppedKeys(), the check would report it as a lost key and
-    // refuse the very write that removes it.
+    // Persist the removal of a stored `recipe` block (fromJson already dropped it
+    // in memory and promoted any set dose). Like the espresso_temperature repair
+    // below: write once, gated on losing nothing else. `recipe` must stay in
+    // deliberatelyDroppedKeys(), or the parity check refuses this very write.
     if (found && m_currentProfile.recipeBlockStripped() && !m_currentProfile.isReadOnly()) {
         QStringList parity;
         // `candidate`, not m_currentProfile — see the hand-over above.
@@ -1797,18 +1537,16 @@ bool ProfileManager::loadProfile(const QString& profileName) {
                     << resolvedName;
             break;
         case WriteBack::Refused:
-            // qInfo, not qWarning: a profile stored in a non-canonical encoding can
-            // never be rewritten losslessly, so this would fire on every load of that
-            // profile forever. The block staying on disk is harmless — nothing reads
-            // one — and it is already gone in memory.
+            // INFO, not WARN: a non-canonical profile can never be rewritten
+            // losslessly, so this fires on every load, and the block on disk is
+            // harmless (nothing reads one).
             DIAG_INFO(PROFILES, "ProfileManager") << "loadProfile: leaving the recipe block on disk for"
                     << resolvedName << "-" << parity.join(QStringLiteral("; "))
                     << "- dropped in memory only";
             break;
         case WriteBack::Failed:
-            // Loud: unlike a refusal this CAN succeed later, and a permanently failing
-            // store (revoked SAF grant, read-only volume, full disk) would otherwise
-            // retry in silence on every load forever.
+            // Loud: unlike a refusal this CAN succeed later, and a permanently
+            // failing store (revoked SAF grant, full disk) would retry silently.
             DIAG_WARN(PROFILES, "ProfileManager") << "loadProfile: failed to persist the recipe-block"
                        << "removal for" << resolvedName
                        << "- dropped in memory only, will retry on next load";
@@ -1821,23 +1559,14 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         m_currentProfile.clearRecipeBlockStripped();
     }
 
-    // One-time on-disk repair: if fromJson had to re-derive a missing or
-    // stale-default espresso_temperature from the frames (e.g. the 93.0 default
-    // baked in by an older Visualizer import — see Profile::fromJson), persist the
-    // corrected value so the profile is repaired exactly once instead of re-healed
-    // on every load. Skip read-only/built-in profiles (qrc, can't and needn't be
-    // rewritten).
+    // One-time on-disk repair: if fromJson re-derived a missing or stale-default
+    // espresso_temperature from the frames (e.g. the 93.0 default baked in by an
+    // older Visualizer import, see Profile::fromJson), persist it once instead of
+    // re-healing on every load. Skip read-only/built-in profiles.
     if (found && m_currentProfile.espressoTemperatureHealed() && !m_currentProfile.isReadOnly()) {
-        // Gated like every write here. It re-serializes the WHOLE profile, so it can
-        // carry unrelated losses — a value that does not survive the writer's
-        // precision, say — into the user's file under the banner of a temperature
-        // repair. espresso_temperature is excluded from the comparison because
-        // changing it is the entire point; everything else must be unchanged.
-        //
-        // This block used to read its "before" bytes from `path` while writing to
-        // ProfileStorage, so the storage tier was rewritten unaudited. Routing it
-        // through the shared helper is what makes the read and the write agree on
-        // where the profile actually lives.
+        // Gated: it re-serializes the WHOLE profile, so it could carry unrelated
+        // losses (a value below the writer's precision) under the banner of a
+        // temperature repair. Only espresso_temperature may change.
         QStringList parity;
         // `candidate`, not m_currentProfile — see the hand-over above.
         switch (writeProfileBackIfLossless(resolvedName, path, origin == Origin::Storage,
@@ -1863,12 +1592,8 @@ bool ProfileManager::loadProfile(const QString& profileName) {
     }
 
     // Backfill empty notes from the built-in (handles imported copies from before
-    // notes were added).
-    //
-    // LAST, after every on-disk write above, and in memory only. This injects text
-    // the user's file does not contain; when it ran before the repair above, that
-    // repair serialized the whole profile and persisted the injected notes into the
-    // user's file. Any future write added to this function belongs ABOVE this block.
+    // notes were added). LAST and in memory only: it injects text the user's file
+    // does not contain, which any write above would persist. New writes go ABOVE.
     if (found && m_currentProfile.profileNotes().isEmpty()) {
         QString builtInPath = ":/profiles/" + resolvedName + ".json";
         if (QFile::exists(builtInPath)) {
@@ -1879,11 +1604,10 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         }
     }
 
-    // Save current profile as previous before switching (only if new profile was found)
     if (found && !m_baseProfileName.isEmpty() && m_baseProfileName != resolvedName)
         m_previousProfileName = m_baseProfileName;
 
-    // Track the base profile name (filename without extension)
+    // Filename without extension.
     m_baseProfileName = resolvedName;
     bool wasModified = m_profileModified;
     m_profileModified = false;
@@ -1896,26 +1620,23 @@ bool ProfileManager::loadProfile(const QString& profileName) {
 
     if (m_settings) {
         m_settings->app()->setCurrentProfile(resolvedName);
-        // Sync selectedFavoriteProfile with the loaded profile
-        // This ensures the UI shows the correct pill as selected, or -1 if not a favorite
+        // So the UI shows the correct pill (-1: not a favorite).
         int favoriteIndex = m_settings->app()->findFavoriteIndexByFilename(resolvedName);
         DIAG_DEBUG(PROFILES, "ProfileManager") << "loadProfile:" << resolvedName << "favoriteIndex=" << favoriteIndex;
         m_settings->app()->setSelectedFavoriteProfile(favoriteIndex);
     }
 
-    // Reset brew overrides for the new profile: a profile switch clears them
-    // (flags genuinely go false); the startup load preserves persisted ones.
+    // A profile switch clears brew overrides; the startup load preserves
+    // persisted ones.
     resetBrewOverridesForLoadedProfile();
     applyRecommendedDoseIfProfileOwnsIt();
 
     syncMachineStateToCurrentProfile();
 
-    // Upload to machine if connected (for frame-based mode)
     if (m_currentProfile.mode() == Profile::Mode::FrameBased) {
         uploadCurrentProfile();
     }
 
-    // Apply per-profile flow calibration if auto-cal is enabled
     applyFlowCalibration();
 
     emit currentProfileChanged();
@@ -1924,9 +1645,7 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         emit profileModifiedChanged();
     }
 
-    // `found` and not refused — the requested profile is the active one. When it
-    // was not found we loaded the default above and carried on, which is a load
-    // but not the one that was asked for.
+    // Not found means the default was loaded instead: a load, but not the one asked for.
     return found;
 }
 
@@ -1936,8 +1655,7 @@ bool ProfileManager::loadProfileFromJson(const QString& jsonContent) {
         return false;
     }
 
-    // Fresh profile load = fresh retry budget (see loadProfile() for the
-    // full rationale).
+    // Fresh profile load = fresh retry budget (see loadProfile()).
     m_profileUploadRetryTimer.stop();
     m_profileUploadRetryAttempts = 0;
     m_lastUploadFailureReason.clear();
@@ -1956,8 +1674,7 @@ bool ProfileManager::loadProfileFromJson(const QString& jsonContent) {
     m_profileModified = false;
 
     if (m_settings) {
-        // Set selectedFavoriteProfile to -1 to show non-favorite pill
-        // Profiles loaded from JSON (e.g., shot history) are typically not in favorites
+        // Profiles loaded from JSON (e.g. shot history) are typically not favorites.
         m_settings->app()->setSelectedFavoriteProfile(-1);
     }
     // New profile, no overrides: the caller (e.g. shot load) re-applies its own.
@@ -1965,7 +1682,6 @@ bool ProfileManager::loadProfileFromJson(const QString& jsonContent) {
 
     syncMachineStateToCurrentProfile();
 
-    // Upload to machine if connected (for frame-based mode)
     if (m_currentProfile.mode() == Profile::Mode::FrameBased) {
         uploadCurrentProfile();
     }
@@ -1981,7 +1697,7 @@ bool ProfileManager::loadProfileFromJson(const QString& jsonContent) {
 bool ProfileManager::persistCurrentProfile() {
     if (m_currentProfile.title().isEmpty() || m_currentProfile.steps().isEmpty())
         return false;
-    // Skip if already installed — don't shadow an existing profile
+    // Don't shadow an installed profile.
     if (!findProfileByTitle(m_currentProfile.title()).isEmpty())
         return false;
 
@@ -2002,21 +1718,13 @@ void ProfileManager::refreshProfiles() {
     m_allProfiles.clear();
     m_profileJsonCache.clear();
 
-    // Helper to extract profile metadata from a JSON object
-    // Named rather than a tuple: this carried seven positional fields
-    // destructured at four call sites, and the shape-resolution work needed
-    // two more. A nine-element structured binding is unreadable and mis-orders
-    // silently, so it is a struct — and for the same reason it is populated by
-    // NAME below rather than by a positional brace-literal, which would have
-    // reintroduced exactly the hazard (two adjacent QStrings and two adjacent
-    // doubles, each pair silently swappable).
+    // Profile metadata extracted from a JSON object. Populated by NAME, never a
+    // positional brace-literal: adjacent QStrings and doubles swap silently.
     struct ProfileMeta {
         QString title;
         QString beverageType;
         bool    hasKnowledgeBase = false;
-        // "advanced" is the editor a profile with no recognisable type falls
-        // back to, and it is what the unreadable-file case below wants, so it
-        // is the member's default rather than a literal repeated at that site.
+        // The fallback editor, and what an unreadable file gets.
         QString editorType = QStringLiteral("advanced");
         bool    readOnly = false;
         double  espressoTemperature = 0;
@@ -2027,9 +1735,7 @@ void ProfileManager::refreshProfiles() {
         int stepCount = 0;
         double maximumPressure = 0;
         double maximumFlow = 0;
-        // Canonical display name of the entry a SHAPE match landed on; empty
-        // for a title match, a miss, or an ambiguous shape. See
-        // ProfileInfo::kbDerivedFrom.
+        // See ProfileInfo::kbDerivedFrom.
         QString kbDerivedFrom;
         QStringList kbIds;
     };
@@ -2043,10 +1749,8 @@ void ProfileManager::refreshProfiles() {
         // STRINGS — a raw toDouble() would cache 0 ("unstated") for them.
         meta.espressoTemperature = profileJsonToDouble(obj["espresso_temperature"]);
         meta.targetWeight = profileJsonToDouble(obj["target_weight"]);
-        // getProfileByFilename() resolves a catalog entry through
-        // Profile::fromJson before RecipeDrinkCard reads its numbers. Cache
-        // those normalized frame temperatures here while the catalog scan is
-        // already reading each profile, rather than doing per-request file IO.
+        // Cache the fromJson-normalized numbers RecipeDrinkCard reads while
+        // the scan is already reading each profile, instead of per-request IO.
         const Profile parsedProfile = Profile::fromJson(QJsonDocument(obj));
         meta.recipeDisplayNumbers = RecipeProfileDisplay::fromProfile(parsedProfile);
         meta.hasRecommendedDose = parsedProfile.hasRecommendedDose();
@@ -2055,7 +1759,7 @@ void ProfileManager::refreshProfiles() {
         meta.maximumPressure = parsedProfile.maximumPressure();
         meta.maximumFlow = parsedProfile.maximumFlow();
 
-        // Derive editor type from title + profileType (matching Profile::editorType())
+        // Matches Profile::editorType().
         const QString t = meta.title.startsWith(QLatin1Char('*'))
                               ? meta.title.mid(1) : meta.title;
         if (t.startsWith(QStringLiteral("D-Flow"), Qt::CaseInsensitive))
@@ -2086,29 +1790,21 @@ void ProfileManager::refreshProfiles() {
             if (!parsedProfile.steps().isEmpty()) {
                 const KbResolution r = resolveProfileKb(parsedProfile);
                 meta.kbIds = r.ids;
-                // IDENTITY is the stricter claim and needs a single candidate.
-                // An ambiguous shape still lends its suppression flags to the
-                // analysis — so the whole SET is kept, and the indicator is
-                // driven by that — but there is no one entry to name, so
-                // kbDerivedFrom stays empty.
+                // IDENTITY needs a single candidate; an ambiguous shape keeps
+                // the whole SET but names no entry.
                 if (r.hasIdentity() && r.origin == KbResolution::Origin::Shape)
                     meta.kbDerivedFrom =
                         ShotSummarizer::canonicalNameForKbId(r.ids.first());
             }
         }
-        // The indicator means "the badges and summary were shaped by KB
-        // knowledge", which an ambiguous match does as much as a unique one.
-        // Derived from the same set the content lookup uses, so the two agree
-        // about whether there is anything to show — as long as every entry in
-        // the KB actually carries prose, since profileKnowledgeContent() drops
-        // a candidate whose body is empty. All 47 shipped entries do (checked);
-        // this is a data property, not a structural guarantee, so an entry
-        // added with an empty body would light a sparkle over an empty dialog.
+        // Same set the content lookup uses, so the indicator and the dialog
+        // agree, provided every KB entry carries prose (profileKnowledgeContent()
+        // drops an empty body). All 47 shipped entries do: a data property, not
+        // a structural guarantee.
         meta.hasKnowledgeBase = !meta.kbIds.isEmpty();
         return meta;
     };
 
-    // Helper to load profile metadata from file path
     auto loadProfileMeta = [&extractProfileMeta](const QString& path) -> ProfileMeta {
         QFile file(path);
         if (file.open(QIODevice::ReadOnly)) {
@@ -2118,19 +1814,11 @@ void ProfileManager::refreshProfiles() {
         return {};   // unreadable file: every field at its default
     };
 
-    // Helper to load profile metadata from JSON string
     auto loadProfileMetaFromJson = [&extractProfileMeta](const QString& jsonContent) -> ProfileMeta {
         QJsonDocument doc = QJsonDocument::fromJson(jsonContent.toUtf8());
         return extractProfileMeta(doc.object());
     };
 
-    // The ONE ProfileMeta -> ProfileInfo projection the four scan passes below
-    // share. It was written out four times, and this change had to add the two
-    // shape fields to each of them by hand — the fourth copy was one edit away
-    // from silently shipping without kbIds, which reads as "this profile has
-    // no knowledge" rather than as a missing assignment. Only `source` and the
-    // built-in read-only override actually differ between the passes, so those
-    // are the parameters and everything else is written once.
     auto makeProfileInfo = [](const QString& name, const ProfileMeta& meta,
                               ProfileSource source) {
         ProfileInfo info;
@@ -2150,7 +1838,6 @@ void ProfileManager::refreshProfiles() {
         info.hasKnowledgeBase = meta.hasKnowledgeBase;
         info.kbDerivedFrom = meta.kbDerivedFrom;
         info.kbIds = meta.kbIds;
-        // Built-in profiles are always read-only, whatever their file says.
         info.readOnly = (source == ProfileSource::BuiltIn) ? true : meta.readOnly;
         return info;
     };
@@ -2158,7 +1845,7 @@ void ProfileManager::refreshProfiles() {
     QStringList filters;
     filters << "*.json";
 
-    // 1. Load built-in profiles (always available)
+    // 1. Built-in
     QDir builtInDir(":/profiles");
     QStringList files = builtInDir.entryList(filters, QDir::Files);
     for (const QString& file : files) {
@@ -2172,9 +1859,8 @@ void ProfileManager::refreshProfiles() {
         m_profileTitles[name] = info.title;
     }
 
-    // 2. Load profiles from ProfileStorage (SAF folder or fallback)
-    // ProfileStorage takes loading priority over built-in (loadProfile checks it first),
-    // so if a copy exists here it should override the built-in entry in the list too.
+    // 2. ProfileStorage (SAF folder or fallback). loadProfile() checks it
+    // first, so a copy here replaces the built-in entry in the list too.
     if (m_profileStorage) {
         QStringList storageProfiles = m_profileStorage->listProfiles();
         for (const QString& name : storageProfiles) {
@@ -2192,7 +1878,6 @@ void ProfileManager::refreshProfiles() {
                 makeProfileInfo(name, meta, ProfileSource::UserCreated);
 
             if (m_availableProfiles.contains(name)) {
-                // Override built-in entry so list matches what loadProfile() actually loads
                 for (qsizetype i = 0; i < m_allProfiles.size(); ++i) {
                     if (m_allProfiles[i].filename == name) {
                         m_allProfiles[i] = info;
@@ -2207,13 +1892,13 @@ void ProfileManager::refreshProfiles() {
         }
     }
 
-    // 3. Load downloaded profiles (legacy local folder)
+    // 3. Downloaded (legacy local folder)
     QDir downloadedDir(downloadedProfilesPath());
     files = downloadedDir.entryList(filters, QDir::Files);
     for (const QString& file : files) {
         QString name = file.left(file.length() - 5);
         if (m_availableProfiles.contains(name)) {
-            continue;  // Skip if already loaded from ProfileStorage
+            continue;
         }
 
         const ProfileMeta meta = loadProfileMeta(downloadedDir.filePath(file));
@@ -2225,13 +1910,13 @@ void ProfileManager::refreshProfiles() {
         m_profileTitles[name] = info.title;
     }
 
-    // 4. Load user-created profiles (legacy local folder)
+    // 4. User-created (legacy local folder)
     QDir userDir(userProfilesPath());
     files = userDir.entryList(filters, QDir::Files);
     for (const QString& file : files) {
         QString name = file.left(file.length() - 5);
         if (m_availableProfiles.contains(name)) {
-            continue;  // Skip if already loaded from ProfileStorage
+            continue;
         }
 
         const ProfileMeta meta = loadProfileMeta(userDir.filePath(file));
@@ -2243,10 +1928,6 @@ void ProfileManager::refreshProfiles() {
         m_profileTitles[name] = info.title;
     }
 
-    // Validate favorites and currentProfile against the known profile set.
-    // Removes favorites that reference profiles not found in any directory, and resets
-    // a stale currentProfile to the first remaining valid favorite (or "default").
-    // Runs every time refreshProfiles() is called so stale references are cleaned up at startup.
     if (m_settings) {
         QSet<QString> known(m_availableProfiles.begin(), m_availableProfiles.end());
 
@@ -2318,11 +1999,8 @@ void ProfileManager::updateProfileUploadRetrying() {
 }
 
 void ProfileManager::acknowledgeDe1CommunicationFailure() {
-    // The user dismissed the communication-failure dialog. Clear the flag
-    // (so the dialog goes away) and reset retry state so the next
-    // uploadCurrentProfile() starts from a clean attempt counter. We do NOT
-    // auto-trigger a new upload here; the user is expected to power-cycle
-    // the DE1, after which the normal reconnect path re-uploads.
+    // No upload here: the user is expected to power-cycle the DE1, after
+    // which the reconnect path re-uploads from a clean attempt counter.
     if (m_de1CommunicationFailure) {
         m_de1CommunicationFailure = false;
         emit de1CommunicationFailureChanged();
@@ -2334,24 +2012,17 @@ void ProfileManager::acknowledgeDe1CommunicationFailure() {
 }
 
 void ProfileManager::uploadCurrentProfileOnConnect() {
-    // Sleep is not the hazard — writing INTO a wake we just triggered is.
+    // Sleep is not the hazard; writing INTO a wake we just triggered is.
     // DE1Device::onTransportConnected() can send requestState(Idle) and this
-    // upload follows ~120 ms later, so the frames land mid-transition: every
-    // frame ACKs and telemetry streams, but the GHC blinks red and never picks
-    // the profile up. Re-uploading with the machine awake clears it, which is
-    // also why restarting the app fixes it (the DE1 is already awake by then).
+    // upload follows ~120 ms later, mid-transition: every frame ACKs, but the
+    // GHC blinks red and never picks the profile up. Only the connect path
+    // defers: picking a profile on a stably sleeping machine races nothing, so
+    // uploadCurrentProfile() stays immediate. Waiting costs nothing; the machine
+    // must heat first, and the firmware drops cold GHC start requests anyway.
     //
-    // That is why only the connect path defers. Picking a profile on a stably
-    // sleeping machine is routine and works — it races nothing — so
-    // uploadCurrentProfile() must stay immediate or the edit is stranded.
-    //
-    // Waiting costs nothing here: the machine has to heat before it can brew,
-    // and the firmware drops cold start requests on a GHC machine anyway.
-    //
-    // Hypothesis, not a reproduction: the blink is weekly and the mechanism was
-    // inferred from it clearing on app restart and on a manual profile change.
-    // If it recurs with the DE1 already AWAKE at app start, this is the wrong
-    // cause and the queue depth at connect is the next suspect.
+    // Hypothesis, not a reproduction: inferred from the weekly blink clearing
+    // on app restart and on a manual profile change. If it recurs with the DE1
+    // already AWAKE at app start, the queue depth at connect is the next suspect.
     if (m_machineState && m_machineState->phase() == MachineState::Phase::Sleep) {
         DIAG_DEBUG(PROFILES, "ProfileManager") << "uploadCurrentProfileOnConnect() deferred: machine asleep, "
                     "will upload when it wakes";
@@ -2379,7 +2050,7 @@ void ProfileManager::restoreCurrentProfile() {
 }
 
 void ProfileManager::uploadCurrentProfile() {
-    // Guard: Don't upload profile during active operations - this corrupts the running shot!
+    // Uploading during an active operation corrupts the running shot.
     if (m_machineState) {
         if (m_machineState->isOperating()) {
             const QString stackTrace = CrashHandler::currentBacktrace();
@@ -2388,14 +2059,13 @@ void ProfileManager::uploadCurrentProfile() {
                        .arg(m_machineState->phaseString(), stackTrace);
             emit profileUploadBlocked(m_machineState->phaseString(), stackTrace);
             m_profileUploadPending = true;
-            return;  // Don't upload!
+            return;
         }
     }
 
     if (m_device && m_device->isConnected()) {
-        // If a profile upload is already in flight, defer this one rather than flooding the
-        // Android BLE GATT write queue. The profileUploaded signal will trigger a follow-up
-        // upload when the current one completes, carrying the latest m_currentProfile.
+        // Deferred rather than flooding the Android BLE GATT write queue;
+        // profileUploaded triggers the follow-up with the latest m_currentProfile.
         if (m_uploadInFlight) {
             DIAG_DEBUG(PROFILES, "ProfileManager") << "uploadCurrentProfile deferred — "
                         "upload in flight, will retry on profileUploaded";
@@ -2422,19 +2092,13 @@ void ProfileManager::uploadCurrentProfile() {
             groupTemp = m_currentProfile.espressoTemperature();
         }
 
-        // Update shot settings with the profile's target temperature
-        // This controls what temperature the machine heats to in Ready state
+        // groupTemp is what the machine heats to in Ready.
         if (m_settings) {
-            // Resolved by SteamHeaterPolicy, never derived here. This used to be a
-            // private copy of the rule that knew only steamDisabled and
-            // keepSteamHeaterOn — not the active recipe — so every profile upload
-            // re-sent steam = 0 for a keep-heater-off user. Recipe activation
-            // triggers an upload, and that upload is deferred behind
-            // m_uploadInFlight, so it landed AFTER startSteamHeating() and undid
-            // it: picking a milk recipe left the steam heater cold.
-            // No policy means no opinion about the steam target — send what the
-            // machine already holds rather than a second, differently-derived
-            // answer. Every production and test construction passes one.
+            // Resolved by SteamHeaterPolicy, never derived here: this upload can
+            // land AFTER startSteamHeating() (deferred behind m_uploadInFlight),
+            // so a rule that ignores the active recipe would turn a milk
+            // recipe's heater back off. No policy: skip the write rather than
+            // guess. Every production and test construction passes one.
             if (!m_steamHeaterPolicy) {
                 DIAG_WARN(PROFILES, "ProfileManager") << "no steam heater policy — skipping the profile"
                               " upload's ShotSettings write rather than guessing a steam target";
@@ -2457,7 +2121,6 @@ void ProfileManager::uploadCurrentProfile() {
 }
 
 void ProfileManager::uploadProfile(const QVariantMap& profileData) {
-    // Update current profile from QML data
     if (profileData.contains("title")) {
         m_currentProfile.setTitle(profileData["title"].toString());
     }
@@ -2521,7 +2184,7 @@ void ProfileManager::uploadProfile(const QVariantMap& profileData) {
         m_currentProfile.setPreinfuseFrameCount(profileData["preinfuse_frame_count"].toInt());
     }
 
-    // Update steps/frames - build new list atomically to avoid any reference issues
+    // Built as a new list to avoid reference issues.
     if (profileData.contains("steps")) {
         QList<ProfileFrame> newSteps;
         QVariantList steps = profileData["steps"].toList();
@@ -2550,11 +2213,9 @@ void ProfileManager::uploadProfile(const QVariantMap& profileData) {
             frame.maxFlowOrPressureRange = step["max_flow_or_pressure_range"].toDouble();
             newSteps.append(frame);
         }
-        // Replace all steps atomically
         m_currentProfile.setSteps(newSteps);
     }
 
-    // Mark as modified
     if (!m_profileModified) {
         m_profileModified = true;
         emit profileModifiedChanged();
@@ -2573,7 +2234,6 @@ void ProfileManager::uploadProfile(const QVariantMap& profileData) {
 }
 
 bool ProfileManager::saveProfile(const QString& filename) {
-    // Prevent saving over read-only profiles
     if (isCurrentProfileReadOnly()) {
         DIAG_WARN(PROFILES, "ProfileManager") << "saveProfile: Cannot save read-only profile in place:" << filename;
         return false;
@@ -2582,9 +2242,7 @@ bool ProfileManager::saveProfile(const QString& filename) {
     const bool success = persistUserProfile(filename, m_currentProfile);
 
     if (success) {
-        // If saving a built-in profile, auto-select it and update favorites
         if (m_settings) {
-            // Check if this was originally a built-in
             bool wasBuiltIn = false;
             for (const ProfileInfo& info : m_allProfiles) {
                 if (info.filename == m_baseProfileName && info.source == ProfileSource::BuiltIn) {
@@ -2593,7 +2251,7 @@ bool ProfileManager::saveProfile(const QString& filename) {
                 }
             }
 
-            // If it was a built-in and is in favorites, the favorite now points to user copy
+            // The favorite now points at the user copy.
             if (wasBuiltIn && m_settings->app()->isFavoriteProfile(m_baseProfileName)) {
                 m_settings->app()->updateFavoriteProfile(m_baseProfileName, filename, m_currentProfile.title());
             }
@@ -2603,7 +2261,6 @@ bool ProfileManager::saveProfile(const QString& filename) {
         markProfileClean();
         refreshProfiles();
 
-        // Re-upload profile to machine to ensure it's synced after save
         if (m_currentProfile.mode() == Profile::Mode::FrameBased) {
             uploadCurrentProfile();
         }
@@ -2612,19 +2269,16 @@ bool ProfileManager::saveProfile(const QString& filename) {
 }
 
 bool ProfileManager::saveProfileAs(const QString& filename, const QString& title) {
-    // Prevent saving with a built-in profile filename
     if (isBuiltInFilename(filename)) {
         DIAG_WARN(PROFILES, "ProfileManager") << "saveProfileAs: Cannot overwrite built-in profile filename:" << filename;
         return false;
     }
 
-    // Remember old filename for favorite update
     QString oldFilename = m_baseProfileName;
 
-    // Clear read-only flag on Save As copies — user copies are always editable
+    // User copies are always editable.
     m_currentProfile.setReadOnly(0);
 
-    // Update the profile title
     m_currentProfile.setTitle(title);
 
     const bool success = persistUserProfile(filename, m_currentProfile);
@@ -2634,23 +2288,19 @@ bool ProfileManager::saveProfileAs(const QString& filename, const QString& title
         if (m_settings) {
             m_settings->app()->setCurrentProfile(filename);
 
-            // Handle favorites based on whether this is a true "Save As" or just "Save"
             if (!oldFilename.isEmpty() && oldFilename != filename) {
-                // True "Save As" - keep original favorite, add new profile to favorites
+                // True "Save As": the original favorite stays.
                 m_settings->app()->addFavoriteProfile(title, filename);
             } else if (!oldFilename.isEmpty()) {
-                // Same filename - just update the title if it changed
                 m_settings->app()->updateFavoriteProfile(oldFilename, filename, title);
             } else {
-                // New profile (no old filename) - add to favorites
                 m_settings->app()->addFavoriteProfile(title, filename);
             }
         }
         markProfileClean();
         refreshProfiles();
 
-        // Re-upload profile to machine to ensure it's synced after save
-        // This catches edge cases where the previous upload may not have completed
+        // Catches a previous upload that may not have completed.
         if (m_currentProfile.mode() == Profile::Mode::FrameBased) {
             uploadCurrentProfile();
         }
@@ -2661,7 +2311,6 @@ bool ProfileManager::saveProfileAs(const QString& filename, const QString& title
 }
 
 bool ProfileManager::duplicateProfile(const QString& sourceFilename, const QString& newTitle) {
-    // Generate a unique filename from the title
     QString newFilename = titleToFilename(newTitle);
 
     // titleToFilename transliterates accented Latin, then replaces remaining non-alphanumerics
@@ -2672,16 +2321,13 @@ bool ProfileManager::duplicateProfile(const QString& sourceFilename, const QStri
         return false;
     }
 
-    // Prevent duplicating with a built-in profile filename
     if (isBuiltInFilename(newFilename)) {
         DIAG_WARN(PROFILES, "ProfileManager") << "duplicateProfile: Cannot use built-in profile filename:" << newFilename;
         return false;
     }
 
-    // Check if the new filename already exists in any of the locations we might write to.
-    // profileExists() only checks m_availableProfiles + profilesPath() root, so we also
-    // probe ProfileStorage and the user/downloaded folders to avoid silent overwrite when
-    // m_availableProfiles is stale.
+    // profileExists() only checks m_availableProfiles + profilesPath() root; the
+    // other probes avoid a silent overwrite when m_availableProfiles is stale.
     auto collides = [this](const QString& fn) {
         if (profileExists(fn))
             return true;
@@ -2699,8 +2345,8 @@ bool ProfileManager::duplicateProfile(const QString& sourceFilename, const QStri
         return false;
     }
 
-    // Load the source profile JSON. Order mirrors loadProfile() so a user-edited copy
-    // of a built-in profile is preferred over the pristine resource.
+    // Order mirrors loadProfile() so a user-edited copy of a built-in profile is
+    // preferred over the pristine resource.
     QString jsonContent;
 
     // 1. ProfileStorage (SAF on Android)
@@ -2708,7 +2354,6 @@ bool ProfileManager::duplicateProfile(const QString& sourceFilename, const QStri
         jsonContent = m_profileStorage->readProfile(sourceFilename);
     }
 
-    // 2. User profiles (local fallback)
     if (jsonContent.isEmpty()) {
         QString userPath = userProfilesPath() + "/" + sourceFilename + ".json";
         QFile userFile(userPath);
@@ -2717,7 +2362,6 @@ bool ProfileManager::duplicateProfile(const QString& sourceFilename, const QStri
         }
     }
 
-    // 3. Downloaded profiles (local fallback)
     if (jsonContent.isEmpty()) {
         QString downloadedPath = downloadedProfilesPath() + "/" + sourceFilename + ".json";
         QFile downloadedFile(downloadedPath);
@@ -2726,7 +2370,6 @@ bool ProfileManager::duplicateProfile(const QString& sourceFilename, const QStri
         }
     }
 
-    // 4. Built-in profiles
     if (jsonContent.isEmpty()) {
         QString builtInPath = ":/profiles/" + sourceFilename + ".json";
         QFile builtInFile(builtInPath);
@@ -2752,13 +2395,12 @@ bool ProfileManager::duplicateProfile(const QString& sourceFilename, const QStri
 
     Profile duplicatedProfile = Profile::loadFromJsonString(jsonContent);
 
-    // Clear read-only so the copy is editable even when duplicated from a built-in profile
+    // Editable even when duplicated from a built-in.
     duplicatedProfile.setTitle(newTitle);
     duplicatedProfile.setReadOnly(0);
 
     bool success = false;
     
-    // Try ProfileStorage first (SAF on Android)
     if (m_profileStorage && m_profileStorage->isConfigured()) {
         success = m_profileStorage->writeProfile(newFilename, duplicatedProfile.toJsonString());
         if (success) {
@@ -2767,7 +2409,6 @@ bool ProfileManager::duplicateProfile(const QString& sourceFilename, const QStri
     }
 
     if (!success) {
-        // Fall back to local file
         QString path = userProfilesPath() + "/" + newFilename + ".json";
         success = duplicatedProfile.saveToFile(path);
         if (success) {
@@ -2813,7 +2454,7 @@ bool ProfileManager::renameProfile(const QString& filename, const QString& newTi
         return false;
     }
 
-    // Load the profile JSON (ProfileStorage → user → downloaded), mirroring loadProfile().
+    // Mirrors loadProfile()'s order.
     QString jsonContent;
     QString localPath;
     if (m_profileStorage && m_profileStorage->isConfigured()) {
@@ -2862,10 +2503,8 @@ bool ProfileManager::renameProfile(const QString& filename, const QString& newTi
         return false;
     }
 
-    // Favorites store the display title alongside the filename — keep it in sync.
-    // The profile JSON is already written at this point, so a sync miss would
-    // leave the favorites list showing a stale title; surface it rather than
-    // swallow it (the preceding isFavoriteProfile guard makes it near-unreachable).
+    // Favorites store the display title too. The JSON is already written, so
+    // log a sync miss rather than swallow it (near-unreachable after the guard).
     if (m_settings && m_settings->app()->isFavoriteProfile(filename)) {
         if (!m_settings->app()->updateFavoriteProfile(filename, filename, trimmedTitle)) {
             DIAG_WARN(PROFILES, "ProfileManager") << "renameProfile: favorite title sync failed for" << filename;
@@ -2875,8 +2514,6 @@ bool ProfileManager::renameProfile(const QString& filename, const QString& newTi
         resortFavorites();
     }
 
-    // If the renamed profile is the one currently loaded, update the live copy so
-    // editor/idle headers reflect the new name immediately.
     if (m_baseProfileName == filename) {
         m_currentProfile.setTitle(trimmedTitle);
         emit currentProfileChanged();
@@ -2928,7 +2565,7 @@ void ProfileManager::resortFavorites() {
 
     QVariantList favorites = m_settings->app()->favoriteProfiles();
     if (favorites.size() < 2)
-        return;  // nothing a re-sort could move
+        return;
 
     // The stored index is POSITIONAL; remember which profile it names so the
     // selection can follow it through the reorder (profile-favorites-order:
@@ -2959,9 +2596,9 @@ void ProfileManager::resortFavorites() {
                 const qint64 tsA = usageA.value(QStringLiteral("lastTimestamp")).toLongLong();
                 const qint64 tsB = usageB.value(QStringLiteral("lastTimestamp")).toLongLong();
                 if (tsA != tsB)
-                    return tsA > tsB;  // most recent first
+                    return tsA > tsB;
             }
-            return QString::localeAwareCompare(titleA, titleB) < 0;  // tie-break / never-used order
+            return QString::localeAwareCompare(titleA, titleB) < 0;
         });
     }
 
@@ -2996,10 +2633,9 @@ void ProfileManager::uploadProfileFromParams(const QVariantMap& profileParams) {
         m_settings->brew()->clearAllBrewOverrides();
     }
 
-    // Sync stop targets to MachineState so SAW/volume checks use current values
+    // So SAW/volume checks use the edited stop targets.
     syncMachineStateToCurrentProfile();
 
-    // Mark as modified
     if (!m_profileModified) {
         m_profileModified = true;
         emit profileModifiedChanged();
@@ -3007,8 +2643,7 @@ void ProfileManager::uploadProfileFromParams(const QVariantMap& profileParams) {
     emit currentProfileChanged();
     emit targetWeightChanged();
 
-    // NOTE: BLE upload deferred to editor exit (QML calls uploadCurrentProfile() explicitly).
-    // This avoids flooding the DE1 with BLE writes on every slider tick. See #557.
+    // BLE upload deferred to editor exit, as in uploadProfile() (#557).
 
     DIAG_DEBUG(PROFILES, "ProfileManager") << "Params profile updated with" << m_currentProfile.steps().size() << "frames (BLE upload deferred)";
 }
@@ -3034,9 +2669,8 @@ ProfileManager::WriteBack ProfileManager::writeProfileBackIfLossless(
             beforeJson = QString::fromUtf8(before.readAll());
     }
 
-    // An unreadable destination is a refusal. Treating it as "nothing to compare"
-    // would let a transient SAF read error switch the audit off and clobber a file
-    // whose distinguishing feature is that it is old enough to carry foreign keys.
+    // An unreadable destination is a refusal, or a transient SAF read error would
+    // switch the audit off for exactly the old files that carry foreign keys.
     if (beforeJson.isEmpty()) {
         if (parityOut)
             *parityOut = QStringList{QStringLiteral("could not read the stored copy to compare against")};
@@ -3062,11 +2696,9 @@ ProfileManager::WriteBack ProfileManager::writeProfileBackIfLossless(
 }
 
 void ProfileManager::setCurrentProfileRecommendedDose(double doseG) {
-    // 0 CLEARS the recommendation. Storing 0 with the flag on would be a
-    // recommendation of zero grams, which flows into dialing_get_context and the AI
-    // advisor and into ratio arithmetic — and it would contradict the .tcl importer,
-    // which reads de1app's 0 as "not set" (Profile::loadFromTclString). One field,
-    // one meaning.
+    // 0 CLEARS the recommendation: a zero-gram recommendation would reach
+    // dialing_get_context, the AI advisor and ratio arithmetic, and the .tcl
+    // importer reads de1app's 0 as "not set" (Profile::loadFromTclString).
     if (doseG <= 0.0) {
         m_currentProfile.setHasRecommendedDose(false);
     } else {
@@ -3102,7 +2734,7 @@ void ProfileManager::createNewProfileWithEditorType(EditorType type, const QStri
     ProfileParams params;
     params.editorType = type;
     params.applyEditorDefaults();
-    params.clamp();  // Ensure values are within hardware limits
+    params.clamp();
 
     setCurrentProfile(ProfileGenerator::createProfile(params, title),
                       QStringLiteral("createNewProfileWithEditorType"));
@@ -3137,7 +2769,6 @@ void ProfileManager::createNewProfile(const QString& title) {
     profile.setTargetVolume(0.0);
     profile.setEspressoTemperature(93.0);
 
-    // Add a single default extraction frame
     ProfileFrame defaultFrame;
     defaultFrame.name = "Extraction";
     defaultFrame.temperature = 93.0;
@@ -3158,7 +2789,7 @@ void ProfileManager::createNewProfile(const QString& title) {
     m_profileModified = true;
 
     if (m_settings) {
-        m_settings->app()->setSelectedFavoriteProfile(-1);  // New profile, not in favorites
+        m_settings->app()->setSelectedFavoriteProfile(-1);
         m_settings->brew()->clearAllBrewOverrides();
     }
     syncMachineStateToCurrentProfile();
@@ -3259,9 +2890,8 @@ void ProfileManager::setCurrentProfile(Profile profile, const QString& context) 
     const int capped = profile.applyDefaultPressureFlowLimit();
     m_currentProfile = std::move(profile);
     if (capped <= 0) return;
-    // qInfo, not qDebug: this changes how the shot pours and can reach the user's file on
-    // a later save, so it belongs in the log a user (or their AI) reads when asking why a
-    // profile behaves differently than it used to.
+    // INFO: this changes how the shot pours and can reach the user's file on a
+    // later save, so it belongs in the log a user reads.
     DIAG_INFO(PROFILES, "ProfileManager") << context << "- capped" << capped
             << "unlimited pressure step(s) in" << m_currentProfile.title()
             << "at" << Profile::kDefaultPressureFlowLimit
@@ -3335,10 +2965,8 @@ bool ProfileManager::applyTemperatureToProfile(double newTemperature) {
     m_currentProfile.setSteps(framesShiftedToTemperature(newTemperature));
     m_currentProfile.setEspressoTemperature(newTemperature);
     emit currentProfileChanged();
-    // The new temperature is now the profile default, so any active override is
-    // redundant. Clear it BEFORE re-uploading — otherwise uploadCurrentProfile would
-    // re-apply the (now stale) override as a second delta, making the uploaded shot
-    // disagree with the saved profile.
+    // Clear the now-redundant override BEFORE re-uploading, or
+    // uploadCurrentProfile would apply it as a second delta.
     if (m_settings && m_settings->brew()->hasTemperatureOverride()) {
         m_settings->brew()->clearTemperatureOverride();
     }

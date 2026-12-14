@@ -4,18 +4,12 @@
 #include <QHash>
 #include <QString>
 
-// A per-caller, per-minute event counter.
-//
-// Two things in this subsystem need one and they were written separately:
-// RemoteAccess counts failed token attempts per source address, and the
-// modern (stateless) MCP era counts control-category tool calls per peer.
-// The mechanism is identical — a key, a sliding 60-second window, a count — and
-// only the budget differs, so it lives here once rather than being hand-rolled
-// at each site.
+// A per-caller, per-minute event counter, used by RemoteAccess (failed token
+// attempts per source address) and the stateless MCP era (control-category tool
+// calls per peer).
 //
 // KEYED, never global: one caller must not be able to exhaust another's
-// allowance. That is the failure the legacy per-session counter was shaped to
-// avoid, and a stateless request has no session to count against.
+// allowance, and a stateless request has no session to count against.
 class McpRateWindow {
 public:
     // Records one event against `key` and reports whether that puts it OVER
@@ -36,10 +30,8 @@ public:
         return window.count > maxPerMinute;
     }
 
-    // True exactly ONCE per window, for the caller that wants a single "further
-    // requests are being dropped" line rather than one per refused request.
-    // Going silent instead would leave a submitted log with no record that a
-    // caller was being throttled at all.
+    // True exactly ONCE per window, for a single "further requests are being
+    // dropped" line rather than one per refused request.
     bool takeSuppressionLogSlot(const QString& key)
     {
         auto it = m_windows.find(key);
@@ -49,34 +41,24 @@ public:
         return true;
     }
 
-    // Events recorded against `key` in the current window, 0 if none is live.
-    // For a caller that logs by count rather than only by over/under — the
-    // running total is what tells a submitted log a stray probe from a scanner
-    // at thousands a minute, and going over the budget alone does not carry it.
+    // The running total tells a stray probe from a scanner at thousands a minute.
     //
-    // Read it straight after recordAndCheckOverLimit(), which prunes and rolls
-    // the window first. On its own it reports whatever count is still resident,
-    // which for an expired window is the old one — it does no pruning of its own
-    // because a const accessor that mutates the map would be the worse surprise.
+    // Read it straight after recordAndCheckOverLimit(), which rolls the window
+    // first; on its own it reports an expired window's old count (no pruning
+    // in a const accessor).
     int countInWindow(const QString& key) const
     {
         const auto it = m_windows.constFind(key);
         return it == m_windows.constEnd() ? 0 : it->count;
     }
 
-    // Forget every key. For a caller tearing down the surface the budget
-    // applies to — a fresh listener owes nobody a carried-over count.
+    // A fresh listener owes nobody a carried-over count.
     void clear() { m_windows.clear(); }
 
     // Drop windows that can no longer affect any decision, WITHOUT recording an
-    // event. Call it from whatever periodic tick the owner already has.
-    //
-    // This exists because pruning on record alone is not enough, and the comment
-    // that replaced RemoteAccess's reaper loop overstated it: records prune,
-    // but after traffic STOPS nothing calls record, so whatever keys were live
-    // at the last event stay resident for the process lifetime. The old reaper
-    // ran regardless of traffic and emptied the map within a window of the last
-    // attempt. That property was lost in the migration and is restored here.
+    // event. Call it from whatever periodic tick the owner already has: after
+    // traffic stops nothing calls record, so the last keys would otherwise stay
+    // resident for the process lifetime.
     void pruneNow() { pruneStaleWindows(QDateTime::currentDateTimeUtc()); }
 
 private:
@@ -89,13 +71,9 @@ private:
         QDateTime start;
     };
 
-    // Drop windows that can no longer affect any decision.
-    //
-    // The hash is keyed on a caller-supplied address, so without this it grows
-    // for the process lifetime — one entry per distinct peer ever seen. Bounded
-    // rather than capped: an entry two windows old is not evidence of anything,
-    // since a new event would reset it anyway, so forgetting it changes no
-    // outcome. The scan is over live keys only, which is small.
+    // Keyed on a caller-supplied address, so without this the hash grows by one
+    // entry per distinct peer ever seen. An entry two windows old would be reset
+    // by a new event anyway, so forgetting it changes no outcome.
     void pruneStaleWindows(const QDateTime& now)
     {
         for (auto it = m_windows.begin(); it != m_windows.end();) {

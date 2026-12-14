@@ -18,15 +18,11 @@ static_assert(SettingsBrew::HeaterOffPitcherIndex == SteamPitcherSelection::Heat
 SettingsBrew::SettingsBrew(QObject* parent)
     : QObject(parent)
 {
-    // The display position is derived from BOTH the stored selection and the
-    // preset count — the built-in's row is one past the last preset, so adding
-    // or deleting one moves it without the selection changing.
     connect(this, &SettingsBrew::selectedSteamPitcherChanged,
             this, &SettingsBrew::selectedSteamPitcherDisplayIndexChanged);
     connect(this, &SettingsBrew::steamPitcherPresetsChanged,
             this, &SettingsBrew::selectedSteamPitcherDisplayIndexChanged);
 
-    // Seed default steam pitcher presets if none exist
     if (!m_settings.contains("steam/pitcherPresets")) {
         QJsonArray defaults;
         QJsonObject small;
@@ -44,7 +40,6 @@ SettingsBrew::SettingsBrew(QObject* parent)
         m_settings.setValue("steam/pitcherPresets", QJsonDocument(defaults).toJson());
     }
 
-    // Seed default water vessel presets if none exist
     if (!m_settings.contains("water/vesselPresets")) {
         QJsonArray defaults;
         QJsonObject vessel;
@@ -60,7 +55,6 @@ SettingsBrew::SettingsBrew(QObject* parent)
         m_settings.setValue("water/vesselPresets", QJsonDocument(defaults).toJson());
     }
 
-    // Seed default flush presets if none exist
     if (!m_settings.contains("flush/presets")) {
         QJsonArray defaults;
         QJsonObject quick;
@@ -93,16 +87,13 @@ SettingsBrew::SettingsBrew(QObject* parent)
             << m_settings.value("steam/steamSecondsPerGram", 0.0).toDouble() << "s/g";
     }
 
-    // Load persistent brew overrides into the cache (Settings used to do this).
     m_hasTemperatureOverride = m_settings.value("brew/hasTemperatureOverride", false).toBool();
     if (m_hasTemperatureOverride) {
         m_temperatureOverride = m_settings.value("brew/temperatureOverride", 0.0).toDouble();
     }
 
-    // Session yield anchor (add-yield-ratio-anchor): {value, mode}. An absent
-    // mode key is a pre-anchor install — migrate on read: "absolute" when the
-    // legacy hasBrewYieldOverride flag was set, else "none". No SQL-style
-    // migration step (QSettings).
+    // An absent mode key is a pre-anchor install (add-yield-ratio-anchor):
+    // migrate on read from the legacy hasBrewYieldOverride flag.
     {
         const QString storedMode = m_settings.value("espresso/brewYieldMode").toString();
         if (storedMode.isEmpty()) {
@@ -194,7 +185,7 @@ double SettingsBrew::doseCupTareWeight() const {
 }
 
 void SettingsBrew::setDoseCupTareWeight(double weight) {
-    if (weight < 0) weight = 0;  // a tare is never negative
+    if (weight < 0) weight = 0;
     if (doseCupTareWeight() != weight) {
         m_settings.setValue("espresso/doseCupTareWeight", weight);
         emit doseCupTareWeightChanged();
@@ -202,7 +193,7 @@ void SettingsBrew::setDoseCupTareWeight(double weight) {
 }
 
 bool SettingsBrew::milkAutoCaptureEnabled() const {
-    return m_settings.value("steam/milkAutoCaptureEnabled", false).toBool();  // off by default; calibrating turns it on
+    return m_settings.value("steam/milkAutoCaptureEnabled", false).toBool();
 }
 void SettingsBrew::setMilkAutoCaptureEnabled(bool enabled) {
     if (milkAutoCaptureEnabled() != enabled) {
@@ -277,7 +268,7 @@ SettingsBrew::PresetMutationResult SettingsBrew::tryCalibrateSteamPitcher(
         return PresetMutationResult::Invalid;
     const PresetMutationResult result =
         trySetSteamPitcherSecondsPerGram(index, expectedName, timeSec / milkG);
-    // Weight-timed steaming is off by default; calibrating is the explicit opt-in.
+    // Calibrating is the explicit opt-in.
     if (result == PresetMutationResult::Applied || result == PresetMutationResult::NoChange)
         setMilkAutoCaptureEnabled(true);
     return result;
@@ -293,7 +284,7 @@ bool SettingsBrew::seedSteamPitcherRates(double secondsPerGram) {
     if (parseFailed)
         return false;
     if (!std::isfinite(secondsPerGram) || secondsPerGram <= 0.0)
-        return true;   // nothing to copy; an absent rate already reads as uncalibrated
+        return true;   // an absent rate already reads as uncalibrated
 
     qsizetype filled = 0;
     for (qsizetype i = 0; i < arr.size(); ++i) {
@@ -329,23 +320,19 @@ bool SettingsBrew::steamPitcherNameTaken(const QString& name, int ignoreIndex) c
 QJsonArray SettingsBrew::readPresetArray(const QString& key, bool* parseFailed) const {
     if (parseFailed) *parseFailed = false;
     const QByteArray data = m_settings.value(key).toByteArray();
-    // Genuinely unset (or explicitly emptied) — not a failure, just no presets.
     if (data.isEmpty()) return QJsonArray();
 
     QJsonParseError err{};
     const QJsonDocument doc = QJsonDocument::fromJson(data, &err);
     if (err.error != QJsonParseError::NoError) {
         if (parseFailed) *parseFailed = true;
-        // noquote so the key reads as a settings path rather than "a/b" — this
-        // line is the only notice a user or a bug report ever gets that their
-        // presets became unreadable.
+        // noquote so the key reads as a settings path: this line is the only
+        // notice a user ever gets that their presets became unreadable.
         DIAG_WARN(APP, "SettingsBrew").noquote() << "could not parse" << key << "-" << err.errorString()
                              << "at offset" << err.offset
                              << "- reporting no presets and refusing to overwrite the stored value";
         return QJsonArray();
     }
-    // Valid JSON that is not an array is equally unusable, and equally must not
-    // be written over.
     if (!doc.isArray()) {
         if (parseFailed) *parseFailed = true;
         DIAG_WARN(APP, "SettingsBrew").noquote() << key << "holds valid JSON that is not an array"
@@ -425,11 +412,9 @@ void SettingsBrew::setKeepWarmWhenIdle(bool keep) {
 }
 
 bool SettingsBrew::letRecipeDecide() const {
-    // Defaults ON, for existing installs as well as fresh ones. That is a
-    // deliberate behaviour change at upgrade — nearly every espresso recipe has
-    // no pitcher, so a user with one parked will find the heater off where it
-    // used to be warm. Shipping it off would deliver the feature only to people
-    // who go looking for a setting, which for a heater policy is nearly nobody.
+    // ON for existing installs too, although a user with a pitcher parked then
+    // finds the heater off where it used to be warm: shipping it off would
+    // deliver the feature only to people who go looking for a setting.
     return m_settings.value("steam/letRecipeDecide", true).toBool();
 }
 
@@ -464,15 +449,8 @@ QVariantList SettingsBrew::steamPitcherPresets() const {
     return result;
 }
 
-// The built-in "Heater off" entry. Synthetic — assembled here, never stored.
-//
-// `disabled` is the flag every existing reader already tests (the policy, the
-// pill rows, SteamPage, the wizard), and it is what a user-created Off preset
-// carried. `builtin` is what marks this one unmodifiable.
-//
-// No translated name: this map is data, and the view translates the label. A
-// stored name would be stale after a language change, and worse, name is what
-// recipes historically matched a pitcher on.
+// `disabled` is the flag every existing reader tests (the policy, the pill
+// rows, SteamPage, the wizard); `builtin` marks this one unmodifiable.
 QVariantMap SettingsBrew::heaterOffPitcherEntry() {
     QVariantMap entry;
     entry.insert(QStringLiteral("disabled"), true);
@@ -481,8 +459,6 @@ QVariantMap SettingsBrew::heaterOffPitcherEntry() {
 }
 
 bool SettingsBrew::isHeaterOffPitcher(const QVariantMap& preset) {
-    // `disabled` is the flag every reader already tests, and it is what a
-    // user-created Off preset carried before the migration removed them.
     return preset.value(QStringLiteral("disabled")).toBool();
 }
 
@@ -504,10 +480,8 @@ SettingsBrew::PitcherApply SettingsBrew::applySteamPitcherValues(int index, doub
         return PitcherApply::Missing;
 
     if (preset.value(QStringLiteral("disabled")).toBool()) {
-        // The built-in "Heater off" entry. Deliberately writes nothing: it
-        // carries no duration, flow or temperature, and steaming with it selected
-        // falls back to the live settings — which still hold the last real
-        // pitcher's values. Writing its (absent) fields would zero them.
+        // Steaming with it falls back to the live settings, which hold the
+        // last real pitcher's values; writing its absent fields would zero them.
         return PitcherApply::HeaterOff;
     }
 
@@ -531,17 +505,10 @@ int SettingsBrew::selectedSteamPitcherDisplayIndex() const {
     return SteamPitcherSelection::displayIndex(steamPitcherPresets(), selectedSteamPitcher());
 }
 
-// Refuse an index that addresses the synthetic built-in entry. `verb` completes
-// "the built-in Heater off entry cannot be <verb>".
-//
-// One helper rather than the guard pasted at each mutator: it was five copies,
-// four of them carrying the same five-line comment and three the same warning
-// string, every one free to drift alone.
 bool SettingsBrew::rejectsBuiltInPitcher(int index, const char* verb) const {
-    // The built-in is not in the stored array, so it cannot be addressed by a
-    // mutator. Refusing explicitly rather than letting the index fall through:
-    // its display slot is one past the last stored preset, and an off-by-one
-    // there would silently edit or delete a real pitcher.
+    // Refused explicitly rather than falling through: its display slot is one
+    // past the last stored preset, and an off-by-one there would silently edit
+    // or delete a real pitcher.
     if (!isHeaterOffPitcher(index))
         return false;
     DIAG_WARN(STEAM, "SettingsBrew").noquote() << "the built-in Heater off entry cannot be"
@@ -550,13 +517,9 @@ bool SettingsBrew::rejectsBuiltInPitcher(int index, const char* verb) const {
 }
 
 int SettingsBrew::shiftedForRemoval(int index, int removedIndex) {
-    // Positions into an array that just shrank must SHIFT, not merely be
-    // clamped. Clamping was the pre-existing behaviour and it silently moved a
-    // selection to a different pitcher: delete index 0 while index 2 is
-    // selected and the survivors renumber, so 2 now names what used to be 3.
-    // The sentinel is positionless and is left alone by the `< 0` guard, which
-    // is what keeps a deliberate "Heater off" from being clamped into a real
-    // pitcher and warming the boiler.
+    // SHIFT, not clamp: delete 0 while 2 is selected and 2 now names what was 3.
+    // The `< 0` guard keeps a deliberate "Heater off" from being clamped into a
+    // real pitcher and warming the boiler.
     if (index < 0) return index;                       // sentinel or unset
     if (index == removedIndex) return HeaterOffPitcherIndex;   // it IS what was deleted
     return index > removedIndex ? index - 1 : index;
@@ -571,28 +534,17 @@ int SettingsBrew::shiftedForMove(int index, int from, int to) {
 }
 
 void SettingsBrew::setSelectedSteamCup(int index) {
-    // Normalise the built-in to its SENTINEL, never its display slot.
-    //
-    // The pill rows address delegates by position, so a tap on "Heater off"
-    // arrives here as steamPitcherCount() — and that value stops meaning
-    // "Heater off" the moment a preset is added or deleted. Worse,
-    // removeSteamPitcherPreset() USED TO clamp an out-of-range selection down to
-    // the last real pitcher, so deleting a preset silently turned a deliberate
-    // "keep the boiler cold" into a real pitcher and warmed it. (It shifts now —
-    // see there — but normalising here is what makes the sentinel positionless
-    // in the first place, so neither fix is sufficient alone.)
-    //
-    // Normalising HERE rather than at each caller is the point: isHeaterOffPitcher()
-    // deliberately answers to both representations so callers can pass either,
-    // which is exactly what makes an un-normalised store ambiguous. One seam.
+    // Store the SENTINEL, never the display slot: a pill-row tap arrives as
+    // steamPitcherCount(), which stops meaning "Heater off" once a preset is
+    // added or deleted. Normalised here because isHeaterOffPitcher() answers
+    // to both forms, so callers pass either.
     const int stored = isHeaterOffPitcher(index) ? HeaterOffPitcherIndex : index;
     if (selectedSteamPitcher() != stored) {
         m_settings.setValue("steam/selectedPitcher", stored);
         syncSelectedSteamPitcherTemperature();
         emit selectedSteamPitcherChanged();
     } else {
-        // Explicit selection may re-apply the same row after an external setting
-        // change. Preserve the pitcher as the authority without requiring a page.
+        // Re-selecting the same row re-applies its temperature after an external setting change.
         syncSelectedSteamPitcherTemperature();
     }
 }
@@ -612,12 +564,8 @@ int SettingsBrew::standingSteamPitcher() const {
 }
 
 void SettingsBrew::setStandingSteamPitcher(int index) {
-    // Normalise exactly as setSelectedSteamCup does. This stores the same kind
-    // of value — a parked SELECTION — and every current caller happens to pass
-    // an already-normalised one, which is an invariant held by review rather
-    // than by code. The display slot reaching here would rot the same way it
-    // rotted the live selection. NoStandingPitcher is passed through: it is not
-    // a pitcher at all, so isHeaterOffPitcher() must not get a say.
+    // Normalised as setSelectedSteamCup does. NoStandingPitcher is not a
+    // pitcher, so isHeaterOffPitcher() must not get a say.
     const int stored = (index == NoStandingPitcher || !isHeaterOffPitcher(index))
         ? index : HeaterOffPitcherIndex;
     m_settings.setValue("steam/standingPitcher", stored);
@@ -635,17 +583,12 @@ SettingsBrew::PresetMutationResult SettingsBrew::tryAddSteamPitcherPreset(
 {
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("steam/pitcherPresets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return PresetMutationResult::Unreadable;
 
-    // A preset is addressed BY NAME by everything downstream — recipes snapshot
-    // the vessel/pitcher by name and re-select it on activation, and the recipe
-    // wizard matches its tiles on it. Two presets sharing a name therefore both
-    // light up in the wizard and activation resolves to whichever comes first,
-    // so the clash is refused at the setter, where every caller inherits it.
-    // Existing duplicates already in storage are left alone: this rejects new
-    // ones, it does not delete anyone's data.
+    // Recipes snapshot and re-select a preset BY NAME, and the wizard matches
+    // tiles on it, so a duplicate would light up twice and activate whichever
+    // comes first. Refused at the setter so every caller inherits it; existing
+    // duplicates are left alone.
     if (SteamCalculations::steamPitcherNameTaken(arr.toVariantList(), name, -1)) {
         DIAG_WARN(STEAM, "SettingsBrew") << "refusing a duplicate steam pitcher named" << name
                    << "- that name is already in use";
@@ -674,8 +617,6 @@ SettingsBrew::PresetMutationResult SettingsBrew::updateSteamPitcherPresetFields(
         return PresetMutationResult::Invalid;
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("steam/pitcherPresets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return PresetMutationResult::Unreadable;
 
     if (index < 0 || index >= arr.size())
@@ -688,13 +629,7 @@ SettingsBrew::PresetMutationResult SettingsBrew::updateSteamPitcherPresetFields(
     if (!allowNameChange && fields.contains(QStringLiteral("name")))
         return PresetMutationResult::Invalid;
 
-    // A preset is addressed BY NAME by everything downstream — recipes snapshot
-    // the vessel/pitcher by name and re-select it on activation, and the recipe
-    // wizard matches its tiles on it. Two presets sharing a name therefore both
-    // light up in the wizard and activation resolves to whichever comes first,
-    // so the clash is refused at the setter, where every caller inherits it.
-    // Existing duplicates already in storage are left alone: this rejects new
-    // ones, it does not delete anyone's data.
+    // Name clashes are refused: see tryAddSteamPitcherPreset.
     const QString name = fields.value(QStringLiteral("name")).toString();
     if (fields.contains(QStringLiteral("name"))
         && SteamCalculations::steamPitcherNameTaken(arr.toVariantList(), name, index)) {
@@ -784,8 +719,6 @@ SettingsBrew::PresetMutationResult SettingsBrew::tryRemoveSteamPitcherPreset(
         return PresetMutationResult::Invalid;
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("steam/pitcherPresets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return PresetMutationResult::Unreadable;
 
     if (index < 0 || index >= arr.size())
@@ -801,7 +734,6 @@ SettingsBrew::PresetMutationResult SettingsBrew::tryRemoveSteamPitcherPreset(
     if (removedName == lastSteamPitcherName())
         setLastSteamPitcherName(QString());
 
-    // Both live and parked selections shift through the same index transform.
     setSelectedSteamCup(shiftedForRemoval(selectedSteamPitcher(), index));
     setStandingSteamPitcher(shiftedForRemoval(standingSteamPitcher(), index));
 
@@ -816,14 +748,10 @@ void SettingsBrew::removeSteamPitcherPreset(int index) {
 SettingsBrew::PresetMutationResult SettingsBrew::tryMoveSteamPitcherPreset(
     int from, const QString& expectedFromName, int to, const QString& expectedToName)
 {
-    // Neither end may be the built-in entry — it is not in the stored array and
-    // has no position to move to or from.
     if (rejectsBuiltInPitcher(from, "reordered") || rejectsBuiltInPitcher(to, "reordered"))
         return PresetMutationResult::Invalid;
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("steam/pitcherPresets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return PresetMutationResult::Unreadable;
 
     if (from < 0 || from >= arr.size() || to < 0 || to >= arr.size())
@@ -856,8 +784,6 @@ SettingsBrew::PresetMutationResult SettingsBrew::trySetSteamPitcherWeight(
         return PresetMutationResult::Invalid;
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("steam/pitcherPresets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return PresetMutationResult::Unreadable;
 
     if (index < 0 || index >= arr.size())
@@ -884,8 +810,6 @@ void SettingsBrew::setSteamPitcherCalibration(int index, double calibMilkG) {
     if (rejectsBuiltInPitcher(index, "modified")) return;
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("steam/pitcherPresets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return;
 
     if (index >= 0 && index < static_cast<int>(arr.size())) {
@@ -893,13 +817,12 @@ void SettingsBrew::setSteamPitcherCalibration(int index, double calibMilkG) {
         if (calibMilkG > 0) {
             preset["calibMilkG"] = calibMilkG;
         } else {
-            preset.remove("calibMilkG");  // 0 / negative clears the calibration
+            preset.remove("calibMilkG");
         }
         arr[index] = preset;
         m_settings.setValue("steam/pitcherPresets", QJsonDocument(arr).toJson());
         emit steamPitcherPresetsChanged();
-        // Weight-timed steaming is off by default; setting a reference is the explicit
-        // opt-in, so calibrating turns it on. Clearing the reference leaves it as-is.
+        // Setting a reference is the explicit opt-in; clearing it leaves the toggle.
         if (calibMilkG > 0)
             setMilkAutoCaptureEnabled(true);
     }
@@ -916,9 +839,7 @@ int SettingsBrew::effectiveSteamDurationSec(int index, double milkG) const {
     if (duration.scaledSeconds > 0)
         return duration.effectiveSeconds;
     if (duration.presetMissing) {
-        // A stale/out-of-range selection index (e.g. every preset deleted). Unlike a
-        // disabled preset, this is never a deliberate state — warn so the resulting
-        // 0s steam timeout is diagnosable.
+        // E.g. every preset deleted. Unlike a disabled preset, never deliberate.
         DIAG_WARN(STEAM, "SettingsBrew") << "no steam pitcher preset at index" << index
                    << "— steam timeout will be 0s";
         return 0;
@@ -1006,9 +927,9 @@ QVariantList SettingsBrew::waterVesselPresets() const {
     QVariantList result;
     for (const QJsonValue& v : arr) {
         QVariantMap preset = v.toObject().toVariantMap();
-        // Older rows omit optional fields or contain an empty mode/zero flow.
-        // Expose the effective selection values so an unrelated edit can be
-        // saved. Flow uses SettingsHardware::hotWaterFlowRate()'s device bounds.
+        // Older rows omit fields or hold an empty mode/zero flow; expose the
+        // effective values so an unrelated edit can be saved. Flow bounds are
+        // SettingsHardware::hotWaterFlowRate()'s.
         if (preset.value(QStringLiteral("mode")).toString().isEmpty())
             preset.insert(QStringLiteral("mode"), QStringLiteral("weight"));
         preset.insert(QStringLiteral("flowRate"), qBound(5,
@@ -1034,17 +955,9 @@ void SettingsBrew::setSelectedWaterCup(int index) {
 void SettingsBrew::addWaterVesselPreset(const QString& name, int volume, const QString& mode, int flowRate, double temperature) {
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("water/vesselPresets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return;
 
-    // A preset is addressed BY NAME by everything downstream — recipes snapshot
-    // the vessel/pitcher by name and re-select it on activation, and the recipe
-    // wizard matches its tiles on it. Two presets sharing a name therefore both
-    // light up in the wizard and activation resolves to whichever comes first,
-    // so the clash is refused at the setter, where every caller inherits it.
-    // Existing duplicates already in storage are left alone: this rejects new
-    // ones, it does not delete anyone's data.
+    // Name clashes are refused: see tryAddSteamPitcherPreset.
     if (nameTakenIn(arr, name, -1)) {
         DIAG_WARN(APP, "SettingsBrew") << "refusing a duplicate water vessel named" << name
                    << "- that name is already in use";
@@ -1066,17 +979,9 @@ void SettingsBrew::addWaterVesselPreset(const QString& name, int volume, const Q
 void SettingsBrew::updateWaterVesselPreset(int index, const QString& name, int volume, const QString& mode, int flowRate, double temperature) {
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("water/vesselPresets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return;
 
-    // A preset is addressed BY NAME by everything downstream — recipes snapshot
-    // the vessel/pitcher by name and re-select it on activation, and the recipe
-    // wizard matches its tiles on it. Two presets sharing a name therefore both
-    // light up in the wizard and activation resolves to whichever comes first,
-    // so the clash is refused at the setter, where every caller inherits it.
-    // Existing duplicates already in storage are left alone: this rejects new
-    // ones, it does not delete anyone's data.
+    // Name clashes are refused: see tryAddSteamPitcherPreset.
     if (nameTakenIn(arr, name, index)) {
         DIAG_WARN(APP, "SettingsBrew") << "refusing a duplicate water vessel named" << name
                    << "- that name is already in use";
@@ -1100,27 +1005,16 @@ void SettingsBrew::updateWaterVesselPreset(int index, const QString& name, int v
 void SettingsBrew::removeWaterVesselPreset(int index) {
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("water/vesselPresets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return;
 
     if (index >= 0 && index < arr.size()) {
         arr.removeAt(index);
         m_settings.setValue("water/vesselPresets", QJsonDocument(arr).toJson());
 
-        // Same shift the steam side applies, for the same reason: clamping
-        // only rescues a selection that ran off the END, so deleting a vessel
-        // BELOW the selected one left the index alone while the array shifted
-        // under it — the selection silently named a different vessel, and
-        // because setSelectedWaterCup was never called nothing downstream was
-        // told. That is invisible now that an active recipe is deactivated by
-        // a vessel change (recipe-blocks-editor-only): the recipe stays active
-        // against a vessel it does not name.
-        // shiftedForRemoval answers with the positionless sentinel when the
-        // selection IS what was deleted. Steam has a real "Heater off" entry to
-        // land on; water has none, and its consumers fall back to a hard-coded
-        // default volume for an out-of-range index, so resolve the sentinel to
-        // a surviving neighbour rather than inventing a no-vessel state.
+        // Shift, as the steam side does: clamping would leave an active recipe
+        // naming a different vessel (recipe-blocks-editor-only). Water has no
+        // "Heater off" to land on, so the sentinel for a deleted selection
+        // resolves to a surviving neighbour.
         int next = shiftedForRemoval(selectedWaterVessel(), index);
         if (next < 0)
             next = arr.isEmpty() ? 0 : qMin(index, static_cast<int>(arr.size()) - 1);
@@ -1133,8 +1027,6 @@ void SettingsBrew::removeWaterVesselPreset(int index) {
 void SettingsBrew::moveWaterVesselPreset(int from, int to) {
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("water/vesselPresets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return;
 
     if (from >= 0 && from < arr.size() && to >= 0 && to < arr.size() && from != to) {
@@ -1206,8 +1098,6 @@ void SettingsBrew::setFlushSeconds(double seconds) {
 void SettingsBrew::addFlushPreset(const QString& name, double flow, double seconds) {
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("flush/presets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return;
 
     QJsonObject preset;
@@ -1223,8 +1113,6 @@ void SettingsBrew::addFlushPreset(const QString& name, double flow, double secon
 void SettingsBrew::updateFlushPreset(int index, const QString& name, double flow, double seconds) {
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("flush/presets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return;
 
     if (index >= 0 && index < arr.size()) {
@@ -1242,8 +1130,6 @@ void SettingsBrew::updateFlushPreset(int index, const QString& name, double flow
 void SettingsBrew::removeFlushPreset(int index) {
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("flush/presets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return;
 
     if (index >= 0 && index < arr.size()) {
@@ -1262,8 +1148,6 @@ void SettingsBrew::removeFlushPreset(int index) {
 void SettingsBrew::moveFlushPreset(int from, int to) {
     bool parseFailed = false;
     QJsonArray arr = readPresetArray(QStringLiteral("flush/presets"), &parseFailed);
-    // Refuse to append to an array we could not read: writing back would
-    // save an empty list over the user's unreadable presets.
     if (parseFailed) return;
 
     if (from >= 0 && from < arr.size() && to >= 0 && to < arr.size() && from != to) {
@@ -1340,9 +1224,6 @@ void SettingsBrew::writeBrewYieldAnchor(double value, const QString& mode) {
     double newValue = value;
     if (newValue <= 0)
         newMode = YieldSpec::modeNone();
-    // clampValue bounds BOTH modes from the shared vocabulary — the absolute
-    // bound used to be a magic qBound here, which is how the bag's writers
-    // came to enforce no upper bound at all.
     newValue = YieldSpec::clampValue(newMode, newValue);
 
     const bool changed = newMode != m_brewYieldMode

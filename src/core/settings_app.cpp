@@ -49,7 +49,6 @@ void SettingsApp::setLauncherMode(bool enabled) {
     m_settings.setValue("app/launcherMode", enabled);
 
 #ifdef Q_OS_ANDROID
-    // Enable/disable the LauncherAlias activity-alias at runtime
     QJniObject activity = QNativeInterface::QAndroidApplication::context();
     if (activity.isValid()) {
         QJniObject pm = activity.callObjectMethod(
@@ -107,12 +106,10 @@ void SettingsApp::addFavoriteProfile(const QString& name, const QString& filenam
     QJsonDocument doc = QJsonDocument::fromJson(data);
     QJsonArray arr = doc.array();
 
-    // Max 50 favorites
     if (arr.size() >= 50) {
         return;
     }
 
-    // Don't add duplicates
     for (const QJsonValue& v : arr) {
         if (v.toObject()["filename"].toString() == filename) {
             return;
@@ -126,7 +123,6 @@ void SettingsApp::addFavoriteProfile(const QString& name, const QString& filenam
 
     m_settings.setValue("profile/favorites", QJsonDocument(arr).toJson());
 
-    // If the newly added favorite is the currently active profile, sync the selected index
     if (currentProfile() == filename) {
         setSelectedFavoriteProfile(static_cast<int>(arr.size()) - 1);
     }
@@ -145,10 +141,9 @@ void SettingsApp::removeFavoriteProfile(int index) {
         arr.removeAt(index);
         m_settings.setValue("profile/favorites", QJsonDocument(arr).toJson());
 
-        // The stored index is positional: removing a slot BEFORE the selected
-        // one used to leave it pointing at the neighbour, so the idle page
-        // highlighted a pill the machine had not loaded. The selection follows
-        // the profile: the removed one deselects, any other keeps its profile.
+        // The stored index is positional, so removing a slot BEFORE the selected
+        // one would leave it on a pill the machine had not loaded. The selection
+        // follows the profile: the removed one deselects, any other keeps its profile.
         const int selected = selectedFavoriteProfile();
         if (selected == index) {
             setSelectedFavoriteProfile(-1);
@@ -160,9 +155,7 @@ void SettingsApp::removeFavoriteProfile(int index) {
 
         emit favoriteProfilesChanged();
 
-        // Eager-clear: un-favoriting the auto-load profile makes it ineligible
-        // (favorites are the only membership now — moved here from the removed
-        // addHiddenProfile/removeSelectedBuiltInProfile eager-clears).
+        // Un-favoriting the auto-load profile makes it ineligible.
         if (autoLoadProfileFilename() == filename) {
             setAutoLoadProfileFilename("");
         }
@@ -390,7 +383,6 @@ void SettingsApp::setWaterLevelDisplayUnit(const QString& unit) {
     }
 }
 
-// Temperature display unit. Default Celsius; all internal storage stays Celsius.
 QString SettingsApp::temperatureUnit() const {
     return m_temperatureUnit;
 }
@@ -406,8 +398,7 @@ void SettingsApp::invalidateCache() {
 void SettingsApp::setTemperatureUnit(const QString& unit) {
     // Normalise + whitelist so a malformed value (e.g. from an imported settings
     // file during device-to-device migration) can't be stored and silently
-    // re-exported as garbage. Anything outside {celsius, fahrenheit} degrades to
-    // celsius — loudly, not silently.
+    // re-exported as garbage.
     QString normalized = unit.trimmed().toLower();
     if (normalized != QLatin1String("celsius") && normalized != QLatin1String("fahrenheit")) {
         DIAG_WARN(APP, "SettingsApp") << "invalid temperatureUnit" << unit << "- coercing to celsius";
@@ -444,7 +435,6 @@ void SettingsApp::setRefillKitOverride(int value) {
 
 // Developer settings
 bool SettingsApp::developerTranslationUpload() const {
-    // Runtime-only flag — not persisted, resets to false on app restart
     return m_developerTranslationUpload;
 }
 
@@ -500,14 +490,11 @@ bool SettingsApp::simulationMode() const {
 
 void SettingsApp::setSimulationMode(bool enabled) {
 #ifndef DECENZA_SIMULATOR
-    // Never persist a value this build cannot honour. Without this the setter is
-    // asymmetric, because it compares against a getter hard-wired to false:
-    // setSimulationMode(true) would store `true` while the getter still read
-    // false, and setSimulationMode(false) would short-circuit and never clear
-    // it. The stored `true` would then be unreachable through every API on this
-    // device (the Settings card is hidden, MCP reads false) and would take
-    // effect the next time the same install ran a build that HAS the simulator
-    // — booting it into simulation with DE1 BLE disabled and no way back.
+    // Never persist a value this build cannot honour: the getter is hard-wired
+    // to false, so a stored `true` would be unreachable through every API here
+    // and would take effect the next time the same install ran a build that HAS
+    // the simulator — booting it into simulation with DE1 BLE disabled and no
+    // way back.
     if (enabled) {
         DIAG_WARN(APP, "SettingsApp") << "simulation mode requested, but no simulator is "
                       "compiled into this build - ignoring";

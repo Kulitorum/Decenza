@@ -194,7 +194,7 @@ Item {
 
         // Clean extraction badge (green) — only shown when no flags are set
         // AND the shot was actually analysed. analyzeShot short-circuits on
-        // pressure.size() < 10 (shotanalysis.cpp:755) leaving every detector
+        // pressure.size() < 10 (shotanalysis.cpp:615) leaving every detector
         // false and stamping verdictCategory "insufficientData", so the four
         // booleans alone cannot tell "nothing was wrong" from "nothing was
         // checked" — an aborted or curve-less shot would claim a clean

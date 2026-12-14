@@ -13,9 +13,8 @@
 
 namespace {
 
-// Shape a CommunityAggregator summary into compact, LLM-friendly JSON: top-3
-// profiles with unit-named medians. The raw per-shot list is dropped (the LLM
-// wants the aggregate, not 50 rows with epoch timestamps).
+// The raw per-shot list is dropped: the LLM wants the aggregate, not 50 rows
+// with epoch timestamps.
 QJsonObject communitySummaryToJson(const QVariantMap& s)
 {
     auto med = [](const QVariantMap& p, const char* k) {
@@ -57,13 +56,6 @@ QJsonObject communitySummaryToJson(const QVariantMap& s)
 
 } // namespace
 
-// bean_search — read-only canonical coffee lookup via Visualizer's
-// open autocomplete (keyless, substring matching). Returns the canonical
-// UUID that both Decenza and visualizer.coffee store, with attributes
-// enriched per result via the two-stage canonical flow. Pairs with
-// the bag tool's `beanBase` arg: search here, link a bag, point a shot at it.
-// Standalone (not folded into registerAITools) so tests can register it
-// against a fake-server-backed BeanBaseClient without a MainController.
 void registerBeanSearchTool(McpToolRegistry* registry, BeanBaseClient* client,
                             CommunitySettingsClient* community)
 {
@@ -142,7 +134,7 @@ void registerBeanSearchTool(McpToolRegistry* registry, BeanBaseClient* client,
                         if (g->responded || k != g->key) return;
                         g->responded = true;
                         QString msg;
-                        if (status == QStringLiteral("superseded"))  // displaced by a concurrent consumer of the shared client
+                        if (status == QStringLiteral("superseded"))
                             msg = QStringLiteral("Community search superseded by a concurrent search — retry");
                         else if (status == QStringLiteral("unsupported"))
                             msg = QStringLiteral("Community endpoint not available on this server");
@@ -156,7 +148,7 @@ void registerBeanSearchTool(McpToolRegistry* registry, BeanBaseClient* client,
                 return;
             }
 
-            // action=search (default): Visualizer canonical lookup over BeanBaseClient.
+            // action=search (default)
             if (!client) {
                 respond(QJsonObject{{"error", "Bean search client not available"}});
                 return;
@@ -167,10 +159,8 @@ void registerBeanSearchTool(McpToolRegistry* registry, BeanBaseClient* client,
                 return;
             }
 
-            // Bridge object: gathers the search result, then best-effort
-            // attribute enrichment for the top results, then responds once —
-            // when every enrichment reported or the grace timer fires.
-            // Parented to the client so app teardown cleans it up.
+            // Responds once: when every enrichment reported or the grace timer
+            // fires. Parented to the client so app teardown cleans it up.
             class Gather : public QObject {
             public:
                 std::function<void(QJsonObject)> respond;
@@ -180,17 +170,14 @@ void registerBeanSearchTool(McpToolRegistry* registry, BeanBaseClient* client,
                 bool responded = false;
                 QTimer grace;
 
-                BeanBaseClient* client = nullptr;  // set at construction; used by finish()
+                BeanBaseClient* client = nullptr;
 
                 void finish() {
                     if (responded) return;
                     responded = true;
-                    // linkState per entry: "live", "archived" (the product page
-                    // is gone but the Internet Archive has a capture), "none"
-                    // (no usable page) or "unknown" (not resolved in time).
-                    // Near-duplicate entries for one coffee routinely differ in
-                    // nothing else, so this is often the only thing that picks
-                    // one over the other.
+                    // linkState: "live", "archived" (an Internet Archive capture
+                    // only), "none" or "unknown" (not resolved in time). Often the
+                    // only difference between near-duplicate entries.
                     QVariantList annotated = entries;
                     for (QVariant& v : annotated) {
                         QVariantMap m = v.toMap();
@@ -222,19 +209,15 @@ void registerBeanSearchTool(McpToolRegistry* registry, BeanBaseClient* client,
             QObject::connect(client, &BeanBaseClient::searchResults, gather,
                 [client, gather](const QString& q, const QVariantList& entries) {
                     if (gather->responded || q.compare(gather->query, Qt::CaseInsensitive) != 0) return;
-                    // Cap for the LLM; each entry gets a best-effort
-                    // attribute fetch (keyless, roaster UUID cached).
+                    // Cap for the LLM. Attribute fetches are keyless, roaster UUID cached.
                     gather->entries = entries.mid(0, 5);
                     if (gather->entries.isEmpty()) { gather->finish(); return; }
                     gather->pendingDetails = static_cast<int>(gather->entries.size());
                     gather->grace.start(4000);  // Shorter window for enrichment only.
                     for (const QVariant& v : std::as_const(gather->entries)) {
                         client->fetchCanonicalDetails(v.toMap());
-                        // Kick the link probe too, so a caller choosing between
-                        // near-identical entries can see which product page
-                        // still answers. Probes are session-cached, so the
-                        // value is best-effort on a first search and accurate
-                        // afterwards — the same bargain the app's picker makes.
+                        // Probes are session-cached, so linkState is best-effort
+                        // on a first search and accurate afterwards.
                         const QString link =
                             v.toMap().value(QStringLiteral("link")).toString().trimmed();
                         if (!link.isEmpty())
@@ -270,10 +253,8 @@ void registerBeanSearchTool(McpToolRegistry* registry, BeanBaseClient* client,
                     gather->respond(QJsonObject{{"error", msg}, {"status", status}});
                     gather->deleteLater();
                 });
-            // Overall deadline armed BEFORE the search: the client is shared
-            // with the Beans-page bar, and a superseded/aborted query may
-            // produce no signal at all — without this the tool call would
-            // hang forever and leak the gather.
+            // Deadline armed BEFORE the search: the client is shared with the
+            // Beans-page bar, and a superseded/aborted query may emit nothing.
             gather->grace.start(20000);
             client->search(query);
         },

@@ -12,10 +12,8 @@
 
 #include "core/firmwareheader.h"
 
-// Loads and validates bundled DE1 firmware binaries shipped with Decenza.
-// The firmware catalog is a manifest in Decaid's format, included in resources
-// alongside the binaries. Two product channels are exposed: Stable and Early
-// access, each the manifest entry whose `channel` is "stable" / "early-access".
+// Bundled DE1 firmware. The catalog is a manifest in Decaid's format, shipped
+// in resources alongside the binaries.
 
 namespace DE1::Firmware {
 
@@ -65,13 +63,8 @@ ValidationResult validateBundledFirmwareFile(const QString& path,
 }  // namespace DE1::Firmware
 
 // -----------------------------------------------------------------------
-// FirmwareAssetCache — bundled firmware selector + validator.
-//
-// Keeps the existing check/download signal contract used by FirmwareUpdater,
-// but the default implementation is local: checkForUpdate() compares the
-// selected manifest entry with the installed DE1 version, and
-// downloadIfNeeded() validates the bundled resource before handing its path to
-// the flash state machine.
+// FirmwareAssetCache — keeps FirmwareUpdater's check/download signal contract,
+// though nothing is downloaded: both read the bundled resource.
 // -----------------------------------------------------------------------
 
 #ifdef DECENZA_TESTING
@@ -95,14 +88,12 @@ public:
         ":/assets/firmware/manifest.json";
 
     struct CheckResult {
-        // Newer: remote > installed, or installed is a pulled build.
-        // Older: remote < installed (downgrade offered — matches de1app).
-        // Same:  remote == installed (nothing to do).
-        // Error: network/parse failure; errorDetail populated.
+        // Newer also when installed is a pulled build.
+        // Older: downgrade offered — matches de1app.
         enum Kind { Newer, Same, Older, Error };
         Kind     kind          = Error;
         uint32_t remoteVersion = 0;
-        QString  errorDetail;                // empty on success
+        QString  errorDetail;
         QString  versionLabel;
         QString  channelLabel;
         QString  releaseNotes;
@@ -110,11 +101,10 @@ public:
 
     explicit FirmwareAssetCache(QObject* parent = nullptr);
 
-    // Product firmware channel. Default is Channel::Stable.
     Channel channel() const { return m_channel; }
     void setChannel(Channel channel);
 
-    QString cachePath() const;                // <root>/bootfwupdate.dat
+    QString cachePath() const;
     std::optional<Header> cachedHeader() const;
 
     std::optional<FirmwareCatalogEntry> selectedEntry(QString* error = nullptr) const;
@@ -123,9 +113,8 @@ public:
     bool usesBundledSource() const { return !hasCacheOverride(); }
 
 public slots:
-    // Cheap availability check. Always emits checkFinished exactly once.
-    // `installedVersion` is what's currently on the DE1 (from MMR 0x800010);
-    // it drives the Newer/Same classification.
+    // Always emits checkFinished exactly once. `installedVersion` is from
+    // MMR 0x800010.
     void checkForUpdate(uint32_t installedVersion);
 
     // Validate the selected bundled file, or the test override cache file.

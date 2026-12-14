@@ -1,12 +1,4 @@
-// MCP tools for recipes (add-recipes): full CRUD + activation over the
-// whole-drink recipe objects (profile + linked bag + equipment + dose/yield/
-// temp + the recipe's own grind + steam block).
-//
-// Conventions (docs/CLAUDE_MD/MCP_SERVER.md): unit-suffixed field names
-// (doseG, yieldG, milkWeightG, steamTemperatureC), ISO 8601 timestamps with
-// offset, human-readable enums. Grind always lives on the recipe
-// (fix-recipe-grind-integrity): reads expose it as {"value", "rpm"} — omitted
-// entirely when the recipe has no grind — with no inherited/pinned mode.
+// MCP tools for recipes (add-recipes, fix-recipe-grind-integrity).
 //
 // Reads run on background threads over the storage statics; mutations go
 // through the RecipeStorage instance (one-shot signal connections) so the
@@ -81,7 +73,6 @@ void requireKnownBag(ShotHistoryStorage* shotHistory, qint64 bagId,
     thread->start();
 }
 
-// Recipe field map from tool arguments (shared by create and update).
 // Only keys present in `args` land in the map.
 QVariantMap recipeFieldsFromArgs(const QJsonObject& args)
 {
@@ -100,11 +91,9 @@ QVariantMap recipeFieldsFromArgs(const QJsonObject& args)
         fields.insert("rpmPinned", args["rpmPinned"].toInteger());
     if (args.contains("doseG"))
         fields.insert("doseG", args["doseG"].toDouble());
-    // Yield spec (add-yield-ratio-anchor): the wire keys are sparse and
-    // mutually exclusive — writing one IS setting the mode, which implicitly
-    // clears the other (one value column + a discriminator; no stale sibling
-    // can survive a partial update). Both-present is rejected loudly in the
-    // create/update handlers before this runs. 0/negative clears the anchor.
+    // Yield spec (add-yield-ratio-anchor): writing one key IS setting the mode,
+    // which clears the other (one value column + a discriminator). Both-present
+    // is rejected by the handlers first. 0/negative clears the anchor.
     if (args.contains("yieldG")) {
         const double g = args["yieldG"].toDouble();
         fields.insert("yieldValue", g > 0 ? g : 0.0);
@@ -125,7 +114,6 @@ QVariantMap recipeFieldsFromArgs(const QJsonObject& args)
     return fields;
 }
 
-// The steam block's schema, shared by recipe_create and recipe_update.
 QJsonObject steamBlockSchema()
 {
     return QJsonObject{
@@ -149,10 +137,6 @@ QJsonObject steamBlockSchema()
     };
 }
 
-// The hot-water block's schema, shared by recipe_create and recipe_update.
-// Hot water is opt-in and the selected water vessel carries the values (there is
-// no separate amount) — the block is a by-value vessel snapshot plus the on/off
-// flag and a pour order. Stored and returned verbatim, mirroring the steam block.
 QJsonObject hotWaterBlockSchema()
 {
     return QJsonObject{
@@ -186,7 +170,6 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                          RecipeStorage* recipeStorage, MainController* mainController,
                          Settings* settings)
 {
-    // recipe_list — the recipe inventory (MRU order, like the idle pills).
     registry->registerAsyncTool(
         "recipe_list",
         "List the user's recipes. A recipe is the whole drink: profile, linked bag, equipment, "
@@ -238,7 +221,6 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
         },
         "read", McpTierCore);
 
-    // recipe_get — one recipe, fully resolved.
     registry->registerAsyncTool(
         "recipe_get",
         "Get one recipe by id, including the recipe's own grind, the linked bag (the bag tool's "
@@ -286,14 +268,10 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
         },
         "read", McpTierCore);
 
-    // The recipe half of the auto_load tool (target=recipe)
-    // (recipe-auto-load) live in mcptools_write.cpp, not here — they only
-    // need ShotHistoryStorage + Settings, and keeping them out of this file
-    // means they (and the profile half's tests) don't drag in
-    // MainController's full closure the way recipe_activate/recipe_archive
-    // below do (this file is not linked by any test target as a result).
+    // auto_load target=recipe (recipe-auto-load) lives in mcptools_write.cpp so
+    // its tests don't drag in MainController's closure; this file is linked by
+    // no test target.
 
-    // recipe_create — new recipe from explicit fields.
     registry->registerAsyncTool(
         "recipe_create",
         "Create a recipe. Only `name` is always required; `profileTitle` is required unless the recipe "
@@ -348,9 +326,6 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                 respond(QJsonObject{{"error", retired}});
                 return;
             }
-            // A recipe holds ONE yield anchor — both keys at once is a
-            // contradiction, rejected loudly rather than one silently winning
-            // (mirrors the temperatureOverrideC rejection above).
             if (args.contains("yieldG") && args.contains("yieldRatio")) {
                 respond(QJsonObject{{"error", "yieldG and yieldRatio are mutually exclusive — a recipe holds ONE yield anchor (an absolute gram target OR a ratio of the dose). Send exactly one; writing it replaces the other automatically."}});
                 return;
@@ -411,7 +386,6 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
         },
         "settings", McpTierCore);
 
-    // recipe_update — edit fields; only provided keys change.
     registry->registerAsyncTool(
         "recipe_update",
         "Update fields on a recipe. Only provided fields change. grindPinned is the recipe's "
@@ -464,8 +438,6 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                 respond(QJsonObject{{"error", retired}});
                 return;
             }
-            // One yield anchor per recipe — both keys at once is rejected
-            // loudly (see recipe_create).
             if (args.contains("yieldG") && args.contains("yieldRatio")) {
                 respond(QJsonObject{{"error", "yieldG and yieldRatio are mutually exclusive — a recipe holds ONE yield anchor (an absolute gram target OR a ratio of the dose). Send exactly one; writing it replaces the other automatically."}});
                 return;
@@ -477,9 +449,8 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                     "filter, americano, long_black, latte, latte_hotwater, tea, tea_hotwater").arg(requestedType)}});
                 return;
             }
-            // Installed profiles embed no JSON: resolve the new title's
-            // beverage_type here (main thread) so the storage-side drink-type
-            // re-derivation doesn't mis-derive a tea/filter profile as
+            // Installed profiles embed no JSON: resolve beverage_type here (main
+            // thread) so storage doesn't re-derive a tea/filter profile as
             // espresso. Transient hint — RecipeStorage strips it.
             if (!fields.value("profileTitle").toString().trimmed().isEmpty()
                 && fields.value("drinkType").toString().isEmpty()
@@ -532,7 +503,6 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
         },
         "settings", McpTierCore);
 
-    // recipe_create_from_shot — the promotion path.
     registry->registerAsyncTool(
         "recipe_create_from_shot",
         "Create a recipe from a shot in history (the promotion path: 'that shot was great — save "
@@ -609,7 +579,6 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
         },
         "settings", McpTierCore);
 
-    // recipe_clone — copy + rename (the family-variant workflow).
     registry->registerAsyncTool(
         "recipe_clone",
         "Clone a recipe under a new name (e.g. a family member's variant of the same drink). "
@@ -654,7 +623,6 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
         },
         "settings", McpTierCore);
 
-    // recipe_archive — retire (or restore); delete only for unused recipes.
     registry->registerAsyncTool(
         "recipe_archive",
         "Archive a recipe (it leaves the pickers and idle pills but stays readable — shots keep "
@@ -708,10 +676,8 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                 return;
             }
             auto conn = std::make_shared<QMetaObject::Connection>();
-            // A restore can now be REFUSED because an active recipe took the name
-            // while this one was archived. Reporting that as "not found" is a lie
-            // an assistant acts on — it concludes the recipe was deleted and stops,
-            // when the fix is to rename the other one.
+            // A restore can be REFUSED because an active recipe took the name
+            // meanwhile; "not found" would tell an assistant it was deleted.
             auto reasonConn = std::make_shared<QMetaObject::Connection>();
             auto failReason = std::make_shared<QString>();
             *reasonConn = QObject::connect(recipeStorage, &RecipeStorage::recipeUpdateFailed, qApp,
@@ -743,7 +709,6 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
         },
         "settings", McpTierCore);
 
-    // recipe_activate — the pill-tap equivalent (single shared path).
     registry->registerAsyncTool(
         "recipe_activate",
         "Activate a recipe: loads its profile, selects the linked bag (even when that bag is "
@@ -769,13 +734,9 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                 respond(QJsonObject{{"error", "Valid recipeId is required"}});
                 return;
             }
-            // Latch WHY before the terminal signal arrives. recipeActivationFailed
-            // is emitted immediately before every recipeActivated(id, false), so
-            // by the time the handler below runs the reason is already here.
-            // Without it this tool reports "not found or activation failed" for
-            // a recipe that exists and whose only problem is a namable missing
-            // profile — the caller is an AI agent that can act on the title, and
-            // telling it nothing is the failure this whole change is about.
+            // recipeActivationFailed is emitted immediately before every
+            // recipeActivated(id, false), so the reason is latched by then and
+            // the agent can act on the missing profile's title.
             auto missingProfile = std::make_shared<QString>();
             auto failConn = std::make_shared<QMetaObject::Connection>();
             *failConn = QObject::connect(mainController, &MainController::recipeActivationFailed,

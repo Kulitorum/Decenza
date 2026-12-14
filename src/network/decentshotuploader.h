@@ -34,8 +34,8 @@ public:
         Uploaded,        // 2xx, including the server's duplicate answer to a first upload
         NotReplaced,     // a replace answered "duplicate": the server kept its earlier copy
         Maintenance,     // a cleaning or descaling record (uploadIneligibility)
-        TooShort,        // shorter than the shared minimum length
-        NotLinked,       // no linked account
+        TooShort,
+        NotLinked,
         NoMachine,       // first upload with no DE1 connected
         NoSerial,        // first upload; the DE1 reports no serial and the account settled none
         NotFound,        // the shot could not be loaded
@@ -91,7 +91,6 @@ public:
     // survives uploads being off, offline or signed out (Upload missing shots sends it).
     void noteEdited(qint64 shotId) override;
 
-    // The shot's page in the Decent account.
     Q_INVOKABLE static QString shotViewUrl(const QString& serial, const QString& serverShotId);
 
 signals:
@@ -103,7 +102,7 @@ private:
     struct Prepared {
         qint64 shotId = 0;
         QByteArray body;
-        bool gzipped = false;  // body is gzip, sent with Content-Encoding: gzip
+        bool gzipped = false;
         QString uuid;
         QString serial;
         bool replace = false;
@@ -114,7 +113,7 @@ private:
     void onPrepared(const Prepared& prepared);
     void send();
     void onReplyFinished(QNetworkReply* reply);
-    // Ends this attempt with `result`; `why` is logged if the send ends on it.
+    // `why` is logged if the send ends on this attempt.
     void endAttempt(Result result, int httpStatus = 0, const QString& why = QString());
     void setUploading(bool uploading);
     static void writeDebugFile(const QString& name, const QByteArray& content);

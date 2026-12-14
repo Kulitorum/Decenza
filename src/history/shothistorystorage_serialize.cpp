@@ -1,10 +1,6 @@
-// ShotHistoryStorage::convertShotRecord — builds a typed ShotProjection from
-// a fully-loaded ShotRecord. The body sits next to shothistorystorage.cpp
-// rather than in shotprojection.cpp because it depends on the internal-detail
-// helpers in shothistorystorage_internal.cpp (prepareAnalysisInputs, use12h).
-// Co-locating the call sites means tests that pull in shotprojection.cpp
-// don't transitively need internal.cpp — the dependency edge stays inside
-// the history TU set that already pulls in internal.cpp anyway.
+// Not in shotprojection.cpp because convertShotRecord uses the helpers in
+// shothistorystorage_internal.cpp, so tests that pull in shotprojection.cpp
+// don't also need internal.cpp.
 
 #include "shothistorystorage.h"
 #include "shotwaterresult.h"
@@ -155,45 +151,23 @@ ShotProjection ShotHistoryStorage::convertShotRecord(const ShotRecord& record)
     p.skipFirstFrameDetected = record.skipFirstFrameDetected;
     p.pourTruncatedDetected = record.pourTruncatedDetected;
 
-    // Run the full shot-summary detector pipeline once and expose both the
-    // prose lines (rendered by the in-app dialog) and the structured detector
-    // outputs (consumed by external MCP agents). Sharing one analyzeShot()
-    // call guarantees the prose and the structured fields describe the same
-    // evaluation — no chance for them to drift across consumers.
-    //
-    // Fast path: when the ShotRecord came out of loadShotRecordStatic, the
-    // AnalysisResult is already cached on `record.cachedAnalysis` (populated
-    // alongside the badge projection). Read from there to avoid running
-    // analyzeShot a second time on identical inputs.
-    //
-    // Slow path: ShotRecords without a cached analysis (test fixtures, direct
-    // construction) own a fresh AnalysisResult in `analysisOwned`, and
-    // `analysisPtr` points at it — keeping the address stable across the
-    // dereference below.
+    // One analyzeShot() feeds both the prose lines (in-app dialog) and the
+    // structured detector outputs (MCP agents), so the two describe the same
+    // evaluation. A record from loadShotRecordStatic already carries it in
+    // `cachedAnalysis`.
     {
         ShotAnalysis::AnalysisResult analysisOwned;
         const ShotAnalysis::AnalysisResult* analysisPtr = nullptr;
         if (record.cachedAnalysis.has_value()) {
             analysisPtr = &record.cachedAnalysis.value();
-            // Cached beside the analysis, because re-deriving it here means
-            // redoing the AnalysisInputs walk the cache exists to skip. This
-            // used to be computed ONLY in the else branch below, which the
-            // production path never takes — loadShotRecordStatic always
-            // caches — so the "Based on X" line was dead everywhere except in
-            // tests that build a ShotRecord by hand.
+            // Cached beside the analysis: re-deriving it here would redo the
+            // AnalysisInputs walk the cache exists to skip.
             p.profileKbDerivedFrom = record.cachedKbDerivedFrom;
         } else {
             const AnalysisInputs inputs = prepareAnalysisInputs(record.profileKbId, record.profileJson);
             // Off AnalysisInputs, not the persisted id — the id holds a TITLE
             // resolution only, so a shape-resolved profile carries an empty
-            // one while having full context. Three of the FOUR sites that
-            // derived this by hand read this field; the fourth is
-            // ShotSummarizer::runShotAnalysisAndPopulate, which cannot reach
-            // AnalysisInputs (wrong layer — it is called from the AI module,
-            // not the storage one) and instead takes the resolved id set as a
-            // parameter from its caller. Both routes derive the bit from a
-            // resolution rather than from the persisted column, which is the
-            // property that matters; neither derives it locally.
+            // one while having full context.
             const bool profileKbResolved = inputs.profileKbResolved;
             analysisOwned = ShotAnalysis::analyzeShot(
                 record.pressure, record.flow, record.weight,

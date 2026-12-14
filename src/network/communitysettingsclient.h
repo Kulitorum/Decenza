@@ -14,29 +14,19 @@ class QNetworkAccessManager;
 class QNetworkReply;
 class Settings;
 
-// Bean Search — Phase 4. Despite the name (frozen by the design of record), this
-// fetches community SHOTS for a bean from Visualizer's
+// Despite the name, this fetches community SHOTS for a bean from Visualizer's
 // GET /api/shots?community=1&full=1, runs them through CommunityAggregator::summarize, and
 // emits a ready-to-render summary. The card consumes it; MainController owns it.
 //
-// It deliberately does NOT depend on VisualizerUploader: it builds the request
-// itself against `communityApiBaseUrl` (so a local dev server is reachable, which
-// makeApiJsonRequest's hardcoded base is not) and reuses only basicAuthHeader()
-// for credentials. No debounce — the trigger is a discrete bean change, not
-// type-ahead — just latest-wins abort + a session cache. No request pacing: there
-// is no automatic prefetch here, and any 429 from the real host already feeds the
-// shared network manager's global backoff. The endpoint allows unauthenticated
-// access (public shots), so the Authorization header is attached only when the
-// user has connected Visualizer; otherwise the request is anonymous.
-//
-// Upstream-clean: own file, standard Qt, zero src/barista. Deferred to Phase 5:
-// temperature from the shot's profile, the Apply path, and prefetch pacing.
+// It does NOT depend on VisualizerUploader: it builds the request against
+// `communityApiBaseUrl` (so a local dev server is reachable, which
+// makeApiJsonRequest's hardcoded base is not) and reuses only basicAuthHeader().
+// No debounce — the trigger is a discrete bean change, not type-ahead — just
+// latest-wins abort + a session cache. No request pacing: there is no automatic
+// prefetch, and any 429 already feeds the shared network manager's global backoff.
 class CommunitySettingsClient : public QObject {
     Q_OBJECT
 
-    // Compile-time QML registration so qmllint/qmlcachegen/the language server can
-    // follow MainController.communitySettings through to this class (a runtime
-    // qmlRegister* would be invisible to all three).
     QML_ELEMENT
     QML_UNCREATABLE("Created in C++ and reached via MainController")
 
@@ -50,23 +40,19 @@ public:
 
     bool apiAvailable() const { return m_apiAvailable; }
 
-    // Search community shots for a bean. roaster/coffee are substring filters;
-    // canonicalId (optional) adds a second exact-match request merged by shot id.
-    // Latest-wins: a new search supersedes any in flight. Session-cached by
-    // searchKey(). Emits resultsReady(key, summary) or searchFailed(key, status).
+    // roaster/coffee are substring filters; canonicalId (optional) adds a second
+    // exact-match request merged by shot id. Latest-wins, session-cached by
+    // searchKey().
     Q_INVOKABLE void search(const QString& roaster, const QString& coffee,
                             const QString& canonicalId);
 
-    // The "Open on Visualizer" deep link — the single producer of this URL (the
-    // card no longer builds its own). Uses the configured base + min-enjoyment
-    // floor so a dev server and the floor setting are honoured here too.
+    // The "Open on Visualizer" deep link — the single producer of this URL. Uses the
+    // configured base + min-enjoyment floor so a dev server and the floor are honoured.
     Q_INVOKABLE QUrl communityPageUrl(const QString& roaster, const QString& coffee) const;
 
-    // Fetch one community shot's profile (GET /api/shots/:id/profile?format=json) —
-    // Phase-5 Apply needs its temperature (not a shot-list column) and its JSON to
-    // install the profile if the user doesn't have it. Latest-wins, session-cached by
-    // shot id. Emits shotProfileReady(shotId, {temperatureC, profileJson, title}) or
-    // shotProfileFailed(shotId, status). Lazy (called on the Apply tap), never on render.
+    // GET /api/shots/:id/profile?format=json — Apply needs its temperature (not a
+    // shot-list column) and its JSON to install the profile. Latest-wins,
+    // session-cached by shot id. Called on the Apply tap, never on render.
     Q_INVOKABLE void fetchShotProfile(const QString& shotId);
 
     // The cache / signal-echo key: trimmed, lower-cased, '\n'-joined (roaster and
@@ -75,9 +61,8 @@ public:
     Q_INVOKABLE static QString searchKey(const QString& roaster, const QString& coffee,
                                          const QString& canonicalId);
 
-    // Parse the endpoint envelope ({data:[…]}) into a list of shot QVariantMaps.
-    // Static + public for tests; *ok reports JSON parse success (false → caller
-    // maps to a "parse" failure, never an empty result).
+    // Public for tests. *ok false → the caller reports a "parse" failure, never
+    // an empty result.
     static QVariantList parseCommunityShots(const QByteArray& json, bool* ok = nullptr);
 
 signals:

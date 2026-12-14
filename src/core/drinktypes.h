@@ -11,15 +11,10 @@
 // the bag's teaType to the top with a reason chip, and the recipe wizard uses a
 // match to decide whether the bag's stated temperature applies. It is a ranking
 // signal, not a gate: profile search is always available.
-//
-// Tea default temperatures (design D8): used by the wizard when the vendor
-// stated nothing — sensible per-type steeping classes, never guessed per-bag.
 
 namespace DrinkTypes {
 
-// Does this profile title name the given tea type? Keyword table over the 15
-// stock tea_portafilter titles; matching is case-insensitive substring on the
-// title. "sensha" covers the stock Blue Willow Tsuyuhikari Sensha spelling.
+// Keyword table over the 15 stock tea_portafilter titles. "sensha" covers the stock Blue Willow Tsuyuhikari Sensha spelling.
 inline bool teaProfileMatchesType(const QString& profileTitle, const QString& teaType)
 {
     const QString title = profileTitle.toLower();
@@ -47,8 +42,7 @@ inline bool teaProfileMatchesType(const QString& profileTitle, const QString& te
     return false;
 }
 
-// Does this recipe drink type carry a grind? Tea family ("tea",
-// "tea_hotwater") stores no grind — a dial edit while a tea recipe is active
+// Tea family ("tea", "tea_hotwater") stores no grind — a dial edit while a tea recipe is active
 // must not turn it into a recipe that grinds (fix-recipe-grind-integrity).
 // An empty type reads as coffee: recipes without a stored drink_type predate
 // migration 28, which shipped together with tea recipes, so a stored-empty
@@ -59,7 +53,7 @@ inline bool hasGrind(const QString& drinkType)
 }
 
 // Per-type default brew temperature (Celsius) for tea bags whose vendor
-// stated nothing. Steeping classes, not per-bag guesses.
+// stated nothing (design D8). Steeping classes, not per-bag guesses.
 inline double defaultTeaTempC(const QString& teaType)
 {
     const QString type = teaType.trimmed().toLower();

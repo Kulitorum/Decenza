@@ -37,8 +37,7 @@ class QNetworkReply;
 class RemoteAccess : public QObject {
     Q_OBJECT
     Q_PROPERTY(Status status READ status NOTIFY statusChanged)
-    // Machine-readable status token for QML ("off"|"starting"|"publishing"|
-    // "active"|"reconnecting"|"error") — avoids exposing the C++ enum into QML.
+    // "off"|"starting"|"publishing"|"active"|"reconnecting"|"error", so QML needs no C++ enum.
     Q_PROPERTY(QString statusString READ statusString NOTIFY statusChanged)
     Q_PROPERTY(QString statusDetail READ statusDetail NOTIFY statusChanged)
     Q_PROPERTY(QString connectorUrl READ connectorUrl NOTIFY connectorUrlChanged)
@@ -57,8 +56,8 @@ class RemoteAccess : public QObject {
 
 public:
     enum Status {
-        Off,           // disabled
-        Starting,      // listener coming up
+        Off,
+        Starting,
         Publishing,    // Mode A: Funnel granted, public URL not answering yet
         Active,        // listener up and serving the tokenized route
         Reconnecting,  // listener dropped; retrying
@@ -92,8 +91,7 @@ public:
     // so a settings card can publish it to tell its viewers to re-fetch a URL.
     int urlRevision() const { return m_urlRevision; }
 
-    // Re-evaluate settings (enabled / mode / port) and start, stop, or restart
-    // the listener accordingly. Safe to call repeatedly.
+    // Safe to call repeatedly.
     Q_INVOKABLE void refresh();
 
     // Rotate the capability token and immediately drop every live remote
@@ -103,15 +101,10 @@ public:
     // admitted. The MCP token and its sessions are untouched.
     Q_INVOKABLE void rotateWebToken();
 
-    // Sign out of Tailscale (Mode A): wipe the embedded tsnet node's persisted
-    // identity (state dir), then re-evaluate settings so a still-enabled node
-    // comes back up with a fresh login. This is the recovery path for a stored
-    // nodekey that belongs to a different/deleted tailnet — the state where the
-    // login otherwise loops on "device already exists" / 403. The wipe is
-    // path-based, so a stale identity is cleared even when no node is currently
-    // live (e.g. the listener never bound). Returns true if the state dir is gone
-    // afterwards (including "was already absent"); false if removal failed, so
-    // the UI can avoid claiming success it didn't achieve.
+    // Sign out of Tailscale (Mode A): wipe the tsnet state dir, then refresh() so a still-enabled
+    // node comes back with a fresh login. Recovers a nodekey from a different/deleted tailnet,
+    // where login loops on "device already exists" / 403. Path-based, so it works with no live
+    // node. True if the dir is gone afterwards (including already absent).
     Q_INVOKABLE bool forgetTailscale();
 
 signals:
@@ -156,18 +149,13 @@ private:
     // listener binds loopback; Mode C needs a LAN-routable bind for an off-box
     // proxy. On a bind failure it sets status Error (callers check m_status).
     void startListener(bool bindLoopbackOnly);
-    // Start / stop the embedded Tailscale node for Mode A.
     void startTunnel();
     void stopTunnel();
-    // Canonical on-disk location of the tsnet node identity. Single source of
-    // truth for both startTunnel() and forgetTailscale() so the sign-out wipe
-    // targets exactly the dir the node persists to, with or without a live node.
+    // The tsnet node identity dir.
     QString tsnetStateDir() const;
 
-    // Mode A public-reachability probe: actually fetch the Funnel connector URL
-    // from the app and only treat the connector as Active once it responds — the
-    // tunnel's local "funnel configured" signal is NOT proof the public path
-    // works (needs HTTPS certs + Funnel granted server-side).
+    // Mode A: Active only once the public Funnel URL answers a fetch. The tunnel's local
+    // "funnel configured" signal is not proof (needs HTTPS certs + Funnel granted server-side).
     void startReachabilityProbe();
     void stopReachabilityProbe();
     void doReachabilityProbe();
@@ -202,34 +190,25 @@ private:
     void setStatus(Status status, const QString& detail = QString());
     void closeAllSockets();
 
-    // Read available bytes from a socket and drain complete requests.
     void readFromSocket(QTcpSocket* socket);
-    // Process as many complete HTTP requests as the socket buffer holds.
     void processBuffer(QTcpSocket* socket);
-    // Validate the request line's path and forward to McpServer, or reply 404.
     void routeRequest(QTcpSocket* socket, const QString& method, const QString& path,
                       const QByteArray& headerBlock, const QByteArray& body);
-    // How a request's origin is named in the log AND keyed in the failed-token
-    // limiter — one definition, so the label a reader sees and the bucket the
-    // budget counts can never drift apart.
+    // A request's origin, both as logged and as keyed in the failed-token limiter.
     QString describeSource(const QTcpSocket* socket) const;
-    // The reply given to a refused request — unterminated headers, oversized
-    // request, malformed Content-Length, wrong or missing token. Behind an
-    // embedded tunnel a caller that does NOT hold the token gets no reply at all
-    // and the socket closes; everyone else, and every caller in Mode C, gets the
-    // bare 404 with keep-alive intact. The framing checks fire before any token
-    // is parsed, so they pass the flag rather than assuming the worst: a valid
-    // client that trips the body cap must not be left retrying a silent drop.
+    // Reply to a refused request (bad framing, oversized, wrong or missing token). Behind an
+    // embedded tunnel a non-token-holder gets no reply and the socket closes; everyone else,
+    // and every caller in Mode C, gets the bare 404 with keep-alive intact. Framing checks run
+    // before the token is parsed, so they pass the flag: a valid client that trips the body cap
+    // must not be left retrying a silent drop.
     void refuseRequest(QTcpSocket* socket, bool callerHoldsToken);
     // Whether a path names the current token on an exact `/mcp/<token>` route,
     // or the web token on `/web/<token>` (each only on its own route).
     bool pathCarriesToken(const QString& path) const;
     bool pathCarriesMcpToken(const QString& path) const;
     bool pathCarriesWebToken(const QString& path) const;
-    // The same question asked of a partially-read request, from its first line.
-    // The request line arrives before the header block terminates, which is what
-    // lets even the unterminated-header refusal tell a token holder apart from a
-    // stranger. No complete first line means no claim to the token.
+    // The same, from a partially-read request's first line, so even the unterminated-header
+    // refusal can tell a token holder from a stranger. No complete first line, no token.
     bool bufferedRequestCarriesToken(const QByteArray& buffer) const;
     // Per-source failed-token limiter. Returns true when the source is over
     // budget for the current window; the caller then drops the connection
@@ -245,12 +224,12 @@ private:
     McpTunnelTsnet* m_tunnel = nullptr;   // embedded Tailscale node (Mode A)
     QNetworkAccessManager* m_reachProbe = nullptr;  // Mode A reachability probe
     QTimer* m_reachTimer = nullptr;
-    bool m_funnelReachable = false;       // last probe confirmed the public URL works
+    bool m_funnelReachable = false;
     bool m_probeInFlight = false;
     // Bumped whenever probing (re)starts/stops; a probe reply carrying a stale
     // generation is ignored so it can't flip status after disable/mode switch.
     quint64 m_probeGeneration = 0;
-    int m_probeFailCount = 0;             // consecutive failed probes (for surfacing an error)
+    int m_probeFailCount = 0;             // consecutive
     QTimer* m_reaper = nullptr;
     // True while the listener is the loopback one an embedded tunnel proxies
     // into (Mode A). Set by startListener() from the same bind decision, so it
@@ -275,20 +254,15 @@ private:
     QHash<QTcpSocket*, PendingRequest> m_pending;
     QSet<QTcpSocket*> m_sockets;
 
-    // Per-source failed-token budget. The window mechanism is shared with the
-    // modern MCP era's control-call limiter — same key/window/count shape, only
-    // the budget differs — rather than hand-rolled a second time here.
+    // Per-source failed-token budget, on the same window as the MCP control-call limiter.
     McpRateWindow m_failedAttempts;
 
     static constexpr int MaxHeaderSize = 64 * 1024;
     static constexpr int MaxBodySize = 1 * 1024 * 1024;   // MCP JSON is tiny
     static constexpr int MaxConnections = 8;
-    // Failed token attempts tolerated per source per minute before the socket is
-    // dropped instead of 404ed. Deliberately small: a valid client never fails
-    // this check, and a person who pasted a truncated connector URL retries once
-    // or twice — there is no action attempt #4 unlocks that #1 did not, so
-    // spending twenty of them only buys a scanner nineteen more free guesses and
-    // nineteen more log lines. Was 20.
+    // Failed token attempts per source per minute before the socket is dropped instead of 404ed.
+    // Small on purpose: a valid client never fails, and a truncated pasted URL is retried once
+    // or twice; more only buys a scanner free guesses and log lines.
     static constexpr int MaxFailedPerMinute = 3;
     static constexpr int IdleTimeoutSeconds = 60;
     static constexpr int ReaperIntervalMs = 30000;

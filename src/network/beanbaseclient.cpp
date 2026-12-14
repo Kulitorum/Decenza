@@ -28,19 +28,11 @@
 #include <utility>
 
 namespace {
-// Visualizer's official canonical search API (open-source: miharekar/visualizer,
-// Api::CanonicalCoffeeBagsController — unauthenticated, substring + multi-word
-// matching, documented in openapi.yaml). The search response carries the
-// canonical UUID we store locally AND send on shot PATCH, plus the full
-// descriptive block, so one request is enough.
 constexpr auto kVisualizerBaseUrl = "https://visualizer.coffee";
 
-// Canonical search: type-ahead cadence. The endpoint is rate-limited
-// (50 req/min per IP); debounce + session cache keep a single user well under it.
 constexpr int kCanonicalDebounceMs = 350;
 
-// Stalled-connection guard on every request (matches shotserver/aiprovider).
-// Surfaces as TimeoutError (Qt 6.12 qnetworkreplyhttpimpl.cpp:2143).
+// Matches shotserver/aiprovider. Surfaces as TimeoutError (Qt 6.12 qnetworkreplyhttpimpl.cpp:2143).
 constexpr int kTransferTimeoutMs = 15000;
 
 // The availability API gives up after 5 s by default and answers an empty
@@ -58,9 +50,8 @@ constexpr qsizetype kMaxArchiveAnswerBytes = 256 * 1024;
 // description starting as late as 483 KB.
 constexpr qsizetype kMaxProductPageBytes = 4 * 1024 * 1024;
 
-// Visualizer API column -> our blob key (the vocabulary downstream consumers —
-// popup, advisor block, uploads — expect). Empty/null values are dropped by the
-// caller. elevation is a single display string here.
+// Empty/null values are dropped by the caller. elevation is a single display
+// string here.
 constexpr struct { const char* apiKey; const char* blobKey; } kAttrMap[] = {
     {"roast_level", "degree"},
     {"country", "origin"},
@@ -71,14 +62,11 @@ constexpr struct { const char* apiKey; const char* blobKey; } kAttrMap[] = {
     {"harvest_time", "harvest"},
     {"tasting_notes", "tastingNotes"},
     {"elevation", "elevation"},
-    // The roaster's product page. Consumers: the details popup's open-page
-    // button and ensureBagImage's photo resolution.
     {"url", "link"},
 };
 
-// Internet Archive availability API. Asked only about a URL already proven
-// dead, and answers the one question that matters — is there a good capture,
-// and where. The CDX server returns the whole capture history and would need
+// Asked only about a URL already proven dead. The availability API answers
+// the one question that matters — is there a good capture, and where. The CDX server returns the whole capture history and would need
 // paging and filtering to say the same thing.
 constexpr auto kArchiveBaseUrl = "https://archive.org";
 
@@ -86,8 +74,8 @@ constexpr auto kArchiveBaseUrl = "https://archive.org";
 // must not open a socket per row on a tablet.
 constexpr int kMaxLinkProbesInFlight = 4;
 
-// Bag image cache limits: a product photo is typically 100 KB–2 MB; the cap
-// keeps the whole cache a bounded, evictable convenience.
+// A product photo is typically 100 KB–2 MB; the cap keeps the whole cache a
+// bounded, evictable convenience.
 constexpr qint64 kBagImageMaxBytes = BeanImageKey::MaxPhotoBytes;
 constexpr qint64 kBagImageCacheCapBytes = 30 * 1024 * 1024;
 
@@ -99,12 +87,10 @@ struct CappedBody {
     QByteArray bytes;        // at most the cap
     bool truncated = false;  // the transfer was aborted at the cap
 
-    // The whole body arrived.
     bool complete(const QNetworkReply* reply) const {
         return !truncated && reply->error() == QNetworkReply::NoError;
     }
-    // The server answered with a success status. abort() leaves
-    // OperationCanceledError on a reply whose answer was fine, so a cut-short
+    // abort() leaves OperationCanceledError on a reply whose answer was fine, so a cut-short
     // transfer is judged by its HTTP status.
     bool succeeded(const QNetworkReply* reply) const {
         if (!truncated)
@@ -212,11 +198,9 @@ void BeanBaseClient::doSendCanonicalSearch(const QString& query) {
         return;
     }
     if (m_activeCanonicalReply) {
-        // Supersede the in-flight request. abort() emits finished() SYNCHRONOUSLY
-        // (same-thread direct connection), so detach the pointer FIRST: the
-        // handler then finds it is no longer active and stays silent, leaving this the
-        // single terminal signal ("superseded") for the displaced query. Aborting
-        // before clearing would let the handler also emit a spurious "network".
+        // abort() emits finished() SYNCHRONOUSLY, so detach the pointer FIRST: the
+        // handler then stays silent, leaving "superseded" the single terminal
+        // signal for the displaced query.
         QNetworkReply* superseded = m_activeCanonicalReply;
         m_activeCanonicalReply.clear();
         emit searchFailed(m_activeCanonicalQuery, QStringLiteral("superseded"));
@@ -262,9 +246,6 @@ void BeanBaseClient::fetchCanonicalDetails(const QVariantMap& entry) {
     if (canonicalId.isEmpty())
         return;
 
-    // The /api search already carried every descriptive field on the entry, so
-    // enrichment is a local re-emit with no network round-trip.
-    // canonicalRoasterId rides along only when there is descriptive data.
     QVariantMap attrs;
     for (const auto& m : kAttrMap) {
         if (qstrcmp(m.blobKey, "link") == 0)
@@ -280,9 +261,8 @@ void BeanBaseClient::fetchCanonicalDetails(const QVariantMap& entry) {
     if (!roasterId.isEmpty())
         attrs.insert(QStringLiteral("canonicalRoasterId"), roasterId);
 
-    // Deferred so the emit stays asynchronous: consumers (the MCP gather, QML
-    // Connections) connect canonicalDetails before — or right after — invoking
-    // this, and a synchronous emit could fire before a just-after connect.
+    // Deferred: consumers (the MCP gather, QML Connections) may connect
+    // canonicalDetails right after invoking this.
     QPointer<BeanBaseClient> self(this);
     QMetaObject::invokeMethod(this, [self, canonicalId, attrs]() {
         if (self)
@@ -328,9 +308,8 @@ bool looksLikeImage(const QByteArray& bytes) {
     if (bytes.size() >= 12 && bytes.startsWith(QByteArrayLiteral("RIFF"))
         && bytes.mid(8, 4) == QByteArrayLiteral("WEBP"))
         return true;
-    // SVG needs an actual <svg element. Accepting a bare "<?xml" prolog let
-    // through the XML error bodies S3/GCS-backed CDNs return for a missing
-    // object — the very soft-404 shape this check exists to reject.
+    // SVG needs an actual <svg element: a bare "<?xml" prolog also matches the
+    // XML error bodies S3/GCS-backed CDNs return for a missing object.
     const QByteArray head = bytes.left(512).toLower();
     return head.contains(QByteArrayLiteral("<svg"));
 }
@@ -367,8 +346,7 @@ void BeanBaseClient::lookupBagImage(const QString& canonicalId) {
         emitCachedImage(canonicalId, existing);
 }
 
-// Deferred so a consumer that connects right after invoking still hears it
-// (same rationale as fetchCanonicalDetails).
+// Deferred so a consumer that connects right after invoking still hears it.
 void BeanBaseClient::emitCachedImage(const QString& canonicalId, const QString& path) {
     QPointer<BeanBaseClient> self(this);
     QMetaObject::invokeMethod(this, [self, canonicalId, path]() {
@@ -405,14 +383,12 @@ void BeanBaseClient::startBagImageResolve(const QString& canonicalId,
         return;
     }
 
-    // Manual bags (add-bag-detail-editing) use a "bag-<rowid>" cache key —
-    // there is no canonical entry to recover a URL from, so no URL means no
-    // image, full stop.
+    // Manual bags (add-bag-detail-editing) use a "bag-<rowid>" cache key with no
+    // canonical entry to recover a URL from, so no URL means no image.
     if (canonicalId.startsWith(QLatin1String("bag-")))
         return;
 
-    // Legacy blob without `link` (captured only since the url→link mapping):
-    // recover the product URL first, then continue the image chain from it.
+    // Legacy blob without `link` (captured only since the url→link mapping).
     m_imageAwaitingLink.insert(canonicalId);
     recoverBagLink(canonicalId, roastName);
 }
@@ -429,10 +405,7 @@ void BeanBaseClient::replaceBagImageFromUrl(const QString& imageKey, const QStri
 }
 
 void BeanBaseClient::cacheBagImageFromUrl(const QString& imageKey, const QString& imageUrl) {
-    // Stage-2 extraction returned the product photo's URL directly (SPA pages
-    // have no og:image for fetchProductPage to find) — download it into the
-    // cache under the key, exactly like an og:image hit. Cache hits win; the
-    // attempt guard is set so a failed download doesn't retry all session.
+    // The attempt guard keeps a failed download from retrying all session.
     if (!isSafeCacheFilename(imageKey) || imageUrl.trimmed().isEmpty())
         return;
     if (!bagImagePath(imageKey).isEmpty())
@@ -444,10 +417,8 @@ void BeanBaseClient::cacheBagImageFromUrl(const QString& imageKey, const QString
 void BeanBaseClient::refreshBagImage(const QString& canonicalId,
                                      const QString& roastName,
                                      const QString& productUrl) {
-    // The cached pixels and the once-per-session attempt guard both describe
-    // the old page. Clear the guard and force a re-resolve; the file is
-    // replaced only once the new bytes are on disk (writeBagImageFile), so a
-    // failed refresh leaves the photo that was already there.
+    // The attempt guard describes the old page. A failed refresh keeps the
+    // existing file: it is replaced only once the new bytes are on disk.
     m_imageAttempted.remove(canonicalId);
     startBagImageResolve(canonicalId, roastName, productUrl, /*force=*/true);
 }
@@ -490,7 +461,6 @@ void BeanBaseClient::recoverBagLink(const QString& canonicalId, const QString& r
                 if (m_recoveredLinkById.contains(canonicalId)
                     || m_recoveredLinkById.size() < 512)
                     m_recoveredLinkById.insert(canonicalId, link);
-                // Continue a pending image resolution that was waiting on it.
                 if (m_imageAwaitingLink.remove(canonicalId))
                     fetchProductPage(canonicalId, link);
             }
@@ -548,10 +518,9 @@ void BeanBaseClient::validateBagLink(const QString& canonicalId, const QString& 
             BEANBASE_INFO_STDERR("Link", QStringLiteral("Stored URL is gone (%1): %2")
                 .arg(status).arg(AIOperationLog::safeUrl(productUrl)));
             // The 404 is the proof, so the bag is dead unless the archive can
-            // upgrade it to a capture. `answered` is ignored: archive.org gives
-            // a genuine absence and a bad day the same empty envelope. Dead is
-            // emitted after asking, not before, so a recoverable bag does not
-            // flash dead and write its blob twice.
+            // upgrade it; `answered` is ignored (see queryArchiveSnapshot). Dead
+            // is emitted after asking, so a recoverable bag does not flash dead
+            // and write its blob twice.
             queryArchiveSnapshot(canonicalId, productUrl,
                                  [this, canonicalId, productUrl](const QString& snapshot, bool /*answered*/) {
                                      BEANBASE_INFO_STDERR("Link", (snapshot.isEmpty()
@@ -570,9 +539,8 @@ void BeanBaseClient::validateBagLink(const QString& canonicalId, const QString& 
             emit bagLinkValidationFinished(canonicalId);
             return;
         }
-        // Resolved (possibly via redirect). Emit even when unchanged so the
-        // consumer can mark the bag checked without rewriting; when the final
-        // URL differs, the stale alias is normalized to the durable one.
+        // Emitted even when unchanged, so the consumer can mark the bag checked
+        // without rewriting.
         const QString resolved = reply->url().toString();
         emit bagLinkResolved(canonicalId, resolved.isEmpty() ? productUrl : resolved);
         emit bagLinkValidationFinished(canonicalId);
@@ -580,11 +548,9 @@ void BeanBaseClient::validateBagLink(const QString& canonicalId, const QString& 
 }
 
 void BeanBaseClient::fetchProductPage(const QString& canonicalId, const QString& productUrl) {
-    // A snapshot is fetched in its `id_` form, which serves the ORIGINAL page
-    // bytes: no archive toolbar, no URL rewriting, so og:image already names
-    // the roaster's own asset instead of an `im_` proxy — the preference for
-    // the original falls out of the fetch rather than needing logic here.
-    // Measured on one capture: 56 KB against 304 KB for the rewritten form.
+    // A snapshot is fetched in its `id_` form, so og:image already names the
+    // roaster's own asset instead of an `im_` proxy. Measured on one capture:
+    // 56 KB against 304 KB for the rewritten form.
     const QString fetchUrl = archiveRawForm(productUrl);
     const QUrl url(fetchUrl);
     if (!isHttpUrl(url))
@@ -613,10 +579,8 @@ void BeanBaseClient::fetchProductPage(const QString& canonicalId, const QString&
         const QString imageUrl = extractProductImage(body->bytes);
         if (imageUrl.isEmpty())
             return;
-        // Roaster asset hosts routinely outlive the product pages that named
-        // them — the original is the higher-fidelity, lower-latency source, so
-        // it is tried first. Only when it is gone does the archive's own copy
-        // of the same asset stand in.
+        // Roaster asset hosts routinely outlive the pages that named them, so
+        // the original is tried first and the archive's copy only stands in.
         const QString archivedAsset = archiveAssetForm(productUrl, imageUrl);
         downloadBagImage(canonicalId, imageUrl, archivedAsset);
     });
@@ -637,12 +601,10 @@ void BeanBaseClient::downloadBagImage(const QString& canonicalId, const QString&
         // A photo over the cap is aborted mid-transfer and counts as no photo.
         const QByteArray bytes = body->complete(reply) ? body->bytes : QByteArray();
         // A parked domain or a CDN soft-404 answers 200 with an HTML body, and
-        // a cached file is never resolved again, so those bytes would stay the
-        // bag's photo across restarts. Either evidence suffices, the header or
-        // the bytes: a CDN that mislabels a real photo (application/octet-stream
-        // is common) must not lose the bag its picture. A server that labels an
-        // error page image/jpeg still gets cached; requiring both would drop
-        // photos from the mislabelling CDNs, which are far commoner.
+        // a cached file is never resolved again. Either the header or the bytes
+        // suffices: requiring both would drop real photos from CDNs that label
+        // them application/octet-stream, which are far commoner than error
+        // pages labelled image/jpeg.
         const QString contentType =
             reply->header(QNetworkRequest::ContentTypeHeader).toString();
         const bool usable = !bytes.isEmpty()
@@ -655,10 +617,9 @@ void BeanBaseClient::downloadBagImage(const QString& canonicalId, const QString&
                 downloadBagImage(canonicalId, fallbackImageUrl);
                 return;
             }
-            // An oversized or empty body is an ordinary, expected miss and stays
-            // silent like every other. Bytes that arrived fine and simply are
-            // not a picture mean the URL points at something else — worth
-            // saying, because the bag will show a placeholder forever.
+            // An oversized or empty body is an expected miss and stays silent.
+            // Bytes that are not a picture mean the URL points at something
+            // else, and the bag will show a placeholder forever.
             if (!bytes.isEmpty())
                 BEANBASE_WARN_STDERR("Image", QStringLiteral("Refusing unusable image: %1, %2 bytes")
                                                   .arg(headerToken(contentType.toLatin1())).arg(bytes.size()));
@@ -669,12 +630,10 @@ void BeanBaseClient::downloadBagImage(const QString& canonicalId, const QString&
     });
 }
 
-// File write + eviction off the main thread (disk-I/O rule). The write is
-// atomic (QSaveFile: temp file, verified write, commit-or-discard) so a
-// disk-full or crash mid-write can never leave a truncated file that satisfies
-// bagImagePath() and suppresses re-resolution forever. The completion emits
-// when a file is present at the path — after a refresh whose write failed
-// that is the PREVIOUS photo, which is the intended outcome.
+// The write is atomic (QSaveFile) so a disk-full or crash mid-write never leaves a truncated file that
+// satisfies bagImagePath() and suppresses re-resolution forever. The completion
+// emits whatever file is at the path — after a failed refresh write, the
+// PREVIOUS photo, as intended.
 void BeanBaseClient::writeBagImage(const QString& key, const QByteArray& bytes) {
     const QString dir = imageCacheDir();
     const QString path = dir + QLatin1Char('/') + key;
@@ -705,8 +664,7 @@ bool BeanBaseClient::writeBagImageFile(const QByteArray& bytes, const QString& d
         && f.write(bytes) == bytes.size()
         && f.commit();
     if (!ok) {
-        // A local disk fault (full disk, permissions) — unlike the
-        // expected network/og:image misses, this is worth a log line.
+        // A local disk fault, unlike the expected network misses, is logged.
         // QSaveFile discards its own temp file on a failed commit.
         BEANBASE_WARN_STDERR("Image", QStringLiteral("Write failed for %1 - %2")
                                           .arg(path, f.errorString()));
@@ -714,9 +672,7 @@ bool BeanBaseClient::writeBagImageFile(const QByteArray& bytes, const QString& d
     }
     if (!evict)
         return true;
-    // Keep the cache a cache: evict oldest-written files beyond the
-    // cap (Time|Reversed = oldest first), never the one just written.
-    // A concurrent worker for another id could evict this file between
+    // Time|Reversed = oldest first. A concurrent worker for another id could evict this file between
     // the emit and the QML load — cosmetic and self-healing (next
     // session re-resolves), so not worth serializing.
     QFileInfoList files = QDir(dir).entryInfoList(QDir::Files, QDir::Time | QDir::Reversed);
@@ -748,7 +704,7 @@ void BeanBaseClient::storeBagImageFile(const QString& key, const QString& filePa
     const QString path = dir + QLatin1Char('/') + key;
     auto reason = std::make_shared<QString>();
     QPointer<BeanBaseClient> self(this);
-    // Decode, scale and write off the main thread; keepAlive holds the staged upload until then.
+    // keepAlive holds the staged upload until the worker ends.
     QThread* worker = QThread::create([filePath, dir, path, reason, keepAlive]() {
         const QByteArray bytes = PhotoScaling::scaledForKeeping(
             filePath, BeanImageKey::ImportLongSidePx, BeanImageKey::MaxImportBytes, kBagImageMaxBytes);
@@ -830,13 +786,9 @@ QString BeanBaseClient::fetchPageText(const QString& url, qint64 bagId) {
         }, Qt::QueuedConnection);
         return operation->id;
     }
-    // An archive snapshot is read in its `id_` form: the original page bytes,
-    // free of the archive's own toolbar markup, which would otherwise reach the
-    // AI as page text. `url` is still what is echoed back on the signals, so
-    // the caller matches on the URL it asked for.
-    //
-    // A URL that is already a snapshot has nowhere further to fall back to, so
-    // it asks the archive nothing.
+    // A snapshot is read in its `id_` form so no archive toolbar markup reaches
+    // the AI; the signals still echo `url`. A URL that is already a snapshot
+    // has nowhere further to fall back to.
     requestPageText(archiveRawForm(url), url, !isArchiveUrl(url), false, operation);
     return operation->id;
 }
@@ -988,8 +940,6 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
 // static
 QString BeanBaseClient::extractPageText(const QByteArray& html) {
     QString text = QString::fromUtf8(html);
-    // Element bodies that are never prose, then every remaining tag — the
-    // same reduction Visualizer's scraper applies before AI extraction.
     static const QRegularExpression kBlockRe(
         QStringLiteral("<(script|style|svg)\\b[^>]*>.*?</\\1\\s*>"),
         QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
@@ -1070,12 +1020,9 @@ QString BeanBaseClient::parseArchiveSnapshot(const QByteArray& json, bool* ok) {
         return fault();
 
     // `archived_snapshots` is the availability API's own envelope, and its
-    // presence is what makes this an ANSWER rather than merely some JSON. Well-
-    // formedness alone is not enough: an archive error body ({"error": …}), a
-    // proxy interstitial, or a renamed envelope in a future API version would
-    // all parse. The envelope check is what keeps those out of the hit path;
-    // a wrong verdict no longer costs the URL itself, which is retained either
-    // way, but it would still hand the bag a snapshot that is not one.
+    // presence is what makes this an ANSWER rather than merely some JSON: an
+    // archive error body, a proxy interstitial, or a renamed envelope in a
+    // future API version would all parse.
     const QJsonValue snapshots = doc.object().value(QStringLiteral("archived_snapshots"));
     if (!snapshots.isObject())
         return fault();
@@ -1193,16 +1140,12 @@ QString BeanBaseClient::linkState(const QString& url) const {
 }
 
 void BeanBaseClient::cancelQueuedLinkProbes() {
-    // Queued probes belong to the query that enqueued them. Left in place they
-    // drain ahead of the rows the user is now looking at — head-of-line
-    // blocking on exactly the data the ordering needs first. In-flight requests
-    // are left alone; their answers are still cached and still useful.
+    // Queued probes belong to the query that enqueued them; left in place they
+    // drain ahead of the rows the user is now looking at. In-flight requests
+    // are left alone, their answers still cached.
     //
-    // Every dropped entry still ANSWERS. The queue is shared with the bag
-    // editor's suggestion probe, which waits on linkStateResolved before it can
-    // offer a page the user has already paid to find; dropping it silently
-    // stranded exactly the case this signal's every-probe-answers contract
-    // exists to prevent.
+    // Every dropped entry still ANSWERS: the bag editor's suggestion probe
+    // shares the queue and waits on linkStateResolved.
     const QStringList dropped = std::exchange(m_linkStateQueued, {});
     for (const QString& url : dropped)
         emit linkStateResolved(url, QStringLiteral("unknown"));
@@ -1294,10 +1237,8 @@ void BeanBaseClient::finishLinkStateProbe(const QString& url, const QString& sta
         // asks about this URL again.
         m_linkStateUnresolvable.insert(url);
     }
-    // EVERY probe answers, including the one with no verdict. A consumer that
-    // waits for a specific state otherwise waits forever — which is exactly
-    // what stranded an AI-suggested page the user had already paid for,
-    // silently, when its probe came back inconclusive.
+    // EVERY probe answers, including one with no verdict, or a consumer waiting
+    // for a specific state waits forever.
     const QPointer<BeanBaseClient> guard(this);
     emit linkStateResolved(url, state.isEmpty() ? QStringLiteral("unknown") : state);
     if (!guard)
@@ -1308,7 +1249,6 @@ void BeanBaseClient::finishLinkStateProbe(const QString& url, const QString& sta
 }
 
 namespace {
-// An absolute http(s) image URL, protocol-relative normalized to https; empty otherwise.
 QString absoluteImageUrl(const QString& raw) {
     const QString url = raw.trimmed();
     if (url.startsWith(QLatin1String("//")))
@@ -1318,7 +1258,6 @@ QString absoluteImageUrl(const QString& raw) {
     return {};
 }
 
-// schema.org `image`: a URL, an ImageObject ({url} or {contentUrl}), or a list of either.
 QString schemaImageUrl(const QJsonValue& image) {
     if (image.isString())
         return absoluteImageUrl(image.toString());
@@ -1344,7 +1283,6 @@ bool isSchemaProduct(const QJsonObject& o) {
     return type.toString() == QLatin1String("Product");
 }
 
-// The first Product's image in a JSON-LD value: an object, a list, or an @graph.
 QString jsonLdProductImage(const QJsonValue& value) {
     if (value.isArray()) {
         for (const QJsonValue& v : value.toArray()) {
@@ -1368,8 +1306,6 @@ QString jsonLdProductImage(const QJsonValue& value) {
 
 QString BeanBaseClient::extractProductImage(const QByteArray& html) {
     const QString text = QString::fromUtf8(html);
-    // Any <meta …> tag declaring og:image (property= or name=, secure_url
-    // variant), in either attribute order; take its content attribute.
     static const QRegularExpression kTagRe(
         QStringLiteral("<meta\\b[^>]*>"), QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression kPropRe(

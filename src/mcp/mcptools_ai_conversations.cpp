@@ -1,8 +1,6 @@
-// ai_conversations_list / ai_conversation_get MCP tools. Lives in its own
-// translation unit (not mcptools_ai.cpp) so tests can link it against a
-// real AIManager without dragging in MainController/ShotHistoryStorage/
-// BeanBaseClient — the dependencies ai_advisor_invoke and bag_extract_details
-// pull in. Same rationale as mcptools_beansearch.cpp.
+// ai_conversations MCP tool. Its own translation unit (not mcptools_ai.cpp) so
+// tests can link it against a real AIManager without MainController,
+// ShotHistoryStorage and BeanBaseClient.
 #include "mcptoolregistry.h"
 #include "core/appsettings.h"
 #include "../ai/aimanager.h"
@@ -14,7 +12,6 @@
 #include <QSettings>
 #include <QString>
 
-// List persisted conversations and return complete transcripts from QSettings.
 void registerAIConversationTools(McpToolRegistry* registry, AIManager* aiManager)
 {
     const QVector<McpToolAction> conversationActions{
@@ -80,17 +77,13 @@ void registerAIConversationTools(McpToolRegistry* registry, AIManager* aiManager
             if (parseError.error != QJsonParseError::NoError || !msgDoc.isArray())
                 return QJsonObject{{"error", "Corrupted conversation data for key " + key}};
 
-            // Identity only lives in the index — a key with no matching entry
-            // (evicted, or a legacy conversation predating the index) leaves
-            // these blank, which is an honest "unknown" rather than an error:
-            // the transcript itself is still valid.
+            // Identity only lives in the index; a key with no entry (evicted, or
+            // predating the index) leaves these blank, not an error.
             const auto entry = aiManager->conversationEntry(key);
             const qint64 indexTimestampSecs = entry.timestamp;
 
-            // Prefer the per-conversation stored timestamp (always written
-            // alongside `messages` by saveToStorage/appendAssistantTurnForKey,
-            // so it survives even when the key has no index entry); fall back
-            // to the index's timestamp otherwise.
+            // The stored timestamp is written alongside `messages`, so it
+            // survives a missing index entry.
             QString lastUpdated;
             const QDateTime storedDt = QDateTime::fromString(
                 settings.value(prefix + "timestamp").toString(), Qt::ISODate);

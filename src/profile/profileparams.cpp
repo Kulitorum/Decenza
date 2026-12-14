@@ -4,8 +4,6 @@
 
 bool ProfileParams::frameAffectingFieldsEqual(const ProfileParams& other) const {
     auto eq = [](double a, double b) { return qFuzzyCompare(1.0 + a, 1.0 + b); };
-    // Compare all fields that affect frame generation.
-    // Excluded: targetWeight, targetVolume (metadata only — don't affect frames).
     return editorType == other.editorType
         // Fill
         && eq(fillTemperature, other.fillTemperature)
@@ -44,7 +42,7 @@ bool ProfileParams::frameAffectingFieldsEqual(const ProfileParams& other) const 
         && preinfuseFrameCount == other.preinfuseFrameCount;
 }
 
-// Shared legacy migration for old pourStyle/flowLimit/pressureLimit fields
+// Legacy pourStyle/flowLimit/pressureLimit fields
 static void migratePourStyle(ProfileParams& params, const QString& oldStyle,
                              double pourPressure, double pourFlow,
                              double flowLimit, bool hasFlowLimit,
@@ -93,7 +91,6 @@ void ProfileParams::applyEditorDefaults() {
         break;
     case EditorType::Pressure:
     case EditorType::Flow:
-        // Simple profiles use struct defaults
         break;
     }
 }
@@ -101,13 +98,11 @@ void ProfileParams::applyEditorDefaults() {
 QStringList ProfileParams::validate() const {
     QStringList issues;
 
-    // Physical range bounds (DE1 hardware limits)
     if (targetWeight < 0 || targetWeight > 500)
         issues << "targetWeight out of range [0, 500]";
     if (targetVolume < 0 || targetVolume > 500)
         issues << "targetVolume out of range [0, 500]";
 
-    // Temperature bounds
     auto checkTemp = [&](double temp, const char* name) {
         if (temp < 0 || temp > 110)
             issues << QString("%1 out of range [0, 110]: %2").arg(name).arg(temp);
@@ -119,7 +114,6 @@ QStringList ProfileParams::validate() const {
     checkTemp(tempHold, "tempHold");
     checkTemp(tempDecline, "tempDecline");
 
-    // Pressure bounds (0-12 bar)
     auto checkPressure = [&](double p, const char* name) {
         if (p < 0 || p > 12)
             issues << QString("%1 out of range [0, 12]: %2").arg(name).arg(p);
@@ -129,10 +123,8 @@ QStringList ProfileParams::validate() const {
     checkPressure(espressoPressure, "espressoPressure");
     checkPressure(pressureEnd, "pressureEnd");
 
-    // Flow bounds. Same ceiling as clamp(), because stating it twice is how they drift:
-    // widening one and not the other makes every save of a legally-authored high-flow
-    // profile log a false "out of range". clampProducesValuesValidateAccepts is the test
-    // that ties them together.
+    // Same ceiling as clamp(), or every save of a legally-authored high-flow
+    // profile logs a false "out of range" (clampProducesValuesValidateAccepts ties them).
     auto checkFlow = [&](double f, const char* name) {
         if (f < 0 || f > Profile::kMaxSettableFlow)
             issues << QString("%1 out of range [0, %2]: %3")
@@ -143,23 +135,19 @@ QStringList ProfileParams::validate() const {
     checkFlow(flowEnd, "flowEnd");
     checkFlow(preinfusionFlowRate, "preinfusionFlowRate");
 
-    // Time bounds (non-negative)
     if (infuseTime < 0) issues << "infuseTime is negative";
     if (rampTime < 0) issues << "rampTime is negative";
     if (preinfusionTime < 0) issues << "preinfusionTime is negative";
     if (holdTime < 0) issues << "holdTime is negative";
     if (simpleDeclineTime < 0) issues << "simpleDeclineTime is negative";
 
-    // Weight bounds
     if (infuseWeight < 0) issues << "infuseWeight is negative";
 
-    // Limiter bounds
     if (limiterValue < 0 || limiterValue > Profile::kMaxSettableFlow)
         issues << QString("limiterValue out of range [0, %1]").arg(Profile::kMaxSettableFlow);
     if (limiterRange < 0 || limiterRange > 10)
         issues << "limiterRange out of range [0, 10]";
 
-    // BLE header bounds (-1 sentinel is valid, means "use countPreinfuseFrames()")
     if (preinfuseFrameCount < -1 || preinfuseFrameCount > 20)
         issues << "preinfuseFrameCount out of range [-1, 20]";
 
@@ -172,18 +160,15 @@ void ProfileParams::clamp() {
     clampVal(targetWeight, 0.0, 500.0);
     clampVal(targetVolume, 0.0, 500.0);
 
-    // Temperatures (0-110)
     for (double* t : {&fillTemperature, &pourTemperature, &tempStart, &tempPreinfuse, &tempHold, &tempDecline})
         clampVal(*t, 0.0, 110.0);
 
-    // Pressures (0-12)
     for (double* p : {&infusePressure, &pourPressure, &espressoPressure, &pressureEnd})
         clampVal(*p, 0.0, 12.0);
 
     for (double* f : {&pourFlow, &holdFlow, &flowEnd, &preinfusionFlowRate})
         clampVal(*f, 0.0, Profile::kMaxSettableFlow);
 
-    // Times (non-negative)
     for (double* t : {&infuseTime, &rampTime, &preinfusionTime, &holdTime, &simpleDeclineTime})
         if (*t < 0) *t = 0;
 
@@ -211,7 +196,7 @@ QJsonObject ProfileParams::toJson() const {
     obj["infuseWeight"] = infuseWeight;
     obj["infuseVolume"] = infuseVolume;
 
-    // Pour (always flow-driven with pressure limit)
+    // Pour
     obj["pourTemperature"] = pourTemperature;
     obj["pourPressure"] = pourPressure;
     obj["pourFlow"] = pourFlow;
@@ -257,7 +242,7 @@ ProfileParams ProfileParams::fromJson(const QJsonObject& json) {
 
     // Fill
     params.fillTemperature = json["fillTemperature"].toDouble(88.0);
-    // Legacy support: use "temperature" if "fillTemperature" not present
+    // Legacy key
     if (!json.contains("fillTemperature") && json.contains("temperature")) {
         params.fillTemperature = json["temperature"].toDouble(88.0);
     }
@@ -270,12 +255,11 @@ ProfileParams ProfileParams::fromJson(const QJsonObject& json) {
 
     // Pour
     params.pourTemperature = json["pourTemperature"].toDouble(93.0);
-    // Legacy support: use "temperature" if "pourTemperature" not present
+    // Legacy key
     if (!json.contains("pourTemperature") && json.contains("temperature")) {
         params.pourTemperature = json["temperature"].toDouble(93.0);
     }
 
-    // Backward compatibility: migrate old pourStyle/flowLimit/pressureLimit fields
     migratePourStyle(params,
         json["pourStyle"].toString(""),
         json["pourPressure"].toDouble(9.0),
@@ -337,7 +321,7 @@ QVariantMap ProfileParams::toVariantMap() const {
     map["infuseWeight"] = infuseWeight;
     map["infuseVolume"] = infuseVolume;
 
-    // Pour (always flow-driven with pressure limit)
+    // Pour
     map["pourTemperature"] = pourTemperature;
     map["pourPressure"] = pourPressure;
     map["pourFlow"] = pourFlow;
@@ -404,7 +388,6 @@ ProfileParams ProfileParams::fromVariantMap(const QVariantMap& map) {
         params.pourTemperature = map.value("temperature", 93.0).toDouble();
     }
 
-    // Backward compatibility: migrate old pourStyle/flowLimit/pressureLimit fields
     migratePourStyle(params,
         map.value("pourStyle", "").toString(),
         map.value("pourPressure", 9.0).toDouble(),

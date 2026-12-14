@@ -4,52 +4,25 @@
 #include <QtCore/QVector>
 #include <QtCore/qnumeric.h>
 
-// Shared math for SAW expected-drip prediction.
-//
-// Three sites compute the same Gaussian-weighted average over recent
-// (drip, flow) entries: the live SAW threshold in WeightProcessor and the
-// post-shot prediction used for learning-pool feedback in Settings (global
-// pool + per-(profile, scale) pool). All three MUST stay in lockstep — drift
-// in σ between the live threshold and the learning feedback would silently
-// desync SAW behaviour. PR Kulitorum/Decenza#870 narrowed σ from 1.5 → 0.25 ml/s; issue #873
-// flagged that the WeightProcessor copy carried no σ-specific test.
-//
-// Centralising the constant + math here lets all three sites share one σ
-// value and lets the math be unit-tested directly.
+// SAW expected-drip prediction, shared by the live threshold in WeightProcessor and
+// the learning-pool feedback in Settings. A σ drift between them would silently
+// desync SAW (#870 narrowed σ from 1.5 → 0.25 ml/s; #873).
 
 namespace SawPrediction {
 
-// Gaussian flow-similarity σ (ml/s) used when weighting past entries by how
-// close their training flow was to the current flow rate.
-constexpr double kFlowSimilaritySigma = 0.25;
+constexpr double kFlowSimilaritySigma = 0.25;  // ml/s
 
-// Pre-computed 2σ² used in the exp(-x²/(2σ²)) kernel.
 constexpr double kFlowSimilaritySigmaSq2 =
     2.0 * kFlowSimilaritySigma * kFlowSimilaritySigma;
 
-// Floor below which the weighted sum is considered untrustworthy (all entries
-// far from currentFlowRate). Caller falls back to a sensor-lag default.
 constexpr double kMinTotalWeight = 0.01;
 
-// Output clamp range (grams). Predictions outside this band are not credible
-// and are pinned to the nearest edge.
+// grams
 constexpr double kMinDripPrediction = 0.5;
 constexpr double kMaxDripPrediction = 20.0;
 
-// Predict expected drip from past (drip, flow) pairs using a Gaussian
-// flow-similarity kernel and a linear recency weight.
-//
-// Inputs:
-//   drips, flows      Parallel vectors, recency-ordered (index 0 = newest).
-//                     Sizes must match.
-//   currentFlowRate   Current flow at the moment of prediction (ml/s).
-//   recencyMax        Recency weight for the newest entry.
-//   recencyMin        Recency weight for the oldest entry.
-//
-// Returns the clamped weighted-average drip in grams, or qQNaN() when the
-// total weight falls below kMinTotalWeight (every entry's flow is far from
-// currentFlowRate). Callers handle the NaN case by falling back to their
-// own sensor-lag default — fallback chains differ between sites.
+// drips/flows are parallel, index 0 newest. Returns qQNaN() when every entry's flow is
+// far from currentFlowRate; callers fall back to their own sensor-lag default.
 inline double weightedDripPrediction(const QVector<double>& drips,
                                      const QVector<double>& flows,
                                      double currentFlowRate,

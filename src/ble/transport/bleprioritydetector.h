@@ -2,88 +2,48 @@
 
 #include <cstdint>
 
-// Pure, Qt-free decision logic for the scale connection-priority backoff
-// (dual-HIGH BLE contention, #1093/#1176). Owned by QtScaleBleTransport,
-// which forwards detection inputs and supplies a monotonic millisecond clock
-// (the detector holds no clock, so it is fully deterministic under test).
+// Qt-free decision logic for the scale connection-priority backoff (dual-HIGH
+// BLE contention, #1093/#1176). QtScaleBleTransport supplies the inputs and a
+// monotonic millisecond clock, so the detector is deterministic under test.
 //
-// This detector instance is per-transport (per scale connection lifetime).
-// The AUTHORITATIVE, app-run-wide skip-HIGH decision lives on the BLEManager
-// singleton (QtScaleBleTransport seeds this detector from it on connect and
-// sets it on backoff), so once any scale backs off, every scale this app run
-// skips HIGH. This detector's own fire-once guarantee is the per-transport
-// half of that; the BLEManager latch is what makes it app-run-scoped.
-//
-// Lifecycle within one transport object (which persists across the
-// backoff-induced reconnect):
-//   armWindow()  — scale connected and requested HIGH; start watching
-//                   (does NOT reset the cluster — faults accumulate across
-//                   reconnects so a flapping weak link is not starved).
-//   disarm()     — scale started at BALANCED, or backed off; not watching;
-//                   clears the accumulated cluster.
-//   onDe1Fault() — primary signal; ≥ kDe1FaultThreshold within
-//                   kDe1FaultWindowMs of the first fault (sliding) ⇒ trigger.
-//   onScaleStall() — backstop; any in-shot stall while armed ⇒ trigger.
-// fire() latches skip-HIGH + backed-off so it triggers at most once per
-// transport lifetime and never re-arms (no reconnect loop); combined with
-// the BLEManager latch this is at most once per app run across all scales.
+// Per-transport; the AUTHORITATIVE app-run-wide skip-HIGH latch lives on
+// BLEManager, which seeds this on connect and is set on backoff. fire()
+// triggers at most once per transport and never re-arms (no reconnect loop).
 class BlePriorityDetector {
 public:
     static constexpr int kDe1FaultThreshold = 2;         // ≥2 DE1 faults in-window (#1176 ConnectionError pattern)
     static constexpr int64_t kDe1FaultWindowMs = 60000;  // covers #1093 ~13s, #1176 ~0.8–15s, and #1238 ~20s (write-failed → AuthorizationError) post scale-HIGH
 
-    // Scale connected and requested HIGH: start watching. No-op (stays
-    // disarmed) if a prior backoff already latched skip-HIGH (per-transport,
-    // or seeded from the app-run BLEManager latch on a fresh transport).
-    // `nowMs` is accepted but unused: the window anchors to the FIRST fault
-    // (in onDe1Fault), not the connect instant, so there is nothing to do
-    // with the clock here; the parameter is kept so callers need not change
-    // if anchor-at-arm semantics are ever added.
-    // Deliberately does NOT reset the fault count / window: a weak link that
-    // flaps (connect → fault → reconnect → fault → …) must accumulate its
-    // faults across reconnects, otherwise the per-connect reset starves the
-    // ≥threshold-in-window condition exactly on the hardware this targets.
-    // The window is anchored to the first fault and slides (see onDe1Fault),
-    // so isolated faults far apart never accumulate; only a genuine cluster
-    // does. Full reset happens in disarm() (BALANCED start / backed off).
-    // `observe` (observe-mode change): when true the detector runs the
-    // IDENTICAL trigger conditions but reports them via wouldFire() — no
-    // latch, no disarm, keeps detecting subsequent episodes — and ignores the
-    // skip-HIGH guard (observe forces HIGH at the transport, so a stale latch
-    // must not suppress detection). enforce (observe=false) is byte-identical
-    // to the pre-change behavior. observe is re-asserted on every arm so it
-    // never leaks across an enforce re-arm.
+    // Scale connected and requested HIGH: start watching, unless skip-HIGH is
+    // latched. `nowMs` is unused: the window anchors to the FIRST fault.
+    // Deliberately does NOT reset the fault count: a weak link that flaps
+    // (connect → fault → reconnect → fault → …) must accumulate faults across
+    // reconnects. disarm() does the full reset.
+    // `observe`: identical trigger conditions, reported via wouldFire() — no
+    // latch, no disarm — and the skip-HIGH guard is ignored, since observe
+    // forces HIGH at the transport. Re-asserted on every arm.
     void armWindow(int64_t /*nowMs*/, bool observe = false) {
         m_observe = observe;
-        // INVARIANT: observe MUST be evaluated before the skip-HIGH guard.
-        // observe overrides (but does not erase) a persisted latch, so a
-        // stale m_skipHighPriority must NOT suppress observe arming. Do not
-        // reorder these two branches — the ordering is the only thing that
-        // makes the legal (observe && m_skipHighPriority) state behave.
+        // INVARIANT: observe MUST be evaluated before the skip-HIGH guard, or a
+        // persisted latch would suppress observe arming.
         if (observe) { m_armed = true; return; }
         if (m_skipHighPriority) { m_armed = false; return; }
         m_armed = true;
     }
 
-    // Scale started at BALANCED (skip flag set) or backed off — not watching.
-    // Clears the accumulated cluster so a later session starts clean.
+    // Scale started at BALANCED or backed off.
     void disarm() { m_armed = false; m_de1FaultCount = 0; m_windowStartMs = 0; }
 
-    // Primary signal. Returns true exactly once, when ≥ kDe1FaultThreshold
-    // faults occur within kDe1FaultWindowMs of the first fault. A fault that
-    // arrives after the window elapsed starts a fresh window from itself
-    // (sliding) rather than disarming — so a flapping weak device whose
-    // faults straddle reconnects still trips, while genuinely isolated faults
-    // never reach the threshold.
+    // True once ≥ kDe1FaultThreshold faults occur within kDe1FaultWindowMs of
+    // the first fault. A fault after the window elapsed starts a fresh window
+    // from itself rather than disarming, so isolated faults never accumulate.
     bool onDe1Fault(int64_t nowMs) {
         if (!m_armed || m_backoffTriggered) return false;
         if (m_de1FaultCount == 0 || nowMs - m_windowStartMs > kDe1FaultWindowMs) {
-            // Window expired (or first fault). In observe mode, an expiry
-            // while ≥1 fault had accumulated without reaching the threshold
-            // is a "cluster subsided without escalation" — surface it for
-            // observe-only logging (the transport polls takeObserveClusterSubsided()).
+            // In observe mode, expiry with faults below threshold is a
+            // "cluster subsided" notice (polled via takeObserveClusterSubsided()).
             if (m_observe && m_de1FaultCount >= 1) m_observeClusterSubsided = true;
-            m_windowStartMs = nowMs;  // anchor / re-anchor the window
+            m_windowStartMs = nowMs;
             m_de1FaultCount = 1;
             return false;
         }
@@ -107,12 +67,10 @@ public:
         return v;
     }
 
-    // Session skip-HIGH flag. Persisted in-memory on the (long-lived)
-    // transport so it survives the backoff-induced reconnect. Set → cleared is
-    // an MCP latch reset, which promises detection from scratch: it also clears
-    // the fire-once flag (else both entry points stay short-circuited) and the
-    // old cluster. Re-asserting false on every healthy connect must not, or the
-    // cross-reconnect fault accumulation above would be wiped each time.
+    // Set → cleared is an MCP latch reset, which promises detection from
+    // scratch: it also clears the fire-once flag and the old cluster.
+    // Re-asserting false on a healthy connect must not, or the cross-reconnect
+    // fault accumulation would be wiped each time.
     void setSkipHighPriority(bool skip) {
         const bool cleared = m_skipHighPriority && !skip;
         m_skipHighPriority = skip;
@@ -129,15 +87,13 @@ private:
 #endif
     bool fire() {
         m_backoffTriggered = true;
-        m_skipHighPriority = true;  // next (re)connect skips HIGH ⇒ BALANCED
-        m_armed = false;            // never re-arms ⇒ no reconnect loop
+        m_skipHighPriority = true;
+        m_armed = false;
         return true;
     }
 
-    // Observe-mode counterpart of fire(): reports the trigger WITHOUT
-    // latching skip-HIGH, WITHOUT marking backed-off, and WITHOUT disarming,
-    // so detection keeps running for the rest of the session. Resets the
-    // cluster window so the next independent episode is detected cleanly.
+    // Observe-mode fire(): resets the window so the next episode is detected
+    // cleanly.
     bool wouldFire() {
         m_de1FaultCount = 0;
         m_windowStartMs = 0;
@@ -147,8 +103,8 @@ private:
     bool m_skipHighPriority = false;
     bool m_backoffTriggered = false;
     bool m_armed = false;
-    bool m_observe = false;                // armed in observe (no-action) mode
-    bool m_observeClusterSubsided = false; // one-shot, observe-only
+    bool m_observe = false;
+    bool m_observeClusterSubsided = false;
     int m_de1FaultCount = 0;
     int64_t m_windowStartMs = 0;
 };

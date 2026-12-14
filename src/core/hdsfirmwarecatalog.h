@@ -12,13 +12,11 @@ struct HdsFirmwareRelease {
     QString minFromVersion;
     QString model;
     QString releaseNotesUrl;
-    // Hardware-revision gate: manifest["pcb"], auto-detected from the active
-    // board's PCB_VER on every real release build today
-    // (tools/generate_release_manifest.py's detect_pcb_version()), so empty
-    // is realistically a compatibility case for catalog entries published
-    // before this field existed rather than an ongoing per-release choice.
-    // Captured but not yet filtered on — nothing in Decenza reads a
-    // connected scale's own PCB revision to compare it against.
+    // Hardware-revision gate: manifest["pcb"], auto-detected from the board's
+    // PCB_VER on every real release build (tools/generate_release_manifest.py's
+    // detect_pcb_version()), so empty means an entry published before this
+    // field existed. Captured but not filtered on — nothing in Decenza reads a
+    // connected scale's own PCB revision.
     QString pcb;
 };
 
@@ -44,18 +42,15 @@ public:
 
     static int compareVersions(const QString& left, const QString& right);
 
-    // The one grammar for an HDS firmware version, and the only place the
-    // component bound lives. Header-inline so the transports can reach it
-    // without linking the catalog.
+    // Header-inline so the transports can reach it without linking the catalog.
     //
     // Tolerant in exactly the two ways the firmware itself is: a leading `v` is
     // optional (openscale pullOtaParseTargetVersion strips `v`/`V`), and a
     // prerelease suffix is ignored rather than rejected, because the firmware
     // orders releases on the numeric prefix alone
-    // (openscale pullOtaCompareVersionPrefixes). That second rule is why an
-    // installed "3.1.14-preview.1" compares correctly without anyone trimming
-    // it first, and so why the WiFi driver can report the version exactly as
-    // the discovery list shows it.
+    // (openscale pullOtaCompareVersionPrefixes). So an installed
+    // "3.1.14-preview.1" compares correctly untrimmed, and the WiFi driver can
+    // report the version exactly as the discovery list shows it.
     //
     // 127 is the largest value a payload byte can carry
     // (openscale HDS_OTA_TARGET_MAX_COMPONENT). Rejected rather than clamped:
@@ -68,7 +63,7 @@ public:
         QString text = version.trimmed();
         if (text.startsWith(QLatin1Char('v')) || text.startsWith(QLatin1Char('V')))
             text = text.mid(1);
-        text = text.section(QLatin1Char('-'), 0, 0);   // drop any prerelease suffix
+        text = text.section(QLatin1Char('-'), 0, 0);
 
         const QStringList parts = text.split(QLatin1Char('.'));
         if (parts.size() != 3)

@@ -102,11 +102,9 @@ void VariaAkuScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& ser
 
     m_characteristicsReady = true;
 
-    // Delay notification enable by 200ms (matching de1app pattern)
-    // The Varia Aku scale needs time to stabilize after service discovery
+    // As de1app does: the scale needs time to settle after discovery.
     VARIA_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(200));
     QTimer::singleShot(200, this, [this]() {
-        // Check if still connected (scale may have disconnected during delay)
         if (!m_transport || !m_characteristicsReady) {
             VARIA_WARN("Transport gone before notification enable!");
             return;
@@ -131,15 +129,12 @@ void VariaAkuScale::enableNotifications() {
 
 void VariaAkuScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid, const QByteArray& value) {
     if (characteristicUuid == Scale::VariaAku::STATUS) {
-        // Varia Aku format: header command length payload xor
-        // Weight notification: command 0x01, length 0x03, payload w1 w2 w3 xor
         if (value.size() >= 4) {
             const uint8_t* d = reinterpret_cast<const uint8_t*>(value.constData());
 
             uint8_t command = d[1];
             uint8_t length = d[2];
 
-            // Weight notification
             if (command == 0x01 && length == 0x03 && value.size() >= 7) {
                 m_watchdog.feed();
 
@@ -147,11 +142,8 @@ void VariaAkuScale::onCharacteristicChanged(const QBluetoothUuid& characteristic
                 uint8_t w2 = d[4];
                 uint8_t w3 = d[5];
 
-                // Sign is in highest nibble of w1 (0x10 means negative)
                 bool isNegative = (w1 & 0x10) != 0;
 
-                // Weight is 3 bytes big-endian in hundredths of gram
-                // Strip sign nibble from w1
                 uint32_t weightRaw = ((w1 & 0x0F) << 16) | (w2 << 8) | w3;
                 double weight = weightRaw / 100.0;
 
@@ -161,7 +153,6 @@ void VariaAkuScale::onCharacteristicChanged(const QBluetoothUuid& characteristic
 
                 setWeight(weight);
             }
-            // Battery notification
             else if (command == 0x85 && length == 0x01 && value.size() >= 5) {
                 uint8_t battery = d[3];
                 VARIA_LOG(QString("Battery update: %1%").arg(battery));
@@ -180,8 +171,7 @@ void VariaAkuScale::sendCommand(const QByteArray& cmd) {
 }
 
 void VariaAkuScale::sendKeepAlive() {
-    // No keep-alive needed — notifications stay active without periodic CCCD re-writes.
-    // Re-writing the CCCD risks AuthorizationError disconnects.
+    // Rewriting the CCCD risks AuthorizationError disconnects.
 }
 
 void VariaAkuScale::tare() {

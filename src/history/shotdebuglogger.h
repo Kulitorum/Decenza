@@ -14,22 +14,21 @@ public:
     explicit ShotDebugLogger(QObject* parent = nullptr);
     ~ShotDebugLogger();
 
-    // Start/stop capture - installs/removes Qt message handler
+    // Installs / removes the Qt message handler.
     void startCapture();
     void stopCapture();
     bool isCapturing() const { return m_capturing; }
 
-    // Get captured log (call after stopCapture)
+    // Call after stopCapture().
     QString getCapturedLog() const;
     void clear();
 
-    // Manual log entry (thread-safe)
+    // Thread-safe.
     void logInfo(const QString& message);
 
     // Called by Qt message handler
     void handleMessage(QtMsgType type, const QString& message);
 
-    // Singleton access for message handler
     static ShotDebugLogger* instance() { return s_instance.load(); }
     static QtMessageHandler previousHandler() { return s_previousHandler.load(); }
 

@@ -5,10 +5,8 @@
 
 #include <algorithm>
 
-// Scale flow from timestamped weights. One definition for WeightProcessor (the live SAW
-// stop and post-stop settling) and tools/shot_eval's settle replay. The arithmetic
-// is shared; a replay from stored graph samples remains approximate because those
-// samples are not the worker's raw arrivals and de-jittered timestamps.
+// Shared by WeightProcessor and tools/shot_eval's settle replay. A replay from stored
+// graph samples stays approximate: those are not the worker's raw de-jittered arrivals.
 namespace ScaleFlow {
 
 struct Sample {
@@ -16,7 +14,7 @@ struct Sample {
     double weight;     // g
 };
 
-// The rolling buffer WeightProcessor keeps: the longest window it computes a slope over.
+// The longest window WeightProcessor computes a slope over.
 inline constexpr qint64 kBufferMs = 1000;
 
 inline void append(QList<Sample>& buffer, Sample sample)
@@ -30,8 +28,7 @@ inline void append(QList<Sample>& buffer, Sample sample)
 // Lowered once already, 0.80 -> 0.65 (#514); fix sample timestamps, not this.
 inline constexpr double kMinWindowFill = 0.65;
 
-// Least-squares slope over the trailing `windowMs`, in g/s, floored at 0. Uses every
-// sample in the window, averaging out scale quantization and BLE timing jitter.
+// Least-squares, g/s, floored at 0: averages out quantization and BLE timing jitter.
 inline double slopeGps(const QList<Sample>& samples, int windowMs)
 {
     if (samples.size() < 2) return 0.0;

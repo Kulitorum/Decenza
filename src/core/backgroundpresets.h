@@ -8,14 +8,12 @@
 
 // Built-in app backgrounds — the calm alternative to a screensaver photo.
 //
-// Two independent tables: a COLOUR and, optionally, a PATTERN drawn over it. They are
-// separate axes because baking them together produced a catalogue where half the entries
-// were near-invisible variants of the other half; as a pair of choices, every colour can
-// carry every pattern from two short rows of tiles.
+// Two independent tables: a COLOUR and, optionally, a PATTERN drawn over it. As separate
+// axes every colour can carry every pattern from two short rows of tiles.
 //
 // Both live in C++ rather than QML so they can be unit-tested headlessly (contrast floors,
-// asset existence) and so a future web/MCP surface reads one definition rather than a
-// second copy. Same reasoning as widgetCatalogTable() in settings_network.cpp.
+// asset existence) and so another surface reads one definition rather than a second copy.
+// Same reasoning as widgetCatalogTable() in layoutcatalog.cpp.
 //
 // A colour supplies the app's flat background; it is never stored as a background image
 // (Settings.theme.backgroundImagePath stays empty). Everything readable on it — text,
@@ -47,9 +45,8 @@ const QVector<Colour>& colours();
 // no pattern.
 const QVector<Pattern>& patterns();
 
-// Lookups. Return an entry with an empty id when `id` is unknown or empty, which callers
-// treat as "none" — that is how a stale or hand-edited settings value degrades gracefully
-// rather than rendering an undefined background.
+// An unknown or empty `id` returns an entry with an empty id, which callers treat as "none",
+// so a stale or hand-edited settings value degrades gracefully.
 Colour colourById(const QString& id);
 Pattern patternById(const QString& id);
 bool hasColour(const QString& id);
@@ -62,12 +59,6 @@ bool hasPattern(const QString& id);
 double contrastShift(const Pattern& pattern);
 
 // --- Deriving a readable foreground from a background colour ------------------
-//
-// A background colour may be anywhere from near-black to near-white and is offered under
-// any theme, so legibility cannot come from the palette — everything that has to sit on
-// the page is computed from it. This lives in C++ rather than QML so the contrast floors
-// in the test measure THE SHIPPED CODE. They previously measured a copy of this arithmetic
-// kept in the test file, which meant changing a constant here left the suite green.
 
 // How far a surface sits from the page, in CIE L*. A card should whisper; an action tile
 // has to read as something you press, so they are not the same step.
@@ -90,39 +81,31 @@ QColor mixColours(const QColor& a, const QColor& b, double t);
 QColor contrastColorFor(const QColor& fill);
 
 // A surface `deltaL` away from `base` in perceptual lightness, found by bisection.
-// Deliberately a fixed step in L* rather than a fixed RGB fraction: a fixed fraction is a
-// large perceptual move near black and almost nothing at L* 70, which is what forced an
-// earlier catalogue to cluster at the two extremes. Lifts toward white where there is
-// headroom above and toward black where there is not, so it never returns `base`.
+// A fixed step in L* rather than a fixed RGB fraction, which is a large perceptual move
+// near black and almost nothing at L* 70. Lifts toward white where there is headroom
+// above and toward black where there is not, so it never returns `base`.
 QColor liftFrom(const QColor& base, double deltaL);
 
-// The floor ordinary body text has to clear against what is behind it (WCAG AA).
+// WCAG AA, body text.
 inline constexpr double kMinTextContrast = 4.5;
 
 // `foreground` pushed just far enough away from `background` to clear `minRatio`, keeping
 // as much of its own colour as that allows; returned unchanged when it already clears.
 //
-// This exists for the SEMANTIC palette — warning, error, success, the primary accent —
-// which the derivation above deliberately does not touch. Those four carry meaning in
-// their hue, so they cannot simply be recomputed from the page like text and borders are.
-// But they are authored against a dark page, and the catalogue offers nine pale ones:
-// #ffaa00 warning measures 9.3:1 on Cold Brew and 1.3:1 on Cortado, which is not a dim
-// warning, it is an invisible one. Nudging each one along the axis it is already on keeps
-// amber amber and red red while making it readable on either end of the ramp.
+// For the SEMANTIC palette — warning, error, success, the primary accent — which carries
+// meaning in its hue and so is not recomputed from the page like text and borders. It is
+// authored against a dark page, and the catalogue offers nine pale ones: #ffaa00 warning
+// measures 9.3:1 on Cold Brew and 1.3:1 on Cortado. Nudging each along the axis it is
+// already on keeps amber amber and red red.
 QColor adjustForContrast(const QColor& foreground, const QColor& background,
                          double minRatio = kMinTextContrast);
 
 // `background` as the DENSEST pattern renders it — shifted toward the ink by the
-// coverage-weighted opacity. This, not the bare colour, is what the semantic palette should
-// be sized against, and deliberately the worst case rather than the pattern actually
-// selected: pattern is an independent axis the user changes at will, and a palette that
-// tracked it would repaint the warning colour every time someone switched from Dot Grid to
-// Linen. The margin this costs on a bare page is a fraction of a ratio point; accent on
-// French Roast measures 4.65:1 bare and 4.19:1 under Linen, which is the whole reason this
-// exists.
+// coverage-weighted opacity. The semantic palette is sized against this, the worst case,
+// rather than the selected pattern, so switching from Dot Grid to Linen does not repaint
+// the warning colour. Accent on French Roast measures 4.65:1 bare and 4.19:1 under Linen.
 QColor pageUnderDensestPattern(const QColor& background);
 
-// Everything the app paints on a background colour.
 struct Derived {
     QColor background;
     QColor text;
@@ -133,12 +116,11 @@ struct Derived {
 };
 Derived derive(const QColor& background);
 
-// As QML sees them: lists of maps, table order preserved.
+// Table order preserved.
 QVariantList coloursAsVariantList();
 QVariantList patternsAsVariantList();
 QVariantMap colourToVariantMap(const Colour& colour);
-// The derived set as QML reads it, keys matching Derived's fields. Empty map for an
-// invalid colour.
+// Keys match Derived's fields. Empty map for an invalid colour.
 QVariantMap deriveAsVariantMap(const QColor& background);
 QVariantMap patternToVariantMap(const Pattern& pattern);
 

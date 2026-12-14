@@ -12,11 +12,7 @@ ScaleBleTransport::ScaleBleTransport(QObject* parent, BleGattQueue* queue)
     m_operationTimeoutTimer.setSingleShot(true);
     connect(&m_operationTimeoutTimer, &QTimer::timeout, this, [this]() {
         if (!holdsGattSlot()) return;
-        // WARN, and self-contained: these logs are read by users and by their AI
-        // assistants. An operation the platform never answered did not just fail
-        // for this device — it held the shared radio for the whole interval, so
-        // every other device's traffic was blocked behind it. That is the half a
-        // reader would otherwise have to infer.
+        // Self-contained: users and their AI assistants read this line.
         GQ_WARN(QString("A %1 operation on this scale/refractometer got no answer "
                         "within %2 ms. The BLE radio was held for that whole time, "
                         "delaying every other device including the machine. "
@@ -32,13 +28,8 @@ ScaleBleTransport::~ScaleBleTransport() {
     // Nothing may outlive this object in the queue: the requester tag is its
     // address, and a later allocation could reuse it.
     //
-    // releaseGattQueue() calls the virtual onGattSlotReleased(), and from here
-    // that resolves to the BASE no-op — the derived vtable is gone by the time a
-    // base destructor runs. That is correct rather than a bug to fix: the only
-    // override drops per-operation state belonging to an object that is already
-    // being destroyed. Do not "repair" it by moving cleanup into the override
-    // and expecting this path to reach it; put anything a teardown genuinely
-    // needs in the derived destructor, which runs first.
+    // From here onGattSlotReleased() resolves to the BASE no-op. Teardown work
+    // the derived class needs belongs in its own destructor, which runs first.
     releaseGattQueue();
 }
 
@@ -58,10 +49,7 @@ void ScaleBleTransport::submitGattOperation(const QBluetoothUuid& key,
     op.onAbandoned = [this, key, label]() {
         m_operationTimeoutTimer.stop();
         onGattSlotReleased();
-        // INFO, not DEBUG: the connections view a user reads filters to INFO, and
-        // this is a terminal outcome. Per LOGGING.md the recurring failure is a
-        // fault whose resolution — or here, whose conclusion — sits a tier below
-        // the noise around it, leaving the reader with half the story.
+        // INFO: a terminal outcome, and the connections view filters to INFO.
         GQ_INFO(QString("%1 failed and was not retried").arg(label));
         emit gattOperationFailed(key);
     };

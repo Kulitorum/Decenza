@@ -64,9 +64,6 @@ void DifluidScale::onTransportDisconnected() {
 }
 
 void DifluidScale::resetLinkState() {
-    // Mirrors DiFluidR2's disconnect handling. Without this, m_characteristicsReady
-    // and m_serviceUuid survive a drop, so sendCommand's guards pass and every
-    // subsequent tare/timer write goes to a torn-down transport.
     m_serviceUuid = QBluetoothUuid();
     m_characteristicsReady = false;
     m_discoveredServices.clear();
@@ -80,15 +77,13 @@ void DifluidScale::onTransportError(const QString& message) {
 
 void DifluidScale::onServiceDiscovered(const QBluetoothUuid& uuid) {
     DIFLUID_LOG(QString("Service discovered: %1").arg(uuid.toString()));
-    // Microbalance (0x00EE) and Microbalance Ti (0x00DD) are the same protocol
-    // on different services — accept either and remember which.
+    // Microbalance and Ti: same protocol, different services.
     if (uuid != Scale::DiFluid::SERVICE && uuid != Scale::DiFluid::SERVICE_TI) {
         m_discoveredServices.append(uuid.toString());
         return;
     }
-    // First match wins. A device could advertise both — a vendor keeping the old
-    // service for compatibility is exactly the shape of this change — and BLE
-    // discovery order is not guaranteed, so "last one seen" would be a coin toss.
+    // First match wins: a device could advertise both, and BLE discovery order is
+    // not guaranteed.
     if (!m_serviceUuid.isNull()) {
         DIFLUID_LOG(QString("Also advertises %1; staying on %2")
                         .arg(uuid.toString(), m_serviceUuid.toString()));
@@ -107,9 +102,7 @@ void DifluidScale::onServicesDiscoveryFinished() {
     DIFLUID_LOG(QString("Service discovery finished, service found: %1")
                 .arg(m_serviceUuid.isNull() ? QStringLiteral("none") : m_serviceUuid.toString()));
     if (m_serviceUuid.isNull()) {
-        // Name what was actually there. Two bare UUIDs and a negative give a reader
-        // nothing to compare against — and this path is reachable for any device the
-        // name matcher pulled in that is not a DiFluid at all.
+        // Reachable for any non-DiFluid device the name matcher pulled in.
         DIFLUID_WARN(QString("\"%1\" advertises neither DiFluid service "
                              "(%2 Microbalance / %3 Ti). Services found: %4. "
                              "This is probably not a DiFluid scale — check the scale "
@@ -155,7 +148,6 @@ void DifluidScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& serv
         DIFLUID_LOG("Enabling notifications (100ms)");
         m_transport->enableNotifications(m_serviceUuid, Scale::DiFluid::CHARACTERISTIC);
 
-        // Enable auto-notifications and set to grams
         DIFLUID_LOG("Sending enable notifications and set grams commands");
         enableNotifications();
         setToGrams();
@@ -166,36 +158,20 @@ void DifluidScale::onCharacteristicChanged(const QBluetoothUuid& characteristicU
                                            const QByteArray& value) {
     if (characteristicUuid != Scale::DiFluid::CHARACTERISTIC) return;
 
-    // Sensor data notification: DF DF 03 00 <len> <weight:4> <timer:4> … , weight
-    // signed and scaled ×10 in grams. DiFluid's worked example in
-    // protocolMicrobalance.md is
+    // DF DF 03 00 <len> <weight:4> <timer:4> …, weight in tenths of a gram. DiFluid's
+    // worked example in protocolMicrobalance.md is
     //   DF DF 03 00 0D 00 00 02 F8 00 00 00 00 00 0A 27 B0 00 A9
     // where bytes 5..8 = 0x000002F8 = 760 → 76.0 g.
     //
-    // This used to read `value.mid(5, 8)` — eight bytes, not the four the field
-    // occupies — hex it to sixteen characters and parse that with toUInt(), which
-    // overflows and returns ok=false for any non-zero weight. So setWeight() was
-    // reached only when the weight was exactly zero, and then it was parsing the
-    // timer bytes. The comment already said "bytes 5-8" (four bytes); the code
-    // took a character count for a byte count.
-    //
-    // One onCharacteristicChanged delivery is not guaranteed to hold exactly one
-    // 19-byte frame: the sibling DiFluidR2 driver — same ScaleBleTransport, same
-    // vendor DF-DF-framed protocol — was confirmed via a captured log to have two
-    // back-to-back notifications coalesced by the BLE stack into a single
-    // delivery (see difluidr2.cpp's handlePacket). The single-shot version here
-    // only ever looked at the first 19 bytes, so a second weight sample riding
-    // along in the same delivery was silently discarded past byte 18 with no log
-    // line at all. Walk the delivery one 19-byte sensor frame at a time instead.
+    // One delivery can hold two coalesced frames (seen on the sibling DiFluidR2, same
+    // DF-DF framing; difluidr2.cpp's handlePacket), so walk it frame by frame.
     qsizetype offset = 0;
     while (offset < value.size()) {
         const QByteArray remaining = value.mid(offset);
 
-        // Sensor frames only. This characteristic also carries the device's echoes of our
-        // own settings writes (Func 1), which are 6-7 bytes — warning about those would
-        // describe healthy traffic as malformed, and at 5Hz a mismatched format would
-        // evict the whole 1000-entry scale log, destroying the artifact a diagnostician
-        // asks for. Anything that is not a sensor frame is logged quietly and dropped.
+        // This characteristic also echoes our settings writes (Func 1, 6-7 bytes).
+        // Warning on those would call healthy traffic malformed, and at 5Hz a mismatched
+        // format would evict the whole 1000-entry scale log.
         if (!remaining.startsWith(QByteArray::fromHex("dfdf0300"))) {
             DIFLUID_LOG(QString("Non-sensor notification: %1").arg(QString(remaining.toHex(' '))));
             return;
@@ -206,9 +182,7 @@ void DifluidScale::onCharacteristicChanged(const QBluetoothUuid& characteristicU
             return;
         }
 
-        // Signed: the field goes negative after a tare drift, and reading it unsigned
-        // turned −0.5 g into 4294967291, which the range gate below then discarded —
-        // freezing the displayed weight at its last non-negative value.
+        // Signed: the field goes negative after a tare drift.
         const qint32 weightRaw = static_cast<qint32>(
               (static_cast<quint32>(static_cast<quint8>(remaining[5])) << 24)
             | (static_cast<quint32>(static_cast<quint8>(remaining[6])) << 16)
@@ -227,9 +201,8 @@ void DifluidScale::onCharacteristicChanged(const QBluetoothUuid& characteristicU
 }
 
 void DifluidScale::sendCommand(const QByteArray& cmd) {
-    // Every caller here is either a user action (tare, the timer buttons, and the
-    // MCP tools behind them) or a connect-handshake step. Dropping one silently
-    // means the MCP layer answers "Scale tared" for a write that never happened.
+    // Never drop silently: callers are user actions and handshake steps, and the MCP
+    // layer would answer "Scale tared" for a write that never happened.
     if (!m_transport || !m_characteristicsReady || m_serviceUuid.isNull()) {
         DIFLUID_WARN(QString("Dropping command %1 — transport=%2 characteristicsReady=%3 service=%4")
                          .arg(QString(cmd.toHex(' ')),
@@ -242,17 +215,14 @@ void DifluidScale::sendCommand(const QByteArray& cmd) {
 }
 
 void DifluidScale::sendKeepAlive() {
-    // No keep-alive needed — notifications stay active without periodic CCCD re-writes.
-    // Re-writing the CCCD risks AuthorizationError disconnects.
+    // Rewriting the CCCD risks AuthorizationError disconnects.
 }
 
 void DifluidScale::enableNotifications() {
-    // Enable auto-notifications message
     sendCommand(QByteArray::fromHex("DFDF01000101C1"));
 }
 
 void DifluidScale::setToGrams() {
-    // Set unit to grams
     sendCommand(QByteArray::fromHex("DFDF01040100C4"));
 }
 

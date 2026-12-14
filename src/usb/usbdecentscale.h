@@ -10,8 +10,6 @@
 #endif
 
 /**
- * USB implementation of ScaleDevice for the Half Decent Scale.
- *
  * Uses the same 7-byte binary protocol as the BLE Decent Scale:
  *   [0x03, type, data0, data1, data2, data3, XOR]
  *
@@ -21,10 +19,7 @@
  * Init command:   type 0x20
  * LED command:    type 0x0A
  *
- * On Android: polls AndroidUsbScaleHelper via QTimer (20ms).
- * On desktop: uses QSerialPort readyRead signal.
- *
- * Serial config: 115200 baud, 8N1, no flow control.
+ * On Android, polls AndroidUsbScaleHelper (20ms) instead of QSerialPort.
  */
 class UsbDecentScale : public ScaleDevice {
     Q_OBJECT
@@ -33,7 +28,6 @@ public:
     explicit UsbDecentScale(QObject* parent = nullptr);
     ~UsbDecentScale() override;
 
-    // -- ScaleDevice interface --
     void connectToDevice(const QBluetoothDeviceInfo& device) override;
     QString name() const override { return QStringLiteral("Half Decent Scale (USB)"); }
     QString type() const override { return ScaleTypeIds::scaleTypeId(ScaleType::DecentScaleUsb); }
@@ -50,16 +44,8 @@ public slots:
     void sleep() override;
     void startFirmwareUpdate(const QString& targetVersion) override;
 
-    // -- USB-specific API --
-
-    /**
-     * Open the USB scale connection and start communication.
-     * On Android: starts read polling on already-open JNI connection.
-     * On desktop: opens QSerialPort with given port name.
-     */
+    /** On Android the JNI connection must already be open; portName is desktop-only. */
     void open(const QString& portName = QString());
-
-    /** Disconnect from the scale. */
     void close();
 
 private slots:

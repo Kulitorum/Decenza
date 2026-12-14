@@ -6,7 +6,6 @@
 
 #include <cmath>
 
-// Bounds and numeric rules for SteamDataModel's replacement and append paths.
 namespace SteamGraphValidation {
 constexpr qsizetype MaximumSamples = 6000;
 constexpr qsizetype MaximumGoalPoints = 16;

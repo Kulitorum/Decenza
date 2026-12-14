@@ -24,9 +24,6 @@ struct ShotEvent {
 class ShotReporter : public QObject {
     Q_OBJECT
 
-    // Compile-time QML registration, so qmllint, qmlcachegen and the language server can
-    // follow MainController's property through to this class. A runtime qmlRegister* call is
-    // invisible to all three. Full rationale in src/controllers/maincontroller.h.
     QML_ELEMENT
     QML_UNCREATABLE("ShotReporter is created in C++ and reached via MainController")
 
@@ -48,29 +45,25 @@ public:
     bool hasLocation() const;
     QString lastError() const { return m_lastError; }
 
-    // Report a shot to the shot map
-    // Uses current location from LocationProvider
+    // Uses the current location from LocationProvider.
     Q_INVOKABLE void reportShot(const QString& profileName, const QString& machineModel);
 
-    // Request location update (call this at app start or when settings change)
+    // Call at app start or when settings change.
     Q_INVOKABLE void refreshLocation();
 
-    // Open Android Location Settings (for user to enable GPS)
     Q_INVOKABLE void openLocationSettings();
 
-    // Check if GPS is enabled at system level
+    // At system level.
     Q_INVOKABLE bool isGpsEnabled() const;
 
-    // Get location info for display
     Q_INVOKABLE QString currentCity() const;
     Q_INVOKABLE QString currentCountryCode() const;
 
-    // Manual city fallback
     QString manualCity() const;
     void setManualCity(const QString& city);
     bool usingManualCity() const;
 
-    // Get current coordinates (GPS or manual)
+    // GPS or manual
     double latitude() const;
     double longitude() const;
 

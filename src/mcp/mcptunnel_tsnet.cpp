@@ -39,15 +39,14 @@ void McpTunnelTsnet::applyUpdate(quint64 epoch, State state, const QString& auth
                                  const QString& certDomain, const QString& errorMsg,
                                  FunnelGrant grant)
 {
-    Q_ASSERT(thread() == QThread::currentThread());  // main thread only
-    // Drop updates from a superseded worker generation (post-stop / restart).
+    Q_ASSERT(thread() == QThread::currentThread());
     if (epoch != m_epoch.load())
         return;
 
     if (!errorMsg.isEmpty())
         m_lastError = errorMsg;
     else if (state == Running || state == Stopped)
-        m_lastError.clear();  // don't leave a stale error after recovery
+        m_lastError.clear();
     if (m_authUrl != authUrl) {
         m_authUrl = authUrl;
         emit authUrlChanged();
@@ -106,14 +105,12 @@ void McpTunnelTsnet::runWorker(quint64 epoch, QString stateDir, QString hostname
             applyUpdate(epoch, st, au, cd, err, grant);
         }, Qt::QueuedConnection);
     };
-    // Interruptible sleep so stop() (which sets m_stopRequested) is honoured
-    // within ~100 ms — the old single msleep(5000) could outrun stop()'s join
-    // timeout and get the still-running QThread deleted (a fatal abort).
+    // Interruptible so stop() is honoured within ~100 ms, well inside its join
+    // timeout.
     auto sleepInterruptible = [this](int totalMs) {
         for (int slept = 0; slept < totalMs && !m_stopRequested.load(); slept += 100)
             QThread::msleep(100);
     };
-    // The worker exclusively owns the libtailscale handle and closes it on exit.
     auto closeHandle = [this]() {
         const int h = m_handle.exchange(-1);
         if (h >= 0)
@@ -180,7 +177,6 @@ void McpTunnelTsnet::runWorker(quint64 epoch, QString stateDir, QString hostname
         return;
     }
 
-    // Non-blocking bring-up so we can surface the login URL while it comes up.
     if (tailscale_start(sd) != 0) {
         post(Error, QString(), QString(), errmsg());
         closeHandle();
@@ -204,20 +200,16 @@ void McpTunnelTsnet::runWorker(quint64 epoch, QString stateDir, QString hostname
                 // (tailscale.com tsnet/tsnet.go:720-725, tailcfg/tailcfg.go:1823).
                 post(Starting, QString(), QString(), QString(), HttpsOff);
             } else {
-                // (Re-)apply the Funnel serve config every cycle. SetServeConfig
-                // is idempotent, and re-applying is what lets a Funnel grant made
-                // WHILE the app is running take effect without a restart — the
-                // one-shot approach got permanently stuck if Funnel wasn't yet
-                // authorised when we first reached Running.
+                // Re-apply the (idempotent) serve config every cycle so a Funnel
+                // grant made while the app runs takes effect without a restart.
                 if (tailscale_enable_funnel_to_localhost_plaintext_http1(sd, localPort) != 0)
                     NETWORK_WARN_STDERR("Tunnel", QStringLiteral("enable funnel failed: %1").arg(errmsg()));
                 if (!funnelLogged) {
                     funnelLogged = true;
                     NETWORK_INFO_STDERR("Tunnel", QStringLiteral("Funnel configured for %1").arg(domain));
                 }
-                // Report the FQDN. This is NOT proof of public reachability —
-                // RemoteAccess probes the real Funnel URL before it surfaces
-                // the connector URL / "Active" (funnel may not be granted yet).
+                // NOT proof of public reachability: RemoteAccess probes the real
+                // Funnel URL before it surfaces the connector URL / "Active".
                 post(Running, QString(), domain, QString(), funnelGrant());
             }
         } else if (state == QLatin1String("NeedsLogin")
@@ -232,7 +224,6 @@ void McpTunnelTsnet::runWorker(quint64 epoch, QString stateDir, QString hostname
             // NoState / Starting / empty (query error) — normal during bring-up.
             post(Starting, QString(), QString(), QString());
         }
-        // Poll faster while coming up; ease off (still re-applying funnel) once up.
         sleepInterruptible(state == QLatin1String("Running") ? 5000 : 1500);
     }
 
@@ -250,14 +241,11 @@ void McpTunnelTsnet::runWorker(quint64 epoch, QString stateDir, QString hostname
 void McpTunnelTsnet::stop()
 {
 #ifdef DECENZA_ENABLE_TSNET
-    // Invalidate any queued updates from the current worker before we tear down.
     const quint64 epoch = ++m_epoch;
     m_stopRequested = true;
     if (m_worker) {
-        // The worker honours m_stopRequested within ~100 ms (interruptible sleep),
-        // then closes the handle and returns. Only delete once it has actually
-        // finished — deleting a still-running QThread is fatal. On the rare
-        // timeout (a libtailscale call stalled), leak the thread rather than crash.
+        // Deleting a still-running QThread is fatal, so on timeout (a stalled
+        // libtailscale call) leak the thread rather than crash.
         if (m_worker->wait(12000)) {
             delete m_worker;
             m_worker = nullptr;

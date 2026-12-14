@@ -18,72 +18,38 @@
 class QNetworkAccessManager;
 class QNetworkReply;
 
-// Client for bean lookup via Visualizer's official canonical search API (keyless
-// — see search()). The returned `id` is Visualizer's canonical UUID, the
-// identity we store locally AND send back on shot PATCH so the same bag id lands
-// in both systems.
+// The returned `id` is Visualizer's canonical UUID, stored locally AND sent back
+// on shot PATCH so the same bag id lands in both systems.
 //
 // Endpoint (base https://visualizer.coffee — open-source miharekar/visualizer,
 // Api::CanonicalCoffeeBagsController, unauthenticated, documented in openapi.yaml):
 //   GET /api/canonical_coffee_bags?q=…
-// The response carries every descriptive field per result, so search is a SINGLE
-// request — there is no second enrichment round-trip (fetchCanonicalDetails
-// re-emits the attributes already on the entry).
+// The response carries every descriptive field, so search is a single request.
 //
-// The 350 ms debounce is plain type-ahead coalescing with a session-lifetime
-// response cache; together they keep usage within the API's rate limit
-// (50 req/min per IP, 200/10 min).
+// The 350 ms debounce and a session-lifetime response cache keep usage within
+// the API's rate limit (50 req/min per IP, 200/10 min).
 class BeanBaseClient : public QObject {
     Q_OBJECT
 
-    // Compile-time QML registration, so qmllint, qmlcachegen and the language server can
-    // follow MainController's property through to this class. A runtime qmlRegister* call is
-    // invisible to all three. Full rationale in src/controllers/maincontroller.h.
     QML_ELEMENT
     QML_UNCREATABLE("BeanBaseClient is created in C++ and reached via MainController")
 
 public:
     explicit BeanBaseClient(QNetworkAccessManager* networkManager, QObject* parent = nullptr);
 
-    // UI search path (the Beans-page bar): Visualizer's canonical search API.
-    // Keyless, substring + multi-word matching, and the returned `id` is
-    // Visualizer's canonical UUID — the identity we store locally AND send back
-    // on shot PATCH (`shot[canonical_coffee_bag_id]`) so the same bag id lands in
-    // both systems. Results arrive via searchResults(query, entries) with
-    // {id, visualizerCanonicalId, source:"visualizer", roasterName, roastName,
-    // canonicalRoasterId} plus the descriptive blob (degree, origin, region,
-    // producer, variety, process, harvest, tastingNotes, elevation). Debounced
-    // 350 ms, latest-wins, session-cached (debounce + cache keep usage under the
-    // endpoint's 50 req/min limit).
+    // Substring + multi-word matching. Entry shape: parseCanonicalCoffeeBags.
+    // Debounced 350 ms, latest-wins, session-cached.
     Q_INVOKABLE void search(const QString& query);
 
-    // Post-pick attribute enrichment. The search response already carried every
-    // descriptive field on the entry, so this is a local re-emit — NO network
-    // round-trip: it pulls the blob keys off `entry` and emits
-    // canonicalDetails(canonicalId, attrs) on a later event-loop turn (so a
-    // consumer that connects after invoking it still gets the signal). Silent
-    // when the entry has no descriptive values — enrichment is best-effort.
+    // No network: the search response already carried every field. Emits
+    // canonicalDetails on a later event-loop turn, so a consumer that connects
+    // after the call still gets it. Silent when the entry has no descriptive values.
     Q_INVOKABLE void fetchCanonicalDetails(const QVariantMap& entry);
 
     // --- Bag image file cache (pixels never enter the database) ---
-    // The canonical DB has no image column, but entries generally carry the
-    // roaster's product-page URL. ensureBagImage() resolves a bag photo
-    // best-effort: product page → og:image meta tag → download → file in the
-    // app cache directory keyed by canonical id (size-capped, oldest-first
-    // eviction by write time; evictable and re-resolvable, so it is a cache,
-    // not data). When productUrl is empty (a blob linked before `link` was
-    // captured, or an entry the API served without a url), the URL is first
-    // recovered by re-searching the canonical API by roastName and matching
-    // the id — the recovered URL is announced via bagLinkRecoveryFinished so
-    // BagLinkController can backfill the blob. One attempt per canonical id per app
-    // session. On every failure (no og:image, network error, page gone)
-    // consumers keep their placeholder.
-    // Emits bagImageReady(canonicalId, filePath) on success, and re-emits it
-    // (deferred) when the file already exists.
     Q_INVOKABLE QString bagImagePath(const QString& canonicalId) const;
-    // The cache key for a bag's photo: its canonical id when linked (every bag
-    // on that bean shares the photo), else "bag-<rowid>"; empty for an unsaved
-    // bag. The one place this rule lives — QML calls bagImageKey().
+    // Canonical id when linked (every bag on that bean shares the photo), else
+    // "bag-<rowid>"; empty for an unsaved bag.
     static QString imageKeyFor(qint64 bagId, const QString& beanBaseId)
     {
         return BeanImageKey::forBag(bagId, beanBaseId);
@@ -92,32 +58,29 @@ public:
     {
         return imageKeyFor(bagId, beanBaseId);
     }
+    // Product page → og:image → download → cache file keyed by canonical id
+    // (size-capped, oldest-written evicted first). With no productUrl the URL is
+    // first recovered via recoverBagLink. One attempt per id per session.
+    // bagImageReady fires on success, and (deferred) when the file already exists.
     Q_INVOKABLE void ensureBagImage(const QString& canonicalId,
                                     const QString& roastName,
                                     const QString& productUrl);
     // Cache-only: emits bagImageReady (deferred) when the file exists, and
     // nothing otherwise. Never touches the network.
     void lookupBagImage(const QString& canonicalId);
-    // The user edited the bag's product URL: re-resolve from the new URL,
-    // overwriting the cached image. ensureBagImage() alone would take its
-    // cache-hit branch and keep serving the stale pixels.
-    //
-    // The old file stays in place until the new bytes land. A consumer that
-    // re-reads at once (the web /beans grid reloads when the save returns)
-    // would otherwise see the photo vanish, for good if the new page has no
-    // og:image.
+    // For an edited product URL: overwrites the cached image. The old file
+    // stays until the new bytes land, so a consumer that re-reads at once
+    // (the web /beans grid) never sees the photo vanish.
     Q_INVOKABLE void refreshBagImage(const QString& canonicalId,
                                      const QString& roastName,
                                      const QString& productUrl);
-    // Recover the product URL for a blob that lacks `link`, independent of the
-    // image state (a bag whose image is already cached still needs its reorder
-    // URL). Re-searches the canonical API by roastName, matches the id, and
-    // always ends in bagLinkRecoveryFinished (an empty link on a miss). One
-    // attempt per id per session. ensureBagImage routes its legacy branch through this.
+    // For a blob that lacks `link`, independent of the image state (a bag whose
+    // image is cached still needs its reorder URL). Re-searches by roastName and
+    // matches the id; always ends in bagLinkRecoveryFinished (empty link on a
+    // miss). One attempt per id per session.
     Q_INVOKABLE void recoverBagLink(const QString& canonicalId, const QString& roastName);
 
-    // Validate a bag's stored product URL once (pick-time). Follows redirects
-    // and reports the outcome so the consumer can persist "the right data":
+    // Pick-time; follows redirects:
     //   • 200 (incl. via redirect) → bagLinkResolved(id, finalUrl): a stale
     //     Shopify handle alias is normalized to the durable canonical URL.
     //   • confirmed 404/410        → the Internet Archive is asked for a
@@ -125,51 +88,39 @@ public:
     //     bag's link; anything else is bagLinkDead(id), on which the consumer
     //     marks the link dead and keeps the URL.
     //   • transient error (timeout/DNS/5xx) → neither, so it can retry later.
-    // One GET per (canonical id, url) per session; BagLinkController additionally gates on a
-    // persisted linkChecked marker so it is genuinely once-per-bag, not a
-    // per-view probe. Independent of the image cache, so previewing a result
-    // (which caches the photo) can't cause the validation to be skipped.
+    // One GET per (canonical id, url) per session; BagLinkController also gates
+    // on a persisted linkChecked marker, so it is once-per-bag. Independent of
+    // the image cache, so previewing a result can't cause it to be skipped.
     Q_INVOKABLE void validateBagLink(const QString& canonicalId, const QString& productUrl);
 
-    // Ask the Internet Archive for a capture of a URL already known to be
-    // dead, and emit bagLinkArchived when it has one. Used two ways: by
-    // validateBagLink's 404/410 arm before it gives up, and directly by a bag
-    // already stamped linkDead whose pristine `canonical` snapshot still names
-    // the original URL. Never called for a live URL — no URL reaches the
-    // archive until the roaster has been asked first.
-    //
-    // Only ever upgrades a link, and always ends in bagArchiveLookupFinished.
-    // The bag is already marked dead by the 404 that sent it here, so a miss
-    // and an archive failure need not be told apart; the availability API
-    // answers both with the same empty envelope.
+    // Used by validateBagLink's 404/410 arm, and directly by a bag already
+    // stamped linkDead whose pristine `canonical` snapshot still names the
+    // original URL. Never called for a live URL: no URL reaches the archive
+    // until the roaster has been asked first. Only ever upgrades a link, and
+    // always ends in bagArchiveLookupFinished.
     Q_INVOKABLE void lookupArchivedLink(const QString& canonicalId, const QString& productUrl);
 
     // --- Link state, for ordering Bean Base search results ---
-    // Three states plus "unknown": "live" (the URL answers), "archived" (it is
-    // gone but the Internet Archive has a capture), "none" (gone with no
-    // capture, or no URL at all). "unknown" means not yet resolved, and orders
-    // as live so results appear at once and only ever sink as answers arrive.
-    // Cached per URL for this client's life.
+    // "live" (the URL answers), "archived" (gone, but the Internet Archive has
+    // a capture), "none" (gone with no capture, or no URL). "unknown" (not yet
+    // resolved) orders as live so results appear at once and only ever sink as
+    // answers arrive. Cached per URL for this client's life.
     Q_INVOKABLE QString linkState(const QString& url) const;
-    // Resolve a URL's state, answering through linkStateResolved. A state
-    // already known is answered without a request, and so is a URL this client
-    // will not request (not http(s), or no host), as "unknown". Bounded: at
-    // most kMaxLinkProbesInFlight run at once, the rest queue. An empty URL
-    // gets no answer.
+    // A known state is answered without a request, and so is a URL this client
+    // will not request (not http(s), or no host), as "unknown". At most
+    // kMaxLinkProbesInFlight run at once, the rest queue. An empty URL gets no
+    // answer.
     Q_INVOKABLE void probeLinkState(const QString& url);
-    // Drop probes queued for a superseded result set (see the definition).
+    // For a superseded result set.
     Q_INVOKABLE void cancelQueuedLinkProbes();
 
-    // Parse of the availability API's answer: the snapshot URL for a usable
-    // capture, empty otherwise. `ok` distinguishes a well-formed answer (a
-    // real miss) from an unparseable one (an archive fault) — the two must not
-    // be conflated. Static + public for tests.
+    // Empty when there is no usable capture. `ok` distinguishes a well-formed
+    // answer (a real miss) from an unparseable one (an archive fault).
+    // Public for tests.
     static QString parseArchiveSnapshot(const QByteArray& json, bool* ok = nullptr);
 
-    // Whether a URL points into the Wayback Machine. Recovery is terminal, so
-    // an already-archived link is neither re-probed nor re-recovered. `host`
-    // exists so a test can point the whole archive at a local server; every
-    // production caller takes the default.
+    // Recovery is terminal, so an already-archived link is neither re-probed
+    // nor re-recovered. `host` is for tests.
     static bool isArchiveUrl(const QString& url, const QString& host = archiveSnapshotHost());
 
     // Whether a failed page fetch is worth asking the archive about. Pure and
@@ -182,31 +133,29 @@ public:
     // archive toolbar and no URL rewriting, so og:image already names the
     // roaster's own asset and the extraction text carries no archive chrome.
     // Returns the input unchanged when it is not a snapshot URL or already
-    // carries a modifier. Static + public for tests.
+    // carries a modifier. Public for tests.
     static QString archiveRawForm(const QString& snapshotUrl,
                                   const QString& host = archiveSnapshotHost());
-    // The `im_` form for an asset: what the archive holds for `assetUrl` as
-    // captured alongside `snapshotUrl`. The fallback for when the roaster's
-    // own copy of the asset is gone. Empty when snapshotUrl is not a snapshot.
+    // The `im_` form: what the archive holds for `assetUrl` as captured
+    // alongside `snapshotUrl`, for when the roaster's own copy is gone. Empty
+    // when snapshotUrl is not a snapshot.
     static QString archiveAssetForm(const QString& snapshotUrl, const QString& assetUrl,
                                     const QString& host = archiveSnapshotHost());
 
-    // The Wayback host snapshot URLs live on.
     static QString archiveSnapshotHost();
 
     // --- Blob edit helpers (add-bag-detail-editing) ---
-    // Thin QML bridges over the header-only BeanBaseBlob helpers so the bag
-    // editor and MCP bag action=update share ONE merge/revert implementation. Pure
-    // string→string; no instance state.
+    // QML bridges over BeanBaseBlob, so the bag editor and MCP bag
+    // action=update share ONE merge/revert implementation.
     Q_INVOKABLE static QString mergeBeanDetails(const QString& blob, const QVariantMap& edits);
     Q_INVOKABLE static QString mergeEditorDetails(const QString& blob, const QVariantMap& details,
                                                   const QString& roasterName, const QString& coffeeName,
                                                   const QString& roastLevel);
     Q_INVOKABLE static QString revertToCanonical(const QString& blob);
-    // Write `link` and drop the marks describing whatever URL it replaces —
-    // see BeanBaseBlob::setBlobLink for why. A writer that is SETTING the marks
-    // wants blobWithLinkVerdict below instead; between them they are every path
-    // that writes `link`.
+    // Drops the marks describing whatever URL `link` replaces (see
+    // BeanBaseBlob::setBlobLink). A writer SETTING the marks wants
+    // blobWithLinkVerdict instead; between them they are every path that
+    // writes `link`.
     Q_INVOKABLE static QString blobWithLink(const QString& blob, const QString& link);
     // The link check's verdict: `dead` buries the URL, otherwise it stands as
     // checked and alive. Separate from blobWithLink because setBlobLink DROPS
@@ -221,60 +170,50 @@ public:
     // binding over a Q_INVOKABLE alone would not do.
     Q_INVOKABLE static bool linkIsUsable(const QString& blob, const QString& link);
     Q_INVOKABLE static bool blobDiffersFromCanonical(const QString& blob);
-    // Apply AI-extracted page values to a blob: fill empty fields, correct
-    // values that came from Bean Base, never touch a value the user typed. See
-    // BeanBaseBlob::applyExtraction.
-    // `current` carries the caller's own live values where they are not in the
-    // blob yet (the bag editor's form fields); keys absent from it fall back to
-    // the blob. Returns {"blob", "applied", "corrections"}.
+    // Fill empty fields, correct values that came from Bean Base, never touch
+    // a value the user typed (BeanBaseBlob::applyExtraction). `current` carries
+    // live values not yet in the blob (the bag editor's form fields); absent
+    // keys fall back to the blob. Returns {"blob", "applied", "corrections"}.
     Q_INVOKABLE static QVariantMap applyExtraction(const QString& blob,
                                                    const QVariantMap& extracted,
                                                    const QVariantMap& current = {});
 
-    // Fetch a roaster product page and reduce it to plain text for the
-    // "Get info" AI extraction — the same reduction Visualizer's scraper
+    // For the "Get info" AI extraction: the same reduction Visualizer's scraper
     // performs (drop script/style/svg/img, strip tags, squish). Follows
     // redirects; emits pageTextReady/pageTextFailed.
     Q_INVOKABLE QString fetchPageText(const QString& url, qint64 bagId = 0);
     // Ends only the diagnostic narrative when the consumer stops waiting. It
     // deliberately leaves the existing network/cancellation policy in charge.
     Q_INVOKABLE void abandonPageOperation(const QString& operationId);
-    // The HTML -> squished-plain-text reduction. Static + public for tests.
+    // Public for tests.
     static QString extractPageText(const QByteArray& html);
 
-    // The product photo URL in product-page HTML: og:image (property= or name=,
-    // og:image:secure_url variant, either attribute order), else the first
-    // schema.org Product image in JSON-LD. Protocol-relative URLs become https;
-    // empty when absent or not an absolute http(s) URL. Static + public for tests.
+    // og:image (property= or name=, og:image:secure_url variant, either
+    // attribute order), else the first schema.org Product image in JSON-LD.
+    // Protocol-relative URLs become https; empty when absent or not an absolute
+    // http(s) URL. Public for tests.
     static QString extractProductImage(const QByteArray& html);
 
-    // Stage-2 extraction photo (add-recipe-wizard-tea): the model returned
-    // the product photo's URL directly (no og:image on JS-rendered shops).
-    // Downloads it into the same cache the og:image pipeline fills; a cache
-    // hit is left alone. Emits bagImageReady on success like every other path.
+    // Stage-2 extraction photo (add-recipe-wizard-tea): the model returned the
+    // photo's URL directly (no og:image on JS-rendered shops). A cache hit is
+    // left alone.
     Q_INVOKABLE void cacheBagImageFromUrl(const QString& imageKey, const QString& imageUrl);
-    // Same, but REPLACES an existing cache entry. cacheBagImageFromUrl lets a
-    // cache hit win, which is right when warming a bag that has no photo yet
-    // and wrong when the user just changed the product URL — the cached pixels
-    // describe the old page and the stage-2 photo is the only one this shop
-    // will ever yield (an SPA has no og:image to re-scrape). The write itself
-    // is atomic, so the old photo survives until the new bytes land.
+    // REPLACES an existing entry: after a product URL change the cached pixels
+    // describe the old page, and the stage-2 photo is the only one an SPA shop
+    // will ever yield. The write is atomic, so the old photo survives until the
+    // new bytes land.
     Q_INVOKABLE void replaceBagImageFromUrl(const QString& imageKey, const QString& imageUrl);
-    // A photo the user imported (a staged upload file) becomes the bag's photo
-    // under `key`, replacing any cached one. `done` gets "" or a reason
+    // Replaces any cached photo under `key`. `done` gets "" or a reason
     // ("invalidImage", "writeFailed", "invalidRequest"); keepAlive is held until then.
     void storeBagImageFile(const QString& key, const QString& filePath,
                            std::shared_ptr<void> keepAlive,
                            std::function<void(const QString&)> done);
 
-    // Parses the /api/canonical_coffee_bags JSON ({data:[…]}) into entries:
-    // {id, visualizerCanonicalId, source:"visualizer", roasterName (from
-    // canonical_roaster_name), roastName (from name), canonicalRoasterId} plus
-    // the descriptive blob, remapping Visualizer column names onto our blob keys
-    // (roast_level→degree, country→origin, farmer→producer, processing→process,
-    // harvest_time→harvest, tasting_notes→tastingNotes; region/variety/elevation
-    // kept). Empty/null values are dropped. Static + public for tests; degrades
-    // to an empty list on malformed JSON (parsedOk reports parse success).
+    // Parses {data:[…]} into entries: {id, visualizerCanonicalId,
+    // source:"visualizer", roasterName (from canonical_roaster_name), roastName
+    // (from name), canonicalRoasterId} plus the descriptive blob, remapped onto
+    // our blob keys by kAttrMap. Empty/null values are dropped. Public for
+    // tests; an empty list on malformed JSON (parsedOk reports parse success).
     static QVariantList parseCanonicalCoffeeBags(const QByteArray& json, bool* parsedOk = nullptr);
 
 signals:
@@ -284,43 +223,33 @@ signals:
     // that the QML layer maps to a localized string.
     void searchFailed(const QString& query, const QString& status);
 
-    // Best-effort attribute enrichment for a previously selected entry.
     void canonicalDetails(const QString& canonicalId, const QVariantMap& attrs);
 
-    // A bag photo landed in (or already existed in) the file cache.
     void bagImageReady(const QString& canonicalId, const QString& filePath);
-    // "Get info" page fetch (add-bag-detail-editing): the product page's
-    // plain text (tags stripped, whitespace squished, length-capped), ready
-    // for AI extraction. url is echoed back so stale results are discardable.
+    // text is tags stripped, whitespace squished, length-capped. url is echoed
+    // back so stale results are discardable.
     void pageTextReady(const QString& url, const QString& text, const QString& operationId);
     void pageTextFailed(const QString& url, const QString& error, const QString& operationId);
-    // recoverBagLink() ended; `link` is the recovered product URL, empty on a
-    // miss. BagLinkController backfills the stored blob from it.
+    // `link` is empty on a miss.
     void bagLinkRecoveryFinished(const QString& canonicalId, const QString& link);
 
-    // Outcome of validateBagLink(). resolved carries the final URL the stored
-    // link resolved to (following redirects) — equal to the input when nothing
-    // changed, so the consumer can stamp "checked" without a rewrite; dead
-    // fires only after a confirmed 404/410.
+    // `link` equals the input when nothing changed, so the consumer can stamp
+    // "checked" without a rewrite. bagLinkDead fires only after a confirmed 404/410.
     void bagLinkResolved(const QString& canonicalId, const QString& link);
     void bagLinkDead(const QString& canonicalId);
     // Completion includes transient faults that intentionally have no verdict.
     void bagLinkValidationFinished(const QString& canonicalId);
-    // Completion for the explicit lookupArchivedLink() path. An empty
-    // snapshot never changes bag data, but the caller can release its waiter.
+    // An empty snapshot never changes bag data, but the caller can release its waiter.
     void bagArchiveLookupFinished(const QString& canonicalId, const QString& snapshotUrl,
                                   bool answered);
 
-    // The dead link had a capture: `link` is the snapshot URL, which becomes
-    // the bag's link.
+    // `link` is the snapshot URL, which becomes the bag's link.
     void bagLinkArchived(const QString& canonicalId, const QString& link);
 
-    // A probed URL's state settled: "live", "archived", "none", or "unknown"
-    // when the probe reached no verdict. Every probeLinkState() call with a
-    // non-empty URL is answered, since a consumer waiting on this must never
-    // be left waiting; calls made while one probe runs share its answer.
-    // "unknown" is reported as itself rather than as "none", because an
-    // inconclusive probe is not evidence that a page is gone.
+    // Every probeLinkState() call with a non-empty URL is answered, so no
+    // consumer is left waiting; calls made while one probe runs share its
+    // answer. "unknown" (no verdict) is reported as itself rather than as
+    // "none": an inconclusive probe is not evidence that a page is gone.
     void linkStateResolved(const QString& url, const QString& state);
 
 private:
@@ -334,9 +263,7 @@ private:
     // it at a local server.
     static QString s_archiveSnapshotHost;
     void doSendCanonicalSearch(const QString& query);
-    // Shared body of ensureBagImage/refreshBagImage. force=true skips the
-    // cached-file short-circuit and the once-per-session attempt guard, so a
-    // refresh actually re-fetches where an ensure would no-op.
+    // force skips the cached-file short-circuit and the once-per-session guard.
     void startBagImageResolve(const QString& canonicalId, const QString& roastName,
                               const QString& productUrl, bool force);
     void fetchProductPage(const QString& canonicalId, const QString& productUrl);
@@ -376,10 +303,9 @@ private:
     void finishLinkStateProbe(const QString& url, const QString& state);
     void writeBagImage(const QString& key, const QByteArray& bytes);
     static bool writeBagImageFile(const QByteArray& bytes, const QString& dir, const QString& path, bool evict);
-    // fallbackImageUrl is tried whenever the first URL yields nothing usable
-    // (unreachable, empty, oversized, or not a picture) — the archive's own
-    // copy of an asset whose roaster-hosted original is gone. Empty for every
-    // non-archived page, which is the common case.
+    // fallbackImageUrl (the archive's copy of an asset whose roaster original
+    // is gone) is tried when the first URL yields nothing usable. Empty for
+    // every non-archived page.
     void downloadBagImage(const QString& canonicalId, const QString& imageUrl,
                           const QString& fallbackImageUrl = QString());
     QString imageCacheDir() const;
@@ -390,17 +316,16 @@ private:
     QString m_visualizerBaseUrl;
     QString m_archiveBaseUrl;
 
-    // Canonical (Visualizer) debounce state — coalesces type-ahead; see search().
     QTimer m_canonicalDebounceTimer;
     QString m_pendingCanonicalQuery;
     QPointer<QNetworkReply> m_activeCanonicalReply;
-    QString m_activeCanonicalQuery;  // Query of the in-flight canonical reply.
+    QString m_activeCanonicalQuery;
 
-    // Session cache: normalized query -> parsed entries.
+    // Keyed by normalized query.
     QHash<QString, QVariantList> m_canonicalCache;
 
-    // Image cache state: directory override (tests) and the one-attempt-per-
-    // session guards that keep failed resolutions from retrying every view.
+    // Directory override (tests), then the one-attempt-per-session guards that
+    // keep failed resolutions from retrying every view.
     QString m_imageCacheDir;
     QSet<QString> m_imageAttempted;
     QSet<QString> m_linkAttempted;
@@ -419,7 +344,7 @@ private:
         return canonicalId + QLatin1Char('\n') + url.trimmed();
     }
 
-    // Link state per URL, for result ordering. Session-lifetime.
+    // Session-lifetime.
     QHash<QString, QString> m_linkStateByUrl;
     QSet<QString> m_linkStateInFlight;
     QStringList m_linkStateQueued;

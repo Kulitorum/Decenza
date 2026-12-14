@@ -159,7 +159,6 @@ public:
         double validationResidualTdsPct = 0.0; // estimatedTdsPct - measuredTdsPct
 
         bool valid() const { return status == Status::Valid; }
-        // No measurement or calibration caveat applies.
         bool estimateReliable() const
         {
             return valid() && uncertaintyReasons.isEmpty() && calibrationReasons.isEmpty();

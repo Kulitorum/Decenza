@@ -671,7 +671,7 @@ numeric readouts on `DE1Device.pressure` / `.flow` / `.temperature` /
 
 This paragraph used to end "every one of them is interpreted and always will be —
 `DE1Device` is a context property, structurally out of AOT's reach." **That is no
-longer true.** `DE1Device` is a QML singleton (`contextsingletons_qml.h:185-190`)
+longer true.** `DE1Device` is a QML singleton (`contextsingletons_qml.h:169-182`)
 and only **3** skips in the whole tree now mention it, so those readouts are
 compiled rather than structurally excluded.
 

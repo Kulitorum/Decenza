@@ -113,7 +113,7 @@ const QString& bagSelectList() {
 const QString kBagFrom = QStringLiteral(
     " FROM coffee_bags b LEFT JOIN bean_values v ON v.id = b.current_values_id ");
 
-// The bean_values columns, in kCols' order.
+// In kCols' order.
 const QStringList& valueColumnNames() {
     static const QStringList names = []() {
         QStringList n;
@@ -127,9 +127,7 @@ const QStringList& valueColumnNames() {
 
 // Callers see a bag's markers (BeanBaseBlob::markerKeys) inside beanBaseData;
 // storage splits them out on write and merges them back on read, so no marker
-// reaches a bean_values row.
-// `blob` without its markers, and the markers as their own object. A blob that
-// is not a JSON object is left whole: never rebuild what cannot be parsed.
+// reaches a bean_values row. A blob that is not a JSON object is left whole.
 void splitMarkers(const QString& blob, QString* valuesBlob, QString* markers)
 {
     *valuesBlob = blob;
@@ -185,17 +183,13 @@ bool sameBlob(const QString& a, const QString& b)
     return docA.isObject() && docB.isObject() && docA.object() == docB.object();
 }
 
-// camelCase CoffeeBag key -> column descriptor, for the writable columns only
-// (everything but the autoincrement id). Drives updateBagFieldsStatic, which
-// reaches through the descriptor to the column's sql name and its set/bind
-// hooks so update-time value coercion is the SAME logic as insert.
+// camelCase CoffeeBag key -> writable column, so an update coerces values
+// through the same set/bind hooks as an insert.
 const QHash<QString, const BagCol*>& bagColumnForKey() {
     static const auto map = StorageColumns::writableByKey(kCols);
     return map;
 }
 
-// The camelCase keys whose values Visualizer stores on its bean record.
-// Drives touchesVisualizerFields.
 const QSet<QString>& bagVisualizerKeys() {
     static const QSet<QString> keys = []() {
         QSet<QString> s;
@@ -277,7 +271,6 @@ bool sameValues(const CoffeeBag& a, const QString& notesA, const CoffeeBag& b, c
     return true;
 }
 
-// The rows of `bagId`, its current row first, then newest first.
 std::optional<QVector<ValuesRow>> loadValuesRows(QSqlDatabase& db, qint64 bagId, qint64* currentId)
 {
     QSqlQuery q(db);
@@ -679,11 +672,8 @@ CoffeeBagStorage::CoffeeBagStorage(QObject* parent)
 CoffeeBagStorage::~CoffeeBagStorage()
 {
     *m_destroyed = true;
-    // Stop the worker before members vanish. reset() runs ~SerialDbWorker, which
-    // quit()s (discarding queued-but-unstarted tasks) and wait()s for the single
-    // in-flight task to finish its DB work — all while `this` is still alive. The
-    // m_destroyed flag, set just above, suppresses that task's result callback so
-    // it can't touch a half-destroyed object.
+    // Stop the worker while `this` is alive: ~SerialDbWorker discards queued
+    // tasks and waits for the in-flight one, whose callback m_destroyed suppresses.
     m_dbWorker.reset();
 }
 
@@ -745,9 +735,8 @@ void CoffeeBagStorage::requestInventoryWithCompletion(QObject* context,
                                                         InventoryCompletion completion,
                                                         bool finished)
 {
-    // runAsync silently drops the job when storage was never initialized, and a
-    // view gated on "have we loaded yet" would wait forever — the same guard
-    // the create and update requests carry, for the same reason.
+    // runAsync silently drops the job when uninitialized, and the view would
+    // wait forever.
     QPointer<QObject> contextGuard(context);
     if (m_dbPath.isEmpty()) {
         if (completion && contextGuard)
@@ -763,9 +752,8 @@ void CoffeeBagStorage::requestInventoryWithCompletion(QObject* context,
             for (const InventoryBag& entry : inventory)
                 bags->append(entry.toVariantMap(finished, today));
         },
-        // A database that would not open or a query that failed is not an
-        // empty shelf: the view keeps its list and says the read failed,
-        // rather than telling the user they have no bags.
+        // A failed open or query is not an empty shelf: the view keeps its
+        // list and says the read failed.
         [bags, error, contextGuard, completion](bool dbOpened) {
             if (!completion || !contextGuard)
                 return;
@@ -806,10 +794,8 @@ void CoffeeBagStorage::requestBagWithCompletion(qint64 bagId, QObject* context,
             if (bag.isValid())
                 *result = bag.toVariantMap();
         },
-        // An empty bagReady means the row is gone, and SettingsDye clears the
-        // user's selection on it, so a database that would not open or a query
-        // that failed (a column missing after a botched migration) is reported
-        // as a failure instead.
+        // An empty bagReady means the row is gone and SettingsDye clears the
+        // selection, so a failed open or query is reported as a failure instead.
         [bagId, result, error, contextGuard, completion](bool dbOpened) {
             if (!dbOpened || !error->isEmpty()) {
                 if (!dbOpened)
@@ -872,7 +858,6 @@ void CoffeeBagStorage::requestCreateBagWithCompletion(const QVariantMap& bagMap,
             if (*reused)
                 created->insert(QStringLiteral("reused"), true);
         },
-        // Write: emit regardless — *newId is -1 on failure, a terminal status.
         [this, newId, created, failure, reused, applied, contextGuard, completion](bool dbOpened) {
             // A reused bag was updated, and its listeners hear it as an update
             // (active-bag cache, Visualizer push, wake-on-restock).
@@ -1123,11 +1108,8 @@ void CoffeeBagStorage::updateBag(qint64 bagId, const QVariantMap& fields,
                                  QVariantMap expectedEditable)
 {
     QPointer<QObject> contextGuard(context);
-    // Guarantee a terminal bagUpdated even when uninitialized: runAsync drops
-    // the job (no done callback) if m_dbPath is empty, and callers like the MCP
-    // bag_update tool arm a one-shot bagUpdated to send their response — without
-    // this they would hang forever. (A *destroyed shutdown race still drops the
-    // callback, but the app is exiting, so an abandoned response is acceptable.)
+    // A terminal bagUpdated even when uninitialized (runAsync would drop the
+    // job): the MCP bag_update tool waits on it for its response.
     if (m_dbPath.isEmpty()) {
         DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "requestUpdateBag on uninitialized storage, bag" << bagId;
         emit bagUpdateFinished(bagId, false);
@@ -1197,8 +1179,7 @@ void CoffeeBagStorage::updateBag(qint64 bagId, const QVariantMap& fields,
                 *refusal = QStringLiteral("commitFailed");
             }
         },
-        // Write: emit regardless — *success is false on open failure, the
-        // terminal status callers (e.g. the MCP bag_update tool) wait on.
+        // Write: emit regardless — *success is false on open failure.
         [this, bagId, fields, success, refusal, committedBag, contextGuard, completion,
          emitLegacySignals](bool dbOpened) {
             finishBagUpdate(bagId, fields, *success, *refusal, *committedBag, emitLegacySignals);
@@ -1223,11 +1204,8 @@ void CoffeeBagStorage::finishBagUpdate(qint64 bagId, const QVariantMap& fields, 
     if (emitLegacySignals)
         emit bagUpdated(bagId, success, refusal);
     if (!success) {
-        // The dialog has already closed and bagsChanged() is not
-        // emitted, so the card still shows the old value — without
-        // this the user reads that as "I forgot to pick it", retries,
-        // and fails again. Covers every surface: dialog save, the
-        // card's Thaw quick action, the post-shot stamp, MCP and web writes.
+        // The dialog has already closed and the card still shows the old
+        // value, so the user must be told.
         if (emitLegacySignals)
             emit errorOccurred(QStringLiteral("Couldn't save your bean changes — please try again."));
         return;
@@ -1240,10 +1218,7 @@ void CoffeeBagStorage::finishBagUpdate(qint64 bagId, const QVariantMap& fields, 
 
 void CoffeeBagStorage::emitInventoryLifecycle(qint64 bagId, const QVariantMap& fields)
 {
-    // Inventory lifecycle events, whichever surface wrote them (the card's Bag
-    // Finished button funnels through requestMarkEmpty; MCP, web updates and
-    // Visualizer pulls land here too): exit → roll-on-finish, return →
-    // wake-on-restock.
+    // Whichever surface wrote it: exit → roll-on-finish, return → wake-on-restock.
     if (fields.contains(QStringLiteral("inInventory"))) {
         if (fields.value(QStringLiteral("inInventory")).toBool())
             emit bagRestocked(bagId);
@@ -1271,11 +1246,8 @@ void CoffeeBagStorage::requestMarkAiPageSearchedWithCompletion(qint64 bagId, QOb
 void CoffeeBagStorage::requestMarkAiPageSearchedImpl(qint64 bagId, QObject* context,
                                                        BagSimpleCompletion completion)
 {
-    // A one-key patch of the STORED blob, read-modify-write on the worker
-    // thread. The caller (the bag editor) has a working copy that may carry
-    // unsaved edits — a canonical pick or an unlink made while the AI search
-    // was in flight — and persisting that copy would save them behind the
-    // user's back, past a Cancel they are entitled to expect.
+    // Patches the STORED markers, never the editor's working copy, whose
+    // unsaved edits would otherwise be saved past the user's Cancel.
     QPointer<QObject> contextGuard(context);
     if (m_dbPath.isEmpty()) {
         if (completion && contextGuard)
@@ -1552,15 +1524,13 @@ void CoffeeBagStorage::requestDeleteBagImpl(qint64 bagId, QObject* context,
     auto reason = std::make_shared<QString>();
     runAsync("bags_delete",
         [bagId, success, reason](QSqlDatabase& db) {
-            // Recipes linked to the bag become bean-less with the delete.
             DbWriteTxn txn = DbWriteTxn::begin(db, "bag delete");
             if (!txn.ok()) {
                 *reason = QStringLiteral("writeFailed");
                 return;
             }
-            // Bags with linked shots (through any of their bean_values rows)
-            // are history — only Mark as Empty is allowed for them. Delete is
-            // for mistaken creations, and takes the bag's rows with it.
+            // A bag with linked shots (through any bean_values row) is history;
+            // delete is for mistaken creations, and takes the bag's rows with it.
             QSqlQuery countQuery(db);
             countQuery.prepare(QStringLiteral("SELECT COUNT(*) FROM shots s %1 WHERE %2 = :id")
                                    .arg(BagJoin::joins(), BagJoin::col(BagJoin::Field::BagId)));
@@ -1696,9 +1666,8 @@ CoffeeBag CoffeeBagStorage::bagFromQueryRow(const QSqlQuery& query)
 qint64 CoffeeBagStorage::insertBagStatic(QSqlDatabase& db, const CoffeeBag& inBag, const QString& beanNotes)
 {
     // A bag never enters the table claiming a record that names another coffee
-    // — see dropConflictedCanonicalLink. Creation reaches this state in one
-    // screen: pick a near-match in the Bean Base search (which fills the
-    // roaster from the record), type your own roaster over it, save.
+    // (dropConflictedCanonicalLink): picking a near-match in Bean Base search
+    // and typing your own roaster over it reaches that state in one screen.
     CoffeeBag bag = inBag;
     BeanBaseBlob::CanonicalLink link{bag.beanBaseId, bag.beanBaseData};
     if (dropConflictedCanonicalLink({bag.roasterName, bag.coffeeName}, &link)) {
@@ -1809,8 +1778,7 @@ CoffeeBag CoffeeBagStorage::loadBagStatic(QSqlDatabase& db, qint64 bagId, QStrin
         ok = query.exec();
     }
     if (!ok) {
-        // Logged here so no caller can read a failed query as "not found"
-        // silently; callers that act on not-found pass readError.
+        // Logged here so a failed query is never silently "not found".
         const QString error = query.lastError().text();
         DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "bag" << bagId << "unreadable:" << error;
         if (readError)
@@ -1827,9 +1795,6 @@ QVector<InventoryBag> CoffeeBagStorage::loadInventoryStatic(QSqlDatabase& db, bo
 {
     QVector<InventoryBag> bags;
     QSqlQuery query(db);
-    // shot_count subquery feeds the card's single delete-vs-finished action:
-    // a bag nothing references is a mistaken creation (trash); one with
-    // shots is history ("Bag finished").
     if (!query.exec(QStringLiteral("SELECT %1, "
                                    "(SELECT COUNT(*) FROM shots s %3 WHERE %4 = b.id) AS shot_count "
                                    "%5 WHERE b.in_inventory = %2 "
@@ -1842,8 +1807,6 @@ QVector<InventoryBag> CoffeeBagStorage::loadInventoryStatic(QSqlDatabase& db, bo
             *readError = query.lastError().text();
         return bags;
     }
-    // Read shot_count by its alias, not a hardcoded position, so it no longer
-    // silently depends on the bag column count.
     const int shotCountCol = query.record().indexOf("shot_count");
     while (query.next()) {
         InventoryBag entry;
@@ -1884,8 +1847,7 @@ bool CoffeeBagStorage::updateBagFieldsInTransaction(QSqlDatabase& db, qint64 bag
     const QString freeze = fields.take(QStringLiteral("freezeDate")).toString();
     if (userFreeze)
         fields.insert(QStringLiteral("frozenDate"), freeze);
-    // A thaw only means something on a frozen bag, so unfreezing clears it on
-    // every surface (the app's freeze toggle always did).
+    // A thaw only means something on a frozen bag, so unfreezing clears it.
     if (fields.contains(QStringLiteral("frozenDate")) && fields.value(QStringLiteral("frozenDate")).toString().isEmpty())
         fields.insert(QStringLiteral("defrostDate"), QString());
     // The stored row is read only when a check needs it: the kind for a
@@ -1984,10 +1946,6 @@ bool CoffeeBagStorage::updateBagFieldsInTransaction(QSqlDatabase& db, qint64 bag
         }
     }
 
-    // camelCase CoffeeBag key -> column descriptor (writable columns only),
-    // derived from kCols. Only listed keys are updatable. Shot-visible values
-    // go to the bag's current bean_values row through the edit rule; the
-    // markers inside a written blob go to the bag.
     const QHash<QString, const BagCol*>& kColumnFor = bagColumnForKey();
 
     QStringList assignments;
@@ -2004,10 +1962,8 @@ bool CoffeeBagStorage::updateBagFieldsInTransaction(QSqlDatabase& db, qint64 bag
             continue;
         }
         assignments << QString("%1 = ?").arg(QString::fromLatin1(col->sql));
-        // Coerce through the column's own set+bind hooks so update-time value
-        // handling is identical to insert: empty string -> NULL, inInventory ->
-        // 0/1, an unset (0) numeric -> NULL. The round-trip into a throwaway bag
-        // keeps the "is this NULL?" rule in exactly one place (the bind hook).
+        // Round-trip through a scratch bag so the bind hook alone decides NULL,
+        // exactly as on insert.
         CoffeeBag scratch;
         col->set(scratch, it.value());
         values << col->bind(scratch);
@@ -2043,10 +1999,9 @@ bool CoffeeBagStorage::updateBagFieldsInTransaction(QSqlDatabase& db, qint64 bag
     if (!valueChanges.isEmpty() && !editCurrentValues(db, bagId, valueChanges))
         return false;
 
-    // Queueing only schedules a cloud repair; the row is already written, so its
-    // failure must not report the save as failed.
-    // A remote rename can detach a canonical link on the current bag.
-    // It is not evidence of a bad upload on any of the previous shots.
+    // The row is already written, so a failure to queue the repair must not
+    // fail the save. A remote rename that detaches a link is no evidence of a
+    // bad upload, so it queues nothing.
     if (!fromVisualizer && droppedLink && markShotsForBeanRepairStatic(db, bagId) < 0)
         DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "bag" << bagId
                    << "was unlinked and saved, but its shots were not queued for"
@@ -2111,13 +2066,10 @@ bool CoffeeBagStorage::dropConflictedCanonicalLink(const BeanBaseBlob::BagIdenti
 // static
 int CoffeeBagStorage::markShotsForBeanRepairStatic(QSqlDatabase& db, qint64 bagId)
 {
-    // The repair cohort is RECORDED here, at the unlink, not discovered later by
-    // comparing the library against visualizer.coffee. That is deliberate: the
-    // list endpoint OMITS the bean fields (Api::ShotsController#index renders
-    // only {clock, id, updated_at}), so a discovery pass read the missing keys
-    // back as empty strings, took that for a disagreement, and queued all 349
-    // uploaded shots on a real account.
-    // Only shots that were actually uploaded can need repairing.
+    // The repair cohort is RECORDED at the unlink, never discovered by comparing
+    // against visualizer.coffee: its list endpoint omits the bean fields
+    // (Api::ShotsController#index renders only {clock, id, updated_at}), which
+    // read as disagreements and queued all 349 uploaded shots on a real account.
     QSqlQuery query(db);
     query.prepare("UPDATE shots SET bean_repair_pending = 1 "
                   "WHERE bean_values_id IN (SELECT id FROM bean_values WHERE bag_id = :bag) "
@@ -2137,14 +2089,9 @@ int CoffeeBagStorage::markShotsForBeanRepairStatic(QSqlDatabase& db, qint64 bagI
 
 bool CoffeeBagStorage::touchesVisualizerFields(const QVariantMap& fields)
 {
-    // The camelCase keys whose values Visualizer stores on its coffee bag
-    // (the columns flagged visualizer==true in kCols): beanBaseId ->
-    // canonical_coffee_bag_id; beanBaseData -> the descriptive blob
-    // (country/variety/process/tasting/...); roasterName maps to the bag's
-    // roaster_id (re-resolved on rename); inInventory -> archived_at.
-    // Deliberately EXCLUDES the local-only columns (dose/yield/startWeight/
-    // lastUsed and the visualizer_* sync state itself) so a dose/yield stamp
-    // never triggers a network PATCH.
+    // On Visualizer: beanBaseId -> canonical_coffee_bag_id, beanBaseData -> the
+    // descriptive blob, roasterName -> roaster_id (re-resolved on rename),
+    // inInventory -> archived_at.
     const QSet<QString>& kVisualizerKeys = bagVisualizerKeys();
     for (auto it = fields.constBegin(); it != fields.constEnd(); ++it)
         if (kVisualizerKeys.contains(it.key()) || it.key() == QLatin1StringView("beanBaseDataPatch")
@@ -2166,19 +2113,16 @@ bool CoffeeBagStorage::importBagsStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
         }
     }
 
-    // Build the source SELECT tolerantly: a backup from an older version lacks
-    // columns added since, and naming a missing column fails the whole SELECT — so missing ones are
-    // substituted with NULL, keeping bagFromQueryRow's positional read aligned
-    // with kCols while absent fields land on the struct defaults. A source from
-    // before bean values holds them on coffee_bags itself.
+    // An older backup lacks newer columns, and naming one fails the whole
+    // SELECT, so missing ones read as NULL: bagFromQueryRow stays aligned with
+    // kCols and absent fields land on the defaults. A source from before bean
+    // values holds them on coffee_bags itself.
     QSet<QString> srcColumns;
     {
         QSqlQuery info(srcDb);
         if (!info.exec("PRAGMA table_info(coffee_bags)")) {
-            // Must be fatal: an empty column set would substitute NULL for
-            // EVERY column below — the SELECT still succeeds and, in replace
-            // mode, the cleared inventory gets repopulated with nameless
-            // all-NULL bags while this function reports success.
+            // Fatal: an empty column set would import all-NULL bags and, in
+            // replace mode, report success over a wiped inventory.
             DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "failed to read source bag schema:"
                        << info.lastError().text();
             return false;

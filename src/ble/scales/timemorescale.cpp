@@ -6,13 +6,10 @@
 #define TIMEMORE_LOG(msg)  SCALE_LOG("TimemoreScale", msg)
 #define TIMEMORE_WARN(msg) SCALE_WARN("TimemoreScale", msg)
 
-// Timemore Dot/Duo BLE protocol
-// Commands: 8-10 bytes, header A5 5A, variable-length with trailing checksum.
-// Tare command confirmed via HCI snoop of official Timemore app.
-// Init sequence: 6 commands sent after connect to enable HW tare/timer.
-// Notify packets: type 0x01 = weight data, weight at bytes[8-9] big-endian, signed, tenths of gram.
+// Timemore Dot/Duo, from an HCI snoop of the official app. Commands carry a trailing
+// checksum; the init sequence enables hardware tare/timer.
 namespace {
-    // Init commands (sent after connect — official app sends these twice)
+    // The official app sends these twice.
     const QByteArray CMD_INIT[] = {
         QByteArray::fromHex("A55A02130000000000"),
         QByteArray::fromHex("A55A02080000000000"),
@@ -21,13 +18,11 @@ namespace {
         QByteArray::fromHex("A55A02060000000000"),
         QByteArray::fromHex("A55A020C0000000000"),
     };
-    // Tare command (HCI snoop confirmed — official app sends this to zero the scale)
     const QByteArray CMD_TARE = QByteArray::fromHex("A55A030D000200000071");
-    // Timer commands (from HCI snoop)
     const QByteArray CMD_TIMER_START = QByteArray::fromHex("A55A03020001010020");
     const QByteArray CMD_TIMER_STOP  = QByteArray::fromHex("A55A030200010200FFD0");
     const QByteArray CMD_TIMER_RESET = QByteArray::fromHex("A55A030200010300FF81");
-    // Polling / keepalive (official app sends every ~10-15s)
+    // The official app polls every ~10-15s.
     const QByteArray CMD_POLL_1 = QByteArray::fromHex("A55A02080000000000");
     const QByteArray CMD_POLL_2 = QByteArray::fromHex("A55A0308000201000025");
 }
@@ -128,7 +123,6 @@ void TimemoreScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& ser
         TIMEMORE_LOG("Enabling notifications (200ms)");
         m_transport->enableNotifications(Scale::Generic::SERVICE, Scale::Generic::STATUS);
 
-        // Send init sequence after notifications are enabled (official app sends twice)
         QTimer::singleShot(300, this, [this]() {
             sendInitSequence();
         });
@@ -139,17 +133,13 @@ void TimemoreScale::onCharacteristicChanged(const QBluetoothUuid& characteristic
                                             const QByteArray& value) {
     if (characteristicUuid != Scale::Generic::STATUS) return;
 
-    // Timemore packet: header A5 5A, type at [2], weight at [8-9]
     if (value.size() < 10) return;
 
     const uint8_t* d = reinterpret_cast<const uint8_t*>(value.constData());
 
-    // Verify header
     if (d[0] != 0xA5 || d[1] != 0x5A) return;
 
-    // Weight data (type 0x01)
     if (d[2] == 0x01) {
-        // Big-endian signed weight in tenths of gram
         int16_t weightRaw = static_cast<int16_t>((d[8] << 8) | d[9]);
         double weight = weightRaw / 10.0;
         setWeight(weight);
@@ -166,21 +156,19 @@ void TimemoreScale::sendInitSequence() {
     if (!m_transport || !m_characteristicsReady) return;
     TIMEMORE_LOG("Sending init sequence (6 commands × 2 rounds)");
 
-    // Send all 6 init commands twice with delays, using a chained timer approach
     int delay = 0;
     for (int round = 0; round < 2; ++round) {
         for (int i = 0; i < 6; ++i) {
-            QByteArray cmd = CMD_INIT[i]; // copy for lambda capture
+            QByteArray cmd = CMD_INIT[i];
             QTimer::singleShot(delay, this, [this, cmd]() {
                 if (!m_transport || !m_characteristicsReady) return;
                 sendCommand(cmd);
             });
             delay += 150;
         }
-        delay += 300; // gap between rounds
+        delay += 300;
     }
 
-    // Send initial poll after init completes
     QTimer::singleShot(delay + 200, this, [this]() {
         sendKeepAlive();
         TIMEMORE_LOG("Init sequence complete — HW tare/timer should be available");
@@ -188,7 +176,7 @@ void TimemoreScale::sendInitSequence() {
 }
 
 void TimemoreScale::sendKeepAlive() {
-    // Polling pattern from official app — keeps connection alive and enables HW commands
+    // As the official app does: keeps the link alive and HW commands enabled.
     sendCommand(CMD_POLL_1);
     QTimer::singleShot(100, this, [this]() {
         sendCommand(CMD_POLL_2);

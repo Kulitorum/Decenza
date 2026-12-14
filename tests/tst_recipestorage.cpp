@@ -526,7 +526,7 @@ private slots:
     // The `!isDbWorkIdle()` assertion is what gives this test teeth, and it is
     // deterministic rather than a race: the counter is decremented by a ticket
     // whose last holder is the result callback, delivered to the owner thread by
-    // queued connection (SerialDbWorker::roundTripTicket, dbutils.h:347). That
+    // queued connection (SerialDbWorker::roundTripTicket, dbutils.h:354). That
     // callback cannot run until this function returns to the event loop, so the
     // count is still non-zero on the line after the request. Stub the accessor
     // to `return true` and this line fails immediately.

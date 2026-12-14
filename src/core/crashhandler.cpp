@@ -74,7 +74,6 @@ static char s_imageUuid[128] = {0};
 // never calls JNI.
 static char s_deviceLine[192] = {0};
 
-// QML page stack, bottom to top, refreshed on every navigation by setPageStack().
 static char s_pageStack[256] = {0};
 
 #ifdef Q_OS_ANDROID
@@ -98,7 +97,6 @@ static std::atomic_flag s_handlingCrash = ATOMIC_FLAG_INIT;
 static const char* s_handoffNote = nullptr;
 #endif
 
-// Store recent debug messages for context
 static QtMessageHandler s_previousHandler = nullptr;
 
 #if defined(Q_OS_ANDROID) || defined(Q_OS_MACOS) || defined(Q_OS_IOS)
@@ -115,19 +113,16 @@ static const char* moduleBaseName(const char* path)
 
 static void crashMessageHandler(QtMsgType type, const QMessageLogContext& context, const QString& msg)
 {
-    // Store the last few messages for crash context
     QByteArray localMsg = msg.toLocal8Bit();
     strncpy(s_lastDebugMessage, localMsg.constData(), sizeof(s_lastDebugMessage) - 1);
     s_lastDebugMessage[sizeof(s_lastDebugMessage) - 1] = '\0';
 
-    // Call the previous handler
     if (s_previousHandler) {
         s_previousHandler(type, context, msg);
     }
 }
 
 #ifdef Q_OS_ANDROID
-// Android backtrace using _Unwind_Backtrace
 struct BacktraceState {
     void** current;
     void** end;
@@ -248,10 +243,6 @@ static void writeBacktraceToFile(FILE* f)
 // AS-safe) and the rest of this crash handler already relies on far less safe
 // machinery (stdio, demangling).
 //
-// Every outcome writes a distinct marker line: this section exists to explain
-// crashes, so an empty section must be attributable (exec denied vs. logd
-// rotated this pid out vs. capture killed) rather than read as "no entries".
-//
 // THE BUDGET IS THE DESIGN. What bounds the report is not what fits on the
 // device (CrashReportDialog.qml renders the whole thing) — it is that the report
 // is POSTed to api.decenza.coffee, which slices it before opening or commenting
@@ -286,12 +277,11 @@ static void writeBacktraceToFile(FILE* f)
 // insertTombstoneSummary() drops the backtrace instead when the whole overruns
 // and the tombstone holds the whole crashing thread of this same crash.
 //
-// #1745 is what this replaces: a blind `-t 200` unfiltered tail, which returned
-// 41 lines of OTHER THREADS' stacks and not one line of diagnosis. ART emits its
-// abort block at fatal priority — the report's lines read " F rum.decenza_de:" —
-// but so is the per-thread stack dump that follows, so filtering alone would not
-// have fixed it. Taking the HEAD of the filtered stream is what cuts before the
-// thread dump.
+// A blind `-t 200` unfiltered tail returned 41 lines of OTHER THREADS' stacks
+// and no diagnosis (#1745). ART emits its abort block at fatal priority — the
+// report's lines read " F rum.decenza_de:" — but so is the per-thread stack dump
+// that follows, so taking the HEAD of the filtered stream is what cuts before
+// the thread dump.
 //
 // INFERRED, not sourced: that the ref-table dump (the Summary naming the leaked
 // class) precedes the thread dump. What #1745 does establish is that the abort
@@ -304,7 +294,7 @@ static constexpr size_t kFatalCaptureBudget = 4000;
 
 // Why the capture ended. Returned instead of a bare byte count because the
 // caller cannot otherwise tell "logcat had nothing to say" from "logcat never
-// ran", and it was printing a confident "not an ART abort" over both.
+// ran".
 enum class CaptureOutcome {
     Content,      // bytes captured, stream ended on its own
     BudgetHit,    // bytes captured, we stopped at byteBudget
@@ -319,7 +309,6 @@ enum class CaptureOutcome {
     ChildLost,    // waitpid failed (ECHILD) — we killed it, output may be short
     Unknown,      // nothing matched — print the raw status rather than guess
 };
-
 
 // Lines that explain nothing and would spend the budget, counted by kind.
 struct CaptureDropped {
@@ -366,15 +355,10 @@ static CaptureOutcome captureLogcatToFile(FILE* f, bool fatalOnly,
     pid_t child = fork();
     if (child == 0) {
         close(fds[0]);
-        // stdout ONLY. logcat's own stderr must NOT reach the content pipe:
-        // the unfiltered fallback runs only on CaptureOutcome::NoEntries, and
-        // that outcome requires the stream to have produced nothing that
-        // survives uninformativeCaptureCounter(). A device
-        // that rejects these arguments would put logcat's complaint in the
-        // pipe, which counts as captured bytes, yields Content instead of
-        // NoEntries, and skips the fallback — the one path that rescues a
-        // non-ART crash, disabled by the failure of the path it rescues. The
-        // exit status is what attributes such a failure instead.
+        // stdout ONLY. logcat's complaint about rejected arguments would count
+        // as captured bytes, yield Content instead of NoEntries, and skip the
+        // unfiltered fallback — the one path that rescues a non-ART crash. The
+        // exit status attributes such a failure instead.
         if (dup2(fds[1], STDOUT_FILENO) < 0)
             _exit(126);
         const int devNull = open("/dev/null", O_WRONLY);
@@ -409,9 +393,7 @@ static CaptureOutcome captureLogcatToFile(FILE* f, bool fatalOnly,
 
     close(fds[1]);
     // Non-blocking is what makes the deadline below real: a blocking read on a
-    // wedged child would hang the crash handler with no bound at all. So if it
-    // cannot be established, abandon the capture rather than run the loop
-    // without the property it depends on.
+    // wedged child would hang the crash handler with no bound at all.
     if (fcntl(fds[0], F_SETFL, O_NONBLOCK) != 0) {
         close(fds[0]);
         kill(child, SIGKILL);
@@ -475,11 +457,9 @@ static CaptureOutcome captureLogcatToFile(FILE* f, bool fatalOnly,
             break;
         }
 
-        // Reap BEFORE the exit test. On the normal path logcat exits, the pipe
-        // closes, read() returns 0 and we leave immediately — so a waitpid
-        // placed after that test never ran on the path that always happens, and
-        // every successful capture went on to SIGKILL an already-dead child and
-        // sleep 50 ms for it.
+        // Reap BEFORE the exit test: on the normal path read() returns 0 and the
+        // loop exits, so a reap after it would never run, and the already-dead
+        // child would be SIGKILLed and waited 50 ms for.
         pid_t r = waitpid(child, &childStatus, WNOHANG);
         if (r == child) {
             reaped = true;
@@ -516,8 +496,7 @@ static CaptureOutcome captureLogcatToFile(FILE* f, bool fatalOnly,
     }
 
     // A short write makes `written` a lie, and `written` decides both the
-    // marker and whether the fallback runs. The code this replaced compared
-    // lseek() offsets and so actually observed the file; this restores that.
+    // marker and whether the fallback runs.
     if (ferror(f))
         readFailed = true;
 
@@ -602,9 +581,8 @@ static void writeCaptureMarker(FILE* f, CaptureOutcome outcome, size_t bytes,
                 dropped.memMap, dropped.separators);
 }
 
-// ART's own account of why it aborted. Written BEFORE our backtrace, which is
-// deliberate and is the other half of the #1745 fix: when ART aborts, our
-// backtrace names the JNI call that happened to hit the ceiling (a battery poll
+// ART's own account of why it aborted. Written BEFORE our backtrace (#1745):
+// when ART aborts, our backtrace names the JNI call that happened to hit the ceiling (a battery poll
 // in #1408/#1572/#1745) and ART's dump names the actual leak, so on a budget
 // that cuts from the end, ART's dump is what has to go first.
 //
@@ -688,7 +666,6 @@ struct LoadedImage {
     const char* path = nullptr;
 };
 
-// The first load command of header that accept() takes, or nullptr.
 template <typename Accept>
 static const load_command* findLoadCommand(const mach_header_64* header, Accept accept)
 {
@@ -853,7 +830,7 @@ QString CrashHandler::currentBacktrace()
 
 void CrashHandler::writeCrashLog(int signal, const char* signalName, void* faultPc)
 {
-    // Open crash log file (using raw C file I/O - safer in signal handler)
+    // Raw C file I/O: safer in a signal handler.
     FILE* f = fopen(s_crashLogPath, "w");
     if (!f) return;
 
@@ -865,7 +842,6 @@ void CrashHandler::writeCrashLog(int signal, const char* signalName, void* fault
     Q_UNUSED(faultPc);
 #endif
 
-    // Write crash header
     fprintf(f, "%s\n", kReportStart); // log-marker-exempt: crash/abort report writer cannot reenter Qt logging
     fprintf(f, "Signal: %d (%s)\n", signal, signalName); // log-marker-exempt: crash/abort report writer cannot reenter Qt logging
     if (s_buildLine[0] != '\0')
@@ -886,11 +862,10 @@ void CrashHandler::writeCrashLog(int signal, const char* signalName, void* fault
     fprintf(f, "Fault pc: %s\n", faultWhere); // log-marker-exempt: crash/abort report writer cannot reenter Qt logging
 #endif
 
-    // Get current time (basic, signal-safe-ish)
     time_t now = time(nullptr);
     fprintf(f, "Time: %s", ctime(&now));  // ctime adds newline // log-marker-exempt: crash/abort report writer cannot reenter Qt logging
 
-    // Thread info — critical for diagnosing render thread crashes
+    // Critical for diagnosing render-thread crashes.
     char threadName[64] = {0};
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS) || defined(Q_OS_LINUX)
     pthread_getname_np(pthread_self(), threadName, sizeof(threadName));
@@ -905,8 +880,7 @@ void CrashHandler::writeCrashLog(int signal, const char* signalName, void* fault
     // Last debug message, CAPPED. s_lastDebugMessage is char[4096] and holds
     // whatever the last qDebug was — this app logs profile JSON and HTTP bodies,
     // so an unbounded copy can spend most of the 5000-char head slice before the
-    // ART capture below has written a byte, and the report ends up looking
-    // exactly like #1745 again. The first line is the part that has ever been
+    // ART capture below has written a byte (#1745). The first line is the part that has ever been
     // diagnostic (in #1745 it named the screensaver transition count).
     if (s_lastDebugMessage[0] != '\0') {
         constexpr int kLastMessageMax = 512;
@@ -926,7 +900,6 @@ void CrashHandler::writeCrashLog(int signal, const char* signalName, void* fault
     const CaptureOutcome artOutcome = appendArtAbortMessageToFile(f);
 #endif
 
-    // Write backtrace
 #if defined(Q_OS_ANDROID) || defined(Q_OS_LINUX) || defined(Q_OS_WIN) || defined(Q_OS_MACOS) || defined(Q_OS_IOS)
     writeBacktraceToFile(f);
 #else
@@ -981,7 +954,6 @@ void CrashHandler::writeCrashLog(int signal, const char* signalName, void* fault
     }
 }
 
-// Re-raise with the default action (core dump, etc.).
 static void dieWithDefault(int signal)
 {
     std::signal(signal, SIG_DFL);
@@ -1079,7 +1051,6 @@ void CrashHandler::handleSignal(int signal, void* faultPc)
 
 void CrashHandler::install()
 {
-    // Set up crash log path early (before any signals might fire)
     QString dataPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(dataPath);
 
@@ -1087,17 +1058,10 @@ void CrashHandler::install()
     QByteArray pathBytes = logPath.toUtf8();
     strncpy(s_crashLogPath, pathBytes.constData(), sizeof(s_crashLogPath) - 1);
 
-    // Also set up debug.log path for persistent crash logging.
-    //
     // DecenzaPaths::logsDirectory(), not dataPath — they differ on Android, and
-    // getting it wrong made this file a SECOND debug.log that only this class
-    // ever wrote to. WebDebugLogger puts every line of app narrative in
-    // logsDirectory()/debug.log (external storage, so a user can retrieve it);
-    // this used to append crash reports to AppDataLocation/debug.log, whose
-    // entire content was therefore crash reports. That is why the debug tail
-    // submitted with #1745 was one stale report and no narrative — not a
-    // missing filter, the wrong file. logpaths.h:22-26 exists to stop exactly
-    // this second copy quietly falling back to AppDataLocation.
+    // WebDebugLogger puts the app narrative in logsDirectory()/debug.log. Using
+    // dataPath makes a SECOND debug.log holding only crash reports (the debug
+    // tail submitted with #1745). logpaths.h:16-19 keeps the two from diverging.
     QString debugPath = DecenzaPaths::logsDirectory() + "/debug.log";
     QByteArray debugPathBytes = debugPath.toUtf8();
     strncpy(s_debugLogPath, debugPathBytes.constData(), sizeof(s_debugLogPath) - 1);
@@ -1114,10 +1078,8 @@ void CrashHandler::install()
 
     DIAG_DEBUG(APP, "CrashHandler") << "Installing signal handlers, crash log path:" << logPath;
 
-    // Install message handler to capture last debug message
     s_previousHandler = qInstallMessageHandler(crashMessageHandler);
 
-    // Install signal handlers
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
     struct sigaction action {};
     action.sa_sigaction = signalActionHandler;
@@ -1188,7 +1150,6 @@ void CrashHandler::uninstall()
     std::signal(SIGILL, SIG_DFL);
 #endif
 
-    // Restore previous message handler
     if (s_previousHandler) {
         qInstallMessageHandler(s_previousHandler);
         s_previousHandler = nullptr;
@@ -1245,8 +1206,6 @@ QString CrashHandler::getDebugLogTail(qsizetype charBudget)
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
         return QStringLiteral("(debug.log could not be read: %1)").arg(file.errorString());
 
-    // Read all lines, dropping any crash-report block.
-    //
     // This tail is submitted as its own field to answer a question the crash log
     // cannot: what the app was doing before it died. Crash-report text in here
     // answers nothing, because the same text is already submitted as crashLog.
@@ -1412,8 +1371,6 @@ QString CrashHandler::selectCrashNarrative(const QStringList& lines, qsizetype c
         previousWasFrame = isFrame;
     }
 
-    // Priority: the session marker, the last lines, then each level from FATAL
-    // down to DEBUG, newest first within a level.
     QList<qsizetype> order;
     for (qsizetype i = 0; i < n; ++i) {
         if (entries[i].text.startsWith(McpLogFilter::sessionStartMarker()))
@@ -2106,7 +2063,6 @@ CrashHandler::TombstoneSummary CrashHandler::summarizeTombstone(const QByteArray
         out += regs.mid(1) + QLatin1Char('\n');
     }
 
-    // What the rest of the app was doing, one frame each, until the budget runs out.
     QString others;
     for (const TombThread& thread : std::as_const(t.threads)) {
         if (&thread == crashing)

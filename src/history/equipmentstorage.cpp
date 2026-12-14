@@ -28,8 +28,7 @@
 
 namespace {
 
-// The equipment_packages columns (see storagecolumns.h). The calib_* anchor
-// columns are kept out on purpose: see CalibrationAnchors in the header.
+// The calib_* anchor columns are kept out on purpose: see CalibrationAnchors.
 using PkgCol = StorageColumns::Column<EquipmentPackage>;
 #define COL(kind, sqlName, member) StorageColumns::kind<&EquipmentPackage::member>(sqlName, #member)
 
@@ -91,7 +90,7 @@ bool hasCalibrationColumns(QSqlDatabase& db)
     return false;
 }
 
-// Inventory and archived lists share one reader; `where` is a fixed literal.
+// `where` is a fixed literal.
 QVector<EquipmentPackageView> loadPackageViews(QSqlDatabase& db, const char* where);
 
 const char* anchorColumn(const QString& side)
@@ -109,11 +108,8 @@ const char* anchorColumn(const QString& side)
 // ---------------------------------------------------------------------------
 QString EquipmentItem::attrsJson() const
 {
-    // Only the grinder kind carries attrs (burrs). rpmCapable is NOT persisted:
-    // it is a catalog fact re-derived on every read, like a basket's specs — a
-    // stored copy went stale the moment a registry flag was corrected (Varia VS6
-    // shipped with variableRpm unset, and every package created meanwhile kept
-    // "false" until its grinder was edited).
+    // rpmCapable is NOT persisted: it is re-derived on every read, like a basket's
+    // specs, so a registry correction reaches existing packages.
     if (kind != QStringLiteral("grinder"))
         return QStringLiteral("{}");
     QJsonObject obj;
@@ -146,15 +142,12 @@ EquipmentPackage EquipmentPackage::fromVariantMap(const QVariantMap& map)
 QVariantMap EquipmentPackageView::toVariantMap() const
 {
     QVariantMap map = package.toVariantMap();
-    // Resolved grinder identity, flattened for QML cards and MCP.
     map.insert(QStringLiteral("grinderBrand"), grinder.brand);
     map.insert(QStringLiteral("grinderModel"), grinder.model);
     map.insert(QStringLiteral("grinderBurrs"), grinder.burrs);
     map.insert(QStringLiteral("rpmCapable"), grinder.rpmCapable);
-    // Resolved basket identity (empty when the package has no basket) plus its
-    // registry-derived specs. Specs are NOT stored — they are looked up here from
-    // BasketAliases::findEntry, so a curated-DB refinement flows to every package.
-    // A custom (off-registry) basket resolves to identity only (specs omitted).
+    // Specs are looked up, not stored, so a curated-DB refinement flows to every
+    // package.
     map.insert(QStringLiteral("basketBrand"), basket.brand);
     map.insert(QStringLiteral("basketModel"), basket.model);
     if (!basket.brand.isEmpty() || !basket.model.isEmpty()) {
@@ -168,14 +161,8 @@ QVariantMap EquipmentPackageView::toVariantMap() const
             map.insert(QStringLiteral("basketSummary"), BasketAliases::summary(*e));
         }
     }
-    // Resolved puck prep: the canonical flag string lives in the item's `model`
-    // column; reconstruct the individual booleans + the derived distribution from
-    // it (PuckPrep). Emitted only when the package has a puckprep item.
-    // Flags (for the card/info display + the dialog edit prefill) and the canonical
-    // string (for the dialog dedup check + SettingsDye prefill). The derived
-    // `distribution` rollup is NOT emitted here — it's an AI-only signal, computed
-    // for the dialing context (buildCurrentBeanBlock) and the MCP equipment tools,
-    // and deliberately kept out of anything user-visible.
+    // Puck prep's derived `distribution` is deliberately NOT emitted: it is an
+    // AI-only signal, computed for buildCurrentBeanBlock and the MCP equipment tools.
     const QString puckCanon = puckPrep.model;
     if (!puckCanon.isEmpty()) {
         for (const QString& k : PuckPrep::flagKeys())
@@ -202,11 +189,9 @@ EquipmentStorage::EquipmentStorage(QObject* parent)
 EquipmentStorage::~EquipmentStorage()
 {
     *m_destroyed = true;
-    // Stop the worker before members vanish. reset() runs ~SerialDbWorker, which
-    // quit()s (discarding queued-but-unstarted tasks) and wait()s for the single
-    // in-flight task to finish its DB work — all while `this` is still alive. The
-    // m_destroyed flag, set just above, suppresses that task's result callback so
-    // it can't touch a half-destroyed object.
+    // Stop the worker while `this` is still alive: ~SerialDbWorker discards queued
+    // tasks and waits for the in-flight one, whose result callback m_destroyed
+    // suppresses.
     m_dbWorker.reset();
 }
 
@@ -257,9 +242,8 @@ void EquipmentStorage::requestInventoryInternal(QObject* context,
             for (const EquipmentPackageView& entry : inventory)
                 packages->append(entry.toVariantMap());
         },
-        // Keep open failures distinct from a genuine empty inventory. Consumers
-        // can stop loading and report the read error without enabling writes
-        // against an unknown package list.
+        // Keep open failures distinct from a genuine empty inventory, so consumers
+        // do not enable writes against an unknown package list.
         [packages, safeContext, context, callback = std::move(completion)](bool dbOpened) {
             const QString reason = dbOpened ? QString() : QStringLiteral("Could not open equipment database");
             if (callback && context && safeContext)
@@ -455,10 +439,8 @@ void EquipmentStorage::requestUpdatePackageImpl(
     auto success = std::make_shared<bool>(false);
     // Set when the failure has a caller-actionable cause.
     auto failReason = std::make_shared<QString>();
-    // Grinder identity edits honor copy-on-write/merge and may return a DIFFERENT
-    // package id (a fork or a merge target); the result is emitted so the caller
-    // can repoint the active selection. Non-identity fields (e.g. name) apply to
-    // the resulting package.
+    // An identity edit may return a DIFFERENT package id (a fork or a merge
+    // target); non-identity fields (e.g. name) apply to that package.
     auto resultId = std::make_shared<qint64>(packageId);
     runAsync("equip_update",
         [packageId, fields, success, resultId, failReason, expectedName,
@@ -536,18 +518,14 @@ void EquipmentStorage::requestUpdatePackageImpl(
                 *success = true;
                 return;
             }
-            // Active-name uniqueness (block-duplicate-active-names): refuse a RENAME
-            // whose new name duplicates another in-inventory package. Checked before
-            // anything is applied so a rejected rename is a clean no-op.
+            // block-duplicate-active-names, checked before anything is applied so a
+            // rejected rename is a clean no-op.
             //
-            // Gated on the name actually CHANGING, not merely being present in the
-            // patch. Both save paths send `name` on every save, and a blank name is
-            // derived-and-persisted at creation ("{brand} {model}", see
-            // createPackageWithGrinderStatic) — so a plain "contains(name)" test
-            // fired on every edit of any package whose derived name happened to
-            // match another's, permanently disabling Save on BOTH and locking the
-            // user out of editing gear they never named. Pre-existing duplicates are
-            // data the app itself created; this rule is now-and-future only.
+            // Gated on the name CHANGING, not on its presence: both save paths send
+            // `name` on every save, and derived names ("{brand} {model}", see
+            // createPackageWithGrinderStatic) repeat by design, so a presence test
+            // would block Save on gear the user never named. Pre-existing
+            // duplicates stay; this rule is now-and-future only.
             if (fields.contains(QStringLiteral("name"))) {
                 const QString newName = fields.value(QStringLiteral("name")).toString().trimmed();
                 const QString oldName = loadPackageStatic(db, packageId).name.trimmed();
@@ -563,10 +541,6 @@ void EquipmentStorage::requestUpdatePackageImpl(
                     return;
                 }
             }
-            // Identity = grinder (brand/model/burrs) + basket (brand/model) + puck
-            // prep (flag-set). An edit to ANY side runs through the copy-on-write
-            // engine; untouched sides default from the current items so they're
-            // preserved.
             const bool touchesGrinder = fields.contains(QStringLiteral("grinderBrand"))
                 || fields.contains(QStringLiteral("grinderModel"))
                 || fields.contains(QStringLiteral("grinderBurrs"));
@@ -600,8 +574,6 @@ void EquipmentStorage::requestUpdatePackageImpl(
                 }
                 any = true;
             }
-            // Strip identity keys before the package-column update; apply the rest
-            // (e.g. name) to the RESULT package.
             QVariantMap pkgFields = fields;
             pkgFields.remove(QStringLiteral("grinderBrand"));
             pkgFields.remove(QStringLiteral("grinderModel"));
@@ -612,11 +584,8 @@ void EquipmentStorage::requestUpdatePackageImpl(
                 pkgFields.remove(QStringLiteral("puckPrep_") + k);
             if (!pkgFields.isEmpty()) {
                 // NOT `|| any`: a successful identity edit must not mask a failed
-                // rename. That reports a half-applied save as a success — the
-                // same outcome the identity branch above calls the worst of the
-                // three, just in the other order. The identity edit committed in
-                // its own transaction and cannot be undone from here, so the
-                // honest report is failure, with the partial state visible.
+                // rename. The identity edit committed in its own transaction and
+                // cannot be undone from here, so the honest report is failure.
                 const bool fieldsUpdated = updatePackageFieldsStatic(db, *resultId, pkgFields);
                 if (!fieldsUpdated) {
                     EQUIP_WARN_STDERR("Update",
@@ -624,10 +593,8 @@ void EquipmentStorage::requestUpdatePackageImpl(
                                           .arg(*resultId));
                     *success = false;
                     // Report the id the CALLER asked about, as the identity
-                    // branch above does. Leaving the forked id here made the
-                    // ShotServer handler — which filters on `updatedId ==
-                    // packageId` — drop the terminal signal, so the HTTP request
-                    // never got a response at all.
+                    // branch does: the ShotServer handler filters on `updatedId ==
+                    // packageId` and would otherwise never answer the request.
                     *resultId = packageId;
                     // `any` is true here only if the identity edit already
                     // committed, so name which of the two failures this is: the
@@ -691,19 +658,12 @@ void EquipmentStorage::requestDeletePackageWithCompletion(
     auto success = std::make_shared<bool>(false);
     runAsync("equip_delete",
         [packageId, success](QSqlDatabase& db) {
-            // Packages referenced by any shot are history — only Remove
-            // (soft-delete) is allowed. Hard delete is for mistaken creations.
-            // Also block when another package's superseded_by points here: hard-
-            // deleting a fork target would leave that older package with a
-            // dangling lineage pointer (it would render as "older" with no
-            // successor to resolve).
-            //
-            // Recipes count too: recipes.equipment_id is a reference like any
-            // other, and leaving it out let a hard delete strand a recipe on a
-            // package id that no longer existed. The table is only counted when it
-            // exists — RecipeStorage creates it on its own first initialize, and a
-            // missing table would otherwise fail the pre-check and block every
-            // delete.
+            // Hard delete is for mistaken creations; any reference leaves only
+            // Remove (soft-delete): a shot (history), another package's
+            // superseded_by (a dangling lineage pointer), or a recipe. The recipes
+            // table is counted only when it exists — RecipeStorage creates it on
+            // its own first initialize, and a missing table would fail the
+            // pre-check and block every delete.
             const bool hasRecipes = db.tables().contains(QStringLiteral("recipes"));
             const QString countSql = QStringLiteral(
                 "SELECT "
@@ -840,22 +800,15 @@ qint64 EquipmentStorage::createPackageWithGrinderStatic(QSqlDatabase& db, Equipm
                                                         const QString& basketModel,
                                                         const QString& puckPrep)
 {
-    // A fully-empty grinder identity makes this a grinder-less package (e.g. a
-    // basket-only tea setup, add-recipe-wizard-tea): no grinder item row is
-    // inserted, and the display name falls back to the basket identity.
+    // A basket-only tea setup (add-recipe-wizard-tea).
     const bool grinderLess = brand.trimmed().isEmpty() && model.trimmed().isEmpty()
         && burrs.trimmed().isEmpty();
-    // Persist a name at creation so it survives identity edits / copy-on-write
-    // (the id, never the name, is the permanent handle).
-    //
-    // Note this DERIVED name is deliberately not unique, and this function
-    // deliberately carries no uniqueness guard: same-grinder packages that differ
-    // only by basket or puck prep are distinct gear and both derive
-    // "{brand} {model}". Active-name uniqueness (block-duplicate-active-names) is
-    // enforced in createPackageStatic and requestUpdatePackage, and
-    // applies to a name the USER entered or changed. Direct callers here —
-    // migration and device import — reproduce gear the user already owns rather
-    // than accept new input, so they are correctly exempt.
+    // Persisted so it survives identity edits (the id, never the name, is the
+    // permanent handle). Deliberately not unique: same-grinder packages differing
+    // only by basket or puck prep both derive "{brand} {model}".
+    // block-duplicate-active-names applies to user-entered names, in
+    // createPackageStatic and requestUpdatePackage; the direct callers (migration,
+    // device import) reproduce gear the user owns.
     if (pkg.name.trimmed().isEmpty())
         pkg.name = grinderLess
             ? (basketBrand.trimmed() + QLatin1Char(' ') + basketModel.trimmed()).trimmed()
@@ -867,10 +820,8 @@ qint64 EquipmentStorage::createPackageWithGrinderStatic(QSqlDatabase& db, Equipm
         QSqlQuery dp(db);
         dp.prepare("DELETE FROM equipment_packages WHERE id = :id");
         dp.bindValue(":id", packageId);
-        // On the direct (non-transactional) create path a failed cleanup here
-        // would orphan the package row; log it so an incomplete rollback is
-        // visible rather than silent. (In the fork path the outer transaction
-        // rolls it back regardless.)
+        // On the direct (non-transactional) create path a failed cleanup orphans
+        // the package row; the fork path's outer transaction rolls it back anyway.
         if (!dp.exec())
             EQUIP_WARN_STDERR("Create",
                               QString("rollback drop of package %1 failed (possible orphan): %2")
@@ -885,18 +836,14 @@ qint64 EquipmentStorage::createPackageWithGrinderStatic(QSqlDatabase& db, Equipm
         grinder.model = model;
         grinder.burrs = burrs;
         if (insertItemStatic(db, grinder) <= 0) {
-            // A package that ASKED for a grinder but lost the item resolves to a
-            // blank grinder everywhere; don't leave that orphan behind — drop the
-            // just-inserted package row.
+            // A package that ASKED for a grinder but lost the item would resolve
+            // to a blank grinder everywhere.
             dropPackage();
             return -1;
         }
     }
-    // Optional basket item. A failure here is fatal too: a half-built package
-    // (grinder but a dropped basket the caller asked for) would silently lose the
-    // basket identity, so roll the whole package back.
-    // Cleanup used by the optional-item failures below: drop the items then the
-    // package so a partial build never persists.
+    // The optional items are fatal on failure too: a half-built package would
+    // silently lose an identity the caller asked for.
     auto dropAll = [&]() {
         QSqlQuery di(db);
         di.prepare("DELETE FROM equipment_items WHERE package_id = :id");
@@ -919,10 +866,7 @@ qint64 EquipmentStorage::createPackageWithGrinderStatic(QSqlDatabase& db, Equipm
             return -1;
         }
     }
-    // Optional puck-prep item: the canonical flag string lives in the `model`
-    // column (brand empty); empty string = no puck prep. Re-canonicalized so the
-    // stored value is always canonical (the dedup compares it with a plain '=').
-    // Fatal on failure, like the basket, so a requested config is never silently dropped.
+    // Re-canonicalized: the dedup compares it with a plain '='.
     const QString puckCanon = PuckPrep::recanonical(puckPrep);
     if (!puckCanon.isEmpty()) {
         EquipmentItem puck;
@@ -984,7 +928,7 @@ EquipmentItem EquipmentStorage::loadBasketItemStatic(QSqlDatabase& db, qint64 pa
                       .arg(QLatin1String(kItemColumns)));
     query.bindValue(":id", packageId);
     if (!query.exec() || !query.next())
-        return EquipmentItem();  // invalid (id == 0): no basket
+        return EquipmentItem();
     return grinderItemFromQueryRow(query);  // generic item read (kind/brand/model)
 }
 
@@ -996,15 +940,11 @@ bool EquipmentStorage::setBasketItemStatic(QSqlDatabase& db, qint64 packageId,
     const EquipmentItem cur = loadBasketItemStatic(db, packageId);
     const bool wantNone = b.isEmpty() && m.isEmpty();
 
-    // Return contract: true on success OR when no change is needed (the basket is
-    // already in the desired state); false ONLY on a genuine SQL failure. This
-    // distinction matters — a caller inside a transaction (supersedeOrEditStatic's
-    // edit-in-place branch) must roll back on a real write error but must NOT
-    // treat a benign no-op as failure. A successful statement that affects 0 rows
-    // is success, not failure, so we don't gate on numRowsAffected().
+    // A statement affecting 0 rows is success (see header), so numRowsAffected()
+    // is not checked.
     if (wantNone) {
         if (!cur.isValid())
-            return true;  // already has no basket — desired state reached, nothing to do
+            return true;
         QSqlQuery del(db);
         del.prepare("DELETE FROM equipment_items WHERE package_id = :id AND kind = 'basket'");
         del.bindValue(":id", packageId);
@@ -1051,24 +991,21 @@ EquipmentItem EquipmentStorage::loadPuckPrepItemStatic(QSqlDatabase& db, qint64 
                       .arg(QLatin1String(kItemColumns)));
     query.bindValue(":id", packageId);
     if (!query.exec() || !query.next())
-        return EquipmentItem();  // invalid (id == 0): no puck prep
-    return grinderItemFromQueryRow(query);  // generic read; canonical flags in `model`
+        return EquipmentItem();
+    return grinderItemFromQueryRow(query);  // generic item read
 }
 
 bool EquipmentStorage::setPuckPrepItemStatic(QSqlDatabase& db, qint64 packageId,
                                              const QString& puckPrep)
 {
-    // Re-canonicalize so the stored `model` is always canonical regardless of the
-    // caller (the identity dedup compares it with a plain '='), and unknown tokens
-    // are dropped.
+    // The identity dedup compares `model` with a plain '='; this also drops
+    // unknown tokens.
     const QString canon = PuckPrep::recanonical(puckPrep);
     const EquipmentItem cur = loadPuckPrepItemStatic(db, packageId);
 
-    // Same return contract as setBasketItemStatic: true on success/no-op, false
-    // ONLY on a genuine SQL failure (so the edit-in-place caller can roll back).
     if (canon.isEmpty()) {
         if (!cur.isValid())
-            return true;  // already no puck prep — desired state, nothing to do
+            return true;
         QSqlQuery del(db);
         del.prepare("DELETE FROM equipment_items WHERE package_id = :id AND kind = 'puckprep'");
         del.bindValue(":id", packageId);
@@ -1160,8 +1097,7 @@ QVector<EquipmentPackageView> loadPackageViews(QSqlDatabase& db, const char* whe
         views.append(view);
         ids.append(view.package.id);
     }
-    // Resolve each package's grinder + (optional) basket item (inventory is small
-    // — a handful of rows).
+    // Per-package reads: an inventory is a handful of rows.
     for (qsizetype i = 0; i < views.size(); ++i) {
         views[i].grinder = EquipmentStorage::loadGrinderItemStatic(db, ids.at(i));
         views[i].basket = EquipmentStorage::loadBasketItemStatic(db, ids.at(i));
@@ -1229,10 +1165,7 @@ bool EquipmentStorage::updateGrinderItemStatic(QSqlDatabase& db, qint64 packageI
                                                const QString& brand, const QString& model,
                                                const QString& burrs)
 {
-    // Same optional set-semantics + return contract as setBasketItemStatic
-    // (grinder-less packages exist since add-recipe-wizard-tea): empty
-    // identity deletes any existing grinder item, an existing item updates,
-    // a missing one inserts; false ONLY on a genuine SQL failure.
+    // Grinder-less packages exist since add-recipe-wizard-tea.
     const QString b = brand.trimmed();
     const QString m = model.trimmed();
     const QString bu = burrs.trimmed();
@@ -1241,7 +1174,7 @@ bool EquipmentStorage::updateGrinderItemStatic(QSqlDatabase& db, qint64 packageI
 
     if (wantNone) {
         if (!cur.isValid())
-            return true;  // already grinder-less — desired state reached
+            return true;
         QSqlQuery del(db);
         del.prepare("DELETE FROM equipment_items WHERE package_id = :id AND kind = 'grinder'");
         del.bindValue(":id", packageId);
@@ -1298,46 +1231,23 @@ qint64 EquipmentStorage::findPackageByGrinderIdentityStatic(QSqlDatabase& db, co
                                                             bool includeArchived, bool* lookupOk)
 {
     if (lookupOk) *lookupOk = false;
-    // Full-identity match: grinder brand/model/burrs AND the package's basket
-    // brand/model AND its puckprep canonical flag string. EVERY component —
-    // including the grinder, which is optional since grinder-less basket-only
-    // packages (add-recipe-wizard-tea) — is matched via correlated subqueries
-    // anchored on the package row, so a package LACKING a component resolves
-    // to '' and matches an empty argument ("no grinder" / "no basket" / "no
-    // puck prep" are distinct, matchable identity values).
+    // EVERY component (the grinder too, since add-recipe-wizard-tea) is read by a
+    // correlated subquery anchored on the package row, so a package LACKING a
+    // component matches an empty argument. The IFNULLs make a missing row '' rather
+    // than a null QString; a null argument already compares equal to '' in Qt.
     //
-    // The IFNULLs are what keep that true, and they are still load-bearing now
-    // that the comparison moved into C++: a missing row yields SQL NULL, whose
-    // QString is null, and only IFNULL makes it the '' that an omitted argument
-    // compares equal to. On the argument side a null QString already compares
-    // equal to '' in Qt, so it needs nothing — this note used to describe an
-    // IFNULL on binds that no longer exist.
-    // The comparison is done in C++, NOT in SQL, for the same reason
-    // findPackageByNameStatic below does it that way: SQLite's LOWER() folds
-    // ASCII only. This predicate used to compare with LOWER() on both sides,
-    // so an accented brand or model — "Café", "Kaffeemühle" — did not fold, and
-    // the same two packages the NAME gate called duplicates were distinct
-    // identities here. Qt::CaseInsensitive folds the whole range, so the two
-    // now agree. An inventory is tens of rows; scanning it is cheaper than the
-    // bug, and that judgement is already made and written down next door.
+    // Compared in C++, not SQL, as in findPackageByNameStatic: SQLite's LOWER()
+    // folds ASCII only, so "Café" would be a distinct identity here while the name
+    // gate calls it a duplicate. An inventory is tens of rows.
     //
-    // Trimming is the other half and was missing entirely on the stored side.
-    // ShotHistoryStorage::grinderModelMatchSql folds case AND whitespace, so a model
-    // stored as " Niche Zero" was two grinders to this matcher and one to
-    // every query that reads dial history. Forking a package is precisely what
-    // detaches that history — #1713's mechanism — so two matchers disagreeing
-    // about "is this the same grinder?" is the shape of a real defect, not a
-    // tidiness point.
-    //
-    // Widening a match is the safe direction: it can only fold rows that differ
-    // by case or whitespace into one, and nobody distinguishes packages by a
-    // leading space. Puck prep stays an exact compare — canonical flag strings
-    // on both sides, per its own note below.
+    // Both sides are trimmed to agree with ShotHistoryStorage::grinderModelMatchSql,
+    // which folds case AND whitespace: two matchers disagreeing about "is this the
+    // same grinder?" lets a fork detach dial history (#1713). Puck prep stays an
+    // exact compare of canonical strings.
     const auto sameToken = [](const QString& a, const QString& b) {
         return a.trimmed().compare(b.trimmed(), Qt::CaseInsensitive) == 0;
     };
-    // Re-canonicalize the query arg so an unsorted/non-canonical caller still matches
-    // the canonical stored value (the compare is exact, not order-aware).
+    // The compare is exact, so canonicalize the argument like the stored value.
     const QString puckWanted = PuckPrep::recanonical(puckPrep);
 
     QSqlQuery query(db);
@@ -1352,10 +1262,6 @@ qint64 EquipmentStorage::findPackageByGrinderIdentityStatic(QSqlDatabase& db, co
                   "  WHERE b.package_id = p.id AND b.kind = 'basket' ORDER BY b.id LIMIT 1),''), "
                   "IFNULL((SELECT b.model FROM equipment_items b "
                   "  WHERE b.package_id = p.id AND b.kind = 'basket' ORDER BY b.id LIMIT 1),''), "
-                  // Puck-prep identity is the canonical flag string in the puckprep
-                  // item's `model` column. Stored values are always canonical (the
-                  // write path re-canonicalizes), and the bind above is too, so an
-                  // exact compare is a correct full-identity match.
                   "IFNULL((SELECT pp.model FROM equipment_items pp "
                   "  WHERE pp.package_id = p.id AND pp.kind = 'puckprep' ORDER BY pp.id LIMIT 1),'') "
                   "FROM equipment_packages p "
@@ -1392,12 +1298,9 @@ qint64 EquipmentStorage::findPackageByNameStatic(QSqlDatabase& db, const QString
         if (lookupOk) *lookupOk = true;
         return 0;  // A blank name is derived from brand+model and never collides.
     }
-    // The comparison is done in C++, NOT in SQL: SQLite's LOWER() folds ASCII
-    // only, so "Café"/"CAFÉ" would compare unequal here while the QML gate's
-    // JS toLowerCase() (full Unicode) called them equal — the two layers would
-    // disagree for every non-ASCII name. Qt::CaseInsensitive folds the whole
-    // range, so client and storage now agree. An inventory is tens of rows, so
-    // scanning it is cheaper than the bug.
+    // Compared in C++, NOT in SQL: SQLite's LOWER() folds ASCII only, so
+    // "Café"/"CAFÉ" would compare unequal here while the QML gate's JS
+    // toLowerCase() (full Unicode) calls them equal. An inventory is tens of rows.
     QSqlQuery query(db);
     query.prepare("SELECT id, IFNULL(name,'') FROM equipment_packages "
                   "WHERE in_inventory = 1 AND id != :exclude ORDER BY id");
@@ -1467,15 +1370,13 @@ EquipmentMergeResult EquipmentStorage::mergePackagesUnlockedStatic(QSqlDatabase&
     if (!result.error.isEmpty())
         return result;
 
-    // Every table carrying equipment_id lives in this one database (recipes
-    // included — RecipeStorage opens the shot history file). Missing one leaves a
-    // row pointing at the package deleted below, which is exactly the dangling
-    // pointer the delete pre-check refuses to create by hand.
+    // Every table carrying equipment_id lives in this one database (RecipeStorage
+    // opens the shot history file); missing one leaves a row pointing at the
+    // package deleted below.
     //
-    // A table that does not exist yet is skipped rather than failing the merge:
-    // each storage class creates its own table on first initialize, so a merge can
-    // legitimately run before RecipeStorage ever has (and the equipment tests
-    // create only what they exercise). It has no rows to repoint by definition.
+    // A table that does not exist yet is skipped: each storage class creates its
+    // own on first initialize, so a merge can run before RecipeStorage has (and the
+    // equipment tests create only what they exercise). It has no rows to repoint.
     const QStringList presentTables = db.tables();
     auto repoint = [&](const char* table, qint64* moved) -> bool {
         if (!presentTables.contains(QLatin1String(table)))
@@ -1522,15 +1423,11 @@ EquipmentMergeResult EquipmentStorage::mergePackagesUnlockedStatic(QSqlDatabase&
     // The survivor holds the history, so it has to be selectable: clear any
     // supersession pointing at the package about to be deleted, and un-retire it.
     //
-    // Un-retire ONLY when nothing else supersedes it. A target that is retired
-    // because a THIRD package replaced it is still genuinely retired, and
-    // reviving it puts a stale duplicate back in the inventory — with the same
-    // derived name as its own successor, since a fork copies the name. That is
-    // reachable when a retired package is merged: A retired into B, then B
-    // retired into C, and the heal folds A into B. loadInventoryStatic and
-    // findPackageByGrinderIdentityStatic both key on in_inventory alone, so the
-    // zombie would read as live gear to the Equipment page AND become a merge
-    // target for a later identity edit.
+    // Un-retire ONLY when nothing else supersedes it. A target retired by a THIRD
+    // package (A retired into B, B into C, then A folded into B) is still retired;
+    // reviving it would put a duplicate carrying its successor's name in the
+    // inventory, where loadInventoryStatic and findPackageByGrinderIdentityStatic
+    // (both keyed on in_inventory) treat it as live gear and a merge target.
     QSqlQuery revive(db);
     revive.prepare("UPDATE equipment_packages SET "
                    "in_inventory = CASE WHEN superseded_by IS NULL OR superseded_by = :from "
@@ -1582,9 +1479,9 @@ EquipmentMergeResult EquipmentStorage::mergePackagesUnlockedStatic(QSqlDatabase&
         return result;
     }
     result.ok = true;
-    // DEBUG, and worded as staged rather than done: this body writes inside SOMEONE
-    // ELSE'S transaction and has committed nothing. The outcome line belongs to
-    // whoever commits — mergePackagesStatic below.
+    // DEBUG, and worded as staged: this writes inside the caller's transaction and
+    // has committed nothing. The outcome line belongs to whoever commits
+    // (mergePackagesStatic).
     EQUIP_LOG_STDERR("Merge",
                      QString("staged fold of package %1 into %2 - %3 shots, %4 recipes")
                          .arg(sourceId)
@@ -1597,21 +1494,18 @@ EquipmentMergeResult EquipmentStorage::mergePackagesUnlockedStatic(QSqlDatabase&
 bool EquipmentStorage::isEnrichmentOf(const PackageIdentity& before, const PackageIdentity& after)
 {
     // toCaseFolded, not toLower: they are DIFFERENT Unicode tables (CaseFold vs
-    // LowerCase, qtbase/src/corelib/text/qstring.cpp:7218 and :7235) and only the
+    // LowerCase, qtbase/src/corelib/text/qstring.cpp:7211 and :7194) and only the
     // former matches Qt::CaseInsensitive, which is what
-    // findPackageByGrinderIdentityStatic compares with. They agree on the accented
-    // Latin this was written for and disagree elsewhere (Greek final sigma), so
-    // using toLower here while citing that function as precedent was an overclaim.
+    // findPackageByGrinderIdentityStatic compares with. They disagree on e.g. Greek
+    // final sigma.
     const auto norm = [](const QString& s) { return s.trimmed().toCaseFolded(); };
     const auto filledIn = [&norm](const QString& b, const QString& a) {
         return norm(b).isEmpty() || norm(b) == norm(a);
     };
 
-    // A package with no grinder ROW is deliberately grinder-less — a basket-only
-    // tea setup — and the identity model treats "no grinder" as a real, matchable
-    // value. Its shots were pulled with nothing ground, so giving it a grinder is
-    // a genuine change: calling that enrichment would make those shots report a
-    // grinder that never touched them.
+    // "No grinder" is a real, matchable value (a tea setup). Its shots were pulled
+    // with nothing ground: calling a new grinder enrichment would make them report
+    // a grinder that never touched them.
     const bool gainingAGrinder = !before.hasGrinder
         && !(after.grinderBrand.trimmed().isEmpty()
              && after.grinderModel.trimmed().isEmpty()
@@ -1641,10 +1535,8 @@ qint64 EquipmentStorage::supersedeOrEditStatic(QSqlDatabase& db, qint64 packageI
     const EquipmentItem curBasket = loadBasketItemStatic(db, packageId);
     const EquipmentItem curPuck = loadPuckPrepItemStatic(db, packageId);
 
-    // Canonicalize the target puck prep once so the unchanged-check and the merge
-    // lookup compare like-for-like against the (always-canonical) stored value — an
-    // unsorted/non-canonical arg would otherwise read as a change and spuriously
-    // fork. The setter/create below re-canonicalize again (idempotent), harmlessly.
+    // An unsorted/non-canonical arg would otherwise read as a change and spuriously
+    // fork.
     const QString puck = PuckPrep::recanonical(puckPrep);
 
     auto norm = [](const QString& s) { return s.trimmed().toLower(); };
@@ -1655,38 +1547,13 @@ qint64 EquipmentStorage::supersedeOrEditStatic(QSqlDatabase& db, qint64 packageI
         && norm(curBasket.model) == norm(basketModel)
         && curPuck.model == puck;  // both canonical
     if (unchanged)
-        return packageId;  // no identity change
+        return packageId;
 
-    // ENRICHMENT: every component that differs went from EMPTY to a value. The
-    // user is RECORDING gear the package always had (typing in the burrs they
-    // have run forever, naming the basket they always used), not swapping it —
-    // so it is not a new grinder and must not fork. Forking here is what #1713
-    // reported: adding "Lebrew Sweet" to a long-used Eureka retired the package
-    // the whole shot history hangs off, and the app started treating a
-    // years-old grinder as brand new.
-    //
-    // Deliberately asymmetric. empty -> value is enrichment; value -> different
-    // value and value -> empty are real identity changes and still fork. So a
-    // genuine burr SWAP forks as before, as long as the old burrs were named —
-    // and if they were not, the app had nothing to distinguish the two states by
-    // in the first place. Puck prep compares whole canonical strings, so adding
-    // a second technique to an existing one ("wdt" -> "wdt,rdt") is a change,
-    // not enrichment: the puck prep of the earlier shots really was different.
-    //
-    // One absence is NOT missing data: a package with no grinder ITEM at all is
-    // deliberately grinder-less — a basket-only tea setup (add-recipe-wizard-tea)
-    // — and the identity model treats "no grinder" as a real, matchable value
-    // (findPackageByGrinderIdentityStatic matches it as one). Its shots were
-    // pulled with nothing ground, so giving it a grinder is a genuine identity
-    // change and forks; calling that enrichment would make those shots report a
-    // grinder that never touched them. isValid() (id > 0) is what separates "no
-    // row" from "row with blank fields" — the loaders return a default-constructed
-    // item either way.
-    //
-    // This does NOT extend to the basket or the puck prep, and the difference is
-    // physical rather than tidy: there is no espresso pulled without a basket, so
-    // an absent basket is a basket nobody wrote down, exactly like absent burrs.
-    // Tea genuinely has no grinder.
+    // ENRICHMENT (isEnrichmentOf): every component that differs went from EMPTY to
+    // a value. The user is RECORDING gear the package always had, not swapping it,
+    // so it must not fork. Forking here was #1713: adding "Lebrew Sweet" to a
+    // long-used Eureka retired the package the whole shot history hangs off. A
+    // genuine burr swap still forks, as long as the old burrs were named.
     PackageIdentity before;
     before.hasGrinder   = cur.isValid();
     before.grinderBrand = cur.brand;
@@ -1697,11 +1564,9 @@ qint64 EquipmentStorage::supersedeOrEditStatic(QSqlDatabase& db, qint64 packageI
     before.puckPrep     = curPuck.model;
 
     PackageIdentity after;
-    // The TRUTH, not a convenient constant. Clearing all three grinder fields
-    // deletes the row (updateGrinderItemStatic), so the post-edit package really is
-    // grinder-less. isEnrichmentOf reads only before.hasGrinder today, which is the
-    // only reason a wrong value here would not bite — and it would, the day someone
-    // adds the symmetric "losing a grinder is a change" term.
+    // Clearing all three grinder fields deletes the row (updateGrinderItemStatic),
+    // so the post-edit package really is grinder-less. isEnrichmentOf reads only
+    // before.hasGrinder today; this matters once a "losing a grinder" term exists.
     after.hasGrinder   = !(brand.trimmed().isEmpty() && model.trimmed().isEmpty()
                            && burrs.trimmed().isEmpty());
     after.grinderBrand = brand;
@@ -1752,13 +1617,10 @@ qint64 EquipmentStorage::supersedeOrEditStatic(QSqlDatabase& db, qint64 packageI
     };
 
     // The whole identity edit must be atomic — a partial commit could repoint
-    // recipes without retiring the old package (a duplicate live package). Wrap in
-    // a transaction and roll back on any failure.
+    // recipes without retiring the old package (a duplicate live package).
     //
-    // Failure returns -1, NOT packageId. Both are "the package still has its old
-    // identity", but packageId is also what a successful edit-in-place returns,
-    // and callers only have `> 0` to test — so returning it reported every failure
-    // as a save, closed the editor, and dropped the user's change silently.
+    // Failure returns -1, NOT packageId: packageId is also what a successful
+    // edit-in-place returns, and callers only have `> 0` to test.
     //
     // Reads (findPackageByGrinderIdentityStatic) before it writes, so it takes
     // the write lock up front — see DbWriteTxn.
@@ -1773,10 +1635,9 @@ qint64 EquipmentStorage::supersedeOrEditStatic(QSqlDatabase& db, qint64 packageI
             return -1;
         }
     }
-    // This method owns the transaction for native callers. A preconditioned HTTP
-    // edit may supply an outer transaction so its snapshot check, identity fork,
-    // and remaining package fields commit together; in that case the caller owns
-    // rollback and commit.
+    // A preconditioned HTTP edit supplies an outer transaction so its snapshot
+    // check, identity fork and remaining fields commit together; the caller then
+    // owns rollback and commit.
     auto done = [&](qint64 result) -> qint64 {
         if (ownedTransaction && !ownedTransaction->commit()) {
             EQUIP_WARN_STDERR("Identity",
@@ -1800,16 +1661,10 @@ qint64 EquipmentStorage::supersedeOrEditStatic(QSqlDatabase& db, qint64 packageI
         if (!repointLiveRefs(packageId, mergeTarget))
             return -1;
         if (shotCount() == 0) {
-            // Inherit the lineage before the row goes: an older package may have
-            // been superseded BY this one, and hard-deleting it would leave that
-            // package pointing at an id that no longer exists — it would render
-            // as "older" with no successor to resolve. requestDeletePackageWithCompletion
-            // refuses the delete outright for this reason; here the merge target
-            // is the natural successor, so re-point rather than refuse.
-            //
-            // Found by merging a package that was itself a fork target, on a live
-            // database: the check `superseded_by NOT IN (SELECT id FROM
-            // equipment_packages)` came back non-empty afterwards.
+            // Inherit the lineage before the row goes: an older package superseded
+            // BY this one would otherwise point at a deleted id.
+            // requestDeletePackageWithCompletion refuses for this reason; here the
+            // merge target is the natural successor, so re-point rather than refuse.
             QSqlQuery lineage(db);
             lineage.prepare("UPDATE equipment_packages SET superseded_by = :target, "
                             "updated_at = strftime('%s','now') WHERE superseded_by = :source");
@@ -1848,21 +1703,13 @@ qint64 EquipmentStorage::supersedeOrEditStatic(QSqlDatabase& db, qint64 packageI
     if (enrichment || shotCount() == 0) {
         if (!updateGrinderItemStatic(db, packageId, brand, model, burrs))
             return -1;
-        // A false return is a genuine SQL failure (a no-op returns true), so roll
-        // back rather than commit a half-applied identity — these edits run inside
-        // the transaction opened above.
         if (!setBasketItemStatic(db, packageId, basketBrand, basketModel))
             return -1;
         if (!setPuckPrepItemStatic(db, packageId, puck))
             return -1;
-        // Logged only once the commit has actually landed. done() rolls back and
-        // returns -1 on a failed commit, and a line that states an outcome the
-        // database then discarded is worse than no line — it is the "report a
-        // transition that did not happen" failure mode LOGGING.md names.
-        //
-        // Which of the two reasons applies is the whole question when a user asks
-        // why their grinder did (or did not) turn into a new one, so the line says
-        // it rather than leaving the reader to infer it from the shot count.
+        // Logged only once the commit has landed (done() returns -1 on a failed
+        // one; see LOGGING.md), and naming which reason applied: that is the
+        // question when a user asks why their grinder did not become a new one.
         const qint64 editedId = done(packageId);
         if (editedId > 0 && ownedTransaction)
             EQUIP_INFO_STDERR("Identity",
@@ -1873,7 +1720,6 @@ qint64 EquipmentStorage::supersedeOrEditStatic(QSqlDatabase& db, qint64 packageI
         return editedId;
     }
 
-    // Used package: fork (copy name + last dial), repoint recipes, retire the old.
     const EquipmentPackage old = loadPackageStatic(db, packageId);
     EquipmentPackage np;
     np.name = old.name;
@@ -1883,27 +1729,21 @@ qint64 EquipmentStorage::supersedeOrEditStatic(QSqlDatabase& db, qint64 packageI
     const qint64 newId = createPackageWithGrinderStatic(db, np, brand, model, burrs,
                                                         basketBrand, basketModel, puck);
     if (newId <= 0)
-        return -1;  // fork failed; leave as-is
+        return -1;
     if (!repointLiveRefs(packageId, newId))
         return -1;
     if (!softDelete(packageId, newId))
         return -1;
     // The fork is the event that detaches history — grinder calibration matches on
     // model AND burrs, dial-in grouping keys on equipment_id — so it is logged at
-    // INFO with both ids and what actually changed. Without this line, "the app
-    // thinks I have a new grinder" (#1713) leaves no trace at all in a submitted
-    // log; with it, one [Equipment] search answers the question.
+    // INFO with both ids and what changed: "the app thinks I have a new grinder"
+    // (#1713) is then one [Equipment] search in a submitted log.
     const qint64 forkedId = done(newId);
     if (forkedId > 0 && ownedTransaction) {
-        // ONE multi-arg call, not a chain. Six of these values are free text the
-        // user typed, and chained .arg() fills the lowest-numbered placeholder
-        // remaining ANYWHERE in the string — including inside text a previous
-        // .arg() just substituted. A burrs field containing a literal "%7" would
-        // therefore capture the model, corrupting exactly the before/after
-        // comparison this line exists to record. The multi-arg overload computes
-        // every replacement from the original template in one pass, so a % in a
-        // value is inert. (The ids go through QString::number because that
-        // overload takes QStrings.)
+        // ONE multi-arg call, not a chain: chained .arg() also substitutes into
+        // text a previous .arg() inserted, so a user-typed burrs value containing
+        // "%7" would capture the model. The multi-arg overload replaces from the
+        // original template in one pass (and takes only QStrings).
         EQUIP_INFO_STDERR("Identity",
                           QString("package %1 identity CHANGED - forked to package %2 "
                                   "(grinder \"%3 %4\" burrs \"%5\" -> \"%6 %7\" burrs \"%8\"); "
@@ -1917,8 +1757,6 @@ qint64 EquipmentStorage::supersedeOrEditStatic(QSqlDatabase& db, qint64 packageI
 
 bool EquipmentStorage::deriveRpmCapable(const QString& brand, const QString& model)
 {
-    // Registry match → its variableRpm flag; custom grinder (no match) → true,
-    // so the rpm field shows. (Honors "grinder not in the table → show rpm".)
     const GrinderAliases::GrinderEntry* entry = GrinderAliases::findEntry(brand, model);
     return entry ? entry->variableRpm : true;
 }
@@ -1927,8 +1765,7 @@ bool EquipmentStorage::importEquipmentStatic(QSqlDatabase& srcDb, QSqlDatabase& 
                                              QHash<qint64, qint64>& outIdMap)
 {
     if (!merge) {
-        // Replace mode: clear dest equipment first (items before packages — no
-        // FK cascade on these tables).
+        // Items before packages: no FK cascade on these tables.
         QSqlQuery clr(destDb);
         if (!clr.exec("DELETE FROM equipment_items") || !clr.exec("DELETE FROM equipment_packages")) {
             EQUIP_WARN_STDERR("Import",
@@ -1959,7 +1796,6 @@ bool EquipmentStorage::importEquipmentStatic(QSqlDatabase& srcDb, QSqlDatabase& 
         if (srcPkg.supersededBy > 0)
             srcSupersededBy.insert(srcPkg.id, srcPkg.supersededBy);
 
-        // Load the source grinder + basket items (for full-identity merge dedup).
         EquipmentItem srcGrinder;
         {
             QSqlQuery gi(srcDb);
@@ -1972,10 +1808,8 @@ bool EquipmentStorage::importEquipmentStatic(QSqlDatabase& srcDb, QSqlDatabase& 
         EquipmentItem srcBasket = loadBasketItemStatic(srcDb, srcPkg.id);
         EquipmentItem srcPuck = loadPuckPrepItemStatic(srcDb, srcPkg.id);
 
-        // Merge dedup: an IN-INVENTORY source package whose FULL identity (grinder
-        // + basket + puck prep) already exists in dest maps to that package — no
-        // duplicate. Superseded (historical) packages always import as new rows so
-        // their shots keep a distinct lineage.
+        // Superseded (historical) packages always import as new rows so their
+        // shots keep a distinct lineage.
         qint64 destId = -1;
         if (merge && srcPkg.inInventory
             && !(srcGrinder.brand.isEmpty() && srcGrinder.model.isEmpty())) {
@@ -1993,12 +1827,10 @@ bool EquipmentStorage::importEquipmentStatic(QSqlDatabase& srcDb, QSqlDatabase& 
             destId = insertPackageStatic(destDb, destPkg);
             if (destId < 0)
                 return false;
-            // Copy the package's items (grinder today; future kinds ride along
-            // unchanged because the loop is kind-agnostic). A failed items SELECT
-            // is fatal, not best-effort: the package row already exists, so
-            // skipping the items would leave an orphan package with no grinder
-            // item — the exact blank-grinder corruption createPackageWithGrinderStatic
-            // deletes a package to avoid. Fail so the caller rolls back the import.
+            // Copy the package's items (the loop is kind-agnostic). A failed items
+            // SELECT is fatal: the package row already exists, and skipping its
+            // items leaves the blank-grinder package createPackageWithGrinderStatic
+            // deletes to avoid. Fail so the caller rolls back the import.
             QSqlQuery srcItems(srcDb);
             srcItems.prepare(QString("SELECT %1 FROM equipment_items WHERE package_id = :id").arg(kItemColumns));
             srcItems.bindValue(":id", srcPkg.id);
@@ -2012,7 +1844,7 @@ bool EquipmentStorage::importEquipmentStatic(QSqlDatabase& srcDb, QSqlDatabase& 
             while (srcItems.next()) {
                 EquipmentItem item = grinderItemFromQueryRow(srcItems);
                 item.packageId = destId;
-                if (insertItemStatic(destDb, item) <= 0)  // consistent with the create path
+                if (insertItemStatic(destDb, item) <= 0)
                     return false;
             }
             newlyInsertedSrcIds.insert(srcPkg.id);
@@ -2034,9 +1866,8 @@ bool EquipmentStorage::importEquipmentStatic(QSqlDatabase& srcDb, QSqlDatabase& 
         upd.bindValue(":by", destTarget > 0 ? QVariant(destTarget) : QVariant());
         upd.bindValue(":id", destId);
         if (!upd.exec()) {
-            // Fail rather than silently drop the lineage pointer: a swallowed
-            // failure leaves superseded_by NULL, so a forked-from package renders
-            // as "retired" instead of "older". Propagate so the caller rolls back.
+            // A dropped lineage pointer renders a forked-from package as
+            // "retired" instead of "older", so fail and let the caller roll back.
             EQUIP_WARN_STDERR("Import",
                               QString("import superseded_by remap failed for package %1 -> target %2 : %3")
                                   .arg(destId)
@@ -2046,9 +1877,6 @@ bool EquipmentStorage::importEquipmentStatic(QSqlDatabase& srcDb, QSqlDatabase& 
         }
     }
 
-    // Summary mirrors CoffeeBagStorage's bag-import log so device-transfer issues
-    // are traceable: how many source packages imported as new rows vs merged into
-    // an existing dest package by grinder identity.
     const qsizetype merged = outIdMap.size() - newlyInsertedSrcIds.size();
     EQUIP_INFO_STDERR("Import",
                       QString("equipment import - %1 packages imported, %2 merged into existing, %3 superseded_by pointers remapped")

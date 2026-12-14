@@ -17,7 +17,7 @@ namespace RemoteWebRoute {
 // Secure, Path=/ and no Domain attribute (RFC 6265bis §4.1.3.2).
 inline constexpr char kAdmissionCookie[] = "__Host-decenza_remote";
 inline constexpr char kEntryPrefix[] = "/web/";
-// Admission lifetime; the same as an authenticator session (ShotServer).
+// The same as an authenticator session (ShotServer).
 inline constexpr int kAdmissionLifetimeDays = 90;
 
 inline QString pathOnly(const QString& rawPath)
@@ -64,7 +64,6 @@ inline bool isAllowedPath(const QString& rawPath)
     return !ShotServerWebRoute::iconResource(path).isEmpty();
 }
 
-// The admission cookie's value from a request's header block, or empty.
 inline QString admissionId(const QByteArray& headerBlock)
 {
     const QString name = QLatin1String(kAdmissionCookie) + QLatin1Char('=');

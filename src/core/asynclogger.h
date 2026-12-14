@@ -35,9 +35,7 @@ private:
         QString message;
     };
 
-    // Writer thread drains ring buffer to platform output (logcat/stderr).
-    // Subclasses QThread with run() override instead of using moveToThread,
-    // because the writer loop blocks and doesn't need an event loop.
+    // run() override rather than moveToThread: the writer loop blocks and needs no event loop.
     class WriterThread : public QThread {
     public:
         explicit WriterThread(AsyncLogger* logger) : m_logger(logger) {

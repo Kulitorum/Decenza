@@ -25,7 +25,6 @@ void SettingsAutoWake::setAutoWakeEnabled(bool enabled) {
 QVariantList SettingsAutoWake::autoWakeSchedule() const {
     QByteArray data = m_settings.value("autoWake/schedule").toByteArray();
     if (data.isEmpty()) {
-        // Return default schedule: all days disabled, 07:00
         QVariantList defaultSchedule;
         for (int i = 0; i < 7; ++i) {
             QVariantMap day;

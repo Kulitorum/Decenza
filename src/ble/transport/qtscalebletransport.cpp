@@ -14,14 +14,11 @@
 #include <QJniObject>
 #endif
 
-// Helper macro for consistent logging
 #define QT_TRANSPORT_LOG(msg) log(msg)
 
-// Strong, grep-able advisory emitted at every site where OBSERVE mode
-// suppresses the dual-HIGH mitigation (would-backoff events, and connect-time
-// override of a persisted BALANCED latch). Field debug logs are usually read
-// long after the mode was set — the reader must see, at the failure line
-// itself, that a fix exists and how to re-enable it (#1519 follow-up).
+// Emitted at every site where OBSERVE mode suppresses the dual-HIGH mitigation.
+// Field logs are read long after the mode was set, so the reader must see at the
+// failure line itself that a fix exists and how to re-enable it (#1519 follow-up).
 static QString observeModeAdvisory() {
     return QStringLiteral(
         "[observe] *** ADVISORY: connection-priority backoff is in OBSERVE "
@@ -40,7 +37,7 @@ static QString observeModeAdvisory() {
 QtScaleBleTransport::QtScaleBleTransport(QObject* parent, BleGattQueue* queue)
     : ScaleBleTransport(parent, queue)
 {
-    m_clock.start();  // monotonic source for the connection-priority window
+    m_clock.start();
 }
 
 int64_t QtScaleBleTransport::nowMs() {
@@ -52,9 +49,8 @@ void QtScaleBleTransport::log(const QString& message) {
 }
 
 void QtScaleBleTransport::warn(const QString& message) {
-    // WARN so these stand out in a user-submitted debug.log, under the marker of
-    // whatever the link serves (setLinkRole). Anything that reaches the user through
-    // error() must be findable in the log they send in (#1586).
+    // Anything that reaches the user through error() must be findable in the log
+    // they send in (#1586).
     logLine("BLE QtTransport", message, LineLevel::Warn);
 }
 
@@ -63,7 +59,6 @@ QtScaleBleTransport::~QtScaleBleTransport() {
 }
 
 void QtScaleBleTransport::connectToDevice(const QString& address, const QString& name) {
-    // Create device info from address - works on Android/desktop, not on iOS
     QT_TRANSPORT_LOG(QString("connectToDevice by address: %1 (%2)").arg(name, address));
     QBluetoothDeviceInfo deviceInfo(QBluetoothAddress(address), name, 0);
     connectToDevice(deviceInfo);
@@ -72,13 +67,11 @@ void QtScaleBleTransport::connectToDevice(const QString& address, const QString&
 void QtScaleBleTransport::connectToDevice(const QBluetoothDeviceInfo& device) {
     const QString deviceId = getDeviceIdentifier(device);
 
-    // Diagnostic logging - detect duplicate connect calls
     QT_TRANSPORT_LOG(QString("connectToDevice() called for %1 (%2). controller=%3 state=%4")
         .arg(device.name(), deviceId)
         .arg(m_controller ? "yes" : "no")
         .arg(m_controller ? static_cast<int>(m_controller->state()) : -1));
 
-    // Debounce: ignore duplicate connect attempts to the same device while busy
     if (m_controller) {
         const auto st = m_controller->state();
         const bool busy = (st == QLowEnergyController::ConnectingState ||
@@ -100,7 +93,6 @@ void QtScaleBleTransport::connectToDevice(const QBluetoothDeviceInfo& device) {
 
     QT_TRANSPORT_LOG(QString("Connecting to %1 (%2)").arg(m_deviceName, deviceId));
 
-    // Use the full device info - this is required for iOS where address is not available
     m_controller = QLowEnergyController::createCentral(device, this);
 
     if (!m_controller) {
@@ -109,8 +101,6 @@ void QtScaleBleTransport::connectToDevice(const QBluetoothDeviceInfo& device) {
         return;
     }
 
-    // Use Qt::QueuedConnection for all BLE signals - fixes iOS CoreBluetooth threading issues
-    // where callbacks arrive on CoreBluetooth thread and cause re-entrancy problems
     auto qc = Qt::QueuedConnection;
 
     connect(m_controller, &QLowEnergyController::connected,
@@ -123,7 +113,6 @@ void QtScaleBleTransport::connectToDevice(const QBluetoothDeviceInfo& device) {
             this, &QtScaleBleTransport::onServiceDiscovered, qc);
     connect(m_controller, &QLowEnergyController::discoveryFinished,
             this, &QtScaleBleTransport::onServiceDiscoveryFinished, qc);
-    // Log all state changes for debugging - also use QueuedConnection
     connect(m_controller, &QLowEnergyController::stateChanged, this, [this](QLowEnergyController::ControllerState state) {
         QString stateName;
         switch (state) {
@@ -143,12 +132,10 @@ void QtScaleBleTransport::connectToDevice(const QBluetoothDeviceInfo& device) {
 }
 
 void QtScaleBleTransport::disconnectFromDevice() {
-    // Before the objects go: release the slot and drop our queued operations, so
-    // nothing is issued against a service or controller that is about to be
+    // First, so nothing is issued against a service or controller about to be
     // deleted, and no other device waits on work that will never run.
     releaseGattQueue();
 
-    // Clean up services
     for (auto* service : m_services) {
         service->disconnect();
         service->deleteLater();
@@ -157,16 +144,10 @@ void QtScaleBleTransport::disconnectFromDevice() {
 
     if (m_controller) {
         m_controller->disconnect();
-        // ConnectingState belongs here too. A controller deleted while still
-        // Connecting never asks the platform to stop, so the connection attempt
-        // it started stays outstanding — on Android until the stack's own ~30 s
-        // supervision timeout — and every retry in that window is rejected as a
-        // duplicate connect to a device the platform still considers busy. That
-        // is the shape of the #1810 reporter's symptom: a connect held ~30 s
-        // while the app believed it had already torn it down.
-        //
-        // DiscoveredState likewise: service discovery having finished does not
-        // make the link any less connected.
+        // Includes ConnectingState: a controller deleted while Connecting never
+        // asks the platform to stop, so on Android the attempt stays outstanding
+        // until the stack's ~30 s supervision timeout and every retry is rejected
+        // as a duplicate (#1810).
         const auto state = m_controller->state();
         if (state != QLowEnergyController::UnconnectedState &&
             state != QLowEnergyController::ClosingState) {
@@ -183,11 +164,9 @@ void QtScaleBleTransport::disconnectFromDevice() {
 }
 
 void QtScaleBleTransport::discoverServices() {
-    // Queued like any other GATT operation. Discovery is not a read or a write,
-    // but it occupies the same stack, and in the #1819 capture it was a scale
-    // in discovery that the DE1's rejected CCCD writes ran against. A null key:
-    // service discovery targets no characteristic, and its completion
-    // (discoveryFinished) names none either.
+    // Queued: discovery occupies the same stack, and in the #1819 capture the
+    // DE1's rejected CCCD writes ran against a scale in discovery. Null key:
+    // discoveryFinished names no characteristic.
     submitGattOperation(QBluetoothUuid(), gattLabel("discover services"),
                         [this]() {
         if (m_controller &&
@@ -218,15 +197,9 @@ void QtScaleBleTransport::discoverCharacteristics(const QBluetoothUuid& serviceU
         QT_TRANSPORT_LOG(QString("Service object created, state: %1").arg(static_cast<int>(service->state())));
 
         // discoverDetails() returns SILENTLY unless the service is in
-        // RemoteService state (qlowenergyservice.cpp:585-586) — no signal, no
-        // error. getOrCreateService() hands back the cached, already-discovered
-        // object, so a repeat call for the same service used to be a harmless
-        // no-op and is now an operation nothing can ever complete: it holds the
-        // process-wide slot for the full 20 s discovery clock, blocking the DE1
-        // and every other device.
-        //
-        // This is the same guard the CoreBluetooth transport carries for its own
-        // dedupe (charsDiscoveredForService); the Qt side had none.
+        // RemoteService state (qlowenergyservice.cpp:585-586). getOrCreateService()
+        // returns the cached object, so a repeat call would issue nothing and hold
+        // the process-wide slot for the full 20 s discovery clock.
         if (service->state() == QLowEnergyService::RemoteServiceDiscovered) {
             QT_TRANSPORT_LOG(QStringLiteral("Characteristics already discovered — completing without re-issuing"));
             completeGattOperation(serviceUuid);
@@ -245,7 +218,7 @@ void QtScaleBleTransport::discoverCharacteristics(const QBluetoothUuid& serviceU
         QT_TRANSPORT_LOG(QString("Calling discoverDetails(FullDiscovery) for %1 [iOS]").arg(serviceUuid.toString()));
         service->discoverDetails(QLowEnergyService::FullDiscovery);
 #else
-        // Other platforms: SkipValueDiscovery works fine and is faster
+        // SkipValueDiscovery is faster.
         QT_TRANSPORT_LOG(QString("Calling discoverDetails(SkipValueDiscovery) for %1").arg(serviceUuid.toString()));
         service->discoverDetails(QLowEnergyService::SkipValueDiscovery);
 #endif
@@ -287,21 +260,16 @@ void QtScaleBleTransport::enableNotifications(const QBluetoothUuid& serviceUuid,
             return;
         }
 
-        // Expected to fire once per characteristic per session. If it appears more often,
-        // something is re-enabling notifications and we want to see it in the log.
+        // Expected once per characteristic per session; more means something re-enables.
         QT_TRANSPORT_LOG(QString("write CCCD enable %1").arg(characteristicUuid.toString().mid(1, 8)));
 
-        // Reached the radio. See the signal's declaration for why a driver
-        // waiting on notifications must time from here and not from submit.
         emit notificationsIssued(characteristicUuid);
         service->writeDescriptor(cccd, QByteArray::fromHex("0100"));
     });
 
-    // Emitted without waiting for the CCCD ACK: some scales (Bookoo) reject the
-    // write and notify anyway, and the Nordic library reported success regardless.
-    // But after the CCCD write is queued, so a write the driver sends in response
-    // queues behind it rather than reaching the device before notifications are on.
-    // The queue slot is what waits (#1819), not the driver.
+    // Without waiting for the CCCD ACK: some scales (Bookoo) reject the write and
+    // notify anyway. After queueing, so a write the driver sends in response
+    // queues behind it (#1819).
     emit notificationsEnabled(characteristicUuid);
 }
 
@@ -312,11 +280,7 @@ void QtScaleBleTransport::writeCharacteristic(const QBluetoothUuid& serviceUuid,
     submitGattOperation(characteristicUuid, gattLabel("write"),
                         [this, serviceUuid, characteristicUuid, data, writeType]() {
         if (!isLinkReady()) {
-            // Controller not connected — handing a write to a torn-down
-            // QLowEnergyController is the same write-to-a-dead-link bug class as the
-            // iOS-only crashes #1400/#1405. Applied here defensively (no Android/
-            // desktop crash report yet); the periodic scale heartbeat is the most
-            // likely trigger. Drop it.
+            // See isLinkReady() (#1400/#1405); the scale heartbeat is the likely trigger.
             log("writeCharacteristic skipped - controller not connected");
             failGattOperation();
             return;
@@ -335,15 +299,13 @@ void QtScaleBleTransport::writeCharacteristic(const QBluetoothUuid& serviceUuid,
             return;
         }
 
-        // Map our WriteType to Qt's WriteMode
         const bool withoutResponse = (writeType == WriteType::WithoutResponse);
         service->writeCharacteristic(characteristic, data,
                                      withoutResponse ? QLowEnergyService::WriteWithoutResponse
                                                      : QLowEnergyService::WriteWithResponse);
 
-        // Whether a no-response write is ever acknowledged is PER BACKEND, and
-        // this class runs on three of them (main.cpp picks the CoreBluetooth
-        // transport on Darwin, so this one never sees it).
+        // Whether a no-response write is ever acknowledged is PER BACKEND
+        // (Darwin uses the CoreBluetooth transport).
         //
         //   Android  emits characteristicWritten unconditionally
         //            (qlowenergycontroller_android.cpp:642).
@@ -355,19 +317,10 @@ void QtScaleBleTransport::writeCharacteristic(const QBluetoothUuid& serviceUuid,
         //   WinRT    does not: `if (writeWithResponse)`
         //            (qlowenergycontroller_winrt.cpp:1620-1623).
         //
-        // So this HAS to be a platform split, and an earlier version of this
-        // code got it wrong in the dangerous direction: it cited the Android
-        // line as though it covered all three and completed nowhere. On Windows
-        // and Linux that left the operation with nothing that could ever end it,
-        // holding the PROCESS-WIDE slot until the 3 s clock abandoned it — once
-        // per Acaia IPS heartbeat, which re-arms every 3 s, so the shared radio
-        // would have been almost entirely occupied by operations that had
-        // already been sent. Three drivers write this way: Acaia (non-Pyxis),
-        // Timemore, Eureka Precisa.
-        //
-        // On Android the ACK really arrives, so completing here as well would
-        // release the slot twice — the second release freeing whatever had since
-        // taken it, on any device.
+        // Without completing here, Windows and Linux hold the PROCESS-WIDE slot
+        // until the 3 s clock on every Acaia IPS heartbeat (Acaia non-Pyxis,
+        // Timemore and Eureka Precisa write this way). On Android completing here
+        // too would release the slot twice, freeing whatever had since taken it.
 #ifdef Q_OS_ANDROID
         Q_UNUSED(withoutResponse);
 #else
@@ -413,10 +366,8 @@ bool QtScaleBleTransport::isConnecting() const {
 }
 
 bool QtScaleBleTransport::isLinkReady() const {
-    // Guard on the live controller state, not m_connected (which lags the async
-    // disconnect callback). The controller sits in Discovered for normal
-    // operation and passes briefly through Connected before service discovery —
-    // accept both so connection-setup writes also go through.
+    // Live controller state, not m_connected (which lags the async disconnect).
+    // Connected precedes discovery; accept it so connection-setup writes go through.
     const auto st = m_controller ? m_controller->state()
                                  : QLowEnergyController::UnconnectedState;
     return st == QLowEnergyController::ConnectedState
@@ -428,45 +379,30 @@ void QtScaleBleTransport::onControllerConnected() {
     m_connected = true;
 
     if (!m_connectionPriorityManaged) {
-        // Non-scale link (refractometer): leave the connection at the
-        // platform-default interval and arm no DE1-fault / feed-stall
-        // detection. Forcing a third HIGH link here contends with the DE1 +
-        // scale and the GATT scheduler tears this (weakest) link down.
         QT_TRANSPORT_LOG("Connection-priority: unmanaged link (non-scale) — "
                          "staying at platform default, no detection armed");
         emit connected();
         return;
     }
 
-    // Connection-priority for the scale link (dual-HIGH BLE contention,
-    // #1093/#1176). Both links request HIGH UNLESS the device-level BLEManager
-    // latch is set (a backoff seen this run, or restored from an earlier one —
-    // it is persisted), in which case the link stays at the platform-default
-    // BALANCED — the proven PR Kulitorum/Decenza#1097 behaviour, decided by
-    // observed runtime behaviour instead of the (retired) Android SDK<30 gate.
+    // Dual-HIGH BLE contention (#1093/#1176). Both links request HIGH UNLESS the
+    // persisted device-level BLEManager latch is set, in which case the link stays
+    // at the platform-default BALANCED (PR Kulitorum/Decenza#1097 behaviour).
     //
-    // The latch is shared across ALL scales via the BLEManager singleton: the
-    // contention is a property of this device's
-    // radio + the DE1 link, not of any one scale, so a fresh transport built
-    // for a different scale (after a scale-type change) must inherit it rather
-    // than re-pay the detection window.
+    // The latch is shared across ALL scales: the contention belongs to this
+    // device's radio + the DE1 link, so a fresh transport for a different scale
+    // inherits it rather than re-paying the detection window.
     auto* mgr = BLEManager::instance();
     const bool observe = mgr && mgr->observeMode();
 
     if (observe) {
-        // Observe mode (observe-mode change): force HIGH regardless of any
-        // persisted latch (the latch is overridden, NOT erased — switching
-        // back to enforce honours it again). Do NOT seed skip-HIGH from the
-        // manager. Arm the detector in observe so it logs would-fire /
-        // recovery without acting.
+        // Force HIGH regardless of the latch (overridden, NOT erased: enforce
+        // honours it again). The detector logs would-fire / recovery only.
         if (m_controller) {
             warn(QStringLiteral("Scale connection-priority: OBSERVE mode — "
                  "forcing HIGH (any backoff latch overridden, not erased); "
                  "detection runs but logs only, no disconnect/latch"));
-            // A latch means a previous run PROVED this device suffers the
-            // dual-HIGH contention — enforce would skip HIGH right here.
-            // Field logs are read long after the mode was set; the advisory
-            // must sit at the suppression site itself (#1519 follow-up).
+            // A latch means enforce would skip HIGH right here (#1519 follow-up).
             if (m_priority.skipHighPriority()
                     || (mgr && mgr->scaleSkipHighPriority())) {
                 warn(observeModeAdvisory());
@@ -475,20 +411,16 @@ void QtScaleBleTransport::onControllerConnected() {
             m_controller->requestConnectionUpdate(params);
             m_priority.armWindow(nowMs(), /*observe=*/true);
         } else {
-            // No controller → observe cannot arm. Operators validate observe
-            // by reading the log; a silent disarm here would produce empty
-            // evidence with no trail and look like "observe found nothing".
+            // A silent disarm would look like "observe found nothing".
             warn(QStringLiteral("Scale connection-priority: OBSERVE mode but "
                  "no controller at connect — detection NOT armed this "
                  "connection (no observe evidence will be produced)"));
             m_priority.disarm();
         }
     } else {
-        // Mirror the manager rather than OR into it: triggerScaleBackoff() always
-        // latches the manager too, so it is the source of truth, and an MCP reset
-        // (clearScaleSkipHighPriority) has to reach a transport that is reused
-        // when the same scale reconnects. Without a manager (tests) the
-        // detector's own latch stands.
+        // Mirror the manager rather than OR into it: it is the source of truth, and
+        // an MCP reset (clearScaleSkipHighPriority) must reach a reused transport.
+        // Without a manager (tests) the detector's own latch stands.
         if (mgr)
             m_priority.setSkipHighPriority(mgr->scaleSkipHighPriority());
 
@@ -500,7 +432,7 @@ void QtScaleBleTransport::onControllerConnected() {
             QT_TRANSPORT_LOG("Requesting CONNECTION_PRIORITY_HIGH on scale");
             QLowEnergyConnectionParameters params;
             m_controller->requestConnectionUpdate(params);
-            m_priority.armWindow(nowMs());  // arm DE1-fault / scale-stall detection
+            m_priority.armWindow(nowMs());
         } else {
             m_priority.disarm();
         }
@@ -510,52 +442,30 @@ void QtScaleBleTransport::onControllerConnected() {
 }
 
 void QtScaleBleTransport::onDe1LinkFault(const QString& kind) {
-    if (!m_connectionPriorityManaged) return;  // non-scale link, no detection
-    // Primary signal: a DE1-link fault clustered shortly after the scale
-    // requested HIGH is the dual-HIGH contention signature (#1093/#1176).
+    if (!m_connectionPriorityManaged) return;
+    // A DE1-link fault clustered shortly after the scale requested HIGH is the
+    // dual-HIGH contention signature (#1093/#1176).
     //
-    // A "write-failed" kind represents a multi-retry GATT-write cascade — a
-    // stretch of sustained write starvation, not a single transient blip — so it
-    // counts as 2 faults: a cascade alone is sufficient evidence of dual-HIGH
-    // starvation; we must not require a follow-on fault that may never arrive
-    // on devices where the controller subsequently recovers (#1238: the P80X
-    // emitted only one controller-error, 20.034s after the cascade). Transient
-    // single-write retries that recover are not signaled at the source (the
-    // "Intentionally NOT a de1LinkFault" arm of the errorOccurred handler that
-    // BleTransport::onServiceDiscovered connects), so capable hardware does not
-    // false-positive. Named by its handler rather than by a line number because
-    // the line moved once already; note BleTransport has no onServiceError —
-    // that name belongs to THIS class, and citing it sent a reader to the wrong
-    // one.
+    // A "write-failed" cascade is sustained write starvation, so it counts as 2
+    // faults: the follow-on fault may never arrive (#1238: the P80X emitted only
+    // one controller-error, 20.034s after the cascade). Transient single-write
+    // retries that recover are not signaled at the source (the "NOT a
+    // de1LinkFault" arm of the errorOccurred handler that
+    // BleTransport::onServiceDiscovered connects).
     //
-    // COUPLED TO MAX_WRITE_RETRIES (bletransport.h). This comment used to read
-    // "a 10-retry cascade — ~5s of sustained starvation". Both halves moved when
-    // the budget dropped to 5, and the ~5s figure was only ever right for the
-    // fast CharacteristicWriteError path; the write-timeout path was 60.0s at 10
-    // retries. Current durations: timeout cascade 6×5000 + 5×500 = 32.5s;
-    // CharacteristicWriteError cascade ~2.5s. Shorter cascades also complete
-    // sooner, so a sustained failure produces them at roughly twice the old rate
-    // — though the threshold is ≥2/60s and a cascade already counts 2, so an
-    // episode fires on its first cascade either way; what changed is that it is
-    // detected sooner, not more often. Re-derive BOTH numbers if the budget moves
-    // again, and do not restate a duration without recomputing it.
+    // COUPLED TO MAX_WRITE_RETRIES (bletransport.h): timeout cascade
+    // 6×5000 + 5×500 = 32.5s; CharacteristicWriteError cascade ~2.5s. The
+    // threshold is ≥2/60s, so an episode fires on its first cascade. Re-derive
+    // both durations if the budget moves.
     //
-    // KNOWN OVER-EAGER (not fixed here, deliberately): #1691 is a Windows 11
-    // x86_64 desktop where a single MMR keepalive exhaustion latched skip-HIGH
-    // app-run-wide at t=4342.56, demoting every scale to BALANCED. NOT just for that
-    // run: latchScaleSkipHighPriority writes through to settings and is
-    // epoch-scoped (blemanager.cpp), so it persists across restarts until
-    // devices_reset_scale_priority clears it.
-    // The latch is specified as the mitigation for dual-HIGH radio contention on
-    // WEAK hardware, which a desktop is not. Narrowing this needs its own
-    // evidence — tightening it blind risks re-breaking #1238, where the
-    // follow-on fault never came.
+    // KNOWN OVER-EAGER, deliberately not fixed: #1691, a Windows 11 x86_64 desktop
+    // where one MMR keepalive exhaustion latched skip-HIGH at t=4342.56; the latch
+    // persists across restarts until devices_reset_scale_priority. Narrowing it
+    // blind risks re-breaking #1238.
     //
-    // A connect attempt that never reached Connected counts only if a DE1 was
-    // seen advertising since the previous attempt. Most of #1176's faults were
-    // failed attempts, and in its contention sessions the DE1 advertised during
-    // them; a switched-off DE1 fails the same way without ever advertising, and
-    // counting those latched a capable SM-X210 whose DE1 was power-cycled.
+    // A failed connect attempt counts only if a DE1 advertised since the previous
+    // attempt: a switched-off DE1 fails the same way without advertising, and
+    // counting those latched a capable SM-X210 whose DE1 was power-cycled (#1176).
     if (kind == QLatin1String("connect-failed")) {
         if (auto* mgr = BLEManager::instance(); mgr && !mgr->de1AdvertisedSinceLastAttempt()) {
             QT_TRANSPORT_LOG("DE1 connect attempt failed with no DE1 advertising — machine off "
@@ -570,9 +480,8 @@ void QtScaleBleTransport::onDe1LinkFault(const QString& kind) {
         "DE1-link fault cluster (last kind=%1) while the scale link is at HIGH")
         .arg(kind);
     if (fired) {
-        // Consume any stale subsided flag: a cascade double-call can set
-        // observeClusterSubsided on the first call (window re-anchor) and
-        // immediately fire on the second. The cluster escalated — not subsided.
+        // A cascade double-call can set observeClusterSubsided on the first call
+        // (window re-anchor) and fire on the second; consume the stale flag.
         m_priority.takeObserveClusterSubsided();
         if (m_priority.observing())
             logWouldBackoff(reason, QStringLiteral("de1-fault-cluster"), -1.0);
@@ -580,8 +489,6 @@ void QtScaleBleTransport::onDe1LinkFault(const QString& kind) {
             triggerScaleBackoff(qPrintable(reason),
                                 QStringLiteral("de1-fault-cluster"));
     } else if (m_priority.observing() && m_priority.takeObserveClusterSubsided()) {
-        // Observe-only: a fault window elapsed with ≥1 fault but below the
-        // backoff threshold — would-have-been-backoff did NOT escalate.
         warn(QStringLiteral("[observe] DE1-fault cluster window elapsed "
              "without reaching the backoff threshold — subsided, no action "
              "(link stays HIGH)"));
@@ -589,12 +496,9 @@ void QtScaleBleTransport::onDe1LinkFault(const QString& kind) {
 }
 
 void QtScaleBleTransport::onScaleFeedStalled(qint64 gapMs) {
-    if (!m_connectionPriorityManaged) return;  // non-scale link, no detection
-    // SUSPECTED stall only — this no longer drives the backoff (a transient
-    // blip that self-recovers must NOT latch). It is the observe/diagnostic
-    // breadcrumb; the latch trigger is onScaleFeedStallConfirmed below. The
-    // WeightProcessor already qWarns the suspected edge; in observe add an
-    // explicit line so the field log shows "watching, not yet acted".
+    if (!m_connectionPriorityManaged) return;
+    // A self-recovering blip must NOT latch; the trigger is
+    // onScaleFeedStallConfirmed.
     if (m_priority.observing()) {
         warn(QStringLiteral("[observe] SUSPECTED scale-feed stall (silent "
              "%1 s) — watching for confirmation; no action, link stays HIGH")
@@ -603,11 +507,8 @@ void QtScaleBleTransport::onScaleFeedStalled(qint64 gapMs) {
 }
 
 void QtScaleBleTransport::onScaleFeedStallConfirmed(qint64 gapMs) {
-    if (!m_connectionPriorityManaged) return;  // non-scale link, no detection
-    // CONFIRMED stall — persisted past kScaleStallConfirmMs with no recovery
-    // (the transient/false shape never reaches here). THIS is the real
-    // backstop trigger (the actual #1176 shot-1151 case is a sustained dead
-    // feed, which confirms).
+    if (!m_connectionPriorityManaged) return;
+    // The backstop trigger: the #1176 shot-1151 case is a sustained dead feed.
     if (m_priority.onScaleStall()) {
         const QString reason = QStringLiteral(
             "scale weight feed stall CONFIRMED (sustained, no recovery) while "
@@ -619,11 +520,8 @@ void QtScaleBleTransport::onScaleFeedStallConfirmed(qint64 gapMs) {
             triggerScaleBackoff(qPrintable(reason),
                                 QStringLiteral("scale-feed-stall"));
     } else {
-        // Confirmed stall observed but the detector took no action (already
-        // latched / backed off, or the scale is not at HIGH so detection is
-        // disarmed). Log it — the single field debug.log must never silently
-        // swallow a confirmed stall (exactly what we want when triaging a
-        // "still no weight" report on an already-backed-off run).
+        // Never silently swallow a confirmed stall: it is what triages a
+        // "still no weight" report on an already-backed-off run.
         log("confirmed scale-feed stall observed but connection-priority "
             "detector is disarmed (already latched / not at HIGH) — no "
             "backoff taken");
@@ -631,11 +529,8 @@ void QtScaleBleTransport::onScaleFeedStallConfirmed(qint64 gapMs) {
 }
 
 void QtScaleBleTransport::onScaleFeedResumed(qint64 gapMs) {
-    if (!m_connectionPriorityManaged) return;  // non-scale link, no detection
-    // Observe-only recovery evidence: a SUSPECTED stall came back on its own
-    // before it could confirm — so with confirmation it would NOT have backed
-    // off. Recording the recovered gap here is also the calibration data for
-    // kScaleStallConfirmMs. Silent in enforce (no action was pending anyway).
+    if (!m_connectionPriorityManaged) return;
+    // The recovered gap is the calibration data for kScaleStallConfirmMs.
     if (!m_priority.observing()) return;
     const double gapSec = gapMs / 1000.0;
     warn(QStringLiteral("[observe] scale feed RESUMED after %1 s — "
@@ -648,18 +543,13 @@ void QtScaleBleTransport::onScaleFeedResumed(qint64 gapMs) {
 }
 
 void QtScaleBleTransport::setShotActive(bool active) {
-    // Set by MachineState (main.cpp): true from EspressoPreheating through
-    // shot end. Only gates the teardown decision in triggerScaleBackoff();
-    // detection itself is unaffected. Silent — the backoff log states the
-    // shot state when it matters.
+    // Only gates the teardown in triggerScaleBackoff(); detection is unaffected.
     m_shotActive = active;
 }
 
 void QtScaleBleTransport::logWouldBackoff(const QString& reason,
                                           const QString& triggerKind,
                                           double stallSec) {
-    // WARN salience (same as the real BACKOFF line — the point is field
-    // grep-ability) but unmistakably observe / no-action.
     warn(QStringLiteral("[observe] WOULD back off (trigger=%1): %2 — observe "
          "mode, NO action taken; link stays HIGH")
          .arg(triggerKind, reason));
@@ -672,17 +562,13 @@ void QtScaleBleTransport::logWouldBackoff(const QString& reason,
 
 void QtScaleBleTransport::triggerScaleBackoff(const char* reason,
                                               const QString& triggerKind) {
-    // The detector returned true exactly once (it latches skip-HIGH +
-    // backed-off before returning), and the BLEManager latch then blocks every
-    // later connection until it is reset — no loop, no re-trigger by any scale.
-    // WARN-level: this is the headline event for log-based field validation.
+    // Fires once: the detector latches before returning, and the BLEManager latch
+    // blocks every later connection until reset.
     warn(QString("Scale connection-priority BACKOFF triggered: %1 — skipping "
                  "HIGH for subsequent scale connections")
              .arg(QString::fromUtf8(reason)));
-    // Latch the decision device-wide so every scale (incl. one connected after
-    // a scale-type change, which builds a fresh transport+detector) skips HIGH;
-    // epoch-persisted (PR Kulitorum/Decenza#1220) so later launches start at
-    // BALANCED too.
+    // Device-wide, so a fresh transport after a scale-type change skips HIGH too;
+    // epoch-persisted (PR Kulitorum/Decenza#1220).
     if (auto* mgr = BLEManager::instance()) {
         mgr->latchScaleSkipHighPriority(triggerKind);
         warn(QStringLiteral("Scale connection-priority: skip-HIGH latch SET "
@@ -690,15 +576,10 @@ void QtScaleBleTransport::triggerScaleBackoff(const char* reason,
              "restarts, until an MCP reset (devices_reset_scale_priority)").arg(triggerKind));
     }
 
-    // #1176: NEVER tear down the scale link mid-shot. A disconnect+reconnect
-    // during preheat/extraction loses several seconds of weight — that bounce
-    // itself caused some of the very shot failures this feature was meant to
-    // prevent — and BALANCED cannot rescue the in-progress shot anyway (it
-    // only helps the *next* connection). So if a shot is in progress, latch
-    // only and let BALANCED take effect at the next natural (re)connect.
-    // scale-feed-stall is by construction always in-shot (WeightProcessor
-    // only confirms during extraction/preheat); force-treat it as in-shot
-    // even if the queued shotEnded raced ahead of the queued confirm.
+    // #1176: NEVER tear down the scale link mid-shot: the bounce loses seconds
+    // of weight and BALANCED cannot rescue the shot in progress anyway.
+    // scale-feed-stall only confirms in-shot; treat it so even if the queued
+    // shotEnded raced ahead of the queued confirm.
     const bool inShot =
         m_shotActive || triggerKind == QStringLiteral("scale-feed-stall");
     if (inShot) {
@@ -709,15 +590,10 @@ void QtScaleBleTransport::triggerScaleBackoff(const char* reason,
         return;
     }
 
-    // Idle / between shots: safe to bounce now so the upcoming shot starts at
-    // BALANCED. disconnectFromDevice() calls m_controller->disconnect(), which
-    // severs ALL Qt signals from the controller — sufficient to guarantee
-    // onControllerDisconnected() never fires on this path in ANY controller
-    // state, so disconnectFromDevice() does NOT emit disconnected() here. We
-    // therefore emit disconnected() ourselves so the scale driver reaches
-    // setConnected(false) → ScaleDevice::connectedChanged, which the existing
-    // scale auto-reconnect (main.cpp) is gated on. Without it the backoff
-    // would be a permanent scale drop instead of a reconnect-at-BALANCED.
+    // disconnectFromDevice() severs the controller's signals, so
+    // onControllerDisconnected() never fires; emit disconnected() ourselves so
+    // the scale auto-reconnect (main.cpp) runs. Without it the backoff would be a
+    // permanent scale drop.
     warn(QStringLiteral("Scale connection-priority: idle — reconnecting the "
          "scale now at BALANCED (trigger=%1)").arg(triggerKind));
     disconnectFromDevice();
@@ -744,12 +620,10 @@ void QtScaleBleTransport::onControllerError(QLowEnergyController::Error err) {
     releaseGattQueue();
     emit error(msg);
 
-    // Same one-shot Linux BT diagnostics dump as the DE1 transport —
-    // whichever transport hits an error first triggers it.
+    // Shared with the DE1 transport; whichever errors first dumps it.
     BleCapability::logLinuxBtDiagnosticsOnce();
 
-    // Only log the setcap hint when we've actually detected the missing
-    // capability — the check is a no-op / always false on non-Linux.
+    // linuxMissing() is always false off Linux.
     if (err == QLowEnergyController::UnknownRemoteDeviceError
         && BleCapability::linuxMissing()) {
         QT_TRANSPORT_LOG(QStringLiteral("Linux hint: run `%1` and restart the app "
@@ -757,10 +631,8 @@ void QtScaleBleTransport::onControllerError(QLowEnergyController::Error err) {
                              .arg(BleCapability::linuxSetcapCommand()));
     }
 
-    // Caps OK but still UnknownRemoteDeviceError — surface the BlueZ cache
-    // recovery dialog via BLEManager. Linux-only: the recovery commands
-    // (bluetoothctl/systemctl) do not apply on macOS/iOS/Android, where
-    // UnknownRemoteDeviceError surfaces for unrelated reasons.
+    // Caps OK but still UnknownRemoteDeviceError: surface the BlueZ cache
+    // recovery dialog. Elsewhere this error has unrelated causes.
 #if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
     if (err == QLowEnergyController::UnknownRemoteDeviceError
         && !BleCapability::linuxMissing()) {
@@ -799,10 +671,8 @@ void QtScaleBleTransport::onServiceStateChanged(QLowEnergyService::ServiceState 
 
     if (state == QLowEnergyService::RemoteServiceDiscovered) {
         QBluetoothUuid serviceUuid = service->serviceUuid();
-        // Ends the characteristic-discovery operation for this service.
         completeGattOperation(serviceUuid);
 
-        // Emit discovered characteristics with descriptor info
         const QList<QLowEnergyCharacteristic> chars = service->characteristics();
         QT_TRANSPORT_LOG(QString("Found %1 characteristics").arg(chars.size()));
         for (const QLowEnergyCharacteristic& c : chars) {
@@ -812,7 +682,6 @@ void QtScaleBleTransport::onServiceStateChanged(QLowEnergyService::ServiceState 
                 .arg(c.uuid().toString())
                 .arg(static_cast<int>(props), 2, 16, QChar('0'))
                 .arg(descs.size()));
-            // Log each descriptor
             for (const QLowEnergyDescriptor& d : descs) {
                 QT_TRANSPORT_LOG(QString("      desc %1").arg(d.uuid().toString()));
             }
@@ -820,14 +689,9 @@ void QtScaleBleTransport::onServiceStateChanged(QLowEnergyService::ServiceState 
                                          static_cast<int>(props));
         }
 
-        // Each scale calls enableNotifications() explicitly for the characteristic(s) it needs;
-        // the transport no longer auto-enables CCCDs for every notify-capable characteristic.
-        // The auto-enable was a redundant second CCCD write per characteristic that piled onto
-        // the Android GATT pipeline at scale-connect time. On Android 9 + concurrent DE1 GATT
-        // writes, those extra descriptor writes appear to starve DE1 writes
-        // (CharacteristicWriteError on 0xa00f / 0xa010). The CoreBluetooth transport already
-        // skipped auto-enable (its rationale was Bookoo-scale double-enable confusion);
-        // de1app writes CCCDs once, never automatically.
+        // No auto-enable of CCCDs: each scale enables what it needs. Extra
+        // descriptor writes on Android 9 appear to starve concurrent DE1 writes
+        // (CharacteristicWriteError on 0xa00f / 0xa010).
         emit characteristicsDiscoveryFinished(serviceUuid);
     }
 }
@@ -839,7 +703,6 @@ void QtScaleBleTransport::onCharacteristicChanged(const QLowEnergyCharacteristic
 
 void QtScaleBleTransport::onCharacteristicRead(const QLowEnergyCharacteristic& c,
                                                 const QByteArray& value) {
-    // Log raw read data for debugging
     QT_TRANSPORT_LOG(QString("Read %1: %2 bytes: %3")
         .arg(c.uuid().toString())
         .arg(value.size())
@@ -858,9 +721,7 @@ void QtScaleBleTransport::onDescriptorWritten(const QLowEnergyDescriptor& d, con
     Q_UNUSED(value);
     // CCCD confirmations are not logged — some scales send them frequently.
     Q_UNUSED(d);
-    // Keyless: QLowEnergyDescriptor names no characteristic, so this releases
-    // whatever operation of ours holds the slot. See completeGattOperation()'s
-    // declaration for what that guard can and cannot catch.
+    // Keyless: QLowEnergyDescriptor names no characteristic.
     completeGattOperation();
 }
 
@@ -868,11 +729,9 @@ void QtScaleBleTransport::onServiceError(QLowEnergyService::ServiceError err) {
     QLowEnergyService* service = qobject_cast<QLowEnergyService*>(sender());
     QString serviceUuid = service ? service->serviceUuid().toString() : "unknown";
 
-    // Terminal for the operation in flight, whatever else it means. OperationError
-    // is included because it is the one Qt emits for every SYNCHRONOUS rejection —
-    // null controller, service not RemoteServiceDiscovered, characteristic absent
-    // (qlowenergyservice.cpp:581, :650, :724) — and without it the commonest
-    // rejection of all held the shared radio to the clock.
+    // OperationError is what Qt emits for every SYNCHRONOUS rejection — null
+    // controller, service not RemoteServiceDiscovered, characteristic absent
+    // (qlowenergyservice.cpp:581, :650, :724).
     if (err == QLowEnergyService::DescriptorWriteError ||
         err == QLowEnergyService::CharacteristicWriteError ||
         err == QLowEnergyService::CharacteristicReadError ||
@@ -881,15 +740,9 @@ void QtScaleBleTransport::onServiceError(QLowEnergyService::ServiceError err) {
     }
 
     if (err == QLowEnergyService::DescriptorWriteError) {
-        // "Non-fatal" is a claim about the NOTIFICATION STREAM — some scales
-        // reject the CCCD write and notify anyway — not about the operation, and
-        // this used to return here at DEBUG without reaching the warn() below.
-        //
-        // That is exactly #1819, on the other link: a DescriptorWriteError logged
-        // at DEBUG and dropped is what left a machine reporting CONNECTED with no
-        // telemetry. Whatever it means for notifications, the user-facing record
-        // of it belongs at a tier the connections view shows, so this now falls
-        // through rather than returning.
+        // Some scales reject the CCCD write and notify anyway, but the record
+        // belongs at a tier the connections view shows: dropped at DEBUG on the
+        // DE1 link, it left a machine CONNECTED with no telemetry (#1819).
         warn(QStringLiteral("Scale rejected a notification-enable (CCCD) write. Some "
                             "scales do this and still send readings; if weight never "
                             "appears, reconnect the scale."));
@@ -899,11 +752,7 @@ void QtScaleBleTransport::onServiceError(QLowEnergyService::ServiceError err) {
     // Shared with the DE1 transport so both links name the same failure the same
     // way (bleserviceerror.h, #1586).
     const QString errorName = bleServiceErrorName(err);
-    // warn(), not log(): this reaches the user through error() the same way the
-    // DE1 side reaches them through errorOccurred, and warn() is what makes an
-    // event visible in a user-attached debug.log. Leaving this at debug level
-    // would reproduce the #1586 defect on the scale link — a user-facing error
-    // absent from the log they send in.
+    // warn(): a user-facing error must be in the log they send in (#1586).
     warn(QString("!!! SERVICE ERROR: %1 on %2 !!!").arg(errorName, serviceUuid));
     emit error(QString("Service error: %1").arg(errorName));
 }
@@ -927,7 +776,6 @@ QLowEnergyService* QtScaleBleTransport::getOrCreateService(const QBluetoothUuid&
 }
 
 void QtScaleBleTransport::connectServiceSignals(QLowEnergyService* service) {
-    // Use Qt::QueuedConnection for all service signals - fixes iOS CoreBluetooth threading issues
     auto qc = Qt::QueuedConnection;
 
     connect(service, &QLowEnergyService::stateChanged,

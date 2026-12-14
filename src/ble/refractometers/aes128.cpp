@@ -1,8 +1,5 @@
-// AES-128 primitives: single-block ECB and multi-block CBC.
-//
-// Thin wrapper over platform-vetted crypto:
-//   - Windows, Linux and Android: OpenSSL EVP (already linked).
-//   - macOS and iOS: CommonCrypto (in libSystem; OpenSSL is not linked on iOS).
+// Windows, Linux and Android: OpenSSL EVP (already linked).
+// macOS and iOS: CommonCrypto (in libSystem; OpenSSL is not linked on iOS).
 //
 // A DiFluid R1 capture, decrypted by tst_difluidr1:
 //   key  = B8 D6 1A B4 DA 18 AA AA AA AA AA AA AA AA AA AA
@@ -24,7 +21,6 @@ namespace decenza::aes128 {
 
 namespace {
 
-// One call over `len` bytes: ECB when `iv` is null, else CBC. No padding.
 #if defined(Q_OS_DARWIN)
 
 bool run(const Key& key, const uint8_t* iv, const uint8_t* in, uint8_t* out, size_t len, bool encrypt) {
@@ -64,8 +60,6 @@ bool run(const Key& key, const uint8_t* iv, const uint8_t* in, uint8_t* out, siz
 
 #endif
 
-// Zero on failure so a downstream parse yields a trivially-zero reading
-// instead of uninitialized garbage that could pass plausibility gates.
 bool runOrZero(const Key& key, const uint8_t* iv, const uint8_t* in, uint8_t* out, size_t len, bool encrypt) {
     if (run(key, iv, in, out, len, encrypt)) return true;
     std::memset(out, 0, len);

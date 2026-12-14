@@ -20,7 +20,6 @@ ShotReporter::ShotReporter(QNetworkAccessManager* networkManager, Settings* sett
     , m_networkManager(networkManager)
 {
     Q_ASSERT(networkManager);
-    // Connect to location provider signals
     if (m_locationProvider) {
         connect(m_locationProvider, &LocationProvider::locationChanged,
                 this, &ShotReporter::onLocationChanged);
@@ -30,7 +29,6 @@ ShotReporter::ShotReporter(QNetworkAccessManager* networkManager, Settings* sett
                 this, &ShotReporter::manualCityChanged);
     }
 
-    // Load enabled state from settings
     if (m_settings) {
         m_enabled = m_settings->value("shotmap/enabled", true).toBool();
     }
@@ -51,7 +49,6 @@ void ShotReporter::setEnabled(bool enabled)
         m_settings->setValue("shotmap/enabled", enabled);
     }
 
-    // Request location when enabled
     if (enabled && m_locationProvider && !m_locationProvider->useManualCity()) {
         m_locationProvider->requestUpdate();
     }
@@ -107,7 +104,6 @@ void ShotReporter::reportShot(const QString& profileName, const QString& machine
         return;
     }
 
-    // Build shot event
     ShotEvent event;
     event.city = m_locationProvider->city();
     event.countryCode = m_locationProvider->countryCode();
@@ -128,7 +124,6 @@ void ShotReporter::reportShot(const QString& profileName, const QString& machine
 
 void ShotReporter::sendShotEvent(const ShotEvent& event)
 {
-    // Build JSON payload
     QJsonObject json;
     json["city"] = event.city;
     if (!event.countryCode.isEmpty()) {
@@ -144,7 +139,6 @@ void ShotReporter::sendShotEvent(const ShotEvent& event)
 
     QByteArray payload = QJsonDocument(json).toJson(QJsonDocument::Compact);
 
-    // Create request
     QUrl url(API_URL);
     QNetworkRequest request;
     request.setUrl(url);
@@ -155,7 +149,6 @@ void ShotReporter::sendShotEvent(const ShotEvent& event)
                           .arg(event.softwareVersion)
                           .arg(event.machineModel));
 
-    // Send request
     QNetworkReply* reply = m_networkManager->post(request, payload);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         onReplyFinished(reply);
@@ -187,7 +180,7 @@ void ShotReporter::onReplyFinished(QNetworkReply* reply)
             emit lastErrorChanged();
         }
     } else if (statusCode == 409) {
-        // Duplicate idempotency key - treat as success
+        // A duplicate idempotency key.
         DIAG_DEBUG(APP, "ShotReporter") << "Duplicate event (409), treating as success";
         m_lastError.clear();
         emit lastErrorChanged();
@@ -226,10 +219,6 @@ void ShotReporter::onLocationError(const QString& error)
     m_lastError = error;
     emit lastErrorChanged();
 
-    // Auto-open Location Settings if:
-    // - Shot map is enabled
-    // - Haven't prompted yet this session
-    // - GPS is actually disabled at system level
     if (m_enabled && !m_hasPromptedForLocation && m_locationProvider && !gpsEnabled) {
         m_hasPromptedForLocation = true;
         DIAG_DEBUG(APP, "ShotReporter") << "GPS disabled at system level, opening Location Settings";

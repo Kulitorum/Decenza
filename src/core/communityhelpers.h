@@ -4,7 +4,6 @@
 #include <QUrl>
 #include <QUrlQuery>
 
-// Pure community identity/presentation helpers shared by the host and UI facade.
 namespace CommunityHelpers {
 
 inline QString searchKey(const QString& roaster, const QString& coffee,

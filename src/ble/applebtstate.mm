@@ -54,9 +54,8 @@
 
 @end
 
-// This TU is compiled in MRC (non-ARC) mode, so __bridge_* casts would be
-// no-ops and emit warnings. We use plain casts and explicit [release] to
-// balance the +1 retain from alloc.
+// This TU is compiled in MRC (non-ARC) mode, so __bridge_* casts would warn.
+// Plain casts, and an explicit [release] balances the +1 from alloc.
 
 AppleBtState::AppleBtState(QObject* parent) : QObject(parent) {
     m_observer = (void*)[[DecenzaBtStateObserver alloc] initWithOwner:this];

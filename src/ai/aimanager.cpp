@@ -43,30 +43,19 @@
 #include <cmath>
 
 namespace {
-// Coerce a QML-supplied shot argument into a ShotProjection. QML hands the
-// shot-taking Q_INVOKABLEs below one of two shapes:
-//   - a real ShotProjection (fresh shot via onShotReady, or History reload) —
-//     arrives as a QVariant wrapping ShotProjection;
-//   - a plain JS object — the optimistic edit clone built by
-//     PostShotReviewPage.clonePersistedShot() after an in-place edit — arrives
-//     as a QVariant wrapping QVariantMap.
-// A JS object does NOT auto-convert to a `const ShotProjection&` parameter on
-// the QML→C++ argument-binding path in Qt 6.11 (it throws "Could not convert
-// argument 0 from [object Object] to ShotProjection"), which is why the AI
-// Advice / Discuss buttons died after any edit (#1298). Accepting QVariant and
-// coercing explicitly here handles both shapes. fromVariantMap reconstructs a
-// full ShotProjection — clonePersistedShot copies every field, including the
-// curve arrays, so the summarizer gets complete data.
+// QML passes either a real ShotProjection or a plain JS object (the edit clone
+// from PostShotReviewPage.clonePersistedShot(), a QVariantMap). In Qt 6.11 a JS
+// object does NOT convert to a `const ShotProjection&` parameter ("Could not
+// convert argument 0 from [object Object] to ShotProjection"), #1298.
+// clonePersistedShot copies every field, curves included, so fromVariantMap
+// rebuilds a complete shot.
 ShotProjection coerceShot(const QVariant& v)
 {
     if (v.userType() == qMetaTypeId<ShotProjection>())
         return v.value<ShotProjection>();
     const QVariantMap m = v.toMap();
-    // An empty map means QML passed null/undefined or a non-map scalar — the
-    // result would be a default ShotProjection (durationSec=0), which
-    // isMistakeShot reads as a mistake and silently suppresses the AI summary.
-    // That's a benign degrade, but log it so a future QML arg-shape regression
-    // is debuggable instead of silently flagging every shot as a mistake.
+    // null/undefined or a scalar gives a default shot (durationSec=0), which
+    // isMistakeShot reads as a mistake and suppresses the AI summary.
     if (m.isEmpty())
         DIAG_WARN(AI, "AIManager") << "coerceShot: empty/non-map shot arg (type"
                    << v.typeName() << ") — shot will read as a mistake";
@@ -83,14 +72,11 @@ AIManager::AIManager(QNetworkAccessManager* networkManager, Settings* settings, 
     Q_ASSERT(networkManager);
     createProviders();
 
-    // Create conversation handler for multi-turn interactions
     m_conversation = new AIConversation(this, this);
 
-    // Load conversation index and restore most recent conversation
     loadConversationIndex();
     loadMostRecentConversation();
 
-    // Connect to settings changes
     connect(m_settings->ai(), &SettingsAI::configurationChanged, this, &AIManager::onSettingsChanged);
     connect(this, &AIManager::configurationChanged, this, &AIManager::modelSummaryChanged);
 }
@@ -122,8 +108,7 @@ void AIManager::dispatchDiagnostic(const AIOperationLog::Ptr& operation, AIProvi
     provider->setDiagnosticOperation(operation);
 }
 
-// The saved model for a provider. One the catalog no longer offers is cleared
-// first, so the picker, the advisor and the translator (which reads the raw
+// A saved model the catalog no longer offers is cleared first, so the picker, the advisor and the translator (which reads the raw
 // setting) all fall back to the same default rather than splitting.
 QString AIManager::savedModelFor(const AIProvider* provider)
 {
@@ -180,8 +165,6 @@ void AIManager::applyProviderSettings()
 void AIManager::setTranslationManager(TranslationManager* tm)
 {
     m_translationManager = tm;
-    // Fan out to every owned provider (created in the ctor, before this runs)
-    // and the conversation, so their user-visible error strings localize too.
     for (AIProvider* p : { m_openaiProvider.get(), m_anthropicProvider.get(),
                            m_geminiProvider.get(), m_openrouterProvider.get(),
                            m_ollamaProvider.get() }) {
@@ -236,9 +219,7 @@ QVariantList AIManager::availableModels(const QString& providerId) const
     const QList<AIProvider::ModelOption> models = provider->availableModels();
     for (const AIProvider::ModelOption& opt : models) {
         // Keys are a contract with SettingsAITab.qml and the ShotServer
-        // settings page JS (served as providerModelCatalogs): "name" is the
-        // display label, "id" is read back on selection. Keep both in sync
-        // with those consumers.
+        // settings page JS (providerModelCatalogs).
         QVariantMap entry;
         entry["id"] = opt.id;
         entry["name"] = opt.displayName;
@@ -293,13 +274,9 @@ AIProvider* AIManager::providerById(const QString& providerId) const
 
 AIProvider* AIManager::currentProvider() const
 {
-    // No silent substitution. An unrecognised id (a value written by a newer
-    // build, a provider since removed, a corrupted setting) used to resolve to
-    // OpenAI, which meant a user could be billed on a provider they had not
-    // selected — and `logPrompt(selectedProvider(), …)` would record the name
-    // they DID select, so the substitution was invisible in the one place you
-    // would look for it. Every caller already handles null by reporting
-    // "no provider configured", which names the real problem.
+    // No silent substitution for an unrecognised id: a user must never be
+    // billed on a provider they did not select. Callers report null as
+    // "no provider configured".
     AIProvider* provider = providerById(selectedProvider());
     if (!provider && !selectedProvider().isEmpty())
         DIAG_WARN(AI, "AIManager") << "no provider for selected id" << selectedProvider();
@@ -308,15 +285,8 @@ AIProvider* AIManager::currentProvider() const
 
 std::optional<QJsonObject> AIManager::parseStructuredNext(const QString& assistantMessage)
 {
-    // Locate the LAST fenced ```json ... ``` block whose closing fence is
-    // the final non-whitespace content in the message. Mid-message blocks
-    // (e.g., the model echoing a snippet from the user) MUST be ignored —
+    // Mid-message blocks (e.g. the model echoing a user snippet) are ignored:
     // the recommendation block always trails the prose.
-    //
-    // Strategy: walk all ``` fence positions, pair them as opener/closer,
-    // and check the LAST pair. If that pair's opener is tagged `json`
-    // (case-insensitive) and its closer is followed only by whitespace,
-    // parse the inner body. Anything else → std::nullopt.
     if (assistantMessage.isEmpty()) return std::nullopt;
 
     QList<qsizetype> fenceStarts;
@@ -330,21 +300,16 @@ std::optional<QJsonObject> AIManager::parseStructuredNext(const QString& assista
     }
     if (fenceStarts.size() < 2) return std::nullopt;
 
-    // Take the last two fences unconditionally — odd total counts (a
-    // stray ``` somewhere earlier in the prose) MUST NOT silently drop a
-    // structurally valid trailing block. The closer-followed-only-by-
-    // whitespace check below is what actually enforces "this is the
-    // trailing block."
+    // The last two fences unconditionally: a stray ``` earlier in the prose
+    // must not drop a valid trailing block.
     const qsizetype openerStart = fenceStarts.at(fenceStarts.size() - 2);
     const qsizetype closerStart = fenceStarts.at(fenceStarts.size() - 1);
 
-    // Closer must be followed only by whitespace.
     const qsizetype closerEnd = closerStart + 3;
     for (qsizetype i = closerEnd; i < assistantMessage.size(); ++i) {
         if (!assistantMessage[i].isSpace()) return std::nullopt;
     }
 
-    // Tag: characters between opener fence and the next newline.
     const qsizetype tagStart = openerStart + 3;
     const qsizetype newlineAfterOpener = assistantMessage.indexOf(QLatin1Char('\n'), tagStart);
     if (newlineAfterOpener < 0 || newlineAfterOpener >= closerStart) return std::nullopt;
@@ -366,13 +331,10 @@ std::optional<QJsonObject> AIManager::parseStructuredNext(const QString& assista
 
 QJsonArray AIManager::sanitizeApiMessages(const QJsonArray& messages)
 {
-    // AIConversation stores each turn as {role, content[, shotId][, structuredNext]}.
-    // shotId (issue #1053 shot latching) and structuredNext are Decenza-internal
-    // bookkeeping and must never reach a provider. The Anthropic Messages API
-    // rejects unknown per-message keys with HTTP 400 ("messages.N.shotId: Extra
-    // inputs are not permitted"), which killed every dial-in conversation request.
-    // Whitelist role + content only; content is copied verbatim (a plain string
-    // here — providers do their own cache-block wrapping downstream).
+    // shotId (#1053 shot latching) and structuredNext must never reach a
+    // provider: Anthropic answers HTTP 400 ("messages.N.shotId: Extra inputs
+    // are not permitted"). Content is copied verbatim; providers do their own
+    // cache-block wrapping.
     QJsonArray out;
     for (const QJsonValue& v : messages) {
         const QJsonObject msg = v.toObject();
@@ -384,26 +346,17 @@ QJsonArray AIManager::sanitizeApiMessages(const QJsonArray& messages)
     return out;
 }
 
-// Heuristic for "the prior assistant message asked the user about
-// taste". Conservative: a false negative just means we don't auto-
-// persist — the user can still rate via the editor or the rating slider.
-// False positives are the dangerous mode (a recommendation reply
-// mentioning a "score from 75" past tense triggers a writeback from
-// the user's next prose number). To minimize false positives:
-//   1. The marker list is tight — bare "score" / "how did" are too
-//      common in advisor recommendation prose. Require taste-specific
-//      phrasings.
-//   2. The message must end in a question — the assistant has to
-//      actually be asking, not just discussing scores in passing.
+// Conservative: a false negative only skips auto-persist (the user can still
+// rate in the editor), while a false positive writes the user's next prose
+// number as a rating. So the markers are taste-specific (bare "score" / "how
+// did" are common in recommendation prose) and the message must end in a
+// question.
 static bool priorAssistantAskedAboutTaste(const QString& priorAssistantMessage)
 {
     if (priorAssistantMessage.isEmpty()) return false;
-    // Must end in a question mark (allow trailing whitespace and the
-    // structuredNext fenced block from #1054).
+    // Allow the trailing structuredNext fenced block (#1054).
     QString trimmed = priorAssistantMessage.trimmed();
     if (trimmed.endsWith(QStringLiteral("```"))) {
-        // Strip the trailing fenced JSON block before testing for a
-        // question-mark suffix on the prose body.
         const qsizetype openerStart = trimmed.lastIndexOf(QStringLiteral("```"),
             trimmed.length() - 4);
         if (openerStart > 0) trimmed = trimmed.left(openerStart).trimmed();
@@ -451,16 +404,11 @@ void AIManager::maybePersistRatingFromReply(const QString& userReply,
     DIAG_DEBUG(AI, "AIManager") << "conversational rating capture — writing"
              << parsed->score << "to shot" << shotId
              << "(notes" << (parsed->notes.isEmpty() ? "absent" : "present") << ")";
-    // Same reason as the bean-metadata capture below: this is the user's own
-    // rating, so a write that lands nowhere must not pass unnoticed.
+    // The user's own rating: a write that lands nowhere must not pass unnoticed.
     m_pendingMetadataWrites[shotId]++;
     m_shotHistory->requestUpdateShotMetadata(shotId, metadata);
 }
 
-// shot-metadata-capture: did the prior assistant turn ask the user about
-// beans (roast level, brand, type, date)? Mirrors priorAssistantAskedAboutTaste
-// — message must end in a question mark (allow trailing structuredNext fence)
-// and contain at least one bean-asking marker.
 static bool priorAssistantAskedAboutBean(const QString& priorAssistantMessage)
 {
     if (priorAssistantMessage.isEmpty()) return false;
@@ -497,15 +445,9 @@ static bool priorAssistantAskedAboutBean(const QString& priorAssistantMessage)
     return false;
 }
 
-// Does the user's reply carry an explicit corrective phrasing? This is the
-// SECOND gate (alongside priorAssistantAskedAboutBean) — either the model
-// asked about beans OR the user volunteered a correction. Markers are
-// deliberately conservative: only phrasings that strongly imply a metadata
-// correction qualify ("actually...", "the coffee/bean/roast is/was...",
-// "the roaster is...", "roasted on/<ISO date>"). Common conversational
-// openers like "this is a great shot" or "it's really good" do NOT
-// qualify — those would create false-positive writes when paired with the
-// parser's roast-level patterns.
+// The second gate, alongside priorAssistantAskedAboutBean. Openers like "this
+// is a great shot" or "it's really good" deliberately do NOT qualify: paired
+// with the roast-level patterns they would cause false-positive writes.
 static bool userReplyVolunteersBeanCorrection(const QString& reply)
 {
     const QString lc = reply.toLower();
@@ -531,17 +473,15 @@ static bool userReplyVolunteersBeanCorrection(const QString& reply)
     for (const QString& m : markers) {
         if (lc.contains(m)) return true;
     }
-    // "roasted YYYY-MM-DD" without "on" — match a digit immediately
-    // following "roasted ". Tighter than a bare "roasted " contains check
-    // (which would fire on "roasted chocolate notes").
+    // "roasted YYYY-MM-DD" without "on". A bare "roasted " would fire on
+    // "roasted chocolate notes".
     static const QRegularExpression rxRoastedDate(
         QStringLiteral("roasted\\s+\\d{4}-\\d{2}-\\d{2}"),
         QRegularExpression::CaseInsensitiveOption);
     return rxRoastedDate.match(reply).hasMatch();
 }
 
-// Canonicalise a free-form roast-level token into the app's stored form.
-// Returns an empty string when the token doesn't match any known level.
+// Empty when the token matches no known level.
 static QString canonicalRoastLevel(const QString& raw)
 {
     QString collapsed = raw.toLower().trimmed();
@@ -592,18 +532,8 @@ AIManager::parseBeanCorrectionsFromReply(const QString& reply)
     }
 
     // --- beanBrand ----------------------------------------------------------
-    // Patterns:
-    //   "from <Brand>" preceded by a corrective lead-in (actually / it's /
-    //     this is / the coffee is / the bean is)
-    //   "the (roaster|brand) is <Brand>"
-    // Brand capture is bounded to 1-4 word tokens (each starting with a
-    // word character) so prose replies like "the roaster is having problems
-    // with the new burr today" don't get captured as a brand. The captured
-    // brand must also begin with an UPPERCASE letter — brand names in
-    // conversational English are essentially always capitalised, and the
-    // uppercase check rejects sentences that begin with lowercase verbs
-    // ("having", "starting", "working") even when they happen to fit the
-    // word-count window.
+    // Capture is bounded to 1-4 words, and the brand must start uppercase, so
+    // "the roaster is having problems with the new burr today" is no brand.
     static const QRegularExpression rxBrand(
         QStringLiteral(
             "(?:"
@@ -617,25 +547,16 @@ AIManager::parseBeanCorrectionsFromReply(const QString& reply)
         const QRegularExpressionMatch m = rxBrand.match(reply);
         if (m.hasMatch()) {
             QString brand = m.captured(1).trimmed();
-            // Strip a trailing " roast" / " coffee" suffix the regex may have
-            // grabbed on its way to the natural terminator.
             static const QRegularExpression suffix(
                 QStringLiteral("\\s+(?:roast|coffee|beans?|espresso)\\s*$"),
                 QRegularExpression::CaseInsensitiveOption);
             brand.replace(suffix, QString());
-            // Require Title Case on the first character — rejects prose
-            // continuations ("having problems...") that the lead-in would
-            // otherwise gate through.
             if (!brand.isEmpty() && brand.at(0).isUpper()) out.beanBrand = brand;
         }
     }
 
     // --- roastDate ----------------------------------------------------------
-    // Patterns:
-    //   "roasted (on)? YYYY-MM-DD"
-    //   "roasted (on)? <Month> <Day>(,? YYYY)?"
-    // ISO form takes precedence. Natural-language form defaults year to the
-    // current year when omitted.
+    // ISO form takes precedence; "<Month> <Day>" without a year means this year.
     static const QRegularExpression rxIso(
         QStringLiteral("roasted\\s+(?:on\\s+)?(\\d{4}-\\d{2}-\\d{2})"),
         QRegularExpression::CaseInsensitiveOption);
@@ -698,8 +619,6 @@ void AIManager::maybePersistBeanCorrectionFromReply(const QString& userReply,
     const auto parsed = parseBeanCorrectionsFromReply(userReply);
     if (!parsed.has_value()) return;
 
-    // Two-gate write: either the model asked about beans last turn OR the
-    // user volunteered the correction with explicit corrective phrasing.
     const bool gated = priorAssistantAskedAboutBean(priorAssistantMessage)
                     || userReplyVolunteersBeanCorrection(userReply);
     if (!gated) return;
@@ -712,25 +631,13 @@ void AIManager::maybePersistBeanCorrectionFromReply(const QString& userReply,
 
     DIAG_DEBUG(AI, "AIManager") << "conversational bean-metadata capture — writing"
              << metadata.keys() << "to shot" << shotId;
-    // Tracked so the outcome is read. This write carries something the USER
-    // just said; losing it silently is the defect this replaces.
+    // Tracked so the outcome is read: this carries something the USER just said.
     m_pendingMetadataWrites[shotId]++;
     m_shotHistory->requestUpdateShotMetadata(shotId, metadata);
 }
 
 std::optional<AIManager::UserRatingReply> AIManager::parseUserRatingReply(const QString& reply)
 {
-    // A number 1-100 in the user's reply counts as a score ONLY when
-    // one of these strong signals is present:
-    //   (a) the number is followed by a `/100`, `out of 100`, or `%`
-    //       suffix (unambiguous score notation), OR
-    //   (b) the number is the first non-whitespace token in the reply
-    //       (the user's reply leads with a score, optionally followed
-    //       by notes — the conversational pattern "82, balanced and
-    //       sweet" or "82").
-    // Numbers that appear elsewhere in prose ("I dosed 18 grams",
-    // "30-day-old roast") MUST NOT be picked up as ratings. Out-of-range
-    // numbers, negatives, and non-numeric replies all return nullopt.
     if (reply.trimmed().isEmpty()) return std::nullopt;
 
     static const QRegularExpression rx(QStringLiteral(
@@ -738,8 +645,6 @@ std::optional<AIManager::UserRatingReply> AIManager::parseUserRatingReply(const 
         "(/\\s*100|out\\s*of\\s*100|%)?"),
         QRegularExpression::CaseInsensitiveOption);
 
-    // Where does the first non-whitespace character sit? The "leading
-    // token" gate compares each match's start against this anchor.
     qsizetype firstNonWs = 0;
     while (firstNonWs < reply.size() && reply.at(firstNonWs).isSpace()) ++firstNonWs;
 
@@ -752,9 +657,7 @@ std::optional<AIManager::UserRatingReply> AIManager::parseUserRatingReply(const 
         const int rounded = static_cast<int>(std::round(raw));
         if (rounded < 1 || rounded > 100) continue;
 
-        // Reject negatives: the regex captures digits without the minus,
-        // but if the preceding character is `-` or U+2212 the user wrote
-        // a negative.
+        // Reject negatives: the regex captures digits without the minus.
         const qsizetype matchStartCheck = m.capturedStart(1);
         if (matchStartCheck > 0) {
             const QChar prev = reply.at(matchStartCheck - 1);
@@ -763,7 +666,7 @@ std::optional<AIManager::UserRatingReply> AIManager::parseUserRatingReply(const 
 
         const bool hasSuffix = !m.captured(2).isEmpty();
         const bool isLeadingToken = m.capturedStart(0) == firstNonWs;
-        if (!hasSuffix && !isLeadingToken) continue;  // weak anchor — skip
+        if (!hasSuffix && !isLeadingToken) continue;
 
         UserRatingReply out;
         out.score = rounded;
@@ -808,9 +711,7 @@ void AIManager::enrichUserPromptObject(QJsonObject& payload,
         payload["grinderContext"] = blocks.grinderContext;
     if (!blocks.grinderCalibration.isEmpty())
         payload["grinderCalibration"] = blocks.grinderCalibration;
-    // Closed-loop coaching: prior advisor turns paired with the user's
-    // actual next shots (issue #1053). Empty array (no qualifying turns
-    // yet) → key omitted; never `recentAdvice: []` placeholder.
+    // Closed-loop coaching (#1053).
     if (!blocks.recentAdvice.isEmpty())
         payload["recentAdvice"] = blocks.recentAdvice;
     if (shotData.isValid()) {
@@ -829,39 +730,28 @@ void AIManager::setShotHistoryStorage(ShotHistoryStorage* storage)
 
     m_shotHistory = storage;
 
-    // The manager loads the most recent conversation in its own constructor,
-    // which runs BEFORE MainController wires the storage — so that conversation
-    // reached repairStaleTurnShotIds with nothing to check against and was left
-    // holding whatever stale ids it had. It is the conversation the user is most
-    // likely to continue, so the repair has to catch up as soon as we can check.
+    // The constructor loads the most recent conversation BEFORE MainController
+    // wires the storage, so its repairStaleTurnShotIds had nothing to check
+    // against. Catch up now.
     if (m_shotHistory && m_conversation)
         m_conversation->repairStaleTurnShotIds();
 
-    // Watch the outcome of OUR OWN metadata writes. The storage layer already
-    // reported the outcome through this signal — ShotHistoryExporter has been
-    // connected to it for a long time — but nothing acted on the FAILURE case
-    // (the exporter returns early on it), so a write to a shot that does not
-    // exist logged one warning and the user's answer was gone.
-    //
-    // m_pendingMetadataWrites keeps this to writes this class initiated: every
-    // other subsystem's writes arrive on the same signal. It is a REFCOUNT, not
-    // a set. One reply can drive two writes for the same shot id (a rating and
-    // bean metadata, see AIConversation), and with a set the first outcome
-    // consumed the only entry, so the second — possibly the failing one — was
-    // discarded as "not ours" by the very filter added to catch it.
+    // Watch the outcome of OUR OWN metadata writes; every other subsystem's
+    // arrive on the same signal. A REFCOUNT, not a set: one reply can drive a
+    // rating and a bean write for the same shot, and a set would let the first
+    // outcome consume the entry and discard the second as "not ours".
     if (m_shotHistory) {
         connect(m_shotHistory, &ShotHistoryStorage::shotMetadataUpdated, this,
                 [this](qint64 shotId, bool success) {
             const auto it = m_pendingMetadataWrites.find(shotId);
-            if (it == m_pendingMetadataWrites.end()) return;  // not ours
+            if (it == m_pendingMetadataWrites.end()) return;
             if (--it.value() <= 0)
                 m_pendingMetadataWrites.erase(it);
             if (success) return;
-            // Do NOT assert a cause here. `success == false` also arrives from a
-            // not-ready database, from no valid fields to update, and from a
-            // prepare or exec failure — only one of those is "no such shot".
-            // Field logs are read and acted on by users' own AI assistants, so a
-            // confident wrong diagnosis costs more than a neutral one.
+            // Do NOT assert a cause: `success == false` also comes from a
+            // not-ready database, no valid fields, or a prepare/exec failure.
+            // Users' own AI assistants act on field logs, so a confident wrong
+            // diagnosis costs more than a neutral one.
             DIAG_WARN(AI, "AIManager") << "metadata write to shot" << shotId
                        << "did not land, so what the user told the advisor was not saved."
                        << "Leading candidate is a conversation turn still naming a shot id"
@@ -899,29 +789,20 @@ void AIManager::requestRecentShotContext(AIConversation* conversation,
     const int serial = ++m_contextSerial;
     m_conversationContexts[conversation].serial = serial;
 
-    // NOTE: QPointer is NOT thread-safe — it tracks QObject destruction via the main
-    // event loop. The background thread captures `self` by value but MUST NOT dereference
-    // it. All dereferences occur inside the QueuedConnection callback, which runs on the
-    // main thread where QPointer's tracking is valid.
-    // `shot` is deliberately NOT captured: it is only the validity gate above.
-    // The worker re-reads the shot whole from the database so both surfaces feed
-    // the assembler identical input.
+    // QPointer is NOT thread-safe: the worker captures `self` but MUST NOT
+    // dereference it; only the queued callback on the main thread does.
+    // `shot` is NOT captured: the worker re-reads it whole from the database,
+    // the same record ai_advisor_invoke resolves, so both surfaces feed the
+    // assembler identical input.
     QThread* thread = QThread::create([self, owner, dbPath, contextShotId, serial]() {
         DialingBlocks::AdvisorContextBlocks blocks;
         withTempDb(dbPath, "ai_advisor_ctx", [&](QSqlDatabase& db) {
-            // The shot the advice is about, read whole — the same record
-            // ai_advisor_invoke resolves, so both surfaces feed the one
-            // assembler identical input.
             const ShotRecord record =
                 ShotHistoryStorage::loadShotRecordStatic(db, contextShotId, nullptr, Q_FUNC_INFO);
             const ShotProjection ctxShot = ShotHistoryStorage::convertShotRecord(record);
-            // The database is the only source of this shot now, and
             // loadShotRecordStatic returns a default record for BOTH a failed
-            // query and a genuine miss. Without this the blocks come back empty,
-            // get cached, and QML clears its spinner — byte-identical to a
-            // successful empty result, so the advisor answers with no history and
-            // nobody is told why. Bail with a log instead; the caller's bare
-            // "ready" still fires below.
+            // query and a miss; empty blocks would otherwise look exactly like
+            // a successful empty result. The bare "ready" still fires below.
             if (!ctxShot.isValid()) {
                 DIAG_WARN(AI, "AIManager") << "requestRecentShotContext: shot" << contextShotId
                            << "did not resolve — advisor context will be empty";
@@ -963,13 +844,8 @@ void AIManager::emitRecentShotContext(AIConversation* conversation,
     it->blocks = blocks;
     it->shotId = contextShotId;
 
-    // A bare "ready", with no payload. It used to carry a JSON rendering of the
-    // blocks, "so the web surface and the tests can see what resolved" — no such
-    // reader existed: the one consumer stored the string in a QML property
-    // nothing read. That left a SECOND assembler over AdvisorContextBlocks, and
-    // it had already fallen behind, omitting noDialInHistory while
-    // enrichUserPromptObject included it. The payload QML sends is assembled
-    // once, by buildConversationUserPromptFor, from this conversation's cache.
+    // A bare "ready": the payload is assembled once, by
+    // buildConversationUserPromptFor, from this conversation's cache.
     emit conversationContextReady(conversation);
 }
 
@@ -984,15 +860,12 @@ QString AIManager::buildConversationUserPromptFor(AIConversation* conversation,
     // The shot's own payload, from the same builder ai_advisor_invoke uses.
     QJsonObject payload = buildUserPromptObjectForShot(shot);
 
-    // Context blocks, only when they were resolved for THIS shot. A mismatch means
-    // the user opened another shot while the request was in flight; sending the
-    // other shot's history would be worse than sending none.
+    // Context blocks only when resolved for THIS shot: another shot's history
+    // would be worse than none.
     const ConversationContext context = m_conversationContexts.value(conversation);
     if (context.shotId == shot.id) {
         enrichUserPromptObject(payload, shot, context.blocks);
     } else {
-        // The function returned above on an invalid shot, so no second validity
-        // test is needed here.
         // sawPrediction does not come from the DB pass, so it is available either way.
         const QJsonObject sawPrediction =
             DialingBlocks::buildSawPredictionBlock(m_settings, m_profileManager, shot);
@@ -1001,9 +874,7 @@ QString AIManager::buildConversationUserPromptFor(AIConversation* conversation,
 
     if (!shotLabel.isEmpty()) payload["shotLabel"] = shotLabel;
 
-    // What moved since the previous shot in this conversation. A field, not a
-    // banner prepended to the text — the banner is what made the payload a
-    // prose/JSON sandwich that then had to be taken apart again to be read.
+    // A field, not a banner prepended to the text, so the payload stays pure JSON.
     if (conversation) {
         const QString soFar = ShotSummarizer::serializePayload(payload);
         const QJsonObject changes = conversation->changesFromPreviousShot(shotLabel, soFar);
@@ -1064,7 +935,6 @@ void AIManager::analyze(const QString& systemPrompt, const QString& userPrompt, 
     m_isBagExtractionRequest = false;
     emit analyzingChanged();
 
-    // Store for logging
     m_lastSystemPrompt = systemPrompt;
     m_lastUserPrompt = userPrompt;
 
@@ -1089,9 +959,8 @@ void AIManager::extractCoffeeBagDetails(const QString& requestToken, const QStri
         return;
     }
 
-    // Extraction contract mirrors Visualizer's "Get info": page text in, a
-    // flat JSON object of only-what-the-page-states out. Keys = the blob
-    // vocabulary so the caller can merge without remapping.
+    // Mirrors Visualizer's "Get info". Keys = the blob vocabulary so the caller
+    // can merge without remapping.
     static const QString kCoffeePrompt = QStringLiteral(
         "You extract coffee bag details from the plain text of a roaster's product page. "
         "Reply with ONLY a JSON object - no markdown, no commentary. Use exactly these keys, "
@@ -1102,11 +971,7 @@ void AIManager::extractCoffeeBagDetails(const QString& requestToken, const QStri
         "wording), tastingNotes (comma-separated flavor descriptors from the page). "
         "Never guess or infer a value the text does not state. For blends without a stated "
         "origin, leave origin out and describe the blend in variety if stated.");
-    // Tea vocabulary (add-recipe-wizard-tea): descriptive keys renamed for
-    // tea (garden/cultivar/flush) plus STRUCTURED brewing numbers the recipe
-    // wizard seeds from — brewTempC must be Celsius (the model converts °F
-    // and boiling-water wordings), leafGramsPer100Ml must be normalized from
-    // per-cup dosing (1 cup = 237 ml unless the page defines one).
+    // add-recipe-wizard-tea: STRUCTURED brewing numbers seed the recipe wizard.
     static const QString kTeaPrompt = QStringLiteral(
         "You extract loose-leaf tea details from the plain text of a tea vendor's product page. "
         "Reply with ONLY a JSON object - no markdown, no commentary. Use exactly these keys, "
@@ -1153,11 +1018,6 @@ void AIManager::extractCoffeeBagDetailsFromUrl(const QString& requestToken, cons
 {
     const auto operation = requestDiagnostic(operationId, QStringLiteral("bagExtraction"), true);
 
-    // Stage-2 extraction (add-recipe-wizard-tea): the local page fetch got
-    // nothing (JS-rendered shop), so the PROVIDER fetches the URL itself via
-    // its server-side web-fetch tool. Same JSON contract as stage 1 plus one
-    // extra key: imageUrl (the main product photo) — SPA pages have no
-    // og:image for the normal photo pipeline to find.
     if (m_analyzing) {
         operation->finish(QStringLiteral("rejected"), QStringLiteral("busy"));
         emit bagDetailsExtractionFailed(requestToken, QStringLiteral("busy"));
@@ -1175,9 +1035,8 @@ void AIManager::extractCoffeeBagDetailsFromUrl(const QString& requestToken, cons
         return;
     }
 
-    // Re-run extractCoffeeBagDetails' prompt selection with the stage-2
-    // addendum. The prompts are function-local statics there; keep this
-    // addendum in sync with the keys documented on parseBagExtraction.
+    // extractCoffeeBagDetails' prompts (function-local statics there) plus the
+    // stage-2 addendum; keep in sync with the keys parseBagExtraction whitelists.
     const QString base = (kind == QLatin1String("tea"))
         ? QStringLiteral(
             "You extract loose-leaf tea details from a tea vendor's product page. "
@@ -1243,11 +1102,8 @@ QString AIManager::findProductPage(const QString& requestToken, const QString& r
 {
     auto operation = AIOperationLog::begin(QStringLiteral("productPageSearch"), true, bagId);
 
-    // The last rung of the photo/details ladder: the bag has no usable URL by
-    // any deterministic route, so the provider is asked to find one with its
-    // own web tool. The result is a SUGGESTION — the caller confirms it before
-    // it is stored, because a model's guess written into `link` would be read
-    // by every downstream consumer as fact.
+    // A SUGGESTION the caller confirms before storing: a model's guess in
+    // `link` would be read by every downstream consumer as fact.
     if (m_analyzing) {
         operation->finish(QStringLiteral("rejected"), QStringLiteral("busy"));
         emit productPageSearchFailed(requestToken, QStringLiteral("busy"));
@@ -1256,15 +1112,11 @@ QString AIManager::findProductPage(const QString& requestToken, const QString& r
     AIProvider* provider = currentProvider();
     if (!provider || !isConfigured()) {
         operation->finish(QStringLiteral("rejected"), QStringLiteral("notConfigured"));
-        // No substitution, ever: a user with one provider selected must not be
-        // billed on another because this one is unconfigured.
         emit productPageSearchFailed(requestToken, QStringLiteral("notConfigured"));
         return operation->id;
     }
-    // SEARCH, not fetch. Only OpenAI's tool does both; Anthropic's web_fetch
-    // and Gemini's url_context can only open a URL the prompt already names,
-    // so routing this through analyzeUrl left two of the three providers
-    // answering from memory.
+    // SEARCH, not fetch: Anthropic's web_fetch and Gemini's url_context only
+    // open a URL the prompt already names.
     if (!provider->supportsWebSearch()) {
         operation->finish(QStringLiteral("rejected"), QStringLiteral("webSearchUnsupported"));
         emit productPageSearchFailed(requestToken, QStringLiteral("webSearchUnsupported"));
@@ -1306,14 +1158,12 @@ void AIManager::abandonDiagnosticOperation(const QString& id)
         operation->finish(QStringLiteral("superseded"), QStringLiteral("consumerStoppedWaiting"));
 }
 
-// static
 QString AIManager::beanResearchUserPrompt(const QString& roaster, const QString& coffee,
                                           const QString& productUrl)
 {
     QString p = QStringLiteral("Roaster: %1\nCoffee: %2\n").arg(roaster, coffee);
     const QString host = QUrl(productUrl).host();
-    // site: hints only when we have the roaster's URL — otherwise an unscoped search
-    // (a bare site: with no host would scope to nothing).
+    // A bare site: with no host would scope to nothing.
     if (!host.isEmpty())
         p += QStringLiteral("Search these sources: site:%1 site:decentespresso.com\n").arg(host);
     p += QStringLiteral("Find practical espresso dialing advice (dose, ratio/yield, temperature, "
@@ -1332,9 +1182,7 @@ QString AIManager::researchBean(const QString& requestToken, const QString& roas
 {
     auto operation = AIOperationLog::begin(QStringLiteral("beanWebResearch"), true, 0);
 
-    // Opt-in web research shown as CITED ADVICE (never applied, never mixed into the
-    // community numbers). Mirrors findProductPage: SELECTED provider only, web SEARCH
-    // tool, dedicated completion signals so advisor listeners never see it.
+    // Shown as CITED ADVICE, never applied or mixed into the community numbers.
     if (m_analyzing) {
         operation->finish(QStringLiteral("rejected"), QStringLiteral("busy"));
         emit beanResearchFailed(requestToken, QStringLiteral("busy"));
@@ -1377,7 +1225,6 @@ QString AIManager::researchBean(const QString& requestToken, const QString& roas
     return operation->id;
 }
 
-// static
 QString AIManager::parseProductPageUrl(const QString& response)
 {
     const qsizetype start = response.indexOf(QLatin1Char('{'));
@@ -1397,13 +1244,11 @@ QString AIManager::parseProductPageUrl(const QString& response)
     return (parsed.isValid() && !parsed.host().isEmpty()) ? url : QString();
 }
 
-// static
 QVariantMap AIManager::parseBagExtraction(const QString& response, bool* ok)
 {
     if (ok)
         *ok = false;
-    // Tolerate markdown fences / prose around the object: parse the first
-    // '{' .. last '}' span.
+    // Tolerate markdown fences / prose around the object.
     const qsizetype start = response.indexOf(QLatin1Char('{'));
     const qsizetype end = response.lastIndexOf(QLatin1Char('}'));
     if (start < 0 || end <= start)
@@ -1419,9 +1264,8 @@ QVariantMap AIManager::parseBagExtraction(const QString& response, bool* ok)
         QStringLiteral("producer"), QStringLiteral("variety"), QStringLiteral("elevation"),
         QStringLiteral("process"), QStringLiteral("harvest"), QStringLiteral("roastLevel"),
         QStringLiteral("tastingNotes"),
-        // Tea vocabulary (add-recipe-wizard-tea). Union whitelist: the prompt
-        // selected by bag kind controls which keys come back; this filter just
-        // has to let both vocabularies through.
+        // Tea vocabulary (add-recipe-wizard-tea). A union: the prompt chosen
+        // by bag kind decides which keys come back.
         QStringLiteral("teaType"), QStringLiteral("garden"), QStringLiteral("cultivar"),
         QStringLiteral("flush"), QStringLiteral("brewTempC"),
         QStringLiteral("leafGramsPer100Ml"), QStringLiteral("steepTime"),
@@ -1434,8 +1278,7 @@ QVariantMap AIManager::parseBagExtraction(const QString& response, bool* ok)
         const QJsonValue raw = obj.value(key);
         QString value;
         if (raw.isArray()) {
-            // Models frequently return tasting notes as an array despite the
-            // prompt — join the scalar elements rather than dropping them.
+            // Models often return tasting notes as an array despite the prompt.
             QStringList parts;
             const QJsonArray arr = raw.toArray();
             for (const QJsonValue& v : arr) {
@@ -1501,12 +1344,10 @@ void AIManager::analyzeConversation(AIConversation* owner, const QString& system
     m_isBagExtractionRequest = false;
     emit analyzingChanged();
 
-    // Store for logging — flatten for the log file
     m_lastSystemPrompt = systemPrompt;
     m_lastUserPrompt = QString("[Conversation with %1 messages]").arg(messages.size());
 
     logPrompt(m_logOperation ? m_logOperation->provider : selectedProvider(), systemPrompt, m_lastUserPrompt);
-    // Strip internal-only per-turn keys before the payload leaves the app.
     provider->analyzeConversation(systemPrompt, sanitizeApiMessages(messages));
 }
 
@@ -1556,7 +1397,6 @@ void AIManager::onAnalysisComplete(const QString& response)
 
     emit analyzingChanged();
 
-    // Emit to the appropriate listener based on request type
     if (m_isProductPageSearch) {
         m_isProductPageSearch = false;
         const QString token = m_productPageToken;
@@ -1566,7 +1406,7 @@ void AIManager::onAnalysisComplete(const QString& response)
             emit productPageSearchFailed(token, QStringLiteral("notFound"));
         else
             emit productPageFound(token, url);
-    } else if (m_isBeanResearch) {   // Bean Search phase 6a — prose advice, shown verbatim
+    } else if (m_isBeanResearch) {
         m_isBeanResearch = false;
         const QString token = m_beanResearchToken;
         m_beanResearchToken.clear();
@@ -1599,18 +1439,16 @@ void AIManager::onAnalysisFailed(const QString& error)
     m_analyzing = false;
     m_lastError = error;
 
-    // Log the failed response
     logResponse(operation ? operation->provider : selectedProvider(), error, false, operation);
 
     emit analyzingChanged();
 
-    // Emit to the appropriate listener based on request type
     if (m_isProductPageSearch) {
         m_isProductPageSearch = false;
         const QString token = m_productPageToken;
         m_productPageToken.clear();
         emit productPageSearchFailed(token, error);
-    } else if (m_isBeanResearch) {   // Bean Search phase 6a
+    } else if (m_isBeanResearch) {
         m_isBeanResearch = false;
         const QString token = m_beanResearchToken;
         m_beanResearchToken.clear();
@@ -1700,9 +1538,9 @@ AIManager::ConversationEntry AIManager::conversationEntry(const QString& key) co
 
 QString AIManager::conversationKey(const ShotProjection& shot)
 {
-    // Derivation lives in ConversationKey::derive — the import path re-derives
-    // it after renumbering the equipment package, and a second copy of the hash
-    // would orphan every restored thread.
+    // ConversationKey::derive is shared with the import path, which re-derives
+    // after renumbering the equipment package; a second copy of the hash would
+    // orphan every restored thread.
     return ConversationKey::derive(shot.beanBrand, shot.beanType,
                                    shot.profileName, shot.equipmentId);
 }
@@ -1750,7 +1588,6 @@ void AIManager::touchConversationEntry(const QString& key)
     for (int i = 0; i < m_conversationIndex.size(); i++) {
         if (m_conversationIndex[i].key == key) {
             m_conversationIndex[i].timestamp = now;
-            // Move to front (most recent)
             if (i > 0) {
                 auto entry = m_conversationIndex.takeAt(i);
                 m_conversationIndex.prepend(entry);
@@ -1765,10 +1602,8 @@ void AIManager::evictOldestConversation()
 {
     if (m_conversationIndex.size() < MAX_CONVERSATIONS) return;
 
-    // Remove the last (oldest) entry
     ConversationEntry oldest = m_conversationIndex.takeLast();
 
-    // Remove its QSettings data
     AppSettings settings;
     QString prefix = "ai/conversations/" + oldest.key + "/";
     settings.remove(prefix + "systemPrompt");
@@ -1786,27 +1621,23 @@ QString AIManager::switchConversationFor(AIConversation* conversation, const QVa
     const ShotProjection shot = coerceShot(shotData);
     const QString key = conversationKey(shot);
 
-    // Already on this key — just touch LRU
     if (conversation->storageKey() == key) {
         touchConversationEntry(key);
         return key;
     }
 
-    // Refuse if busy
     if (conversation->isBusy()) {
         DIAG_WARN(AI, "AIManager") << "Cannot switch conversation while busy";
         return conversation->storageKey();
     }
 
-    // Save current conversation if it has history
     if (conversation->hasHistory()) {
         conversation->saveToStorage();
     }
 
-    // Clear in-memory state without touching QSettings (clearHistory() would delete stored data)
+    // Not clearHistory(), which would delete stored data.
     conversation->resetInMemory();
 
-    // Check if key exists in index
     bool exists = false;
     for (const auto& entry : m_conversationIndex) {
         if (entry.key == key) {
@@ -1815,17 +1646,12 @@ QString AIManager::switchConversationFor(AIConversation* conversation, const QVa
         }
     }
 
-    // Set new storage key and load whatever is actually on disk for it —
-    // regardless of `exists` (m_conversationIndex only tracks conversations
-    // the IN-APP flow has touched before; it's never updated by the MCP
-    // ai_advisor_invoke path's AIConversation::appendAssistantTurnForKey,
-    // which writes turns directly to QSettings). Without this, a key with
-    // real MCP-written turns but no in-app history looks empty here,
-    // hasHistory() reads false, QML calls ask() instead of followUp(), and
-    // the next saveToStorage() silently destroys those turns — the root
-    // cause of the persistence gap found in manual verification of
-    // fix-multishot-advice-tracking (loadFromStorage is a safe no-op when
-    // the key genuinely has nothing on disk).
+    // Load from disk regardless of `exists`: the index only tracks threads the
+    // IN-APP flow touched, while ai_advisor_invoke's appendAssistantTurnForKey
+    // writes turns straight to QSettings. Otherwise hasHistory() reads false,
+    // QML calls ask() instead of followUp(), and the next saveToStorage()
+    // destroys those turns (fix-multishot-advice-tracking). loadFromStorage
+    // is a no-op for an empty key.
     ConversationEntry entry;
     entry.key = key;
     entry.beanBrand = shot.beanBrand;
@@ -1875,7 +1701,6 @@ void AIManager::clearConversationFor(AIConversation* conversation)
     const QString key = conversation->storageKey();
     conversation->clearHistory();
 
-    // Remove the entry from the conversation index
     if (!key.isEmpty()) {
         for (int i = 0; i < m_conversationIndex.size(); i++) {
             if (m_conversationIndex[i].key == key) {
@@ -1920,14 +1745,12 @@ QString AIManager::logPath() const
 void AIManager::logPrompt(const QString& provider, const QString& systemPrompt, const QString& userPrompt)
 {
     const auto operation = m_logOperation;
-    // Store for pairing with response
     m_lastSystemPrompt = systemPrompt;
     m_lastUserPrompt = userPrompt;
 
     QString path = logPath();
     QString timestamp = QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss");
 
-    // Write individual prompt file
     QString promptFile = path + "/prompt_" + timestamp + ".txt";
     QFile file(promptFile);
     if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
@@ -1944,7 +1767,6 @@ void AIManager::logPrompt(const QString& provider, const QString& systemPrompt, 
         DECENZA_SUBSYS_VALUE_STREAM(operation ? operation->owner() : QStringLiteral(DECENZA_LOG_MARKER_AI), "Files", qWarning) << (operation ? operation->fields() : QString()) << "Failed to write prompt log:" << file.errorString();
     }
 
-    // Also append to conversation history
     QString historyFile = path + "/conversation_history.txt";
     QFile history(historyFile);
     if (history.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
@@ -1966,7 +1788,6 @@ void AIManager::logResponse(const QString& provider, const QString& response, bo
     QString path = logPath();
     QString timestamp = QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss");
 
-    // Write individual response file
     QString responseFile = path + "/response_" + timestamp + ".txt";
     QFile file(responseFile);
     if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
@@ -1982,7 +1803,6 @@ void AIManager::logResponse(const QString& provider, const QString& response, bo
         DECENZA_SUBSYS_VALUE_STREAM(operation ? operation->owner() : QStringLiteral(DECENZA_LOG_MARKER_AI), "Files", qWarning) << (operation ? operation->fields() : QString()) << "Failed to write response log:" << file.errorString();
     }
 
-    // Write complete Q&A file (prompt + response together)
     QString qaFile = path + "/qa_" + timestamp + ".txt";
     QFile qa(qaFile);
     if (qa.open(QIODevice::WriteOnly | QIODevice::Text)) {
@@ -2008,7 +1828,6 @@ void AIManager::logResponse(const QString& provider, const QString& response, bo
         DECENZA_SUBSYS_VALUE_STREAM(operation ? operation->owner() : QStringLiteral(DECENZA_LOG_MARKER_AI), "Files", qWarning) << (operation ? operation->fields() : QString()) << "Failed to write Q&A log:" << qa.errorString();
     }
 
-    // Also append to conversation history
     QString historyFile = path + "/conversation_history.txt";
     QFile history(historyFile);
     if (history.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {

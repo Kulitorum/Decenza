@@ -2,24 +2,11 @@
 
 // Compiled on every platform EXCEPT iOS — keep in step with the `if(NOT IOS)`
 // blocks in CMakeLists.txt that fetch the library and add its include directory.
-// iOS is the only exclusion because a raw multicast socket there needs an
-// entitlement Apple grants by application (see the header).
-//
-// macOS builds this AND defaults to it. Bonjour is the faster, more native
-// choice on an Apple platform and stays selectable, but the default is mjansson
-// because macOS is the development platform: it is the only way the backend
-// Android, Windows and Linux ship gets exercised daily without deploying to a
-// device. Do NOT narrow this to Q_OS_DARWIN / `NOT APPLE`.
-//
-// (This banner said "even though it defaults to Bonjour" until the default moved
-// in this same change. Re-read it if resolveBackend() changes again.)
-//
-// Wider than the original guard (Q_OS_ANDROID). It used to be true that
-// resolveHostname() was only *called* on Android; it no longer is. The call site
-// in WifiScaleDiscovery::probe() is now a runtime branch on
-// useDirectHostnameResolver(), so a desktop build can be pointed at the exact
-// A-record path Android ships — which is why this file has to compile
-// everywhere. See HostnameResolver in the header.
+// iOS is excluded because a raw multicast socket there needs an entitlement
+// Apple grants by application (see the header). macOS builds this and defaults
+// to it, and WifiScaleDiscovery::probe() branches at runtime on
+// useDirectHostnameResolver(), so a desktop build can run the exact A-record
+// path Android ships. Do NOT narrow this to Q_OS_DARWIN / `NOT APPLE`.
 namespace {
 // Declared ahead of the iOS guard below because the accessors that read it are
 // compiled on every platform, while the socket code that acts on it is not.
@@ -31,25 +18,11 @@ std::atomic<MdnsResolver::QueryPort> g_queryPort{MdnsResolver::QueryPort::Auto};
 
 // ---- This file's log prefix, defined ONCE -------------------------------
 //
-// Every line here used to hand-type "[MdnsResolver]", 22 times, with no entry in
-// the registry (core/logtags.h) behind it. Two consequences, both real: the
-// copies were free to drift, and a reader filtering a submitted log by a
-// registered marker got ZERO hits for the resolver — while this subsystem is
-// diagnosed almost entirely from submitted logs.
-//
-// These emit the registered [Network] marker plus a tag naming this file. The
-// streaming form is kept rather than the (tag, QString) helpers because these
-// sites interleave 2-8 values apiece and several are per-packet traces;
-// composing a QString at each would reflow the file for no gain in what a reader
-// sees.
-//
-// They ALIAS networklogging.h's stream helpers rather than spelling the
-// "[marker][tag] " shape out again — that shape has one definition, in
-// logtags.h, and copying a body to specialize it is the drift the whole
-// convention exists to stop. Aliasing also puts the bare qDebug/qWarning in a
-// helper header rather than in this file, which is what lets this file sit in
-// check_log_markers.py's COVERED_GLOBS: a future bare qDebug here now fails the
-// gate instead of quietly leaving the [Network] story a line short.
+// The streaming form is kept rather than the (tag, QString) helpers because
+// these sites interleave 2-8 values apiece and several are per-packet traces. Aliasing
+// networklogging.h's stream helpers keeps the "[marker][tag] " shape to its one
+// definition in logtags.h, and keeps bare qDebug/qWarning out of this file,
+// which is what lets it sit in check_log_markers.py's COVERED_GLOBS.
 #define MDNS_DBG  NETWORK_DBG_STREAM("MdnsResolver")
 #define MDNS_WARN NETWORK_WARN_STREAM("MdnsResolver")
 
@@ -69,38 +42,26 @@ std::atomic<MdnsResolver::QueryPort> g_queryPort{MdnsResolver::QueryPort::Auto};
 
 namespace {
 
-// Wait until `fd` is readable, or `timeoutMs` elapses.
 // Returns >0 readable, 0 timed out, <0 error with errno set.
 //
 // poll(), never select(). select()'s fd_set is a fixed FD_SETSIZE-bit (1024)
 // bitmap indexed by descriptor NUMBER, so FD_SET() on a descriptor >= 1024
-// writes past the end of it. Android's bionic catches that and abort()s the
-// process — issue #1773: the app had 1024 descriptors open after ~96 h uptime,
-// discovery's four mDNS sockets therefore came back as fds 1024-1027, and the
-// first FD_SET killed it. bionic's check is UNCONDITIONAL, not gated on
-// _FORTIFY_SOURCE (the NDK sysroot's sys/select.h defines FD_SET as
-// __FD_SET_chk and says "Use <poll.h> instead"), so every Android build aborts.
-// Elsewhere it is worse rather than better: glibc only checks under
-// _FORTIFY_SOURCE and Apple's libc not at all, so an unfortified build corrupts
-// the stack silently. poll() takes the descriptor as a plain int, no ceiling.
+// writes past the end of it. Android's bionic abort()s on that, UNCONDITIONALLY
+// (the NDK sysroot's sys/select.h defines FD_SET as __FD_SET_chk and says "Use
+// <poll.h> instead") — #1773: after ~96 h uptime discovery's four mDNS sockets
+// came back as fds 1024-1027 and the first FD_SET killed the app. glibc only
+// checks under _FORTIFY_SOURCE and Apple's libc not at all, so elsewhere an
+// unfortified build corrupts the stack silently.
 //
-// A high descriptor number is a symptom worth chasing separately; this only
-// makes it survivable.
-//
-// The two families also report descriptor FAULTS differently, which is why this
-// normalises rather than forwarding poll()'s return. POLLERR/POLLHUP/POLLNVAL
-// are output-only: the kernel raises them in `revents` whether or not they were
-// requested, and poll() counts that descriptor as ready. So an INVALID fd comes
-// back as ret == 1 with POLLNVAL where select() returned -1/EBADF — forwarded
-// raw, every caller's `ret < 0` arm goes unreachable, the browse reports an
-// empty network instead of an aborted one, and the resolve loop spins at 100%
-// for its whole deadline calling recvfrom() on a dead socket. Mapping POLLNVAL
-// back to -1 restores what select() did.
-//
-// POLLERR and POLLHUP are mapped the same way, which is deliberately STRICTER
-// than select() was — it reported both as readable. On unconnected UDP
-// multicast sockets neither is expected, and a socket in either state has
-// nothing left to give these loops.
+// POLLERR/POLLHUP/POLLNVAL are raised in `revents` whether requested or not,
+// and poll() counts that descriptor as ready, so an INVALID fd comes back as
+// ret == 1 with POLLNVAL where select() returned -1/EBADF. Forwarded raw, every
+// caller's `ret < 0` arm is unreachable, the browse reports an empty network
+// instead of an aborted one, and the resolve loop spins at 100% calling
+// recvfrom() on a dead socket. So faults map to -1. POLLERR and POLLHUP too,
+// STRICTER than select() (which reported both as readable): on unconnected UDP
+// multicast sockets neither is expected, and such a socket has nothing left to
+// give these loops.
 int waitReadable(int fd, int timeoutMs)
 {
 #ifdef Q_OS_WIN
@@ -145,40 +106,23 @@ int waitReadable(int fd, int timeoutMs)
     return ret;
 }
 
-// Report what the process is holding descriptors on, but ONLY when a freshly
-// opened socket comes back with an alarmingly high number.
+// POSIX hands out the lowest-numbered UNUSED descriptor, so fd N proves 0..N-1
+// are all in use — a lower bound on the count (holes from a partly reclaimed
+// leak can make it under-report, never over-report). That bound diagnosed
+// #1773: the log read `sock= 1024` moments before the abort, but could not say
+// WHAT held the other thousand, and the debug log attached to the crash report
+// is the only channel back. With poll() the abort is gone, so a leak would
+// otherwise resurface only as opens failing far from its cause.
 //
-// POSIX hands out the lowest-numbered UNUSED descriptor, so a socket coming back
-// as fd N proves 0..N-1 are all in use — a lower bound on the count, not a
-// high-water mark. (With holes, from a partly reclaimed leak, a fresh socket can
-// come back low while the process still holds many high ones, so this can
-// under-report; it cannot over-report.) A lower bound is what diagnosed #1773:
-// the log read `sock= 1024` moments before the abort. What the number could not
-// say is WHAT held the other thousand, and on a user's device there is no second
-// chance to ask — the only channel back is the debug log attached to the crash
-// report.
-//
-// This matters more now than it did before, not less. The poll() change above
-// removes the abort, which also removes the alarm — a descriptor leak that used
-// to announce itself with a crash will otherwise go quiet and resurface as
-// sockets and files failing to open, much further from its cause.
-//
-// Costs nothing in the normal case: below the threshold this reads no directory
-// and formats no string.
-//
-// Linux/Android only, and the guard is around the WHOLE function rather than
-// just the /proc walk. The lowest-free-descriptor premise is POSIX; Windows does
-// not make it — mdns.h hands back `(int)socket(...)`, a kernel HANDLE allocated
-// in multiples of four and unrelated to how many descriptors are held, so a Qt
-// app with a few hundred open would clear the threshold immediately and warn on
-// every resolve about a condition that does not exist. macOS/iOS do return low
-// fds but cannot produce the breakdown, so a warning there would have no reader.
+// Linux/Android only, around the WHOLE function. Windows does not hand out
+// lowest-free descriptors — mdns.h returns `(int)socket(...)`, a kernel HANDLE
+// allocated in multiples of four, so a Qt app with a few hundred open would
+// warn on every resolve about nothing. macOS/iOS cannot produce the breakdown.
 #if defined(Q_OS_LINUX) || defined(Q_OS_ANDROID)
 void reportFdPressureIfHigh(int fd, const char* what)
 {
-    // Half of FD_SETSIZE. Well clear of anything normal (the app sits in the low
-    // tens) and still a wide margin before the 1024 that used to be fatal, so
-    // the report lands in the log BEFORE the situation is critical.
+    // Half of FD_SETSIZE: well clear of normal (the app sits in the low tens)
+    // and well before 1024, so the report lands BEFORE it is critical.
     constexpr int kFdWarnThreshold = 512;
     if (fd < kFdWarnThreshold)
         return;
@@ -193,12 +137,9 @@ void reportFdPressureIfHigh(int fd, const char* what)
     // entry types and System — a QDir::Files filter matches almost none of them.
     const QStringList entries = fdDir.entryList(QDir::AllEntries | QDir::System | QDir::NoDotAndDotDot);
     if (entries.isEmpty()) {
-        // Empty is never a true answer — we hold at least the socket that
-        // triggered this. entryList() returns {} on failure and reports nothing,
-        // and the failure it hits here is EMFILE on the opendir: reading
-        // /proc/self/fd costs a descriptor, and the condition being reported is
-        // the process running out of them. "0 descriptors" next to "opened fd
-        // 1020" would read as a broken report on the one shot we get.
+        // Empty is never true — we hold at least the triggering socket.
+        // entryList() returns {} on failure, here EMFILE on the opendir: reading
+        // /proc/self/fd costs a descriptor, the very thing running out.
         MDNS_WARN << "HIGH FD PRESSURE:" << what << "opened fd" << fd
                   << "— /proc/self/fd unreadable, no breakdown available";
         return;
@@ -219,16 +160,13 @@ void reportFdPressureIfHigh(int fd, const char* what)
     for (auto it = byKind.cbegin(); it != byKind.cend(); ++it)
         parts << QStringLiteral("%1=%2").arg(it.key()).arg(it.value());
 
-    // entries.size() includes the descriptor entryList() itself held while
-    // scanning, so it reads one high. Not worth correcting for — it is an
-    // order-of-magnitude signal, and saying so beats a silently-off-by-one number.
+    // entries.size() includes the descriptor entryList() held while scanning,
+    // so it reads one high; it is an order-of-magnitude signal.
     MDNS_WARN << "HIGH FD PRESSURE:" << what << "opened fd" << fd
               << "— process holds ~" << entries.size()
               << "descriptors:" << parts.join(QStringLiteral(", "));
 }
 #else
-// Everywhere else the descriptor number carries no information about pressure,
-// so there is nothing honest to report. Inline and empty — the calls compile away.
 inline void reportFdPressureIfHigh(int, const char*) {}
 #endif
 
@@ -246,9 +184,7 @@ inline void reportFdPressureIfHigh(int, const char*) {}
 #include <QSet>
 
 // mjansson/mdns is header-only: MDNS_IMPLEMENTATION must be defined in exactly
-// ONE translation unit across the whole binary. This file is that home — do
-// NOT define it anywhere else (mqttclient.cpp used to, and now calls into here
-// instead).
+// ONE translation unit across the whole binary, and this is it.
 #define MDNS_IMPLEMENTATION
 #include <mdns.h>
 
@@ -264,10 +200,9 @@ struct MdnsResolveContext {
     // the wanted A record never did / was filtered". See resolveHostname().
     int recordsSeen = 0;     // every record across every response packet
     int aRecordsSeen = 0;    // A records specifically (any name)
-    bool verbose = false;    // log every record when true
+    bool verbose = false;
 };
 
-// Human-readable record-type label for the verbose log.
 const char* rtypeName(uint16_t rtype)
 {
     switch (rtype) {
@@ -281,8 +216,7 @@ const char* rtypeName(uint16_t rtype)
 }
 
 // mjansson/mdns record callback. Fires once per record in each response packet,
-// for records from ALL responders on the network (not just our target). We
-// match A-record entries whose name equals the queried hostname.
+// for records from ALL responders on the network (not just our target).
 int mdnsResolveCallback(int sock, const struct sockaddr* from, size_t addrlen,
                         mdns_entry_type_t entry, uint16_t query_id,
                         uint16_t rtype, uint16_t rclass, uint32_t ttl,
@@ -301,10 +235,9 @@ int mdnsResolveCallback(int sock, const struct sockaddr* from, size_t addrlen,
         ctx->aRecordsSeen++;
 
     if (!ctx->resolvedIp.isEmpty())
-        return 0;  // already found — keep counting but stop parsing
+        return 0;
 
-    // Extract record name (handles DNS compression pointers). Done for all
-    // record types so the verbose log can show what's actually on the wire.
+    // Done for all record types so the verbose log can show what's on the wire.
     char namebuf[256];
     size_t nameOffset = name_offset;
     mdns_string_t name = mdns_string_extract(data, size, &nameOffset, namebuf, sizeof(namebuf));
@@ -339,9 +272,6 @@ int mdnsResolveCallback(int sock, const struct sockaddr* from, size_t addrlen,
 // DNS-SD service browse
 // ---------------------------------------------------------------------------
 
-// Accumulates one browse. Keyed by the FULL instance name as it appears on the
-// wire ("Half Decent Scale._decentscale._tcp.local"), because that is what the
-// SRV and TXT records are named after.
 struct MdnsBrowseInstance {
     // Instance name as it appeared on the wire, ORIGINAL CASE. The map key is
     // lowercased so the PTR/SRV/TXT joins are case-insensitive (DNS names are),
@@ -361,7 +291,6 @@ struct MdnsBrowseContext {
     int recordsSeen = 0;
 };
 
-// Extract a record's name, lowercased with any trailing dot removed.
 QByteArray recordNameOf(const void* data, size_t size, size_t name_offset)
 {
     char namebuf[256];
@@ -370,11 +299,9 @@ QByteArray recordNameOf(const void* data, size_t size, size_t name_offset)
     QByteArray out(name.str, static_cast<qsizetype>(name.length));
     if (out.endsWith('.'))
         out.chop(1);
-    // Lowercase to match the contract above. DNS names are case-insensitive on
-    // the wire, and the SRV/TXT/A joins below key off these strings — a
-    // responder that answers with different casing in PTR rdata than in the SRV
-    // owner name would silently fail to join, and the instance would then be
-    // logged as a "dropped unresolved" stale registration rather than a bug.
+    // DNS names are case-insensitive and the SRV/TXT/A joins key off these
+    // strings: a responder casing PTR rdata differently from the SRV owner name
+    // would otherwise fail to join and be logged as a stale registration.
     return out.toLower();
 }
 
@@ -393,8 +320,7 @@ QString stripServiceSuffix(const QByteArray& fullName, const QByteArray& service
     return QString::fromUtf8(fullName);
 }
 
-// Build the public result for one complete instance. Caller must already have
-// checked that the SRV target and its address are present.
+// Caller must already have checked that the SRV target and its address are present.
 MdnsResolver::ServiceInstance makeInstance(const QByteArray& fullName,
                                            const MdnsBrowseInstance& inst,
                                            const MdnsBrowseContext& ctx)
@@ -410,8 +336,6 @@ MdnsResolver::ServiceInstance makeInstance(const QByteArray& fullName,
     return si;
 }
 
-// Browse callback. Fires once per record in every response packet, from all
-// responders — we sort them by type and name into the context.
 int mdnsBrowseCallback(int sock, const struct sockaddr* from, size_t addrlen,
                        mdns_entry_type_t entry, uint16_t query_id,
                        uint16_t rtype, uint16_t rclass, uint32_t ttl,
@@ -496,50 +420,20 @@ int mdnsBrowseCallback(int sock, const struct sockaddr* from, size_t addrlen,
     return 0;
 }
 
-// Open a query socket, and report which local port it actually landed on.
-//
-// THE PORT DECIDES WHO ANSWERS US. mjansson sets the QU (unicast-response) bit
+// THE PORT DECIDES WHO ANSWERS US: mjansson sets the QU (unicast-response) bit
 // on every query unless getsockname() says the socket is on 5353
-// (mdns.h:1085-1092). A query from an ephemeral port is a "legacy" query under
-// RFC 6762 section 6.7, which a responder must answer by UNICAST — so the reply
-// depends on the responder being able to address this host directly, and an
-// openscale scale has been measured refusing to answer a peer it has no fresh
-// path to for hours at a time. From 5353 the query is ordinary, the answer comes
-// back multicast to the group, and nothing per-peer is involved. Preferring 5353
-// is the openscale maintainers' own recommendation for working around it from the
-// client side.
-//
-// It is preferred, not required, because the bind can legitimately fail — some
-// platform or some other process may hold 5353 without SO_REUSEPORT — and a
-// legacy query that sometimes works beats no socket at all.
-//
-// SO THIS PREFERS 5353 EVERYWHERE EXCEPT ANDROID, where it is measurably worse
-// — see the switch below for that measurement, which is the important one.
-//
-// A separate defect was found while chasing this and is worth keeping here
-// because it is real on its own: multicast reception on Android requires a held
-// WifiManager.MulticastLock, and the app was not holding one. The lock belonged
-// to ShotServer, whose `shotServer/enabled` setting defaults to FALSE, so on a
-// default install no lock was ever taken while three comments in this tree
-// described it as held "for the whole app lifetime".
-//
-// That fix stands, but note what it did NOT do: it was offered as the
-// explanation for the older "5353 sees nothing on Android" measurement, and it
-// is not. With the lock demonstrably held, 5353 on Android still receives
-// records=0 for every host. Two independent problems, not one.
+// (mdns.h:1085-1092). See QueryPort in the header for why 5353 is preferred and
+// why Android is excluded. Preferred, not required: the bind can fail (another
+// process holding 5353 without SO_REUSEPORT), and a legacy query that sometimes
+// works beats no socket at all.
 int openQuerySocket(int* boundPortOut)
 {
     if (boundPortOut) *boundPortOut = 0;
 
     const MdnsResolver::QueryPort want = g_queryPort.load(std::memory_order_relaxed);
 
-    // ONE decision, in one place, and readable by the test suite —
-    // queryPortUsesMdnsPort() carries the platform branch and the reasoning.
-    // Duplicating that branch here is exactly how it would drift from what is
-    // asserted, and this is the invariant that shipped broken once already:
-    // binding 5353 on Android loses every inbound packet to the system mDNS
-    // daemon that already owns the port, so records=0 for EVERY host including
-    // the MQTT broker's ".local" name.
+    // The platform branch lives only in queryPortUsesMdnsPort(), so the test
+    // suite asserts exactly what runs here.
     const bool try5353 = MdnsResolver::queryPortUsesMdnsPort();
     const bool allowFallback = want == MdnsResolver::QueryPort::Auto;
 
@@ -618,9 +512,7 @@ QString resolveHostname(const QString& hostname, int timeoutMs,
         ctx.hostname.chop(1);
     ctx.verbose = false;  // flip to true to log every record seen (verbose probe diagnostics)
 
-    // srcPort is not decoration: 5353 means an ordinary query answered by
-    // multicast, anything else a legacy query the responder must unicast back.
-    // Without it, "records=0" cannot be read.
+    // Without srcPort "records=0" cannot be read (see ResolveStats::boundPort).
     MDNS_DBG << "start host=" << hostname
                        << "timeout=" << timeoutMs << "ms sock=" << sock
                        << "srcPort=" << boundPort;
@@ -634,13 +526,12 @@ QString resolveHostname(const QString& hostname, int timeoutMs,
     // Decent Scale — its ESP32 shares one radio between BLE and WiFi, so while
     // it's BLE-connected (heartbeats every ~2 s) incoming multicast is often
     // missed. A single query frequently goes unanswered even though the scale
-    // resolves fine for `dns-sd`/Bonjour, which re-ask. So we re-send the query
-    // every kRetransmitMs until we get an answer or the deadline passes.
+    // resolves fine for `dns-sd`/Bonjour, which re-ask.
     constexpr int kRetransmitMs = 750;
 
     QElapsedTimer deadline;
     deadline.start();
-    qint64 nextSendAt = 0;  // due immediately, then every kRetransmitMs
+    qint64 nextSendAt = 0;
 
     while (deadline.elapsed() < timeoutMs && ctx.resolvedIp.isEmpty()) {
         if (cancel && cancel->load(std::memory_order_relaxed))
@@ -659,8 +550,6 @@ QString resolveHostname(const QString& hostname, int timeoutMs,
             nextSendAt = deadline.elapsed() + kRetransmitMs;
         }
 
-        // Wake at least every kRetransmitMs so we can retransmit, but never
-        // sleep past the overall deadline.
         const int remaining = static_cast<int>(timeoutMs - deadline.elapsed());
         if (remaining <= 0) break;
         const int slice = qMin(remaining, kRetransmitMs);
@@ -668,18 +557,14 @@ QString resolveHostname(const QString& hostname, int timeoutMs,
         int ret = waitReadable(sock, slice);
         if (ret < 0) {
             if (errno == EINTR) continue;
-            // Say which kind of failure this was. Falling through silently lands
-            // in the summary block below as "records=0", whose documented meaning
-            // is "no multicast responses reached our socket at all
-            // (interface/multicast-lock/routing problem)" — filing a descriptor
-            // fault as a network fault, in the one place written to stop exactly
-            // that misattribution. The browse loop already logs its copy.
+            // Otherwise a descriptor fault lands in the summary below as
+            // "records=0", which reads as a network fault.
             MDNS_WARN << "resolve wait failed for" << hostname << "errno=" << errno;
             if (stats && stats->error.isEmpty())
                 stats->error = QString("wait on socket failed (errno %1) — resolve aborted early").arg(errno);
             break;
         }
-        if (ret == 0) continue;  // slice elapsed with no data — retransmit
+        if (ret == 0) continue;
 
         mdns_query_recv(sock, buffer, sizeof(buffer),
                         mdnsResolveCallback, &ctx, 0);
@@ -736,8 +621,6 @@ QVector<ServiceInstance> browseServiceMjansson(const QString& serviceType, int t
     // the query goes out from 5353, and Android filters those without this.
     MulticastLock::Holder multicastLock;
 
-    // Same socket policy as resolveHostname() — see openQuerySocket() for why the
-    // source port decides whether the responder answers us at all.
     int boundPort = 0;
     int sock = openQuerySocket(&boundPort);
     if (sock < 0) {
@@ -783,14 +666,11 @@ QVector<ServiceInstance> browseServiceMjansson(const QString& serviceType, int t
 
             // Chase anything still incomplete: an instance with no SRV yet, and
             // an SRV target with no address yet. Cheap (a couple of unicast-
-            // requested queries) and it is what turns a partial answer into a
-            // usable row rather than a dropped one.
+            // requested queries) and it turns a partial answer into a usable row.
             //
-            // Count these like the PTR query rather than discarding the return.
-            // If the chase sends fail systematically (congested interface,
-            // persistent ENOBUFS) the instance ends up logged only as "dropped
-            // unresolved (srv=no addr=no)" — identical to a responder that
-            // never answered, when the truth is we never managed to ask.
+            // Counted like the PTR query: if chase sends fail systematically
+            // (persistent ENOBUFS) the instance is otherwise logged only as
+            // "dropped unresolved", identical to a responder that never answered.
             for (auto it = ctx.instances.cbegin(); it != ctx.instances.cend(); ++it) {
                 int chaseRet = 0;
                 if (it->port == 0 || it->target.isEmpty()) {
@@ -804,7 +684,7 @@ QVector<ServiceInstance> browseServiceMjansson(const QString& serviceType, int t
                                                static_cast<size_t>(t.size()),
                                                buffer, sizeof(buffer), 0);
                 } else {
-                    continue;  // nothing to chase for this instance
+                    continue;
                 }
                 ++sendCount;
                 if (chaseRet >= 0) ++sendOk;
@@ -849,10 +729,6 @@ QVector<ServiceInstance> browseServiceMjansson(const QString& serviceType, int t
 
     mdns_socket_close(sock);
 
-    // Join: an instance is only a result once it has BOTH an SRV (target+port)
-    // and an address for that target. Everything else is a ghost — a stale
-    // registration whose PTR is still cached but whose SRV/A have expired. Half
-    // the instances on the reference network were exactly this.
     QVector<ServiceInstance> results;
     int dropped = 0;
     for (auto it = ctx.instances.cbegin(); it != ctx.instances.cend(); ++it) {
@@ -892,12 +768,10 @@ QVector<ServiceInstance> browseServiceMjansson(const QString& serviceType, int t
 
 #ifdef Q_OS_DARWIN
 
-// Apple: browse through the system Bonjour API (mDNSResponder) rather than a
-// raw multicast socket. This is not a style preference — a raw socket to
-// 224.0.0.251 on iOS requires com.apple.developer.networking.multicast, an
-// entitlement Apple grants only by per-app application. The daemon already
-// holds the multicast privilege, so going through it needs no entitlement; the
-// app just declares the service type in NSBonjourServices.
+// Apple: browse through the system Bonjour API (mDNSResponder). A raw socket on
+// iOS needs an entitlement (see the header); the daemon already holds the
+// multicast privilege, so the app just declares the service type in
+// NSBonjourServices.
 
 #include <QDeadlineTimer>
 #include <QDebug>
@@ -915,7 +789,7 @@ QVector<ServiceInstance> browseServiceMjansson(const QString& serviceType, int t
 namespace {
 
 // One in-flight browse. All the DNSServiceRefs share a single connection so
-// there is exactly one fd to select on.
+// there is exactly one fd to wait on.
 struct AppleBrowseContext {
     DNSServiceRef connection = nullptr;
     QVector<DNSServiceRef> children;   // browse + per-instance resolve/addr refs
@@ -931,11 +805,9 @@ struct AppleBrowseContext {
     };
     QHash<QString, Pending> pending;
     QSet<QString> reported;
-    // Per-callback contexts handed to the C API. They must outlive the browse
-    // (the daemon calls back into them at will) and are freed only at teardown,
-    // so they are owned here rather than by the callbacks. LeakSanitizer is
-    // Linux-only and this file is Apple-only, so nothing would ever catch these
-    // going astray — hence the explicit ownership.
+    // Per-callback contexts handed to the C API. The daemon calls back into
+    // them until teardown, so they are owned here and freed then. LeakSanitizer
+    // is Linux-only and this block Apple-only, so nothing would catch a leak.
     QVector<QPair<AppleBrowseContext*, QString>*> callbackContexts;
     QVector<MdnsResolver::ServiceInstance> results;
     std::function<void(const MdnsResolver::ServiceInstance&)> onResolved;
@@ -944,23 +816,18 @@ struct AppleBrowseContext {
     bool permissionDenied = false;
 };
 
-// Turn a DNSServiceErrorType into something a user reading a shared log can act
-// on. The permission case matters most and is easy to get wrong: denial arrives
-// SYNCHRONOUSLY from DNSServiceBrowse() as kDNSServiceErr_NoAuth (-65555), not
-// via the browse callback. Observed on macOS 2026-07-28 — the code originally
-// only checked for it in the callback and so reported a bare error number for
-// the one failure a user can actually fix.
+// Permission denial arrives SYNCHRONOUSLY from DNSServiceBrowse() as
+// kDNSServiceErr_NoAuth (-65555), not via the browse callback (observed on
+// macOS 2026-07-28).
 QString describeBrowseError(DNSServiceErrorType err)
 {
     switch (err) {
         case kDNSServiceErr_NoAuth:
         case kDNSServiceErr_PolicyDenied:
-            // TWO causes, and they are easy to confuse. The obvious one is the
-            // user denying Local Network access. The other is the app not
-            // declaring this service type in NSBonjourServices — which cost a
-            // debugging round on 2026-07-28, because a missing plist entry
-            // produces the identical error and sends you to System Settings to
-            // fix something that is not broken. Name both.
+            // TWO causes, identical error: the user denying Local Network
+            // access, or this service type missing from NSBonjourServices.
+            // Name both, or a missing plist entry sends the user to System
+            // Settings to fix something that is not broken.
             return QString("browse refused (err %1) — either Local Network access is "
                            "denied for this app (System Settings > Privacy & Security > "
                            "Local Network), or the service type is not listed in "
@@ -979,8 +846,7 @@ void appleEmitIfComplete(AppleBrowseContext* ctx, const QString& key)
     if (it == ctx->pending.end())
         return;
     // Resolve-before-display, exactly as on the non-Apple path: an instance is
-    // only real once it has BOTH the SRV data and an address. A browse routinely
-    // lists stale registrations that never get this far.
+    // only real once it has BOTH the SRV data and an address.
     if (!it->haveResolve || it->address.isEmpty() || it->port == 0)
         return;
     if (ctx->reported.contains(key))
@@ -1045,7 +911,7 @@ void DNSSD_API appleResolveReply(DNSServiceRef, DNSServiceFlags,
     it->haveResolve = true;
 
     // TXT: every key optional, keys lowercased — a scale on fw 3.1.12 publishes
-    // no "name" key at all, so absence must be normal rather than exceptional.
+    // no "name" key at all.
     const uint16_t count = TXTRecordGetCount(txtLen, txtRecord);
     for (uint16_t i = 0; i < count; ++i) {
         char key[256] = {0};
@@ -1062,7 +928,6 @@ void DNSSD_API appleResolveReply(DNSServiceRef, DNSServiceFlags,
             it->txt.insert(k, v);
     }
 
-    // Chase the address for the SRV target.
     DNSServiceRef addrRef = ctx->connection;
     auto* addrCtx = new QPair<AppleBrowseContext*, QString>(ctx, pair->second);
     ctx->callbackContexts.append(addrCtx);  // freed at browse teardown
@@ -1083,13 +948,9 @@ void DNSSD_API appleBrowseReply(DNSServiceRef, DNSServiceFlags flags,
     if (errorCode != kDNSServiceErr_NoError) {
         if (errorCode == kDNSServiceErr_PolicyDenied
                 || errorCode == kDNSServiceErr_NoAuth) {
-            // Local Network permission refused. Distinct from "nothing answered"
-            // — the list looks identical either way, so only the log can tell
-            // the user which happened.
-            //
-            // NOTE: in practice denial usually arrives synchronously from
-            // DNSServiceBrowse() instead of here (see describeBrowseError), so
-            // this path is a backstop, not the main detection.
+            // Local Network permission refused — the list looks identical to
+            // "nothing answered". A backstop: denial usually arrives
+            // synchronously from DNSServiceBrowse() (see describeBrowseError).
             ctx->permissionDenied = true;
         }
         return;
@@ -1175,16 +1036,14 @@ QVector<ServiceInstance> browseServiceBonjour(const QString& serviceType, int ti
 
     const int fd = DNSServiceRefSockFD(ctx.connection);
     if (fd < 0) {
-        // Warn as well as record: every other failure path here does both, and
-        // with a null `stats` this would otherwise produce an empty result set
-        // with no diagnostic anywhere — the loop below simply never runs.
+        // Warn as well as record: with a null `stats` this would otherwise
+        // return an empty result set with no diagnostic anywhere.
         MDNS_WARN << "DNSServiceRefSockFD returned no usable socket";
         if (stats)
             stats->error = QStringLiteral("DNSServiceRefSockFD returned no usable socket");
     }
-    // A no-op here: this block only compiles on Apple platforms, where
-    // reportFdPressureIfHigh is the empty stub. Kept so the site does not read as
-    // an oversight if a non-Apple Bonjour backend ever exists.
+    // A no-op on Apple (the empty stub); kept so the site does not read as an
+    // oversight if a non-Apple Bonjour backend ever exists.
     reportFdPressureIfHigh(fd, "Bonjour browse connection");
     QDeadlineTimer deadline(timeoutMs);
 
@@ -1200,13 +1059,10 @@ QVector<ServiceInstance> browseServiceBonjour(const QString& serviceType, int ti
         const qint64 remaining = deadline.remainingTime();
         if (remaining <= 0) break;
 
-        // Wait in slices, not for the whole remaining deadline. `cancel` is only
-        // read at the top of this loop, and on a quiet LAN nothing wakes the
-        // wait — so a full-deadline timeout meant a cancelled browse stayed
-        // parked for up to 15 s, holding the QThreadPool thread that
-        // ~QCoreApplication's unconditional waitForDone() then blocks on. That
-        // is exactly the hang the cancel flag exists to prevent. The mjansson
-        // loop already slices (kRetransmitMs) for the same reason.
+        // Wait in slices: `cancel` is only read at the top of this loop, and on
+        // a quiet LAN nothing wakes the wait, so a cancelled browse would stay
+        // parked for up to 15 s holding the QThreadPool thread that
+        // ~QCoreApplication's unconditional waitForDone() blocks on.
         const qint64 slice = qMin<qint64>(remaining, kCancelPollMs);
 
         const int ret = waitReadable(fd, static_cast<int>(slice));
@@ -1246,9 +1102,6 @@ QVector<ServiceInstance> browseServiceBonjour(const QString& serviceType, int ti
         stats->withdrawals = ctx.removesSeen;
         stats->elapsedMs = elapsed.elapsed();
         if (ctx.permissionDenied && stats->error.isEmpty()) {
-            // Same two-cause message as the synchronous path — a missing
-            // NSBonjourServices entry produces this too, and sending the user to
-            // System Settings for that would be a wild goose chase.
             stats->error = describeBrowseError(kDNSServiceErr_NoAuth);
         }
     }
@@ -1274,9 +1127,6 @@ QVector<ServiceInstance> browseServiceBonjour(const QString& serviceType, int ti
 
 namespace MdnsResolver {
 
-// Defined here, outside every platform guard, so the rule is one function on
-// every platform rather than one per backend. See the header for why a ghost
-// instance must not become a row.
 bool browseInstanceResolved(const QByteArray& srvTarget, quint16 port, bool haveAddress)
 {
     return !srvTarget.isEmpty() && port != 0 && haveAddress;
@@ -1297,14 +1147,13 @@ QString resolveHostname(const QString& /*hostname*/, int /*timeoutMs*/,
 
 namespace {
 // Atomic because it is written from the main thread (the MCP diagnostic tool)
-// and read from the browse worker. A torn enum read is unlikely in practice, but
-// this is a genuine data race and the nightly sanitizer build compiles it.
+// and read from the browse worker: a genuine data race, whatever a torn enum
+// read's odds.
 std::atomic<BrowseBackend> g_backend{BrowseBackend::Auto};
 
-// Resolves to a backend that ACTUALLY EXISTS on this platform. Requesting one
-// that isn't compiled in must not be reported back as if it ran — the whole
-// point of the switch is comparing two backends, and silently substituting would
-// make a comparison of one backend against itself look like a match.
+// Resolves to a backend that ACTUALLY EXISTS on this platform. Reporting an
+// uncompiled request as if it ran would make a comparison of one backend
+// against itself look like a match.
 BrowseBackend resolveBackend(BrowseBackend requested)
 {
 #ifdef Q_OS_DARWIN
@@ -1312,30 +1161,9 @@ BrowseBackend resolveBackend(BrowseBackend requested)
     Q_UNUSED(requested);
     return BrowseBackend::Bonjour;       // mjansson is not compiled on iOS
   #else
-    // macOS defaults to MJANSSON, not Bonjour, and that is a deliberate
-    // inversion of "ship what the platform prefers".
-    //
-    // macOS is not a production platform here — it is the development one. The
-    // shipped populations are Android (hundreds of users) and iOS; the macOS
-    // installs number about two, both of them developers. Bonjour is measurably
-    // the better citizen on macOS (mDNSResponder's cache is always warm, so it
-    // reaches a first row in 66-113 ms against mjansson's 160-270 ms on the
-    // reference LAN) — but that ~100 ms is paid by two people, and what it buys
-    // is that the browse path THREE platforms ship goes unexercised in daily use
-    // by the only machine anyone develops on. That asymmetry is what let a
-    // multi-hour Android discovery outage survive review, and BrowseBackend was
-    // added to work around it by hand.
-    //
-    // Bonjour is NOT thereby untested: iOS ships it, and iOS is production. What
-    // this does cost is early warning — an iOS release build is only compiled by
-    // CI, so the Mac was the one place a Bonjour regression would be noticed
-    // before users saw it. Run a browse with backend=bonjour before an iOS
-    // release; that is the check this default gives up.
-    //
-    // Only the BROWSE moves. The hostname resolver stays on QHostInfo here
-    // (see resolveHostnameResolver) precisely so the other iOS path keeps its
-    // dev coverage — its mjansson variant is Android-only, and pointing the Mac
-    // at it on demand is enough.
+    // macOS defaults to MJANSSON, deliberately: see BrowseBackend in the header.
+    // Only the BROWSE moves; the hostname resolver stays on QHostInfo (see
+    // HostnameResolver).
     if (requested == BrowseBackend::Auto)
         return BrowseBackend::Mjansson;
     return requested;                    // macOS has both
@@ -1365,9 +1193,8 @@ namespace {
 std::atomic<HostnameResolver> g_hostnameResolver{HostnameResolver::Auto};
 
 // Same rule as resolveBackend(): report what CAN run here, never what was asked
-// for. On iOS mjansson is not compiled at all, so a request for it is the system
-// resolver — and saying otherwise would attribute a Bonjour result to a backend
-// that does not exist in the binary.
+// for. On iOS mjansson is not compiled, so a request for it is the system
+// resolver.
 HostnameResolver resolveHostnameResolver(HostnameResolver requested)
 {
 #ifdef Q_OS_IOS
@@ -1401,7 +1228,7 @@ bool queryPortUsesMdnsPort()
         case QueryPort::Ephemeral: return false;
         case QueryPort::Auto:      break;
     }
-    // See openQuerySocket() for the measurement behind the Android exclusion.
+    // See QueryPort in mdnsresolver.h for the measurement behind the Android exclusion.
 #ifdef Q_OS_ANDROID
     return false;
 #else
@@ -1411,11 +1238,9 @@ bool queryPortUsesMdnsPort()
 
 QString queryPortName()
 {
-    // The REQUEST, unlike the two backend selectors, which report what ran. Here
-    // "what ran" is a number the socket knows and this function does not — every
-    // browse and lookup reports its own ResolveStats/BrowseStats::boundPort,
-    // which is the honest answer and can differ between two calls under one
-    // policy if a bind fails once.
+    // The REQUEST, unlike the two backend selectors, which report what ran. What
+    // ran is the bound port, reported per call in ResolveStats/BrowseStats and
+    // able to differ between two calls under one policy if a bind fails once.
     switch (g_queryPort.load(std::memory_order_relaxed)) {
         case QueryPort::Mdns:      return QStringLiteral("mdns");
         case QueryPort::Ephemeral: return QStringLiteral("ephemeral");

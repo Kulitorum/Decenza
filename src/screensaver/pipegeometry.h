@@ -4,12 +4,10 @@
 #include <QVector3D>
 #include <QtQmlIntegration/qqmlintegration.h>
 
-// Custom cylinder geometry with configurable sides
 class PipeCylinderGeometry : public QQuick3DGeometry {
     Q_OBJECT
-    // Compile-time registration; the module declares DEPENDENCIES QtQuick3D so qmllint can
-    // follow the QQuick3DGeometry prototype. Without that dependency this resolves as
-    // "used but it is not resolved" and is no better than the runtime call it replaced.
+    // The module declares DEPENDENCIES QtQuick3D so qmllint can follow the QQuick3DGeometry
+    // prototype; without it this resolves as "used but it is not resolved".
     QML_ELEMENT
 
     Q_PROPERTY(float radius READ radius WRITE setRadius NOTIFY radiusChanged)
@@ -41,7 +39,6 @@ private:
     int m_sides = 16;
 };
 
-// Custom sphere geometry with configurable resolution
 class PipeSphereGeometry : public QQuick3DGeometry {
     Q_OBJECT
     QML_ELEMENT

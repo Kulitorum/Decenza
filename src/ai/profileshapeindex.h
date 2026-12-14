@@ -4,47 +4,31 @@
 #include <QStringList>
 #include <QVector>
 
-// For ProfileFieldDelta, which DialInComparison carries by value. The TU-split
-// note below is about the .cpp's link closure, not this header — every file that
-// includes this one already has Profile in scope.
 #include "profile/profile.h"
 
 // Resolves a profile to KB entries by its SHAPE, for profiles whose TITLE
 // resolves to nothing (change: resolve-profile-kb-by-shape).
 //
-// The problem: a user copies a documented profile, re-tunes temperature or
-// yield, and renames it to something the title steps cannot reach. The KB's
-// suppression flags — flow_trend_ok, channeling_expected — are claims about the
-// extraction SHAPE, and remain true of that copy, but nothing delivers them.
-// The shot is then eligible for findings the named original correctly
-// suppresses: it gets told a by-design curve is a fault.
+// A user copies a documented profile, re-tunes temperature or yield, and renames
+// it beyond the title steps' reach. The KB's suppression flags (flow_trend_ok,
+// channeling_expected) are claims about the extraction SHAPE and still hold for
+// that copy; without them it gets told a by-design curve is a fault.
 //
-// WHY ITS OWN TU, not shotsummarizer_kb.cpp: that file exists to be a lean
-// KB-data layer over `:/ai/*` + QString, so the offline consumer that needs
-// it — shot_eval, whose CMake source list deliberately excludes profile*.cpp
-// — can link a small closure. (Only shot_eval: every tst_* binary reaches
-// decenza_testlib, which compiles the whole Profile and BLE closure anyway,
-// so this split buys them nothing.) Shape resolution needs
-// Profile, which reaches Qt Bluetooth through profileframe.cpp's use of
-// DE1::FrameFlag. Putting the index there would drag ~4,900 lines and a
-// Bluetooth dependency into a curve-eval CLI. Keeping it separate costs
-// nothing: the callers that need shape resolution (shot save, shot load, the
-// profile catalog scan, and the dial-in difference block) all already have a
-// Profile in hand.
+// Its own TU, not shotsummarizer_kb.cpp: that file stays a lean KB-data layer so
+// shot_eval, whose CMake source list excludes profile*.cpp, links a small
+// closure (every tst_* binary gets the whole Profile closure from
+// decenza_testlib anyway). Shape resolution needs Profile, which reaches Qt
+// Bluetooth through profileframe.cpp's DE1::FrameFlag: ~4,900 lines and a
+// Bluetooth dependency. Every caller already has a Profile in hand.
 //
-// Consequence worth knowing: shot_eval does NOT do shape resolution, so the
-// regression corpus gates the title steps but not this one. Widening it would
-// mean giving that tool the Profile closure — see the note above.
+// So shot_eval does NOT do shape resolution: the regression corpus gates the
+// title steps but not this one.
 namespace ProfileShapeIndex {
 
-// One bundled profile that landed in a shape bucket: where to load it from, and
-// which KB entry its own title resolves to.
-//
-// A PAIR, not just a path, because the two consumers ask different questions of
-// it. Resolution wants the ids; the dial-in difference block wants the FILE, and
-// wants to filter files by id — one KB entry can be authored against several
-// bundled profiles (gentle-flat-long-preinfusion-family has four), so an id does
-// not name a file and a "distance to an entry" is not defined.
+// A PAIR because resolution wants the ids, while the dial-in difference block
+// wants the FILE and filters files by id: one KB entry can be authored against
+// several bundled profiles (gentle-flat-long-preinfusion-family has four), so an
+// id does not name a file.
 struct BundledMatch {
     QString resourcePath;
     QString kbId;
@@ -55,23 +39,19 @@ struct BundledMatch {
 // matches nothing, which is the ordinary outcome.
 QVector<BundledMatch> bundledProfilesForShape(const Profile& p);
 
-// KB ids whose shipped profile has the same shape as `p`. Empty when the
-// profile matches nothing, which is the ordinary outcome and means "stay
-// unresolved" exactly as today.
+// KB ids whose shipped profile has the same shape as `p`; empty (stay
+// unresolved) when it matches nothing, the ordinary outcome.
 //
-// Returns a SET, not a winner: several shipped profiles can share one shape
-// (measured: 2 such buckets over the shipped set, pinned by
-// tst_shotsummarizer::shippedShapeCollisionsAreExactlyTheKnownTwo), and
-// picking one of them
-// would assert an identity the shape never established. Callers apply per-fact
-// transfer rules to the set — see the profile-knowledge-base capability.
-//
-// Order is deterministic and independent of directory enumeration order.
+// A SET, not a winner: several shipped profiles can share one shape (measured:
+// 2 such buckets over the shipped set, pinned by
+// tst_shotsummarizer::shippedShapeCollisionsAreExactlyTheKnownTwo), and picking
+// one would assert an identity the shape never established. Callers apply
+// per-fact transfer rules (see the profile-knowledge-base capability). Order is
+// deterministic.
 QStringList candidatesForShape(const Profile& p);
 
 #ifdef DECENZA_TESTING
-// Drops the cached index so a test can rebuild it. Nothing at runtime
-// invalidates it: it is derived from shipped resources.
+// Nothing at runtime invalidates the index: it is derived from shipped resources.
 void resetForTesting();
 #endif
 
@@ -90,13 +70,11 @@ struct KbResolution {
     Origin origin = Origin::None;
 
     bool isEmpty() const { return ids.isEmpty(); }
-    // Identity facts — the prose body, the canonical display name, roast
-    // affinity — require a SINGLE member, not merely agreement. With two
-    // candidates there is no one profile to name, and naming an arbitrary
-    // member asserts something the resolution never established. Analysis
-    // facts still transfer in that case under their own rules: a false
-    // positive can be suppressed without claiming to know which profile the
-    // shot's was derived from.
+    // Identity facts (the prose body, the canonical display name, roast
+    // affinity) require a SINGLE member, not merely agreement: with two
+    // candidates there is no one profile to name. Analysis facts still transfer
+    // under their own rules, since a false positive can be suppressed without
+    // knowing which profile the shot's was derived from.
     bool hasIdentity() const { return ids.size() == 1; }
 
     // What may be written to the shot's `profile_kb_id` column — a TITLE
@@ -112,9 +90,7 @@ struct KbResolution {
     // across two different coffees.
     //
     // Nothing is lost by withholding it: every analysis path re-resolves from
-    // the shot's own profileJson via prepareAnalysisInputs, so the shape facts
-    // still reach the shot. A method rather than an inline ternary at the one
-    // call site, so the rule has a name and a test.
+    // the shot's own profileJson via prepareAnalysisInputs.
     QString persistableId() const
     {
         return origin == Origin::Title ? ids.first() : QString();
@@ -124,21 +100,17 @@ struct KbResolution {
 // The bundled profile a dial-in difference block compares `p` against, and the
 // differences themselves. `base` is empty exactly when no block may be shown.
 //
-// One computation, not two: the base is chosen by which candidate `p` differs
-// from on the FEWEST dial-in fields, so the winner's difference list is the same
-// list that selected it. A separate scoring pass could disagree with the list it
-// was scoring; this cannot.
+// The base is the candidate `p` differs from on the FEWEST dial-in fields, so the
+// winner's difference list is the same list that selected it.
 struct DialInComparison {
-    QString baseResourcePath;   // empty when there is no base
-    QString baseTitle;          // the bundled profile's own title
+    QString baseResourcePath;
+    QString baseTitle;
     QString baseKbId;
     QVector<ProfileFieldDelta> deltas;   // empty AND a base set == unchanged copy
 
     bool hasBase() const { return !baseResourcePath.isEmpty(); }
 };
 
-// Compare `p` against the bundled profile its knowledge was authored against.
-//
 // Gated on SHAPE equality however the KB id was reached, so a profile that
 // merely shares a name with a documented one does not get diffed against it —
 // that comparison would be unbounded and would falsely present the profile as a
@@ -159,12 +131,9 @@ struct DialInComparison {
 // tell the user about a profile that IS the documentation.
 DialInComparison compareWithBundledBase(const Profile& p, const KbResolution& resolution);
 
-// Resolve `p` to KB entries: the existing TITLE steps first (exact alias →
-// profile-alias longest-boundary-prefix → editor-type default), unchanged and
-// always winning; the SHAPE step only when those all miss.
-//
-// A title-resolvable profile never touches the shape index DURING RESOLUTION,
-// so it pays nothing here and its resolution is byte-identical to before. It
-// may still reach the index afterwards through compareWithBundledBase(), which
-// asks a different question for a different reason.
+// Resolve `p` to KB entries: the TITLE steps first (exact alias →
+// profile-alias longest-boundary-prefix → editor-type default), always winning;
+// the SHAPE step only when those all miss. A title-resolvable profile never
+// touches the shape index during resolution, though compareWithBundledBase()
+// may reach it afterwards for a different question.
 KbResolution resolveProfileKb(const Profile& p);

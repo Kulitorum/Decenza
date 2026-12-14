@@ -349,7 +349,6 @@ QVector<PortalTailAnalyzer::InstabilityDip> detectInstabilityDips(
                     recoveryEc = curEc;
                     recoveryIdx = j;
                 }
-                // Stop extending recovery once EC begins falling again after recovery
                 if (j + 1 < knots.size()
                     && knots[j + 1].ecRaw.has_value()
                     && *knots[j + 1].ecRaw < curEc) {

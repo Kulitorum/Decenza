@@ -13,7 +13,6 @@
 #include "history/bagid.h"
 #include "models/portalsample.h"
 
-// Lightweight shot summary for list display
 struct HistoryShotSummary {
     qint64 id = 0;
     QString uuid;
@@ -29,7 +28,6 @@ struct HistoryShotSummary {
     QString beverageType;
 };
 
-// Phase marker for shot display
 struct HistoryPhaseMarker {
     double time = 0;
     QString label;
@@ -45,7 +43,6 @@ struct HistoryPhaseMarker {
     QString transitionReason;
 };
 
-// Full shot record for detail view / comparison
 struct ShotRecord {
     HistoryShotSummary summary;
 
@@ -68,7 +65,7 @@ struct ShotRecord {
     // Lineage state of the shot's equipment package, resolved at load (add-
     // equipment-packages 4b.7): "" = current or no equipment, "older" = a newer
     // package superseded this one (copy-on-write fork), "retired" = removed from
-    // inventory with no successor. Rendered as a muted qualifier in history.
+    // inventory with no successor.
     QString equipmentState;
     // Package display name, resolved at load (defaults to "{brand} {model}").
     QString equipmentName;
@@ -139,33 +136,28 @@ struct ShotRecord {
     QVector<QPointF> conductanceDerivative;
     QVector<QPointF> waterDispensed;
     QVector<QPointF> weight;
-    QVector<QPointF> weightFlowRate;  // Flow rate from scale (g/s) for visualizer export
+    QVector<QPointF> weightFlowRate;  // Flow rate from scale (g/s)
     QVector<QPointF> weightFlowRateRaw;  // The same before smoothing (Visualizer by_weight_raw); absent on older shots
 
-    // Phase markers
     QList<HistoryPhaseMarker> phases;
 
-    // Debug log
     QString debugLog;
 
     // Brew overrides, written by MainController on save:
     //   - temperatureOverride: user override OR profile espresso_temperature,
     //     read from the live session at save time.
     //   - targetWeight: the target the shot was actually PULLED at, read from
-    //     the start-of-shot snapshot (ProfileManager::latchedTargetG), not
-    //     from the live session. Save runs after SAW settling — i.e. after
-    //     the latch has been released — so reading live here would record a
-    //     target the shot never used whenever the dial moved during the pour.
+    //     the start-of-shot snapshot (ProfileManager::latchedTargetG). Save
+    //     runs after SAW settling releases the latch, so a live read would
+    //     record a target the shot never used if the dial moved mid-pour.
     //     Falls back to finalWeight for volume/timer profiles where neither
     //     is set (so the favorites system always has something to restore).
-    // For shots imported from external formats (de1app, visualizer.coffee)
-    // these fields may stay at 0 — importers don't populate them. Analysis
-    // code that relies on targetWeight as the SAW target (e.g. the grind
-    // detector's yield-ratio arm) treats 0 as "unknown" and disables itself.
+    // Imported shots (de1app, visualizer.coffee) may leave these at 0; analysis
+    // that uses targetWeight as the SAW target (e.g. the grind detector's
+    // yield-ratio arm) treats 0 as "unknown" and disables itself.
     //
-    // Persisted in the `shots.yield_override` DB column — the column name
-    // predates the rename. JSON projection emits this as `targetWeightG`
-    // (units-suffixed per MCP convention).
+    // Persisted in `shots.yield_override` (the column name predates the
+    // rename); the JSON projection emits `targetWeightG`.
     double temperatureOverride = 0.0;
     double targetWeight = 0.0;
 
@@ -213,15 +205,11 @@ struct ShotRecord {
 
     // Quality flags (computed at save time, recomputed on-the-fly for legacy shots).
     //
-    // pourTruncatedDetected is the dominant flag — when it fires, the puck never
-    // built pressure, so channeling / grind signals are unreliable readings
-    // off curves the failed puck didn't produce. The save and load paths force
-    // those two (channelingDetected, grindIssueDetected) to false in that case
-    // so the UI doesn't show a contradictory "Clean extraction" chip on top
-    // of a puck failure. skipFirstFrameDetected is NOT suppressed — it's a
-    // machine/profile issue orthogonal to puck integrity and can co-fire
-    // with pourTruncatedDetected.
-    // See ShotAnalysis::detectPourTruncated for the underlying detector.
+    // pourTruncatedDetected is dominant: the puck never built pressure, so the
+    // save and load paths force channelingDetected / grindIssueDetected to
+    // false rather than show "Clean extraction" on top of a puck failure.
+    // skipFirstFrameDetected is a machine/profile issue and can co-fire.
+    // See ShotAnalysis::detectPourTruncated.
     bool channelingDetected = false;
     bool grindIssueDetected = false;
     bool skipFirstFrameDetected = false;
@@ -232,32 +220,23 @@ struct ShotRecord {
 
     // Cached output of ShotAnalysis::analyzeShot, populated by
     // ShotHistoryStorage::loadShotRecordStatic after the badge projection
-    // runs. ShotHistoryStorage::convertShotRecord reads from this when
-    // present so the detector pipeline runs exactly once per detail-load
-    // (load + convert), not twice. When absent — direct construction in
-    // tests, or any path that bypasses loadShotRecordStatic —
-    // convertShotRecord falls back to running analyzeShot inline.
+    // runs, so convertShotRecord runs the detector pipeline once per
+    // detail-load, not twice. When absent (tests, any path that bypasses
+    // loadShotRecordStatic) convertShotRecord runs analyzeShot inline.
     //
-    // Invalidation rule: if any input curve on this ShotRecord
-    // (pressure/flow/temperature/etc.) is mutated after load, callers
-    // MUST reset cachedAnalysis to std::nullopt. Today no caller mutates
-    // ShotRecord between loadShotRecordStatic and convertShotRecord, so
-    // this is structurally safe — but the rule is documented here so
-    // future callers don't introduce a stale-cache bug.
+    // Invalidation rule: a caller that mutates any input curve after load
+    // MUST reset cachedAnalysis to std::nullopt.
     std::optional<ShotAnalysis::AnalysisResult> cachedAnalysis;
 
     // Canonical KB entry name this shot's profile was resolved to BY SHAPE,
-    // empty for every other resolution. Populated beside cachedAnalysis and
-    // for the same reason: it is derived from the same AnalysisInputs walk,
-    // and the fast path in convertShotRecord has no way to re-derive it
-    // without redoing that walk — which is the whole cost the cache exists to
-    // avoid. Set it wherever cachedAnalysis is set; a cache holding one and
+    // empty for every other resolution. Derived from the same AnalysisInputs
+    // walk as cachedAnalysis, which convertShotRecord's fast path cannot
+    // redo. Set it wherever cachedAnalysis is set: a cache holding one and
     // not the other silently drops the "Based on X" line in production while
     // every test that constructs a ShotRecord by hand still sees it.
     QString cachedKbDerivedFrom;
 };
 
-// Grinder settings context from shot history (shared by MCP and in-app AI)
 struct GrinderContext {
     QString model;
     QString beverageType;
@@ -282,7 +261,6 @@ struct GrinderContext {
     double rpmStepSize = 0;
 };
 
-// Filter criteria for queries
 struct ShotFilter {
     QString profileName;
     QString beanBrand;
@@ -323,21 +301,16 @@ struct ShotFilter {
     qint64 recipeId = -1;      // -1 = unset; matches shots.recipe_id exactly
     QString recipeName;        // substring of recipes.name
 
-    // Bag identity (history-bag-filter). The same two scopes as recipe above,
-    // for the same reasons: bagId is the exact selection (the Custom widget's
-    // "this bag" action, rename-proof and unambiguous between two bags of the
-    // same coffee), bagTerm is the `bag:` keyword's substring.
+    // Bag identity (history-bag-filter). The same two scopes as recipe above:
+    // bagId is the exact selection (the Custom widget's "this bag" action),
+    // bagTerm is the `bag:` keyword's substring.
     //
-    // bagTerm matches across coffee_name + roaster_name + roast_date rather
-    // than one column: bag identity is spread over all three and a user
-    // narrowing by `bag:"guji 2026-07"` should not have to know which field
-    // carries which word. (Roast dates are stored ISO, so a month is "2026-07",
-    // not "july".)
+    // bagTerm matches across coffee_name + roaster_name + roast_date, so
+    // `bag:"guji 2026-07"` works without knowing which field carries which
+    // word. (Roast dates are stored ISO, so a month is "2026-07", not "july".)
     //
-    // A bag filter answers a DIFFERENT question from beanBrand/beanType above,
-    // rather than being a guaranteed subset of it: those match editable text on
-    // the shot row across every bag of a coffee, this matches one bag by id.
-    // Both are kept for that reason.
+    // Not a subset of beanBrand/beanType: those match editable text on the
+    // shot row across every bag of a coffee, this matches one bag by id.
     qint64 bagId = -1;         // -1 = unset. Test with bagIdIsSet() (bagid.h),
                                // never a hand-rolled comparison.
     QString bagTerm;           // substring of a bag's coffee/roaster/roast date.
@@ -353,7 +326,7 @@ struct ShotFilter {
     QString sortDirection = "DESC";
 };
 
-// Pre-extracted data for async shot saving (no QObject pointers, thread-safe by value)
+// Copied to the save thread by value; no QObject pointers.
 struct ShotSaveData {
     QString uuid;
     qint64 timestamp = 0;
@@ -425,16 +398,13 @@ struct ShotSaveData {
     // AI knowledge base ID (e.g. "d-flow", "blooming espresso") — computed at save time
     QString profileKbId;
 
-    // Quality flags (computed at save time using ShotAnalysis helpers). When
-    // pourTruncatedDetected fires, channelingDetected / grindIssueDetected
-    // are forced to false; skipFirstFrameDetected is not. See the matching
-    // comment on ShotRecord.
+    // pourTruncatedDetected forces channelingDetected / grindIssueDetected
+    // false; see ShotRecord.
     bool channelingDetected = false;
     bool grindIssueDetected = false;
     bool skipFirstFrameDetected = false;
     bool pourTruncatedDetected = false;
 
-    // Phase summaries JSON (per-phase metrics for UI display)
     QString phaseSummariesJson;
 
     // PORTAL columns (migration 51).
@@ -443,11 +413,9 @@ struct ShotSaveData {
     bool portalPresent = false;
     QString portalMountingMode;
 
-    // Pre-compressed sample data blob
     QByteArray compressedSamples;
     int sampleCount = 0;
 
-    // Phase markers (pre-extracted from QVariantList)
     QList<HistoryPhaseMarker> phaseMarkers;
 };
 
@@ -455,11 +423,9 @@ struct ShotSaveData {
 // from a borrowed canonical record, and which visualizer.coffee may therefore
 // have renamed.
 //
-// A struct rather than the QVariantMap this started as. The consumer performs
-// destructive writes to the user's cloud account, and a mistyped key in a map
-// reads back as an empty QString — which the repair's own comparison treats as
-// a disagreement, so a typo would have PATCHed EMPTY bean names onto the shot
-// and then settled it as done. Every such mistake is now a compile error.
+// A struct, not a QVariantMap: the consumer performs destructive writes to the
+// user's cloud account, and a mistyped map key reads back as an empty QString,
+// which the repair treats as a disagreement and PATCHes onto the shot.
 struct BeanRepair {
     qint64 shotId = 0;          // local shots.id — clears bean_repair_pending
     QString visualizerId;       // never empty: the producer filters on it

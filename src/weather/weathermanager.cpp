@@ -74,16 +74,13 @@ void WeatherManager::setLocationProvider(LocationProvider* provider)
     m_locationProvider = provider;
 
     if (m_locationProvider) {
-        // Use QueuedConnection to prevent re-entrant QML binding evaluation:
-        // locationChanged can fire during QML incubation (e.g. GPS update at startup),
-        // which synchronously triggers fetchWeather() → setLoading() → loadingChanged().
-        // If loadingChanged fires while a Connections element is being set up in
-        // connectSignalsToMethods, the V4 SharedArrayBuffer is not yet ready → SIGSEGV.
-        // Queuing ensures onLocationChanged runs after the current event (and incubation) completes.
+        // Queued: locationChanged can fire during QML incubation (e.g. GPS update at
+        // startup), and a synchronous fetchWeather() → setLoading() → loadingChanged()
+        // while a Connections element is in connectSignalsToMethods finds the V4
+        // SharedArrayBuffer not yet ready → SIGSEGV.
         connect(m_locationProvider, &LocationProvider::locationChanged,
                 this, &WeatherManager::onLocationChanged, Qt::QueuedConnection);
 
-        // If location is already available (cached from previous session), fetch on next event loop tick
         if (m_locationProvider->hasLocation()) {
             QMetaObject::invokeMethod(this, &WeatherManager::onLocationChanged, Qt::QueuedConnection);
         }
@@ -108,7 +105,6 @@ bool WeatherManager::useImperialUnits() const
         return QLocale::system().measurementSystem() == QLocale::ImperialUSSystem;
     }
 
-    // Countries that use Fahrenheit: US + territories, plus other Fahrenheit nations
     static const QStringList fahrenheitCountries = {
         "us", "pr", "vi", "gu", "as", "mp",  // US + territories
         "bs", "ky", "lr", "pw", "fm", "mh"   // Bahamas, Cayman Islands, Liberia, Palau, Micronesia, Marshall Islands
@@ -140,7 +136,6 @@ void WeatherManager::onLocationChanged()
     double lat = effectiveLatitude();
     double lon = effectiveLongitude();
 
-    // Skip if location hasn't changed significantly since last fetch
     if (m_valid &&
         std::abs(lat - m_lastFetchLat) < LOCATION_CHANGE_THRESHOLD &&
         std::abs(lon - m_lastFetchLon) < LOCATION_CHANGE_THRESHOLD) {
@@ -181,7 +176,7 @@ WeatherProvider WeatherManager::selectProvider() const
     if (country == "us")
         return WeatherProvider::NWS;
 
-    // Nordic countries - MET Norway has excellent data
+    // MET Norway has excellent data
     static const QStringList nordicCountries = {"no", "se", "fi", "dk", "is"};
     if (nordicCountries.contains(country))
         return WeatherProvider::MetNorway;
@@ -234,15 +229,11 @@ void WeatherManager::fetchWeather()
     m_fetchInProgress = true;
     setLoading(true);
 
-    // Update location name from provider
     m_locationName = m_locationProvider->city();
 
     WeatherProvider provider = selectProvider();
-    // Collapsed: the coordinates and the provider do not change between fetches,
-    // so this was 125 byte-identical lines in one submitted log. Keyed on the
-    // whole text, so a MOVED location or a switched provider — the two things
-    // that make this line worth reading — emits at once carrying the count of
-    // the fetches that came before. PERIODIC, no run end, so no flush.
+    // Keyed on the whole text (see m_fetchLog), so a moved location or a switched
+    // provider emits at once carrying the count of the fetches before it.
     {
         const QString text = QStringLiteral("Fetching weather for %1 %2 using %3")
                                  .arg(lat).arg(lon)
@@ -269,7 +260,6 @@ void WeatherManager::fetchWeather()
         break;
     }
 
-    // Start/restart the hourly timer
     m_refreshTimer.start();
 }
 
@@ -384,7 +374,6 @@ static int nwsCardinalToDirection(const QString& cardinal)
 
 void WeatherManager::fetchFromNWS(double lat, double lon)
 {
-    // Step 1: Resolve grid point from coordinates
     QString pointsUrl = QString("https://api.weather.gov/points/%1,%2")
                             .arg(lat, 0, 'f', 4)
                             .arg(lon, 0, 'f', 4);
@@ -413,7 +402,6 @@ void WeatherManager::fetchFromNWS(double lat, double lon)
             return;
         }
 
-        // Step 2: Fetch the hourly forecast
         fetchNWSHourlyFromGridUrl(forecastHourlyUrl);
     });
 }
@@ -422,7 +410,7 @@ void WeatherManager::fetchNWSHourlyFromGridUrl(const QString& forecastHourlyUrl)
 {
     QUrl url(forecastHourlyUrl);
     QUrlQuery query(url.query());
-    query.addQueryItem("units", "si");  // Get metric units
+    query.addQueryItem("units", "si");
     url.setQuery(query);
 
     QNetworkRequest request(url);
@@ -473,26 +461,21 @@ QList<HourlyForecast> WeatherManager::parseNWSResponse(const QJsonDocument& doc)
         // With units=si, temperature is in Celsius
         f.temperature = period["temperature"].toDouble();
 
-        // Humidity
         QJsonObject humidityObj = period["relativeHumidity"].toObject();
         f.relativeHumidity = humidityObj["value"].toInt();
 
-        // Wind speed - with units=si it's in km/h as a string like "15 km/h"
+        // With units=si, a string like "15 km/h"
         QString windStr = period["windSpeed"].toString();
         f.windSpeed = windStr.split(' ').first().toDouble();
 
-        // Wind direction - NWS gives cardinal (N, NE, etc.)
         f.windDirection = nwsCardinalToDirection(period["windDirection"].toString());
 
-        // Precipitation probability
         QJsonObject precipObj = period["probabilityOfPrecipitation"].toObject();
         f.precipitationProbability = precipObj["value"].toInt();
 
-        // Weather code from icon URL
         QString iconUrl = period["icon"].toString();
         f.weatherCode = nwsIconToWMO(iconUrl);
 
-        // Daytime flag
         f.isDaytime = period["isDaytime"].toBool(true);
 
         // NWS doesn't provide these directly with the hourly endpoint
@@ -567,7 +550,6 @@ QList<HourlyForecast> WeatherManager::parseMetNorwayResponse(const QJsonDocument
         f.windDirection = qRound(instant["wind_from_direction"].toDouble());
         f.cloudCover = instant["cloud_area_fraction"].toDouble();
 
-        // Precipitation and symbol from next_1_hours (preferred) or next_6_hours
         QJsonObject next1h = data["next_1_hours"].toObject();
         QJsonObject next6h = data["next_6_hours"].toObject();
 
@@ -609,7 +591,7 @@ void WeatherManager::storeForecasts(const QList<HourlyForecast>& forecasts, Weat
     setLoading(false);
     emit weatherChanged();
 
-    // Fetch accurate sunrise/sunset times to fix isDaytime
+    // Corrects isDaytime
     fetchSunTimes(m_lastFetchLat, m_lastFetchLon);
 
     logForecastResult(QStringLiteral("Forecast available: provider=%1 hours=%2")
@@ -679,8 +661,6 @@ void WeatherManager::fetchSunTimes(double lat, double lon)
             m_sunTimes.append({rise, set});
         }
 
-        // Collapsed for the same reason and on the same terms: the day count is
-        // constant, so 125 of these said nothing after the first.
         {
             const QString text = QStringLiteral("Got sun times for %1 days").arg(count);
             LogCollapse::Collapsed collapsed;
@@ -694,7 +674,6 @@ void WeatherManager::fetchSunTimes(double lat, double lon)
             m_sunTimesFailed = false;
         }
 
-        // Re-apply isDaytime to stored forecasts
         applySunTimes();
     });
 }
@@ -716,7 +695,6 @@ bool WeatherManager::isDaytimeAt(const QDateTime& time) const
         if (time.date() == pair.first.date())
             return time >= pair.first && time < pair.second;
     }
-    // No sun data for this day — fallback to hour
     int hour = time.time().hour();
     return hour >= 7 && hour < 19;
 }
@@ -727,7 +705,6 @@ bool WeatherManager::isDaytimeAt(const QDateTime& time) const
 
 int WeatherManager::nwsIconToWMO(const QString& iconUrl)
 {
-    // Extract condition from URL path: .../day/CODE or .../night/CODE
     QString condition;
     QStringList parts = iconUrl.split('/');
     for (int i = 0; i < parts.size(); ++i) {
@@ -740,37 +717,36 @@ int WeatherManager::nwsIconToWMO(const QString& iconUrl)
     if (condition.isEmpty())
         return 0;
 
-    // NWS condition codes → WMO
     static const QHash<QString, int> map = {
         {"skc",       0},   // Clear
         {"few",       1},   // Few clouds
         {"sct",       2},   // Scattered clouds
         {"bkn",       3},   // Broken clouds (overcast)
         {"ovc",       3},   // Overcast
-        {"wind_skc",  0},   // Clear + windy
-        {"wind_few",  1},   // Few clouds + windy
-        {"wind_sct",  2},   // Scattered + windy
-        {"wind_bkn",  3},   // Broken + windy
-        {"wind_ovc",  3},   // Overcast + windy
-        {"fog",       45},  // Fog
+        {"wind_skc",  0},
+        {"wind_few",  1},
+        {"wind_sct",  2},
+        {"wind_bkn",  3},
+        {"wind_ovc",  3},
+        {"fog",       45},
         {"haze",      45},  // Haze (treat as fog)
-        {"smoke",     45},  // Smoke
-        {"dust",      45},  // Dust
-        {"rain",      61},  // Rain
-        {"rain_showers",     80},  // Rain showers
+        {"smoke",     45},
+        {"dust",      45},
+        {"rain",      61},
+        {"rain_showers",     80},
         {"rain_showers_hi",  80},  // Rain showers (high chance)
         {"tsra",      95},  // Thunderstorm
-        {"tsra_sct",  95},  // Scattered thunderstorms
+        {"tsra_sct",  95},
         {"tsra_hi",   95},  // Thunderstorm (high chance)
-        {"snow",      71},  // Snow
+        {"snow",      71},
         {"rain_snow", 67},  // Rain/snow mix (freezing rain)
-        {"rain_sleet",66},  // Rain/sleet
-        {"snow_sleet",77},  // Snow/sleet
+        {"rain_sleet",66},
+        {"snow_sleet",77},
         {"fzra",      66},  // Freezing rain
-        {"rain_fzra", 66},  // Rain/freezing rain
-        {"snow_fzra", 77},  // Snow/freezing rain
-        {"sleet",     77},  // Sleet
-        {"blizzard",  75},  // Blizzard
+        {"rain_fzra", 66},
+        {"snow_fzra", 77},
+        {"sleet",     77},
+        {"blizzard",  75},
         {"cold",      0},   // Cold (no WMO equivalent)
         {"hot",       0},   // Hot (no WMO equivalent)
     };
@@ -779,12 +755,9 @@ int WeatherManager::nwsIconToWMO(const QString& iconUrl)
 }
 
 // ─── MET Norway symbol_code → WMO weather code ──────────────────────────────
-// Symbol codes like "clearsky_day", "rain", "heavysnow" etc.
-// Strip _day/_night/_polartwilight suffix, then map base symbol
 
 int WeatherManager::metNorwaySymbolToWMO(const QString& symbolCode)
 {
-    // Strip time-of-day suffix
     QString base = symbolCode;
     base.remove("_day").remove("_night").remove("_polartwilight");
 
@@ -873,7 +846,6 @@ QString WeatherManager::weatherDescription(int wmoCode)
 }
 
 // ─── WMO weather code → icon name ───────────────────────────────────────────
-// Returns a semantic icon name that QML can map to actual icons/emojis
 
 QString WeatherManager::weatherIconName(int wmoCode)
 {

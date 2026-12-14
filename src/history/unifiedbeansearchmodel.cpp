@@ -57,12 +57,9 @@ QVariantList UnifiedBeanSearchModel::queryHistoryStatic(QSqlDatabase& db, const 
     QVariantList rows;
     QSqlQuery query(db);
     // SQLite guarantees bare columns accompany the MAX() row, so the grinder/
-    // dose values come from each coffee's most recent shot.
-    // Grinder identity resolves through each shot's equipment_id pointer (the
-    // per-shot grinder_brand/model/burrs columns are dropped in migration 23,
-    // add-equipment-packages task 4.1); the JOINed grinder item rides along the
-    // MAX(timestamp) row the same way the bare shot columns do. burrs is in the
-    // item's attrs JSON blob; grinder_setting stays on the shot.
+    // dose values come from each coffee's most recent shot. Grinder identity
+    // resolves through each shot's equipment_id (migration 23, add-equipment-packages);
+    // burrs is in the item's attrs JSON blob; grinder_setting stays on the shot.
     // Tea mode (add-recipe-wizard-tea): shots don't record the bag kind, so
     // the tea re-buy lane keeps only identities that belong to a KNOWN tea
     // bag (by bag_id or roaster+coffee identity, in inventory or not).
@@ -111,7 +108,7 @@ QVariantList UnifiedBeanSearchModel::queryHistoryStatic(QSqlDatabase& db, const 
         row["grinderModel"] = query.value(6).toString();
         row["grinderBurrs"] = query.value(7).toString();
         row["grinderSetting"] = query.value(8).toString();
-        row["rpm"] = query.value(14).toLongLong();  // RPM half of the dial-in seed (index 14 = trailing rpm col)
+        row["rpm"] = query.value(14).toLongLong();
         row["doseWeightG"] = query.value(9).toDouble();
         row["lastUsedEpoch"] = query.value(11).toLongLong();
         // Yield spec seed for a bag created from history (add-yield-ratio-
@@ -136,7 +133,6 @@ QVariantList UnifiedBeanSearchModel::queryHistoryStatic(QSqlDatabase& db, const 
         const auto existing = indexByName.constFind(key);
         if (existing != indexByName.constEnd()) {
             QVariantMap kept = rows[existing.value()].toMap();
-            // Prefer the linked variant's identity; keep the newest epoch.
             if (kept.value("beanBaseId").toString().isEmpty()
                 && !row.value("beanBaseId").toString().isEmpty()) {
                 row["lastUsedEpoch"] = qMax(row["lastUsedEpoch"].toLongLong(),
@@ -167,9 +163,7 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
             continue;
         bag["tier"] = static_cast<int>(Tier::Inventory);
         bag["sources"] = QStringLiteral("inventory");
-        // Mirror the bag's "id" into "bagId" for inventory rows (every other lane
-        // sets bagId == -1). Single source of truth for the bag-id invariant and
-        // QML's bagId checks.
+        // Only inventory rows carry a bagId; every other lane sets -1.
         bag["bagId"] = bag.value("id", -1);
         const int idx = static_cast<int>(tier0.size());
         const QString canonicalId = bag.value("beanBaseId").toString();
@@ -217,11 +211,9 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
         row["beanBaseId"] = canonicalId;
         row["bagId"] = -1;
         row["detail"] = canonicalDetail(entry);
-        // The full entry, serialized the same way a BeanBaseSearchBar pick
-        // stores it (JSON.stringify(entry)): a bag created from this row must
-        // carry the descriptive blob, not just the canonical id — an id with
-        // an empty blob renders an empty details popup (BagCard's link
-        // backfill then persists `{"link":…}` as the whole blob).
+        // Serialized as a BeanBaseSearchBar pick stores it (JSON.stringify):
+        // an id with an empty blob renders an empty details popup, and
+        // BagCard's link backfill then persists `{"link":…}` as the whole blob.
         const QString entryJson = QString::fromUtf8(
             QJsonDocument(QJsonObject::fromVariantMap(entry)).toJson(QJsonDocument::Compact));
 
@@ -237,7 +229,7 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
             row["grinderModel"] = h.value("grinderModel");
             row["grinderBurrs"] = h.value("grinderBurrs");
             row["grinderSetting"] = h.value("grinderSetting");
-            row["rpm"] = h.value("rpm");  // carry the RPM half through the merge
+            row["rpm"] = h.value("rpm");
             row["doseWeightG"] = h.value("doseWeightG");
             row["yieldValue"] = h.value("yieldValue");
             row["yieldMode"] = h.value("yieldMode");
@@ -293,15 +285,12 @@ QVariantList UnifiedBeanSearchModel::mergeLanes(const QVariantList& inventoryBag
         const auto ta = static_cast<Tier>(ma.value("tier").toInt());
         const auto tb = static_cast<Tier>(mb.value("tier").toInt());
         if (ta != tb)
-            return ta < tb;  // HistoryLinked before HistoryFreeText
+            return ta < tb;
         return ma.value("lastUsedEpoch").toLongLong() > mb.value("lastUsedEpoch").toLongLong();
     });
 
     const QVariantList merged = tier0 + tier1 + historyOnly + canonicalOnly;
 #ifndef QT_NO_DEBUG
-    // A positive bagId must only ever ride on a Tier::Inventory row: inventory
-    // rows mirror the bag's id into "bagId" above, every other lane sets it to
-    // -1 by construction.
     for (const QVariant& v : merged) {
         const QVariantMap m = v.toMap();
         const auto tier = static_cast<Tier>(m.value("tier").toInt());
@@ -349,8 +338,6 @@ static int linkStateRank(const QString& state)
 QVariantList UnifiedBeanSearchModel::orderByLinkState(const QVariantList& rows,
                                                       const QHash<QString, QString>& stateByUrl)
 {
-    // Stable, so the tier-and-recency order mergeLanes produced survives
-    // untouched wherever link state does not separate two rows.
     QVariantList out = rows;
     std::stable_sort(out.begin(), out.end(), [&stateByUrl](const QVariant& a, const QVariant& b) {
         const QVariantMap ma = a.toMap();

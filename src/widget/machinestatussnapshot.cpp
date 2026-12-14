@@ -79,8 +79,7 @@ MachineStatusSnapshot::MachineStatusSnapshot(DE1Device* device,
         connect(m_device, &DE1Device::shotSampleReceived,
                 this, &MachineStatusSnapshot::onSampleReceived);
     }
-    // Publish an initial snapshot so the widget has something to render
-    // immediately rather than the disconnected fallback until the first
+    // Otherwise the widget shows the disconnected fallback until the first
     // state change.
     flush();
 }
@@ -101,14 +100,10 @@ void MachineStatusSnapshot::setLastShot(double yieldG, double durationSec,
 {
     auto shot = WidgetLastShot::make(yieldG, durationSec, qualityBadge);
     if (!shot) {
-        // This setter is wired to MainController::shotPersisted, which carries
-        // the finalized duration and yield straight from the stored row, so an
-        // invalid value here means that contract was violated. It used to be
-        // wired to ShotHistoryStorage::shotSaved with the values re-derived from
-        // ShotDataModel, which is how the -1 stopTime sentinel used to arrive
-        // here on every non-SAW shot — that path is gone (#1658). Throttle rather
-        // latch-once so a later, genuinely different regression still
-        // surfaces (a once-per-process bool would permanently hide it).
+        // Wired to MainController::shotPersisted, which carries the finalized
+        // values from the stored row (#1658), so an invalid value here is a
+        // contract violation. Throttled rather than latch-once so a later,
+        // different regression still surfaces.
         static std::atomic<int> rejectCount{0};
         const int n = rejectCount.fetch_add(1);
         if (n == 0 || n % 100 == 0)
@@ -123,9 +118,6 @@ void MachineStatusSnapshot::setLastShot(double yieldG, double durationSec,
 
 void MachineStatusSnapshot::onPhaseChanged()
 {
-    // Phase transitions are always meaningful, and the temperature source can
-    // change with phase (group vs steam) — reset the coalescing key so the
-    // first sample of the new phase always flushes.
     m_lastTempKeyC.reset();
     flush();
 }
@@ -156,9 +148,8 @@ WidgetSnapshot MachineStatusSnapshot::buildSnapshot() const
     s.connected = m_device && m_device->isConnected();
     if (m_machineState)
         s.phase = m_machineState->phaseString();
-    // Only carry temperatures when actually connected — readers gate on
-    // `connected` anyway, so emitting them while disconnected would just be
-    // dishonest, self-contradicting JSON.
+    // Readers gate on `connected`; temperatures while disconnected would be
+    // self-contradicting JSON.
     if (s.connected) {
         s.temperatureC = m_device->temperature();
         s.targetTemperatureC = m_device->goalTemperature();
@@ -177,11 +168,8 @@ void MachineStatusSnapshot::writeAsync(const QByteArray& json)
 {
     if (m_shuttingDown)
         return;
-    // Off-main-thread platform write. Payload is a few hundred bytes and
-    // flush frequency is low (phase/connection/rounded-temperature changes),
-    // so a short-lived fire-and-forget worker per flush is appropriate (no
-    // result to marshal back — the simpler half of the project's
-    // background-I/O pattern).
+    // Payload is a few hundred bytes and flushes are rare (phase/connection/
+    // rounded-temperature changes), so a fire-and-forget worker per flush fits.
     QThread* worker = QThread::create([json]() { platformWrite(json); });
     m_workers.append(worker);
     connect(worker, &QThread::finished, this, [this, worker]() {
@@ -210,27 +198,13 @@ void MachineStatusSnapshot::publishDisconnected()
 
 void MachineStatusSnapshot::platformWrite(const QByteArray& json)
 {
-    // Best-effort, but never silently-forever: a persistent failure here
-    // makes the widget show "Disconnected" while the machine is live, so it
-    // must leave one searchable breadcrumb (throttled to avoid flush-rate
-    // spam).
-    // platformWrite runs on a fresh worker thread per flush; the throttle
-    // counter must be atomic. Snapshot once via fetch_add so the gate and
-    // the printed occurrence number are consistent.
+    // Best-effort, but never silently-forever: a persistent failure makes the
+    // widget show "Disconnected" while the machine is live, so it leaves a
+    // throttled breadcrumb. Atomic: each flush runs on a fresh worker thread.
     static std::atomic<int> failCount{0};
-    // maybe_unused: the iOS branch below delegates to
-    // decenzaWriteWidgetSnapshotIOS(), which emits its own breadcrumbs via
-    // the shared App/Widget logger (App Group unavailable, UTF-8 decode failed), so it never calls
-    // this. Only iOS compiles that branch, so only iOS sees the lambda as
-    // unused — the attribute says "deliberately", rather than duplicating the
-    // platform #if around the declaration.
-    //
-    // Deliberately not Q_UNUSED, which is the convention nearly everywhere
-    // else here: Q_UNUSED is a statement that fakes a use, so it would have to
-    // sit after the declaration and would mark the lambda used on EVERY
-    // platform — including the ones where a future unused-lambda really would
-    // be a mistake worth hearing about. [[maybe_unused]] says "may be", which
-    // is the actual claim.
+    // maybe_unused, not Q_UNUSED: only the iOS branch leaves it unused (its
+    // bridge logs its own failures), and Q_UNUSED would mark it used on every
+    // platform.
     [[maybe_unused]] auto logFail = [](const char* what) {
         const int n = failCount.fetch_add(1);
         if (n == 0 || n % 100 == 0)

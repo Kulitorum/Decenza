@@ -79,8 +79,6 @@ inline bool decodeSessionImagePath(const QString& path, QString* key)
         }
     }
 
-    // The path-segment decoder accepts only unreserved ASCII and well-formed
-    // percent escapes, including its traversal/separator checks.
     const QByteArray encodedBytes = encoded.toLatin1();
     if (QString::fromLatin1(encodedBytes) != encoded)
         return false;

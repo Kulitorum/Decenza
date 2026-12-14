@@ -1,23 +1,13 @@
-// Profile-knowledge resolution cluster (change: restructure-kb-as-validated-json).
+// Profile-knowledge resolution cluster (restructure-kb-as-validated-json).
 //
-// WHY A SEPARATE TU: these `ShotSummarizer::` statics (loadProfileKnowledge,
-// matchProfileKey, computeProfileKbId, getAnalysisFlags, ugs*, canonical
-// NameForKbId, expertBandForKbId, allKbUgsEntries, buildProfileCatalog,
-// crossProfileReferenceContent, …) form a cohesive KB-data layer that
-// depends only on the `:/ai/*` resources + QString — NOT on the
-// prompt/summary/dialing machinery the rest of shotsummarizer.cpp pulls.
-// Keeping them separate lets offline consumers (the `shot_eval` tool,
-// tst_shotrecord_cache) link a lean closure ({this TU} + ai.qrc).
+// A separate TU because these `ShotSummarizer::` statics depend only on the
+// `:/ai/*` resources, NOT on the prompt/summary/dialing machinery, so offline
+// consumers (the `shot_eval` tool, tst_shotrecord_cache) link a lean closure
+// ({this TU} + ai.qrc).
 //
-// DATA SOURCE: resources/ai/profile_knowledge.json — a validated structured
-// document (schema: resources/ai/profile_knowledge.schema.json; build-time
-// gate: tools/validate_kb.py). Replaces the former line.startsWith() markdown
-// scraper + the hardcoded C++ kBands table. Identity is a stable kebab `id`;
-// resolution is exact-match-first over an alias→id map, then a deterministic
-// profile-alias longest-boundary-prefix step (#1198), else explicitly
-// unresolved. The order-dependent greedy startsWith/contains fallback stays
-// DELETED — the prefix step is anchored, prefix-only and longest-wins, not
-// a guess.
+// DATA SOURCE: resources/ai/profile_knowledge.json (schema:
+// resources/ai/profile_knowledge.schema.json; build-time gate:
+// tools/validate_kb.py).
 #include "core/diagnosticlogging.h"
 #include "shotsummarizer.h"
 #include "shotanalysis.h"  // ShotAnalysis::ExpertBand (expertBandForKbId return)
@@ -40,24 +30,15 @@
 #include <QMutexLocker>
 #include <QDebug>
 
-// Static members for profile knowledge cache
 QMap<QString, ShotSummarizer::ProfileKnowledge> ShotSummarizer::s_profileKnowledge;
 QMap<QString, QString> ShotSummarizer::s_aliasToId;
 QList<ShotSummarizer::ProfileAlias> ShotSummarizer::s_profileAliases;
 std::atomic<bool> ShotSummarizer::s_knowledgeLoaded{false};
 
-// Static cache for profile catalog (compact one-liner per KB profile)
 QString ShotSummarizer::s_profileCatalog;
 
-// Static cache for cross-profile reference content (skipCatalog sections)
 QString ShotSummarizer::s_crossProfileReference;
 
-// Normalize a profile key: lowercase, strip diacritics, normalize punctuation.
-// This is logic (retained from the markdown era) — the resolver normalizes
-// before the exact alias→id lookup and before the deterministic profile-alias
-// prefix step, so "D-Flow / Q - Jeff" case/accents are handled. There is no
-// order-dependent fuzzy scan after a miss; only the anchored, prefix-only,
-// longest-wins profile-prefix step (#1198).
 static QString normalizeProfileKey(const QString& key)
 {
     QString normalized = key.toLower().trimmed();
@@ -69,16 +50,12 @@ static QString normalizeProfileKey(const QString& key)
     return normalized;
 }
 
-// Build a ShotAnalysis::ExpertBand from a JSON expertBand object, or
-// std::nullopt when absent/ill-formed. The validator (tools/validate_kb.py)
-// is the build-time gate, but this is the LAST line of defense and does NOT
-// trust it: the ExpertBand factories enforce lo<hi / positivity via Q_ASSERT
-// only, which is compiled out under QT_NO_DEBUG — so a malformed-but-
-// unrejected shape (non-numeric lo/hi → QJsonValue::toDouble()==0.0; hi<=lo;
-// non-positive bound) would otherwise build a *wrong* live band in release
-// rather than no-op. Every invalid shape here degrades to "no band" (strict
-// no-op, D6) and is logged loudly (keeps the loud/silent split honest — a
-// schema-valid-but-unhandled shape is a real authoring issue, not silence).
+// Does NOT trust tools/validate_kb.py: the ExpertBand factories check
+// lo<hi / positivity via Q_ASSERT only,
+// compiled out under QT_NO_DEBUG, so a malformed shape (non-numeric lo/hi →
+// toDouble()==0.0; hi<=lo; non-positive bound) would build a *wrong* band in
+// release. Every invalid shape degrades to "no band" (D6) and is logged
+// loudly as an authoring issue.
 static std::optional<ShotAnalysis::ExpertBand>
 expertBandFromJson(const QString& whoFor, const QJsonObject& eb)
 {
@@ -95,7 +72,7 @@ expertBandFromJson(const QString& whoFor, const QJsonObject& eb)
     const QString conf = eb.value(QStringLiteral("confidence")).toString();
     QString src = eb.value(QStringLiteral("src")).toString();
     // provenance=inferred carries no src; the factories require a non-empty
-    // provenance string. Keep it honest rather than fabricated.
+    // provenance string.
     if (src.isEmpty())
         src = eb.value(QStringLiteral("provenance")).toString(QStringLiteral("inferred"));
 
@@ -142,8 +119,8 @@ void ShotSummarizer::loadProfileKnowledge()
     if (!file.open(QIODevice::ReadOnly)) {
         DIAG_WARN(AI, "ShotSummarizer") << "Failed to load profile knowledge resource";
         // Latch even on failure: the resource won't reappear within a
-        // process lifetime; a per-call retry in test binaries (which may
-        // not link the qrc) is noise. Empty KB → every consumer no-ops.
+        // process (test binaries may not link the qrc). Empty KB → every
+        // consumer no-ops.
         s_knowledgeLoaded = true;
         return;
     }
@@ -194,27 +171,22 @@ void ShotSummarizer::loadProfileKnowledge()
         pk.expertBand = expertBandFromJson(
             pk.id, po.value(QStringLiteral("expertBand")).toObject());
 
-        // Runtime backstop — self-defending if the build-time validator gate
-        // was skipped (CMake degrades to FATAL_ERROR when Python is absent,
-        // but a hand-run/IDE build could still bypass it): a duplicate id or
-        // an alias re-pointing to a *different* id is loud, never a silent
-        // QMap-overwrite that mis-resolves a real profile.
+        // Runtime backstop in case a hand-run/IDE build bypassed the
+        // validator: a duplicate id or an alias re-pointing to a *different*
+        // id is loud, never a silent QMap overwrite.
         if (s_profileKnowledge.contains(pk.id))
             DIAG_WARN(AI, "ShotSummarizer") << "duplicate KB id" << pk.id
                        << "— later entry overwrites earlier (validator gate"
                           " should have rejected this)";
         s_profileKnowledge.insert(pk.id, pk);
 
-        // Alias map: displayName + every alsoMatches entry + the editor-type
-        // default → id. Exact (normalized) keys only; an s_aliasToId miss
-        // falls to the deterministic profile-prefix step, never an
-        // order-dependent guess. Same normalization as the resolver (so the
-        // build validator and runtime agree on what "collides").
+        // Under the resolver's normalization, so the validator and runtime
+        // agree on what "collides".
         const QString edt = po.value(QStringLiteral("defaultForEditorType")).toString();
-        // D2: an editor-default entry's aliases name the editor *namespace*,
-        // not a profile identity — they MUST NOT anchor a prefix (the
-        // "D-Flow prefixes every D-Flow/* title" footgun PR Kulitorum/Decenza#1192 deleted).
-        // The editor namespace is served solely by the step-3 fallback.
+        // D2: an editor-default entry's aliases name the editor *namespace*
+        // and MUST NOT anchor a prefix, or "D-Flow" would prefix every
+        // D-Flow/* title (PR Kulitorum/Decenza#1192). The step-3 fallback
+        // serves the namespace.
         const bool isEditorDefault =
             (edt == QStringLiteral("dflow") || edt == QStringLiteral("aflow"));
 
@@ -227,11 +199,9 @@ void ShotSummarizer::loadProfileKnowledge()
                            << "(validator gate should have rejected this)";
             const bool firstSeen = (it == s_aliasToId.constEnd());
             s_aliasToId.insert(key, pk.id);
-            // First registration of this normalized key only — mirrors the
-            // validator's profile_aliases.setdefault (first-wins). Skipping
-            // re-adds keeps s_profileAliases free of same-id duplicates and,
-            // for a colliding key (warned above), avoids a second
-            // conflicting entry whose tiebreak order is undefined.
+            // First registration only, mirroring the validator's
+            // profile_aliases.setdefault (first-wins); a colliding key would
+            // otherwise add a second entry with an undefined tiebreak.
             if (profileAnchor && firstSeen)
                 s_profileAliases.append(ProfileAlias{ key, pk.id });
         };
@@ -244,12 +214,10 @@ void ShotSummarizer::loadProfileKnowledge()
             registerAlias(QStringLiteral("__editor_default__:") + edt, false);
     }
 
-    // Longest key first (1.5): profilePrefixResolve returns the first
-    // boundary match, so longest-first iteration yields the longest match
-    // (D1). Equal-length keys mapping to different ids are impossible —
-    // identical strings would be the alias collision already warned above
-    // / rejected by the validator (D5), so the relative order of
-    // equal-length entries is irrelevant.
+    // Longest key first: profilePrefixResolve returns the first boundary
+    // match, so that is the longest (D1). The order of equal-length entries
+    // is irrelevant: two prefixes of the same key with equal length are the
+    // same string, an alias collision (D5).
     std::sort(s_profileAliases.begin(), s_profileAliases.end(),
               [](const ProfileAlias& a, const ProfileAlias& b) {
                   return a.key.size() > b.key.size();
@@ -266,15 +234,11 @@ void ShotSummarizer::loadProfileKnowledge()
 
 void ShotSummarizer::buildProfileCatalog()
 {
-    // One compact line per KB profile for cross-profile awareness:
-    //   "<displayName> [family: <family>]"
-    // (Replaces the former Category:/Roast: prose-scrape — those are no
-    // longer fields; `family` is the load-bearing cluster tag the advisor
-    // builds switching-recommendation logic on.)
+    // The advisor's switching guidance is built on `family`.
     QStringList lines;
     for (auto it = s_profileKnowledge.constBegin(); it != s_profileKnowledge.constEnd(); ++it) {
         const ProfileKnowledge& pk = it.value();
-        if (pk.skipCatalog) continue;  // cross-cutting reference, not a profile
+        if (pk.skipCatalog) continue;
         QString entry = pk.name;
         if (!pk.family.isEmpty())
             entry += QStringLiteral(" [family: ") + pk.family + QStringLiteral("]");
@@ -324,22 +288,10 @@ const QString& ShotSummarizer::dialInReference()
     return content;
 }
 
-// Resolve any caller-supplied kbId to a canonical `id`. Accepts BOTH a
-// current `id` AND a legacy normalized title/alias (shot records persist
-// the old normalized-title kbId; D14a). Order: id-passthrough → exact
-// alias → deterministic profile-prefix step (#1198, D6 — heals renamed
-// variant titles) → "" (→ every consumer no-ops; never an order-dependent
-// guess). Member (not a free function) — touches the private s_* statics.
-// Deterministic profile-alias longest-boundary-prefix resolution (#1198).
-// `normalizedKey` is already normalizeProfileKey'd. A user who keeps a
-// documented profile's name as the start of a renamed profile
-// ("D-Flow / Q - Jeff", "Adaptive v2 - Jeff", "Damian's Q2") inherits
-// that profile's KB entry. NOT the deleted greedy scan: anchored on a
-// registered profile alias, prefix-only (D4), longest-wins via the
-// longest-first sort (D1), editors excluded as anchors (D2), boundary
-// rule stated as the complement of the letter case (D3). Built-ins never
-// reach here (exact match wins first; D8). s_profileAliases empty (load
-// failure) → "" → no-op.
+// #1198: a renamed profile that keeps a documented name as its start
+// ("D-Flow / Q - Jeff", "Damian's Q2") inherits that entry. Prefix-only (D4),
+// longest-wins via the sort (D1), editors excluded as anchors (D2).
+// Built-ins never reach here (exact match wins first; D8).
 QString ShotSummarizer::profilePrefixResolve(const QString& normalizedKey)
 {
     if (normalizedKey.isEmpty()) return QString();
@@ -350,36 +302,19 @@ QString ShotSummarizer::profilePrefixResolve(const QString& normalizedKey)
         if (normalizedKey.size() <= n) continue;
         if (!normalizedKey.startsWith(ra.key)) continue;
         const QChar sep = normalizedKey.at(n);
-        // A boundary is ANY character that is not a letter (D3). Stated as
-        // the complement on purpose: the only case this rule turns on is
-        // that a following LETTER must block, so "d-flow / quark" does not
-        // match the "d-flow / q" alias and "d-flowx" does not match
-        // "d-flow". Everything else is incidental.
-        //
-        // This replaced an enumerated set (/ - space ASCII-digit), which
-        // was the wrong shape for the rule: it had to guess which
-        // punctuation users type, and silently failed on the rest.
-        // "Best practice (light roast)_cris" — the shipped profile renamed
-        // with a suffix — resolved to nothing because '_' was not in the
-        // list, so every shot on it lost that entry's flow_trend_ok AND
-        // channeling_expected and was eligible for two false-positive
-        // findings. Verified before adopting: over the 100 shipped
-        // profiles the widened rule changes 0 resolutions, and across the
-        // full alias set it introduces 0 cases where one entry's alias
-        // becomes a boundary-prefix of another's on a newly-admitted
-        // character. Both are pinned by
+        // A boundary is ANY character that is not a letter (D3): a following
+        // LETTER must block, so "d-flow / quark" does not match "d-flow / q"
+        // and "d-flowx" does not match "d-flow". An enumerated punctuation
+        // set misses what users type: "Best practice (light roast)_cris"
+        // would lose flow_trend_ok AND channeling_expected. Over the 100
+        // shipped profiles this rule changes 0 resolutions and introduces 0
+        // new alias-prefix overlaps; pinned by
         // tst_shotsummarizer::profilePrefix_longestAliasWinsAcrossBoundary and
-        // ::everyShippedProfileResolvesToAKbEntry. (An earlier version
-        // of this comment cited a `tst_kb_resolution` binary; no such target
-        // has ever existed in this repository.)
+        // ::everyShippedProfileResolvesToAKbEntry.
         //
-        // isLetter() is Unicode-aware, so a CJK or Cyrillic character
-        // following an alias blocks exactly as an ASCII letter does. The old
-        // enumeration blocked them too, but only by accident: it was a
-        // WHITELIST (/ - space ASCII-digit) that matched on a hit, so a
-        // non-Latin letter fell through and the alias did not match. Same
-        // outcome, now stated as the intent rather than reached by omission.
-        if (!sep.isLetter()) return ra.id;   // longest-first ⇒ first hit is longest
+        // isLetter() is Unicode-aware, so a CJK or Cyrillic letter blocks
+        // exactly as an ASCII one does.
+        if (!sep.isLetter()) return ra.id;
     }
     return QString();
 }
@@ -387,28 +322,22 @@ QString ShotSummarizer::profilePrefixResolve(const QString& normalizedKey)
 QString ShotSummarizer::resolveKbInput(const QString& kbId)
 {
     if (kbId.isEmpty()) return QString();
-    if (s_profileKnowledge.contains(kbId)) return kbId;          // already an id
+    if (s_profileKnowledge.contains(kbId)) return kbId;
     const QString norm = normalizeProfileKey(kbId);
-    const QString exact = s_aliasToId.value(norm);               // legacy title → id
+    const QString exact = s_aliasToId.value(norm);
     if (!exact.isEmpty()) return exact;
     // D6: a legacy persisted variant title ("d-flow / q - jeff") heals to
-    // its parent profile id via the same shared step, under recompute-on-load.
-    return profilePrefixResolve(norm);                            // or "" if unresolved
+    // its parent profile id under recompute-on-load.
+    return profilePrefixResolve(norm);
 }
 
-// Shared matching logic: returns the resolved `id`, or empty string.
-// profileTitle: the profile's display name (e.g. "D-Flow / my profile").
-// editorTypeHint: raw editorType ("dflow"/"aflow") or the profileType
-//   description string ("D-Flow (lever-style...)") — both handled.
+// editorTypeHint is a raw editorType ("dflow"/"aflow") or the profileType
+// description string ("D-Flow (lever-style...)").
 QString ShotSummarizer::matchProfileKey(const QMap<QString, ShotSummarizer::ProfileKnowledge>& /*knowledge*/,
                                         const QString& profileTitle, const QString& editorTypeHint)
 {
-    // Title path: normalize → EXACT alias→id lookup (built-ins/shipped
-    // titles always resolve here, D8) → deterministic profile-alias
-    // longest-boundary-prefix (#1198: renamed/numbered variants of a
-    // documented profile inherit it). The order-dependent greedy
-    // startsWith/contains scan stays deleted; profilePrefixResolve is
-    // anchored, prefix-only, longest-wins and deterministic — not a guess.
+    // Exact alias (built-ins always resolve here, D8), then the
+    // profile-prefix step (#1198).
     if (!profileTitle.isEmpty()) {
         const QString norm = normalizeProfileKey(profileTitle);
         const QString id = s_aliasToId.value(norm);
@@ -417,9 +346,8 @@ QString ShotSummarizer::matchProfileKey(const QMap<QString, ShotSummarizer::Prof
         if (!rp.isEmpty()) return rp;
     }
 
-    // Fallback: editor-type default (user-created D-Flow/A-Flow profiles
-    // with fully custom titles). Resolves to the entry whose
-    // defaultForEditorType matches — kept as data, not a hardcoded map.
+    // Fallback: the entry whose defaultForEditorType matches, for D-Flow /
+    // A-Flow profiles with fully custom titles.
     if (!editorTypeHint.isEmpty()) {
         QString et;
         if (editorTypeHint.startsWith(QStringLiteral("dflow"), Qt::CaseInsensitive) ||
@@ -489,32 +417,18 @@ QStringList ShotSummarizer::getAnalysisFlags(const QString& kbId)
     return id.isEmpty() ? QStringList() : s_profileKnowledge.value(id).analysisFlags;
 }
 
-// === Candidate-set transfer rules (change: resolve-profile-kb-by-shape) ===
+// === Candidate-set transfer rules (resolve-profile-kb-by-shape) ===
 //
-// THE one place a flag's transfer rule is decided. Callers never classify —
-// they hand over the candidate set and get the resulting facts, so a rule
-// cannot drift between call sites (getAnalysisFlags alone has four).
+// THE one place a flag's transfer rule is decided (rules in shotsummarizer.h);
+// callers never classify. Classified by what the flag SUPPRESSES: union for
+// a SHAPE-derived diagnosis, unanimity for a detector reading PHYSICS.
 //
-// The classification is by what the flag SUPPRESSES, not by the flag's name:
+// grind_check_skip is the second kind: it returns EARLY from
+// analyzeFlowVsGoal, taking out the choked-puck and yield-overshoot arms
+// (mean pressurized flow, yield ratio), so a gusher on a look-alike profile
+// must still be reported.
 //
-//   union     — silences a diagnosis derived from the profile's SHAPE. The
-//               shape is shared by construction across a candidate set, so
-//               the claim travels with it. Not applying it emits a WRONG
-//               finding; over-applying it omits a right one. Missing beats
-//               wrong when the subject is "you did something wrong".
-//   unanimity — disables a detector reading PHYSICS, which holds on any
-//               profile regardless of shape. Applying it on one member's
-//               say-so hides a genuinely faulty shot, so the errors swap
-//               places and the conservative direction reverses.
-//
-// grind_check_skip is the second kind and the reason this is a table rather
-// than a blanket union: it returns EARLY from analyzeFlowVsGoal, so it takes
-// out the choked-puck and yield-overshoot arms too — physics-level signals
-// (mean pressurized flow, yield ratio) that say nothing about profile shape.
-// A gusher on a look-alike profile must still be reported.
-//
-// Unlisted flags default to unanimity. A newly authored flag must opt IN to
-// the union by being classified here, never inherit it by omission.
+// Unlisted flags default to unanimity; a new flag must opt IN here.
 static bool flagTransfersAsUnion(const QString& flag)
 {
     static const QSet<QString> kUnionFlags = {
@@ -531,13 +445,8 @@ QStringList ShotSummarizer::getAnalysisFlags(const QStringList& kbIds)
 
     loadProfileKnowledge();
 
-    // How many candidates carry each flag. Keyed by the UNION of all flags
-    // seen (not by one candidate's list) so a flag present on only some
-    // candidates is still considered rather than silently missed — a flag with
-    // no entry here was carried by nobody and cannot transfer either way.
-    //
-    // Counted per candidate through a SET, so a KB entry that happens to list
-    // one flag twice still counts once and cannot fake unanimity on its own.
+    // Counted through a SET, so an entry listing a flag twice cannot fake
+    // unanimity.
     QHash<QString, qsizetype> holders;
     for (const QString& id : kbIds) {
         const QStringList flags = getAnalysisFlags(id);
@@ -547,15 +456,13 @@ QStringList ShotSummarizer::getAnalysisFlags(const QStringList& kbIds)
 
     QStringList out;
     for (auto it = holders.cbegin(); it != holders.cend(); ++it) {
-        // Having a row here already means at least one candidate carries the
-        // flag, which IS the union test; unanimity additionally requires all
-        // of them to.
+        // A row here already passes the union test.
         const bool transfers = flagTransfersAsUnion(it.key())
                                || it.value() == kbIds.size();
         if (transfers) out.append(it.key());
     }
-    // Sorted so the result never depends on QHash iteration order — analysis
-    // inputs feed a cascade whose output is compared across runs.
+    // Sorted so the result never depends on QHash iteration order; the
+    // cascade's output is compared across runs.
     out.sort();
     return out;
 }
@@ -566,9 +473,7 @@ ShotSummarizer::expertBandForKbIds(const QStringList& kbIds)
     if (kbIds.isEmpty()) return std::nullopt;
     if (kbIds.size() == 1) return expertBandForKbId(kbIds.first());
 
-    // Unanimity, compared on the values that make a band a distinct claim.
-    // `src`/`confidence` are provenance rather than claim, so two entries
-    // citing the same band from different sources still agree about the band.
+    // Unanimity on axis/lo/hi; `src`/`confidence` are provenance, not claim.
     auto key = [](const std::optional<ShotAnalysis::ExpertBand>& b) -> QString {
         if (!b) return QStringLiteral("(none)");
         return QStringLiteral("%1/%2/%3")
@@ -581,7 +486,7 @@ ShotSummarizer::expertBandForKbIds(const QStringList& kbIds)
     const QString firstKey = key(first);
     for (qsizetype i = 1; i < kbIds.size(); ++i) {
         if (key(expertBandForKbId(kbIds.at(i))) != firstKey)
-            return std::nullopt;   // disputed → withheld → strict no-op
+            return std::nullopt;
     }
     return first;
 }
@@ -594,8 +499,7 @@ double ShotSummarizer::ugsForKbIds(const QStringList& kbIds)
     const double first = ugsForKbId(kbIds.first());
     for (qsizetype i = 1; i < kbIds.size(); ++i) {
         const double v = ugsForKbId(kbIds.at(i));
-        // NaN != NaN, so compare the "absent" case explicitly: two candidates
-        // that both LACK a UGS agree, and agreeing on absence yields absence.
+        // NaN != NaN: two candidates that both LACK a UGS agree.
         const bool bothAbsent = std::isnan(first) && std::isnan(v);
         if (!bothAbsent && !qFuzzyCompare(first, v))
             return std::numeric_limits<double>::quiet_NaN();
@@ -645,11 +549,7 @@ QString ShotSummarizer::resolveKbId(const QString& kbIdOrAlias)
 std::optional<ShotAnalysis::ExpertBand>
 ShotSummarizer::expertBandForKbId(const QString& kbId)
 {
-    // Band lives in the KB entry (the hardcoded C++ kBands table is gone —
-    // single source of truth). Resolved fresh every call from the qrc
-    // resource shipped with the binary (recompute-on-load contract).
-    // Absence → std::nullopt → strict no-op, byte-identical to the
-    // shipped absence-intentional behavior (D6).
+    // Absence → std::nullopt → strict no-op (D6).
     if (kbId.isEmpty()) return std::nullopt;
     loadProfileKnowledge();
     const QString id = resolveKbInput(kbId);
@@ -661,8 +561,6 @@ QList<ShotSummarizer::KbUgsEntry> ShotSummarizer::allKbUgsEntries()
 {
     loadProfileKnowledge();
 
-    // s_profileKnowledge is keyed by `id` (one entry per canonical
-    // identity), so iteration is already deduplicated — no by-name pass.
     QList<KbUgsEntry> out;
     for (auto it = s_profileKnowledge.constBegin(); it != s_profileKnowledge.constEnd(); ++it) {
         const ProfileKnowledge& pk = it.value();

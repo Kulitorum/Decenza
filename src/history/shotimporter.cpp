@@ -35,7 +35,6 @@ void ShotImporter::importFromZip(const QString& zipPath, bool overwriteExisting)
         return;
     }
 
-    // Clean up any previous temp dir
     delete m_tempDir;
     m_tempDir = new QTemporaryDir();
 
@@ -44,7 +43,6 @@ void ShotImporter::importFromZip(const QString& zipPath, bool overwriteExisting)
         return;
     }
 
-    // Store parameters for deferred extraction
     m_pendingZipPath = zipPath;
     m_overwriteExisting = overwriteExisting;
 
@@ -61,7 +59,6 @@ void ShotImporter::importFromZip(const QString& zipPath, bool overwriteExisting)
 
 void ShotImporter::performZipExtraction()
 {
-    // Extract zip to temp directory
     bool extractSuccess = extractZip(m_pendingZipPath, m_tempDir->path());
 
     m_extracting = false;
@@ -74,7 +71,6 @@ void ShotImporter::performZipExtraction()
         return;
     }
 
-    // Find all .shot files
     QStringList shotFiles = findShotFiles(m_tempDir->path());
 
     if (shotFiles.isEmpty()) {
@@ -110,14 +106,13 @@ void ShotImporter::importFromDirectory(const QString& dirPath, bool overwriteExi
 
 QString ShotImporter::detectDE1AppHistoryPath()
 {
-    // Common locations for DE1 app history folder
     QStringList possiblePaths = {
 #ifdef Q_OS_ANDROID
         "/sdcard/de1plus/history",
         "/storage/emulated/0/de1plus/history",
         "/sdcard/Android/data/tk.tcl.wish/files/de1plus/history",
 #endif
-        // Desktop paths (for testing or if user copied the folder)
+        // Desktop: for testing, or a folder the user copied
         QDir::homePath() + "/de1plus/history",
         QDir::homePath() + "/Documents/de1plus/history",
     };
@@ -125,7 +120,6 @@ QString ShotImporter::detectDE1AppHistoryPath()
     for (const QString& path : possiblePaths) {
         QDir dir(path);
         if (dir.exists()) {
-            // Check if it actually contains .shot files
             QStringList shots = dir.entryList(QStringList() << "*.shot", QDir::Files);
             if (!shots.isEmpty()) {
                 DIAG_DEBUG(STORAGE, "ShotImporter") << "Found DE1 app history at" << path << "with" << shots.size() << "shots";
@@ -134,7 +128,7 @@ QString ShotImporter::detectDE1AppHistoryPath()
         }
     }
 
-    return QString();  // Not found
+    return QString();
 }
 
 void ShotImporter::importFromDE1App(bool overwriteExisting)
@@ -157,15 +151,12 @@ void ShotImporter::cancel()
 bool ShotImporter::extractZip(const QString& zipPath, const QString& destDir)
 {
 #ifdef Q_OS_ANDROID
-    // Use Java's ZipInputStream on Android
     QJniEnvironment env;
 
-    // Convert file:// URL to path if needed
     QString path = zipPath;
     if (path.startsWith("file://")) {
         path = QUrl(path).toLocalFile();
     }
-    // Handle content:// URIs - need to copy to temp file first
     if (path.startsWith("content://")) {
         return extractZipFromContentUri(zipPath, destDir);
     }
@@ -175,7 +166,6 @@ bool ShotImporter::extractZip(const QString& zipPath, const QString& destDir)
     QJniObject jZipPath = QJniObject::fromString(path);
     QJniObject jDestDir = QJniObject::fromString(destDir);
 
-    // FileInputStream fis = new FileInputStream(zipPath);
     QJniObject fis("java/io/FileInputStream", "(Ljava/lang/String;)V",
                    jZipPath.object<jstring>());
     if (!fis.isValid() || env.checkAndClearExceptions()) {
@@ -183,7 +173,6 @@ bool ShotImporter::extractZip(const QString& zipPath, const QString& destDir)
         return false;
     }
 
-    // ZipInputStream zis = new ZipInputStream(fis);
     QJniObject zis("java/util/zip/ZipInputStream", "(Ljava/io/InputStream;)V",
                    fis.object<jobject>());
     if (!zis.isValid() || env.checkAndClearExceptions()) {
@@ -192,7 +181,6 @@ bool ShotImporter::extractZip(const QString& zipPath, const QString& destDir)
         return false;
     }
 
-    // Extract each entry
     int extractedCount = 0;
     QJniObject entry;
     while (true) {
@@ -209,11 +197,9 @@ bool ShotImporter::extractZip(const QString& zipPath, const QString& destDir)
         if (isDirectory) {
             QDir().mkpath(outPath);
         } else {
-            // Ensure parent directory exists
             QFileInfo fi(outPath);
             QDir().mkpath(fi.absolutePath());
 
-            // Read and write file
             QFile outFile(outPath);
             if (outFile.open(QIODevice::WriteOnly)) {
                 QByteArray buffer(8192, 0);
@@ -260,7 +246,6 @@ bool ShotImporter::extractZipFromContentUri(const QString& contentUri, const QSt
 
     DIAG_DEBUG(STORAGE, "ShotImporter") << "Extracting from content URI:" << contentUri;
 
-    // Get ContentResolver from context
     QJniObject context = QJniObject(QNativeInterface::QAndroidApplication::context());
     QJniObject contentResolver = context.callObjectMethod(
         "getContentResolver", "()Landroid/content/ContentResolver;");
@@ -270,7 +255,6 @@ bool ShotImporter::extractZipFromContentUri(const QString& contentUri, const QSt
         return false;
     }
 
-    // Parse the URI
     QJniObject jUriString = QJniObject::fromString(contentUri);
     QJniObject uri = QJniObject::callStaticObjectMethod(
         "android/net/Uri", "parse",
@@ -282,7 +266,6 @@ bool ShotImporter::extractZipFromContentUri(const QString& contentUri, const QSt
         return false;
     }
 
-    // Open InputStream from content resolver
     QJniObject inputStream = contentResolver.callObjectMethod(
         "openInputStream",
         "(Landroid/net/Uri;)Ljava/io/InputStream;",
@@ -293,7 +276,6 @@ bool ShotImporter::extractZipFromContentUri(const QString& contentUri, const QSt
         return false;
     }
 
-    // Create ZipInputStream from the content InputStream
     QJniObject zis("java/util/zip/ZipInputStream", "(Ljava/io/InputStream;)V",
                    inputStream.object<jobject>());
     if (!zis.isValid() || env.checkAndClearExceptions()) {
@@ -302,7 +284,6 @@ bool ShotImporter::extractZipFromContentUri(const QString& contentUri, const QSt
         return false;
     }
 
-    // Extract each entry
     int extractedCount = 0;
     QJniObject entry;
     while (true) {
@@ -319,11 +300,9 @@ bool ShotImporter::extractZipFromContentUri(const QString& contentUri, const QSt
         if (isDirectory) {
             QDir().mkpath(outPath);
         } else {
-            // Ensure parent directory exists
             QFileInfo fi(outPath);
             QDir().mkpath(fi.absolutePath());
 
-            // Read and write file
             QFile outFile(outPath);
             if (outFile.open(QIODevice::WriteOnly)) {
                 QByteArray buffer(8192, 0);
@@ -368,7 +347,7 @@ QStringList ShotImporter::findShotFiles(const QString& dirPath)
         files.append(it.next());
     }
 
-    // Sort by filename (which contains timestamp) for chronological import
+    // Filenames carry the timestamp, so this imports chronologically.
     files.sort();
 
     return files;
@@ -387,18 +366,16 @@ void ShotImporter::startImport(const QStringList& files, bool overwriteExisting)
     setStatus(QString("Importing %1 shots...").arg(m_totalFiles));
     emit progressChanged();
 
-    // Process files in batches using timer to keep UI responsive
+    // Batches keep the UI responsive.
     QTimer::singleShot(0, this, &ShotImporter::onProcessNextFile);
 }
 
 void ShotImporter::onProcessNextFile()
 {
     if (m_cancelled || m_pendingFiles.isEmpty()) {
-        // Import complete or cancelled
         m_importing = false;
         emit isImportingChanged();
 
-        // Refresh the total shots count
         if (m_storage) {
             m_storage->refreshTotalShots();
         }
@@ -412,15 +389,13 @@ void ShotImporter::onProcessNextFile()
 
         emit importComplete(m_importedFiles, m_skippedFiles, m_failedFiles);
 
-        // Clean up temp dir
         delete m_tempDir;
         m_tempDir = nullptr;
 
         return;
     }
 
-    // Process a batch of files
-    int batchSize = 10;  // Process 10 files per timer tick
+    int batchSize = 10;
     for (int i = 0; i < batchSize && !m_pendingFiles.isEmpty() && !m_cancelled; ++i) {
         QString filePath = m_pendingFiles.takeFirst();
         QString filename = QFileInfo(filePath).fileName();
@@ -428,7 +403,6 @@ void ShotImporter::onProcessNextFile()
         m_currentFile = filename;
         emit currentFileChanged();
 
-        // Parse the file
         ShotFileParser::ParseResult result = ShotFileParser::parseFile(filePath);
 
         if (!result.success) {
@@ -452,13 +426,11 @@ void ShotImporter::onProcessNextFile()
         m_processedFiles++;
         emit progressChanged();
 
-        // Update status periodically
         if (m_processedFiles % 50 == 0) {
             setStatus(QString("Importing... %1/%2").arg(m_processedFiles).arg(m_totalFiles));
         }
     }
 
-    // Schedule next batch
     QTimer::singleShot(0, this, &ShotImporter::onProcessNextFile);
 }
 

@@ -7,11 +7,6 @@
 #include <QVariantList>
 #include <QVariantMap>
 
-// App-level settings: auto-update channel, backup schedule, developer/platform
-// flags, water level/refill, profile management bookkeeping (favorites,
-// current profile), device identity, Pocket pairing.
-//
-// Split from Settings to keep settings.h's transitive-include footprint small.
 class SettingsApp : public QObject {
     Q_OBJECT
 
@@ -40,19 +35,13 @@ class SettingsApp : public QObject {
     Q_PROPERTY(bool betaUpdatesEnabled READ betaUpdatesEnabled WRITE setBetaUpdatesEnabled NOTIFY betaUpdatesEnabledChanged FINAL)
     Q_PROPERTY(qint64 lastKnownApkSizeBytes READ lastKnownApkSizeBytes WRITE setLastKnownApkSizeBytes NOTIFY lastKnownApkSizeBytesChanged FINAL)
 
-    // One-time "enable Appear on top to auto-reopen after updates" prompt
-    // has been shown. Persists across app restarts; once true, the prompt
-    // is never re-shown. Matches the GPS/storage permission-prompt model:
-    // user is asked once at the teachable moment, no permanent in-app UI.
-    // READ-only on the Q_PROPERTY so QML cannot accidentally re-arm the
-    // prompt by writing false; UpdateChecker mutates via the C++ setter.
+    // READ-only so QML cannot re-arm the one-time "Appear on top" prompt by
+    // writing false; UpdateChecker sets it through the C++ setter.
     Q_PROPERTY(bool autoRelaunchPromptShown READ autoRelaunchPromptShown NOTIFY autoRelaunchPromptShownChanged FINAL)
 
     // DE1 firmware update channel. false = bundled Stable firmware, true =
-    // bundled Early access firmware. The historical nightly preference is
-    // removed by Settings' one-time firmware-channel upgrade.
-    // Independent from betaUpdatesEnabled, which controls the Decenza *app*
-    // update channel.
+    // bundled Early access firmware. Independent from betaUpdatesEnabled,
+    // which controls the Decenza *app* update channel.
     Q_PROPERTY(bool firmwareEarlyAccess READ firmwareEarlyAccess WRITE setFirmwareEarlyAccess NOTIFY firmwareEarlyAccessChanged FINAL)
 
     // Daily backup
@@ -73,13 +62,10 @@ class SettingsApp : public QObject {
     Q_PROPERTY(bool simulationMode READ simulationMode WRITE setSimulationMode NOTIFY simulationModeChanged FINAL)
     // Whether the paired refractometer should measure by itself when it detects a
     // sample. The device stores this too, but the R2 is only connected while the
-    // post-shot review page is open — so the setting has to live here for the user
-    // to be able to change it at any time. Applied to the device on every connect.
+    // post-shot review page is open, so it lives here and is applied on every connect.
     Q_PROPERTY(bool refractometerAutoTest READ refractometerAutoTest WRITE setRefractometerAutoTest NOTIFY refractometerAutoTestChanged FINAL)
     // False on builds with no simulator compiled in (tablet release). QML gates
-    // every Simulation Mode affordance on this, so the feature is absent from
-    // the UI rather than present and dead. CONSTANT: it is a build property, so
-    // it cannot change while the app is running.
+    // every Simulation Mode affordance on this.
     Q_PROPERTY(bool simulatorAvailable READ simulatorAvailable CONSTANT FINAL)
     Q_PROPERTY(bool hideGhcSimulator READ hideGhcSimulator WRITE setHideGhcSimulator NOTIFY hideGhcSimulatorChanged FINAL)
     Q_PROPERTY(bool simulatedScaleEnabled READ simulatedScaleEnabled WRITE setSimulatedScaleEnabled NOTIFY simulatedScaleEnabledChanged FINAL)
@@ -117,16 +103,12 @@ public:
     Q_INVOKABLE int findFavoriteIndexByFilename(const QString& filename) const;
 
     // Bulk rewrite of display order, for ProfileManager::resortFavorites()
-    // (profile-favorites-order alpha/usage modes) — reordering ~50 entries one
-    // move at a time is both slower and, mid-sequence, would
-    // fire favoriteProfilesChanged() with a partially-reordered list. Any
-    // filename in `filenamesInOrder` not currently a favorite is ignored; any
-    // current favorite missing from it is dropped — callers always pass a
-    // permutation of the CURRENT list (favoriteProfiles() itself), never a
-    // hand-built one.
+    // (profile-favorites-order alpha/usage modes), so favoriteProfilesChanged()
+    // never fires with a partially-reordered list. A filename not currently a
+    // favorite is ignored; a favorite missing from the list is dropped — callers
+    // pass a permutation of favoriteProfiles() itself.
     Q_INVOKABLE void setFavoritesOrder(const QStringList& filenamesInOrder);
 
-    // Favorites order mode: custom|alpha|usage. See profile-favorites-order.
     QString favoriteProfileOrder() const;
     void setFavoriteProfileOrder(const QString& mode);
     void persistFavoriteProfileOrderIfAbsent();
@@ -182,11 +164,8 @@ public:
     bool refractometerAutoTest() const;
     void setRefractometerAutoTest(bool value);
     void setSimulationMode(bool enabled);
-    // Plain const member, matching isDebugBuild() above. A static READ accessor
-    // also compiles, but this property is only useful if QML resolves it: a
-    // property that reads as `undefined` is falsy and silently fails CLOSED,
-    // which would remove Simulation Mode from desktop builds too, with nothing
-    // logged. Not worth deviating from the working precedent on this class.
+    // Plain const member, matching isDebugBuild(). If QML failed to resolve it,
+    // `undefined` would silently remove Simulation Mode from desktop builds too.
     bool simulatorAvailable() const;
     bool hideGhcSimulator() const;
     void setHideGhcSimulator(bool hide);
@@ -195,7 +174,7 @@ public:
     bool screenCaptureEnabled() const;
     void setScreenCaptureEnabled(bool enabled);
 
-    // During-steam live coaching cues (independent visual + audio opt-ins)
+    // During-steam live coaching cues
     bool steamCoachVisualEnabled() const;
     void setSteamCoachVisualEnabled(bool enabled);
     bool steamCoachAudioEnabled() const;
@@ -250,6 +229,6 @@ private:
     // QSettings::value() is a CFPreferences lookup on macOS.
     QString m_temperatureUnit;
 
-    // Runtime-only flag — not persisted, resets to false on app restart
+    // Not persisted.
     bool m_developerTranslationUpload = false;
 };

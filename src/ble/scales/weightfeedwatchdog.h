@@ -8,10 +8,7 @@
 #include <functional>
 
 // Reports a scale connected only once its first weight frame arrives, so a scale
-// stuck at 0 g cannot pass the no-scale shot-abort check. Re-enables weight
-// notifications while frames are missing: every kRetryMs until the first frame,
-// and again once frames stop for kStallMs. After maxRetries re-enables without a
-// frame it reports the scale disconnected.
+// stuck at 0 g cannot pass the no-scale shot-abort check.
 class WeightFeedWatchdog {
 public:
     WeightFeedWatchdog(const ScaleDevice& scale, QString tag, int maxRetries,

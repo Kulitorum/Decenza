@@ -38,7 +38,6 @@ void registerSettingsReadTools(McpToolRegistry* registry, Settings* settings,
                                AIManager* aiManager,
                                MainController* mainController)
 {
-    // settings_get
     registry->registerTool(
         "settings_get",
         "Read app settings. Returns all settings, specific keys, or a category of settings. "
@@ -63,9 +62,7 @@ void registerSettingsReadTools(McpToolRegistry* registry, Settings* settings,
             QJsonObject result;
             if (!settings) {
                 // Not a bare `{}`: with no `error` key this ships as a SUCCESSFUL
-                // call (PR Kulitorum/Decenza#1754 marks failure off that key), so the model reads an
-                // empty settings object as "you have no settings" rather than
-                // "this app cannot answer".
+                // call (PR Kulitorum/Decenza#1754 marks failure off that key).
                 result["error"] = "Settings not available";
                 return result;
             }
@@ -74,19 +71,12 @@ void registerSettingsReadTools(McpToolRegistry* registry, Settings* settings,
             QString category = args["category"].toString();
             bool hasKeys = !keys.isEmpty();
 
-            // Track which keys and categories the iteration considers, so
-            // that requested keys/categories that don't match anything can
-            // be reported as errors rather than returning {} silently
-            // (#986). Typos and outdated category names ("preferences" was
-            // removed in phase 16) are the worst kind of failure mode for
-            // an LLM agent — indistinguishable from "the value is empty."
+            // Unmatched keys/categories are reported as errors rather than
+            // returning {} silently (#986): to an LLM a typo is otherwise
+            // indistinguishable from "the value is empty".
             //
-            // Pre-seed with the full static category list. The include()
-            // helper also inserts as it iterates, but several categories
-            // ("screensaver", "accessibility", "battery", "language") only
-            // get an include() call from inside null-guarded service blocks
-            // — if the matching service is null at registration time, those
-            // categories would otherwise be falsely reported as unknown.
+            // Pre-seeded because some categories are only include()d inside
+            // null-guarded service blocks and would otherwise read as unknown.
             QSet<QString> knownCategories = {
                 QStringLiteral("machine"), QStringLiteral("calibration"),
                 QStringLiteral("connections"), QStringLiteral("screensaver"),
@@ -102,15 +92,11 @@ void registerSettingsReadTools(McpToolRegistry* registry, Settings* settings,
             };
             QSet<QString> matchedKeys;
 
-            // If keys are specified, return those regardless of category.
-            // If category is specified, return all settings in that category.
-            // If neither, return all settings.
+            // Keys win over category; neither returns all settings.
             //
-            // The keys filter accepts both the canonical write name (e.g.
-            // "espressoTemperature") and the suffixed read name returned in
-            // the response (e.g. "espressoTemperatureC"). An LLM that reads
-            // a value, stores the field name it received, and asks for it
-            // again must round-trip — see #985.
+            // The keys filter accepts both the canonical write name
+            // ("espressoTemperature") and the suffixed read name
+            // ("espressoTemperatureC"), so a read field name round-trips (#985).
             auto include = [&](const QString& key, const QString& cat,
                                const QString& alias = QString()) -> bool {
                 knownCategories.insert(cat);
@@ -205,9 +191,8 @@ void registerSettingsReadTools(McpToolRegistry* registry, Settings* settings,
                 if (include("ollamaModel", "ai")) result["ollamaModel"] = a->ollamaModel();
                 if (include("openaiEndpoint", "ai")) result["openaiEndpoint"] = a->openaiEndpoint();
                 if (include("anthropicEndpoint", "ai")) result["anthropicEndpoint"] = a->anthropicEndpoint();
-                // Effective model for the active provider (resolves the stored
-                // value or the provider default) + the catalog of selectable
-                // models, so a client can discover valid aiModel values to set.
+                // Effective model (stored or provider default) plus the catalog,
+                // so a client can discover valid aiModel values to set.
                 if (aiManager) {
                     const QString provider = a->aiProvider();
                     if (include("aiModel", "ai")) result["aiModel"] = aiManager->currentModelName();
@@ -359,7 +344,7 @@ void registerSettingsReadTools(McpToolRegistry* registry, Settings* settings,
                 if (include("usbChargerEnabled", "battery")) result["usbChargerEnabled"] = battery->usbChargerEnabled();
             }
 
-            // === Heater calibration (stored as tenths internally — divide by 10 to match QML display) ===
+            // === Heater calibration (stored as tenths) ===
             {
                 auto* hw = settings->hardware();
                 if (include("heaterIdleTemp", "heater", "heaterIdleTempC")) result["heaterIdleTempC"] = hw->heaterIdleTemp() / 10.0;
@@ -374,7 +359,6 @@ void registerSettingsReadTools(McpToolRegistry* registry, Settings* settings,
             if (include("autoFavoritesOpenBrewSettings", "autofavorites")) result["autoFavoritesOpenBrewSettings"] = settings->network()->autoFavoritesOpenBrewSettings();
             if (include("autoFavoritesHideUnrated", "autofavorites")) result["autoFavoritesHideUnrated"] = settings->network()->autoFavoritesHideUnrated();
 
-            // Reject unknown category. Empty category is "no filter" — fine.
             if (!category.isEmpty() && !knownCategories.contains(category)) {
                 QStringList sorted = knownCategories.values();
                 sorted.sort();
@@ -386,8 +370,6 @@ void registerSettingsReadTools(McpToolRegistry* registry, Settings* settings,
                 };
             }
 
-            // Report keys that were requested but matched no known field.
-            // (Empty `keys` array means "all settings" — nothing to validate.)
             if (hasKeys) {
                 QJsonArray unknown;
                 for (const auto& k : keys) {

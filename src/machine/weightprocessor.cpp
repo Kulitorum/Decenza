@@ -1,15 +1,14 @@
 #include "core/diagnosticlogging.h"
 #include "weightprocessor.h"
-#include "../ble/scales/scalelogging.h"  // the feed-liveness line is a [Scale] question
+#include "../ble/scales/scalelogging.h"
 #include "sawlogging.h"
 #include "sawprediction.h"
 #include <QtMath>
 #include <QDebug>
 #include <chrono>
 
-// Aliases, not copies — see sawlogging.h. The feed-liveness/stall/interval lines answer "did the readings arrive", which
-// is a [Scale] question, not a [SAW] one — they were a sixth hand-rolled family
-// ("[Weight-Worker]") that no registered marker matched.
+// Aliases, not copies (see sawlogging.h). Feed-liveness/stall/interval lines answer
+// "did the readings arrive", a [Scale] question, not a [SAW] one.
 #define SCALEFEED_LOG(msg)  SCALE_LOG_TAGGED("ScaleFeed", msg)
 #define SCALEFEED_WARN(msg) SCALE_WARN_TAGGED("ScaleFeed", msg)
 
@@ -56,7 +55,7 @@ void WeightProcessor::clearAwaitingTare(bool zeroObserved, qint64 wallClockMs,
                                  "until the scale reads zero").arg(reason));
     }
     m_tareLandedSamples = 0;
-    m_tareGraceSamples = -1;  // disarmed
+    m_tareGraceSamples = -1;
     // Only on the observed path. The grace path stamped its own anchor at the last
     // granted arrival, which is earlier and is the honest one — see processWeight().
     if (zeroObserved) m_tareWaitEndedMs = wallClockMs;
@@ -75,100 +74,57 @@ void WeightProcessor::processWeight(double weight)
 {
     qint64 wallClock = m_wallClock();
 
-    // Spend one arrival of the post-flow-start grace, here at the top because a granted
-    // arrival takes every early return out of this function — there is nowhere below
-    // that all of them reach. Rejected samples count too: a rejection run must not be
-    // able to hold the window open.
-    //
-    // The wait ends at the start of the arrival AFTER the last granted one, which is
-    // what makes "granted" mean granted.
+    // Spend one grace arrival here at the top: a granted arrival takes every early return
+    // below, and nothing below reaches all of them. Rejected samples count too, so a
+    // rejection run cannot hold the window open. The wait ends at the start of the
+    // arrival AFTER the last granted one, which is what makes "granted" mean granted.
     if (m_tareGraceSamples >= 0) {
         if (m_tareGraceSamples == 0) {
             clearAwaitingTare(false, wallClock,
                               QStringLiteral("no zero within grace after flow start"));
         } else if (--m_tareGraceSamples == 0) {
-            // The last granted arrival. Stamp the window anchor HERE rather than letting
-            // clearAwaitingTare() stamp it above: the wait ends lazily, on whatever
-            // arrival comes next, and on a feed that then goes quiet that could be
-            // seconds later — which would restart the untared-cup window at an arbitrary
-            // moment instead of where judging became possible.
+            // Stamp the anchor HERE, not in clearAwaitingTare(): the wait ends lazily on the
+            // next arrival, which on a quiet feed could be seconds later and would restart
+            // the untared-cup window at an arbitrary moment.
             m_tareWaitEndedMs = wallClock;
         }
     }
 
-    // Spike filter (issue #610): reject single-packet BLE corruption.
-    // A Felicita scale was observed sending 1649g instead of ~10g, causing a
-    // false SAW stop. Any reading that jumps more than 100g from the previous
-    // sample is rejected. Auto-resets after 3 consecutive rejections to handle
-    // legitimate shifts (cup removal, scale reconnect at different offset). The tare
-    // used to rely on that hatch too; it is handled up front now — see below.
+    // Spike filter (#610): a Felicita sent 1649g instead of ~10g, causing a false SAW
+    // stop. Auto-resets after 3 consecutive rejections to accept legitimate shifts (cup
+    // removal, reconnect at a different offset).
     //
-    // Only active during extraction — between shots, cup placement/removal,
-    // tare drift, and scale reconnect at different offset produce legitimate
-    // 100g+ swings that the filter would reject, freezing the flow rate display
-    // and polluting the debug log. The filter is reset by startExtraction()
-    // before each shot and by resetForRetare() on mid-preheat retare.
+    // Extraction only: between shots, cup placement, tare drift and reconnects produce
+    // legitimate 100g+ swings, and rejecting them froze the flow display.
     //
-    // ONE step is exempt: the tare. startExtraction() clears the baseline, but the tare
-    // is asynchronous AT THE SCALE — the samples arriving just after it still carry the
-    // loaded portafilter's weight, and one of them becomes the new baseline. The drop to
-    // zero that follows then reads as a >100 g spike, so the filter rejected the app's
-    // own tare. Observed every shot on-device: "Spike rejected: weight= 0 last= 364.6"
-    // twice, then the 3-rejection escape hatch accepting the baseline it should never
-    // have questioned.
+    // ONE step is exempt: the tare. It is asynchronous AT THE SCALE, so a sample still
+    // carrying the loaded portafilter becomes the baseline and the drop to zero reads as
+    // a >100 g spike (observed on-device: "Spike rejected: weight= 0 last= 364.6" twice,
+    // then the escape hatch). DIRECTIONAL on purpose: only a large step DOWN to near
+    // zero, only while awaiting a tare. #610 corruption travels upward, and exempting
+    // large steps in general would open a filterless window whose end depends on events
+    // that may never arrive.
     //
-    // The exemption is deliberately DIRECTIONAL: only a large step DOWN to near zero,
-    // and only while awaiting a tare. Corruption of the #610 kind travels upward (1649 g
-    // instead of 10 g), so nothing about that case needs the filter relaxed — and an
-    // exemption for large steps in general would leave a window with no filter at all,
-    // whose end depended on events that might never arrive (a scale that never reads
-    // near zero, a shot where flow never starts). Every sample the SPIKE FILTER sees
-    // other than the tare step is therefore filtered exactly as before.
-    //
-    // The m_awaitingTare window is not gone, though — it still gates the per-frame
-    // weight exit at the bottom of this function, and on an untared cup that never
-    // reads near zero in a shot where flow never starts, that gate stays shut for the
-    // whole shot. That is the deliberate trade (see the comment there); it is a much
-    // smaller surface than leaving the spike filter itself off.
+    // m_awaitingTare also gates the per-frame weight exit below; on an untared cup in a
+    // shot where flow never starts, it stays shut all shot. Deliberate (see there).
     if (m_active && m_hasLastWeight && qAbs(weight - m_lastRawWeight) > 100.0) {
         if (m_awaitingTare && qAbs(weight) <= kTareLandedThresholdG
             && ++m_tareLandedSamples >= kTareLandedConfirmations) {
-            // The tare landing, CONFIRMED. One packet is deliberately not enough.
-            //
-            // To be clear about the evidence: the observed "weight= 0 last= 364.6"
-            // above was the REAL tare being wrongly rejected, not corruption — it is
-            // not evidence that spurious zeros occur. The reason to require a second
-            // sample is that single-packet corruption is the documented failure mode
-            // this whole filter exists for (#610, a Felicita reporting 1649 g instead
-            // of ~10 g), and Decenza supports sixteen scale types whose behaviour
-            // around a tare we have no data on. Believing one spurious near-zero
-            // would consume the exemption, leave the real tare step to be rejected
-            // three times and escape-hatched, and open the per-frame weight exit on a
-            // full pre-tare reading — firing exactly the skipFrame the gate below
-            // exists to prevent. Same shape as the oscillation detector's settle
-            // count, and it costs ~200 ms of preheat.
+            // One packet is not enough: a spurious near-zero would consume the exemption,
+            // leave the real tare step to be rejected and escape-hatched, and open the
+            // per-frame exit on a pre-tare reading, firing the skipFrame its gate exists
+            // to prevent. Same shape as the oscillation settle count.
             clearAwaitingTare(true, wallClock,
                               QStringLiteral("zero confirmed across the tare step"));
             m_consecutiveRejections = 0;
         } else if (m_awaitingTare && qAbs(weight) <= kTareLandedThresholdG) {
-            // Near zero but unconfirmed. Hold it: do NOT let it become the baseline,
-            // or a spurious zero still displaces a real pre-tare reading.
-            //
-            // Logged because this DISCARDS a sample, and its sibling branch below logs
-            // every sample it drops — a silent drop on a path that runs every shot is
-            // the one you cannot diagnose from a field log. qDebug, not qWarning:
-            // holding the first near-zero is the NORMAL case (the confirmation needs a
-            // second one), so a warning would fire on every shot and fail the suite
-            // under failOnWarning().
-            //
-            // Repeated lines here with no "tare confirmed" following them is the
-            // signature of a scale alternating a loaded reading with a near-zero one
-            // (e.g. 200, 0, 200, 0): each zero holds and is discarded without updating
-            // m_lastRawWeight, each 200 is a 0 g step that resets the confirmation
-            // count, so m_awaitingTare never clears for the whole preheat. Bounded —
-            // the grace armed by markExtractionStart() ends the wait within
-            // kTareGraceSamplesAfterFlow arrivals of flow start — but worth seeing
-            // rather than guessing at.
+            // Unconfirmed: hold it out of the baseline, or a spurious zero displaces a
+            // real pre-tare reading. Logged because this DISCARDS a sample; not WARN,
+            // since holding the first near-zero is the normal case and would fail the
+            // suite under failOnWarning().
+            // Repeats with no confirmation are a scale alternating loaded and near-zero
+            // readings (200, 0, 200, 0): each 200 is a 0 g step that resets the count, so
+            // the wait never clears in preheat. Bounded by the markExtractionStart() grace.
             SAWW_LOG(QStringLiteral("Tare candidate held (unconfirmed): weight=%1 g last=%2 g "
                                     "confirmations=%3/%4")
                          .arg(weight, 0, 'f', 2).arg(m_lastRawWeight, 0, 'f', 2)
@@ -178,22 +134,15 @@ void WeightProcessor::processWeight(double weight)
         } else if (++m_consecutiveRejections < 3) {
             m_tareLandedSamples = 0;  // not near zero — any run of them is broken
             m_lastWallClockMs = wallClock;  // Keep de-jitter timing accurate
-            // This rejected sample itself reads near zero — real evidence against
-            // a heavy cup, even though the step got it filtered. Without this, an
-            // untared-cup streak can survive on stale m_lastRawWeight alone: the
-            // real post-tare zero gets spike-rejected here, a later stale-cached
-            // high reading (not yet superseded, since m_lastRawWeight was never
-            // updated by the rejected sample) is then accepted and revives the
-            // streak (#1837 review finding).
+            // A rejected sample reading near zero is still evidence against a heavy cup.
+            // Otherwise the real post-tare zero is rejected here, a later stale high
+            // reading is accepted, and it revives the untared-cup streak (#1837).
             if (qAbs(weight) <= 50.0) {
                 m_highWeightStreakSamples = 0;
             }
-            // WARN. Measured, not assumed: zero occurrences across 22,265 log
-            // lines and five sessions, so this is not a spam source, and a
-            // rejected sample sitting next to a stop-at-weight decision is
-            // exactly what a reader chasing a mis-stopped shot needs to see.
-            // (An earlier pass demoted this to DEBUG on the asserted claim that
-            // it "fires several times on a normal shot". It does not.)
+            // WARN: zero occurrences across 22,265 log lines and five sessions, and a
+            // rejected sample next to a stop-at-weight decision is what a reader chasing
+            // a mis-stopped shot needs.
             SAWW_WARN(QStringLiteral("Spike rejected: weight=%1 g last=%2 g")
                           .arg(weight, 0, 'f', 2).arg(m_lastRawWeight, 0, 'f', 2));
             return;
@@ -204,9 +153,8 @@ void WeightProcessor::processWeight(double weight)
             m_consecutiveRejections = 0;
         }
     } else {
-        // A near-zero reading with no big step (the common case — the scale was already
-        // at zero) still satisfies the tare we were waiting for, and is confirmed the
-        // same way. Samples here are accepted normally either way; only the flag waits.
+        // A near-zero with no big step (the common case) still satisfies the tare wait,
+        // confirmed the same way. The sample is accepted either way; only the flag waits.
         if (m_awaitingTare && qAbs(weight) <= kTareLandedThresholdG) {
             if (++m_tareLandedSamples >= kTareLandedConfirmations)
                 clearAwaitingTare(true, wallClock, QStringLiteral("zero confirmed"));
@@ -215,108 +163,71 @@ void WeightProcessor::processWeight(double weight)
         }
         m_consecutiveRejections = 0;
     }
-    // Captured before the overwrite below: pre-#1176, a sample equal to the
-    // previous one was dropped by ScaleDevice's weightChanged dedup, so a
-    // static-weight window (empty cup through DE1 EspressoPreheating) starved
-    // this slot and tripped a false scale-feed stall. Such samples now arrive
-    // via weightSampleReceived; see the diagnostic after the de-jitter block.
+    // Equal samples arrive via weightSampleReceived (#1176) so a static weight through
+    // preheat does not trip a false stall; see the diagnostic after the de-jitter block.
     const bool sampleValueUnchanged = m_hasLastWeight && weight == m_lastRawWeight;
     m_hasLastWeight = true;
     m_lastRawWeight = weight;
 
-    // Correct for the zero the scale actually had when flow started. A tare leaves a
-    // small residual and it creeps during preheat -- measured at -0.1 to -0.5 g across
-    // six shots. It is a BIAS, not noise: a zero sitting 0.4 g low makes every reading
-    // 0.4 g low, so SAW stops late by that much and the recorded weight is short by it,
-    // every shot, same direction. Systematic error does not average out.
-    //
-    // Deliberately BELOW the spike filter and the m_lastRawWeight store above.
-    // m_lastRawWeight has to keep holding what the scale actually sent -- three log
-    // lines print it as the raw reading. The filter is indifferent: it compares deltas,
-    // and a constant offset cancels.
+    // A tare's residual creeps during preheat, measured at -0.1 to -0.5 g across six
+    // shots. A BIAS, not noise: SAW stops late and the recorded weight is short by it,
+    // every shot, same direction.
+    // Below the m_lastRawWeight store on purpose: three log lines print that as the raw
+    // reading. The spike filter compares deltas, so a constant offset cancels.
     weight -= m_preShotZeroOffset;
 
-    // De-jitter: BLE events arrive on the main thread via QueuedConnection, and when
-    // the main thread is busy (QML rendering), multiple events queue up and are
-    // delivered in a burst. The worker thread processes them all within ~1ms, so
-    // wall-clock timestamps cluster together. This makes LSLR see dt≈0 and return 0,
-    // blinding SAW for the entire pour.
-    //
-    // Fix: detect batching (gap < 20ms) and assign synthetic timestamps spaced by
-    // the calibrated scale interval, so this adapts to any scale rate (10Hz, 5Hz, 2Hz).
+    // De-jitter: a busy main thread (QML rendering) delivers queued BLE events in a
+    // burst, processed here within ~1ms, so wall-clock timestamps cluster, LSLR sees
+    // dt≈0 and returns 0, and SAW is blind for the pour. Batched arrivals (gap < 20ms)
+    // get synthetic timestamps spaced by the calibrated interval (10Hz, 5Hz, 2Hz alike).
     constexpr qint64 kBatchThresholdMs = 20;    // Below this, events are batched
     constexpr qint64 kReconnectGapMs = 2000;    // Above this, ignore as reconnect
-    constexpr qint64 kRateWindowMs = 1000;      // Arrival-rate calibration window
+    constexpr qint64 kRateWindowMs = 1000;
 
     qint64 sinceLast = m_lastWallClockMs > 0 ? (wallClock - m_lastWallClockMs) : -1;
     m_lastWallClockMs = wallClock;
 
-    // Calibrate the interval from the ARRIVAL RATE, counting every arrival.
-    //
-    // This used to EMA `sinceLast` over non-batched gaps only, and on a bursty
-    // transport those gaps are the INTER-BURST gaps — nothing like the scale's
-    // cadence. A 10 Hz feed delivering 5-frame bursts every 500 ms calibrated to
-    // ~496 ms instead of 100 ms, so the synthetic clock advanced ~5x faster than
-    // real time, ran past `maxAhead` below, and pinned frame after frame to the
-    // same clamped value: one burst stamped [0, 496, 992, 992, 992]. Three samples
-    // sharing a timestamp contribute no span, computeLSLR's fill gate refused to
-    // fit, flowRateShort read exactly 0.00, and SAW was blind mid-pour — measured
-    // at ~175 ms and 0.36 g past its own threshold on a Half Decent WiFi scale.
-    //
-    // Counting arrivals over a wall-clock window is immune to how they are bunched:
-    // 10 arrivals in 1000 ms is 100 ms/sample whether they came evenly or all at
-    // once. The old EMA is kept below as the bootstrap for the first window, since
-    // this one cannot report until kRateWindowMs of wall time has passed.
+    // Calibrate from the ARRIVAL RATE. Non-batched gaps alone are INTER-BURST gaps: a
+    // 10 Hz feed in 5-frame bursts every 500 ms calibrated to ~496 ms instead of 100 ms,
+    // the synthetic clock ran past `maxAhead` and pinned frames ([0, 496, 992, 992,
+    // 992]), flowRateShort read 0.00 and SAW was blind mid-pour — ~175 ms and 0.36 g
+    // past threshold on a Half Decent WiFi scale. Arrivals per wall-clock window are
+    // immune to bunching: 10 in 1000 ms is 100 ms/sample however they came.
     if (m_rateWindowStartMs == 0 || sinceLast > kReconnectGapMs) {
-        // Measurements from before a reconnect describe a different stream.
-        // Through the helper, never field-by-field: m_rateRecentCount is a FILL
-        // count that the median below uses as an index bound, which is only
-        // valid while writes restart at zero. Clearing the count here and leaving
-        // m_rateRecentNext where it was is a two-line edit that reads correct and
-        // is not — the next window writes at the stale index, the median reads
-        // [0, count) and so reads the pre-reconnect value it was just told to
-        // discard while never reading the fresh one. Two windows, ~2 s, of the
-        // wrong cadence, arriving exactly when a feed has just come back.
+        // Pre-reconnect measurements describe a different stream. Through the helper:
+        // m_rateRecentCount is a FILL count the median uses as an index bound, valid
+        // only while writes restart at zero; clearing it alone would read the
+        // pre-reconnect value for two windows (~2 s).
         resetRateCalibration(wallClock);
     }
     ++m_rateWindowCount;
     const qint64 rateSpanMs = wallClock - m_rateWindowStartMs;
     if (rateSpanMs >= kRateWindowMs && m_rateWindowCount >= 2) {
-        // count-1 intervals span the window. qMax guards a pathological burst that
-        // puts every arrival on one wall-clock millisecond: a 0 interval would make
-        // every synthetic timestamp identical, the exact failure being fixed here.
+        // count-1 intervals span the window. qMax: a burst on one wall-clock millisecond
+        // would give a 0 interval and identical timestamps, the failure being fixed.
         const int measured =
             qMax(1, static_cast<int>(rateSpanMs / (m_rateWindowCount - 1)));
-        // MEDIAN of the last few windows, not the minimum and not the latest.
-        //
-        // A stalled transport does not DROP samples, it QUEUES them: the backlog lands
-        // in one window that then holds twice the arrivals its span deserves and
-        // measures half the true interval. The minimum this replaced assumed
-        // contamination could only push `measured` UP — true of the stream, false of
-        // one window — and latched onto that catch-up value for the ring's full depth.
-        // From a field log, one main-thread hitch:
+        // MEDIAN of the last few windows, not the minimum or the latest. A stalled
+        // transport QUEUES samples: the backlog lands in one window with twice the
+        // arrivals and half the true interval, and a minimum latches onto it for the
+        // ring's depth. One main-thread hitch, from a field log:
         //
         //     measured=609 committed=99  (arrivals=4  over 1828 ms)  starved window
         //     measured=96  committed=42  (arrivals=12 over 1066 ms)  42 latched
         //     measured=100 committed=42  (arrivals=11 over 1004 ms)  still latched
         //
-        // 42 ms against a true ~100 ms spaces synthetic timestamps 2.4x too tightly
-        // for ~3 s — flow over-read 2.4x, right after a hitch.
-        //
-        // Does NOT address the burst oscillation held as a QEXPECT_FAIL by
-        // cadenceEstimateDoesNotTrackTheLowTail: that fixture has a majority of
-        // contaminated windows, the one shape a median cannot reject.
+        // 42 ms against a true ~100 ms over-reads flow 2.4x for ~3 s after a hitch.
+        // Not the burst oscillation held as QEXPECT_FAIL by
+        // cadenceEstimateDoesNotTrackTheLowTail: a majority of contaminated windows,
+        // the one shape a median cannot reject.
         m_rateRecent[m_rateRecentNext] = measured;
         m_rateRecentNext = (m_rateRecentNext + 1) % kRateRecentWindows;
         if (m_rateRecentCount < kRateRecentWindows) ++m_rateRecentCount;
-        // Spelled out rather than std::sort over the ring: GCC 13 at -O3 rejects a sort
-        // of a 3-element array under -Werror=array-bounds, because
-        // __final_insertion_sort names `__first + 16` in a branch that a range this
-        // short cannot reach. Clang does not, so it is a Linux-only build break — which
-        // is how it reached CI (run 33570498092). Three elements do not need a sort.
-        //
-        // Upper of the two while filling. Pinned so it cannot flip silently, NOT argued
-        // as safer: a larger interval under-reads flow, so SAW fires late.
+        // Not std::sort: GCC 13 at -O3 rejects sorting a 3-element array under
+        // -Werror=array-bounds (__final_insertion_sort names `__first + 16` in an
+        // unreachable branch). Clang does not, so a Linux-only break (CI run 33570498092).
+        // Upper of the two while filling: pinned so it cannot flip silently, NOT argued
+        // as safer, since a larger interval under-reads flow and SAW fires late.
         const int committed =
             m_rateRecentCount == 1 ? m_rateRecent[0]
           : m_rateRecentCount == 2 ? qMax(m_rateRecent[0], m_rateRecent[1])
@@ -328,12 +239,7 @@ void WeightProcessor::processWeight(double weight)
         // the estimate.
         if (committed > 0
             && qAbs(measured - committed) * 100 > kRateDisagreementPct * committed) {
-            // SCALEFEED, not SAWW: this answers "were the readings timed right",
-            // which is a [Scale] question. The file header, the constant-weight
-            // diagnostic below and LOGGING.md all state that rule; this line was
-            // filed under [SAW] first, where a reader chasing a stop-at-weight
-            // problem would meet rate-estimator noise and a reader checking feed
-            // health would never see it.
+            // SCALEFEED, not SAWW: see the file header.
             const QString key =
                 QString::number(qMin(measured / kRateDisagreeBucketMs, kRateDisagreeMaxBucket));
             LogCollapse::Collapsed collapsed;
@@ -345,10 +251,9 @@ void WeightProcessor::processWeight(double weight)
                              + LogCollapse::suffixSimilar(collapsed));
             }
         } else if (committed > 0) {
-            // An agreeing window ends the episode. Event-based and within one window of
-            // the real end, which is what keeps the span honest: flush() dates a tally
-            // to the moment it fires, so deferring to a shot boundary printed an idle
-            // episode inside the next shot (the bug m_constantSampleLog already carries).
+            // An agreeing window ends the episode, within one window of the real end:
+            // flush() dates a tally to the moment it fires, so deferring to a shot
+            // boundary would print an idle episode inside the next shot.
             for (const auto& [bucket, collapsed] : m_rateDisagreeLog.flushAll(wallClock)) {
                 SCALEFEED_LOG(QStringLiteral("De-jitter rate window disagreement run ended "
                                              "(measured ~%1 ms)")
@@ -364,8 +269,7 @@ void WeightProcessor::processWeight(double weight)
         m_rateWindowCount = 1;
     }
 
-    // One proof that constant-value samples arrive per shot/tare episode. The
-    // existing feed summary and stall/resume events carry the useful outcomes.
+    // One proof per shot/tare episode; the feed summary and stall events carry outcomes.
     if (sampleValueUnchanged && (m_active || m_preheatActive) && m_tareComplete) {
         const QString aliveText = QStringLiteral("Constant-weight samples are arriving");
         LogCollapse::Collapsed collapsed;
@@ -375,40 +279,26 @@ void WeightProcessor::processWeight(double weight)
         }
     }
 
-    // Scale-feed liveness: a genuine (non-spike) sample arrived, so the feed
-    // is alive again — clear the stall flag so a later stall in this shot can
-    // be re-detected. Recovery edge (observe-mode change): if a stall had been
-    // signalled this cycle, emit scaleFeedResumed once on the 1→0 edge with
-    // the silent gap (now − the last good sample before the silence, captured
-    // in m_feedStallStartMs when the stall was detected). Pure sample edge, no
-    // timer. enforce-mode behavior is unaffected — this is observation only;
-    // the transport decides whether to log it.
+    // A genuine (non-spike) sample ends any stall.
     if (m_scaleFeedStale) {
         qint64 gapMs = 0;
         if (m_feedStallStartMs > 0) {
             gapMs = wallClock - m_feedStallStartMs;
         } else {
-            // Unreachable on every current path (checkScaleFeedStall always
-            // sets m_feedStallStartMs alongside m_scaleFeedStale). Log loudly
-            // rather than silently emit gapMs=0 — a fake "recovered after
-            // 0.0 s" would be plausible-looking but wrong observe evidence.
+            // Unreachable today (checkScaleFeedStall sets both). Warn rather than emit 0
+            // silently: "recovered after 0.0 s" would be plausible but wrong evidence.
             SCALEFEED_WARN(QStringLiteral("scaleFeedResumed with no recorded stall-start — "
                                           "emitting gap 0 (investigate: a stall was flagged "
                                           "without m_feedStallStartMs being set)"));
         }
         emit scaleFeedResumed(gapMs);
     }
-    // Recovery cancels any pending/active confirmation: a feed that came back
-    // never confirms, so enforce never latches on a self-recovering blip. A
-    // later independent stall re-arms suspected→confirmed cleanly. Unconditional
-    // + idempotent (clears the no-stall path too).
+    // Recovery cancels confirmation, so enforce never latches on a self-recovering blip.
     resetStallTracking();
 
-    // How many arrivals deep we are into the current burst. Resets on the first
-    // non-batched arrival, so it measures THIS burst and cannot ratchet across
-    // bursts — which is what keeps the lead allowance below from growing without
-    // bound. Counted before the timestamp is assigned because the allowance is an
-    // input to that assignment.
+    // Burst depth. Resetting on the first non-batched arrival stops it ratcheting across
+    // bursts, which bounds the lead allowance; counted first because the allowance
+    // feeds the timestamp.
     if (sinceLast >= 0 && sinceLast <= kBatchThresholdMs) {
         ++m_burstFrames;
         ++m_djBatchedArrivals;
@@ -420,123 +310,58 @@ void WeightProcessor::processWeight(double weight)
 
     qint64 sampleTs;
     if (sinceLast < 0 || sinceLast > kBatchThresholdMs) {
-        // First call or non-batched: use wall-clock as ground truth.
-        // A previous batch may have pushed synthetic timestamps ahead of wall-clock.
-        // Instead of clamping by a full interval (which causes runaway drift — each
-        // clamp pushes synthetic further ahead, so subsequent events also get clamped),
-        // use wall-clock directly and only enforce minimal monotonicity (+1ms).
-        // This lets synthetic reconverge with wall-clock within a few samples.
+        // Non-batched: wall-clock is ground truth.
         sampleTs = wallClock;
         if (m_lastSampleTs > 0 && sampleTs <= m_lastSampleTs) {
-            // Advance a full CADENCE step, not +1 ms. Synthetic sitting ahead of
-            // wall-clock is the normal resting state on a bursty transport, not
-            // drift to be squeezed out: a burst hands over a whole period of sample
-            // time at one instant of arrival time, so the lead is real and constant.
-            // The old +1 ms treated it as an error to unwind, and since the first
-            // frame of every burst lands here, one frame per burst advanced 1 ms
-            // while its weight advanced a full step — a ~200 g/s spike injected into
-            // the LSLR fit once per burst. Simulated against this file's own
-            // arithmetic, a true 2.00 g/s pour read 2.25-2.59 g/s with the +1 ms and
-            // exactly 2.00 g/s with the cadence step.
-            //
-            // Nothing reconverges downward any more, and nothing needs to: the
-            // interval is measured from arrival RATE, so synthetic advances at real
-            // time's pace by construction and the lead cannot grow. It is bounded
-            // regardless by the lead cap below.
-            //
-            // `<=`, not `<`: an equal timestamp is a duplicate, and duplicates are
-            // the defect this whole block exists to stop producing.
+            // A full CADENCE step, not +1 ms. Synthetic ahead of wall-clock is the normal
+            // state on a bursty transport (a burst delivers a period of sample time at
+            // one instant), and +1 ms on every burst's first frame injects a ~200 g/s
+            // spike into the LSLR fit. Simulated, a true 2.00 g/s pour read 2.25-2.59 g/s
+            // with +1 ms and exactly 2.00 g/s with the cadence step. The lead is capped
+            // below regardless. `<=`: an equal timestamp is a duplicate, the defect this
+            // block exists to stop.
             sampleTs = m_lastSampleTs + (m_estimatedIntervalMs > 0 ? m_estimatedIntervalMs : 1);
         }
-        // NO bootstrap seed here, deliberately. There was one — "first estimate,
-        // then the arrival-rate window owns it" — and it was worse than having no
-        // estimate at all.
-        //
-        // On a bursty feed every gap reaching this line is an INTER-BURST gap, so
-        // the seed is biased by exactly the factor the rate window exists to
-        // remove: ~492 ms for a 100 ms cadence. The next burst then spreads at
-        // 492 ms a frame, and the lead allowance below cannot stop it because that
-        // allowance is computed from the same wrong interval and inflates in
-        // lockstep. Simulated: synthetic ran 1960 ms ahead inside one 8 ms burst,
-        // and when the rate window then corrected the interval to 100 ms the
-        // allowance collapsed to 700 ms, the cap bit on every frame, and four
-        // consecutive samples landed 1 ms apart reading 0.00 g/s — the precise
-        // failure this change exists to remove, produced by its own warm-up.
-        //
-        // With no seed, m_estimatedIntervalMs stays 0 until the first rate window
-        // closes and batched frames take the uncalibrated branch below, which
-        // stamps wall-clock. That is also wrong for under a second, but it is
-        // BOUNDED and self-clearing: no lead accumulates, so nothing is still
-        // unwinding after the estimate becomes correct. Measured over the same
-        // simulated feed, dropping the seed took post-warm-up bad samples from 9
-        // to 0 and the settled lead from 1000 ms to 392 ms.
-        //
-        // Both windows sit inside SAW's own 5 s suppression, so neither reaches a
-        // stop decision; the difference is what the live flow readout and the
-        // settling logic see.
+        // NO bootstrap seed from this gap: on a bursty feed it is an INTER-BURST gap
+        // (~492 ms for a 100 ms cadence) and the lead allowance inflates with it.
+        // Simulated: synthetic ran 1960 ms ahead inside one 8 ms burst; when the window
+        // corrected to 100 ms the allowance collapsed to 700 ms, the cap bit every frame,
+        // and four samples landed 1 ms apart at 0.00 g/s. Unseeded, batched frames stamp
+        // wall-clock until the first window closes: wrong for under a second, but
+        // bounded. Same feed: bad post-warm-up samples 9 -> 0, settled lead 1000 ms ->
+        // 392 ms, both inside SAW's 5 s suppression.
     } else if (m_estimatedIntervalMs > 0) {
-        // Batched (< 20ms since last) and calibrated: spread using estimated interval.
-        //
-        // The lead allowance is the LSLR buffer length, not 2 intervals as it was.
-        // A burst is a whole cadence period of SAMPLE time delivered at one instant
-        // of ARRIVAL time, so synthetic leading wall-clock is the model working, not
-        // drifting: five 100 ms samples handed over together need 400 ms of lead to
-        // land on the instants they were actually taken at. Allowing only two
-        // intervals crushed a five-frame burst into 200 ms and left the tail of it
-        // pinned — a compressed span reaching LSLR as a stalled feed.
-        //
-        // The allowance TRACKS THE BURST rather than being a flat ceiling, because a
-        // flat one silently caps burst size: a burst of N frames needs (N-1)
-        // intervals of lead, so any fixed value is a limit on N that nothing states
-        // and nothing reports. Swept in simulation, a flat 1000 ms was exact up to
-        // 11 frames at 10 Hz and then fell off a cliff at 14 — to 0.00 g/s, the
-        // identical symptom this change exists to remove. A ceiling whose breach
-        // reproduces the bug is not a safety net.
-        //
-        // m_burstFrames counts the arrivals in the current burst, so the allowance
-        // grows exactly as far as the burst in hand requires, +2 intervals of slack
-        // for the next frames. The 1000 ms floor keeps it from tightening below what
-        // a short burst on a slow scale needs.
-        //
-        // What still bounds it: the burst counter resets on the first non-batched
-        // arrival, so the allowance cannot ratchet up across bursts, and a stream
-        // whose gaps exceed kReconnectGapMs restarts calibration entirely. Swept in
-        // a development-time simulation of this function's arithmetic to 20 frames
-        // at 10 Hz and 8 at 5 Hz — NOT ctest coverage, which reaches 14 frames at
-        // 10 Hz (longBurstDoesNotCapTheLeadAllowance). The one shape still wrong is 2 Hz in
-        // 5-frame bursts, whose 2.5 s inter-burst silence is longer than
-        // kReconnectGapMs AND kScaleStaleMs — a feed the app already calls stalled,
-        // so it is out of scope here rather than unhandled.
+        // A burst is a cadence period of SAMPLE time at one instant of ARRIVAL time, so
+        // synthetic leading wall-clock is the model working: five 100 ms samples need
+        // 400 ms of lead. Two intervals of lead crushed a five-frame burst into 200 ms,
+        // which LSLR read as a stalled feed.
+        // The allowance TRACKS THE BURST ((N-1) intervals for N frames) because any flat
+        // value caps N: a flat 1000 ms was exact to 11 frames at 10 Hz and read 0.00 g/s
+        // at 14. +2 intervals of slack; the 1000 ms floor covers a short burst on a slow
+        // scale. Bounded: the burst counter resets on the first non-batched arrival, and
+        // gaps past kReconnectGapMs restart calibration.
+        // Simulated (NOT ctest) to 20 frames at 10 Hz and 8 at 5 Hz; ctest reaches 14 at
+        // 10 Hz (longBurstDoesNotCapTheLeadAllowance). Still wrong: 2 Hz in 5-frame
+        // bursts, whose 2.5 s silence exceeds kReconnectGapMs and kScaleStaleMs — a feed
+        // already called stalled, so out of scope.
         const qint64 leadAllowanceMs =
             qMax(qint64(1000),
                  static_cast<qint64>(m_burstFrames + 2) * m_estimatedIntervalMs);
         sampleTs = m_lastSampleTs + m_estimatedIntervalMs;
         qint64 maxAhead = wallClock + leadAllowanceMs;
         if (sampleTs > maxAhead) {
-            // STRICTLY monotonic, even when the cap bites. Pinning to `maxAhead`
-            // outright was the collapse: once m_lastSampleTs reached the cap, every
-            // later frame in the burst computed the same clamped value, and the
-            // guard below tested `<`, not `<=`, so nothing separated them. Runs of
-            // identical timestamps followed — many samples, no span, and LSLR's
-            // fill gate zeroing flowRateShort with SAW mid-pour.
-            //
-            // With the arrival-rate calibration above this branch should now be
-            // unreachable in steady state (synthetic no longer outruns wall-clock
-            // systematically). It is kept as the backstop for a genuinely late
-            // burst, where +1 ms is the honest statement: we know the ordering, we
-            // do not know the spacing, and a degenerate dt is the caller's to
-            // reject rather than ours to invent.
+            // STRICTLY monotonic even when capped: pinning to `maxAhead` gives later
+            // frames one value, no span, and LSLR's fill gate zeroes flowRateShort
+            // mid-pour. Unreachable in steady state; for a genuinely late burst +1 ms is
+            // honest — the ordering is known, the spacing is not.
             sampleTs = qMax(maxAhead, m_lastSampleTs + 1);
         }
     } else {
         // Batched but uncalibrated: use wall-clock (LSLR may see dt≈0 until calibrated)
         sampleTs = wallClock;
         if (m_active && !m_uncalibratedBatchWarned) {
-            // Reworded with the arrival-rate calibration: this used to say "until a
-            // non-batched gap is observed", which described the old gaps-only
-            // estimator. Every arrival now feeds the window, batched or not, so a
-            // feed that never produces a non-batched gap still calibrates — the
-            // wait is for wall-clock, not for a particular kind of arrival.
+            // Every arrival feeds the rate window, batched or not, so the wait is for
+            // wall-clock, not for a particular kind of arrival.
             SAWW_WARN(QStringLiteral("De-jitter: batched event before calibration — LSLR may "
                                      "return 0 until the first arrival-rate window closes "
                                      "(~1 s of samples)"));
@@ -555,19 +380,16 @@ void WeightProcessor::processWeight(double weight)
 
     emit flowRatesReady(weight, flowRate, flowRateShort);
 
-    // SAW and per-frame checks only during active extraction
     if (!m_active) return;
 
-    // Bookoo (and any scale) tare oscillation guard: large negative swing during
-    // extraction means the scale is mid-reset. Block SAW and enter recovery mode —
-    // matching de1app's on_tare_seen pattern: clear the LSLR and wait for the scale
-    // to return to ~0g before re-arming, so oscillation samples never corrupt SAW.
-    // Uses raw weight — a single -6g reading is a clear tare-reset signal.
+    // Tare oscillation guard (Bookoo, any scale): a large negative swing mid-extraction
+    // means the scale is resetting. As de1app's on_tare_seen: clear the LSLR and wait for
+    // ~0g before re-arming. A single reading below -5 g is a clear tare-reset signal.
     if (m_tareComplete && weight < -5.0) {
         m_tareComplete = false;
         m_oscillationDetected = true;
         m_settleCount = 0;
-        m_weightSamples.clear();  // Discard oscillation samples from LSLR
+        m_weightSamples.clear();
 
         m_hasLastWeight = false;  // Accept first reading at any weight after recovery
         // setTareComplete(true) arrives with the tare COMMAND, so the first samples of a
@@ -583,17 +405,16 @@ void WeightProcessor::processWeight(double weight)
         }
     }
 
-    // Mid-shot oscillation recovery: once scale returns to ~0g stably, re-arm SAW
-    // with a clean LSLR baseline. Requires 3 consecutive near-zero readings (~0.4s
-    // at 5Hz, ~1.0s at 2Hz) to avoid re-arming while the scale is still mid-oscillation.
-    // This mirrors de1app's _tare_awaiting_zero / on_tare_seen mechanism.
+    // 3 consecutive near-zero readings (~0.4s at 5Hz, ~1.0s at 2Hz) before re-arming, so
+    // SAW does not re-arm mid-oscillation. Mirrors de1app's _tare_awaiting_zero /
+    // on_tare_seen.
     if (!m_tareComplete && m_oscillationDetected) {
         if (qAbs(weight) < 2.0) {
             if (++m_settleCount >= 3) {
                 m_tareComplete = true;
                 m_oscillationDetected = false;
                 m_settleCount = 0;
-                m_weightSamples.clear();  // Fresh LSLR baseline from post-settle readings
+                m_weightSamples.clear();
                 m_hasLastWeight = false;  // Accept first reading at any weight after recovery
                 if (m_oscillationIsPreTare)
                     SAWW_LOG(QStringLiteral("Tare landed at zero, stop-at-weight armed"));
@@ -601,20 +422,17 @@ void WeightProcessor::processWeight(double weight)
                     SAWW_INFO(QStringLiteral("Scale settled after oscillation, stop-at-weight re-armed"));
             }
         } else {
-            m_settleCount = 0;  // Reset counter if weight leaves the near-zero band
+            m_settleCount = 0;
         }
     }
 
     if (!m_tareComplete) {
-        // Throttle warning to every 5s to avoid log spam at 5Hz
         if (wallClock - m_lastTareWarnMs >= 5000) {
             SAWW_LOG(QStringLiteral("Active but tare not complete — skipping stop-at-weight, "
                                     "weight=%1 g").arg(weight, 0, 'f', 2));
             m_lastTareWarnMs = wallClock;
         }
-        // Tare is not currently trusted (fresh extraction, or mid-oscillation-recovery
-        // above), so a streak accumulated before this state can't be trusted either —
-        // matches the reset below for any other sample that isn't a heavy-cup reading.
+        // The tare is untrusted here, so neither is a streak built before it.
         m_highWeightStreakSamples = 0;
         return;
     }
@@ -622,62 +440,39 @@ void WeightProcessor::processWeight(double weight)
     // Sanity check: unreasonable weight early in extraction (likely untared cup)
     if (m_extractionStartTime > 0) {
         double extractionTime = (wallClock - m_extractionStartTime) / 1000.0;
-        // The window opens when JUDGING starts, which is flow start or the end of the
-        // tare wait, whichever is later. Measuring it from flow start alone is a defect
-        // that scales with the scale: the grace is bounded in ARRIVALS and this window
-        // in SECONDS, so on a 2 Hz scale (Bookoo) six granted arrivals are 3.0 s and
-        // consume the whole window before the first sample can be judged — a genuinely
-        // untared cup would then never warn and never raise the popup, on exactly the
-        // hardware where the pour is longest.
-        //
-        // CLAMPED, because arrivals carry no wall-clock bound and a stalled feed can
-        // otherwise put this window anywhere in the pour. Late is the dangerous
-        // direction: past ~10 s a >50 g reading is real coffee on a large target, and a
-        // false positive here is not merely a wrong banner — the signal latches
-        // (m_untaredCupSignalled below freezes the streak, which holds withinWindow
-        // true through the streak clause), so every later heavy sample returns from
-        // here ahead of the SAW stop and the per-frame exit. One spurious verdict would
-        // disable stop-at-weight for the rest of the shot.
-        //
-        // The bound is the grace's own worst case: six arrivals at the slowest cadence
-        // this file supports (2 Hz, ~3.0 s) plus margin. So the window can never extend
-        // past ~7 s of flow, where yield is single-digit grams and nowhere near 50 g.
-        // Residual, accepted: if the feed stalls longer than the window between the last
-        // granted arrival and the next one, this shot is not judged at all. That is a
-        // multi-second gap, which is the scale-stall detector's business (kScaleStaleMs)
-        // rather than something to widen this window for.
+        // The window opens when JUDGING starts: flow start or the end of the tare wait,
+        // whichever is later. The grace is bounded in ARRIVALS and the window in SECONDS,
+        // so on a 2 Hz scale (Bookoo) six granted arrivals are 3.0 s, the whole window.
+        // CLAMPED, because a stalled feed could otherwise put the window anywhere. Late
+        // is the dangerous direction: past ~10 s a >50 g reading is real coffee, and a
+        // false positive latches (m_untaredCupSignalled freezes the streak, holding
+        // withinWindow true), so every later heavy sample returns here ahead of the SAW
+        // stop and the per-frame exit for the rest of the shot.
+        // The bound is the grace's worst case (six arrivals at 2 Hz, ~3.0 s) plus margin,
+        // so the window never passes ~7 s of flow. Accepted: a feed stalling longer than
+        // the window after the last granted arrival leaves the shot unjudged, which is
+        // the stall detector's business (kScaleStaleMs).
         constexpr qint64 kMaxAnchorShiftMs = 4000;
         const qint64 windowAnchor = qMin(qMax(m_extractionStartTime, m_tareWaitEndedMs),
                                          m_extractionStartTime + kMaxAnchorShiftMs);
         const double judgedTime = (wallClock - windowAnchor) / 1000.0;
-        // Once a streak is under way, let it keep confirming past the 3.0s mark
-        // rather than discarding it — otherwise a streak that starts right at the
-        // boundary (e.g. 2.9s) can have its confirming sample land just after 3.0s
-        // and be silently swallowed, never firing the popup at all. A streak can
-        // still only START inside the window (m_highWeightStreakSamples == 0 gates
-        // that below).
+        // A streak under way keeps confirming past 3.0s, or one starting at 2.9s loses
+        // its confirming sample to the boundary and never fires. A streak can still only
+        // START inside the window.
         bool withinWindow = judgedTime < 3.0 || m_highWeightStreakSamples > 0;
         if (withinWindow && weight > 50.0) {
             if (m_awaitingTare) {
-                // Our own tare has not landed yet, so this is a stale PRE-tare reading
-                // and not a cup anyone forgot to tare. Skip it like any untrusted
-                // sample, but do not accuse the user and do not let it build the streak
-                // that fires the popup — that verdict was the visible half of the race
-                // markExtractionStart() now holds the wait open for.
+                // A stale PRE-tare reading, not a forgotten cup: skip it without accusing
+                // the user or building the streak.
                 ++m_preTareSamplesSkipped;
                 return;
             }
             SAWW_WARN(QStringLiteral("Sanity check: weight %1 g at %2 s into extraction — "
                                      "skipping stop-at-weight (likely untared cup)")
                           .arg(weight, 0, 'f', 2).arg(extractionTime, 0, 'f', 1));
-            // Debounce the user-facing popup. This is NOT the #1837 stale-sample
-            // debounce it grew from: the tare race is handled above, by the condition
-            // that actually describes it, and re-deriving what is left gives a smaller
-            // number. What remains is corruption — a single bad packet reading 60 g
-            // from a tared zero is a 60 g step, under the spike filter's 100 g bar, and
-            // would otherwise accuse the user on one sample. Two consecutive samples
-            // answers that, the same reasoning and the same count as
-            // kTareLandedConfirmations. Event-based, not a timer (CLAUDE.md).
+            // Debounce against corruption (the #1837 tare race is handled above): one bad
+            // packet reading 60 g from zero is under the spike filter's 100 g bar and would
+            // accuse the user on one sample. Same count as kTareLandedConfirmations.
             constexpr int UNTARED_CUP_CONFIRM_SAMPLES = 2;
             if (!m_untaredCupSignalled &&
                 ++m_highWeightStreakSamples >= UNTARED_CUP_CONFIRM_SAMPLES) {
@@ -693,19 +488,14 @@ void WeightProcessor::processWeight(double weight)
     // current frame >= number_of_preinfuse_frames)
     bool pastPreinfusion = (m_currentFrame >= m_preinfuseFrameCount);
 
-    // Stop-at-weight check (requires valid flow rate for drip prediction)
-    // Counts the samples that MATTER: mid-pour, past preinfusion, with real weight
-    // in the cup, where the flow estimate came back at exactly zero. Distinct from
-    // the throttled log below, which shows at most one per 5 s and so cannot say
-    // how often this happened — the question the Aug 4 shots could not answer.
+    // Counts the samples that MATTER (mid-pour, past preinfusion, real weight in the
+    // cup, flow exactly zero), which the 5 s-throttled log below cannot.
     if (pastPreinfusion && !m_stopTriggered && m_targetWeight > 0
         && weight > 5.0 && flowRateShort <= 0.0) {
         ++m_djBlindSamples;
     }
     if (pastPreinfusion && !m_stopTriggered && m_targetWeight > 0 && flowRateShort < 0.5) {
-        // Throttle this log to every 5s, include LSLR diagnostic info
         if (wallClock - m_lastLowFlowLogMs >= 5000) {
-            // Compute dt for the short window to diagnose why LSLR returns 0
             double shortDt = 0;
             qsizetype shortN = 0;
             if (m_weightSamples.size() >= 2) {
@@ -715,17 +505,10 @@ void WeightProcessor::processWeight(double weight)
                 shortDt = (m_weightSamples.last().timestamp - m_weightSamples[si].timestamp) / 1000.0;
                 shortN = m_weightSamples.size() - si;
             }
-            // shortN and interval are what make this line diagnostic rather than
-            // merely alarming. `samples` counts the whole 1 s buffer, so a short
-            // `shortDt` beside a healthy `samples` is ambiguous — it reads the same
-            // whether timestamps collapsed onto each other or the feed genuinely
-            // went quiet. shortN separates them: many samples in a short span means
-            // collapse (a de-jitter fault, ours), few means a delivery gap (the
-            // transport's). `interval` says which cadence the de-jitter believes it
-            // is spreading to, which is the input that was wrong when this was
-            // found. Reading a field log without these two cost a round trip.
-            // computeLSLR() returns 0 when the window spans less than the gate, so a
-            // 0.00 there is "no measurement", not "no flow".
+            // `samples` counts the whole 1 s buffer, so a short `shortDt` beside it is
+            // ambiguous. shortN separates them: many samples in a short span is collapse
+            // (de-jitter, ours), few is a delivery gap (the transport's). computeLSLR()
+            // returns 0 under the gate, so 0.00 there is "no measurement", not "no flow".
             const double gateSec = shortWindowMs * ScaleFlow::kMinWindowFill / 1000.0;
             const QString what = shortDt < gateSec
                 ? QStringLiteral("Flow unmeasurable (short window under gate)")
@@ -748,14 +531,11 @@ void WeightProcessor::processWeight(double weight)
     double extractionElapsed = (m_extractionStartTime > 0) ? (wallClock - m_extractionStartTime) / 1000.0 : 0.0;
     if (pastPreinfusion && !m_stopTriggered && m_targetWeight > 0 && flowRateShort >= 0.5
         && extractionElapsed > 5.0) {
-        // Log once when flow becomes valid — confirms de-jitter is working
         if (!m_flowBecameValidLogged && m_extractionStartTime > 0) {
             m_flowBecameValidLogged = true;
             double extractionTime = (wallClock - m_extractionStartTime) / 1000.0;
-            // INFO: this marks the moment stop-at-weight can act at all. When it
-            // arrives LATE the target has already passed and the shot overshoots,
-            // which is exactly the failure a reader is trying to explain — so it
-            // belongs in the narrative, not below it. Once per shot.
+            // INFO: the moment SAW can act at all. LATE means the target has passed and
+            // the shot overshoots, the failure a reader is trying to explain.
             SAWW_INFO(QStringLiteral("Flow became valid: flowShort=%1 g/s flowLong=%2 g/s "
                                      "weight=%3 g at %4 s")
                           .arg(flowRateShort, 0, 'f', 2).arg(flowRate, 0, 'f', 2)
@@ -768,11 +548,8 @@ void WeightProcessor::processWeight(double weight)
         if (weight >= stopThreshold) {
             m_stopTriggered = true;
             qint64 triggerMs = monotonicMsNow();
-            // INFO: the stop decision itself. One line per shot, and it is the
-            // whole answer to "why did my shot stop where it did" — every input
-            // to the decision is on it. This subsystem previously had ZERO INFO
-            // lines, so a user-level read showed stop-at-weight only when it
-            // complained and never when it worked.
+            // INFO: every input to the stop, the whole answer to "why did my shot stop
+            // where it did".
             SAWW_INFO(QStringLiteral("Stop triggered: weight=%1 g threshold=%2 g "
                                      "flow=%3 g/s (short) expectedDrip=%4 g target=%5 g")
                           .arg(weight, 0, 'f', 2).arg(stopThreshold, 0, 'f', 2)
@@ -783,26 +560,16 @@ void WeightProcessor::processWeight(double weight)
         }
     }
 
-    // Per-frame weight exit check.
-    //
-    // Gated on the tare having landed. This check compares an ABSOLUTE weight against
-    // a threshold, and while m_awaitingTare holds, absolute weight is meaningless — the
-    // zero point is mid-move. A pre-tare reading (a loaded portafilter, ~360 g) clears
-    // any plausible exitWeight outright, so acting on it would skip a frame on the
-    // strength of a number we have already decided not to trust. That was reachable
-    // before this gate for the first post-startExtraction sample, which bypasses the
-    // spike filter to establish the baseline; the tare hold-off would have widened it
-    // to every pre-tare sample. Unlike the SAW stop below, this branch has no
-    // extractionElapsed > 5 s guard of its own, so it needs its own.
+    // Per-frame weight exit, gated on the tare having landed: it compares ABSOLUTE
+    // weight, meaningless while the zero is mid-move, and a pre-tare reading (~360 g
+    // portafilter) clears any exitWeight. Unlike the SAW stop it has no
+    // extractionElapsed > 5 s guard, so it needs this one.
     if (!m_awaitingTare && m_currentFrame >= 0 && m_currentFrame < m_frameExitWeights.size()) {
         double exitWeight = m_frameExitWeights[m_currentFrame];
         if (exitWeight > 0 && weight >= exitWeight && !m_frameWeightSkipSent.contains(m_currentFrame)) {
-            // On a mixed frame (weight exit + firmware exit), the firmware can
-            // advance the frame on its own while our blind SkipToNext is in
-            // flight, double-advancing the profile. Consult the arbiter: defer
-            // the tablet skip when the firmware is near and trending toward its
-            // own exit, otherwise fire normally. Weight-only frames (no firmware
-            // exit) skip the arbiter and fire as before.
+            // On a mixed frame the firmware can advance on its own while our blind
+            // SkipToNext is in flight, double-advancing the profile; the arbiter defers
+            // when the firmware is near and trending toward its own exit.
             const FrameExitCondition fwExit =
                 (m_currentFrame < m_frameExitConditions.size())
                     ? m_frameExitConditions[m_currentFrame]
@@ -855,22 +622,17 @@ void WeightProcessor::setCurrentFrame(int frameNumber, double pressure, double f
     m_currentPressure = pressure;
     m_currentFlow = flow;
     if (frameNumber != m_currentFrame) {
-        // Firmware advanced: drop arbiter deferral state for frames it has
-        // passed, so a deferred weight skip is never sent for a stale frame.
+        // So a deferred weight skip is never sent for a frame the firmware has left.
         m_stepExitArbiter.onFrameAdvanced(frameNumber);
     }
     m_currentFrame = frameNumber;
-    // setCurrentFrame() is driven by the DE1 shot-sample stream (~5Hz), which
-    // keeps ticking even when the scale is silent — the cadence that detects an
-    // ongoing stall during a shot / preheat (processWeight only runs when a
-    // sample arrives, so it cannot detect a fully-silent feed).
+    // The DE1 tick (~5Hz) keeps coming while the scale is silent; processWeight() cannot
+    // detect a fully silent feed.
     checkScaleFeedStall(frameNumber);
 }
 
 void WeightProcessor::resetStallTracking()
 {
-    // The three fields move together — never clear a subset (an illegal
-    // "confirmed but not stale" gates the enforce backoff incorrectly).
     m_scaleFeedStale = false;
     m_scaleStallConfirmed = false;
     m_feedStallStartMs = 0;
@@ -878,11 +640,8 @@ void WeightProcessor::resetStallTracking()
 
 void WeightProcessor::resetShotDiagnostics()
 {
-    // Through a chokepoint, like resetStallTracking() and resetRateCalibration()
-    // above, and for the same reason those exist: these were six hand-written
-    // assignments and m_djIntervalMinMs uses a 0-means-unset sentinel, so dropping
-    // one line in a later edit would carry the previous shot's minimum into this
-    // shot's summary and read entirely plausible.
+    // m_djIntervalMinMs uses 0 as unset, so a dropped line would carry the previous
+    // shot's minimum into this summary, plausibly.
     m_djArrivals = 0;
     m_djBatchedArrivals = 0;
     m_djMaxBurstFrames = 0;
@@ -894,9 +653,8 @@ void WeightProcessor::resetShotDiagnostics()
 
 void WeightProcessor::resetRateCalibration(qint64 windowStartMs)
 {
-    // All five move together — see the header. m_rateRecent[]'s CONTENTS are left
-    // alone on purpose: m_rateRecentCount is what makes an entry readable, and with
-    // the write index back at zero no stale slot is inside [0, count) any more.
+    // m_rateRecent[]'s contents are left alone: with the count and write index at zero,
+    // no stale slot is inside [0, count).
     m_rateWindowStartMs = windowStartMs;
     m_rateWindowCount = 0;
     m_rateRecentCount = 0;
@@ -906,37 +664,26 @@ void WeightProcessor::resetRateCalibration(qint64 windowStartMs)
 
 void WeightProcessor::checkScaleFeedStall(int frameNumber)
 {
-    // Scale-agnostic in-shot liveness backstop (BLE connection-priority).
-    // "Weight is expected to stream" when an espresso cycle is in progress —
-    // active extraction OR the pre-shot EspressoPreheating phase — and tare is
-    // complete (tare proves the scale should be reporting). Requires at least
-    // one processed sample since the last extraction reset (m_lastWallClockMs
-    // > 0; reset only in startExtraction()/resetForRetare(), NOT per-gate) so
-    // we never fire before the scale naturally starts. A legitimately idle
-    // scale with no espresso cycle never trips (gate false).
+    // Weight is expected during an espresso cycle (extraction or preheat) once tared.
+    // m_lastWallClockMs > 0 needs a sample since the last extraction reset (only
+    // startExtraction()/resetForRetare(), NOT per gate), so it never fires before the
+    // scale starts.
     const bool shotContext = (m_active || m_preheatActive) && m_tareComplete;
     if (!shotContext) return;
     if (m_lastWallClockMs <= 0) return;
 
-    const qint64 gapMs = m_wallClock() - m_lastWallClockMs;  // silence so far
+    const qint64 gapMs = m_wallClock() - m_lastWallClockMs;
 
     if (!m_scaleFeedStale) {
-        // Not yet stalled. SUSPECTED edge at kScaleStaleMs — unchanged signal
-        // (observe logging + diagnostics rely on it). A suspected stall does
-        // NOT by itself latch a backoff: enforce acts only on CONFIRMED.
-        // gapMs (from m_lastWallClockMs) is correct here: m_feedStallStartMs
-        // is not yet set, and m_lastWallClockMs IS the last good sample.
+        // SUSPECTED edge; enforce acts only on CONFIRMED. Before a stall,
+        // m_lastWallClockMs IS the last good sample.
         if (gapMs <= kScaleStaleMs) return;
         m_scaleFeedStale = true;
         m_scaleStallConfirmed = false;
-        // Freeze the silent-gap origin at the last good sample's wall-clock.
-        // BOTH the resume gap (processWeight) AND the CONFIRM threshold below
-        // measure from this frozen value — NOT from m_lastWallClockMs, which
-        // a rejected-spike packet advances (spike path: m_lastWallClockMs =
-        // wallClock; return; — issue #610). Anchoring confirm here makes it
-        // spike-immune: a genuinely dead feed that emits periodic corrupt
-        // spikes (the #1176/#610 overlap) still confirms instead of having
-        // its confirm clock reset to ~0 by every spike.
+        // Freeze the gap origin. The resume gap and the CONFIRM threshold measure from
+        // it, NOT from m_lastWallClockMs, which a rejected spike advances (#610), so a
+        // dead feed emitting periodic corrupt spikes (the #1176/#610 overlap) still
+        // confirms.
         m_feedStallStartMs = m_lastWallClockMs;
         SCALEFEED_WARN(QStringLiteral("Scale feed stalled > %1 ms while weight expected "
                                       "(frame %2 active=%3 preheat=%4) — SUSPECTED "
@@ -949,12 +696,8 @@ void WeightProcessor::checkScaleFeedStall(int frameNumber)
         return;
     }
 
-    // Still stalled (no genuine sample has arrived — a sample would have
-    // cleared m_scaleFeedStale in processWeight() and emitted scaleFeedResumed,
-    // which is what CANCELS confirmation: a self-recovering blip never reaches
-    // here a second time). CONFIRM once the silence persists past the larger
-    // threshold. Measured from the frozen m_feedStallStartMs (spike-immune),
-    // NOT m_lastWallClockMs. Event-based on the DE1 tick — no timer.
+    // Still stalled: a genuine sample would have emitted scaleFeedResumed and cancelled
+    // confirmation.
     const qint64 confirmGapMs = m_wallClock() - m_feedStallStartMs;
     if (!m_scaleStallConfirmed && confirmGapMs >= kScaleStallConfirmMs) {
         m_scaleStallConfirmed = true;
@@ -972,9 +715,7 @@ void WeightProcessor::setShotCycleActive(bool active)
 {
     if (m_preheatActive == active) return;
     m_preheatActive = active;
-    // Leaving the preheat window (idle/sleep/extraction handoff): clear the
-    // stale flag so a later cycle can re-detect. m_active extraction is
-    // unaffected (it owns its own reset in startExtraction()).
+    // So a later cycle can re-detect; extraction owns its own reset.
     if (!active && !m_active) resetStallTracking();
 }
 
@@ -984,23 +725,15 @@ void WeightProcessor::setTareComplete(bool complete)
         SAWW_INFO(QStringLiteral("Tare confirmed after oscillation, stop-at-weight re-armed"));
     m_tareComplete = complete;
     if (complete) {
-        // Confirm tare clears any pending oscillation recovery — ensures SAW is
-        // re-armed if called mid-shot (e.g. physical scale reconnects after a BLE drop).
+        // Re-arms SAW if called mid-shot (e.g. the scale reconnects after a BLE drop).
         m_oscillationDetected = false;
         m_settleCount = 0;
         m_hasLastWeight = false;  // Tare shifts weight baseline — accept first post-tare reading
     }
 }
 
-// Run end for the constant-weight liveness collapse: report what the last
-// emitted line stood in for, then forget the key so the next shot starts as a
-// first sighting.
-//
-// Called from both places the old 2 s throttle was cleared. Without it a static
-// window's tally would sit in the table until the NEXT shot's first constant
-// sample and be printed there, stapling one shot's count onto another's opening
-// line — the misattribution logcollapse.h documents existing callers having
-// shipped. (Its two counts of how many disagree; the rule does not.)
+// Without this a static window's tally prints at the NEXT shot's first constant
+// sample, stapling one shot's count onto another's.
 void WeightProcessor::flushConstantSampleLog()
 {
     const LogCollapse::Collapsed collapsed =
@@ -1016,7 +749,7 @@ void WeightProcessor::startExtraction()
 {
     m_active = true;
     m_stopTriggered = false;
-    m_extractionStartTime = 0;  // Set later by markExtractionStart() when flow actually begins
+    m_extractionStartTime = 0;  // Set by markExtractionStart() when flow begins
     m_frameWeightSkipSent.clear();
     m_stepExitArbiter.reset();
     m_weightSamples.clear();
@@ -1025,7 +758,7 @@ void WeightProcessor::startExtraction()
     setPreShotZeroOffset(0.0);
     m_hasLastWeight = false;
     m_consecutiveRejections = 0;
-    m_awaitingTare = true;  // Cleared when the scale is seen to reach zero
+    m_awaitingTare = true;
     m_tareLandedSamples = 0;
     m_tareGraceSamples = -1;  // Armed by markExtractionStart(), not here
     m_tareWaitEndedMs = 0;
@@ -1042,11 +775,8 @@ void WeightProcessor::startExtraction()
     m_lastWallClockMs = 0;
     m_lastSampleTs = 0;
     m_uncalibratedBatchWarned = false;
-    // Drop the arrival-rate window with the clocks it is measured against. Left
-    // standing, its start time would be an arbitrary distance in the past and the
-    // first window to close after the reset would divide that whole idle gap by a
-    // handful of arrivals — a wildly inflated interval, which is the same failure
-    // this calibration was written to remove.
+    // Left standing, the first window to close would divide the whole idle gap by a
+    // handful of arrivals.
     resetRateCalibration();
     resetStallTracking();
     resetShotDiagnostics();
@@ -1070,51 +800,26 @@ void WeightProcessor::markExtractionStart()
 {
     if (!m_active || m_extractionStartTime != 0) return;
     m_extractionStartTime = m_wallClock();
-    // Restart the diagnostic counters HERE, not only at startExtraction(). The
-    // summary divides arrivals by (now - m_extractionStartTime), and this is where
-    // that clock starts — counting from startExtraction() instead meant the
-    // numerator included the whole preheat while the denominator did not, reporting
-    // roughly double the true arrival rate next to a committed interval that
-    // contradicted it.
+    // Again here: the summary divides arrivals by (now - m_extractionStartTime), so
+    // counting from startExtraction() would put the preheat in the numerator only.
     resetShotDiagnostics();
-    // Flow has begun, so whatever the scale reads shortly after this is its post-tare
-    // zero even if it never passes through the near-zero window (an untared cup left on
-    // the platter, say). Re-arm the spike filter here — but NOT on this instant.
-    //
-    // The DE1 starts flow on its own schedule, and in field logs it did so ~50 ms after
-    // the app's own tare command — so the samples still in flight carry the OLD zero.
-    // Clearing m_awaitingTare here outright handed those to every consumer downstream as
-    // if they were post-tare readings; tst_WeightProcessor::tareLandingAfterFlowStartIsNotASpike
-    // replays the sequence. Hold the wait open for a bounded run of arrivals instead;
-    // the near-zero confirmation in processWeight() ends it as soon as the real zero
-    // shows up, usually within one or two.
-    //
-    // Deliberately NOT warned about. An earlier revision logged when m_awaitingTare
-    // was still set here, on the theory that reaching flow without an observed tare is
-    // abnormal. There is no evidence for that theory and good reason to doubt it: the
-    // near-zero window is 5 g, and across the sixteen supported scale types any scale
-    // that settles a little above it after a tare would warn on every single shot. The
-    // condition is also already surfaced properly — untaredCupDetected() carries it to
-    // the UI — and by the next line the app has recovered, so per-frame exits work from
-    // flow start regardless. A log line here would be noise on a handled path.
-    //
-    // The SAW stop of #610 cannot fire before this point regardless — it requires
-    // extractionElapsed > 5 s, and extractionElapsed is 0 while m_extractionStartTime
-    // is 0 — so the hold-off costs nothing there. It is the per-frame weight exit that
-    // needed protecting in the meantime, and that has its own !m_awaitingTare gate.
-    // Whether the reading we are about to adopt is a settled POST-tare zero or a value
-    // from before the tare landed. Read at THIS instant, not after the grace: the offset
-    // describes the zero as it stood when flow began, and a zero that arrives later did
-    // not. In the race this guards it is moot either way — a pre-tare cup reads far
-    // above kMaxPreShotZeroOffsetG — but the distinction is what the field says.
+    // Whatever the scale reads after flow begins is its post-tare zero even if it never
+    // passes the near-zero window (an untared cup, say), so end the tare wait — but not
+    // at this instant. In field logs the DE1 started flow ~50 ms after the app's tare, so
+    // in-flight samples carry the OLD zero
+    // (tst_WeightProcessor::tareLandingAfterFlowStartIsNotASpike). Hold the wait for a
+    // bounded run of arrivals; the near-zero confirmation usually ends it in one or two.
+    // Not warned: a scale settling just above the 5 g window would warn every shot, and
+    // untaredCupDetected() already carries the real condition.
+    // The #610 SAW stop cannot fire before this anyway (extractionElapsed is 0 until
+    // now, and it needs > 5 s); the per-frame exit has its own !m_awaitingTare gate.
+    // Tare state is read at THIS instant: the offset describes the zero when flow began.
     const bool tareWasObserved = !m_awaitingTare;
     if (m_awaitingTare) m_tareGraceSamples = kTareGraceSamplesAfterFlow;
 
-    // Bounded to kMaxPreShotZeroOffsetG, and only adopted if the tare was seen to
-    // land: otherwise m_lastRawWeight may still be a PRE-tare reading, and adopting
-    // one that happens to fall inside the bound would skew the yield and the SAW stop
-    // by it. Skipping is the safe direction — no correction is what this code did
-    // before the offset existed.
+    // Only if the tare was seen to land: otherwise m_lastRawWeight may be PRE-tare, and
+    // one inside the bound would skew the yield and the SAW stop. No correction is the
+    // safe direction.
     const double offset = (tareWasObserved && m_hasLastWeight
                            && qAbs(m_lastRawWeight) <= kMaxPreShotZeroOffsetG)
                               ? m_lastRawWeight
@@ -1129,33 +834,16 @@ void WeightProcessor::markExtractionStart()
 
 void WeightProcessor::endShotCycle()
 {
-    // Disarm on espresso-cycle EXIT, whether or not flow ever happened.
-    // stopExtraction() cannot cover this: it hangs off shotEnded, which is
-    // gated on flow having STARTED, while startExtraction() arms at cycle
-    // start (during preheat). So a cycle aborted before flow — stop tapped,
-    // machine aborts, BLE drops — left SAW armed against the dead shot's
-    // target, re-checking every weight sample until the next shot re-armed
-    // it. Same signal asymmetry that leaked the yield latch, same fix.
-    // On a normal shot stopExtraction has already run and this is a no-op;
-    // deliberately NOT stopExtraction itself, whose scale-rate diagnostic
-    // would then log twice per shot (and which hot water/flush still reach
-    // via shotEnded without ever arming).
+    // stopExtraction() hangs off shotEnded, gated on flow having STARTED, while
+    // startExtraction() arms during preheat — so a cycle aborted before flow (stop
+    // tapped, machine abort, BLE drop) would leave SAW armed on the dead shot's target.
+    // Not stopExtraction() itself: its diagnostics would log twice per shot.
     m_active = false;
 
-    // Run end for the constant-weight collapse, and HERE rather than in
-    // startExtraction() because the difference is not cosmetic. flush() reports
-    // a span of nowMs - lastEmitMs, so flushing at the next run's START dated
-    // every static window to the moment the NEXT shot began: a shot pulled in
-    // the morning and the next one after work reported its window as "+N
-    // identical in the preceding 32400 s", and printed it inside the following
-    // shot's narrative. That is the misattribution logcollapse.h exists to
-    // prevent, and it got written anyway by mirroring where the old 2 s
-    // throttle was cleared — clearing a throttle at a run's start is harmless,
-    // flushing a collapse there is not.
-    //
-    // This function, not stopExtraction(): it is the disarm chokepoint that
-    // runs on every cycle exit including the aborted-before-flow paths
-    // stopExtraction() misses, and on a normal shot it runs after it.
+    // Here, not in startExtraction(): flush() spans nowMs - lastEmitMs, so flushing at
+    // the next START dates a static window to when the next shot began ("+N identical in
+    // the preceding 32400 s" inside the following shot). Not stopExtraction() either:
+    // this runs on every cycle exit, aborted-before-flow included.
     flushConstantSampleLog();
 }
 
@@ -1163,18 +851,13 @@ void WeightProcessor::stopExtraction()
 {
     m_active = false;
 
-    // Log measured scale reporting rate and de-jitter state — captured in shot debug log.
-    // Helps diagnose SAW issues on slow-reporting scales (Bookoo ~2Hz, etc.).
+    // For diagnosing SAW on slow-reporting scales (Bookoo ~2Hz).
     if (m_weightSamples.size() >= 3) {
         qint64 span = m_weightSamples.last().timestamp - m_weightSamples.first().timestamp;
         if (span > 0) {
             double avgIntervalMs = span / static_cast<double>(m_weightSamples.size() - 1);
-            // Scope stated explicitly, and the calibrated interval deliberately NOT
-            // repeated here: this average covers only what is left in the 1 s LSLR
-            // buffer at shot end, while the summary below carries the whole-shot
-            // range and the committed value. Printing m_estimatedIntervalMs on both
-            // lines put the same field in the log twice under two different names,
-            // one line apart.
+            // Only the trailing 1 s buffer; the summary below carries the whole-shot
+            // range and m_estimatedIntervalMs.
             SCALEFEED_LOG(QStringLiteral("Scale interval: avg %1 ms (%2 Hz) over %3 samples "
                                          "in the trailing 1 s")
                               .arg(static_cast<int>(avgIntervalMs))
@@ -1183,12 +866,7 @@ void WeightProcessor::stopExtraction()
         }
     }
 
-    // One line carrying the whole de-jitter story for this shot. Everything here
-    // had to be INFERRED from indirect evidence while diagnosing the Aug 4 shots:
-    // burst sizes were never logged at all, the arrival rate could only be guessed
-    // from sample counts, and the number of blind samples was unknowable because
-    // its log line is throttled to one per 5 s. One line per shot, so it cannot
-    // dominate anything.
+    // The blind-sample count's own log line is throttled to one per 5 s.
     if (m_djSummaryPending && m_djArrivals > 0 && m_extractionStartTime > 0) {
         m_djSummaryPending = false;
         const qint64 elapsedMs = m_wallClock() - m_extractionStartTime;
@@ -1204,8 +882,7 @@ void WeightProcessor::stopExtraction()
                           .arg(m_djMaxBurstFrames).arg(m_djBlindSamples));
     }
 
-    // Don't clear weight samples — logging block above reads them for rate diagnostics,
-    // and settling still needs them for LSLR-based flow rate computation.
+    // Weight samples are kept: settling still needs them for LSLR.
 }
 
 void WeightProcessor::resetForRetare()
@@ -1221,7 +898,7 @@ void WeightProcessor::resetForRetare()
     m_tareGraceSamples = -1;
     m_tareWaitEndedMs = 0;
     m_preTareSamplesSkipped = 0;
-    m_extractionStartTime = 0;  // Will be set when extraction actually starts
+    m_extractionStartTime = 0;
     m_stopTriggered = false;
     m_frameWeightSkipSent.clear();
     m_stepExitArbiter.reset();
@@ -1236,22 +913,19 @@ void WeightProcessor::resetForRetare()
     flushConstantSampleLog();
     m_flowBecameValidLogged = false;
     m_highWeightStreakSamples = 0;
-    // A retare mid-preheat (cup placed during preheat, #299) can follow a popup
-    // that already fired for an earlier stale reading this same extraction —
-    // without this, a genuinely new untared-cup condition later in the same
-    // extraction could never re-trigger the popup (review finding on PR Kulitorum/Decenza#1838).
+    // A retare mid-preheat (cup placed during preheat, #299) can follow a popup already
+    // fired for an earlier stale reading; a new untared cup must still re-trigger it
+    // (PR Kulitorum/Decenza#1838).
     m_untaredCupSignalled = false;
     SAWW_LOG(QStringLiteral("Reset for auto-retare"));
 }
 
 double WeightProcessor::getExpectedDrip(double currentFlowRate) const
 {
-    // Uses snapshot of SAW learning data taken at configure() time.
-    // Math is shared with SettingsCalibration::getExpectedDripFor via SawPrediction::
-    // weightedDripPrediction so σ and the kernel stay in lockstep.
+    // Shared with SettingsCalibration::getExpectedDripFor via
+    // SawPrediction::weightedDripPrediction so σ and the kernel stay in lockstep.
     if (m_learningDrips.isEmpty()) {
-        // No learning data — use scale-specific sensor lag as first-shot default.
-        // Matches de1app: flow × (sensor_lag + 0.1s DE1 machine lag), capped at 8g.
+        // First-shot default, as de1app: flow × (sensor_lag + 0.1s DE1 machine lag).
         return qMin(currentFlowRate * (m_sensorLagSeconds + 0.1), 8.0);
     }
 
@@ -1267,8 +941,8 @@ double WeightProcessor::getExpectedDrip(double currentFlowRate) const
         drips, flows, currentFlowRate, recencyMax, recencyMin);
 
     if (qIsNaN(prediction)) {
-        // Total weight under the kMinTotalWeight floor → every entry's flow is
-        // far from currentFlowRate. Fall back to the sensor-lag default.
+        // Total weight under the kMinTotalWeight floor: every entry's flow is far from
+        // currentFlowRate.
         return qMin(currentFlowRate * (m_sensorLagSeconds + 0.1), 8.0);
     }
     return prediction;

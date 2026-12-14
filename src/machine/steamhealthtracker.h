@@ -22,27 +22,11 @@ struct SteamSessionSummary {
 class SteamHealthTracker : public QObject {
     Q_OBJECT
 
-    // QML registration lives in src/core/contextsingletons_qml.h, as a QML_FOREIGN singleton
-    // named SteamHealthTracker. Not here, because this header is compiled into test targets that
-    // link no Qt6::Qml — the same constraint that keeps settings.h free of QtQml.
-    //
-    // It USED to be here, as QML_NAMED_ELEMENT(SteamHealthTrackerType) + QML_UNCREATABLE, and the
-    // suffix was needed because main.cpp published an INSTANCE called "SteamHealthTracker" as a
-    // context property, which resolves ahead of a type of the same name. The singleton deletes
-    // that collision instead of routing around it: no context property remains, and QML reads the
-    // enums off the singleton as SteamHealthTracker.EstablishingAfterReset. MachineState did the
-    // same when MachineStateType went away.
-    //
-    // The comment removed from here also claimed "tst_qmlregistration asserts the EXPORT name for
-    // exactly this reason". It did not — no test referenced SteamHealthTrackerType at all, so the
-    // rename it warned against would in fact have gone green. What guards the enum reads now is
-    // that the singleton and the enum share one name: lose the registration and the property
-    // reads break in the same place and at the same time as the enum reads, loudly.
+    // Registered in src/core/contextsingletons_qml.h (QML_FOREIGN singleton), not here:
+    // this header is compiled into test targets that link no Qt6::Qml.
 
 public:
-    // Baseline lifecycle state surfaced to QML so the settings/calibration
-    // screen can show a meaningful message while trends are not yet
-    // available, instead of going silent.
+    // So the calibration screen can explain why trends are not yet available.
     //
     //   Empty                   — no sessions recorded (fresh install / manual reset)
     //   EstablishingInitial     — 1..4 sessions, collecting first baseline
@@ -66,7 +50,6 @@ public:
     Q_PROPERTY(bool hasData READ hasData NOTIFY sessionHistoryChanged)
     Q_PROPERTY(double pressureThreshold READ pressureThreshold NOTIFY sessionHistoryChanged)
     Q_PROPERTY(double temperatureThreshold READ temperatureThreshold CONSTANT)
-    // Number of sessions required before hasData flips true.
     Q_PROPERTY(int minSessionsForTrend READ minSessionsForTrend CONSTANT)
     Q_PROPERTY(BaselineState baselineState READ baselineState NOTIFY sessionHistoryChanged)
     Q_PROPERTY(QStringList activeWarningKinds READ activeWarningKinds NOTIFY warningSnapshotChanged)
@@ -97,16 +80,14 @@ public:
     void beginSession();
     void endSession();
 
-    // Called per BLE sample during steaming (live threshold checks)
     void onSample(double pressure, double temperature);
 
-    // Called when steaming phase ends — runs post-session analysis and trend detection
+    // Called when the steaming phase ends.
     void onSessionComplete(SteamDataModel* model, int steamFlowSetting, int steamTempSetting);
 
     // Reset threshold latches without clearing the warning state for late page activation.
     void resetSession();
 
-    // Clear all stored session history (e.g., after descaling, or manual reset)
     Q_INVOKABLE void clearHistory();
 
 signals:
@@ -123,8 +104,7 @@ signals:
     void warningSnapshotChanged();
 
 private:
-    // Normalize pressure to REFERENCE_FLOW for cross-setting comparison.
-    // Clamped to 0.1 bar minimum to prevent negative baselines at extreme flows.
+    // To REFERENCE_FLOW. Clamped to 0.1 bar so extreme flows cannot give a negative baseline.
     double normalizePressure(double avgPressure, int steamFlow) const;
 
     QList<SteamSessionSummary> loadHistory() const;
@@ -149,15 +129,11 @@ private:
     bool m_temperatureWarningEmitted = false;
     SteamHealthSnapshot::Snapshot m_warningSnapshot;
 
-    // Auto-reset two-step confirmation (persisted across restart).
-    // A single low-pressure session sets m_pendingAutoReset; the trim only
-    // fires when the *next* session also drops. Prevents one-off outliers
-    // (partial-full boiler, normalization edge cases) from wiping history.
+    // Persisted. The auto-reset trim fires only when the NEXT session also drops, so a
+    // one-off outlier (partial-full boiler, normalization edge case) cannot wipe history.
     bool m_pendingAutoReset = false;
 
-    // True after auto-reset has trimmed history, cleared once sessionCount
-    // reaches MIN_SESSIONS_FOR_TREND. Drives the "Establishing new, improved
-    // baseline" state so the UI can explain the transient empty state.
+    // Set by an auto-reset trim, cleared at MIN_SESSIONS_FOR_TREND.
     bool m_establishingAfterReset = false;
 
     // Thresholds
@@ -165,14 +141,14 @@ private:
     static constexpr double PRESSURE_WARN_MULTIPLIER = 3.0;  // warn when pressure reaches this multiple of baseline
     static constexpr double TEMPERATURE_THRESHOLD = 180.0;   // °C
     static constexpr int CLOG_SAMPLE_THRESHOLD = 10;         // samples exceeding threshold
-    static constexpr int MIN_SAMPLES_FOR_ANALYSIS = 30;      // minimum sample count
+    static constexpr int MIN_SAMPLES_FOR_ANALYSIS = 30;
     static constexpr int MIN_DURATION_FOR_ANALYSIS = 20;     // minimum seconds — filters aborted cycles
-    static constexpr int MIN_SESSIONS_FOR_TREND = 5;         // minimum comparable sessions
-    static constexpr int MAX_HISTORY_SIZE = 150;             // sessions to keep
+    static constexpr int MIN_SESSIONS_FOR_TREND = 5;
+    static constexpr int MAX_HISTORY_SIZE = 150;
     static constexpr double TREND_PROGRESS_THRESHOLD = 0.6;   // warn at 60% of the way from baseline to warn level
-    static constexpr double AUTO_RESET_DROP_THRESHOLD = 0.3;  // auto-reset baseline if drop >= 30% of range (likely descale) — must persist across 2 consecutive sessions
-    static constexpr int AUTO_RESET_KEEP_SESSIONS = 2;       // sessions to keep after auto-reset (the two consecutive triggering sessions; older scaled-up sessions are discarded)
-    static constexpr double TRIM_SECONDS = 2.0;              // skip first 2s of samples
+    static constexpr double AUTO_RESET_DROP_THRESHOLD = 0.3;  // fraction of range, likely a descale
+    static constexpr int AUTO_RESET_KEEP_SESSIONS = 2;       // the two triggering sessions
+    static constexpr double TRIM_SECONDS = 2.0;
     static constexpr int REFERENCE_FLOW = 150;               // 1.5 mL/s — normalization reference
     static constexpr double PRESSURE_PER_FLOW_UNIT = 0.012;  // bar per 0.01 mL/s (from RO-water baseline data)
     static constexpr double CLEAN_NORMALIZED_PRESSURE = 3.0;  // bar at reference flow on a clean machine (conservative, covers 110V/220V variance)

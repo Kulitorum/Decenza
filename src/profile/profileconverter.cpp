@@ -37,7 +37,6 @@ bool ProfileConverter::convertProfiles(const QString& sourceDir, const QString& 
         }
     }
 
-    // Find all .tcl files
     m_pendingFiles.clear();
     QDirIterator it(sourceDir, QStringList() << "*.tcl", QDir::Files);
     while (it.hasNext()) {
@@ -63,7 +62,7 @@ bool ProfileConverter::convertProfiles(const QString& sourceDir, const QString& 
     emit isConvertingChanged();
     emit progressChanged();
 
-    // Process files asynchronously to keep UI responsive
+    // Async, to keep the UI responsive
     QTimer::singleShot(0, this, &ProfileConverter::onProcessNextFile);
 
     return true;
@@ -107,7 +106,6 @@ bool ProfileConverter::convertProfilesToBundle(const QString& sourceDir, const Q
 void ProfileConverter::onProcessNextFile()
 {
     if (m_pendingFiles.isEmpty()) {
-        // Conversion complete - update resources.qrc
         updateResourcesQrc();
 
         m_converting = false;
@@ -130,7 +128,6 @@ void ProfileConverter::onProcessNextFile()
     m_currentFile = filename;
     emit currentFileChanged();
 
-    // Load and convert the profile
     Profile profile = Profile::loadFromTclFile(tclPath);
 
     if (profile.title().isEmpty() && profile.steps().isEmpty()) {
@@ -139,11 +136,9 @@ void ProfileConverter::onProcessNextFile()
         m_errorCount++;
         DIAG_WARN(PROFILES, "ProfileConverter") << error;
     } else {
-        // Generate output filename from title
         QString outputFilename = generateFilename(profile.title());
         QString outputPath = m_destDir + "/" + outputFilename + ".json";
 
-        // Check if file already exists
         if (QFile::exists(outputPath) && !m_overwriteExisting) {
             m_skippedCount++;
             DIAG_DEBUG(PROFILES, "ProfileConverter") << "Skipped" << filename << "(already exists)";
@@ -166,12 +161,10 @@ void ProfileConverter::onProcessNextFile()
     m_processedFiles++;
     emit progressChanged();
 
-    // Update status periodically
     if (m_processedFiles % 10 == 0) {
         setStatus(QString("Converting... %1/%2").arg(m_processedFiles).arg(m_totalFiles));
     }
 
-    // Process next file
     QTimer::singleShot(0, this, &ProfileConverter::onProcessNextFile);
 }
 
@@ -183,16 +176,12 @@ QString ProfileConverter::generateFilename(const QString& title) const
 
     QString filename = title.toLower();
 
-    // Replace special characters and spaces with underscores
     filename.replace(QRegularExpression("[^a-z0-9]+"), "_");
 
-    // Remove leading/trailing underscores
     filename.replace(QRegularExpression("^_+|_+$"), "");
 
-    // Collapse multiple underscores
     filename.replace(QRegularExpression("_+"), "_");
 
-    // Limit length
     if (filename.length() > 50) {
         filename = filename.left(50);
     }
@@ -214,7 +203,6 @@ void ProfileConverter::setStatus(const QString& message)
 
 void ProfileConverter::updateResourcesQrc()
 {
-    // Find resources.qrc - it's in the parent directory of profiles
     QDir profilesDir(m_destDir);
     QString qrcPath = profilesDir.absolutePath() + "/../resources.qrc";
 
@@ -224,7 +212,6 @@ void ProfileConverter::updateResourcesQrc()
         return;
     }
 
-    // Read current qrc content
     if (!qrcFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
         DIAG_WARN(PROFILES, "ProfileConverter") << "Cannot read resources.qrc";
         return;
@@ -232,7 +219,6 @@ void ProfileConverter::updateResourcesQrc()
     QString content = QTextStream(&qrcFile).readAll();
     qrcFile.close();
 
-    // Get list of all profile JSON files
     QDir dir(m_destDir);
     QStringList jsonFiles = dir.entryList(QStringList() << "*.json", QDir::Files, QDir::Name);
 
@@ -241,14 +227,12 @@ void ProfileConverter::updateResourcesQrc()
         return;
     }
 
-    // Build the new profiles section
     QString newProfilesSection;
     for (const QString& filename : jsonFiles) {
         newProfilesSection += QString("        <file>profiles/%1</file>\n").arg(filename);
     }
 
-    // Find and replace the profiles section in the qrc file
-    // Look for the pattern: profiles/*.json entries between other sections
+    // The profiles/*.json entries sit between the "Profiles" marker and the next section comment.
     QRegularExpression profilesRe(
         "(<!-- Profiles -->\\s*\\n)"
         "((?:\\s*<file>profiles/[^<]+</file>\\s*\\n)*)"
@@ -256,16 +240,13 @@ void ProfileConverter::updateResourcesQrc()
 
     QRegularExpressionMatch match = profilesRe.match(content);
     if (match.hasMatch()) {
-        // Replace the profiles section
         QString replacement = match.captured(1) + newProfilesSection + match.captured(3);
         content.replace(match.capturedStart(), match.capturedLength(), replacement);
     } else {
-        // Try simpler approach: replace all profile entries
         QRegularExpression simpleRe("<file>profiles/[^<]+\\.json</file>");
         QRegularExpressionMatchIterator it = simpleRe.globalMatch(content);
 
         if (it.hasNext()) {
-            // Find the first and last profile entry positions
             qsizetype firstPos = -1, lastEnd = 0;
             while (it.hasNext()) {
                 QRegularExpressionMatch m = it.next();
@@ -274,12 +255,10 @@ void ProfileConverter::updateResourcesQrc()
             }
 
             if (firstPos >= 0) {
-                // Find the line start of first entry and line end of last entry
                 qsizetype lineStart = content.lastIndexOf('\n', firstPos) + 1;
                 qsizetype lineEnd = content.indexOf('\n', lastEnd);
                 if (lineEnd < 0) lineEnd = content.length();
 
-                // Replace the entire profiles block
                 content = content.left(lineStart) + newProfilesSection.trimmed() + content.mid(lineEnd);
             }
         } else {
@@ -288,7 +267,6 @@ void ProfileConverter::updateResourcesQrc()
         }
     }
 
-    // Write updated qrc file
     if (!qrcFile.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
         DIAG_WARN(PROFILES, "ProfileConverter") << "Cannot write resources.qrc";
         return;

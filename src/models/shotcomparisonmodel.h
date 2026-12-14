@@ -15,16 +15,11 @@
 class ShotHistoryStorage;
 struct ShotRecord;
 
-// Shots compared against a base shot. The base is pinned in column 0 and the
-// other shots page past it, OTHER_WINDOW_SIZE at a time. What changed and what
-// the shots did differently comes from ShotComparison::compare(), the same
-// assembler the web page and MCP use.
+// The base is pinned in column 0 and the others page past it. The comparison
+// comes from ShotComparison::compare(), the same assembler the web page and MCP use.
 class ShotComparisonModel : public QObject {
     Q_OBJECT
 
-    // Compile-time QML registration, so qmllint, qmlcachegen and the language server can
-    // follow MainController's property through to this class. A runtime qmlRegister* call is
-    // invisible to all three. Full rationale in src/controllers/maincontroller.h.
     QML_ELEMENT
     QML_UNCREATABLE("ShotComparisonModel is created in C++ and reached via MainController")
 
@@ -45,7 +40,6 @@ class ShotComparisonModel : public QObject {
     Q_PROPERTY(bool canShiftLeft READ canShiftLeft NOTIFY windowChanged)
     Q_PROPERTY(bool canShiftRight READ canShiftRight NOTIFY windowChanged)
 
-    // True while shot data is being loaded in the background
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
 
 public:
@@ -69,12 +63,10 @@ public:
 
     // Adds to the selection; the oldest selected shot becomes the base.
     Q_INVOKABLE void addShots(const QVariantList& shotIds);
-    // Replace the selected set in one operation. Used by remote facades so the
-    // host model remains the single owner of ordering and graph calculations.
+    // For remote facades, so the host model stays the single owner of ordering.
     void setSelection(const QVariantList& shotIds, qint64 baseShotId = 0, int windowStart = 0);
     QVariantList selectedShotIds() const;
     Q_INVOKABLE void clearAll();
-    // Make a selected shot the base; it moves to column 0.
     Q_INVOKABLE void setBaseShot(qint64 shotId);
 
     Q_INVOKABLE void shiftWindowLeft();
@@ -104,8 +96,6 @@ signals:
     void errorOccurred(const QString& message);
 
 private:
-    // Start a background QThread that opens its own SQLite connection, loads the
-    // base and the current window, and delivers results back to the main thread.
     void scheduleLoad();
     void calculateMaxValues();
     QVariantList pointsToVariant(const QVector<QPointF>& points) const;
@@ -148,7 +138,7 @@ private:
     QVariantMap m_comparison;
     int m_windowStart = 0;            // into the non-base shots
     bool m_loading = false;
-    int m_loadSerial = 0;             // Incremented on each scheduleLoad(); stale results ignored
+    int m_loadSerial = 0;
     QList<QPointer<QThread>> m_loadThreads;
 
     double m_maxTime = 60.0;

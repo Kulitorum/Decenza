@@ -5,24 +5,10 @@
 #include <QStringList>
 
 #include <QtQmlIntegration/qqmlintegration.h>
-/**
- * ProfileConverter - Batch convert DE1 app TCL profiles to our native JSON format
- *
- * Scans a source directory containing .tcl profile files (typically from de1app),
- * converts each to our native JSON format, and saves to a destination directory.
- *
- * Features:
- * - Properly parses all TCL profile fields including popup, weight, etc.
- * - Uses correct _advanced values for settings_2c profiles
- * - Reports progress for UI feedback
- * - Generates clean filenames from profile titles
- */
+// Batch-converts de1app .tcl profiles to Decenza's JSON format.
 class ProfileConverter : public QObject {
     Q_OBJECT
 
-    // Compile-time QML registration, so qmllint, qmlcachegen and the language server can
-    // follow MainController's property through to this class. A runtime qmlRegister* call is
-    // invisible to all three. Full rationale in src/controllers/maincontroller.h.
     QML_ELEMENT
     QML_UNCREATABLE("ProfileConverter is created in C++ and reached via MainController")
 
@@ -47,9 +33,7 @@ public:
     QString currentFile() const { return m_currentFile; }
     QString statusMessage() const { return m_statusMessage; }
 
-    // Convert all .tcl files from source to destination directory
-    // Returns true if conversion started, false if already running or paths invalid
-    // If overwriteExisting is false, profiles that already exist will be skipped
+    // False if already running or the paths are invalid.
     Q_INVOKABLE bool convertProfiles(const QString& sourceDir, const QString& destDir, bool overwriteExisting = false);
 
     // Host-service entry point: bundleRoot must be a fresh, private temp directory.
@@ -58,7 +42,6 @@ public:
     bool convertProfilesToBundle(const QString& sourceDir, const QString& bundleRoot,
                                  bool overwriteExisting = false);
 
-    // Get list of errors encountered during conversion
     Q_INVOKABLE QStringList errors() const { return m_errors; }
 
 signals:

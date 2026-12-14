@@ -138,8 +138,7 @@ QVariantMap NativeShotServerSettingsSource::executePrivate(
         if (!arguments.isEmpty())
             return failure(QStringLiteral("unavailable"));
         // Called only after the existing explicit destructive confirmation.
-        // Canonical host path stops the server, closes storage, wipes settings,
-        // then queues application quit. No browser-specific quit is requested.
+        // No browser-specific quit is requested.
         m_controller.factoryResetAndQuit();
         return {{QStringLiteral("success"), true}};
     }

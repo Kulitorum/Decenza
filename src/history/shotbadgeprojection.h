@@ -6,31 +6,21 @@
 #include <QString>
 #include <cmath>
 
-// Projection from the typed ShotAnalysis::DetectorResults struct onto the
-// four boolean quality-badge columns persisted in the `shots` DB table and
-// surfaced via QualityBadges.qml. Single source of truth for the badge↔struct
-// mapping — used by both save-time computation (saveShot) and the
-// recompute-on-load path (loadShotRecordStatic) so the cascade definition
-// lives in exactly one place. See docs/SHOT_REVIEW.md §4 for the full
-// mapping table.
+// Shared by save-time computation and recompute-on-load. Full mapping table:
+// docs/SHOT_REVIEW.md §4.
 //
 // Mapping notes:
 //   - channelingDetected fires ONLY on Sustained severity. Transient
 //     channeling surfaces as a "Transient channel at Xs" caution line in the
 //     dialog and as channelingSeverity == "transient" in MCP, but the
 //     boolean badge stays false (matches PR Kulitorum/Decenza#922's invariant).
-//   - grindIssueDetected fires on chokedPuck OR yieldOvershoot OR limiterPinned
-//     OR |flowDelta| > FLOW_DEVIATION_THRESHOLD, mirroring ShotAnalysis::
-//     detectGrindIssue's semantics.
-//   - pourTruncated and skipFirstFrame are 1:1 with their struct fields.
+//   - grindIssueDetected mirrors ShotAnalysis::detectGrindIssue's semantics.
 //
-// Header-only by design: lets unit tests (`tst_shotanalysis`'s
-// `badgeProjection_*` methods) call the projection directly without linking
-// the full storage TU.
+// Header-only so `tst_shotanalysis`'s `badgeProjection_*` tests call it
+// without linking the full storage TU.
 
 namespace decenza {
 
-// Bag of the four boolean badge values, returned by deriveBadgesFromAnalysis.
 struct BadgeFlags {
     bool pourTruncatedDetected = false;
     bool channelingDetected = false;
@@ -38,7 +28,6 @@ struct BadgeFlags {
     bool skipFirstFrameDetected = false;
 };
 
-// Compute the projection. Pure function; no side effects.
 inline BadgeFlags deriveBadgesFromAnalysis(const ShotAnalysis::DetectorResults& d)
 {
     BadgeFlags flags;
@@ -87,10 +76,7 @@ inline CriticismRank criticismRank(const ShotAnalysis::DetectorResults& d)
     return {};
 }
 
-// Convenience: apply the projection directly to a target whose field names
-// match the BadgeFlags shape (ShotSaveData and ShotRecord both qualify).
-// Templated so save and load paths share one call site each without an
-// explicit conversion step.
+// For a target whose field names match BadgeFlags (ShotSaveData, ShotRecord).
 template <typename T>
 inline void applyBadgesToTarget(T& target, const ShotAnalysis::DetectorResults& d)
 {

@@ -11,14 +11,12 @@
 
 static NSString * const kSavedBrightnessKey = @"DecenzaSavedBrightness";
 
-// Saved brightness before dimming, so we can restore it on wake
 static CGFloat s_savedBrightness = -1.0;
 
 void ios_setScreenBrightness(float brightness)
 {
     float clamped = fminf(fmaxf(brightness, 0.0f), 1.0f);
     dispatch_async(dispatch_get_main_queue(), ^{
-        // Save the original brightness on first dim call
         if (s_savedBrightness < 0) {
             s_savedBrightness = [UIScreen mainScreen].brightness;
             // Persist so we can restore if app crashes while dimmed
@@ -89,7 +87,7 @@ void ios_setStatusBarStyle(bool isDarkTheme)
 }
 
 #else
-// macOS — no UIScreen API, brightness control not available
+// macOS has no UIScreen
 void ios_setScreenBrightness(float) {}
 void ios_restoreScreenBrightness() {}
 void ios_checkAndRestoreBrightness() {}
@@ -97,7 +95,7 @@ void ios_setIdleTimerDisabled(bool) {}
 void ios_setStatusBarStyle(bool) {}
 #endif
 
-// --- Font probe (macOS + iOS) — detect Apple Color Emoji fallback for non-emoji chars ---
+// --- Font probe (macOS + iOS) ---
 #import <Foundation/Foundation.h>
 #import <CoreText/CoreText.h>
 #include "core/fontlogging.h"
@@ -106,22 +104,22 @@ void ios_setStatusBarStyle(bool) {}
 
 void macos_probeEmojiFont()
 {
-    // Characters that appear in the Decenza UI — none should use Apple Color Emoji
+    // UI characters; any CoreText routes to Apple Color Emoji is a CopyEmojiImage risk as text.
     struct { UniChar ch; const char* name; } probes[] = {
-        { 0x00B0, "DEGREE SIGN" },         // °
-        { 0x00B7, "MIDDLE DOT" },           // ·
-        { 0x2192, "RIGHTWARDS ARROW" },     // →
-        { 0x2193, "DOWNWARDS ARROW" },      // ↓
-        { 0x2199, "SW ARROW" },             // ↙
-        { 0x0025, "PERCENT" },              // %
-        { 0x0043, "LATIN C" },              // C
-        { 0x2022, "BULLET" },               // •
-        { 0x2713, "CHECK MARK" },           // ✓
-        { 0x2714, "HEAVY CHECK MARK" },     // ✔
-        { 0x2600, "SUN" },                  // ☀
-        { 0x2601, "CLOUD" },                // ☁
-        { 0x26A1, "HIGH VOLTAGE" },         // ⚡
-        { 0x2744, "SNOWFLAKE" },            // ❄
+        { 0x00B0, "DEGREE SIGN" },
+        { 0x00B7, "MIDDLE DOT" },
+        { 0x2192, "RIGHTWARDS ARROW" },
+        { 0x2193, "DOWNWARDS ARROW" },
+        { 0x2199, "SW ARROW" },
+        { 0x0025, "PERCENT" },
+        { 0x0043, "LATIN C" },
+        { 0x2022, "BULLET" },
+        { 0x2713, "CHECK MARK" },
+        { 0x2714, "HEAVY CHECK MARK" },
+        { 0x2600, "SUN" },
+        { 0x2601, "CLOUD" },
+        { 0x26A1, "HIGH VOLTAGE" },
+        { 0x2744, "SNOWFLAKE" },
     };
 
     CTFontRef systemFont = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 16.0, NULL);
@@ -141,7 +139,6 @@ void macos_probeEmojiFont()
             CFStringRef fontName = CTFontCopyPostScriptName(actualFont);
             NSString *name = (__bridge NSString *)fontName;
 
-            // Check if it's Apple Color Emoji
             bool isEmoji = [name containsString:@"Emoji"] || [name containsString:@"emoji"];
             if (isEmoji) {
                 FONT_LOG_STDERR("Probe", QStringLiteral("U+%1 %2 would resolve to %3 IF rendered as "
@@ -161,23 +158,12 @@ void macos_probeEmojiFont()
     if (!anyEmoji) {
         FONT_LOG_STDERR("Probe", QStringLiteral("All probed characters use non-emoji fonts (OK)"));
     } else {
-        // This used to say "CurveTextRendering should still prevent the CopyEmojiImage crash."
-        // That is FALSE, and a crash on 2026-07-18 disproved it: curves cannot represent colour
-        // bitmaps, so Qt falls back to the texture-mask path for exactly these glyphs. Debug logs
-        // are read by users' AIs via MCP and acted on, so a confidently wrong all-clear here would
-        // get a real crash report dismissed. The actual defence is never letting a colour glyph
-        // reach the renderer — Theme.replaceEmojiWithImg() rewrites emoji to bundled SVGs.
-        //
-        // DEBUG, not INFO, and the audience rule is why: every line of this is
-        // addressed to whoever is investigating a suspected render crash, and to
-        // nobody else. It also fires on essentially every Apple-platform startup —
-        // the probe set includes ⚡ ☀ ☁ ❄, which Apple Color Emoji covered on every
-        // macOS and iOS version this was checked against (not asserted for all
-        // future ones; nothing here depends on it being universal) — so at
-        // INFO it was two paragraphs of "this is normal" standing permanently in
-        // the user-facing narrative. Demoting costs the intended reader nothing:
-        // debug_get_log returns DEBUG by default, so the AI reading a submitted
-        // log still sees it exactly when it is looking here.
+        // CurveTextRendering does NOT prevent the CopyEmojiImage crash (2026-07-18): curves
+        // cannot represent colour bitmaps, so Qt falls back to the texture-mask path for these
+        // glyphs. Users' AIs read this via MCP, so it must not read as an all-clear.
+        // DEBUG, not INFO: it is for whoever investigates a render crash, and fires on nearly
+        // every Apple startup (Apple Color Emoji covers ⚡ ☀ ☁ ❄). debug_get_log returns DEBUG
+        // by default.
         FONT_LOG_STDERR("Probe",
                  QStringLiteral("Probed characters have Apple Color Emoji coverage. That is "
                                 "normal and NOT a crash indicator: the app renders emoji as "

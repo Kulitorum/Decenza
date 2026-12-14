@@ -8,11 +8,10 @@
 
 // DE1 firmware-update packet builders and notification parser.
 //
-// Three wire formats. The chunk format below was corrected against Kal
-// Freese's working Python updater (kalfreese/de1-firmware-updater) after
-// the original byte order (sourced from a misread of de1app's binary.tcl)
-// caused a real-DE1 flash to land at wrong addresses, trigger pumps, and
-// be rejected by the bootloader.
+// The chunk format is checked against Kal Freese's working Python updater
+// (kalfreese/de1-firmware-updater): a byte order misread from de1app's
+// binary.tcl landed a real-DE1 flash at wrong addresses, triggered pumps, and
+// was rejected by the bootloader.
 //
 //   FWMapRequest (A009, write/notify) — 7 bytes
 //     0-1: WindowIncrement (u16, big-endian; always 0 on write)
@@ -27,19 +26,14 @@
 //     1:    Address high byte (bits 16..23)
 //     2-3:  Address low 16 bits (BIG-endian)
 //     4-19: Payload (exactly 16 bytes)
-//
-// Unit-tested in tests/tst_firmwarepackets.cpp. No Qt dependency beyond
-// QByteArray, so the tests run without the BLE stack, network, or GUI.
 
 namespace DE1::Firmware {
 
-// Marker the DE1 writes into FirstError after a successful verify.
 inline constexpr std::array<uint8_t, 3> VERIFY_SUCCESS = {0xFF, 0xFF, 0xFD};
 
 inline QByteArray buildFWMapRequest(uint8_t fwToErase, uint8_t fwToMap,
                                     std::array<uint8_t, 3> firstError = {0, 0, 0}) {
     QByteArray packet(7, char(0));
-    // Bytes 0-1 (WindowIncrement, big-endian) stay zero.
     packet[2] = static_cast<char>(fwToErase);
     packet[3] = static_cast<char>(fwToMap);
     packet[4] = static_cast<char>(firstError[0]);
@@ -53,10 +47,10 @@ inline QByteArray buildChunk(uint32_t address, const QByteArray& payload16) {
         return QByteArray();
     }
     QByteArray packet(4, char(0));
-    packet[0] = char(16);                                       // length = 16 bytes
-    packet[1] = static_cast<char>((address >> 16) & 0xFF);      // BE byte 0 (high)
-    packet[2] = static_cast<char>((address >> 8) & 0xFF);       // BE byte 1 (mid)
-    packet[3] = static_cast<char>(address & 0xFF);              // BE byte 2 (low)
+    packet[0] = char(16);
+    packet[1] = static_cast<char>((address >> 16) & 0xFF);
+    packet[2] = static_cast<char>((address >> 8) & 0xFF);
+    packet[3] = static_cast<char>(address & 0xFF);
     packet.append(payload16);
     return packet;
 }

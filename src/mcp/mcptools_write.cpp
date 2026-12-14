@@ -21,10 +21,6 @@ namespace {
 // 56.999999999999993, so a truncating write stored 56 and the value read back as
 // 0.56. de1app fixed the same defect on its own steam-flow entry
 // (skialpine/de1app@fdd091f3) by moving int() -> round().
-//
-// One helper rather than a qRound at each of the six call sites: the sites differ
-// only in scale, and six copies of a rounding rule are six chances to grow a
-// seventh that truncates.
 int scaledSettingValue(double realWorldValue, double scale)
 {
     return qRound(realWorldValue * scale);
@@ -56,8 +52,6 @@ QString retiredShotBeanKeyError(const QJsonObject& args)
                                  : QStringLiteral("are no longer shot fields"));
 }
 
-// The bag tool's `beanBase`: a bean_search result (an object with an id), or {}
-// to unlink. False with `error` set when it is neither.
 bool beanBaseEntryArg(const QJsonObject& args, QJsonObject* entry, QString* error)
 {
     // A string here would coerce to {}, turning "link this bean" into "unlink".
@@ -168,7 +162,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
 {
     ShotUploads* shotUploads = mainController ? mainController->shotUploads() : nullptr;
 
-    // shots_update — replaces shots_set_feedback with full metadata editing (same as QML)
     registry->registerAsyncTool(
         "shots_update",
         "Update any metadata field on a shot: everything the app and web shot pages can change. "
@@ -183,10 +176,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 {"notes", QJsonObject{{"type", "string"}, {"description", "Tasting notes"}}},
                 {"doseWeight", QJsonObject{{"type", "number"}, {"description", "Dose weight in grams"}}},
                 {"drinkWeight", QJsonObject{{"type", "number"}, {"description", "Yield/drink weight in grams"}}},
-                // Grinder identity (brand/model/burrs) is owned by the shot's
-                // equipment package, not the shot row, so it is intentionally not
-                // editable here — change it via the equipment package. Only the
-                // per-shot grind setting remains a shot-level field.
+                // Grinder identity is owned by the equipment package; only the
+                // per-shot grind setting is a shot-level field.
                 {"grinderSetting", QJsonObject{{"type", "string"}, {"description", "Grinder setting"}}},
                 {"rpm", QJsonObject{{"type", "integer"}, {"description", "Grinder motor RPM (variable-RPM grinders); the second half of the dial-in alongside grinderSetting"}}},
                 {"barista", QJsonObject{{"type", "string"}, {"description", "Barista name"}}},
@@ -232,12 +223,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 metadata["doseWeight"] = args["doseWeight"].toDouble();
             if (args.contains("drinkWeight"))
                 metadata["finalWeight"] = args["drinkWeight"].toDouble();
-            // grinderBrand/Model/Burrs are not accepted: grinder identity lives on
-            // the equipment package, not the shot (updateShotMetadataStatic's field
-            // map omits them). Only the per-shot grind setting is editable here.
             if (args.contains("grinderSetting"))
                 metadata["grinderSetting"] = args["grinderSetting"].toString();
-            // RPM half of the dial-in; updateShotMetadataStatic already maps {"rpm","rpm"}.
             if (args.contains("rpm"))
                 metadata["rpm"] = args["rpm"].toInt();
             if (args.contains("barista"))
@@ -277,9 +264,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             QThread* thread = QThread::create([dbPath, shotId, metadata, respond, shotHistory, shotUploads]() {
                 bool ok = false;
                 // Checked, so a database that will not open is not reported as a
-                // bad shot id. The old message told the model to "check the id
-                // with shots_list" — against a database shots_list cannot reach
-                // either, so the advice could only send it in a circle.
+                // bad shot id.
                 QStringList holding;
                 QString refusal;
                 ShotUploadChange changed = ShotUploadChange::None;
@@ -348,7 +333,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
         },
         "control", McpTierCore);
 
-    // shots_upload — the Upload button over MCP, through the same ShotUploads path.
+    // shots_upload
     registry->registerAsyncTool(
         "shots_upload",
         "Upload a shot to every upload destination that is switched on and connected "
@@ -460,10 +445,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 return;
             }
 
-            // Respond on the delete's TERMINAL outcome, whichever it is. This used
-            // to wait on `shotDeleted`, which fires only on success — a failed or
-            // no-such-shot delete left the client waiting forever, with no error
-            // and no timeout anywhere in the deferred path.
+            // Respond on the delete's TERMINAL outcome, whichever it is:
+            // `shotDeleted` fires only on success.
             auto conn = std::make_shared<QMetaObject::Connection>();
             *conn = QObject::connect(shotHistory, &ShotHistoryStorage::shotDeleteFinished,
                 shotHistory, [respond, shotId, conn](qint64 finishedId, bool success,
@@ -513,20 +496,12 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             }
 
             QMetaObject::invokeMethod(profileManager, [profileManager, filename, respond]() {
-                // loadProfile refuses a profile it cannot read and KEEPS the
-                // previously active one. Reporting success there told the model
-                // the machine had switched while it went on brewing the old
-                // profile. The `profileExists` check above cannot see this: the
-                // file is present, it just does not parse.
+                // loadProfile refuses a profile it cannot read (present but not
+                // parsing, which `profileExists` cannot see).
                 if (!profileManager->loadProfile(filename)) {
-                    // Deliberately does NOT say which profile is active now.
-                    // loadProfile returns false for two outcomes with opposite
-                    // side effects — refused-as-unreadable keeps the previous
-                    // profile, not-found loads the DEFAULT — and this tool cannot
-                    // tell them apart from a bool. Claiming "the previous profile
-                    // is still loaded" would be a confident lie half the time,
-                    // which is the failure class this whole change exists to
-                    // remove. profiles_get_active answers what is loaded now.
+                    // Deliberately does NOT say which profile is active now: false
+                    // covers refused-as-unreadable (keeps the previous profile) and
+                    // not-found (loads the DEFAULT), indistinguishable from a bool.
                     respond(QJsonObject{{"error", "Profile not activated: " + filename
                                                   + " — it could not be loaded. Call "
                                                     "profiles_get_active to see which profile "
@@ -540,11 +515,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
 
     // settings_set
     //
-    // Schema is built into a local variable so the property names can be
-    // extracted into validSettingsKeys (one pass at registration time).
-    // The lambda then rejects any args key that's not in the schema instead
-    // of silently ignoring it (#986). Without this, typos like
-    // `setings_set(dyeBenBrand: ...)` succeed with `{updated: []}` errors.
+    // Schema is a local so its property names become validSettingsKeys, and the
+    // lambda rejects any key not in the schema instead of ignoring it (#986).
     QJsonObject settingsSetSchema = QJsonObject{
             {"type", "object"},
             {"properties", QJsonObject{
@@ -728,9 +700,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 return;
             }
 
-            // Reject unknown keys before applying any setters. Catches typos
-            // and outdated names that would otherwise return {updated: []}
-            // and look like a server-side problem to an LLM.
             QStringList unknownKeys;
             for (auto it = args.constBegin(); it != args.constEnd(); ++it) {
                 if (!validSettingsKeys.contains(it.key()))
@@ -760,10 +729,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 }
             }
 
-            // Validate aiModel against the target provider's catalog BEFORE any
-            // mutation (some setters below apply immediately). The model applies
-            // to the provider being set in this same call if present, else the
-            // currently active one. Reused by the AI setter block below.
             QString aiModelTargetProvider;
             if (args.contains("aiModel")) {
                 const QString modelId = args["aiModel"].toString();
@@ -799,7 +764,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             }
 
             QStringList updated;
-            // Collect setter closures — executed together on the main thread after validation
+            // Run together on the main thread once every key has validated.
             QVector<std::function<void()>> setters;
             auto addSetter = [&setters](std::function<void()> fn) { setters.append(std::move(fn)); };
 
@@ -984,13 +949,9 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 addSetter([settings, v]() { settings->dye()->setDyeDrinkWeight(v); });
                 updated << "dyeDrinkWeight";
             }
-            // dyeDrinkTds/dyeDrinkEy are session-scratch fields (not persisted)
-            // — writing them via settings_set is a footgun, since the value
-            // gets snapshotted into whatever shot completes next. To patch
-            // a saved shot, use shots_update with drinkTds/drinkEy instead.
-            // There is no enjoyment key for the same reason, made permanent —
-            // see settings_dye.h. Rate a shot with shots_update
-            // enjoyment0to100.
+            // No dyeDrinkTds/dyeDrinkEy or enjoyment: session-scratch values get
+            // snapshotted into whatever shot completes next (see settings_dye.h).
+            // shots_update patches a saved shot.
             if (args.contains("dyeShotNotes")) {
                 QString v = args["dyeShotNotes"].toString();
                 addSetter([settings, v]() { settings->dye()->setDyeShotNotes(v); });
@@ -1466,10 +1427,9 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             // === Debug ===
             if (args.contains("simulationMode")) {
                 bool v = args["simulationMode"].toBool();
-                // Refuse rather than report a write that cannot take effect.
-                // Tablet release builds have no simulator compiled in, so the
-                // setter ignores `true` — listing it in `updated` would tell the
-                // client it succeeded while settings_get kept reporting false.
+                // Refuse rather than report a write that cannot take effect:
+                // tablet release builds have no simulator, so the setter ignores
+                // `true`.
                 if (v && !settings->app()->simulatorAvailable()) {
                     respond(QJsonObject{{"error",
                         "simulationMode is not available in this build - the DE1 simulator "
@@ -1629,11 +1589,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             if (setters.isEmpty()) {
                 respond(result);
             } else {
-                // Execute all setters on the main thread, then respond. Steam
-                // settings need no push from here: MainController watches the
-                // SettingsBrew signals and re-sends the resolved target itself,
-                // so every writer — QML, MCP, web, a backup import — reaches the
-                // machine without each one remembering to.
+                // Steam settings need no push: MainController watches the SettingsBrew
+                // signals and re-sends the resolved target for every writer.
                 QMetaObject::invokeMethod(qApp, [setters, respond, result, applyBrew, profileManager,
                                                  settings, args]() mutable {
                     for (const auto& setter : setters) setter();
@@ -1652,22 +1609,13 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
         },
         "settings", McpTierCore);
 
-    // auto_load target=profile, action=set — pin a profile. Validated
-    // synchronously (filename non-empty, profile exists, profile is a favorite).
-    //
-    // The recipe half of auto_load lives in THIS file rather than
-    // mcptools_recipes.cpp: that file's recipe_activate/recipe_archive call real
-    // MainController methods, so linking it at all — even for tools that do not need
-    // MainController — pulls in MainController's whole subsystem closure, which the
-    // auto-load tests do not want.
-
     // auto_load — one tool over both auto-loads, because they are ONE setting with two
-    // faces: pinning a profile clears a pinned recipe and vice versa. Six tools each
-    // had to restate that exclusivity in prose; here `target` makes it structural.
+    // faces: pinning a profile clears a pinned recipe and vice versa; `target` makes
+    // that structural.
     //
-    // The profile `get` is the only synchronous member (it reads ProfileManager in
-    // memory); the rest touch the recipe DB or hop to the GUI thread to write, so the
-    // tool is async and the sync one responds inline.
+    // The recipe half lives here rather than in mcptools_recipes.cpp, whose
+    // MainController calls would pull MainController's whole subsystem closure into
+    // the auto-load tests.
     const McpToolHandler profileGetAutoLoad =
 [profileManager, settings](const QJsonObject&) -> QJsonObject {
             QJsonObject result;
@@ -1745,7 +1693,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             const qint64 recipeId = settings->dye()->autoLoadRecipeId();
             const int revertMinutes = settings->app()->autoLoadRevertMinutes();
             if (recipeId < 0) {
-                // Genuinely unconfigured — nothing pinned, no verification needed.
                 QJsonObject result;
                 result["recipeId"] = QJsonValue(QJsonValue::Null);
                 result["revertMinutes"] = revertMinutes;
@@ -1753,10 +1700,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 return;
             }
             if (!shotHistory || !shotHistory->isReady()) {
-                // A recipe IS configured but its existence/archived state can't be
-                // verified right now — report that distinctly rather than as
-                // "unconfigured" (recipeId: null), which would misinform a caller
-                // into thinking nothing is pinned.
+                // Configured but unverifiable: recipeId null would read as nothing pinned.
                 respond(QJsonObject{{"error", "Storage not available"}});
                 return;
             }
@@ -1773,11 +1717,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 });
                 QMetaObject::invokeMethod(qApp, [opened, found, name, recipeId, revertMinutes, respond]() {
                     if (!opened) {
-                        // A DB-open failure is a transient error, not proof the row
-                        // is gone — distinct from the stale-id case below, which
-                        // deliberately reports as unconfigured rather than an error
-                        // (this read is a snapshot; the next auto-load trigger will
-                        // discover and clear a genuinely stale id the same way).
+                        // Transient, not proof the row is gone. A stale id reports as
+                        // unconfigured instead: the next auto-load trigger clears it.
                         respond(QJsonObject{{"error", "Could not open shot database"}});
                         return;
                     }
@@ -1933,19 +1874,15 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
         },
         autoLoadActions);
 
-
     auto bagToJson = [settings](const CoffeeBag& bag) {
         return McpBagJson::bagToJson(bag, settings);
     };
 
-    // bag — the coffee bags CRUD family, one tool with four verbs. `extract_details`
-    // stays its own tool: it parses a photographed label, which is a different job
-    // that happens to share the noun.
+    // bag — the coffee bags CRUD family. `extract_details` stays its own tool: it
+    // parses a photographed label, a different job that shares the noun.
     //
-    // action=create stamps `kind` once and never lets it change afterwards (the same
-    // rule as the Add Coffee / Add Tea entry points in the UI), and does NOT make the
-    // new bag active: a remote client must not silently switch what the user's next
-    // shot is recorded against.
+    // action=create stamps `kind` once and does NOT make the new bag active: a
+    // remote client must not silently switch what the next shot records against.
     const QVector<McpToolAction> bagActions{
         McpRegistryHelpers::asyncAction("list", "read",
 [shotHistory, bagToJson](const QJsonObject& args, std::function<void(QJsonObject)> respond) {
@@ -2103,17 +2040,13 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 respond(QJsonObject{{"error", "Grinder identity belongs to equipment, not a bag"}});
                 return;
             }
-            // yieldOverrideG was a real bag-update key until this change, so
-            // scripts and agent workflows still send it. The field loop below
-            // works off a whitelist, which would drop it silently and answer
-            // OK — the caller would believe it had set a yield it had not.
-            // Reject it loudly instead (the temperatureOverrideC precedent).
+            // Retired key that clients still send; the whitelist below would
+            // drop it silently and answer OK (the temperatureOverrideC precedent).
             if (args.contains("yieldOverrideG")) {
                 respond(QJsonObject{{"error", "yieldOverrideG was replaced by yieldG (an absolute gram target) / yieldRatio (a multiple of the dose) — the bag now holds an explicit yield anchor rather than a deviation from the profile (add-yield-ratio-anchor). Rejected rather than silently dropped: send yieldG for the same behaviour as before."}});
                 return;
             }
-            // One yield anchor per bag — both keys at once is a contradiction,
-            // rejected loudly (mirrors recipe_create/recipe_update).
+            // One yield anchor per bag (mirrors recipe_create/recipe_update).
             if (args.contains("yieldG") && args.contains("yieldRatio")) {
                 respond(QJsonObject{{"error", "yieldG and yieldRatio are mutually exclusive — the bag holds ONE yield anchor (an absolute gram target OR a ratio of the dose). Send exactly one; writing it replaces the other automatically."}});
                 return;
@@ -2151,16 +2084,13 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 fields.insert("yieldValue", ratio > 0 ? YieldSpec::clampRatio(ratio) : 0.0);
                 fields.insert("yieldMode", ratio > 0 ? QStringLiteral("ratio") : QStringLiteral("none"));
             }
-            // Bean-detail edits live in the beanBaseData blob, not columns.
-            // Collected here; merged below via the same BeanBaseBlob helper the
-            // bag editor uses (empty value removes the key, link keys and the
-            // canonical snapshot preserved).
+            // Bean-detail edits live in the beanBaseData blob, not columns, and
+            // merge below via the bag editor's BeanBaseBlob helper.
             static const QStringList kBlobKeys = {
                 "origin", "region", "farm", "producer", "variety", "elevation",
                 "process", "harvest", "qualityScore", "placeOfPurchase",
                 "tastingNotes", "link",
-                // Tea vocabulary (kind stays immutable; these are blob keys
-                // like the coffee details above).
+                // Tea vocabulary
                 "teaType", "garden", "cultivar", "flush", "brewTempC",
                 "leafGramsPer100Ml", "steepTime"};
             QVariantMap blobEdits;
@@ -2174,37 +2104,18 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             }
             const QString dbPath = shotHistory->databasePath();
 
-            // Load the just-updated bag on a background thread and respond.
             // Always create the reader thread ON THE MAIN THREAD.
             //
-            // This lambda is invoked from THREE places: :1842 (bagUpdated
-            // handler, main thread), :1857 (the headless fallback path, from
-            // INSIDE a QThread::create worker — the leak), and :1969 (the
-            // idempotent-merge early return, main thread via invokeMethod).
-            // Only the middle one runs off the main thread.
+            // The headless fallback path below calls this from INSIDE a
+            // QThread::create worker. A QThread built there inherits the
+            // WORKER's affinity, so deleteLater() posts its DeferredDelete to a
+            // queue that never runs (no exec(), usually already exited) and the
+            // QThread leaks. A 250 ms drain of the main thread's queue does not
+            // help: the delete was never on it.
             //
-            // In that second case the QThread built below inherited the
-            // WORKER's thread affinity, so deleteLater() on its finished()
-            // signal posted a DeferredDelete to the WORKER's event queue. A
-            // QThread::create thread never calls exec(), and has usually exited
-            // by then, so nothing ever processed that event: the QThread and
-            // its internals were never freed.
-            //
-            // Measured as 6,540 bytes / 70 allocations leaked in
-            // tst_mcptools_write. It survived a 250 ms drain of the MAIN
-            // thread's event queue — because the pending delete was never on
-            // the main thread's queue at all, which is what made two earlier
-            // explanations of this leak wrong. Confirmed by probe: on the
-            // fallback path this lambda reported
-            // currentThread() != qApp->thread() on every call.
-            //
-            // The hop makes affinity identical on all three paths, so the
-            // deferred delete always lands on an event loop that actually runs.
-            //
-            // Confirmed, not assumed: the nightly Linux ASan job reported
-            // 6,540 bytes / 70 allocations here before this change and ZERO
-            // after (run 29707910438, 84/84, no LeakSanitizer reports).
-            // LeakSanitizer is Linux-only, so no local run could have shown it.
+            // Measured: the nightly Linux ASan job reported 6,540 bytes / 70
+            // allocations leaked in tst_mcptools_write before the hop and ZERO
+            // after (run 29707910438, 84/84). LeakSanitizer is Linux-only.
             auto respondWithBag = [dbPath, bagId, bagToJson, respond]() {
               QMetaObject::invokeMethod(qApp, [dbPath, bagId, bagToJson, respond]() {
                 QThread* t = QThread::create([dbPath, bagId, bagToJson, respond]() {
@@ -2213,9 +2124,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                         updated = CoffeeBagStorage::loadBagStatic(db, bagId);
                     });
                     QMetaObject::invokeMethod(qApp, [updated, bagToJson, bagId, respond]() {
-                        // The update succeeded, but the read-back can come up empty
-                        // if the row was deleted (or the read failed) in between —
-                        // surface that rather than reporting a hollow bag as success.
                         if (!updated.isValid()) {
                             respond(QJsonObject{{"error", "Bag " + QString::number(bagId)
                                 + " updated but reload failed (it may have been deleted)"}});
@@ -2229,22 +2137,18 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
               }, Qt::QueuedConnection);
             };
 
-            // onSuccess runs ONLY after the write is confirmed. Anything with
-            // side effects outside this bag — evicting a bag photo whose cache
-            // key is shared by every bag on the same canonical bean — belongs
-            // there, not before the write, where a failed or nonexistent update
-            // would still have changed what other bags display.
+            // onSuccess runs ONLY after the write is confirmed. Side effects
+            // outside this bag (a photo cache key shared by every bag on the same
+            // canonical bean) belong there.
             auto proceed = [dbPath, bagId, bagStorage, respondWithBag, respond](
                                const QVariantMap& finalFields,
                                std::function<void()> onSuccess = {}) {
                 if (bagStorage) {
                     // Route through the storage INSTANCE so the write fires
-                    // bagsChanged (open inventory views refresh), bagVisualizer-
-                    // FieldsChanged (push the edit to the synced Visualizer bag),
-                    // and the active-bag dye refresh via SettingsDye's
-                    // bagUpdateCommitted handler, a no-op re-apply that keeps the
-                    // user's brew overrides. The completion is this request's own,
-                    // so two updates of one bag cannot answer each other.
+                    // bagsChanged, bagVisualizerFieldsChanged and SettingsDye's
+                    // bagUpdateCommitted refresh (which keeps brew overrides). The
+                    // completion is this request's own, so two updates of one bag
+                    // cannot answer each other.
                     QMetaObject::invokeMethod(qApp, [bagStorage, bagId, finalFields, respondWithBag, respond, onSuccess]() {
                         bagStorage->requestUpdateBagWithCompletion(bagId, finalFields, qApp,
                             [bagId, respondWithBag, respond, onSuccess](qint64, bool success,
@@ -2286,10 +2190,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             };
 
             // No blob work: column-only update goes straight through. Identity
-            // edits still mirror into the blob's working keys below so display
-            // surfaces reading the blob stay consistent — but only when the bag
-            // already carries a blob (a plain rename of a detail-less manual
-            // bag must not conjure one).
+            // edits still detour so they mirror into the blob's working keys.
             const bool identityEdit = fields.contains("roasterName")
                 || fields.contains("coffeeName") || fields.contains("roastLevel");
             // Coffee-only columns on a tea bag are refused in storage
@@ -2299,7 +2200,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 return;
             }
 
-            // Read the current blob, merge, then run the normal update.
             QPointer<BeanBaseClient> safeBeanbase(beanbase);
             QThread* mergeThread = QThread::create([dbPath, bagId, fields, blobEdits, safeBeanbase,
                                                    proceed, respondWithBag, respond]() {
@@ -2323,11 +2223,9 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                         respond(QJsonObject{{"error", "Bag not found: " + QString::number(bagId)}});
                         return;
                     }
-                    // Tea vocabulary is kind-gated: writing teaType/brewTempC/…
-                    // onto a coffee bag would plant tea keys the wizard and bag
-                    // surfaces then trust (live-caught: a coffee bag accepted
-                    // teaType). Kind itself stays immutable, so the error names
-                    // the rule instead of silently dropping the keys.
+                    // Tea vocabulary is kind-gated: tea keys on a coffee bag are
+                    // trusted by the wizard and bag surfaces. Kind is immutable,
+                    // so the error names the rule rather than dropping the keys.
                     if (!isTea) {
                         QStringList offending;
                         for (const QString& key : CoffeeBag::teaOnlyKeys())
@@ -2342,12 +2240,9 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                         }
                     }
                     // Identity mirrors into the blob's working keys when a
-                    // blob exists OR this update introduces one (a non-empty
-                    // detail edit) — the same rule as the bag editor's
-                    // detailEdits(), so both write paths produce the same
-                    // blob. The mirror value is the post-update state: the
-                    // arg when given, else the stored column (the editor's
-                    // always-populated form fields behave identically).
+                    // blob exists OR this update introduces one, the same rule
+                    // as the bag editor's detailEdits(). The mirror value is the
+                    // post-update state: the arg when given, else the column.
                     bool anyDetail = false;
                     for (auto it = blobEdits.constBegin(); it != blobEdits.constEnd(); ++it) {
                         if (!it.value().toString().trimmed().isEmpty()) { anyDetail = true; break; }
@@ -2365,18 +2260,10 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                     if (merged != currentBlob)
                         finalFields.insert("beanBaseData", merged);
 
-                    // `link` is an editable blob key, so this tool can change a
-                    // bag's product URL — and the cached photo describes the OLD
-                    // page. The bag editor and the web /beans editor both
-                    // re-resolve on this edit; without it MCP was the remaining
-                    // way to change the URL and keep the wrong picture.
-                    //
-                    // Deferred to the write's success handler, NOT run here. The
-                    // comparison itself is race-free (the pre-read put the old
-                    // blob in hand), but the cache key is shared by every bag on
-                    // the same canonical bean, so refreshing for an update that
-                    // then fails would change the photo other bags display for a
-                    // link change that was never persisted.
+                    // A `link` change makes the cached photo describe the OLD
+                    // page; re-resolve it as the bag editor and web /beans editor
+                    // do. Deferred to the write's success handler, since the
+                    // cache key is shared by every bag on the same canonical bean.
                     const auto linkOf = [](const QString& blob) {
                         return QJsonDocument::fromJson(blob.toUtf8())
                             .object().value(QStringLiteral("link")).toString().trimmed();
@@ -2395,10 +2282,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                         };
                     }
                     if (finalFields.isEmpty()) {
-                        // Everything merged to its current value (idempotent
-                        // re-apply, or clearing an already-absent key): a
-                        // semantically successful request — echo the bag
-                        // rather than erroring at the caller.
+                        // Everything merged to its current value: a successful
+                        // no-op, so echo the bag.
                         respondWithBag();
                         return;
                     }
@@ -2414,11 +2299,9 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 respond(QJsonObject{{"error", "Settings not available"}});
                 return;
             }
-            // Absent is NOT zero. Zero means "clear the bean selection" and is
-            // documented as such; an omitted argument means the caller forgot, and
-            // treating the two the same wipes the bag new shots record against and
-            // answers "success". `bag_select` used to require bagId in its schema,
-            // and a merged tool's `required` can only name `action`.
+            // Absent is NOT zero: zero clears the selection, an omitted argument
+            // means the caller forgot. A merged tool's `required` can only name
+            // `action`, so the check is here.
             if (!args.contains("bagId")) {
                 respond(QJsonObject{{"error", "bagId is required for action=select "
                                               "(0 clears the selection)"}});
@@ -2436,13 +2319,10 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 respond(QJsonObject{{"error", "Storage not available"}});
                 return;
             }
-            // Validate the bag exists before selecting it.
             const QString dbPath = shotHistory->databasePath();
             QThread* thread = QThread::create([dbPath, bagId, settings, respond]() {
                 CoffeeBag bag;
-                // The open result is checked: a database that cannot be opened
-                // otherwise reports as "Bag not found", which sends the caller
-                // looking for a bag that is right there.
+                // Checked, or an unopenable database reports as "Bag not found".
                 const bool opened = withTempDb(dbPath, "mcp_bagsel", [&](QSqlDatabase& db) {
                     bag = CoffeeBagStorage::loadBagStatic(db, bagId);
                 });
@@ -2522,14 +2402,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
 
     // ----- Equipment packages (add-equipment-packages) -----
 
-    // Flatten an EquipmentPackageView into an MCP-friendly object (units in
-    // field names, no raw timestamps, isActive marks the selected package).
     // shotCount is a per-query aggregate, not a package column, so a view built
-    // from the load* helpers alone reports 0 however much history the package
-    // holds — and an assistant reading that concludes the package is disposable.
-    // action=update learned this the hard way; action=merge, whose whole job
-    // is moving shots onto the survivor, would have been the second place to get
-    // it wrong. One helper, both call sites.
+    // from the load* helpers alone reports 0 however much history it holds.
     auto fillShotCount = [](QSqlDatabase& db, qint64 packageId, EquipmentPackageView& view) {
         QSqlQuery shots(db);
         shots.prepare("SELECT COUNT(*) FROM shots WHERE equipment_id = :id");
@@ -2546,10 +2420,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
         o["grinderModel"] = v.grinder.model;
         if (!v.grinder.burrs.isEmpty()) o["grinderBurrs"] = v.grinder.burrs;
         o["rpmAdjustable"] = v.grinder.rpmCapable;
-        // Basket identity + registry-derived specs (add-basket-equipment). Emitted
-        // only when the package has a basket; specs only when it matches the
-        // registry (a custom basket carries identity alone). Units/strings follow
-        // MCP conventions (doseRangeG, human-readable wallProfile/relativeFlow).
+        // Basket specs only when it matches the registry (a custom basket carries
+        // identity alone; add-basket-equipment).
         if (!v.basket.brand.isEmpty() || !v.basket.model.isEmpty()) {
             QJsonObject basket;
             basket["brand"] = v.basket.brand;
@@ -2564,9 +2436,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             }
             o["basket"] = basket;
         }
-        // Puck prep (add-puckprep-equipment): the set flags + derived distribution,
-        // reconstructed from the canonical string in the item's model column.
-        // Emitted only when the package has puck prep.
+        // Puck prep flags + derived distribution (add-puckprep-equipment).
         if (!v.puckPrep.model.isEmpty()) {
             QJsonObject puck;
             for (const QString& k : PuckPrep::flagKeys())
@@ -2619,9 +2489,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             const QString dbPath = shotHistory->databasePath();
             QThread* thread = QThread::create([dbPath, packageId, settings, respond]() {
                 EquipmentPackageView view;
-                // Checked, like the `list` action above it: an unopenable database
-                // otherwise answers "Package not found", which is a different problem
-                // with a different fix.
+                // Checked, or an unopenable database answers "Package not found".
                 const bool opened = withTempDb(dbPath, "mcp_equip_sel", [&](QSqlDatabase& db) {
                     view.package = EquipmentStorage::loadPackageStatic(db, packageId);
                     view.grinder = EquipmentStorage::loadGrinderItemStatic(db, packageId);
@@ -2743,7 +2611,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             const QString basketModel = args["basketModel"].toString();
             const bool haveBasketBrand = args.contains("basketBrand");
             const bool haveBasketModel = args.contains("basketModel");
-            // Puck-prep flag overrides as a "puckPrep_<key>" map for canonicalMerged.
             const bool touchesPuckPrep = args.contains("puckPrep");
             QVariantMap puckOverrides;
             if (touchesPuckPrep) {
@@ -2758,14 +2625,10 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 bool ok = false;
                 qint64 resultId = packageId;
                 EquipmentPackageView view;
-                // Active-name uniqueness (block-duplicate-active-names). This tool
-                // writes the name through updatePackageFieldsStatic on its own
-                // connection and never reaches EquipmentStorage::requestUpdatePackage,
-                // so the guard has to be repeated here or MCP is the one surface
-                // that can still mint a duplicate. Same rule as the storage path:
-                // only an actual RENAME can collide (a derived name that already
-                // matches another package must stay editable), and it is checked
-                // before anything is written so a refusal is a clean no-op.
+                // Active-name uniqueness (block-duplicate-active-names), repeated
+                // here because this path never reaches
+                // EquipmentStorage::requestUpdatePackage. Only an actual RENAME can
+                // collide, and it is checked before anything is written.
                 bool nameInUse = false;
                 withTempDb(dbPath, "mcp_equip_upd", [&](QSqlDatabase& db) {
                     if (pkgFields.contains(QStringLiteral("name"))) {
@@ -2778,9 +2641,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                         }
                     }
                     if (touchesGrinder || touchesBasket || touchesPuckPrep) {
-                        // Copy-on-write/merge over the full (grinder + basket + puck
-                        // prep) identity; an untouched side defaults from the current
-                        // items so it is preserved. May yield a new id.
+                        // Copy-on-write over the full identity; may yield a new id.
                         const EquipmentItem cur = EquipmentStorage::loadGrinderItemStatic(db, packageId);
                         const EquipmentItem curBasket = EquipmentStorage::loadBasketItemStatic(db, packageId);
                         const EquipmentItem curPuck = EquipmentStorage::loadPuckPrepItemStatic(db, packageId);
@@ -2791,9 +2652,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                                 haveBasketBrand ? basketBrand : curBasket.brand,
                                 haveBasketModel ? basketModel : curBasket.model,
                                 PuckPrep::canonicalMerged(curPuck.model, puckOverrides));
-                        // -1 = the identity edit rolled back. Stop rather than
-                        // applying the rest against a sentinel id and reporting a
-                        // partial save (see supersedeOrEditStatic).
+                        // -1 = the identity edit rolled back; stop rather than
+                        // apply the rest against a sentinel id (see supersedeOrEditStatic).
                         if (resultId <= 0) {
                             ok = false;
                             return;
@@ -2801,13 +2661,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                         ok = true;
                     }
                     if (!pkgFields.isEmpty()) {
-                        // The `ok = update(...) || ok` this replaced did TWO jobs:
-                        // it masked a failed rename behind a successful identity
-                        // edit (the bug), and it set ok on a successful rename (not
-                        // the bug). Dropping the whole expression dropped both, so
-                        // a name-only update — no identity fields, ok never set by
-                        // the block above — committed the rename and then reported
-                        // "update failed". Both halves are spelled out now.
+                        // A failed rename must not hide behind a successful
+                        // identity edit, and a name-only update must still set ok.
                         if (!EquipmentStorage::updatePackageFieldsStatic(db, resultId, pkgFields)) {
                             ok = false;
                             return;
@@ -2876,14 +2731,11 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                         respond(QJsonObject{{"error", kWhy.value(merge.error, QStringLiteral("Merge failed"))}});
                         return;
                     }
-                    // Tell the app its inventory changed. This tool writes on its own
-                    // connection, so nothing else emits — and an Equipment page left open
-                    // would keep offering the package this merge just deleted.
+                    // Written on this tool's own connection: tell the app its inventory changed.
                     if (settings && settings->dye()->equipmentStorage())
                         settings->dye()->equipmentStorage()->notifyPackagesChangedExternally();
-                    // The active package cannot be one that no longer exists: when the
-                    // merged-away source was active, move the selection to the survivor
-                    // (which also re-applies its last grind + rpm to the next shot).
+                    // A merged-away active source moves the selection to the survivor
+                    // (which also re-applies its last grind + rpm).
                     if (activeId == sourceId && settings)
                         settings->dye()->switchToEquipment(pkgMap);
                     respond(QJsonObject{{"success", true},
@@ -2933,12 +2785,4 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             }}
         },
         equipmentActions);
-
-
-
-
-
-
-
-
 }

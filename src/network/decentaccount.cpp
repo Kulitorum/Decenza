@@ -16,7 +16,6 @@
 #include <algorithm>
 
 namespace {
-// How a request ended, for the log: time taken, HTTP status, Qt's error code.
 QString replyOutcome(const QNetworkReply* reply, const QElapsedTimer& timer) {
     return QStringLiteral("after %1 ms, HTTP %2, %3")
         .arg(timer.elapsed())

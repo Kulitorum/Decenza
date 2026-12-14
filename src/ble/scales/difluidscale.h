@@ -37,22 +37,18 @@ private slots:
 
 private:
     void sendCommand(const QByteArray& cmd);
-    // Clears the per-link state so a dropped connection cannot leave sendCommand's
-    // guards passing against a torn-down transport.
+    // So a dropped connection cannot leave sendCommand's guards passing against a
+    // torn-down transport.
     void resetLinkState();
     void enableNotifications();
     void setToGrams();
 
     ScaleBleTransport* m_transport = nullptr;
     QString m_name = "Difluid";
-    // Which DiFluid service this device actually advertised — 0x00EE on the
-    // original Microbalance, 0x00DD on the Ti. Null until discovery finds one,
-    // so it doubles as the "service found" flag. Everything downstream
-    // (characteristic discovery, notifications, writes) uses this rather than a
-    // hard-coded constant, because that is where the two models differ.
+    // 0x00EE on the original Microbalance, 0x00DD on the Ti. Null until discovery
+    // finds one, so it doubles as the "service found" flag.
     QBluetoothUuid m_serviceUuid;
-    // Everything else the device advertised, so a "not a DiFluid" failure can say
-    // what it did find instead of only what it didn't.
+    // So a "not a DiFluid" failure can say what the device did advertise.
     QStringList m_discoveredServices;
     bool m_characteristicsReady = false;
 };

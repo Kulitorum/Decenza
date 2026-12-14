@@ -3,9 +3,8 @@
 #include "ai/portaltailanalyzer.h"
 
 // For the [Bluetooth][ConnectionPriority] marker on the two persist-failure warnings
-// below. They are the failure half of a story whose other half is in
-// blemanager.cpp — one of those lines explicitly tells the reader to look for a
-// "Failed to PERSIST" warning next — so the two must answer the same grep.
+// below: a blemanager.cpp line tells the reader to look for a "Failed to PERSIST"
+// warning next, so both must answer the same grep.
 #include "../ble/bluetoothlogging.h"
 
 #include <QtGlobal>
@@ -146,8 +145,6 @@ void SettingsHardware::setFanThreshold(int value) {
 }
 
 // --- Connection-priority weak-device classification (D9) ---
-// Dumb persisted storage under the "connectionPriority/" QSettings group;
-// BLEManager owns build-scoped gating + the value invariant. No NOTIFY/QML.
 
 bool SettingsHardware::cpLatched() const {
     return m_settings.value("connectionPriority/latched", false).toBool();
@@ -166,10 +163,6 @@ int SettingsHardware::cpBuildCode() const {
 }
 
 int SettingsHardware::cpEpoch() const {
-    // -1 sentinel ⇒ no detectionEpoch key was ever written: a legacy
-    // (pre-epoch) record. BLEManager honors + migrates such a record forward
-    // exactly once rather than discarding it (zero extra detection on the
-    // upgrade that introduces epoch scoping).
     return m_settings.value("connectionPriority/detectionEpoch", -1).toInt();
 }
 
@@ -182,12 +175,8 @@ void SettingsHardware::setConnectionPriorityLatch(const QString& triggerKind,
     m_settings.setValue("connectionPriority/setTimeIso", setTimeIso);
     m_settings.setValue("connectionPriority/buildCode", buildCode);
     m_settings.setValue("connectionPriority/detectionEpoch", detectionEpoch);
-    // QSettings::setValue is fire-and-forget (no return, no throw). On
-    // read-only storage / full disk the write silently drops and the
-    // classification degrades to in-memory-only (re-detects next run) — which
-    // would look exactly like "still bad every restart" with NO log trail,
-    // the precise diagnostic black hole this whole feature exists to avoid.
-    // Force a flush and surface a failure so a field debug.log shows it.
+    // setValue() drops a write silently on read-only storage or a full disk, and the
+    // classification would then re-detect every run with no log trail.
     m_settings.sync();
     if (m_settings.status() != QSettings::NoError) {
         BT_WARN_TAGGED("ConnectionPriority",
@@ -199,13 +188,10 @@ void SettingsHardware::setConnectionPriorityLatch(const QString& triggerKind,
 }
 
 void SettingsHardware::clearConnectionPriorityLatch() {
-    // Remove ONLY the latch sub-keys (latched/triggerKind/setTimeIso/
-    // buildCode/detectionEpoch) — NOT the whole "connectionPriority" group:
-    // the sibling connectionPriority/policyMode must survive a latch clear
-    // (MCP reset / epoch re-detect), since the policy mode is an explicit
-    // operator choice with a different lifetime. Removing the group would
-    // silently wipe the mode. A cleared record is fully fresh — each absent
-    // key defaults correctly (cpLatched() ⇒ false, cpEpoch() ⇒ -1, etc.).
+    // Remove ONLY the latch sub-keys, NOT the whole "connectionPriority" group:
+    // the sibling connectionPriority/policyMode is an operator choice that must
+    // survive a latch clear (MCP reset / epoch re-detect). Each absent key
+    // defaults correctly (cpLatched() ⇒ false, cpEpoch() ⇒ -1, etc.).
     m_settings.remove("connectionPriority/latched");
     m_settings.remove("connectionPriority/triggerKind");
     m_settings.remove("connectionPriority/setTimeIso");
@@ -219,9 +205,8 @@ QString SettingsHardware::cpMode() const {
 
 void SettingsHardware::setCpMode(const QString& mode) {
     m_settings.setValue("connectionPriority/policyMode", mode);
-    // Mirror setConnectionPriorityLatch()'s durability discipline: a silently
-    // dropped write here would look like "mode keeps reverting to enforce"
-    // with no trail. Force a flush and surface a persist failure.
+    // As in setConnectionPriorityLatch(): a silently dropped write would look
+    // like "mode keeps reverting to enforce" with no trail.
     m_settings.sync();
     if (m_settings.status() != QSettings::NoError) {
         BT_WARN_TAGGED("ConnectionPriority",

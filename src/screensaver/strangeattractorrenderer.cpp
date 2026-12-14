@@ -542,7 +542,7 @@ StrangeAttractorRenderer::StrangeAttractorRenderer(QQuickItem* parent)
     // Use Image render target instead of FramebufferObject for better compatibility
     // with buggy GPU drivers (e.g., PowerVR on some Android devices)
     setRenderTarget(QQuickPaintedItem::Image);
-    setAntialiasing(false);  // Not needed for density rendering
+    setAntialiasing(false);
 
     m_timer = new QTimer(this);
     m_timer->setInterval(16);  // ~60 FPS
@@ -578,7 +578,6 @@ void StrangeAttractorRenderer::setPointsPerFrame(int points) {
 
 void StrangeAttractorRenderer::reset() {
     initializeAttractor();
-    // Reset warmup phase for dynamic centering
     m_warmupPhase = true;
     m_warmupPoints = 0;
     m_centerX = 0.0;
@@ -596,29 +595,23 @@ void StrangeAttractorRenderer::reset() {
 }
 
 void StrangeAttractorRenderer::randomize() {
-    // Pick random attractor type
     m_attractorType = static_cast<AttractorType>(m_rng.bounded(static_cast<int>(AttractorType::NumTypes)));
 
-    // Pick random colormap
     m_colormapType = static_cast<ColormapType>(m_rng.bounded(static_cast<int>(ColormapType::NumTypes)));
     initializeColormap();
 
-    // Random view rotation
     m_rotateX = m_rng.bounded(2.0 * M_PI);
     m_rotateY = m_rng.bounded(2.0 * M_PI);
 
-    // Initialize attractor with appropriate parameters
     initializeAttractor();
 
     emit attractorNameChanged();
 
-    // Reset warmup phase for dynamic centering
     m_warmupPhase = true;
     m_warmupPoints = 0;
     m_centerX = 0.0;
     m_centerY = 0.0;
 
-    // Reset state
     m_density.fill(0.0f);
     m_maxDensity = 0.0f;
     m_displayMaxDensity = 0.0f;
@@ -646,8 +639,7 @@ QString StrangeAttractorRenderer::attractorName() const {
 }
 
 void StrangeAttractorRenderer::initializeAttractor() {
-    // Set initial conditions and parameters based on attractor type
-    // Note: centering is now done dynamically via warmup phase
+    // Centering is done dynamically via the warmup phase
     switch (m_attractorType) {
     case AttractorType::Lorenz:
         m_x = 1.0; m_y = 1.0; m_z = 1.0;
@@ -708,7 +700,6 @@ void StrangeAttractorRenderer::initializeAttractor() {
 void StrangeAttractorRenderer::initializeColormap() {
     m_colormap.resize(256);
 
-    // Select colormap data based on current type
     const float (*data)[3] = nullptr;
     switch (m_colormapType) {
     case ColormapType::Inferno: data = INFERNO_DATA; break;
@@ -718,7 +709,6 @@ void StrangeAttractorRenderer::initializeColormap() {
     default:                    data = INFERNO_DATA; break;
     }
 
-    // Build colormap from selected data
     for (int i = 0; i < 256; i++) {
         int r = qRound(data[i][0] * 255.0f);
         int g = qRound(data[i][1] * 255.0f);
@@ -749,7 +739,7 @@ void StrangeAttractorRenderer::resizeBuffer() {
     m_density.fill(0.0f);
     m_maxDensity = 0.0f;
 
-    // Create new buffers, then swap under lock to avoid race with render thread
+    // Swap under lock to avoid racing the render thread
     QImage newFront(w, h, QImage::Format_RGB32);
     QImage newBack(w, h, QImage::Format_RGB32);
     newFront.fill(Qt::black);
@@ -761,22 +751,19 @@ void StrangeAttractorRenderer::resizeBuffer() {
         m_backBuffer.swap(newBack);
     }
 
-    // Just reset the counters, don't reinitialize attractor (keeps zoom/offset)
+    // Don't reinitialize the attractor: keeps zoom/offset
     m_frameCount = 0;
 }
 
 void StrangeAttractorRenderer::onRenderTick() {
     if (m_bufferWidth <= 0 || m_bufferHeight <= 0) return;
 
-    // Precompute rotation
     double cosX = qCos(m_rotateX);
     double sinX = qSin(m_rotateX);
     double cosY = qCos(m_rotateY);
     double sinY = qSin(m_rotateY);
 
-    // Iterate the attractor
     for (int i = 0; i < m_pointsPerFrame; i++) {
-        // Step the attractor
         switch (m_attractorType) {
         case AttractorType::Lorenz:    stepLorenz(m_x, m_y, m_z, m_dt); break;
         case AttractorType::Thomas:    stepThomas(m_x, m_y, m_z, m_dt); break;
@@ -789,20 +776,16 @@ void StrangeAttractorRenderer::onRenderTick() {
         default: break;
         }
 
-        // Check for divergence (attractor blew up)
         if (!std::isfinite(m_x) || !std::isfinite(m_y) || !std::isfinite(m_z) ||
             qAbs(m_x) > 1000 || qAbs(m_y) > 1000 || qAbs(m_z) > 1000) {
-            // Reset to initial conditions
             initializeAttractor();
             continue;
         }
 
-        // Compute rotated coordinates (for bounds tracking and projection)
         double y1 = m_y * cosX - m_z * sinX;
         double z1 = m_y * sinX + m_z * cosX;
         double x2 = m_x * cosY + z1 * sinY;
 
-        // Warmup phase: track bounding box without rendering
         if (m_warmupPhase) {
             if (m_warmupPoints == 0) {
                 m_boundsMinX = m_boundsMaxX = x2;
@@ -816,11 +799,10 @@ void StrangeAttractorRenderer::onRenderTick() {
             m_warmupPoints++;
 
             if (m_warmupPoints >= WARMUP_COUNT) {
-                // Compute center from bounding box
                 m_centerX = (m_boundsMinX + m_boundsMaxX) / 2.0;
                 m_centerY = (m_boundsMinY + m_boundsMaxY) / 2.0;
 
-                // Compute scale to fit attractor on screen (with 10% margin)
+                // 10% margin
                 double bboxWidth = m_boundsMaxX - m_boundsMinX;
                 double bboxHeight = m_boundsMaxY - m_boundsMinY;
                 if (bboxWidth > 0 && bboxHeight > 0) {
@@ -828,14 +810,13 @@ void StrangeAttractorRenderer::onRenderTick() {
                     double scaleY = (m_bufferHeight * 0.9) / bboxHeight;
                     m_scale = qMin(scaleX, scaleY);
 
-                    // Apply random zoom: 1.0x to 3.0x (biased toward higher)
+                    // Random zoom 1.0x-3.0x, biased toward 1.0x
                     double zoomRandom = QRandomGenerator::global()->bounded(1.0);
                     double zoomFactor = 1.0 + zoomRandom * zoomRandom * 2.0;
                     m_scale *= zoomFactor;
                 }
 
                 m_warmupPhase = false;
-                // Reset attractor position to start fresh for rendering (but keep scale)
                 double savedScale = m_scale;
                 initializeAttractor();
                 m_scale = savedScale;
@@ -843,14 +824,12 @@ void StrangeAttractorRenderer::onRenderTick() {
             continue;
         }
 
-        // Project to screen using computed center
         double screenX = (x2 - m_centerX) * m_scale + m_bufferWidth / 2.0;
         double screenY = (y1 - m_centerY) * m_scale + m_bufferHeight / 2.0;
 
         int px = static_cast<int>(screenX);
         int py = static_cast<int>(screenY);
 
-        // Accumulate in density buffer
         if (px >= 0 && px < m_bufferWidth && py >= 0 && py < m_bufferHeight) {
             int idx = py * m_bufferWidth + px;
             m_density[idx] += 1.0f;
@@ -861,11 +840,10 @@ void StrangeAttractorRenderer::onRenderTick() {
 
     }
 
-    if (m_warmupPhase) return;  // Don't update display during warmup
+    if (m_warmupPhase) return;
 
     m_frameCount++;
 
-    // Update the visible image periodically
     if (m_frameCount % m_updateImageEvery == 0) {
         updateImage();
         update();
@@ -877,20 +855,19 @@ void StrangeAttractorRenderer::updateImage() {
     if (m_maxDensity <= 0) return;
     if (m_backBuffer.isNull()) return;
 
-    // Smoothly transition display max density toward actual max (over ~5 seconds)
-    // This prevents jarring color rescaling jumps
+    // Ease toward the actual max to avoid jarring colour rescaling jumps
     if (m_displayMaxDensity <= 0) {
-        m_displayMaxDensity = m_maxDensity;  // Initialize on first frame
+        m_displayMaxDensity = m_maxDensity;
     } else {
         // Exponential smoothing: ~95% of the way there in 5 seconds (at 12 updates/sec)
         const float smoothFactor = 0.05f;
         m_displayMaxDensity += (m_maxDensity - m_displayMaxDensity) * smoothFactor;
     }
 
-    // Use logarithmic scaling for better dynamic range
+    // Log scaling for dynamic range
     float logMax = qLn(1.0f + m_displayMaxDensity);
 
-    // Write to back buffer (no lock needed - only main thread writes here)
+    // No lock: only the main thread writes the back buffer
     QRgb* pixels = reinterpret_cast<QRgb*>(m_backBuffer.bits());
 
     for (int i = 0; i < m_bufferWidth * m_bufferHeight; i++) {
@@ -898,17 +875,14 @@ void StrangeAttractorRenderer::updateImage() {
         if (density <= 0) {
             pixels[i] = qRgb(0, 0, 0);
         } else {
-            // Logarithmic scaling
             float logD = qLn(1.0f + density);
             float normalized = logD / logMax;
 
-            // Map to colormap index
             int colorIdx = qBound(0, static_cast<int>(normalized * 255.0f), 255);
             pixels[i] = m_colormap[colorIdx];
         }
     }
 
-    // Swap buffers atomically - render thread will see the new image on next paint()
     {
         QMutexLocker locker(&m_imageMutex);
         m_frontBuffer.swap(m_backBuffer);
@@ -916,7 +890,6 @@ void StrangeAttractorRenderer::updateImage() {
 }
 
 void StrangeAttractorRenderer::paint(QPainter* painter) {
-    // Safety check: don't render if we have no valid size
     if (width() <= 0 || height() <= 0) return;
 
     QMutexLocker locker(&m_imageMutex);
@@ -927,7 +900,6 @@ void StrangeAttractorRenderer::paint(QPainter* painter) {
 // ============ Attractor Step Functions ============
 
 void StrangeAttractorRenderer::stepLorenz(double& x, double& y, double& z, double dt) {
-    // Lorenz attractor: sigma=10, rho=28, beta=8/3
     const double sigma = 10.0;
     const double rho = 28.0;
     const double beta = 8.0 / 3.0;
@@ -942,7 +914,6 @@ void StrangeAttractorRenderer::stepLorenz(double& x, double& y, double& z, doubl
 }
 
 void StrangeAttractorRenderer::stepThomas(double& x, double& y, double& z, double dt) {
-    // Thomas' cyclically symmetric attractor: b=0.208186
     const double b = 0.208186;
 
     double dx = qSin(y) - b * x;
@@ -955,7 +926,6 @@ void StrangeAttractorRenderer::stepThomas(double& x, double& y, double& z, doubl
 }
 
 void StrangeAttractorRenderer::stepAizawa(double& x, double& y, double& z, double dt) {
-    // Aizawa attractor
     const double a = 0.95;
     const double b = 0.7;
     const double c = 0.6;
@@ -974,7 +944,6 @@ void StrangeAttractorRenderer::stepAizawa(double& x, double& y, double& z, doubl
 }
 
 void StrangeAttractorRenderer::stepHalvorsen(double& x, double& y, double& z, double dt) {
-    // Halvorsen attractor: a=1.89
     const double a = 1.89;
 
     double dx = -a * x - 4.0 * y - 4.0 * z - y * y;
@@ -987,7 +956,6 @@ void StrangeAttractorRenderer::stepHalvorsen(double& x, double& y, double& z, do
 }
 
 void StrangeAttractorRenderer::stepDadras(double& x, double& y, double& z, double dt) {
-    // Dadras attractor
     const double a = 3.0;
     const double b = 2.7;
     const double c = 1.7;
@@ -1005,7 +973,6 @@ void StrangeAttractorRenderer::stepDadras(double& x, double& y, double& z, doubl
 }
 
 void StrangeAttractorRenderer::stepChen(double& x, double& y, double& z, double dt) {
-    // Chen attractor
     const double a = 40.0;
     const double b = 3.0;
     const double c = 28.0;
@@ -1020,7 +987,6 @@ void StrangeAttractorRenderer::stepChen(double& x, double& y, double& z, double 
 }
 
 void StrangeAttractorRenderer::stepRossler(double& x, double& y, double& z, double dt) {
-    // Rossler attractor
     const double a = 0.2;
     const double b = 0.2;
     const double c = 5.7;
@@ -1035,15 +1001,9 @@ void StrangeAttractorRenderer::stepRossler(double& x, double& y, double& z, doub
 }
 
 void StrangeAttractorRenderer::stepSprott(double& x, double& y, double& z, double dt) {
-    // Nose-Hoover form: dx = y, dy = -x + y*z, dz = a - y^2.
-    //
-    // NOTE: this carried `const double a = 2.07; const double b = 1.79;`
-    // labelled "Sprott-Linz D", and neither was ever referenced — `dz` uses a
-    // hard-coded 1.0 where `a` belongs, and `b` appears in no form of this
-    // system. The constants were removed rather than wired in, because doing
-    // the latter would change what the screensaver actually draws; a = 1.0 is
-    // what has always shipped. If the intent was a = 2.07, that is a
-    // deliberate visual change, not a warning fix.
+    // Nose-Hoover form: dx = y, dy = -x + y*z, dz = a - y^2, with a = 1.0 —
+    // what has always shipped. The "Sprott-Linz D" a = 2.07 would be a
+    // deliberate visual change.
     double dx = y;
     double dy = -x + y * z;
     double dz = 1.0 - y * y;

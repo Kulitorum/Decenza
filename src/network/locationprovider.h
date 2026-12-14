@@ -6,7 +6,6 @@
 #include <QNetworkAccessManager>
 #include <QTimer>
 
-// Location data with city and coordinates
 struct LocationInfo {
     QString city;
     QString countryCode;
@@ -36,25 +35,23 @@ public:
     QString city() const;
     QString countryCode() const;
 
-    // Get rounded coordinates for privacy (1 decimal ~11km)
+    // Rounded for privacy (1 decimal, ~11km)
     double roundedLatitude() const;
     double roundedLongitude() const;
 
-    // Manual city override (takes precedence over GPS when set)
+    // Takes precedence over GPS when set.
     QString manualCity() const { return m_manualCity; }
     void setManualCity(const QString& city);
     bool useManualCity() const { return !m_manualCity.isEmpty(); }
 
-    // Geocode a city name to coordinates (for manual city)
     Q_INVOKABLE void geocodeManualCity();
 
-    // Request a location update (async)
+    // Async.
     Q_INVOKABLE void requestUpdate();
 
-    // Open Android Location Settings (for user to enable GPS)
     Q_INVOKABLE void openLocationSettings();
 
-    // Check if GPS provider is enabled at system level (Android only)
+    // At system level on Android; elsewhere, whether there is a source.
     Q_INVOKABLE bool isGpsEnabled() const;
 
 signals:
@@ -82,20 +79,18 @@ private:
     LocationInfo m_currentLocation;
     QString m_manualCity;
 
-    // Manual city geocoded coordinates
     double m_manualLat = 0.0;
     double m_manualLon = 0.0;
     QString m_manualCountryCode;
     bool m_manualGeocoded = false;
 
-    bool m_hasFreshFix = false;  // true once a live GPS fix (not cached) has been received
-    bool m_permissionRequested = false;  // true while a permission request is in-flight
-    // True from the moment requestUpdate() hands a request to the source until
-    // that request ends (a fix, or an error that is not the macOS transient
-    // swallow). Not a timer: cleared by the events that end the request.
+    bool m_hasFreshFix = false;  // a live fix, not the cached last position
+    bool m_permissionRequested = false;
+    // From requestUpdate() handing a request to the source until that request
+    // ends (a fix, or an error that is not the macOS transient swallow).
     bool m_updateInFlight = false;
 
-    // Throttle reverse geocoding (don't query if position hasn't changed much)
+    // Reverse geocoding skips a position that has barely moved.
     double m_lastGeocodedLat = 0.0;
     double m_lastGeocodedLon = 0.0;
     static constexpr double GEOCODE_THRESHOLD_DEGREES = 0.01;  // ~1km

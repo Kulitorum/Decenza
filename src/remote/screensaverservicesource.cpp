@@ -188,7 +188,7 @@ void NativeScreensaverServiceSource::importMedia(QString requestId, QString tran
     const QString personalRoot = m_manager->personalMediaDirectory();
     QObject* context = QCoreApplication::instance();
     // Global workers are joined before the application dispatcher is destroyed
-    // (Qt 6.12, qtbase/src/corelib/kernel/qcoreapplication.cpp:959-968).
+    // (Qt 6.12, qtbase/src/corelib/kernel/qcoreapplication.cpp:932-940).
     QThreadPool::globalInstance()->start(QRunnable::create(
         [guard, context, upload, input, originalName, personalRoot, catalogGeneration, requestId, clientId, cancelled] {
         QDir().mkpath(personalRoot);

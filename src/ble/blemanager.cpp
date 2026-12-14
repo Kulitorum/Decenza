@@ -25,26 +25,14 @@
 #include "../network/wifiscalediscovery.h"
 
 namespace {
-// How long the reconnect browse runs. Bound to kHdsResolveTimeoutMs in CODE
-// rather than by a comment asserting the two agree: the immediately preceding
-// change had to collapse three hand-written copies of this same 5000 for
-// exactly that reason, and a prose "same budget" note would let them drift
-// apart again silently. One number, one place.
-//
-// It lives here and not in blemanager.h because that header only
-// forward-declares WifiScaleDiscovery, and pulling the network header into it
-// would add a dependency to a header most of the app includes.
-//
-// An order of magnitude above the 362 ms in which a browse resolved this scale
-// in the field — the case this exists to recover.
+// How long the reconnect browse runs. Here, not in blemanager.h, because that
+// header only forward-declares WifiScaleDiscovery. An order of magnitude above
+// the 362 ms in which a browse resolved this scale in the field.
 constexpr int kReconnectBrowseTimeoutMs = WifiScaleDiscovery::kHdsResolveTimeoutMs;
 
-// The scan-lifecycle texts, defined once because each is now written at TWO
-// sites: the cycle that emits it and the flush that closes its run. LogCollapse
-// decides "repeat" by comparing the text, so two copies that must stay
-// byte-identical is a silent-drift hazard of the worst kind — reword one and
-// every cycle reads as a changed line, the collapse quietly stops collapsing,
-// and nothing fails.
+// Each text is written at TWO sites (the cycle and the flush that closes its
+// run), and LogCollapse decides "repeat" by comparing text — so they must be
+// byte-identical.
 inline QString scanningText()      { return QStringLiteral("Scanning for devices..."); }
 inline QString scanDoneText()      { return QStringLiteral("Scan complete"); }
 inline QString huntChainText()     { return QStringLiteral("Hunt active — chaining another scan"); }
@@ -120,7 +108,6 @@ BLEManager::BLEManager(QObject* parent)
     // initializing CoreBluetooth (and triggering TCC privacy checks) when
     // BLE is disabled (e.g. simulation mode on Mac debug builds).
 
-    // Track Bluetooth adapter power state.
     // QBluetoothLocalDevice is not available on iOS — CoreBluetooth manages state there.
 #ifndef Q_OS_IOS
     m_localDevice = new QBluetoothLocalDevice(this);
@@ -140,14 +127,12 @@ BLEManager::BLEManager(QObject* parent)
     }
 #endif
 
-    // Timer for scale connection timeout (20 seconds)
     m_scaleConnectionTimer = new QTimer(this);
     m_scaleConnectionTimer->setSingleShot(true);
     m_scaleConnectionTimer->setInterval(20000);
     connect(m_scaleConnectionTimer, &QTimer::timeout, this, &BLEManager::onScaleConnectionTimeout);
 
-    // Bounds a foreground scale direct-connect: aborts the parked controller and
-    // falls back to the scan if it hasn't connected in ~4s (issue #1303).
+    // Falls back to the scan if a direct connect stalls (issue #1303).
     m_scaleDirectAbortTimer = new QTimer(this);
     m_scaleDirectAbortTimer->setSingleShot(true);
     m_scaleDirectAbortTimer->setInterval(kScaleDirectConnectAbortMs);
@@ -155,44 +140,27 @@ BLEManager::BLEManager(QObject* parent)
         abortScaleDirectConnectIfPending(QStringLiteral("~4s elapsed"));
     });
 
-    // The release event for a scale connect deferred behind GATT traffic. The
-    // queue owns the definition of "clear"; BLEManager only acts on it.
+    // The release event for a scale connect deferred behind GATT traffic.
     connect(&BleGattQueue::instance(), &BleGattQueue::drained,
             this, &BLEManager::onGattQueueDrained);
 
-    // Fail-safe watchdog for the BLE-stack-wedge adapter power-cycle (#1309).
-    // The cycle is normally event-driven (HostPoweredOff → powerOn() →
-    // HostConnectable → done); this timer guards each leg in case the OS never
-    // delivers the expected host-mode transition, so we never silently strand
-    // the radio off. It re-checks the ACTUAL adapter state and finalises
-    // accordingly — it does not blindly assume success. Single-shot, re-armed
-    // for the power-on leg; not a logic guard, a last-resort verifier.
+    // Wedge power-cycle watchdog (#1309): the cycle is event-driven, and the OS
+    // may never deliver a transition.
     m_adapterRecoverySafetyTimer = new QTimer(this);
     m_adapterRecoverySafetyTimer->setSingleShot(true);
     m_adapterRecoverySafetyTimer->setInterval(kAdapterRecoverySafetyMs);
-    // The connect is guarded, not the lambda body.
-    //
-    // An earlier version kept one lambda with Q_UNUSED(this), justified by
-    // "the timer is still constructed and armed on every platform". That was
-    // simply wrong — both start() calls are themselves inside #ifndef
-    // Q_OS_IOS, so on iOS the timer is constructed and never started. There is
-    // no timer firing into nothing to protect against, and the workaround was
-    // guarding a hazard that did not exist.
+    // On iOS the timer is never started (both start() calls are non-iOS).
 #ifndef Q_OS_IOS
     connect(m_adapterRecoverySafetyTimer, &QTimer::timeout, this, [this]() {
         if (!m_adapterRecoveryInFlight || !m_localDevice) return;
         const bool adapterOff = m_localDevice->hostMode() == QBluetoothLocalDevice::HostPoweredOff;
         if (adapterOff) {
-            // Either powerOff() never reported HostPoweredOff, or the power-on
-            // leg never brought it back. Make one more attempt to re-enable, then
-            // let finishAdapterRecovery(false) surface it — never leave BT off.
+            // Never leave BT off.
             BT_WARN_TAGGED("BLEManager", QStringLiteral("adapter still powered off %1 s into recovery — forcing power-on")
                                              .arg(kAdapterRecoverySafetyMs / 1000));
             setAdapterPower(true);
             finishAdapterRecovery(false);
         } else {
-            // Adapter is on but we missed the HostConnectable event (or powerOff
-            // was a no-op and it was never actually off). Treat as recovered.
             BT_WARN_TAGGED("BLEManager", QStringLiteral("recovery watchdog — adapter is on without an explicit "
                           "HostConnectable event; treating as recovered"));
             finishAdapterRecovery(true);
@@ -200,8 +168,7 @@ BLEManager::BLEManager(QObject* parent)
     });
 #endif
 
-    // Eagerly run the Linux capability check so any qWarning lands early in
-    // startup logs; subsequent calls hit the cached result.
+    // So its warning lands early in the startup log.
     (void) BleCapability::linuxMissing();
 }
 
@@ -237,13 +204,13 @@ void BLEManager::setFirmwareUpdateActive(bool active)
 
 bool BLEManager::isBluetoothAvailable() const
 {
-    if (m_disabled) return true;  // simulator mode — always report available
+    if (m_disabled) return true;  // simulator mode
 
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
-    // CBCentralManager, wrapped in AppleBtState, is the one source on both Apple
-    // platforms (iOS has no QBluetoothLocalDevice; see applebtstate.h). Created lazily here so
-    // simulator-mode launches don't pay the CoreBluetooth init / permission
-    // prompt cost (m_disabled is set before QML's first binding evaluation).
+    // AppleBtState (CBCentralManager) is the one source on both Apple platforms
+    // (see applebtstate.h). Lazy so simulator-mode launches skip the
+    // CoreBluetooth permission prompt (m_disabled is set before QML's first
+    // binding evaluation).
     if (!m_appleBtState) {
         auto* self = const_cast<BLEManager*>(this);
         self->m_appleBtState = new AppleBtState(self);
@@ -253,15 +220,9 @@ bool BLEManager::isBluetoothAvailable() const
     return !m_appleBtState->isUnavailable();
 #else
 #ifdef Q_OS_ANDROID
-    // On Android, QBluetoothLocalDevice::hostMode() returns HostPoweredOff until the
-    // BLUETOOTH_CONNECT runtime permission has been granted (Android 12+). On a fresh
-    // install, permission is Undetermined — if we bail out here, the scan flow never
-    // gets a chance to call requestBluetoothPermission(), and the user is stuck with
-    // "Bluetooth is powered off" even though the adapter is fine. Report available
-    // only while the status is Undetermined so the scan proceeds and prompts the
-    // user. If the user has explicitly denied, fall through to the real hostMode()
-    // check (which will report PoweredOff) so bluetoothAvailable accurately reflects
-    // that BLE is unusable.
+    // hostMode() returns HostPoweredOff until BLUETOOTH_CONNECT is granted
+    // (Android 12+). While the permission is Undetermined, report available so
+    // the scan proceeds and prompts; once denied, fall through to hostMode().
     QBluetoothPermission perm;
     perm.setCommunicationModes(QBluetoothPermission::Access);
     if (qApp->checkPermission(perm) == Qt::PermissionStatus::Undetermined) {
@@ -274,13 +235,8 @@ bool BLEManager::isBluetoothAvailable() const
 
 void BLEManager::onHostModeStateChanged(QBluetoothLocalDevice::HostMode mode)
 {
-    // Name the mode, don't number it. `QString::arg(mode)` picks arg(int) by
-    // integral promotion and prints a bare "0", which is what this line did after
-    // it was mechanically converted from `qDebug() << mode` — and qDebug's operator
-    // for a Q_ENUM had been spelling it "QBluetoothLocalDevice::HostPoweredOff".
-    // This is the one line that answers "is the radio on?", i.e. the whole reason
-    // the [Bluetooth] marker exists, so a reader must not need the Qt header to
-    // decode it. HostMode is Q_ENUM-registered
+    // Name the mode, don't number it: `QString::arg(mode)` picks arg(int) and
+    // prints a bare "0". HostMode is Q_ENUM-registered
     // (qtconnectivity/src/bluetooth/qbluetoothlocaldevice.h:37).
     const char* modeName =
         QMetaEnum::fromType<QBluetoothLocalDevice::HostMode>().valueToKey(mode);
@@ -289,20 +245,15 @@ void BLEManager::onHostModeStateChanged(QBluetoothLocalDevice::HostMode mode)
                                                   : QLatin1String("unknown")));
 
 #ifndef Q_OS_IOS
-    // Drive the wedge-recovery power-cycle off observed adapter transitions
-    // rather than a fixed delay (the adapter takes a variable time to power
-    // down): once we see it actually off, turn it back on; once it's back on,
-    // re-arm the reconnect paths. (#1309)
+    // Drive the wedge-recovery power-cycle off observed adapter transitions,
+    // not a fixed delay (power-down takes a variable time). (#1309)
     if (m_adapterRecoveryInFlight && m_localDevice) {
         if (mode == QBluetoothLocalDevice::HostPoweredOff) {
-            // Power-off leg done — bring it back up, and re-arm the watchdog so
-            // the power-ON leg is itself covered (powerOn never landing must not
-            // leave the radio off).
+            // Re-arm the watchdog so the power-ON leg is covered too.
             btDebug(QStringLiteral("adapter powered off during recovery — powering back on"));
             setAdapterPower(true);
             m_adapterRecoverySafetyTimer->start();
         } else {
-            // HostConnectable / HostDiscoverable — adapter is back up.
             finishAdapterRecovery(true);
         }
     }
@@ -345,10 +296,6 @@ void BLEManager::rearmAfterBinderDeath()
         tryDirectConnectToScale(/*allowDirectConnect=*/false);
 }
 
-// Android API level, or -1 where it cannot be read (and on every other
-// platform). The read is DeviceInfo::androidBuild(); this adds the one warning
-// that both callers (the dual-HIGH seed at SDK < 30 and the adapter-remedy gate
-// at SDK >= 33) would otherwise each hand-roll.
 int BLEManager::androidSdkInt()
 {
 #ifdef Q_OS_ANDROID
@@ -369,11 +316,9 @@ int BLEManager::androidSdkInt()
 void BLEManager::setAdapterPower(bool on)
 {
 #if defined(Q_OS_ANDROID)
-    // Qt's QBluetoothLocalDevice has no powerOff() on Android (and powerOn()
-    // shows the system consent dialog), so drive the framework adapter directly.
-    // BluetoothAdapter.disable()/enable() are silent on API ≤ 32 and no-ops on
-    // 33+; BLUETOOTH_ADMIN/BLUETOOTH_CONNECT are declared in the manifest.
-    // Qt still observes the resulting state change and emits hostModeStateChanged.
+    // See the declaration. disable()/enable() are silent on API ≤ 32 and
+    // no-ops on 33+; BLUETOOTH_ADMIN/BLUETOOTH_CONNECT are in the manifest.
+    // Qt still observes the change and emits hostModeStateChanged.
     QJniObject adapter = QJniObject::callStaticObjectMethod(
         "android/bluetooth/BluetoothAdapter", "getDefaultAdapter",
         "()Landroid/bluetooth/BluetoothAdapter;");
@@ -384,9 +329,7 @@ void BLEManager::setAdapterPower(bool on)
     }
     adapter.callMethod<jboolean>(on ? "enable" : "disable");
 #else
-    // Wedge recovery is Android-only (maybeRecoverWedgedStack returns early
-    // elsewhere), and QBluetoothLocalDevice has no portable powerOff() — it
-    // exists on neither Android nor macOS in this Qt build. No-op everywhere else.
+    // Wedge recovery is Android-only (maybeRecoverWedgedStack returns early).
     Q_UNUSED(on);
 #endif
 }
@@ -404,11 +347,8 @@ void BLEManager::finishAdapterRecovery(bool adapterOn)
         BT_INFO_TAGGED("BLEManager", QStringLiteral("adapter recovered — re-arming DE1 + scale reconnect"));
         emit bleStackRecovered();          // main.cpp resets the DE1 reconnect budget + retries
         if (!m_savedScaleAddress.isEmpty())
-            tryDirectConnectToScale();     // scale side re-arm
+            tryDirectConnectToScale();
     } else {
-        // We could not bring the radio back up. Flag it (so the next attempt
-        // powers it on instead of treating OFF as user intent) and tell the
-        // user — do NOT emit bleStackRecovered(), the stack is not recovered.
         m_recoveryLeftAdapterOff = true;
         BT_WARN_TAGGED("BLEManager", QStringLiteral("automatic Bluetooth restart did not bring the adapter "
                       "back up — asking the user to toggle it manually"));
@@ -427,23 +367,19 @@ void BLEManager::noteDe1Connected(bool connected)
 {
     m_de1Connected = connected;
     if (connected) {
-        // A working DE1 link means the stack is healthy — clear any wedge state.
+        // A working DE1 link means the stack is healthy.
         m_anyBleSuccessThisSession = true;
         m_wedgeSince = QDateTime();
         m_lastDe1FaultTime = QDateTime();
-        m_lastDe1ErrorShown.clear();  // Healthy again — allow a future DE1 error to surface
-        resetDe1RepeatFailureBudget();  // ...and let the DE1's next failure be loud
+        m_lastDe1ErrorShown.clear();
+        resetDe1RepeatFailureBudget();
     }
 }
 
 void BLEManager::onDe1Error(const QString& error)
 {
-    // Debounce: a failing reconnect ladder re-raises the same message on every
-    // attempt, so show each distinct message only once until the DE1 reconnects.
-    // Mirrors the onScanError debounce. Controller errors no longer reach here at
-    // all — the transport keeps that whole path log-only (#1658) — so what lands
-    // here is the service-discovery and USB-transport kind, e.g. "DE1 service not
-    // found … try toggling Bluetooth off/on".
+    // What lands here is the service-discovery and USB-transport kind, e.g.
+    // "DE1 service not found … try toggling Bluetooth off/on" (#1658).
     if (error.isEmpty() || error == m_lastDe1ErrorShown) return;
     m_lastDe1ErrorShown = error;
     emit errorOccurred(error);
@@ -451,10 +387,7 @@ void BLEManager::onDe1Error(const QString& error)
 
 void BLEManager::onDe1LinkFault(const QString& kind)
 {
-    // Every kind counts here, "connect-failed" included, even though a
-    // switched-off DE1 produces that one too: the wedge fingerprint below also
-    // requires the scale to be unreachable, which a machine that is merely off
-    // does not cause.
+    // Every kind counts, "connect-failed" included (see the declaration).
     m_lastDe1FaultTime = QDateTime::currentDateTime();
     evaluateBleWedge(QStringLiteral("de1-fault:%1").arg(kind));
 }
@@ -474,13 +407,13 @@ void BLEManager::evaluateBleWedge(const QString& reason)
                                 && de1FaultFresh && !scaleConnected;
 
     if (!wedgeSuspected) {
-        m_wedgeSince = QDateTime();  // condition broken — reset the confirm window
+        m_wedgeSince = QDateTime();
         return;
     }
 
     const QDateTime now = QDateTime::currentDateTime();
     if (!m_wedgeSince.isValid()) {
-        m_wedgeSince = now;  // start of a sustained-wedge window
+        m_wedgeSince = now;
         return;
     }
     if (m_wedgeSince.msecsTo(now) >= kWedgeConfirmMs) {
@@ -491,19 +424,14 @@ void BLEManager::evaluateBleWedge(const QString& reason)
 void BLEManager::maybeRecoverWedgedStack(const QString& reason)
 {
 #ifndef Q_OS_ANDROID
-    // Only Android exhibits the wedge, and it's the only platform where a
-    // non-privileged app can cycle the adapter. Elsewhere this is a no-op —
-    // the existing "Try toggling Bluetooth off/on" error guidance stands.
     Q_UNUSED(reason);
     return;
 #else
     if (m_disabled || !m_localDevice) return;
     if (m_adapterRecoveryInFlight) return;
     if (m_localDevice->hostMode() == QBluetoothLocalDevice::HostPoweredOff) {
-        // Adapter is off. If a PRIOR recovery cycle of ours left it off, keep
-        // trying to power it back on (subject to backoff) rather than mistaking
-        // our own failure for a deliberate user power-off. If the user turned it
-        // off, m_recoveryLeftAdapterOff is false and we respect that — leave it.
+        // If a PRIOR recovery of ours left it off, keep retrying power-on
+        // (with backoff); if the user turned it off, leave it.
         if (m_recoveryLeftAdapterOff) {
             const QDateTime t = QDateTime::currentDateTime();
             if (!m_lastAdapterRecovery.isValid()
@@ -517,22 +445,12 @@ void BLEManager::maybeRecoverWedgedStack(const QString& reason)
         return;
     }
 
-    // API 33+ (Android 13): BluetoothAdapter.disable()/enable() are no-ops for
-    // a non-privileged app. The call returns, nothing happens, no hostMode
-    // event ever arrives, and ~10 s later the safety watchdog observes the
-    // adapter is on — because it was never off — and calls
-    // finishAdapterRecovery(true), which logs "adapter recovered". In #1810
-    // that is 100 out of 100 recoveries: every one reported success having
-    // changed nothing. The only real effect the mechanism had on these devices
-    // was the reconnect re-arm inside finishAdapterRecovery(), so that is what
-    // is kept, reached directly rather than through ten seconds of pretence.
-    //
-    // Not a claim that the wedge is imaginary — the detector's fingerprint
-    // stands. This retires a remedy that cannot work, not the detection.
-    // A failed SDK read (-1) counts as unavailable. That is the safe default in
-    // both directions: we do not manipulate the user's radio on a device whose
-    // API level we could not establish, and the re-arm below still runs, so the
-    // only thing given up is a remedy we could not have known would work.
+    // API 33+ (Android 13): disable()/enable() are no-ops for a non-privileged
+    // app, so ~10 s later the watchdog finds the adapter on and logs "adapter
+    // recovered" having changed nothing — 100 of 100 recoveries in #1810. The
+    // only real effect is the reconnect re-arm, so that is reached directly.
+    // A failed SDK read (-1) counts as unavailable: we do not manipulate the
+    // radio on an unknown API level, and the re-arm still runs.
     const bool adapterRemedyAvailable = androidSdkInt() > 0 && androidSdkInt() < 33;
 
     const QDateTime now = QDateTime::currentDateTime();
@@ -550,13 +468,9 @@ void BLEManager::maybeRecoverWedgedStack(const QString& reason)
         m_adapterRecoveryCount++;
         m_wedgeSince = QDateTime();
         m_lastDe1FaultTime = QDateTime();
-        // Two different reasons reach this branch and they must not share a
-        // sentence. On SDK >= 33 we know the remedy is a no-op. On an
-        // unreadable SDK we know nothing — and printing the "-1" sentinel into
-        // a claim about the user's Android version would state as fact
-        // something we failed to establish, in a log read by users and by their
-        // AI assistants. A device on API 28 whose JNI read failed would be told
-        // its OS blocks adapter control when the remedy would have worked.
+        // Two reasons reach here and must not share a sentence: on SDK >= 33
+        // the remedy is a no-op; on an unreadable SDK we know nothing, and must
+        // not print "-1" as a claim about the user's Android version.
         const QString why = androidSdkInt() > 0
             ? QStringLiteral("this Android version (SDK %1) ignores an app's request "
                              "to turn the radio off and on, so the attempt would "
@@ -586,7 +500,7 @@ void BLEManager::maybeRecoverWedgedStack(const QString& reason)
     scaleWarn(QStringLiteral("BLE stack wedged — auto power-cycling Bluetooth adapter"));
     emit bleStackRecoveryStarted();
 
-    // powerOff() is async; the host-mode handler powers it back on once it sees
+    // The power-off is async; the host-mode handler powers it back on once it sees
     // HostPoweredOff, and the safety timer re-enables it if that event never lands.
     m_adapterRecoverySafetyTimer->start();
     setAdapterPower(false);
@@ -597,7 +511,7 @@ void BLEManager::ensureDiscoveryAgent() {
     if (m_discoveryAgent) return;
 
     m_discoveryAgent = new QBluetoothDeviceDiscoveryAgent(this);
-    m_discoveryAgent->setLowEnergyDiscoveryTimeout(15000);  // 15 seconds per scan cycle
+    m_discoveryAgent->setLowEnergyDiscoveryTimeout(15000);  // ms per scan cycle
 
     connect(m_discoveryAgent, &QBluetoothDeviceDiscoveryAgent::deviceDiscovered,
             this, &BLEManager::onDeviceDiscovered);
@@ -611,7 +525,7 @@ BLEManager::~BLEManager() {
     if (m_scanning) {
         stopScan();
     }
-    cancelWifiProbe();  // tear down any in-flight WiFi-primary reachability probe
+    cancelWifiProbe();
     if (s_instance == this) s_instance = nullptr;
 }
 
@@ -620,37 +534,16 @@ void BLEManager::setSettings(SettingsHardware* settings)
     m_settings = settings;
     if (!m_settings) return;
 
-    // Backoff policy mode (observe-mode change). Loaded UNCONDITIONALLY and
-    // independent of the latch: it is deliberately NOT build-scoped, so it is
-    // read even when the latch is absent/cleared and is never touched by the
-    // build-change safety valve below. Absent/unrecognized ⇒ Enforce.
+    // Loaded UNCONDITIONALLY, independent of the latch and the epoch gate
+    // below. Absent/unrecognized ⇒ Enforce.
     m_backoffMode.store(backoffModeFromString(m_settings->cpMode()),
                         std::memory_order_relaxed);
-    // Announce the mode ONLY when it changes. This function runs on every
-    // settings load, and at WARN it produced 11 identical alarms in a 48 h
-    // capture for a condition that had not changed once. Still prominent —
-    // enforcement being off is worth seeing — but stated once per transition.
-    //
-    // Guards the LOGGING only. Everything below (the latch, the build-change
-    // safety valve) must run on every load regardless, so no early return here.
     const bool observeNow = observeMode();
     if (observeNow != m_loggedObserveMode) {
         m_loggedObserveMode = observeNow;
         if (observeNow) {
-            // INFO, not WARN. This is a SETTING reporting itself, and the tier is
-            // chosen by audience: WARN means something went wrong, and a mode the
-            // user or a developer deliberately persisted did not.
-            //
-            // Found on a real tablet, where it was the ONLY WARN in an otherwise
-            // clean 26-line startup — so the one line at the tier that means "look
-            // here" was the line that had nothing to report. That is precisely how
-            // a reader learns to skim WARN.
-            //
-            // It was also asymmetric with its own else-branch: ENFORCE has always
-            // been INFO. Reporting one arm of a binary setting as a fault and the
-            // other as narrative is the same defect as a WARN whose retraction is
-            // DEBUG. Visibility is unchanged — the connections view shows INFO and
-            // above — and the dedupe above still limits this to once per transition.
+            // INFO, not WARN: a deliberately persisted setting reporting itself
+            // is not a fault.
             BT_INFO_TAGGED("ConnectionPriority",
                 QStringLiteral("Backoff policy mode = OBSERVE (persisted) — "
                     "connection-priority detection runs but takes NO action and "
@@ -665,25 +558,16 @@ void BLEManager::setSettings(SettingsHardware* settings)
 
     if (!m_settings->cpLatched()) {
 #ifdef Q_OS_ANDROID
-        // First-launch seed for the dual-HIGH-incapable cohort (#1238).
+        // First-launch seed for the dual-HIGH-incapable cohort (#1238). The
+        // runtime detector (PR Kulitorum/Decenza#1185) catches these devices
+        // only after one full DE1-outage window (~minutes of broken scale
+        // discovery on the P80X chipset, then a ~70s DE1 GATT collapse), so
+        // Android < 11 is latched up front. A SEED, not a gate: the detector
+        // still handles SDK≥30 devices on weak chipsets (#1176, Galaxy Tab A8 /
+        // T618).
         //
-        // The runtime detector (PR Kulitorum/Decenza#1185) does eventually catch these devices,
-        // but only after one full DE1-outage detection window (~minutes of
-        // broken scale discovery on the P80X chipset, then a ~70s DE1 GATT
-        // collapse). Seeding the latch up front on the population that the
-        // retired PR Kulitorum/Decenza#1097 SDK<30 gate used to cover (Android < 11) bypasses
-        // that first-launch pain.
-        //
-        // This is a SEED, not a gate: the runtime detector continues to
-        // handle SDK≥30 devices on weak chipsets (the #1176 Galaxy Tab A8 /
-        // T618 case that motivated PR Kulitorum/Decenza#1185), unchanged.
-        //
-        // Sticky by design: SDK_INT is a permanent OS characteristic, so the
-        // seed re-evaluates on every launch where the latch is absent (e.g.,
-        // after an MCP clear or epoch bump that wiped the record). While the
-        // latch persists, subsequent launches rehydrate it without re-running
-        // this block. There is no in-app way to permanently restore HIGH on
-        // SDK<30 hardware — the only exit is an OS upgrade to SDK≥30.
+        // Re-applies on every launch where the latch is absent (e.g. after an
+        // MCP clear); there is no in-app way to restore HIGH on SDK<30.
         constexpr int kSeedSdkBelow = 30;  // PR Kulitorum/Decenza#1097's predicate, now reused as a seed
         const int sdkInt = androidSdkInt();
         if (sdkInt <= 0) {
@@ -695,11 +579,7 @@ void BLEManager::setSettings(SettingsHardware* settings)
         } else if (sdkInt < kSeedSdkBelow) {
             const QString kind = QStringLiteral("seed:sdk<%1").arg(kSeedSdkBelow);
             latchScaleSkipHighPriority(kind);
-            // INFO, not WARN: the seed firing is this feature working as designed
-            // on the cohort it was written for. It changes BLE behaviour, which is
-            // why it is logged at all, but a WARN here trained readers to skim the
-            // tier — the same cry-wolf pattern the repeat-failure budget exists to
-            // stop. A seed that FAILS (above) is the problem, and stays WARN.
+            // INFO, not WARN: the seed firing is the feature working as designed.
             BT_INFO_TAGGED("ConnectionPriority",
                 QStringLiteral("First-launch seed: Android SDK %1 < "
                       "%2 (dual-HIGH-incapable cohort, the former Android < 11 rule) — skip-HIGH "
@@ -715,22 +595,15 @@ void BLEManager::setSettings(SettingsHardware* settings)
     }
 
     const int storedEpoch = m_settings->cpEpoch();   // -1 ⇒ legacy (no key)
-    const int storedBuild = m_settings->cpBuildCode(); // diagnostic only now
+    const int storedBuild = m_settings->cpBuildCode(); // diagnostic only
 
     const BleEpochDecision decision =
         decideBleEpochGate(true, storedEpoch, kBleDetectionEpoch);
 
     if (decision == BleEpochDecision::Discard) {
-        // Either a DELIBERATE epoch bump (a release that changed BLE handling
-        // / re-classifies everyone) OR a corrupt persisted epoch. This is the
-        // ONLY auto-wipe path — it fires only on an intentional epoch change
-        // or genuine corruption, NOT on every build. Discard + re-detect.
+        // A deliberate epoch bump (INFO — the release working as intended) or a
+        // corrupt persisted epoch (WARN). The ONLY auto-wipe path.
         m_settings->clearConnectionPriorityLatch();
-        // These two branches were both WARN, which flattened the one distinction
-        // that matters here: whether anything is WRONG. A deliberate epoch bump
-        // discarding the record is a release doing exactly what it was written to
-        // do, on every affected install, once. A corrupt epoch is a damaged store.
-        // The code already told them apart; the tiers now do too.
         if (storedEpoch >= 0) {
             BT_INFO_TAGGED("ConnectionPriority",
                 QStringLiteral("Persisted connection-priority "
@@ -750,40 +623,26 @@ void BLEManager::setSettings(SettingsHardware* settings)
         return;
     }
 
-    // Rehydrate (storedEpoch == kBleDetectionEpoch) OR MigrateForward (a
-    // legacy pre-epoch record, epoch key absent → honor + stamp forward,
-    // ZERO extra detection on the upgrade that introduces epoch scoping).
+    // Rehydrate, or MigrateForward (legacy record, epoch key absent → honor +
+    // stamp forward, no re-detection).
     const bool legacy = (decision == BleEpochDecision::MigrateForward);
 
-    // rehydrate() preserves the ORIGINAL set-time (unlike set(), which would
-    // re-stamp it) and sanitises possibly-corrupt persisted input so the
-    // ScaleSkipHighLatch invariant ("kind non-empty AND time valid IFF
-    // latched") holds even on a partial write / manual edit / ISO drift. It
-    // returns false iff the stored timestamp was invalid and had to be
-    // substituted — log that anomaly.
     const QString isoIn = m_settings->cpSetTimeIso();
     const QString kindIn = m_settings->cpTriggerKind();
     const bool timeOk = m_scaleSkipHigh.rehydrate(
         kindIn, QDateTime::fromString(isoIn, Qt::ISODate));
     m_scaleSkipHighBuildCode = storedBuild;  // diagnostic ("classified by N")
     if (kindIn.isEmpty()) {
-        // Symmetric with the !timeOk anomaly below: a missing trigger kind is
-        // also corruption (partial write / manual edit). rehydrate() salvaged
-        // it to "unknown" — surface that so the MCP "unknown"-kind latch isn't
-        // mistaken for a genuine unknown-cause classification with no trail.
+        // Corruption, like !timeOk below. Surfaced so the MCP's "unknown" kind
+        // has a trail.
         BT_WARN_TAGGED("ConnectionPriority",
             QStringLiteral("Persisted connection-priority trigger "
                   "kind was missing/empty — salvaged to \"%1\"; classification "
                   "kept (it is the load-bearing fact)")
                    .arg(m_scaleSkipHigh.triggerKind));
     }
-    // INFO: a successful rehydrate is the mechanism working. This fired at WARN on
-    // EVERY launch of every device carrying the latch — permanently, since the
-    // latch is meant to persist — so on exactly the hardware whose logs need
-    // reading it was the most frequent warning in the file and said nothing had
-    // gone wrong. The two genuine anomalies around it (a salvaged trigger kind
-    // above, a substituted set-time below) stay WARN and are now the only ones,
-    // which is what makes them findable.
+    // INFO: a successful rehydrate runs on every launch of a latched device and
+    // is the mechanism working; the anomalies around it stay WARN.
     BT_INFO_TAGGED("ConnectionPriority",
         QStringLiteral("Loaded persisted dual-HIGH-incapable "
               "classification (epoch %1, build %2 [diagnostic], trigger=%3) — "
@@ -800,18 +659,13 @@ void BLEManager::setSettings(SettingsHardware* settings)
     }
 
     if (legacy) {
-        // One-time forward migration: stamp the current epoch so subsequent
-        // same-epoch builds rehydrate normally (and are never re-migrated).
-        // Persist from the now-sanitised in-memory latch (keeps the
-        // invariant); keep the original buildCode as the diagnostic.
+        // From the sanitised in-memory latch.
         m_settings->setConnectionPriorityLatch(
             m_scaleSkipHigh.triggerKind,
             m_scaleSkipHigh.setTime.toString(Qt::ISODate),
             storedBuild, kBleDetectionEpoch);
-        // INFO: a one-time forward migration succeeding. The line it tells you to
-        // look for next — "Failed to PERSIST" — is the WARN, and it is in
-        // settings_hardware.cpp under the same [Bluetooth][ConnectionPriority] tag, so
-        // the two are now one grep apart rather than in unrelated prefixes.
+        // "Failed to PERSIST" is the WARN, in settings_hardware.cpp under the
+        // same [Bluetooth][ConnectionPriority] tag.
         BT_INFO_TAGGED("ConnectionPriority",
             QStringLiteral("Legacy (pre-epoch) connection-priority "
                   "record honored; stamping detection epoch %1. NO re-detection "
@@ -825,13 +679,9 @@ void BLEManager::setSettings(SettingsHardware* settings)
 
 void BLEManager::latchScaleSkipHighPriority(const QString& triggerKind)
 {
-    // The value type enforces "kind+time set iff latched".
     m_scaleSkipHigh.set(triggerKind);
     m_scaleSkipHighBuildCode = versionCode();  // diagnostic ("classified by N")
-    // Write through so the classification survives restarts. Now EPOCH-scoped:
-    // it persists across all builds sharing kBleDetectionEpoch; versionCode()
-    // is stored only as a diagnostic ("last classified by build N"), no
-    // longer the rehydrate gate.
+    // Write through; EPOCH-scoped, versionCode() is only a diagnostic.
     if (m_settings) {
         m_settings->setConnectionPriorityLatch(
             m_scaleSkipHigh.triggerKind,
@@ -844,13 +694,10 @@ void BLEManager::clearScaleSkipHighPriority()
 {
     const bool wasLatched = m_scaleSkipHigh.latched;
     m_scaleSkipHigh.clear();
-    m_scaleSkipHighBuildCode = 0;  // diagnostic cleared with the latch
-    // D9: clear the persisted record too (idempotent — safe even if the
-    // in-memory latch was already clear).
+    m_scaleSkipHighBuildCode = 0;
+    // D9: clear the persisted record too (idempotent).
     if (m_settings) m_settings->clearConnectionPriorityLatch();
     if (wasLatched) {
-        // INFO: the user asked for this. An operator action succeeding is not a
-        // warning, and its consequences are already stated in the line.
         BT_INFO_TAGGED("ConnectionPriority",
             QStringLiteral("Scale connection-priority skip-HIGH latch CLEARED via "
                "MCP reset — next (re)connect will request HIGH on both links "
@@ -862,24 +709,15 @@ void BLEManager::setBackoffMode(BackoffMode mode)
 {
     const bool changed =
         m_backoffMode.exchange(mode, std::memory_order_relaxed) != mode;
-    // Write through to the (non-build-scoped) persisted store so the choice
-    // survives restarts and build upgrades. Deliberately does NOT touch the
-    // latch: observe overrides the latch at the transport, but the latch
-    // value is preserved so switching back to enforce honours it honestly.
+    // Does NOT touch the latch (see the declaration).
     if (m_settings) m_settings->setCpMode(backoffModeToString(mode));
     if (changed) {
-        // INFO: another operator action succeeding. (The persisted OBSERVE state
-        // stays WARN where it is announced at load — being left in a mode that
-        // takes no action is a standing condition worth flagging; choosing it once
-        // is not.)
         BT_INFO_TAGGED("ConnectionPriority",
             QStringLiteral("Backoff policy mode set to %1 — applies on the next "
                "scale (re)connect (eventually-consistent; the current connection "
                "is not torn down)").arg(backoffModeToString(mode).toUpper()));
     }
 }
-// recordObserveEvent / recentObserveEvents are header-inline (they delegate to
-// the self-locking ObserveEventRing — see blemanager.h).
 
 void BLEManager::requestBluezCacheHint()
 {
@@ -896,10 +734,8 @@ void BLEManager::setDisabled(bool disabled) {
             if (m_scanning) {
                 stopScan();
             }
-            // NOTE: no longer stops m_scaleConnectionTimer or drops the physical
-            // scale. Those belong to the scale, and the DE1 simulator has no
-            // business tearing down a real scale the user is weighing with —
-            // that teardown is now setScaleSimulated's job.
+            // The physical scale is left alone — that teardown is
+            // setScaleSimulated's job.
         }
         de1Debug(QStringLiteral("DE1 BLE operations") + QStringLiteral(" ") + QString("%1").arg((disabled ? "disabled (simulator mode)" : "enabled")));
         emit disabledChanged();
@@ -911,32 +747,20 @@ void BLEManager::setScaleSimulated(bool simulated) {
     m_scaleSimulated = simulated;
     if (m_scaleSimulated) {
         cancelManualWifiValidation();
-        // A simulated scale is taking over the weight stream — stand the real
-        // one down so the two don't both drive weight.
+        // Stand the real scale down so the two don't both drive weight.
         stopScaleConnectionTimer();
         emit disconnectScaleRequested();
     }
     scaleDebug(QStringLiteral("real-scale connects") + QStringLiteral(" ") + QString("%1").arg((simulated ? "blocked (simulated scale active)" : "allowed")));
-    // MUST be emitted on BOTH edges. The rising edge stops the connection timer
-    // and drops the physical scale; nothing restarts either of those, so without
-    // a falling-edge signal for main.cpp to hang a re-arm on, switching the
-    // simulated scale back off leaves the real scale stranded until the app is
-    // restarted or the user rescans — with no indication why. This mirrors
-    // disabledChanged, which main.cpp already uses for exactly this purpose on
-    // the R2 reconnect path.
+    // MUST be emitted on BOTH edges: nothing else restarts what the rising edge
+    // stopped, so main.cpp re-arms the real scale on the falling edge.
     emit scaleSimulatedChanged();
 }
 
 bool BLEManager::isScanning() const {
-    // Composite on purpose: "Scan for Devices" searches BLE, WiFi AND USB, so
-    // the indicator must answer "is the app still looking", not "is the BLE
-    // agent still looking". Reporting only m_scanning made the button revert to
-    // its idle text while WiFi results were still arriving.
-    //
-    // NOTE this is the PROPERTY only. m_scanning stays BLE-agent state and the
-    // internal control flow (restart-if-already-scanning, stopScan guards)
-    // continues to read it directly — those genuinely mean "the BLE agent is
-    // busy" and must not pick up the WiFi/USB meaning.
+    // Composite on purpose: "Scan for Devices" searches BLE, WiFi AND USB.
+    // This is the PROPERTY only; internal control flow reads m_scanning, which
+    // means "the BLE agent is busy".
     return m_scanning
         || (m_wifiDiscovery && (m_wifiDiscovery->isBrowsing() || m_wifiDiscovery->isProbing()))
         || m_usbProbeInFlight;
@@ -982,44 +806,27 @@ void BLEManager::connectToScale(const QString& address) {
 
         scaleInfo(QString("Connecting to %1...").arg(entry.name));
         cancelManualWifiValidation();
-        // If already connected to a different scale, disconnect it first so
-        // the scaleDiscovered/wifiScaleSelected handler can connect to the new one.
+        // So the scaleDiscovered/wifiScaleSelected handler can connect the new one.
         if (m_scaleDevice && m_scaleDevice->isConnected()
                 && address.compare(m_savedScaleAddress, Qt::CaseInsensitive) != 0) {
             emit disconnectScaleRequested();
         }
 
         if (entry.transport == QStringLiteral("usb")) {
-            // USB connect is owned by UsbScaleManager: it creates + opens the
-            // UsbDecentScale and emits its own scaleDiscovered. Don't emit
-            // scaleDiscovered here (no QBluetoothDeviceInfo / factory path).
             emit usbConnectRequested();
         } else if (entry.transport == QStringLiteral("wifi")) {
-            // Arm the connection timer, exactly as connectToWifiScale,
-            // switchToWifiPrimary and tryDirectConnectToScale all do. This is
-            // the ONLY backstop on the tap-a-discovered-scale path: the WiFi
-            // driver treats an unreachable host as transient and returns
-            // without retrying, deferring to the app-level ladder — and that
-            // ladder is started by flowScaleFallback / scaleRetryNeeded, both
-            // of which are emitted by onScaleConnectionTimeout. Without the
-            // timer nothing emits either, so a scale that dropped into
-            // power-save between the scan and the tap fails with no retry, no
-            // dialog and no user-visible trace at all.
+            // The ONLY backstop on this path: the WiFi driver does not retry an
+            // unreachable host, and the app-level ladder starts from
+            // onScaleConnectionTimeout. Without it a scale that went into
+            // power-save between scan and tap fails with no trace at all.
             startScaleConnectionTimer();
-            // Strip the "wifi:" prefix to get the bare hostname.
             setPendingWifiConnect(address.mid(QStringLiteral("wifi:").size()),
                                   entry.resolvedIp, entry.wsPort, entry.wsPath);
-            // resolvedIp lets main.cpp seed DecentScaleWifi's IP cache and skip
-            // Qt's own hostname resolver; wsPort/wsPath are what the scale
-            // advertised over DNS-SD (firmware defaults for a fallback hit).
             emit scaleDiscovered(QBluetoothDeviceInfo{}, entry.type);
         } else {
-            // A first BLE connection can fail before connectedChanged ever fires.
-            // Keep the same timeout/retry path used by saved-scale connections.
-            // Marked manual so a timeout reports failure for THIS pick rather
-            // than entering the saved-WiFi-primary fallback ladder (the two
-            // are unrelated whenever the user is picking a different scale, or
-            // picking BLE for a scale whose saved primary is its WiFi address).
+            // A first BLE connection can fail before connectedChanged fires, so
+            // arm the timeout. Marked manual so a timeout reports failure for
+            // THIS pick rather than entering the saved-WiFi-primary fallback.
             m_manualBleConnect = true;
             if (!m_scaleDevice || !m_scaleDevice->isConnected())
                 startScaleConnectionTimer();
@@ -1031,11 +838,10 @@ void BLEManager::connectToScale(const QString& address) {
 }
 
 void BLEManager::setUsbScaleAvailable(bool available, const QString& name) {
-    // Synthetic USB scale row, mirroring the WiFi entry. Stable address so
-    // it can be the saved primary across plug/unplug and app restarts.
+    // Stable address so it can be the saved primary across plug/unplug and
+    // app restarts.
     const QString kUsbAddress = QStringLiteral("usb:decent");
 
-    // Find any existing USB entry.
     qsizetype existing = -1;
     for (qsizetype i = 0; i < m_scales.size(); ++i) {
         if (m_scales[i].transport == QStringLiteral("usb")) {
@@ -1046,7 +852,6 @@ void BLEManager::setUsbScaleAvailable(bool available, const QString& name) {
 
     if (available) {
         if (existing >= 0) {
-            // Refresh the display name only.
             if (m_scales[existing].name != name) {
                 m_scales[existing].name = name;
                 emit scalesChanged();
@@ -1062,7 +867,7 @@ void BLEManager::setUsbScaleAvailable(bool available, const QString& name) {
         scaleInfo(QString("Found %1 (%2)").arg(entry.name, entry.address));
         emit scalesChanged();
     } else {
-        if (existing < 0) return;  // Nothing to remove.
+        if (existing < 0) return;
         m_scales.removeAt(existing);
         scaleInfo(QStringLiteral("USB scale unplugged"));
         emit scalesChanged();
@@ -1070,22 +875,13 @@ void BLEManager::setUsbScaleAvailable(bool available, const QString& name) {
 }
 
 void BLEManager::probeMdnsForManualEntry() {
-    // Dedicated mDNS probe for the "Add WiFi Scale" dialog. We keep this
-    // separate from m_wifiDiscovery (used by the user-initiated scan / saved-
-    // scale rehydration path), because m_wifiDiscovery's resultFound handler
-    // auto-connects when the discovered hostname matches the saved primary —
-    // we explicitly do NOT want that side effect here.
-    // (This used to add "and no user-initiated scan is in progress". There is
-    // no such condition: maybeAutoConnectBrowsedScale matches on the saved
-    // address alone and fires during user scans too, which is deliberate.) The manual flow's contract is "tell the
-    // user we found a scale and let them choose"; connect happens only when
-    // they tap Use.
+    // Separate from m_wifiDiscovery, whose resultFound handler auto-connects a
+    // match for the saved primary. Here the user is told and connects only by
+    // tapping Use.
     if (!m_manualEntryDiscovery) {
         m_manualEntryDiscovery = new WifiScaleDiscovery(this);
         connect(m_manualEntryDiscovery, &WifiScaleDiscovery::resultFound, this,
                 [this](const WifiScaleResult& result) {
-            // (WifiScaleDiscovery already logged the "mDNS resolved …" detail;
-            // this is the higher-level event for the user reading the log.)
             scaleInfo(QString("Manual-entry mDNS found %1 at %2")
                                .arg(result.hostname, result.address));
             m_manualEntryFoundThisProbe = true;
@@ -1101,10 +897,9 @@ void BLEManager::probeMdnsForManualEntry() {
         });
     }
     m_manualEntryFoundThisProbe = false;
-    // Deliberately the single default name, not the full fallback list the scan
-    // uses: this dialog shows ONE one-tap shortcut, so probing several names
-    // would just make which one appears depend on resolution order. The dialog
-    // is the manual type-an-address path; discovering everything is the scan's job.
+    // Deliberately the single default name, not the scan's fallback list: the
+    // dialog shows ONE shortcut, so several names would make which one appears
+    // depend on resolution order.
     scaleInfo(QStringLiteral("Probing mDNS for hds.local (manual entry)..."));
     m_manualEntryDiscovery->probe(QStringLiteral("hds.local"));
 }
@@ -1114,9 +909,6 @@ void BLEManager::connectToWifiScale(const QString& hostnameOrIp, const QString& 
     if (host.isEmpty()) return;
     LocalNetworkAccess::request(LocalNetworkAccess::Feature::WifiScale);
 
-    // A bare name with no dot is an mDNS hostname missing its suffix — append
-    // ".local" so it resolves (matches the discovery default "hds.local"). IPs
-    // and already-dotted/qualified names pass through unchanged.
     if (!host.contains(QLatin1Char('.')))
         host += QStringLiteral(".local");
 
@@ -1128,47 +920,27 @@ void BLEManager::connectToWifiScale(const QString& hostnameOrIp, const QString& 
     if (m_scaleDevice && m_scaleDevice->isConnected())
         emit disconnectScaleRequested();
 
-    // Arm the connection timer so a wrong/unreachable host is caught by
-    // onScaleConnectionTimeout. WiFi socket errors are otherwise log-only (PR Kulitorum/Decenza#1253),
-    // so without this a bad address fails with NO user feedback. m_manualWifiConnect
-    // makes that timeout report "Not found" directly instead of starting a WiFi→BLE
-    // fallback scan — the user asked for a specific WiFi address, so we don't
-    // silently switch transports. Then take the same emit path as a discovered WiFi
-    // scale (connectToScale's wifi branch), minus the discovered-list lookup: set
-    // the pending hostname and emit scaleDiscovered with the WiFi type. main.cpp
-    // creates the DecentScaleWifi driver, wires the IP-cache callbacks, dials
-    // connectToHost(host), and records it in Known Devices + as primary when the
-    // connect starts (as with any scale connect — not gated on connect success).
+    // The timer catches a wrong host (WiFi socket errors are otherwise log-only,
+    // PR Kulitorum/Decenza#1253); m_manualWifiConnect makes its timeout report
+    // "Not found" instead of falling back to BLE.
     m_manualWifiConnect = true;
     m_wifiFallbackToBleActive = false;
     startScaleConnectionTimer();
     setPendingWifiConnect(host, resolvedIp);
-    // Callers with a fresh mDNS resolution in hand (the "Add WiFi Scale"
-    // dialog's suggested-scale "Use" button) pass it along so main.cpp can
-    // seed the IP cache and skip re-resolving the hostname. A genuinely typed
-    // address (the dialog's text-field submit) passes nothing — resolvedIp
-    // defaults to empty and there's nothing to seed.
     emit scaleDiscovered(QBluetoothDeviceInfo{}, ScaleTypeIds::scaleTypeId(ScaleType::DecentScaleWifi));
 }
 
 void BLEManager::connectToSavedScale() {
-    // Switch the live connection to the current saved primary (the caller sets it
-    // via setSavedScaleAddress immediately before). The Known Devices picker uses
-    // this so selecting a scale actually CONNECTS to it rather than only relabeling
-    // the saved primary. Goes through tryDirectConnectToScale() — the direct-wake
-    // path — so it works even when the chosen scale isn't in the discovered list.
     if (m_savedScaleAddress.isEmpty() || m_savedScaleType.isEmpty()) return;
     if (m_firmwareUpdateActive &&
         !m_savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive) &&
         !m_savedScaleAddress.startsWith(QStringLiteral("usb:"), Qt::CaseInsensitive)) return;
 
-    // USB saved-scale switch: USB needs neither Bluetooth nor a direct-wake. Hand
-    // off to UsbScaleManager (usbConnectRequested) and skip the BLE guards below.
+    // USB needs neither Bluetooth nor a direct-wake.
     if (m_savedScaleAddress.startsWith(QStringLiteral("usb:"), Qt::CaseInsensitive)) {
-        // Bail BEFORE dropping the live scale if the USB scale isn't currently
-        // plugged in: UsbScaleManager::connectToScale() no-ops when nothing is
-        // available, which would otherwise strand the user on FlowScale with no
-        // feedback. The USB entry is present in m_scales only while probe-confirmed.
+        // Bail BEFORE dropping the live scale if the USB scale isn't plugged in
+        // (UsbScaleManager would no-op). The USB entry is in m_scales only
+        // while probe-confirmed.
         const bool usbPresent = std::any_of(m_scales.cbegin(), m_scales.cend(),
             [](const ScaleEntry& e) { return e.transport == QStringLiteral("usb"); });
         if (!usbPresent) {
@@ -1182,32 +954,21 @@ void BLEManager::connectToSavedScale() {
     }
 
     // Bail BEFORE dropping the working scale if the new connect can't proceed —
-    // otherwise we'd disconnect the current scale and tryDirectConnectToScale()
-    // would then silently early-return, leaving the user on FlowScale with no
-    // feedback. (These mirror tryDirectConnectToScale()'s own guards.)
-    // Gated on the SCALE simulator, not the DE1 one. Running the DE1 simulator
-    // means "no machine attached"; it says nothing about whether the user has a
-    // real scale they want to weigh with — and for a WiFi scale there isn't
-    // even a radio in common with the DE1.
+    // otherwise tryDirectConnectToScale() would silently early-return and leave
+    // the user on FlowScale. (These mirror its own guards.) Gated on the SCALE
+    // simulator, not the DE1 one.
     if (m_scaleSimulated) {
         scaleWarn("Scale switch ignored — simulated scale is active");
         return;
     }
-    // The simulator's synthetic entry appears in the Known Devices picker like
-    // any other saved scale, so the user can select it — but it is not a
-    // dialable address and tryDirectConnectToScale below refuses it. Without
-    // this bail we would emit disconnectScaleRequested first and drop a working
-    // real scale to connect nothing, which is exactly the failure the comment
-    // above says these guards exist to prevent.
+    // The simulator's synthetic entry is selectable in the picker but not
+    // dialable.
     if (savedScaleIsSimulated()) {
         scaleWarn("Scale switch ignored — that entry is the simulator's "
                        "synthetic scale, not a real device");
         return;
     }
-    // BLE only. A WiFi saved scale reaches the LAN over the network and needs no
-    // Bluetooth adapter — gating it here would refuse a WiFi scale with a
-    // misleading "Bluetooth is powered off" dialog whenever the user had BT off.
-    // (USB already returned above; anything still here is either wifi: or BLE.)
+    // BLE only: a WiFi scale needs no Bluetooth adapter.
     if (!m_savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive)
         && !isBluetoothAvailable()) {
         scaleWarn("Cannot switch scale — Bluetooth is powered off");
@@ -1220,13 +981,12 @@ void BLEManager::connectToSavedScale() {
     // doesn't flash "Not found" during the new connect (mirrors scanForDevices()).
     m_scaleConnectionFailed = false;
     m_flowScaleFallbackEmitted = false;
-    resetRepeatFailureBudget();  // ...and let this attempt's failure be loud
+    resetRepeatFailureBudget();
     emit scaleConnectionFailedChanged();
 
-    // Drop the currently-connected scale (if any) so the new primary can take over.
-    // main.cpp's disconnectScaleRequested handler runs synchronously (same-thread
-    // direct connection) and clears m_scaleDevice, so tryDirectConnectToScale()'s
-    // "already connected" guard won't block the new dial.
+    // main.cpp's disconnectScaleRequested handler runs synchronously and clears
+    // m_scaleDevice, so tryDirectConnectToScale()'s "already connected" guard
+    // won't block the new dial.
     if (m_scaleDevice && m_scaleDevice->isConnected()) {
         scaleInfo(QString("Switching scale to %1")
                            .arg(m_savedScaleName.isEmpty() ? m_savedScaleAddress : m_savedScaleName));
@@ -1255,15 +1015,10 @@ void BLEManager::startScan() {
 
     if (!isBluetoothAvailable()) {
         BT_INFO_TAGGED("BLEManager", QStringLiteral("Scan request ignored (Bluetooth is powered off)"));
-        // Callers (tryDirectConnectToRefractometer, scanForDevices) set the
-        // scan flags before calling here on the assumption a scan will run.
-        // A scan that never starts must not leave them latched — they are
-        // only cleared by scan finished/error/stop, none of which will fire.
         clearScanRequestFlags();
         return;
     }
 
-    // Check and request Bluetooth permission on Android
     requestBluetoothPermission();
 }
 
@@ -1274,33 +1029,22 @@ void BLEManager::clearScanRequestFlags() {
 
 void BLEManager::requestBluetoothPermission() {
 #if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
-    // No "Checking permissions..." line here, deliberately. These lines have
-    // never appeared in a log before this change, so each one had to justify
-    // itself rather than just being promoted: this one said nothing the next
-    // line does not — a request, a denial, or the scan starting.
-
 #ifdef Q_OS_ANDROID
-    // First check/request location permission (required for BLE scanning on Android)
     QLocationPermission locationPermission;
     locationPermission.setAccuracy(QLocationPermission::Precise);
 
     if (qApp->checkPermission(locationPermission) == Qt::PermissionStatus::Undetermined) {
-        // INFO: a system dialog is about to appear and what happens next is the
-        // user's answer, so this is the one line that explains a gap in the log.
-        // Says WHY the permission is wanted — that is the part nobody knows, and
-        // the part that generates the support question.
+        // INFO: explains the gap while the system dialog waits on the user.
         de1Info(QStringLiteral("Requesting location permission — Android requires it to scan "
                                "for BLE devices"));
         PermissionRequests::request(locationPermission, this, [this](const QPermission& permission) {
             if (permission.status() == Qt::PermissionStatus::Granted) {
-                // DEBUG: granted is the non-event. "Scanning for devices..."
-                // follows within milliseconds and says it louder.
                 de1Debug(QStringLiteral("Location permission granted"));
-                requestBluetoothPermission();  // Continue with Bluetooth permission
+                requestBluetoothPermission();
             } else {
                 de1Warn(QStringLiteral("Location permission DENIED — BLE scanning cannot work "
                                        "until it is granted in Android Settings"));
-                clearScanRequestFlags();  // No scan will start; don't latch the request flags
+                clearScanRequestFlags();
                 emit permissionDenied(true, translateUiString("ble.error.locationPermissionDeniedForBluetooth",
                     "Location permission denied - required for Bluetooth scanning"));
             }
@@ -1309,14 +1053,13 @@ void BLEManager::requestBluetoothPermission() {
     } else if (qApp->checkPermission(locationPermission) == Qt::PermissionStatus::Denied) {
         de1Warn(QStringLiteral("Location permission DENIED — BLE scanning cannot work until it "
                                "is granted in Android Settings"));
-        clearScanRequestFlags();  // No scan will start; don't latch the request flags
+        clearScanRequestFlags();
         emit permissionDenied(true, translateUiString("ble.error.locationPermissionRequired",
             "Location permission required. Please enable in Settings."));
         return;
     }
 #endif
 
-    // Check Bluetooth permission (required on both Android and iOS)
     QBluetoothPermission bluetoothPermission;
     bluetoothPermission.setCommunicationModes(QBluetoothPermission::Access);
 
@@ -1325,30 +1068,18 @@ void BLEManager::requestBluetoothPermission() {
         de1Info(QStringLiteral("Requesting Bluetooth permission — needed to reach the DE1"));
         PermissionRequests::request(bluetoothPermission, this, [this](const QPermission& permission) {
             if (permission.status() == Qt::PermissionStatus::Granted) {
-                // This line is back at INFO, and the reason is a mistake worth
-                // recording. It was deleted as a non-event on the grounds that
-                // "Scanning for devices..." follows within milliseconds and
-                // proves it — and then the very next commit demoted THAT line to
-                // DEBUG for overclaiming the [DE1] marker on a shared scan. The
-                // cited evidence disappeared, which left the INFO+ log stopping
-                // dead right after "Requesting Bluetooth permission", making
-                // three states indistinguishable: granted-and-scanning, dialog
-                // still waiting on the user, and wedged in this callback. The
-                // retained "Requesting" line only works as a signal if a GRANT
-                // does not also end the log.
+                // INFO: "Scanning for devices..." is DEBUG, so without this an
+                // INFO+ log cannot tell granted from a dialog still waiting.
                 de1Info(QStringLiteral("Bluetooth permission granted"));
-                // isBluetoothAvailable() now switches from the Undetermined bypass
-                // to the real hostMode() check. Notify QML bindings so any "Bluetooth
-                // unavailable" UI re-evaluates immediately.
+                // isBluetoothAvailable() leaves the Undetermined bypass.
                 emit bluetoothAvailableChanged();
                 doStartScan();
             } else {
                 de1Warn(QStringLiteral("Bluetooth permission DENIED — no device can be reached "
                                        "until it is granted in system Settings"));
-                // Transition Undetermined → Denied also flips isBluetoothAvailable()
-                // from true to false (via the hostMode() fall-through).
+                // Undetermined → Denied flips isBluetoothAvailable() to false.
                 emit bluetoothAvailableChanged();
-                clearScanRequestFlags();  // No scan will start; don't latch the request flags
+                clearScanRequestFlags();
                 emit permissionDenied(false, translateUiString("ble.error.bluetoothPermissionDenied",
                     "Bluetooth permission denied"));
             }
@@ -1357,14 +1088,11 @@ void BLEManager::requestBluetoothPermission() {
     case Qt::PermissionStatus::Denied:
         de1Warn(QStringLiteral("Bluetooth permission DENIED — no device can be reached until it "
                                "is granted in system Settings"));
-        clearScanRequestFlags();  // No scan will start; don't latch the request flags
+        clearScanRequestFlags();
         emit permissionDenied(false, translateUiString("ble.error.bluetoothPermissionRequired",
             "Bluetooth permission required. Please enable in Settings."));
         return;
     case Qt::PermissionStatus::Granted:
-        // Nothing to say here: this is the already-granted steady state, reached
-        // on every scan after the first, and it has no prompt to explain. The
-        // grant EDGE is what gets an INFO, in the callback above.
         break;
     }
 #endif
@@ -1376,17 +1104,13 @@ void BLEManager::doStartScan() {
         clearScanRequestFlags();
         return;
     }
-    // Always clear the DE1 device list for a fresh scan
     m_de1Devices.clear();
     emit devicesChanged();
-    // Only clear scales/refractometers when the user explicitly asked to scan for them;
-    // a DE1-only scan must not wipe the discovered scale list.
+    // A DE1-only scan must not wipe the discovered scale list.
     if (m_scanningForScales) {
-        // Clear only BLE-discovered scale entries. WiFi entries come from a
-        // separate mDNS path and shouldn't be wiped by an unrelated scan
-        // cycle — notably the periodic refractometer auto-reconnect tick,
-        // which calls startScan() every ~30 s and would otherwise erase a
-        // freshly-discovered WiFi-scale row before the user can tap it.
+        // Clear only BLE entries: the refractometer reconnect tick calls
+        // startScan() every ~30 s and would otherwise erase a fresh WiFi row
+        // before the user can tap it.
         for (qsizetype i = m_scales.size() - 1; i >= 0; --i) {
             if (m_scales[i].transport == QStringLiteral("ble")) {
                 m_scales.removeAt(i);
@@ -1400,23 +1124,14 @@ void BLEManager::doStartScan() {
     if (m_refractometerHunt && !isRefractometerConnected())
         ++m_refractometerHuntScanRequests;
     emit scanningChanged();
-    emit scanStarted();  // Notify that scan has actually started
-    // [Bluetooth] and DEBUG, and the live log is why. One BLE scan serves the DE1, the
-    // scales and the refractometers, so bracketing it under [DE1] claimed the app
-    // went looking for the machine when usually it did not: a real session showed
-    // "[DE1] Scanning for devices..." followed 207 ms later by "[DE1] Scan
-    // stopped", which reads in a [DE1] filter as "looked for the machine, gave
-    // up" — while the [Scale] lines in between show the scan was a WiFi-to-BLE
-    // scale fallback that found its scale and stopped. The machine's story is
-    // "Found DE1:" below, which is unambiguous; the scan itself belongs to the
-    // radio.
-    //
-    // Collapsed: a reconnect ladder or an open review page repeats this line
-    // every ~7.5 s for as long as the device stays missing. See m_scanCycleLog.
+    emit scanStarted();
+    // [Bluetooth], not [DE1]: one scan serves the DE1, scales and
+    // refractometers. Under [DE1], a scale fallback that stopped 207 ms later
+    // read as "looked for the machine, gave up". Collapsed, as it repeats every
+    // ~7.5 s while a device is missing: see m_scanCycleLog.
     logScanCycle(m_scanCycleLog, QLatin1String(kKeyScanning), scanningText(),
                  ScanLogSink::Bluetooth);
 
-    // Scan for BLE devices only
     ensureDiscoveryAgent();
     m_discoveryAgent->start(QBluetoothDeviceDiscoveryAgent::LowEnergyMethod);
 }
@@ -1443,50 +1158,28 @@ void BLEManager::flushScanCycle(LogCollapse& collapse, const QString& key,
                                 const QString& text, ScanLogSink sink) {
     const LogCollapse::Collapsed collapsed =
         collapse.flush(key, QDateTime::currentMSecsSinceEpoch());
-    // Nothing was suppressed → the run was a single line that already spoke, and
-    // a bare repeat of it would be a second line saying less than the first.
+    // Nothing suppressed → the run was a single line that already spoke.
     if (collapsed.suppressed > 0)
         scanCycleDebug(sink, text + LogCollapse::suffix(collapsed));
 }
 
 void BLEManager::stopScan() {
-    // BLE ONLY — deliberately does NOT stop the WiFi browse.
+    // BLE ONLY — deliberately does NOT stop the WiFi browse. stopScan() runs
+    // whenever something merely happens during a scan (the saved primary
+    // auto-connected, the DE1 found, a USB transport arriving). The BLE agent
+    // typically finds the saved scale 1-2 s into a 15 s browse, so stopping the
+    // browse here would hide exactly the scales only a browse can find
+    // (renamed ones, invisible to the hds/hds-2/hds-3 A-record fallback).
     //
-    // An earlier version called stopBrowse() here, which silently defeated the
-    // feature. stopScan() is called whenever something merely *happens* during
-    // a scan: the saved primary being rediscovered and auto-connected
-    // (main.cpp), the DE1 being found, a USB DE1 transport arriving. The BLE
-    // agent typically finds the saved scale 1-2 s into a 15 s browse, so the
-    // browse was being killed almost immediately — and the scales that only a
-    // browse can find (renamed ones, invisible to the hds/hds-2/hds-3 A-record
-    // fallback) are exactly the ones that then never appeared. The whole point
-    // of this feature, silently undone by an unrelated auto-connect.
-    //
-    // A browse ends on its own deadline, or when a new scan supersedes it
-    // (browse() calls stopBrowse() first), or at teardown
-    // (~WifiScaleDiscovery). Leaving `scanning` true until it does is correct:
-    // WiFi discovery genuinely is still running.
+    // A browse ends on its own deadline, when a new scan supersedes it, or at
+    // teardown; `scanning` stays true until then.
     if (!m_scanning) return;
 
     btDebug(QStringLiteral("Scan stopped (superseded, or torn down)"));
 
-    // Run end for the scan-cycle collapse, and the reason it is HERE: this
-    // function is called when the burst's reason for existing goes away — the
-    // saved primary rediscovered and auto-connected, the DE1 found, a USB
-    // transport arriving. Flushing after the "Scan stopped" line above puts the
-    // tally where a reader is already looking to find out how long the app
-    // spent trying.
-    //
-    // Each key flushes to its OWN subsystem rather than through flushAll(),
-    // which would hand back a list this function then has to route by key
-    // string. Three named flushes cost three lines and cannot mis-route; the
-    // alternative stamps a [Scale] tally onto a [DE1] line the first time
-    // someone adds a key, which is the overclaim this file's tier comments
-    // exist to prevent.
-    //
-    // The hunt chain is deliberately NOT flushed here — its run is bounded by
-    // the review page, not by any one scan stopping, and stopScan() fires
-    // repeatedly inside a live hunt.
+    // Named flushes per key, not flushAll(), so a tally cannot be routed to the
+    // wrong subsystem. The hunt chain is NOT flushed
+    // here — stopScan() fires repeatedly inside a live hunt.
     flushScanCycle(m_scanCycleLog, QLatin1String(kKeyScanning), scanningText(),
                    ScanLogSink::Bluetooth);
     flushScanCycle(m_scanCycleLog, QLatin1String(kKeyScanDone), scanDoneText(),
@@ -1520,7 +1213,6 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
         // Before the duplicate check: a repeat sighting still proves the
         // machine is powered and in range.
         m_de1AdvertisedSinceLastAttempt = true;
-        // Avoid duplicates
         for (const auto& existing : m_de1Devices) {
             if (getDeviceIdentifier(existing) == getDeviceIdentifier(device)) {
                 return;
@@ -1534,13 +1226,9 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
         return;
     }
 
-    // PORTAL's service-UUID match is exact; the name-substring fallback in
-    // isPortal() is not, so it only wins once the refractometer/scale name
-    // heuristics have ruled the device out — otherwise a scale or
-    // refractometer whose advertised name happens to contain "portal" would
-    // never reach classification below. Ruling those out costs nothing here
-    // (no side effects) whether or not a scan is user-initiated, so PORTAL
-    // discovery still runs unconditionally of m_scanningForScales.
+    // PORTAL's service-UUID match is exact; isPortal()'s name-substring
+    // fallback is not, so it only wins once the refractometer/scale heuristics
+    // have ruled the device out. Runs regardless of m_scanningForScales.
     const bool isPortalByUuid = device.serviceUuids().contains(QBluetoothUuid(BelkaPortalProtocol::ServiceUuid));
     const bool couldBeOtherSensor = isRefractometerName(device.name())
         || !getScaleType(device).isEmpty();
@@ -1549,22 +1237,16 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
         return;
     }
 
-    // Only look for scales/refractometers if user requested it or we're looking for saved device
     if (!m_scanningForScales) {
         return;
     }
 
-    // Check if it's a refractometer BEFORE scale detection (prevents misclassification
-    // — every DiFluid refractometer name overlaps with broad scale name heuristics).
+    // Before scale detection: every DiFluid refractometer name overlaps the broad
+    // scale name heuristics.
     if (isRefractometerName(device.name())) {
-        // Avoid duplicates
         for (const auto& existing : m_refractometerDevices) {
             if (getDeviceIdentifier(existing) == getDeviceIdentifier(device)) {
-                // No log here: onDeviceDiscovered fires on every BLE
-                // advertisement (~100-500 ms); the device is already logged
-                // once on first discovery below. Logging here would flood the
-                // diagnostic timeline this instrumentation exists to keep
-                // readable.
+                // No log: this fires on every advertisement (~100-500 ms).
                 return;
             }
         }
@@ -1572,13 +1254,8 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
         emit refractometersChanged();
         const bool savedMatch = !m_savedRefractometerAddress.isEmpty()
             && deviceIdentifiersMatch(device, m_savedRefractometerAddress);
-        // One line for one event, carrying the DECISION as well as the find.
-        // There were three here: a bare `qDebug() << "[BLE] Found
-        // refractometer:"`, this INFO saying the same thing in different words,
-        // and a "[R2-diag] R2 advert …" dump that held the only part a reader
-        // actually needs — whether this device is about to be connected or was
-        // merely listed. Discovery without that verdict does not explain why a
-        // saved refractometer showed up in the log and then nothing happened.
+        // Carries the DECISION as well as the find, so a saved refractometer
+        // that appears and then does nothing is explained.
         refractometerInfo(QStringLiteral("Found refractometer: %1 (%2) — %3")
             .arg(device.name(), getDeviceIdentifier(device),
                  savedMatch ? QStringLiteral("saved device, connecting")
@@ -1586,7 +1263,6 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
                                    ? QStringLiteral("listed for the user's scan, no auto-connect")
                                    : QStringLiteral("not the saved device, no auto-connect"))));
 
-        // Auto-connect if this is our saved refractometer
         if (savedMatch) {
             emit refractometerDiscovered(device);
         } else if (m_userInitiatedScaleScan) {
@@ -1595,10 +1271,8 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
         return;
     }
 
-    // Check if it's a scale
     QString scaleType = getScaleType(device);
     if (!scaleType.isEmpty()) {
-        // Avoid duplicates
         const QString deviceId = getDeviceIdentifier(device);
         for (const auto& entry : m_scales) {
             if (entry.transport == QStringLiteral("ble") && entry.address == deviceId) {
@@ -1613,10 +1287,6 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
         entry.address = deviceId;
         m_scales.append(entry);
         emit scalesChanged();
-        // The unmarked `qDebug() << "[BLE] Found scale:"` twin of this line is
-        // gone: same event, different words, and only one of the two carried a
-        // marker, so a [Scale] search returned half the pair and a reader had no
-        // way to know the other half existed.
         scaleInfo(QString("Found %1: %2 (%3)").arg(scaleType).arg(device.name()).arg(getDeviceIdentifier(device)));
 
         // Discovery is not connection success. Keep the direct-attempt deadline
@@ -1633,13 +1303,10 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
             m_scaleDirectAbortTimer->stop();
         }
 
-        // WiFi-to-BLE fallback: when the saved scale is a WiFi address but
-        // we've timed out reaching it, accept a matching-family (Decent) BLE
-        // scale as a substitute, but only one in the user's saved list. A
-        // scale never connected, or forgotten, is not taken: it may be someone
-        // else's, and connecting it would save it again. This is the only path
-        // that intentionally violates the #440 "primary-only auto-reconnect"
-        // guarantee.
+        // WiFi-to-BLE fallback: accept a Decent BLE scale as a substitute, but
+        // only one in the user's saved list (another may be someone else's, and
+        // connecting it would save it). The only path that intentionally
+        // violates the #440 "primary-only auto-reconnect" guarantee.
         const bool isFallbackFamily = m_wifiFallbackToBleActive
             && m_savedScaleType == ScaleTypeIds::scaleTypeId(ScaleType::DecentScaleWifi)
             && scaleType == QStringLiteral("decent");
@@ -1655,41 +1322,21 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
             return;
         }
 
-        // Auto-connect rules (BLE path — WiFi has its own handler in
-        // the WifiScaleDiscovery::resultFound lambda further down):
-        //   • Saved BLE primary → always auto-connect (even on user-initiated
-        //     scans). The user's "Scan" tap when their scale is offline is
-        //     itself a "please reconnect" — the original "don't hijack the
-        //     user's pick" concern doesn't apply when the found scale IS what
-        //     they previously chose as primary. The companion "don't silently
-        //     re-save a forgotten scale via addKnownScale()" concern is also
-        //     inert here: the scale is already saved, so the re-save is a
-        //     no-op against the same record. This restores the natural "scan
-        //     got my scale back" flow that was previously only reachable via
-        //     an awkward BT-then-WiFi switch dance.
-        //
-        //     Note: this rule only fires for BLE primaries. When the saved
-        //     primary is `wifi:hostname`, deviceIdentifiersMatch can never
-        //     return true here (BLE devices don't carry hostnames), so a
-        //     WiFi-primary user scanning while looking at BLE devices falls
-        //     through to the list-only branch. The WiFi handler below mirrors
-        //     this rule for the WiFi-primary case.
-        //   • WiFi→BLE fallback candidate → auto-connect (the #440-violating
-        //     "accept a saved Decent BLE scale as a substitute" path, above).
-        //   • Anything else during a user-initiated scan → list only, don't
-        //     hijack the user's pick. The user explicitly selects via the UI
-        //     (connectToScale()).
-        //   • Anything else in a background scan → ignore (no auto-connect to
-        //     non-primaries — #440 — and don't silently re-save a scale the
-        //     user just forgot via the scaleDiscovered handler's
-        //     addKnownScale()/setPrimaryScale()).
+        // Auto-connect rules (BLE path; maybeAutoConnectBrowsedScale mirrors
+        // the first for a WiFi primary):
+        //   • Saved BLE primary → always auto-connect, even on user-initiated
+        //     scans: a "Scan" tap while the scale is offline is itself a
+        //     "please reconnect", and the re-save is a no-op on the same record.
+        //   • WiFi→BLE fallback candidate → auto-connect (above).
+        //   • Anything else during a user-initiated scan → list only; the user
+        //     selects via connectToScale().
+        //   • Anything else in a background scan → ignore (#440), and don't
+        //     silently re-save a scale the user just forgot.
         const bool matchesSaved = !m_savedScaleAddress.isEmpty()
             && deviceIdentifiersMatch(device, m_savedScaleAddress);
 
         if (!isFallbackCandidate && !matchesSaved) {
             if (m_userInitiatedScaleScan) {
-                // User is choosing — leave the discovered scale in the list
-                // for explicit selection. (Appended to m_scales above.)
                 return;
             }
             if (m_savedScaleAddress.isEmpty()) {
@@ -1706,12 +1353,10 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
                            .arg(device.name(), getDeviceIdentifier(device)));
         }
 
-        // Scan-based auto-connects need the same deadline as manual selection.
-        // Guarded by scaleConnecting(): doStartScan() clears m_scales on every
-        // scan-cycle restart, so the saved scale re-enters this branch on each
-        // ~15 s cycle it keeps advertising without connecting. Without the
-        // guard, every cycle would push the deadline out by a fresh 20 s and
-        // the overall connection-attempt budget would never expire.
+        // Guarded by scaleConnecting(): doStartScan() clears m_scales each
+        // cycle, so the saved scale re-enters here every ~15 s while it
+        // advertises without connecting, and would push the 20 s deadline out
+        // forever.
         if ((!m_scaleDevice || !m_scaleDevice->isConnected()) && !scaleConnecting())
             startScaleConnectionTimer();
         emit scaleDiscovered(device, scaleType);
@@ -1719,74 +1364,31 @@ void BLEManager::onDeviceDiscovered(const QBluetoothDeviceInfo& device) {
 }
 
 void BLEManager::onScanFinished() {
-    // No line for the flag reset. It was "[R2-diag] scan cycle finished —
-    // clearing scanning/scanningForScales/userInitiated flags", which announced
-    // the same event as the two marked "Scan complete" lines below it in words
-    // that named three private members — and it claimed the refractometer's
-    // debug prefix for a scan cycle shared by the DE1, the scales and the
-    // refractometer. Same overclaim the [DE1] scan lines had.
-    // Captured before the flags are cleared: the tier of the completion line
-    // depends on who asked for the scan, and by the time it is logged nothing
-    // remembers.
+    // Captured before the flags are cleared: the completion line's tier
+    // depends on who asked for the scan.
     const bool wasUserInitiated = m_userInitiatedScaleScan;
     m_scanning = false;
     m_scanningForScales = false;
     m_userInitiatedScaleScan = false;
 
-    // [Bluetooth] DEBUG, as with "Scanning for devices..." above.
-    // Collapsed for the same reason as its "Scanning for devices..." partner —
-    // see m_scanCycleLog. The pair is what makes a burst 16 lines/min.
+    // Collapsed — see m_scanCycleLog.
     logScanCycle(m_scanCycleLog, QLatin1String(kKeyScanDone), scanDoneText(),
                  ScanLogSink::Bluetooth);
 
-    // On the scale side, INFO only when the USER started this scan. Flat INFO was
-    // wrong in both directions and the view showed it: `Scan complete` arrived
-    // with no matching start, over and over, from nothing the user did.
-    //
-    // The completion has an INFO-worthy partner in exactly one case.
-    // scanForDevices() is the only place "Starting device scan..." is logged, and
-    // it is the only user-initiated entry point. Every OTHER scan — the reconnect
-    // ladder, the refractometer hunt chaining cycles back-to-back for as long as
-    // the review page is open, startup, resume, screensaver exit — reaches the
-    // agent through startScan() directly and announces nothing, so its completion
-    // was an unpaired line appearing from nowhere. Reading it as "the app just
-    // finished looking for my scale" was reasonable and usually wrong.
-    //
-    // Gated on m_userInitiatedScaleScan rather than m_scanningForScales, which
-    // looks like the right flag and is not: the refractometer hunt sets it too, so
-    // it means "this cycle also processes scale/refractometer adverts", not "a
-    // human asked". Gating on it would have kept the worst case — an endless
-    // chain of INFO pairs while the review page sits open.
+    // On the scale side, INFO only when the USER started this scan: only
+    // scanForDevices() logs a matching "Starting device scan...", and every
+    // other scan's completion would be an unpaired line from nowhere. Gated on
+    // m_userInitiatedScaleScan, NOT m_scanningForScales — the refractometer
+    // hunt sets that too, which would chain INFO pairs while the review page
+    // sits open. Not collapsed: a single cycle the user is watching for.
     if (wasUserInitiated) {
-        // NOT collapsed. A user-initiated scan is a single cycle the user asked
-        // for and is watching for, so it has no run to collapse and its line
-        // must appear every time — the tier gate above is what already keeps
-        // this rare.
         scaleInfo(QStringLiteral("Scan complete"));
     }
-    // A background scan's completion is the [Bluetooth] line above; a second
-    // "Scan complete (background)" under [Scale] reported the same event twice.
 
-    // State the DE1's OUTCOME, because nothing else did. With the scan-lifecycle
-    // lines at DEBUG and "Found DE1:" only firing on success, a machine that was
-    // expected and never appeared left ZERO [DE1] lines at INFO or above for the
-    // whole session — so "the app can't find my machine" was indistinguishable in
-    // the log from "the app never looked". The DE1 has no counterpart to the
-    // scale's "connection timeout — not found" anywhere, at any tier.
-    //
-    // Gated on a machine actually being expected: with no saved DE1 and no
-    // discovery, there is nothing to report. One line per cycle.
-    //
-    // NOT in simulator mode, and that gate is not a nicety — without it this line
-    // was a pure false alarm, seen on screen in a running sim session: "Scan
-    // finished with no DE1 found (saved machine E5:5A:… did not appear)" at WARN,
-    // while the status read "Simulated". The machine is absent because the user
-    // replaced it with a simulator. Scale scanning stays enabled in simulator mode
-    // on purpose (scanForDevices' note: real scales tested against a simulated
-    // DE1), so scans DO complete here with no DE1 — which is the configuration
-    // working, not a fault. Warning about it three times per the repeat budget and
-    // then falling to DEBUG is exactly the cry-wolf pattern this change exists to
-    // end, aimed at the one user who cannot act on it.
+    // State the DE1's OUTCOME: otherwise a machine that never appeared leaves
+    // ZERO [DE1] lines at INFO+ for the session, indistinguishable from "never
+    // looked". NOT in simulator mode, where scale scans complete with no DE1 by
+    // design and this would be a pure false alarm.
     if (!m_disabled && !m_de1Connected && m_de1Devices.isEmpty()
         && !m_savedDE1Address.isEmpty()) {
         de1RepeatFailure(QStringLiteral("Scan finished with no DE1 found (saved machine %1 "
@@ -1796,23 +1398,14 @@ void BLEManager::onScanFinished() {
     emit scanningChanged();
 
     // Hunt mode (post-shot review page): restart the scan back-to-back so a
-    // refractometer powered on at an arbitrary moment is seen within one scan
-    // cycle instead of waiting out the background reconnect tick's dead window.
-    // Scan-finished is the continuation event — no polling timer. Deliberately
-    // not restarted from onScanError: the background tick recovers from errors.
-    // Not gated on m_disabled: that is the DE1 simulator, and a real refractometer is
-    // hunted against it the way scanForDevices() lets a manual scan find one.
+    // refractometer powered on at any moment is seen within one cycle.
+    // Scan-finished is the continuation event — no polling timer. Not
+    // restarted from onScanError: the background tick recovers from errors.
+    // Not gated on m_disabled (the DE1 simulator).
     if (m_refractometerHunt && !m_savedRefractometerAddress.isEmpty()
         && !isRefractometerConnected() && isBluetoothAvailable()) {
-        // DEBUG, not INFO: this fires once per scan cycle for as long as the
-        // review page is open with the refractometer absent, so at INFO it would
-        // be the dominant line in the view. The hunt turning on and off is the
-        // user-facing fact, and setRefractometerHunt() states that at INFO.
-        // ...and collapsed, because "for as long as the review page is open"
-        // is the worst case in the file: the chain has no backoff, so this is
-        // one line per cycle for however long the page stays open with the
-        // refractometer absent. Its run is bounded by setRefractometerHunt(),
-        // which flushes m_huntChainLog on both edges.
+        // DEBUG and collapsed: once per cycle, with no backoff, for as long as
+        // the page is open. setRefractometerHunt() states on/off at INFO.
         logScanCycle(m_huntChainLog, QLatin1String(kKeyHuntChain), huntChainText(),
                      ScanLogSink::Refractometer);
         m_scanningForScales = true;
@@ -1826,7 +1419,7 @@ void BLEManager::onScanError(QBluetoothDeviceDiscoveryAgent::Error error) {
     std::optional<bool> permissionIsLocation;
     switch (error) {
         case QBluetoothDeviceDiscoveryAgent::NoError:
-            return;  // No error, nothing to do
+            return;
         case QBluetoothDeviceDiscoveryAgent::PoweredOffError:
             errorMsg = translateUiString("ble.error.bluetoothPoweredOff", "Bluetooth is powered off");
             break;
@@ -1847,25 +1440,12 @@ void BLEManager::onScanError(QBluetoothDeviceDiscoveryAgent::Error error) {
             permissionIsLocation = true;
             break;
         case QBluetoothDeviceDiscoveryAgent::MissingPermissionsError:
-            // On macOS Tahoe + Qt 6.11, MissingPermissionsError fires
-            // transiently after app-resume even when the user's Bluetooth
-            // permission is still granted — CoreBluetooth's permission state
-            // takes a moment to re-establish post-suspend. If BLE has been
-            // working this session, treat the error as a transient hiccup:
-            // log it, suppress the popup, let the next scan tick retry.
+            // See m_anyBleSuccessThisSession: after BLE has worked this
+            // session, suppress the popup and let the next scan tick retry.
             if (m_anyBleSuccessThisSession) {
-                // Through scaleRepeatFailure, not a flat scaleDebug. The comment
-                // above is right that this is USUALLY a transient post-resume
-                // hiccup — but m_anyBleSuccessThisSession latches true for the
-                // rest of the session, so if the user revokes Bluetooth/Location
-                // permission mid-session, or CoreBluetooth wedges non-transiently,
-                // every subsequent scan takes this branch forever at a tier the
-                // view never shows. A "transient hiccup" that repeats indefinitely
-                // is no longer transient, and this is exactly the shape
-                // scaleRepeatFailure exists for: warn on the first few, then drop
-                // to DEBUG once the ladder has proven it isn't going away, so a
-                // permanent denial still surfaces instead of vanishing at DEBUG
-                // for the rest of the session.
+                // Through scaleRepeatFailure: the flag latches for the session,
+                // so a mid-session revocation would otherwise take this branch
+                // forever at a tier the view never shows.
                 scaleRepeatFailure(QStringLiteral(
                     "Bluetooth scan MissingPermissionsError (permission was OK "
                     "earlier this session — a repeat suggests it no longer is, "
@@ -1874,10 +1454,8 @@ void BLEManager::onScanError(QBluetoothDeviceDiscoveryAgent::Error error) {
                 m_scanningForScales = false;
                 m_userInitiatedScaleScan = false;
                 emit scanningChanged();
-                return;  // Skip the user-visible errorOccurred path
+                return;
             }
-            // BLE has NEVER worked this session — could be a real permission
-            // denial. Fall through to the normal popup.
             errorMsg = translateUiString("ble.error.bluetoothPermissionDeniedSettings",
                 "Bluetooth permission denied. Please allow Bluetooth access in Settings.");
             permissionIsLocation = false;
@@ -1887,20 +1465,14 @@ void BLEManager::onScanError(QBluetoothDeviceDiscoveryAgent::Error error) {
                 "Bluetooth error (code %1)").arg(static_cast<int>(error));
             break;
     }
-    // One wording, both subsystems: a scan error affects the machine and the
-    // scale equally, and this used to say it three times in two phrasings.
+    // One wording, both subsystems: a scan error affects both equally.
     const QString scanErrorLine = QStringLiteral("Scan error: %1 (code %2)")
                                       .arg(errorMsg)
                                       .arg(static_cast<int>(error));
     de1Warn(scanErrorLine);
     scaleWarn(scanErrorLine);
-    // Debounce the user-visible popup: scan errors from the refractometer/
-    // scale auto-reconnect cycle would otherwise re-fire the same error toast
-    // every ~30 s (e.g. macOS Tahoe sometimes returns MissingPermissionsError
-    // for QBluetoothDeviceDiscoveryAgent after sleep/wake — the user shouldn't
-    // see the same dialog 20+ times in a row). Pop it once per distinct error
-    // message; reset when something successfully connects (handled in
-    // onScaleConnectedChanged + the DE1 connect path).
+    // Debounced (see m_lastScanErrorShown): the reconnect cycle would re-fire
+    // the same popup every ~30 s.
     if (errorMsg != m_lastScanErrorShown) {
         m_lastScanErrorShown = errorMsg;
         if (permissionIsLocation)
@@ -1911,24 +1483,20 @@ void BLEManager::onScanError(QBluetoothDeviceDiscoveryAgent::Error error) {
     m_scanning = false;
     m_scanningForScales = false;
     m_userInitiatedScaleScan = false;
-    // Clear any in-flight WiFi-to-BLE fallback — the scan that was supposed
-    // to find a substitute BLE Decent scale just errored out, so the fallback
-    // attempt is over. Leaving the flag armed would silently demote the
-    // user's NEXT scale pick (BLE candidate would be classified as a
-    // "temporary fallback connect" by main.cpp).
+    // The fallback scan errored, so the fallback is over. Left armed, main.cpp
+    // would treat the user's NEXT BLE pick as a temporary fallback connect.
     m_wifiFallbackToBleActive = false;
     emit scanningChanged();
 }
 
 bool BLEManager::isDE1Device(const QBluetoothDeviceInfo& device) const {
-    // Check by name - "DE1" is the standard prefix, "BENGLE" is used for developer/debug units
+    // "BENGLE" is a developer/debug unit.
     QString name = device.name();
     if (name.startsWith("DE1", Qt::CaseInsensitive) ||
         name.startsWith("BENGLE", Qt::CaseInsensitive)) {
         return true;
     }
 
-    // Check by service UUID
     QList<QBluetoothUuid> uuids = device.serviceUuids();
     for (const auto& uuid : uuids) {
         if (uuid == DE1::SERVICE_UUID) {
@@ -1944,10 +1512,8 @@ QString BLEManager::getScaleType(const QBluetoothDeviceInfo& device) const {
     if (type == ScaleType::Unknown) {
         return "";
     }
-    // Return the canonical type-id (e.g. "decent"), NOT the display name. scaleType
-    // is a persistence/lookup key (known scales, SAW per-(profile, scale) learning,
-    // sensorLag) and must be rename-stable; the human label is carried separately in
-    // the entry's `name` field.
+    // The canonical type-id (e.g. "decent"), NOT the display name: it is a
+    // rename-stable persistence key (known scales, SAW learning, sensorLag).
     return ScaleFactory::scaleTypeId(type);
 }
 
@@ -1966,87 +1532,48 @@ void BLEManager::setScaleDevice(ScaleDevice* scale) {
 
 void BLEManager::onScaleConnectedChanged() {
     if (m_scaleDevice && m_scaleDevice->isConnected()) {
-        // Scale connected - stop timers, clear failure flag, clear direct connect state
         stopScaleConnectionTimer();
         m_scaleDirectAbortTimer->stop();
         m_directConnectInProgress = false;
         m_directConnectAddress.clear();
-        resetRepeatFailureBudget();          // Next failure of each kind warns again
+        resetRepeatFailureBudget();
         const LogCollapse::Collapsed ladderScans =
             m_scaleLadderScanLog.flush(QStringLiteral("scan"), QDateTime::currentMSecsSinceEpoch());
         if (ladderScans.suppressed > 0)
             scaleDebug(QStringLiteral("Auto-reconnect scanned %1 more time(s) over %2 s before this connect")
                            .arg(ladderScans.suppressed).arg(ladderScans.spanMs / 1000));
-        // Captured BEFORE the reset below: the reconnect-browse flag further down
-        // needs to know whether this connect was the WiFi->BLE fallback.
+        // Captured BEFORE the reset below, for the reconnect-browse flag.
         const bool wasWifiFallbackConnect = m_wifiFallbackToBleActive;
-        m_wifiFallbackToBleActive = false;  // Reset for the next saved-scale cycle
-        m_manualWifiConnect = false;        // Manual WiFi add resolved (connected)
-        m_manualBleConnect = false;         // Manual BLE pick resolved (connected)
-        m_lastScanErrorShown.clear();       // Healthy state — allow a future fresh scan error to pop again
-        m_anyBleSuccessThisSession = true;  // Permission proven good (WiFi scales hit this too — see note below)
-        m_flowScaleFallbackEmitted = false;  // Allow dialog again if scale disconnects and reconnect fails
+        m_wifiFallbackToBleActive = false;
+        m_manualWifiConnect = false;
+        m_manualBleConnect = false;
+        m_lastScanErrorShown.clear();
+        m_anyBleSuccessThisSession = true;  // WiFi scales set this too
+        m_flowScaleFallbackEmitted = false;  // allow the fallback dialog again
         m_wedgeSince = QDateTime();          // A connecting scale proves the stack isn't wedged (#1309)
         if (m_scaleConnectionFailed) {
             m_scaleConnectionFailed = false;
             emit scaleConnectionFailedChanged();
         }
-        // A connect clears the "direct attempt already failed" state, so the
-        // reconnect browse goes quiet again until the direct path next fails.
-        // This is the event that clears the flag — not a timer.
-        //
-        // EXCEPT a WiFi->BLE fallback connect, which is not evidence the WiFi
-        // primary is back — it is evidence it is still gone. Clearing on that
-        // would disarm the browse at the one moment it is needed. main.cpp draws
-        // the same distinction (it declines to rewrite the saved primary for a
-        // fallback connect). m_wifiFallbackToBleActive is reset earlier in this
-        // handler, so read the captured copy, not the member.
-        //
-        // But "the fallback was active" is a WEAKER question than "the backup is
-        // what connected", and reading the first as the second left the flag
-        // stuck true for entire sessions. The browse's own SUCCESS path does it:
-        // maybeAutoConnectBrowsedScale() dials the PRIMARY through
-        // scaleDiscovered without clearing m_wifiFallbackToBleActive, because the
-        // BLE fallback scan it is racing is still running. The primary connects,
-        // this line reads wasWifiFallbackConnect == true, and the flag survives a
-        // connect to the very scale it is about. Nothing clears it afterwards
-        // while that scale stays connected — not this handler (no further
-        // connect), not setSavedScaleAddress() (the address did not change). So
-        // every later browse hit sees a "failed direct attempt" that succeeded.
-        //
-        // Ask what actually connected instead. Deliberately NOT fixed by clearing
+        // See connectClearsDirectAttemptFailed(). Not solved by clearing
         // m_wifiFallbackToBleActive at the browse's dial: that flag also gates
-        // whether an in-flight fallback scan may adopt a BLE scale
-        // (onDeviceDiscovered) and whether a second fallback is allowed
-        // (onScaleConnectionTimeout), so clearing it there would silently change
-        // the ladder. This changes only what the browse gate believes.
+        // whether an in-flight fallback scan may adopt a BLE scale and whether
+        // a second fallback is allowed.
         if (connectClearsDirectAttemptFailed(wasWifiFallbackConnect,
                                              connectedScaleIsWifiPrimary()))
             m_wifiDirectAttemptFailed = false;
-        // Deliberately NOT stopping an in-flight reconnect browse. The connect
-        // that lands here is very often the WiFi->BLE FALLBACK, which begins in
-        // the same handler that started the browse — so cancelling here would
-        // routinely abort the search for the saved WiFi primary before it has
-        // answered, and strand the user on the fallback transport.
-        //
-        // (An earlier version of this comment justified that with specific
-        // durations for the connect and the browse. Both were unsourced for this
-        // path — one was lifted from a user-scan measurement — so they are gone.
-        // The argument does not need them: whichever finishes first, letting the
-        // browse run costs one bounded 5 s window and can only help.)
-        //
-        // Letting it finish is safe because maybeAutoConnectBrowsedScale acts
-        // only on an exact saved-primary match, and with a scale already
-        // connected it never emits scaleDiscovered into main.cpp's single-scale
-        // guard. Three outcomes there, not two: nothing at all when the primary
-        // is what is connected, wifiPrimaryReachable -> switchToWifiPrimary when
-        // a backup is, and the plain emit only when nothing is connected. The
-        // browse ends on its own deadline in every case.
+        // Deliberately NOT stopping an in-flight reconnect browse: this connect
+        // is often the WiFi->BLE FALLBACK started alongside it, and cancelling
+        // would strand the user on the fallback. Letting it run costs one
+        // bounded 5 s window. Safe because maybeAutoConnectBrowsedScale acts
+        // only on an exact saved-primary match: nothing when the primary is
+        // connected, wifiPrimaryReachable -> switchToWifiPrimary when a backup
+        // is, and the plain emit only when nothing is connected.
         scaleDebug(QStringLiteral("Scale connected"));
-        emit scaleConnected();  // UI auto-dismisses the scale-disconnect / no-scale notice on reconnect
+        emit scaleConnected();
     } else {
-        // Scale disconnected - notify UI immediately. DEBUG: ScaleDevice's
-        // "<name> DISCONNECTED" is the line that reports the drop.
+        // DEBUG: ScaleDevice's "<name> DISCONNECTED" is the line that reports
+        // the drop.
         scaleDebug(QStringLiteral("Scale disconnected"));
         emit scaleDisconnected();
     }
@@ -2054,7 +1581,7 @@ void BLEManager::onScaleConnectedChanged() {
 
 void BLEManager::abortScaleDirectConnectIfPending(const QString& reason) {
     m_scaleDirectAbortTimer->stop();
-    // Only a foreground direct-connect parks a controller; bail otherwise.
+    // Only a foreground direct-connect parks a controller.
     if (!m_directConnectInProgress) return;
     if (m_scaleDevice && m_scaleDevice->isConnected()) return;  // connect raced in
 
@@ -2070,22 +1597,17 @@ void BLEManager::abortScaleDirectConnectIfPending(const QString& reason) {
     m_directConnectInProgress = false;
     m_directConnectAddress.clear();
 
-    // Tear down the parked connecting controller via the transport. The
-    // controller for a BLE scale lives in its ScaleBleTransport, NOT in the
-    // base ScaleDevice::m_controller (which is always null for transport-based
-    // scales), so ScaleDevice::disconnectFromScale() would not reach it.
-    // ScaleBleTransport::disconnectFromDevice() severs the controller's signals
-    // before teardown, so this fires no spurious disconnected() cascade, and the
-    // connecting→disconnected transition doesn't flip connectedChanged.
+    // Via the transport: the controller lives in ScaleBleTransport, NOT in
+    // ScaleDevice::m_controller (null for transport-based scales).
+    // disconnectFromDevice() severs the controller's signals first, so no
+    // spurious disconnected() cascade fires.
     if (transport) {
         transport->disconnectFromDevice();
     }
 
-    // The previous scan may already have cached this scale. Start a fresh cycle
-    // so duplicate filtering cannot hide it after the parked attempt is closed.
-    // stopScan() also clears m_userInitiatedScaleScan; restore it so aborting
-    // this background attempt cannot silently demote a scan the user started
-    // (see the identical restore in scanForDevices()).
+    // A fresh cycle, so duplicate filtering cannot hide the scale. Restore
+    // m_userInitiatedScaleScan, which stopScan() clears, so a user's scan is
+    // not demoted.
     const bool wasUserInitiated = m_userInitiatedScaleScan;
     if (m_scanning)
         stopScan();
@@ -2095,25 +1617,22 @@ void BLEManager::abortScaleDirectConnectIfPending(const QString& reason) {
 }
 
 void BLEManager::onScaleConnectionTimeout() {
-    // Direct emit, not stopScaleConnectionTimer(): m_scaleConnectionTimer is
-    // single-shot, and Qt stops a single-shot QTimer BEFORE emitting timeout()
-    // (qtbase/src/corelib/kernel/qtimer.cpp, timerEvent()), so scaleConnecting()
-    // already reads false here — stopScaleConnectionTimer()'s own "already
-    // inactive" guard would silently swallow this emit and leave the
-    // "Connecting..." UI stuck.
+    // Direct emit, not stopScaleConnectionTimer(): Qt stops a single-shot
+    // QTimer BEFORE emitting timeout() (qtbase/src/corelib/kernel/qtimer.cpp,
+    // timerEvent()), so that helper's "already inactive" guard would swallow
+    // the emit and leave "Connecting..." stuck.
     emit scaleConnectingChanged();
     m_scaleDirectAbortTimer->stop();
 
     // A transport still holding anything at the overall timeout is stuck and
-    // must be torn down before the retry/fallback below. Two shapes:
+    // must be torn down before the retry/fallback below. Three shapes:
     //  - a parked foreground direct-connect (controller held in Connecting,
-    //    #1303) — the ~4s abort usually clears this, so this only runs when
-    //    that abort hasn't;
-    //  - a connect (foreground or background) whose link came up but whose
-    //    setup stalled (e.g. a discovery error before the scale became ready —
-    //    the driver's watchdog isn't armed pre-ready, so nothing else recovers
-    //    it, and a connected peripheral doesn't advertise, so the retry scans
-    //    below can never find it while the link is held) (#1519).
+    //    #1303) that the ~4s abort has not cleared;
+    //  - a link that came up but whose setup stalled pre-ready — the driver's
+    //    watchdog isn't armed yet, and a connected peripheral doesn't
+    //    advertise, so the retry scans can never find it (#1519);
+    //  - a connect started from SCAN discovery still held in Connecting (no
+    //    m_directConnectInProgress), which makes every retry a duplicate.
     // Clear the direct-connect flag FIRST so any signal emitted during
     // teardown can't re-enter abortScaleDirectConnectIfPending.
     const bool notConnected = !(m_scaleDevice && m_scaleDevice->isConnected());
@@ -2122,18 +1641,8 @@ void BLEManager::onScaleConnectionTimeout() {
     m_directConnectAddress.clear();
     if (notConnected) {
         auto* transport = m_scaleDevice ? m_scaleDevice->bleTransport() : nullptr;
-        // Gate on the transport actually holding something — the perpetual
-        // retry ladder hits this timeout on every cycle while the scale is
-        // simply absent, and must not log/churn a teardown of nothing.
-        //
-        // isConnecting() is the third shape, and the one the previous two
-        // conditions between them missed: a connect started from SCAN discovery
-        // rather than the foreground path sets no m_directConnectInProgress, so
-        // wasParked is false, and it never reached Connected, so isConnected()
-        // is false — yet its controller is still held in Connecting and the
-        // platform still considers the device busy, so every retry in that
-        // window is rejected as a duplicate. Gating on how the attempt was
-        // STARTED rather than on what is still held is what left it out.
+        // Gate on the transport actually holding something — the retry ladder
+        // hits this timeout every cycle while the scale is simply absent.
         const bool holdingUnresolvedConnect = transport && transport->isConnecting();
         if (transport && (wasParked || transport->isConnected() || holdingUnresolvedConnect)) {
             scaleWarn(wasParked
@@ -2146,18 +1655,13 @@ void BLEManager::onScaleConnectionTimeout() {
     }
 
     if (m_scaleDevice && m_scaleDevice->isConnected()) {
-        return;  // Connection raced in — nothing to do.
+        return;  // connection raced in
     }
 
-    // Consume the manual-add marker: a manually-typed WiFi address reports
-    // "Not found" directly (below) rather than silently switching to a BLE scan.
+    // Consume the manual markers (see m_manualWifiConnect / m_manualBleConnect).
     const bool manualWifiAttempt = m_manualWifiConnect;
     const QString manualHost = m_pendingWifiHostname;
     m_manualWifiConnect = false;
-    // Consume the manual-BLE-pick marker: the user chose this specific BLE row
-    // (possibly for a scale whose saved primary is a WiFi address), so a
-    // timeout here must not be mistaken for the saved WiFi primary's own
-    // reconnect failing.
     const bool manualBleAttempt = m_manualBleConnect;
     m_manualBleConnect = false;
 
@@ -2165,19 +1669,12 @@ void BLEManager::onScaleConnectionTimeout() {
     scaleRepeatFailure(QStringLiteral("Scale connection timeout — not found"), RepeatTier::Info,
                        QStringLiteral("BLEManager"));
 
-    // Heartbeat for the BLE-stack-wedge detector (#1309): a scale that keeps
-    // failing to connect is one half of the wedge fingerprint. The detector
-    // only acts if the DE1 is also down and recently faulting, so a merely
-    // absent scale here can't trigger an adapter cycle on its own.
+    // Heartbeat for the BLE-stack-wedge detector (#1309); an absent scale alone
+    // can't trigger an adapter cycle.
     evaluateBleWedge(QStringLiteral("scale-timeout"));
 
-    // Manual "Add WiFi Scale" entry that didn't validate (no HDS frame within
-    // the connection-timer window): surface a clear, user-visible error and
-    // return BEFORE the FlowScale-fallback path. The typed address was NOT
-    // persisted as the saved primary (main.cpp's scaleDiscovered handler
-    // defers persistence for manual entries until DecentScaleWifi recognizes
-    // the endpoint as HDS — see #1281), so nothing here needs to undo state.
-    // The user can try again with a different address.
+    // A manual entry that didn't validate: return BEFORE the FlowScale
+    // fallback. The address was never persisted (#1281), so nothing to undo.
     if (manualWifiAttempt) {
         scaleWarn(QString("Manual WiFi scale validation failed for %1").arg(manualHost));
         emit manualWifiValidationFailed(manualHost);
@@ -2185,25 +1682,17 @@ void BLEManager::onScaleConnectionTimeout() {
         return;
     }
 
-    // WiFi-saved scale that didn't connect → fall back to a BLE scan for the
-    // same physical scale family. Don't go straight to FlowScale yet — we owe
-    // the user one more reasonable attempt before giving up. Only run the
-    // fallback once per saved-scale cycle (the `!m_wifiFallbackToBleActive`
-    // guard prevents a second fallback if the BLE scan itself times out). A
-    // manual "Add WiFi Scale" attempt opts out — it surfaces "Not found" instead.
+    // WiFi-saved scale that didn't connect → one BLE scan for the same scale
+    // family before FlowScale, once per saved-scale cycle.
     if (!manualWifiAttempt && !manualBleAttempt
             && m_savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive)) {
-        // The direct attempt for the saved WiFi scale has now definitively
-        // failed. Browse HERE, at the failure, rather than arming a flag for the
-        // next reconnect tick — measured: that tick may never come. Once the
-        // WiFi->BLE fallback below connects a BLE scale, the app has a scale, the
-        // app-level ladder stops calling tryDirectConnectToScale, and a browse
-        // parked on that path never runs. A log of exactly that shows two
+        // Browse HERE, at the failure, not on the next reconnect tick — that
+        // tick may never come: once the fallback connects a BLE scale the
+        // ladder stops calling tryDirectConnectToScale. A log shows two
         // timeouts 20 s apart with no second "Direct wake (WiFi)" between them.
         //
-        // Set before the browse so the gate reads true, and left set so a later
-        // tick that DOES re-enter tryDirectConnectToScale still browses. It is
-        // cleared when any scale connects.
+        // Set before the browse so the gate reads true; cleared per
+        // connectClearsDirectAttemptFailed().
         m_wifiDirectAttemptFailed = true;
         startReconnectBrowseIfNeeded();
         if (!m_wifiFallbackToBleActive) {
@@ -2228,14 +1717,8 @@ void BLEManager::onScaleConnectionTimeout() {
         emit flowScaleFallback();
     }
 
-    // Always emit the retry-arm signal — even when the dialog gate has
-    // already fired. flowScaleFallback is the dialog trigger (gated to one
-    // shot per saved-scale cycle so the "No Scale Found" notice doesn't
-    // re-pop on every retry); scaleRetryNeeded is the retry-ladder trigger
-    // and must keep firing. Without this, a WiFi→BLE fallback whose own
-    // BLE attempt also times out used to fall into a silent dead end: the
-    // reconnect timer in main.cpp had been stopped by the scale-type
-    // change, and there was no signal that re-armed it.
+    // Always, even when the dialog gate has fired: scaleRetryNeeded re-arms
+    // main.cpp's reconnect timer, which a scale-type change may have stopped.
     emit scaleRetryNeeded();
 }
 
@@ -2263,16 +1746,9 @@ void BLEManager::beginWifiFallbackToBleScan() {
         ? m_savedScaleAddress.mid(QStringLiteral("wifi:").size())
         : QString();
 
-    // Bail BEFORE arming the fallback state if Bluetooth is unavailable —
-    // otherwise m_wifiFallbackToBleActive would stay true and the next
-    // user-initiated scan could trip the isFallbackCandidate gate in
-    // onDeviceDiscovered, auto-connecting to a saved Decent BLE scale.
+    // Bail BEFORE arming the fallback state, or the next user scan could
+    // auto-connect a saved Decent BLE scale via isFallbackCandidate.
     if (!isBluetoothAvailable()) {
-        // One line, marked. The bare qWarning that used to sit here said the same
-        // thing in different words AND carried no [Scale] marker, so it was
-        // invisible to the marker-filtered query that is the whole point of the
-        // marker — while being the only WARN rescuing the line below once its
-        // budget was spent.
         scaleRepeatFailure(QString("WiFi scale %1 unreachable and Bluetooth unavailable "
                                    "— fallback to BLE skipped").arg(hostname));
         m_scaleConnectionFailed = true;
@@ -2281,12 +1757,7 @@ void BLEManager::beginWifiFallbackToBleScan() {
             m_flowScaleFallbackEmitted = true;
             emit flowScaleFallback();
         }
-        // Honor the scaleRetryNeeded contract: this is a connection-failure
-        // give-up that must re-arm the retry ladder, just like the equivalent
-        // branch in onScaleConnectionTimeout. Without this, a user with a
-        // saved WiFi scale offline AND Bluetooth disabled would be stuck on
-        // FlowScale until they manually re-engaged — the exact bug class this
-        // PR is fixing.
+        // A give-up must re-arm the retry ladder, as in onScaleConnectionTimeout.
         emit scaleRetryNeeded();
         return;
     }
@@ -2294,15 +1765,10 @@ void BLEManager::beginWifiFallbackToBleScan() {
     m_wifiFallbackToBleActive = true;
     scaleRepeatFailure(QString("WiFi scale %1 unreachable — trying Bluetooth").arg(hostname));
 
-    // Re-arm the connection timer so the fallback BLE scan has a bounded
-    // time budget — onScaleConnectionTimeout trips the FlowScale fallback
-    // on the second timeout (the m_wifiFallbackToBleActive guard prevents
-    // looping back into another WiFi-fallback cycle).
+    // Bounds the fallback scan; its timeout reaches FlowScale, since
+    // m_wifiFallbackToBleActive blocks a second fallback cycle.
     startScaleConnectionTimer();
 
-    // Start scanning for BLE devices. onDeviceDiscovered sees a saved Decent
-    // BLE scale, observes m_wifiFallbackToBleActive, and emits scaleDiscovered
-    // even though the saved primary (wifi:...) doesn't match this BLE device.
     m_scanningForScales = true;
     if (!m_scanning) {
         startScan();
@@ -2311,34 +1777,15 @@ void BLEManager::beginWifiFallbackToBleScan() {
 
 void BLEManager::probeWifiPrimaryReachable(const QString& ip) {
     LocalNetworkAccess::request(LocalNetworkAccess::Feature::WifiScale);
-    // NON-disruptive HDS identity check: open ws://<ip>/snapshot and require a
-    // valid HDS frame (snapshot or status — both per the openscale WS protocol)
-    // within the timeout. Does NOT touch the live (BLE backup) scale, so a
-    // negative result costs nothing. This is the gate before switchToWifiPrimary():
-    // only drop a working backup once we've VERIFIED the primary IP actually
-    // hosts an HDS scale.
-    //
-    // Earlier this was a bare TCP connect to port 80. That was too permissive:
-    // a home router (or anything on the LAN listening on 80) would accept the
-    // SYN and the probe would falsely report "reachable", which then tore down
-    // the working BLE link to chase a phantom WiFi scale. Real-world symptom:
-    // user manually typed 192.168.1.1 (their gateway) as the scale address; the
-    // app cycled BLE↔WiFi every ~30 s with the gateway answering the probe and
-    // returning HTTP 403 to the WS upgrade. (See #1281.)
+    // Frames per the openscale WS protocol. A bare TCP connect to port 80 is
+    // not enough: a user's gateway typed as the scale address answered it, and
+    // the app cycled BLE↔WiFi every ~30 s (#1281).
     constexpr int kProbeTimeoutMs = 3500;
 
     cancelWifiProbe();  // at most one probe in flight
 
-    // This probe is about to become the evidence behind wifiPrimaryReachable, so
-    // any address left over from a browse-driven request is now the wrong answer.
-    // It CAN be left over: maybeAutoConnectBrowsedScale() sets m_browsedPrimaryIp
-    // and emits, but main.cpp re-validates and may decline mid-shot, and a
-    // declined request consumes nothing. (Its OTHER decline — already on the
-    // primary — can no longer leave anything behind, because that case now
-    // returns before the assignment. Mid-shot is the whole of it.) Without this the
-    // stale browsed address outranks the IP this probe just verified —
-    // switchToWifiPrimary() prefers m_browsedPrimaryIp — and the switch-back
-    // dials an address known to be older than the one it proved good.
+    // A browsed address left by a request main.cpp declined (mid-shot) would
+    // outrank the IP this probe verifies. See m_browsedPrimaryIp.
     m_browsedPrimaryIp.clear();
 
     if (ip.isEmpty()) {
@@ -2350,9 +1797,8 @@ void BLEManager::probeWifiPrimaryReachable(const QString& ip) {
     m_wifiProbeTimer = new QTimer(this);
     m_wifiProbeTimer->setSingleShot(true);
 
-    // Resolve the probe exactly once: the first of valid-frame / error / timeout
-    // wins. Members are nulled up front so any later signal short-circuits
-    // instead of emitting twice.
+    // Resolve exactly once: members are nulled up front so any later signal
+    // short-circuits.
     auto finish = [this](bool reachable) {
         if (!m_wifiProbeWebSocket) return;  // already resolved
         QWebSocket* sock = m_wifiProbeWebSocket;
@@ -2369,11 +1815,7 @@ void BLEManager::probeWifiPrimaryReachable(const QString& ip) {
 
     connect(m_wifiProbeWebSocket, &QWebSocket::textMessageReceived, this,
             [finish](const QString& message) {
-        // Validate the frame is HDS-shaped — same recognition contract as
-        // DecentScaleWifi::onRecognizedAsHds. A snapshot frame has no "type"
-        // and carries a "grams" number; a status frame has type=="status".
-        // Anything else (or non-JSON) means "WS connected to a non-HDS
-        // endpoint" — fail the probe.
+        // Same recognition contract as DecentScaleWifi::onRecognizedAsHds.
         const QJsonDocument doc = QJsonDocument::fromJson(message.toUtf8());
         if (!doc.isObject()) { finish(false); return; }
         const QJsonObject obj = doc.object();
@@ -2420,34 +1862,19 @@ bool BLEManager::connectedScaleIsWifiPrimary() const {
 
 void BLEManager::switchToWifiPrimary() {
     if (!m_savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive)) {
-        return;  // primary isn't a WiFi scale — nothing to switch back to
+        return;
     }
     const QString hostname = m_savedScaleAddress.mid(QStringLiteral("wifi:").size());
     scaleInfo(QStringLiteral("WiFi primary %1 reachable again — switching back from backup").arg(hostname));
 
-    // Drop the current backup scale, then connect the WiFi primary. main.cpp's
-    // disconnectScaleRequested handler tears down the live scale; the
-    // scaleDiscovered emission then (re)creates the WiFi driver and connects via
-    // connectToHost()'s cached-IP fast path (the IP we just probed reachable).
-    // Arm the connection timer so a surprise failure (e.g. the cached IP was
-    // reassigned between probe and dial) is recovered: onScaleConnectionTimeout
-    // routes into beginWifiFallbackToBleScan() (a BLE scan) rather than leaving
-    // the scale stranded on FlowScale; FlowScale is reached only if that BLE
-    // scan also times out.
+    // The timer recovers a surprise failure (e.g. the IP reassigned between
+    // probe and dial) through the WiFi->BLE fallback.
     m_wifiFallbackToBleActive = false;
     startScaleConnectionTimer();
     emit disconnectScaleRequested();
-    // Two callers, two kinds of evidence that the primary is back:
-    //  - probeWifiPrimaryReachable() validated the PERSISTED cache, so there is
-    //    nothing fresh to hand along and connectToHost() dials that cache.
-    //  - the reconnect browse resolved the host itself, and left the address in
-    //    m_browsedPrimaryIp. That address must win: a stale cache is why the
-    //    browse ran, so redialing the cache would fail identically.
-    // Cleared below so a later switch-back can't reuse a stale answer — but that
-    // is NOT sufficient on its own, because this function only runs when main.cpp
-    // ACCEPTS the request, and a browse-driven one it declines sets the member and
-    // never reaches here. probeWifiPrimaryReachable() therefore clears it too, at
-    // the start of every probe; see the comment there for what a survivor costs.
+    // After a probe m_browsedPrimaryIp is empty and connectToHost() dials the
+    // persisted cache it validated. After a browse the browsed address must
+    // win: a stale cache is why the browse ran.
     setPendingWifiConnect(hostname, m_browsedPrimaryIp);
     m_browsedPrimaryIp.clear();
     emit scaleDiscovered(QBluetoothDeviceInfo{}, ScaleTypeIds::scaleTypeId(ScaleType::DecentScaleWifi));
@@ -2460,11 +1887,8 @@ void BLEManager::setSavedScaleAddress(const QString& address, const QString& typ
     m_savedScaleAddress = address;
     m_savedScaleType = type;
     m_savedScaleName = name;
-    // The reconnect-browse state belongs to the scale that WAS saved. Carried
-    // over, a failure recorded against the previous scale would make the next
-    // scale's very first attempt browse in parallel with it — the thing the
-    // gate exists to prevent. Reset here rather than at the call sites because
-    // this is the one funnel every saved-address change goes through.
+    // The reconnect-browse state belongs to the scale that WAS saved; this is
+    // the one funnel every saved-address change goes through.
     m_wifiDirectAttemptFailed = false;
     m_browsedPrimaryIp.clear();
 }
@@ -2483,11 +1907,8 @@ void BLEManager::stopScaleConnectionTimer() {
 }
 
 void BLEManager::resetScaleConnectionState() {
-    // Only reset direct-connect state so a fresh attempt can proceed.
-    // Do NOT reset m_scaleConnectionFailed or m_flowScaleFallbackEmitted here:
-    // - m_scaleConnectionFailed: keeps UI showing "Not found" during retries (no flicker)
-    // - m_flowScaleFallbackEmitted: prevents re-showing FlowScale dialog on each retry
-    // Both are reset when the scale actually connects (onScaleConnectedChanged).
+    // Do NOT reset m_scaleConnectionFailed (keeps "Not found" during retries)
+    // or m_flowScaleFallbackEmitted (no re-shown dialog); both reset on connect.
     m_directConnectInProgress = false;
     m_directConnectAddress.clear();
     stopScaleConnectionTimer();
@@ -2509,15 +1930,9 @@ void BLEManager::cancelScaleReconnectAttempt() {
 
 void BLEManager::clearSavedScale() {
     scaleInfo(QStringLiteral("Forgetting scale %1 (%2)").arg(m_savedScaleName, m_savedScaleAddress));
-    // Cancel every pending attempt tied to the address being forgotten, plus a
-    // manual BLE connect, so none of them can land against a scale the user
-    // just discarded.
+    // So no pending attempt lands against a forgotten scale.
     cancelScaleReconnectAttempt();
     m_manualBleConnect = false;
-    // Route through the one funnel every saved-address change goes through
-    // (see its own comment) so the reconnect-browse state —
-    // m_wifiDirectAttemptFailed, m_browsedPrimaryIp — is reset here too,
-    // instead of surviving into whatever scale gets saved next.
     setSavedScaleAddress(QString(), QString(), QString());
     m_scaleConnectionFailed = false;
     m_flowScaleFallbackEmitted = false;
@@ -2529,10 +1944,9 @@ void BLEManager::clearSavedScale() {
 void BLEManager::cancelManualWifiValidation() {
     const QString hostname = m_pendingWifiHostname;
     m_manualWifiConnect = false;
-    // The socket may have connected and cleared m_manualWifiConnect while the
-    // driver's HDS-recognition timer is still pending. Emit regardless of that
-    // connect marker so a newer selection can terminate the correlated UI
-    // request in either phase; the service ignores this when no owner exists.
+    // Emitted regardless of m_manualWifiConnect: the socket may have connected
+    // (clearing it) while HDS recognition is still pending. The service ignores
+    // this when no request is open.
     emit manualWifiValidationCancelled(hostname);
 }
 
@@ -2551,8 +1965,7 @@ QVariantList BLEManager::discoveredRefractometers() const {
 }
 
 bool BLEManager::isRefractometerConnected() const {
-    // m_refractometerDevice is a QPointer on purpose — this line is the one a
-    // raw pointer crashes on during teardown. See its declaration.
+    // A raw pointer crashes here during teardown. See the declaration.
     return m_refractometerDevice && m_refractometerDevice->isConnected();
 }
 
@@ -2582,17 +1995,10 @@ void BLEManager::setSavedRefractometerAddress(const QString& address, const QStr
 void BLEManager::clearSavedRefractometer() {
     m_savedRefractometerAddress.clear();
     m_savedRefractometerName.clear();
-    // Through the setter, not a bare assignment: the setter is what severs the
-    // connectedChanged/destroyed handlers installed alongside the pointer. The
-    // bare assignment this replaced left them live on a device that outlives
-    // this call (main.cpp disconnects it, then destroys it), and was harmless
-    // only because clearing the saved address above happens to make the stale
-    // handler's re-kick no-op. It also emits refractometerConnectedChanged.
-    //
-    // This MUST stay ahead of disconnectRefractometerRequested: while the
-    // review-page hunt is on, this emission can arm the reconnect timer, and that
-    // request's handler stops it last. Emitting the request first would leave a
-    // reconnect running for the device the user just forgot.
+    // Through the setter, which severs the handlers installed alongside the
+    // pointer on a device that outlives this call. MUST stay ahead of
+    // disconnectRefractometerRequested: during a hunt this emission can arm
+    // the reconnect timer, which that request's handler stops last.
     setRefractometerDevice(nullptr);
     emit disconnectRefractometerRequested();
 }
@@ -2607,18 +2013,15 @@ void BLEManager::reportRefractometerConnectFailure(const QString& error) {
 }
 
 void BLEManager::setRefractometerDevice(RefractometerDevice* device) {
-    // The instance addresses are the point, not decoration: the bug this line was
-    // added for was CHURN — a second Refractometer created while the first was
-    // still connected — and "old" and "new" being different non-null values is
-    // the only way that reads in a log. Kept at DEBUG; a user never needs it.
+    // The instance addresses are the point: two different non-null values are
+    // how CHURN (a second Refractometer created while the first is connected)
+    // reads in a log.
     refractometerDebug(QStringLiteral("Holder: old=%1 new=%2")
         .arg(m_refractometerDevice ? QString::number(reinterpret_cast<quintptr>(m_refractometerDevice.data()), 16)
                                     : QStringLiteral("none"),
              device ? QString::number(reinterpret_cast<quintptr>(device), 16)
                      : QStringLiteral("none")));
-    // Sever exactly the two handlers we installed — see the note on the
-    // Connection members. Disconnecting an already-severed or default
-    // Connection is a no-op, so this needs no null guard.
+    // See the Connection members. Disconnecting a default Connection is a no-op.
     QObject::disconnect(m_refractometerConnectedConn);
     QObject::disconnect(m_refractometerDestroyedConn);
     m_refractometerDevice = device;
@@ -2628,29 +2031,18 @@ void BLEManager::setRefractometerDevice(RefractometerDevice* device) {
                 this, [this]() {
             if (isRefractometerConnected()) m_refractometerConnectFailureReported = false;
             emit refractometerConnectedChanged();
-            // Keep the hunt persistent while the review page is open: onScanFinished
-            // only re-chains when a scan is already in flight, and none is once we
-            // were connected. So if the R2 drops mid-page, re-kick the scan chain.
+            // onScanFinished only re-chains a scan already in flight, and none
+            // is once we were connected, so re-kick the chain if the R2 drops.
             if (m_refractometerHunt && !isRefractometerConnected() && !m_scanningForScales) {
-                // INFO: the device the user is trying to take a reading with just
-                // went away. That is their story, not a developer's.
                 refractometerInfo(QStringLiteral("Disconnected while the review page "
                                                  "is open — restarting the scan"));
                 tryDirectConnectToRefractometer();
             }
         });
-        // Own the "device went away" invariant rather than borrowing QML's. The
-        // QPointer above self-nulls, but nothing tells our observers — today the
-        // UI only stays correct because QQmlContext::setContextProperty quietly
-        // connects to destroyed() too, and its dropDestroyedQObject pokes the
-        // context notify, which re-runs the binding that reads us. That is
-        // load-bearing, invisible, and rests on a registration Qt's own source
-        // discourages; move `Refractometer` to a singleton some day and it
-        // vanishes silently. Emitting here means our property is right on our
-        // own terms. Every non-teardown path calls setRefractometerDevice(nullptr)
-        // before the device dies, so in practice this only fires at app exit —
-        // hence qDebug, not qWarning. A future path that forgets gets a log line
-        // instead of a silently stale "connected".
+        // The QPointer self-nulls but tells no observer; emit so our property
+        // is right without relying on QML's context-property destroyed() hook.
+        // Every non-teardown path calls setRefractometerDevice(nullptr) first,
+        // so this normally fires only at app exit — hence DEBUG.
         m_refractometerDestroyedConn =
         connect(m_refractometerDevice, &QObject::destroyed, this, [this]() {
             refractometerDebug(QStringLiteral(
@@ -2665,35 +2057,12 @@ void BLEManager::setRefractometerDevice(RefractometerDevice* device) {
 
 void BLEManager::tryDirectConnectToRefractometer() {
     if (m_firmwareUpdateActive) return;
-    // The R2 is only used to read TDS/EY on the post-shot review page, so its
-    // auto-reconnect is scoped to the hunt (review page open). Off that page we
-    // don't need the R2, and keeping it scanning/connecting there was pure BLE
-    // contention noise — endless failed connect attempts that never help. This
-    // is the single chokepoint every auto-reconnect path funnels through (the
-    // reconnect tick, startup, resume, screensaver-exit), so gating it here
-    // scopes them all without touching the scale's separate, always-on
-    // reconnect. Manual pairing from Settings goes through connectToRefractometer()
-    // → refractometerDiscovered and is intentionally unaffected.
-    // Every reason this can decline, decided before anything is mutated, then
-    // ONE line naming the one that applied.
+    // The single chokepoint every auto-reconnect path funnels through, so the
+    // hunt gate scopes them all (see isRefractometerHunt()). Manual pairing goes
+    // through connectToRefractometer() and is unaffected.
     //
-    // There were four "no-op (…)" lines here, one per early return. They said the
-    // same thing four ways, three of them by printing private members
-    // (`savedAddrEmpty=false disabled=false`) and leaving the reader to work out
-    // which boolean was the cause — and the fourth announced "no-op (scan flag
-    // already set)" and then re-tested the same flag below, so the branch existed
-    // twice. Splitting savedAddress from disabled also makes the answer specific:
-    // "no refractometer is paired" and "BLE is off" are different problems that
-    // used to arrive as one line.
-    //
-    // Deciding availability up here rather than mid-function is what keeps the
-    // scan flag honest, the way tryDirectConnectToDE1 does it: with Bluetooth off
-    // startScan() returns without starting anything, so a flag set before that
-    // check would never be cleared — scan finished/error/stop are the only
-    // clearers and none would fire — and every later attempt would decline with
-    // "a scan is already in flight" even after Bluetooth came back. Here nothing
-    // is set until all the checks have passed, so that trap is structural rather
-    // than a rule to remember.
+    // Nothing is set until all checks pass: with Bluetooth off a scan flag set
+    // early would never be cleared.
     QString skipReason;
     if (!m_refractometerHunt) {
         skipReason = QStringLiteral("the post-shot review page is closed");
@@ -2709,8 +2078,7 @@ void BLEManager::tryDirectConnectToRefractometer() {
         return;
     }
 
-    // Piggyback on the scale scan infrastructure — set the flag so
-    // onDeviceDiscovered processes refractometer advertisements
+    // The scale-scan flag also makes onDeviceDiscovered take refractometers.
     refractometerDebug(QStringLiteral("Auto-reconnect scanning for %1")
                            .arg(m_savedRefractometerAddress));
     m_scanningForScales = true;
@@ -2727,12 +2095,8 @@ void BLEManager::setRefractometerHunt(bool active, const QString& reason) {
         m_refractometerHuntTimer.start();
         m_refractometerHuntScanRequests = 0;
     }
-    // Run end for the chaining collapse, before the transition line below so the
-    // tally reads as the hunt's closing fact rather than as the start of
-    // whatever comes next. Flushed on BOTH edges, not just OFF: hunt going ON
-    // while a tally is pending would otherwise carry the previous review
-    // session's count into this one — the misattribution logcollapse.h warns
-    // about, and the ON edge is a run boundary just as much as the OFF edge is.
+    // Before the transition line, on BOTH edges: ON must not carry the
+    // previous review session's tally into this one.
     flushScanCycle(m_huntChainLog, QLatin1String(kKeyHuntChain), huntChainText(),
                    ScanLogSink::Refractometer);
     if (active) {
@@ -2748,8 +2112,6 @@ void BLEManager::setRefractometerHunt(bool active, const QString& reason) {
     if (active && !isRefractometerConnected()) {
         tryDirectConnectToRefractometer();
     }
-    // Let main.cpp arm/stop the persistent reconnect tick to match the hunt —
-    // the tick is the backoff-paced recovery path if the scan chain dies.
     emit refractometerHuntChanged(active);
 }
 
@@ -2774,9 +2136,7 @@ void BLEManager::tryDirectConnectToDE1() {
         return;
     }
 
-    // Don't attempt if already connected or connecting
-    // (the de1Discovered handler in main.cpp checks this before connecting)
-
+    // Already connected/connecting is checked by main.cpp's de1Discovered handler.
     QString deviceName = m_savedDE1Name.isEmpty() ? "DE1" : m_savedDE1Name;
 
     // Same identifier-driven choice as tryDirectConnectToScale: a direct GATT
@@ -2796,16 +2156,10 @@ void BLEManager::tryDirectConnectToDE1() {
 
     de1Info(QStringLiteral("Direct wake: connecting to %1 at %2").arg(deviceName, upperAddress));
 
-    // No gate is set here. This emit is a REQUEST, and the handler in main.cpp
-    // declines it whenever the DE1 is already connected or connecting — so a flag
-    // set at this point is a claim about something that may not happen, which is
-    // what the 15 s cap that used to sit here existed to undo. The gate is
-    // driven by noteDe1Connecting() from the DE1's own state instead.
-
-    // Emit de1Discovered so main.cpp's handler connects to the device
+    // No gate is set here: this emit is a REQUEST main.cpp may decline. The
+    // DE1's own state drives noteDe1Connecting().
     emit de1Discovered(deviceInfo);
 
-    // Also start scanning in parallel - if the DE1 is advertising, we'll find it
     if (!m_scanning) {
         startScan();
     }
@@ -2813,26 +2167,18 @@ void BLEManager::tryDirectConnectToDE1() {
 
 void BLEManager::scanForDevices() {
     if (m_firmwareUpdateActive) return;
-    // Note: m_disabled is intentionally not checked here — scale and refractometer
-    // scanning is allowed in simulator mode so real hardware can be tested against
-    // a simulated DE1. Only DE1 BLE (startScan without m_scanningForScales) is suppressed.
-    // No pre-scan flag dump. It was "[R2-diag] scanForDevices (user-initiated)
-    // scanning=… scanningForScales=…", which named two private members of the
-    // SCALE scan under the refractometer's debug prefix, immediately above the
-    // marked line that already announces the event.
+    // m_disabled is intentionally not checked: real scales and refractometers
+    // can be tested against a simulated DE1.
     scaleInfo("Starting device scan...");
     m_scaleConnectionFailed = false;
-    m_flowScaleFallbackEmitted = false;  // User-initiated scan resets the dialog guard
-    resetRepeatFailureBudget();           // ...and the failure-warning budget
+    m_flowScaleFallbackEmitted = false;
+    resetRepeatFailureBudget();
     emit scaleConnectionFailedChanged();
 
-    // NOTE: Bluetooth availability gates ONLY the BLE leg, below. It used to
-    // return outright here, which meant a machine with Bluetooth off — or no
-    // adapter at all, common on desktop — got no WiFi browse, no A-record
-    // fallback and no USB probe either. "Scan for Devices" means find my
-    // devices; two of the three transports do not need a radio.
+    // Bluetooth availability gates ONLY the BLE leg, below: WiFi and USB need
+    // no radio.
 
-    // If already scanning, we need to restart to include scales
+    // Restart so the scan includes scales.
     if (m_scanning) {
         stopScan();
     }
@@ -2840,38 +2186,23 @@ void BLEManager::scanForDevices() {
     // Set flags AFTER stopScan (which clears them)
     m_scanningForScales = true;
     m_userInitiatedScaleScan = true;
-    // A user-initiated scan invalidates any in-flight WiFi-to-BLE fallback —
-    // the user is explicitly choosing what to connect to. If we left the flag
-    // armed, the next discovered Decent BLE scale would be silently treated
-    // as a "temporary fallback" and main.cpp would skip persisting it as the
-    // primary, demoting the user's explicit pick.
+    // A user scan ends any WiFi-to-BLE fallback, or main.cpp would treat the
+    // user's explicit pick as a temporary fallback and not persist it.
     m_wifiFallbackToBleActive = false;
     if (isBluetoothAvailable()) {
         startScan();
     } else {
-        // No radio: skip the BLE leg but still run WiFi and USB. Clear the
-        // request flags startScan() would otherwise have consumed, so they
-        // don't leak into the next scan.
+        // Clear the flags startScan() would have consumed.
         BT_INFO_TAGGED("BLEManager", QStringLiteral("Bluetooth unavailable — scanning WiFi and USB only"));
         scaleInfo(QStringLiteral("Bluetooth unavailable — scanning WiFi and USB only"));
         m_scanningForScales = false;
         m_userInitiatedScaleScan = false;
     }
 
-    // Fire WiFi discovery in parallel with the BLE scan. On-demand only; no
-    // idle probing per the project requirement.
-    //
-    // BOTH mechanisms run, every time — the browse is not a replacement and the
-    // fallback is not a fallback-if-the-browse-fails. A LAN can hold a
-    // v3.0.9+ scale that advertises DNS-SD and an older one that only answers
-    // to its hostname, and running the fallback only when the browse came back
-    // empty would hide the old scale whenever a new one is present.
-    //
-    // The A-record timeout is kHdsResolveTimeoutMs, shared with the reconnect
-    // path; the responder latency that sets it is documented on the constant.
-    // The browse runs longer, alongside the ~15 s BLE scan, because a DNS-SD
-    // browse's first callback is a dump of the resolver's cache — stale
-    // instances included — and the resolver's own pruning of those arrives
+    // BOTH mechanisms run every time: a LAN can hold a v3.0.9+ scale
+    // that advertises DNS-SD and an older one that only answers to its
+    // hostname. The browse runs alongside the ~15 s BLE scan because its first
+    // callback is the resolver's cache, stale instances included, pruned
     // seconds later.
     LocalNetworkAccess::request(LocalNetworkAccess::Feature::WifiScale);
     ensureWifiDiscovery();
@@ -2879,27 +2210,19 @@ void BLEManager::scanForDevices() {
     m_wifiDiscovery->probe(WifiScaleDiscovery::defaultFallbackHostnames(),
                            WifiScaleDiscovery::kHdsResolveTimeoutMs);
 
-    // USB is otherwise a free-running background poll that the scan button never
-    // touched, so a scale plugged in just before a scan appeared only when the
-    // 2 s timer next came round. Ask for an immediate pass and count it as part
-    // of the scan, so "Scan for Devices" really does mean all three transports.
-    // Fresh start for this scan: drop both the results and the rows derived
-    // from them, so a departed scale stops being listed. Within the cycle the
-    // list is then add-only, so nothing vanishes while the user reads it.
+    // Fresh start: drop the results and their rows so a departed scale stops
+    // being listed; within the cycle the list is add-only.
     m_wifiResults.clear();
     clearWifiScaleRows();
 
+    // An immediate USB pass, rather than waiting up to 2 s for the background
+    // poll. Not on iOS: main.cpp wires no USB there, so nothing would ever
+    // clear the flag and `scanning` would stay true for good.
 #ifndef Q_OS_IOS
     m_usbProbeInFlight = true;
     emit usbProbeRequested();
 #endif
-    // iOS has no USB scale support at all, so main.cpp wires
-    // usbProbeRequested/probeFinished only under the same guard. Setting the
-    // flag there would latch it: nothing can ever call onUsbProbeFinished(),
-    // so the composite `scanning` below stays true for the rest of the process
-    // and the Scan button is dead after one tap.
 
-    // The composite `scanning` property just gained more contributors.
     emit scanningChanged();
 }
 
@@ -2936,15 +2259,9 @@ QVariantList BLEManager::wifiScaleResults() const {
 }
 
 void BLEManager::rebuildWifiScaleRows() {
-    // Project m_wifiResults onto the WiFi rows of m_scales.
-    //
-    // Rebuild rather than patch: a label that was unambiguous when its row was
-    // created can be made ambiguous by a later arrival (the SECOND unrenamed
-    // scale is what creates the collision), and a patch pass has to find every
-    // affected row to stay correct. Deriving cannot miss one.
-    //
-    // Add-only within a scan still holds: m_wifiResults only grows until the
-    // next scan clears it, so no row a user is looking at disappears.
+    // Rebuild rather than patch: a later arrival can make an earlier row's
+    // label ambiguous. Still add-only within a scan, since m_wifiResults only
+    // grows until the next scan clears it.
     const QHash<QString, QString> labels = WifiScaleResultUtil::labelsByHostname(m_wifiResults);
 
     bool changed = false;
@@ -2978,9 +2295,8 @@ void BLEManager::rebuildWifiScaleRows() {
             scaleInfo(QString("Found %1 (%2)").arg(entry.name, entry.address));
             changed = true;
         } else {
-            // Refresh in place. resolvedIp deliberately tracks the latest
-            // address — DHCP moves it and connectToScale() seeds the connect
-            // from this field — while `address` (the identity) stays put.
+            // resolvedIp tracks the latest (DHCP-moved) address; `address`,
+            // the identity, stays put.
             ScaleEntry& e = m_scales[existing];
             if (e.name != name || e.resolvedIp != r.address
                     || e.wsPort != r.port || e.wsPath != r.path) {
@@ -2998,15 +2314,8 @@ void BLEManager::rebuildWifiScaleRows() {
 }
 
 void BLEManager::clearWifiScaleRows() {
-    // Drop WiFi rows at the START of a user-initiated scan, so a scale that has
-    // gone away stops being listed. This is the same semantics doStartScan()
-    // already applies to BLE rows, and it is what makes "add-only within a scan"
-    // safe: nothing vanishes while the user is reading the list, but a departed
-    // scale does not linger forever either.
-    //
-    // Deliberately NOT done in doStartScan(): the periodic refractometer
-    // auto-reconnect calls that every ~30 s, and wiping WiFi rows there would
-    // erase a freshly-discovered scale before the user could tap it.
+    // Only at the START of a user-initiated scan — NOT in doStartScan(), which
+    // the refractometer reconnect calls every ~30 s.
     bool removed = false;
     for (qsizetype i = m_scales.size() - 1; i >= 0; --i) {
         if (m_scales[i].transport == QStringLiteral("wifi")) {
@@ -3019,24 +2328,14 @@ void BLEManager::clearWifiScaleRows() {
 }
 
 QString BLEManager::pendingWifiDisplayName() const {
-    // ALWAYS derived from the hostname, never from the DNS-SD instance name.
-    //
-    // Known Devices persists this label, and every entry must be
-    // self-distinguishing there: two unrenamed scales both advertise the
-    // instance name "Half Decent Scale", so using it produced two identical
-    // rows with no way to tell which was which. The hostname is the identity
-    // this app already keys on ("wifi:<hostname>"), it is unique by
-    // construction, and it is available even on a saved-scale reconnect where
-    // no scan has run — which the previous discovery-row lookup was not, so it
-    // fell back to a generic label and OVERWROTE an already-correct stored name.
+    // ALWAYS from the hostname, never the DNS-SD instance name: two unrenamed
+    // scales both advertise "Half Decent Scale", and Known Devices persists
+    // this label.
     return WifiScaleResultUtil::wifiScaleDisplayName(m_pendingWifiHostname);
 }
 
 void BLEManager::setPendingWifiConnect(const QString& hostname, const QString& resolvedIp,
                                        quint16 port, const QString& path) {
-    // All four move together. They were previously assigned at five separate
-    // sites and only one set the endpoint, so four paths silently dialled the
-    // previous connect's port and path.
     m_pendingWifiHostname = hostname;
     m_pendingWifiResolvedIp = resolvedIp;
     m_pendingWifiPort = port;
@@ -3052,35 +2351,22 @@ void BLEManager::onUsbProbeFinished() {
 void BLEManager::ensureWifiDiscovery() {
     if (m_wifiDiscovery) return;
     m_wifiDiscovery = new WifiScaleDiscovery(this);
-    // Each transport finishing changes the composite `scanning` property, so
-    // the "Scanning..." indicator clears only once ALL of them are done rather
-    // than when the BLE agent alone finishes.
-    // `ran` is not decoration: false means the transport could not run at all
-    // (no backend, socket refused, Local Network denied) as opposed to running
-    // and finding nothing. Both leave the list empty, so keep the distinction
-    // where a diagnostic can read it — otherwise devices_wifi action=results reports
-    // "0 results" for a permission denial exactly as it does for a quiet LAN.
+    // Each transport finishing changes the composite `scanning` property.
+    // `ran` false means it could not run at all (no backend, socket refused,
+    // Local Network denied), which devices_wifi action=results reports.
     connect(m_wifiDiscovery, &WifiScaleDiscovery::probeFinished, this,
             [this](bool ran) { m_lastWifiProbeRan = ran; emit scanningChanged(); });
     connect(m_wifiDiscovery, &WifiScaleDiscovery::browseFinished, this,
             [this](bool ran) { m_lastWifiBrowseRan = ran; emit scanningChanged(); });
-    // Single unified handler that handles both code paths (user-initiated
-    // scan AND saved-scale direct-wake). Before this consolidation, each
-    // call site lazy-created the discovery object with a DIFFERENT lambda
-    // and the second registration was silently dropped by the
-    // `if (!m_wifiDiscovery)` guard — breaking whichever path ran second.
+    // One handler for both the user scan and the saved-scale direct-wake.
     connect(m_wifiDiscovery, &WifiScaleDiscovery::resultFound, this,
         [this](const WifiScaleResult& result) {
             const QString hostname = result.hostname;
             const QString resolvedAddress = result.address;
             const QString address = QStringLiteral("wifi:") + hostname;
-            // INFO and marked, matching the BLE path's "Found <type>: …" — a
-            // discovery outcome is what a user reads the log for, and the WiFi leg
-            // previously had no counterpart at any tier, only this unmarked dump.
-            // Fields kept in full rather than trimmed to a headline: on this
-            // transport the mismatch between hostname, resolved IP and saved
-            // address IS the usual bug, and a browse fires per user action or
-            // reconnect tick, not per advertisement, so it is not a firehose.
+            // Fields in full: a mismatch between hostname, resolved IP and saved
+            // address IS the usual bug, and this fires per browse, not per
+            // advertisement.
             scaleInfo(QStringLiteral("Found WiFi scale: %1 -> %2 (address=%3, "
                                      "instance=%4, fw=%5, userInitiatedScan=%6, "
                                      "saved=%7)")
@@ -3090,10 +2376,7 @@ void BLEManager::ensureWifiDiscovery() {
                                                         : QStringLiteral("false"),
                                m_savedScaleAddress));
 
-            // One authoritative collection. The rows below are DERIVED from it,
-            // never maintained alongside it — an earlier version kept both and
-            // the two dedupes drifted apart, which is what let a browse hit
-            // rewrite a row's address out from under the saved-scale matcher.
+            // One authoritative collection; the rows are DERIVED from it.
             if (WifiScaleResultUtil::upsertByHostname(m_wifiResults, result))
                 rebuildWifiScaleRows();
 
@@ -3102,60 +2385,22 @@ void BLEManager::ensureWifiDiscovery() {
 }
 
 void BLEManager::maybeAutoConnectBrowsedScale(const WifiScaleResult& result) {
-    // Auto-connect when the discovered scale matches the saved primary,
-    // including during user-initiated scans. Matching the saved primary
-    // is itself the anti-hijack guard — see the matching reasoning on
-    // the BLE path in onDeviceDiscovered. Covers three paths now:
-    // saved-scale direct-wake on app start, a spontaneous (or user-initiated)
-    // scan that happens to find the saved scale, and the reconnect browse.
-    //
-    // Deliberately ONE implementation shared by every discovery handler. A
-    // second copy of this match is how the saved-scale matcher and the row
-    // dedupe drifted apart before.
+    // Matching the saved primary is itself the anti-hijack guard, so this runs
+    // during user scans too (see onDeviceDiscovered's rules).
     if (!browsedScaleIsSavedPrimary(result.hostname, m_savedScaleAddress)) return;
 
-    // Already on the primary: nothing to do, and nothing to say. Every caller
-    // reaches here — the user scan's unified handler, browse and A-record probe
-    // alike, as well as the reconnect browse's — so re-finding a healthy
-    // primary is routine, not exceptional. Both remaining branches below are
-    // wrong for it: the switch-back would ask to leave the scale it is trying
-    // to reach, and the plain emit is dropped by main.cpp's single-scale
-    // invariant anyway.
-    //
-    // The visible cost of not checking was the log, which is how this subsystem
-    // is diagnosed. A user pressing Scan with the primary connected got, twice,
-    // "found the saved primary … while a backup scale is connected — requesting
-    // switch-back", naming a backup that did not exist and a switch that never
-    // happened (main.cpp declines it at onWifiBackupAndIdle()'s decent-wifi
-    // test). A reader reasonably takes that as the app dropping their scale.
+    // Already on the primary: routine for every caller, and both branches
+    // below are wrong for it — the switch-back would log a phantom backup.
     if (connectedScaleIsWifiPrimary()) return;
 
-    // A scale is connected and it is not a WiFi one — so, normally, the
-    // WiFi->BLE fallback started by the same timeout that started this browse.
-    // The early return above rules out a connected WiFi scale, not every other
-    // way a BLE scale could be connected, so this stays a "normally", not an
-    // assertion. (It used to carry a duration for how soon the fallback lands.
-    // Unsourced for this path — the same defect already deleted from the sibling
-    // comment in onScaleConnectedChanged — and the argument never needed it.)
-    //
-    // The plain scaleDiscovered emit below would be SILENTLY DROPPED here:
-    // main.cpp's handler early-returns on its single-scale invariant (at most one physical
-    // scale at a time, capping forced-HIGH BLE links at two). That invariant is
-    // deliberate and must not be bypassed.
-    //
-    // Route through the app's existing switch-back instead. wifiPrimaryReachable
-    // is re-validated in main.cpp against the machine phase — so a shot in
-    // progress is never interrupted — and lands in switchToWifiPrimary(), which
-    // drops the backup scale BEFORE emitting scaleDiscovered. That ordering is
-    // what gets past the invariant, and it is why this cannot just emit harder.
-    //
-    // Without this branch the feature does nothing whenever a BLE fallback is
-    // available: the browse resolves, the emit is dropped, and the reconnect
-    // ladder has already stopped.
+    // A non-WiFi scale is connected — normally the WiFi->BLE fallback. A plain
+    // scaleDiscovered emit would be SILENTLY DROPPED by main.cpp's single-scale
+    // invariant (at most one physical scale, capping forced-HIGH BLE links at
+    // two), which must not be bypassed. wifiPrimaryReachable is re-validated
+    // against the machine phase (no shot interrupted) and lands in
+    // switchToWifiPrimary(), which drops the backup BEFORE emitting.
     if (m_scaleDevice && m_scaleDevice->isConnected()) {
-        // Hand the freshly browsed address to the switch-back. It cannot use the
-        // persisted cache here: a stale cached IP is the whole reason this browse
-        // ran, so dialing it again would fail the same way.
+        // See m_browsedPrimaryIp: the persisted cache is the stale one.
         m_browsedPrimaryIp = result.address;
         scaleInfo(QStringLiteral("Reconnect browse found the saved primary %1 at %2 while a "
                                  "backup scale is connected — requesting switch-back")
@@ -3164,44 +2409,30 @@ void BLEManager::maybeAutoConnectBrowsedScale(const WifiScaleResult& result) {
         return;
     }
     setPendingWifiConnect(result.hostname, result.address, result.port, result.path);
-    // This mDNS resolve just happened — hand the IP along so
-    // main.cpp can seed DecentScaleWifi's cache and dial it
-    // directly instead of re-resolving the hostname itself.
     emit scaleDiscovered(QBluetoothDeviceInfo{}, ScaleTypeIds::scaleTypeId(ScaleType::DecentScaleWifi));
 }
 
 void BLEManager::ensureReconnectDiscovery() {
     if (m_reconnectDiscovery) return;
     m_reconnectDiscovery = new WifiScaleDiscovery(this);
-    // resultFound only. Deliberately NOT wired to browseFinished/probeFinished:
-    // those drive m_lastWifiBrowseRan/m_lastWifiProbeRan and emit
-    // scanningChanged(), which is user-scan state. A background browse must not
-    // rewrite what devices_wifi action=results reports about the user's last scan, and
-    // must not touch the Scan button.
+    // resultFound only: browseFinished/probeFinished drive user-scan state
+    // (m_lastWifi*Ran, scanningChanged).
     connect(m_reconnectDiscovery, &WifiScaleDiscovery::resultFound, this,
         [this](const WifiScaleResult& result) {
             scaleInfo(QStringLiteral("Reconnect browse found WiFi scale: %1 -> %2 (saved=%3)")
                           .arg(result.hostname, result.address, m_savedScaleAddress));
-            // NOT upserted into m_wifiResults and NOT rebuilding rows: those are
-            // the user's scan output. A background browse that rewrote them
-            // would make rows change while the user is reading the list.
+            // NOT upserted into m_wifiResults: that is the user's scan output.
             maybeAutoConnectBrowsedScale(result);
         });
 }
 
 void BLEManager::startReconnectBrowseIfNeeded() {
-    // Gating lives in the pure predicate so it is assertable without a
-    // BLEManager; see its comment for what each gate protects.
     const bool browsing = m_reconnectDiscovery && m_reconnectDiscovery->isBrowsing();
     if (!shouldBrowseOnReconnect(m_savedScaleAddress, m_wifiDirectAttemptFailed, browsing))
         return;
 
     ensureReconnectDiscovery();
-    // Browse only — no A-record probe alongside. The fallback names exist for
-    // pre-v3.0.9 firmware that answers A-queries, and answering A-queries is
-    // precisely the thing that already works; the driver's own resolve covers
-    // it. What is missing is the browse, so that is what this adds.
-
+    // Browse only: the driver's own resolve already covers A-queries.
     m_reconnectDiscovery->browse(kReconnectBrowseTimeoutMs);
 }
 
@@ -3210,15 +2441,8 @@ void BLEManager::requestScaleReconnectRampRestart(const QString& reason, int fir
 }
 
 void BLEManager::tryDirectConnectToScale(bool allowDirectConnect) {
-    // See connectToSavedScale: the DE1 simulator must not gate real scale connects.
-    // This early-return on m_disabled is why a WiFi scale could never recover
-    // on its own in simulator mode — the driver correctly deferred its retry to
-    // the app-level reconnect loop, and the loop landed here and gave up.
+    // Gated on the scale simulator, not the DE1 one (see connectToSavedScale).
     if (m_scaleSimulated) {
-        // appendScaleLog, not qDebug: this is the always-on background reconnect
-        // path, so it is the one a user or support engineer reading an exported
-        // scale log would be staring at when their scale never connects. qDebug
-        // reaches only a console nobody is watching.
         scaleInfo("Auto-reconnect skipped — simulated scale is active");
         return;
     }
@@ -3228,102 +2452,58 @@ void BLEManager::tryDirectConnectToScale(bool allowDirectConnect) {
         return;
     }
 
-    // The simulator's synthetic primary is not dialable. Guarded HERE, at the
-    // single chokepoint every reconnect path funnels through, rather than at
-    // each caller. Without it a "sim:" address falls past the wifi:/usb: cases
-    // into the BLE branch, which builds an invalid QBluetoothAddress, arms the
-    // 20 s connection timer, and on timeout raises the "No Scale Found" dialog
-    // and re-arms the ladder — forever. Reachable as soon as anything starts
-    // the ladder while the simulated scale is switched off.
+    // Guarded at this single reconnect chokepoint: a "sim:" address would fall
+    // into the BLE branch, arm the 20 s timer, and loop the "No Scale Found"
+    // dialog and ladder forever.
     if (savedScaleIsSimulated()) {
         scaleInfo("Auto-reconnect skipped — saved scale is the simulator's "
                        "synthetic entry, nothing to dial");
         return;
     }
 
-    // The Bluetooth-availability gate is NOT here — it moved below the WiFi and
-    // USB branches so it only gates the BLE path. A WiFi scale reaches the
-    // network over the LAN and shares no radio with Bluetooth; gating its
-    // reconnect on the BT adapter meant a WiFi scale could not reconnect while
-    // the user had Bluetooth turned off, which is the exact recovery this whole
-    // change is about. USB is likewise radio-independent.
-
+    // The Bluetooth-availability gate is below the WiFi and USB branches.
     if (m_scaleDevice && m_scaleDevice->isConnected()) {
         scaleDebug(QStringLiteral("tryDirectConnectToScale - scale already connected"));
         return;
     }
 
-    // This is a saved-scale (re)connect, not a manual "Add WiFi Scale" or manual
-    // BLE-row attempt — so a timeout here should take the normal WiFi→BLE
+    // A saved-scale (re)connect, so a timeout takes the normal WiFi→BLE
     // fallback path.
     cancelManualWifiValidation();
     m_manualWifiConnect = false;
     m_manualBleConnect = false;
 
-    // Try the saved address alongside a scan. A scan result must not interrupt
-    // an active connection; a stalled direct attempt is aborted before retrying.
-
     QString deviceName = m_savedScaleName.isEmpty() ? m_savedScaleType : m_savedScaleName;
 
-    // WiFi saved-scale path: hand off to the scale driver's connect (cached IP
-    // first, mDNS only as fallback) — see the detailed note inside the branch.
-    // If the connection doesn't establish before m_scaleConnectionTimer fires
-    // (~20 s), we fall back to a BLE scan that auto-connects to a saved
-    // Decent scale (see onScaleConnectionTimeout and beginWifiFallbackToBleScan).
     if (m_savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive)) {
         const QString hostname = m_savedScaleAddress.mid(QStringLiteral("wifi:").size());
-        // One line. This was a drift pair that survived the earlier sweep and was
-        // caught by reading a real log rather than the source: an unmarked
-        // `qDebug() << "BLEManager: Direct wake (WiFi) - connecting to" ...` and a
-        // marked scaleInfo saying the same thing in different words, 1 ms apart. A
-        // [Scale] search returned one of them, so the marker did not in fact return
-        // the whole story, and an unfiltered reader saw the event twice.
         scaleRepeatFailure(QStringLiteral("Direct wake (WiFi): connecting to %1 "
                                           "(cached IP first, mDNS fallback)").arg(hostname),
                            RepeatTier::Info, QStringLiteral("BLEManager"));
 
-        // Reconnect through the scale driver's own connect path instead of
-        // gating on a fresh mDNS probe. DecentScaleWifi::connectToHost() tries
-        // the persisted peer IP first (settings key scale/wifiIp/<hostname>) and
-        // dials ws://<ip>/snapshot directly — no multicast — falling back to an
-        // mDNS resolve only if that cached IP fails the recognition window (DHCP
-        // moved it). This makes reconnect resilient to the tablet's mDNS going
-        // deaf under BLE-coexistence load: when we already know the scale's IP we
-        // don't need to hear a multicast reply to reconnect. With no cached IP it
-        // behaves as before (connectToHost falls through to an mDNS resolve). The
-        // 20 s connection timer still arms the WiFi->BLE fallback if the cached
-        // IP is genuinely unreachable (onScaleConnectionTimeout).
-        m_wifiFallbackToBleActive = false;          // Reset per attempt
+        // DecentScaleWifi::connectToHost() tries the persisted peer IP first
+        // (settings key scale/wifiIp/<hostname>) with no multicast, falling back
+        // to an mDNS resolve only if it fails recognition — resilient to the
+        // tablet's mDNS going deaf under BLE-coexistence load. The 20 s timer
+        // arms the WiFi->BLE fallback.
+        m_wifiFallbackToBleActive = false;
         startScaleConnectionTimer();
-        // Alongside the direct attempt, once a previous one has failed.
-        //
-        // The direct A-query the driver falls back to can enter a state where it
-        // returns NOTHING for hours while the scale is plainly reachable: 82
-        // consecutive reconnects received ZERO mDNS records over 7.5 h with the
-        // scale awake and serving WebSocket traffic, while a browse resolved the
-        // same host in 362 ms. Raising that deadline (PR Kulitorum/Decenza#1737) did not change it.
-        //
-        // That state is host-side, NOT a property of the responder — a later run
-        // on the same tablet resolved the same host by A-query in 357 ms, the
-        // difference being a reboot in between. Do not "simplify" this away on
-        // the grounds that the A-query works; it works until it doesn't, the app
-        // cannot tell which, and the browse covers both.
-        //
-        // Parallel rather than sequential: the direct leg has already failed by
-        // the time this runs, so waiting on it again would only add its timeout.
+        // In parallel, once a direct attempt has failed: the driver's A-query
+        // can return NOTHING for hours — 82 consecutive reconnects got ZERO mDNS
+        // records over 7.5 h with the scale awake, while a browse resolved the
+        // same host in 362 ms; raising the deadline (PR Kulitorum/Decenza#1737)
+        // did not help. The state is host-side: after a reboot the same tablet
+        // resolved it by A-query in 357 ms. Do not remove this because the
+        // A-query works; the app cannot tell when it doesn't.
         startReconnectBrowseIfNeeded();
         setPendingWifiConnect(hostname);
-        // No fresh resolution here — connectToHost() itself reads the
-        // persisted cache (see comment above), so there's nothing new to hand along.
+        // connectToHost() reads the persisted cache itself.
         m_pendingWifiResolvedIp.clear();
         emit scaleDiscovered(QBluetoothDeviceInfo{}, ScaleTypeIds::scaleTypeId(ScaleType::DecentScaleWifi));
         return;
     }
 
-    // USB saved-scale path: NOT a BLE address — the USB scale is owned by
-    // UsbScaleManager and reconnects via main.cpp's usbScaleAvailable handler
-    // (which connects when the saved primary is "usb:decent"). Don't fall
-    // through to the BLE connect/scan below — "usb:decent" is not a MAC.
+    // USB reconnects via main.cpp's usbScaleAvailable handler.
     if (m_savedScaleAddress.startsWith(QStringLiteral("usb:"), Qt::CaseInsensitive)) {
         scaleDebug(QStringLiteral("Direct connect skipped — saved scale is USB; "
                                   "reconnect is handled by UsbScaleManager"));
@@ -3331,23 +2511,14 @@ void BLEManager::tryDirectConnectToScale(bool allowDirectConnect) {
     }
 
     if (m_firmwareUpdateActive) return;
-    // --- BLE only past this point. Now the Bluetooth-availability gate applies:
-    // everything below (the passive scan and the direct connectToDevice) needs a
-    // powered BLE adapter, whereas the WiFi and USB paths above did not.
+    // --- BLE only past this point.
     if (!isBluetoothAvailable()) {
         scaleDebug(QStringLiteral("tryDirectConnectToScale - Bluetooth is powered off, skipping"));
         return;
     }
 
-    // Background reconnect ladder (allowDirectConnect=false): scan only. A
-    // passive scan coexists with the DE1 link, whereas a direct connectToDevice()
-    // to an absent scale parks the Android BLE stack in Connecting for the full
-    // ~30s supervision timeout every cycle, starving the DE1 link until it drops
-    // and cannot recover (issue #1303). The saved scale still auto-connects via
-    // onDeviceDiscovered the instant it's seen advertising — direct-connect buys
-    // nothing here (an off scale can't be woken by a connect request), it only
-    // costs radio contention. The foreground triggers (switch/startup/DE1-wake)
-    // keep the direct-connect fast-path below by passing allowDirectConnect=true.
+    // Background ladder: scan only (see the declaration, #1303). An off scale
+    // can't be woken by a connect request anyway.
     if (!allowDirectConnect) {
         const QString text = QStringLiteral("Auto-reconnect: scanning for saved scale (no direct-connect)");
         if (m_scaleLadderScanLog.shouldLog(QStringLiteral("scan"), text,
@@ -3361,23 +2532,16 @@ void BLEManager::tryDirectConnectToScale(bool allowDirectConnect) {
         return;
     }
 
-    // Choose the path by what the SAVED IDENTIFIER actually is, not by platform.
-    // A direct GATT connect needs a real MAC; on CoreBluetooth backends (iOS and
-    // macOS) the identifier is a device UUID, and QBluetoothAddress(uuid) is
-    // null — dialling it can only fail. This used to be `#ifdef Q_OS_IOS`, so
-    // macOS took the MAC branch and spent ~4 s per startup connecting to the
-    // null address before giving up. Behaviour on Android/Linux (real MACs) and
-    // on iOS (UUIDs) is unchanged; macOS now correctly joins the scan path.
+    // Choose by what the SAVED IDENTIFIER is, not by platform: a direct GATT
+    // connect needs a real MAC, and on CoreBluetooth backends (iOS and macOS)
+    // it is a device UUID, so QBluetoothAddress(uuid) is null. Scan instead.
     if (QBluetoothAddress(m_savedScaleAddress.toUpper()).isNull()) {
-        // Direct connect with just a UUID rarely works — find the device by
-        // scanning and match on identity when it advertises.
         scaleInfo(QStringLiteral("Direct wake: scanning for %1, id %2 (identifier is not a MAC)")
                       .arg(deviceName, m_savedScaleAddress));
 
         m_directConnectInProgress = true;
         m_directConnectAddress = m_savedScaleAddress;  // UUID
 
-        // Start timeout timer
         startScaleConnectionTimer();
 
         m_scanningForScales = true;
@@ -3387,13 +2551,8 @@ void BLEManager::tryDirectConnectToScale(bool allowDirectConnect) {
         return;
     }
 
-    // Backpressure gate, de1app's rule (bluetooth.tcl:2276): a BLE connect is
-    // not a queued operation, so it competes with queued GATT traffic for the
-    // radio rather than waiting its turn. Defer it while the shared queue has
-    // anything going on, and release when the queue says it is clear.
-    //
-    // Gating on the contention rather than on a device means no DE1 present is
-    // no wait at all: the queue is empty, and the scale connects now.
+    // Backpressure gate (see m_scaleConnectDeferred): a BLE connect is not a
+    // queued operation, so it competes with queued GATT traffic for the radio.
     if (auto& q = BleGattQueue::instance(); q.isBusy() || q.pendingCount() > 0) {
         if (!m_scaleConnectDeferred) {
             m_scaleConnectDeferred = true;
@@ -3408,15 +2567,12 @@ void BLEManager::tryDirectConnectToScale(bool allowDirectConnect) {
         return;
     }
 
-    // On Android/desktop, we have a MAC address - try direct connect
     QString upperAddress = m_savedScaleAddress.toUpper();
     QBluetoothAddress address(upperAddress);
     QBluetoothDeviceInfo deviceInfo(address, deviceName, QBluetoothDeviceInfo::LowEnergyCoreConfiguration);
 
-    // The radio context at the instant a scale connect is issued. This is the
-    // line that makes the inherited "two concurrent connects collide" claim
-    // testable from a submitted log: correlate scale connect outcomes against
-    // the DE1 phase recorded here. No capture so far carries both.
+    // The radio context at connect time, so a submitted log can test the
+    // "concurrent connects collide" claim (see noteDe1Connecting()).
     scaleInfo(QString("Direct wake: connecting to %1 at %2 [radio: %3 queued, DE1 %4]")
                   .arg(deviceName, upperAddress)
                   .arg(BleGattQueue::instance().pendingCount())
@@ -3428,10 +2584,9 @@ void BLEManager::tryDirectConnectToScale(bool allowDirectConnect) {
     m_directConnectInProgress = true;
     m_directConnectAddress = upperAddress;
 
-    // Start timeout timer
     startScaleConnectionTimer();
 
-    // Try direct connection - this may wake the scale
+    // May wake the scale.
     emit scaleDiscovered(deviceInfo, m_savedScaleType);
 
     // Scan alongside the direct attempt to list nearby devices.
@@ -3440,20 +2595,15 @@ void BLEManager::tryDirectConnectToScale(bool allowDirectConnect) {
         startScan();
     }
 
-    // Bound the direct attempt (de1app closes its direct connect after ~4s and
-    // relies on the scan): if it hasn't connected by then, abort the parked
-    // controller so an absent scale can't hold the Android BLE stack in
-    // Connecting for the full ~30s timeout. The scan keeps running. Using the
-    // cancellable member timer (restarted here) means a fresh attempt or a
-    // successful connect stops any stale pending abort rather than leaking shots.
+    // Bound the direct attempt, as de1app does after ~4s (see
+    // abortScaleDirectConnectIfPending).
     m_scaleDirectAbortTimer->start();
 }
 
 void BLEManager::noteDe1Connecting(bool connecting, bool connected) {
     if (m_de1Connecting == connecting) return;
     m_de1Connecting = connecting;
-    // Scale connects are not gated on this — see the declaration for why, and
-    // for what the log lines it feeds are meant to settle.
+    // Scale connects are not gated on this — see the declaration.
     if (connecting) {
         de1Debug(QStringLiteral("DE1 connect attempt in progress"));
         return;
@@ -3501,30 +2651,18 @@ void BLEManager::openBluetoothSettings()
         activity.callMethod<void>("startActivity", "(Landroid/content/Intent;)V", intent.object());
     }
 #elif defined(Q_OS_IOS)
-    // iOS: Open the app's Settings page. iOS doesn't allow deep-linking directly to
-    // the Bluetooth settings screen, but UIApplicationOpenSettingsURLString takes the
-    // user to Settings > Decenza where they can see Bluetooth permission status.
+    // iOS allows no deep link to Bluetooth settings; this opens Settings > Decenza.
     NSURL* url = [NSURL URLWithString:UIApplicationOpenSettingsURLString];
     if (url && [[UIApplication sharedApplication] canOpenURL:url]) {
         [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
     }
 #elif defined(Q_OS_MACOS)
-    // macOS: Open System Settings to Bluetooth privacy pane
     QDesktopServices::openUrl(QUrl("x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"));
 #else
     APP_LOG_STDERR("BluetoothSettings", QStringLiteral("Settings deep-link is not implemented for this platform"));
 #endif
 }
 
-// BLEManager's own narrative. One call per event, writing the system log at the
-// right severity with the subsystem marker — and nothing else.
-//
-// Each of these used to ALSO record into m_scaleLogMessages, a private in-memory
-// buffer that fed the connections-page view and a shareable scale_debug_log.txt.
-// That whole channel is gone: the views now read the system log through
-// WebDebugLogger, and Share sends the system log. So the second write disappeared
-// from these five functions rather than from ~60 call sites, which is exactly why
-// the call sites were routed through helpers first.
 void BLEManager::scaleDebug(const QString& message, const QString& source) {
     SCALE_LOG_STDERR_DYN(source, message);
 }
@@ -3591,12 +2729,6 @@ void BLEManager::flushRepeatFailures(LogCollapse& log, bool scale) {
     }
 }
 
-// The DE1 tiers. One write, to the system log, carrying the marker.
-//
-// Each of these also emitted de1LogMessage, a signal whose only consumer was the
-// connections-page DE1 window. That is gone: the view reads the system log now, so
-// the second write is not just redundant but was the thing keeping a bare,
-// level-less copy of every line alive.
 void BLEManager::de1Debug(const QString& message, const QString& source) {
     DE1_LOG_STDERR_DYN(source, message);
 }
@@ -3609,8 +2741,6 @@ void BLEManager::de1Warn(const QString& message, const QString& source) {
     DE1_WARN_STDERR_DYN(source, message);
 }
 
-// The refractometer tiers. Same shape as the scale ones, different marker, so
-// the two subsystems stay separable in the system log.
 void BLEManager::refractometerDebug(const QString& message, const QString& source) {
     REFRACTOMETER_LOG_STDERR_DYN(source, message);
 }

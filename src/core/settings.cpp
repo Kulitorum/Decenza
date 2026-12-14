@@ -68,14 +68,12 @@ Settings::Settings(QObject* parent)
     DIAG_DEBUG(APP, "Settings") << "system time format =" << QLocale::system().timeFormat(QLocale::ShortFormat)
              << "-> use12HourTime =" << m_app->use12HourTime();
 
-    // Force a fresh read from persistent storage before checking for missing keys.
     // On macOS, NSUserDefaults can return stale (empty) data if another instance of
-    // the app just wrote to the same plist — sync() forces re-read from disk and
-    // prevents the defaults-initialization code from overwriting existing settings.
+    // the app just wrote to the same plist; without this re-read the defaults below
+    // would overwrite existing settings.
     m_settings.sync();
     DIAG_DEBUG(APP, "Settings") << "sync() done, contains profile/favorites:" << m_settings.contains("profile/favorites");
 
-    // Initialize default favorite profiles if none exist
     if (!m_settings.contains("profile/favorites")) {
         QJsonArray defaultFavorites;
 
@@ -105,21 +103,15 @@ Settings::Settings(QObject* parent)
     // of its entries, AND the legacy scale/* keys (read by older code paths
     // and by main.cpp's initial setSavedScaleAddress wiring) must match the
     // primary. An orphan (stored entry with no matching primary) is invisible
-    // in the Known Devices picker AND filtered out of discovery, so the user
-    // can't reach it. A divergence in the other direction (valid primary but
-    // empty/stale scale/address) is what caused the user-visible bug in #1281
-    // follow-up: QML's startup hook reads primaryScaleAddress and fires
-    // tryDirectConnectToScale, but BLEManager's m_savedScaleAddress is loaded
-    // from scale/address — if the two drifted, the direct-connect dead-ends
-    // with "no saved scale address/type" and the user has to manually re-select
-    // a scale even though Known Devices had multiple entries. Heal both
+    // in the Known Devices picker AND filtered out of discovery. A valid primary
+    // with an empty/stale scale/address dead-ends startup auto-connect (#1281
+    // follow-up): QML fires tryDirectConnectToScale from primaryScaleAddress, but
+    // BLEManager loads m_savedScaleAddress from scale/address. Heal both
     // directions on launch.
     {
         const qsizetype scalesCount = m_settings.beginReadArray("knownScales/scales");
         QString promoteAddress, promoteType, promoteName;
         QSet<QString> addresses;
-        // Indexed by lowercase address → (type, name) so we can look up the
-        // canonical entry for whatever address ends up being primary.
         QMap<QString, QPair<QString, QString>> entriesByAddress;
         for (qsizetype i = 0; i < scalesCount; ++i) {
             m_settings.setArrayIndex(static_cast<int>(i));
@@ -140,7 +132,6 @@ Settings::Settings(QObject* parent)
         if (!promoteAddress.isEmpty()) {
             const QString primary = m_settings.value("knownScales/primaryAddress").toString();
             if (primary.isEmpty() || !addresses.contains(primary.toLower())) {
-                // Primary missing or stale → promote the first known entry.
                 m_settings.setValue("knownScales/primaryAddress", promoteAddress);
                 m_settings.setValue("scale/address", promoteAddress);
                 m_settings.setValue("scale/type", promoteType);
@@ -148,12 +139,6 @@ Settings::Settings(QObject* parent)
                 DIAG_DEBUG(APP, "Settings") << "Repaired orphaned known scale — promoted"
                          << promoteName << promoteAddress << "to primary";
             } else {
-                // Primary is valid. Verify legacy scale/* keys match it; sync
-                // if they don't. This is the direction the original heal
-                // missed — a setPrimaryScale() call that didn't write through
-                // to scale/address (because of a code-path bug or older build
-                // state) would leave us in the inconsistent state that breaks
-                // startup auto-connect.
                 const QString legacyAddr = m_settings.value("scale/address").toString();
                 if (legacyAddr.compare(primary, Qt::CaseInsensitive) != 0) {
                     const auto entry = entriesByAddress.value(primary.toLower());
@@ -177,26 +162,19 @@ Settings::Settings(QObject* parent)
         m_settings.setValue("migration/remoteMcpIndependentOfLocal", true);
     }
 
-    // Theme initial state is now resolved inside SettingsTheme
-
-    // Generate MCP API key on first run (avoids const_cast in the getter)
+    // Here rather than in the getter, which would need a const_cast.
     if (m_settings.value("mcp/apiKey", "").toString().isEmpty()) {
         m_settings.setValue("mcp/apiKey", QUuid::createUuid().toString(QUuid::WithoutBraces));
     }
 
-    // Cross-domain wiring: SettingsCalibration::resetSawLearning() emits
-    // sawLearningResetRequested so SettingsBrew can reset the hot-water SAW
-    // offset state. Sub-objects do not call into other domains directly.
+    // Sub-objects do not call into other domains directly; Settings wires them.
     connect(m_calibration, &SettingsCalibration::sawLearningResetRequested, this, [this]() {
         m_brew->setHotWaterSawOffset(2.0);  // Back to default
         m_brew->setHotWaterSawSampleCount(0);
     });
 
-    // Cross-domain wiring: profile auto-load and recipe auto-load are
-    // mutually exclusive (recipe-auto-load) — setting one clears the other.
-    // Each setter already no-ops when the value is unchanged, so clearing the
-    // *other* domain's already-cleared value here does not re-enter or emit
-    // a spurious changed signal.
+    // Profile and recipe auto-load are mutually exclusive (recipe-auto-load).
+    // Each setter no-ops when unchanged, so the cross-clear does not re-enter.
     connect(m_app, &SettingsApp::autoLoadProfileFilenameChanged, this, [this]() {
         if (!m_app->autoLoadProfileFilename().isEmpty())
             m_dye->setAutoLoadRecipeId(-1);
@@ -208,9 +186,8 @@ Settings::Settings(QObject* parent)
 
     // Load-time reconciliation: the reactive cross-clear above only fires on
     // a live changed signal, so if both sides were ever simultaneously
-    // persisted on disk (hand-edited config, an import bundle predating this
-    // feature's export exclusion, or a future bug writing QSettings directly
-    // instead of through the setters), nothing would otherwise notice — and
+    // persisted on disk (hand-edited config, an old import bundle, a direct
+    // QSettings write), nothing would otherwise notice — and
     // qml/main.qml fires both loadAutoLoadProfileIfNeeded() and
     // loadAutoLoadRecipeIfNeeded() unconditionally on every trigger, so both
     // would silently race. Recipe wins, matching the tests' restore-order
@@ -255,13 +232,10 @@ void Settings::setScaleType(const QString& type) {
     QString id = ScaleTypeIds::normalizeScaleTypeId(type);
 
     // Never persist an EMPTY id. removeKnownScale()'s auto-promote reaches here with
-    // "" when the removed scale was primary and nothing is left to promote, and once
-    // stored, the "decent" default below stops applying — scaleType() returns the
-    // stored empty string. Everything downstream then keys on it: SAW pools become
-    // "<profile>::" and sensorLag("") warns on every single shot with an empty value
-    // in the message, which reads as a logging bug rather than the data bug it is.
-    // The pool is also orphaned the moment a scale is paired again. Fall back to the
-    // same default scaleType() would have used.
+    // "" when the removed scale was primary and nothing is left to promote; once
+    // stored, scaleType() returns it instead of the "decent" default, SAW pools become
+    // "<profile>::" (orphaned once a scale is paired again) and sensorLag("") warns on
+    // every shot. Fall back to the same default scaleType() would have used.
     if (id.isEmpty()) {
         // Logged because this SUBSTITUTES a specific scale the user may not own for a
         // genuinely-unknown state. Without it a support log shows scale/type = "decent"
@@ -269,9 +243,7 @@ void Settings::setScaleType(const QString& type) {
         // branch invented one.
         //
         // qDebug, not qWarning: setPrimaryScale(QString()) reaches here on a perfectly
-        // ordinary path (clearing the primary, e.g. removing the last known scale), so
-        // a warning would flag routine behaviour — and did fail three tests exercising
-        // exactly that. The substitution is still worth a line in the log.
+        // ordinary path (clearing the primary, e.g. removing the last known scale).
         DIAG_DEBUG(APP, "Settings") << "setScaleType() called with an empty/unrecognized type"
                  << type << "- falling back to \"decent\". An empty key would orphan"
                  << "the SAW pool; see removeKnownScale()'s auto-promote.";
@@ -338,16 +310,12 @@ QStringList Settings::knownScaleAddresses() const {
 void Settings::addKnownScale(const QString& address, const QString& type, const QString& name) {
     if (address.isEmpty()) return;
 
-    // Store the canonical type-id (rename-stable key), not a display name. The
-    // human label lives in `name`.
     const QString id = ScaleTypeIds::normalizeScaleTypeId(type);
 
-    // Read existing scales
     QVariantList scales = knownScales();
 
-    // Check for existing entry — update name/type if found. We fall through
-    // to the invariant repair below in both branches (existing or newly added)
-    // so a re-add of an existing scale also fixes a missing primary.
+    // Both branches fall through to the invariant repair below, so a re-add of
+    // an existing scale also fixes a missing primary.
     bool alreadyExists = false;
     for (qsizetype i = 0; i < scales.size(); ++i) {
         QVariantMap s = scales[i].toMap();
@@ -375,17 +343,12 @@ void Settings::addKnownScale(const QString& address, const QString& type, const 
 
     // Invariant: a non-empty knownScales list must have exactly one primary.
     // If no primary is currently set, auto-promote this entry — whether we
-    // just added it or it already existed. The original code only ran this
-    // for newly-added entries; the existing-entry early-return left the
-    // invariant unrepaired if primary had been cleared post-startup (rare
-    // but reachable, e.g. via mcptools_devices.cpp's clearSavedScale).
+    // just added it or it already existed (primary can be cleared post-startup,
+    // e.g. via mcptools_devices.cpp's clearSavedScale).
     //
-    // Symmetric counterpart to removeKnownScale's auto-promote-next branch:
-    // removing the primary promotes another; adding into (or re-adding within)
-    // an empty-primary state promotes one. Without this, the Known Devices
-    // picker can render with nothing selected even though the user has known
-    // scales — they then have to tap one to "select" it, which is what set
-    // primary in the first place. See discussion under #1281.
+    // Symmetric counterpart to removeKnownScale's auto-promote-next branch.
+    // Without it the Known Devices picker can render with nothing selected even
+    // though the user has known scales. See discussion under #1281.
     if (primaryScaleAddress().isEmpty()) {
         setPrimaryScale(address);
     }
@@ -402,8 +365,7 @@ void Settings::removeKnownScale(const QString& address) {
     writeKnownScales(scales);
 
     if (wasPrimary) {
-        // Auto-promote the first remaining entry with a non-empty address so
-        // knownScales never holds an unreachable orphan.
+        // Promote the next entry so knownScales never holds an unreachable orphan.
         QString nextAddr, nextType, nextName;
         for (const QVariant& v : scales) {
             QVariantMap s = v.toMap();
@@ -549,9 +511,6 @@ bool Settings::boolValue(const QString& key, bool defaultValue) const {
     const QVariant v = m_settings.value(key);
     if (!v.isValid()) return defaultValue;
     // QVariant::toBool() handles native bool, int, and the strings "true"/"false"/"1"/"0".
-    // We bypass the plain value() path because that returns the raw QVariant (often a
-    // QString on INI-backed QSettings) to QML, where JavaScript truthiness on "false"
-    // yields true — causing silent persistence bugs.
     return v.toBool();
 }
 
@@ -559,12 +518,11 @@ void Settings::factoryReset()
 {
     DIAG_WARN(APP, "Settings") << "factoryReset() - WIPING ALL DATA";
 
-    // 1. Clear the settings store (favorites, presets, theme, all preferences).
-    // There is only one now — see appsettings.h.
+    // 1. Clear the settings store (favorites, presets, theme, all preferences;
+    // the only store — see appsettings.h).
     m_settings.clear();
     m_settings.sync();
 
-    // Invalidate in-memory caches so getters re-read from (now-empty) QSettings
     m_dye->invalidateCache();
     m_calibration->invalidateCache();
     m_app->invalidateCache();

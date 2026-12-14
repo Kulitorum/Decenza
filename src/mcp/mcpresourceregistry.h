@@ -19,8 +19,8 @@ struct McpResourceDefinition {
     QString name;
     QString description;
     QString mimeType;
-    McpResourceReader reader;           // sync reader (null for async)
-    McpAsyncResourceReader asyncReader; // async reader (null for sync)
+    McpResourceReader reader;
+    McpAsyncResourceReader asyncReader;
     bool isAsync = false;
 };
 
@@ -56,20 +56,16 @@ public:
         m_resources[uri] = res;
     }
 
-    // protocolVersion gates spec-versioned optional fields. Strict clients
-    // reject resources/list responses containing fields from a newer spec
-    // than was negotiated (matching the same hazard fixed for tools/list).
+    // protocolVersion gates spec-versioned optional fields: strict clients
+    // reject fields from a newer spec than was negotiated.
     QJsonArray listResources(const QString& protocolVersion) const
     {
         const bool emitIcons = protocolVersion >= QStringLiteral("2025-11-25");
 
-        // Emission order is by URI, never hash order. `m_resources` is a QHash
-        // and Qt randomizes the hash seed per process
-        // (qtbase/src/corelib/tools/qhash.cpp:121-127, :178), so the order is
-        // stable within a run and DIFFERENT across restarts — the worst shape
-        // for a client cache, because nothing looks wrong until two runs are
-        // compared. 2026-07-28 makes deterministic list order an explicit
-        // SHOULD; tools/list has sorted by (tier, name) for longer.
+        // Sorted by URI: Qt randomizes the QHash seed per process
+        // (qtbase/src/corelib/tools/qhash.cpp:121-127, :178), so hash order
+        // differs across restarts. MCP 2026-07-28 makes deterministic list
+        // order a SHOULD.
         QList<const McpResourceDefinition*> ordered;
         ordered.reserve(m_resources.size());
         for (auto it = m_resources.constBegin(); it != m_resources.constEnd(); ++it)
@@ -85,16 +81,14 @@ public:
             QJsonObject resJson;
             resJson["uri"] = res.uri;
             resJson["name"] = res.name;
-            // MCP 2025-06-18: separate human-readable `title` from `name`.
-            // Unconditional — see McpToolRegistry::listTools.
-            // Existing registrations already use a display-name-y string in
-            // `name` (e.g. "Machine State"), so reuse it here.
+            // MCP 2025-06-18 `title`. Unconditional — see McpToolRegistry::listTools.
+            // Registrations already put a display name in `name`.
             resJson["title"] = res.name;
             resJson["description"] = res.description;
             resJson["mimeType"] = res.mimeType;
 
             if (emitIcons) {
-                // MCP 2025-11-25: icons array — derived from URI prefix.
+                // MCP 2025-11-25.
                 QJsonArray icons = McpRegistryHelpers::iconsArrayFromQrc(
                     McpRegistryHelpers::iconQrcForResource(res.uri));
                 if (!icons.isEmpty())
@@ -129,10 +123,8 @@ public:
         return it.value().reader();
     }
 
-    // Returns true if the async reader was dispatched. By convention, each
-    // reader must invoke respond() on the main thread via
-    // QMetaObject::invokeMethod(qApp, ..., Qt::QueuedConnection).
-    // The registry does not enforce this — it is the reader's responsibility.
+    // Returns true if the async reader was dispatched. Each reader must invoke
+    // respond() on the main thread (unenforced).
     bool readAsyncResource(const QString& uri, QString& errorOut,
                            std::function<void(QJsonObject)> respond,
                            McpRegistryFailure* failureOut = nullptr) const
