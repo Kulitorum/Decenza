@@ -2976,7 +2976,8 @@ void TestCustomWidgetHtml::sharedEscapeWaitsForPageReleaseGuard()
 }
 
 // Bar items that take a double-tap hold a tap for that window, so two tapped in quick
-// succession both reach open(). Runs the shipping popup handlers against real popups.
+// succession both reach open(). Runs the shipping popup handlers against real popups,
+// whose exit outlasts the next one's entry as on the device.
 void TestCustomWidgetHtml::barPopupsOpenOneAtATime()
 {
     const QString actionsSource = readSource(QStringLiteral("/qml/components/HomePresetActions.qml"));
@@ -2996,6 +2997,8 @@ void TestCustomWidgetHtml::barPopupsOpenOneAtATime()
     }
     auto popup = [&](const QString& id) {
         return QStringLiteral("T.Popup { id: %1; width: 40; height: 40; %2\n%3\n"
+                              "enter: Transition { NumberAnimation { property: \"opacity\"; to: 1; duration: 20 } }\n"
+                              "exit: Transition { NumberAnimation { property: \"opacity\"; to: 0; duration: 150 } }\n"
                               "onAboutToShow: showing()\nonClosed: hidden() }")
             .arg(id, QString(showHandler).replace(QStringLiteral("presetPopup"), id),
                  QString(closeHandler).replace(QStringLiteral("presetPopup"), id));
@@ -3010,10 +3013,15 @@ void TestCustomWidgetHtml::barPopupsOpenOneAtATime()
             width: 200; height: 200
             property alias first: popupA
             property alias second: popupB
+            property alias releases: idlePage.releases
             QtObject {
                 id: host
                 property QtObject pager: QtObject { property int pageIndex: 0 }
-                property var idlePage: null
+                property QtObject idlePage: QtObject {
+                    id: idlePage
+                    property int releases: 0
+                    function releasePanelClearance() { ++releases }
+                }
                 function popupClosed() {}
             }
             QtObject {
@@ -3039,10 +3047,17 @@ void TestCustomWidgetHtml::barPopupsOpenOneAtATime()
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
     QVERIFY(QMetaObject::invokeMethod(first, "open"));
-    QVERIFY(first->property("visible").toBool());
+    QTRY_VERIFY(first->property("opened").toBool());
     QVERIFY(QMetaObject::invokeMethod(second, "open"));
-    QVERIFY(second->property("visible").toBool());
-    QVERIFY(!first->property("visible").toBool());
+    QVERIFY(!first->property("opened").toBool());
+    QTRY_VERIFY(second->property("opened").toBool());
+    // The replaced popup's exit ends now, and must not clear what the open one holds.
+    QTRY_VERIFY(!first->property("visible").toBool());
+    QCOMPARE(object->property("releases").toInt(), 0);
+
+    QVERIFY(QMetaObject::invokeMethod(second, "close"));
+    QTRY_VERIFY(!second->property("visible").toBool());
+    QCOMPARE(object->property("releases").toInt(), 1);
     item->setParentItem(nullptr);
 }
 

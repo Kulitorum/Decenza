@@ -30,9 +30,12 @@ QtObject {
             _openBarPopup.close()
         _openBarPopup = popup
     }
-    function barPopupClosed(popup: var): void {
-        if (_openBarPopup === popup)
-            _openBarPopup = null
+    // False for a popup another one replaced: its exit ends after the new one opens.
+    function barPopupClosed(popup: var): bool {
+        if (_openBarPopup !== popup)
+            return false
+        _openBarPopup = null
+        return true
     }
 
     // With an active GHC the group head starts operations, so a second tap on the

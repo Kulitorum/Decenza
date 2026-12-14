@@ -122,8 +122,8 @@ LayoutWidgetItem {
             root.popupOpened()
         }
         onClosed: {
-            HomePresetActions.barPopupClosed(presetPopup)
-            if (root.idlePage) root.idlePage.releasePanelClearance()
+            if (HomePresetActions.barPopupClosed(presetPopup) && root.idlePage)
+                root.idlePage.releasePanelClearance()
             root.popupClosed()
         }
         // The content can grow after opening (Steam's placement prompt, a page turn).
