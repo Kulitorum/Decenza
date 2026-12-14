@@ -1,6 +1,6 @@
 import QtQuick
 import Decenza
-import "../PillFit.js" as PillFit
+import "../../EquipmentSummaryFormat.js" as EquipmentSummaryFormat
 
 // Equipment quick-switch (add-equipment-packages): recently used packages as pills, paged.
 PresetWidgetItem {
@@ -11,18 +11,9 @@ PresetWidgetItem {
     label: TranslationManager.translate("idle.button.equipment", "Equipment")
     hint: TranslationManager.translate("idle.accessible.equipment.hint", "Tap to switch equipment. Double-tap or long-press for the equipment inventory.")
 
-    property var inventoryEquipment: []
-    // Set while the close-time re-request is in flight — see onInventoryReady.
-    property bool _orderLiftPending: false
-
-    function equipmentLabel(pkg: var): string {
-        if (!pkg) return ""
-        if (pkg.name && String(pkg.name).length > 0) return String(pkg.name)
-        return [pkg.grinderBrand || "", pkg.grinderModel || ""]
-                .filter(s => s.length > 0).join(" ")
-    }
-
-    readonly property var _equipmentPills: inventoryEquipment.map(p => ({ name: equipmentLabel(p) }))
+    PresetInventory { id: equipmentInventory }
+    readonly property alias inventoryEquipment: equipmentInventory.items
+    readonly property var _equipmentPills: inventoryEquipment.map(p => HomePresetActions.equipmentPill(p))
     readonly property var visibleEquipment: pager.slice(inventoryEquipment)
     pager.pills: _equipmentPills
     pager.availWidth: pillRow ? pillRow.effectiveMaxWidth - 2 * pillRow.ringOutset : Theme.scaled(600)
@@ -32,10 +23,7 @@ PresetWidgetItem {
     Connections {
         target: EquipmentService
         function onInventoryReady(packages) {
-            // Hold the open popup's order (#1673), as BeansItem does.
-            const freeze = root.popup.visible && !root._orderLiftPending
-            root._orderLiftPending = false
-            root.inventoryEquipment = freeze ? PillFit.keepOrder(root.inventoryEquipment, packages, "id") : packages
+            equipmentInventory.adopt(packages, root.popup.visible)
             root.pager.clamp()
         }
         function onPackagesChanged() {
@@ -52,12 +40,13 @@ PresetWidgetItem {
     }
 
     onPopupClosed: {
-        _orderLiftPending = true
+        equipmentInventory.release()
         EquipmentService.requestInventory()
     }
     onPopupOpened: {
         var active = visibleEquipment.find(p => p.id === EquipmentService.activePackageId)
-        announce(visibleEquipment.map(p => equipmentLabel(p)), active ? equipmentLabel(active) : "",
+        HomePresetActions.announcePills(visibleEquipment.map(p => EquipmentSummaryFormat.packageTitle(p)),
+                 active ? EquipmentSummaryFormat.packageTitle(active) : "",
                  TranslationManager.translate("idle.accessible.equipmentPackages", "equipment packages"))
     }
 

@@ -1,6 +1,4 @@
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Templates as T
 import QtQuick.Layouts
 import Decenza
 
@@ -10,60 +8,26 @@ import Decenza
  * Users edit intuitive "coffee concept" parameters like infuse pressure
  * and pour flow, and the app automatically generates DE1 frames.
  */
-T.Page {
+ParamsProfileEditorPage {
     id: dflowEditorPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
-    readonly property string pageTitle: profile ? profile.title : TranslationManager.translate("profileEditor.title", "Profile Editor")
 
     objectName: "dflowEditorPage"
-    // suppressShotChart: this page draws its own graph, and the last-shot chart
-    // background would put a second set of curves behind it.
-    background: ThemedPageBackground { suppressShotChart: true }
-
-    property alias profile: session.profile
-    property alias editorEntryType: session.editorEntryType
-    property alias editorEntryTitle: session.editorEntryTitle
-    property alias editorEntryFilename: session.editorEntryFilename
-    property alias editorEntryIsNew: session.editorEntryIsNew
-    ProfileEditorDraft { id: editorDraft }
-    property var params: ({})
-    readonly property bool profileModified: editorDraft.modified
-
-    ProfileEditorSession {
-        id: session
-        draft: editorDraft
-        notesInput: profileNotesField
-        defaultEditorType: "dflow"
-        titlePrefix: dflowEditorPage.editorPrefix()
-        saveAsDefaultTitle: dflowEditorPage.stripPrefix(dflowEditorPage.profile ? dflowEditorPage.profile.title
-            : TranslationManager.translate("profileselector.newProfile.title", "New Profile"))
-        onLoaded: {
-            dflowEditorPage.params = editorDraft.getOrConvertProfileParams()
-            dflowEditorPage.updateGraph()
-        }
-    }
-
-    function handleBack(): void { session.handleBack() }
-
-    // Intercept Android system back button / Escape key
-    focus: true
-    Keys.onReleased: function(event) {
-        if (event.key === Qt.Key_Back || event.key === Qt.Key_Escape) {
-            event.accepted = true
-            handleBack()
-        }
-    }
-
-    // Helper: get value with fallback, safe for 0 values (avoids JS falsy coercion)
-    function val(v, fallback) {
-        return (v !== undefined && v !== null) ? v : fallback
-    }
-
-    // Track selected frame for scroll synchronization
-    property int selectedFrameIndex: -1
-    property bool scrollingFromSelection: false  // Prevent feedback loop
+    editorTitle: (params.editorType === "aflow")
+        ? TranslationManager.translate("dflowEditor.aFlowEditorTitle", "A-Flow Editor")
+        : TranslationManager.translate("dflowEditor.dFlowEditorTitle", "D-Flow Editor")
+    defaultEditorType: "dflow"
+    titlePrefix: dflowEditorPage.editorPrefix()
+    saveAsDefaultTitle: dflowEditorPage.stripPrefix(dflowEditorPage.profile ? dflowEditorPage.profile.title
+        : TranslationManager.translate("profileselector.newProfile.title", "New Profile"))
+    sectionSpacing: Theme.scaled(18)
+    sections: [
+        { name: "core", item: coreSection },
+        { name: "infuse", item: infuseSection },
+        { name: "aflowToggles", item: aflowTogglesSection },
+        { name: "pour", item: pourSection }
+    ]
+    defaultSection: "infuse"
+    frameSection: frameIndex => dflowEditorPage.frameToSection(frameIndex)
 
     // Map frame index to section name based on enabled phases
     function frameToSection(frameIndex) {
@@ -94,517 +58,6 @@ T.Page {
         return "infuse"  // Default middle frames to infuse
     }
 
-    // Scroll to section when frame is selected
-    function scrollToSection(sectionName) {
-        var targetY = 0
-        switch (sectionName) {
-            case "core": targetY = coreSection.y; break
-            case "infuse": targetY = infuseSection.y; break
-            case "aflowToggles": targetY = aflowTogglesSection.y; break
-            case "pour": targetY = pourSection.y; break
-            default: return
-        }
-
-        scrollingFromSelection = true
-        // Center the section in the view
-        var flick = editorScrollView.contentItem as Flickable
-        flick.contentY = Math.max(0, targetY - editorScrollView.height / 4)
-        // Clear flag after synchronous binding updates have propagated
-        Qt.callLater(function() { scrollingFromSelection = false })
-    }
-
-    // Find which section is most centered in the scroll view
-    function findCenteredSection() {
-        var viewCenter = (editorScrollView.contentItem as Flickable).contentY + editorScrollView.height / 2
-        var sections = [
-            { name: "core", item: coreSection },
-            { name: "infuse", item: infuseSection },
-            { name: "aflowToggles", item: aflowTogglesSection },
-            { name: "pour", item: pourSection }
-        ]
-
-        var closest = "infuse"  // Default to infuse if nothing found
-        var closestDist = 999999
-
-        for (let i = 0; i < sections.length; i++) {
-            let s = sections[i]
-            // Skip invisible or disabled sections
-            if (!s.item.visible || s.item.height === 0) continue
-
-            let sectionCenter = s.item.y + s.item.height / 2
-            let dist = Math.abs(viewCenter - sectionCenter)
-            if (dist < closestDist) {
-                closestDist = dist
-                closest = s.name
-            }
-        }
-
-        return closest
-    }
-
-    // Map section to first frame index
-    function sectionToFrame(sectionName) {
-        if (!profile || !profile.steps) return -1
-
-        for (let i = 0; i < profile.steps.length; i++) {
-            if (frameToSection(i) === sectionName) return i
-        }
-
-        return -1
-    }
-
-
-    function updateGraph() {
-        profileGraph.frames = profile && profile.steps ? profile.steps.slice() : []
-    }
-
-    function updateParam(key, value) {
-        var newParams = Object.assign({}, params)
-        newParams[key] = value
-        params = newParams
-        editorDraft.applyParams(params)
-        profile = editorDraft.profile
-        updateGraph()
-    }
-
-    KeyboardAwareContainer {
-        id: keyboardContainer
-        anchors.fill: parent
-        textFields: [profileNotesField.textField]
-
-    // Editor mode header
-    Rectangle {
-        id: editorModeHeader
-        anchors.top: parent.top
-        anchors.topMargin: Theme.pageTopMargin
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.leftMargin: Theme.standardMargin
-        anchors.rightMargin: Theme.standardMargin
-        height: Theme.scaled(50)
-        color: Theme.primaryColor
-        radius: Theme.cardRadius
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: Theme.scaled(15)
-            anchors.rightMargin: Theme.scaled(15)
-
-            Text {
-                text: (dflowEditorPage.params.editorType === "aflow")
-                    ? TranslationManager.translate("dflowEditor.aFlowEditorTitle", "A-Flow Editor")
-                    : TranslationManager.translate("dflowEditor.dFlowEditorTitle", "D-Flow Editor")
-                font.family: Theme.titleFont.family
-                font.pixelSize: Theme.titleFont.pixelSize
-                font.bold: true
-                color: Theme.primaryContrastColor
-                Accessible.role: Accessible.Heading
-                Accessible.name: text
-                Accessible.focusable: true
-            }
-
-            Item { Layout.fillWidth: true }
-        }
-    }
-
-    // Main content area
-    Item {
-        anchors.top: editorModeHeader.bottom
-        anchors.topMargin: Theme.scaled(10)
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: bottomBar.top
-        anchors.leftMargin: Theme.standardMargin
-        anchors.rightMargin: Theme.standardMargin
-
-        RowLayout {
-            anchors.fill: parent
-            spacing: Theme.scaled(15)
-
-            // Left side: Profile graph + Description
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                spacing: Theme.scaled(8)
-
-                // Profile visualization
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.minimumHeight: Theme.scaled(120)
-                    color: Theme.cardBackgroundColor
-                    radius: Theme.cardRadius
-
-                    ProfileGraph {
-                        id: profileGraph
-                        anchors.fill: parent
-                        anchors.margins: Theme.scaled(10)
-                        frames: []  // Loaded via loadCurrentProfile()
-                        selectedFrameIndex: dflowEditorPage.selectedFrameIndex
-                        targetWeight: dflowEditorPage.profile ? (dflowEditorPage.profile.target_weight || 0) : 0
-                        targetVolume: dflowEditorPage.profile ? (dflowEditorPage.profile.target_volume || 0) : 0
-
-                        onFrameSelected: function(index) {
-                            dflowEditorPage.selectedFrameIndex = index
-                            var section = dflowEditorPage.frameToSection(index)
-                            dflowEditorPage.scrollToSection(section)
-                        }
-                    }
-                }
-
-                // Profile description
-                ExpandableTextArea {
-                    id: profileNotesField
-                    inlineHeight: Theme.scaled(80)
-                    text: dflowEditorPage.profile ? (dflowEditorPage.profile.profile_notes || "") : ""
-                    accessibleName: TranslationManager.translate("profileEditor.accessible.profileDescription", "Profile description")
-                    textFont: Theme.labelFont
-                    onEditingFinished: {
-                        if (dflowEditorPage.profile) {
-                            dflowEditorPage.profile.profile_notes = text
-                            session.uploadProfile()
-                        }
-                    }
-                }
-            }
-
-            // Right side: parameter controls
-            Rectangle {
-                Layout.preferredWidth: Theme.scaled(320)
-                Layout.fillHeight: true
-                color: Theme.cardBackgroundColor
-                radius: Theme.cardRadius
-
-                ScrollView {
-                    id: editorScrollView
-                    anchors.fill: parent
-                    anchors.margins: Theme.scaled(15)
-                    clip: true
-                    contentWidth: availableWidth
-
-                    // Monitor scroll position to update selected frame
-                    // Use onMovingChanged instead of onMovementEnded because
-                    // movementEnded does not fire for mouse wheel scrolling on desktop
-                    Connections {
-                        target: editorScrollView.contentItem
-                        function onMovingChanged() {
-                            if (!(editorScrollView.contentItem as Flickable).moving && !dflowEditorPage.scrollingFromSelection) {
-                                let section = dflowEditorPage.findCenteredSection()
-                                let frameIdx = dflowEditorPage.sectionToFrame(section)
-                                if (frameIdx >= 0 && frameIdx !== dflowEditorPage.selectedFrameIndex) {
-                                    dflowEditorPage.selectedFrameIndex = frameIdx
-                                }
-                            }
-                        }
-                        function onDraggingChanged() {
-                            if ((editorScrollView.contentItem as Flickable).dragging) {
-                                dflowEditorPage.scrollingFromSelection = false
-                            }
-                        }
-                    }
-
-                    ColumnLayout {
-                        id: sectionsColumn
-                        width: editorScrollView.width - Math.max(Theme.scaled(14), editorScrollView.effectiveScrollBarWidth)
-                        spacing: Theme.scaled(18)
-
-                        // === Core Settings ===
-                        ProfileEditorSection {
-                            id: coreSection
-                            Layout.fillWidth: true
-
-                            // Dose
-                            Text { text: TranslationManager.translate("dflowEditor.dose", "Dose"); font: Theme.captionFont; color: Theme.weightColor }
-                            ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("dflowEditor.dose", "Dose"); from: 3; to: 40; stepSize: 0.1; suffix: " g"; value: (dflowEditorPage.profile ? (dflowEditorPage.profile.recommended_dose || 0) : 0); onValueModified: function(newValue) { if (dflowEditorPage.profile) { dflowEditorPage.profile.recommended_dose = Math.round(newValue * 10) / 10; dflowEditorPage.profile.has_recommended_dose = true; session.uploadProfile() } } }
-
-                            // Display ratio (weight is set in Pour section)
-                            Text {
-                                Layout.fillWidth: true
-                                text: { var d = (dflowEditorPage.profile ? (dflowEditorPage.profile.recommended_dose || 0) : 0); return TranslationManager.translate("dflowEditor.ratio", "Ratio: 1:") + (d > 0 ? (dflowEditorPage.val(dflowEditorPage.params.targetWeight, 36) / d).toFixed(1) : "--") }
-                                font: Theme.captionFont
-                                color: Theme.textSecondaryColor
-                                horizontalAlignment: Text.AlignRight
-                            }
-                        }
-
-                        // === A-Flow Options ===
-                        ProfileEditorSection {
-                            id: aflowTogglesSection
-                            title: TranslationManager.translate("dflowEditor.aflowTogglesTitle", "A-Flow Options")
-                            visible: dflowEditorPage.params.editorType === "aflow"
-                            Layout.fillWidth: true
-
-                            // Ramp Down
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: Theme.scaled(8)
-                                Text {
-                                    text: TranslationManager.translate("dflowEditor.rampDown", "Ramp Down")
-                                    font: Theme.captionFont
-                                    color: Theme.textSecondaryColor
-                                    Layout.fillWidth: true
-                                    Accessible.ignored: true
-                                }
-                                StyledSwitch {
-                                    checked: dflowEditorPage.val(dflowEditorPage.params.rampDownEnabled, false)
-                                    accessibleName: TranslationManager.translate("dflowEditor.rampDown", "Ramp Down")
-                                    onClicked: {
-                                        var newParams = Object.assign({}, dflowEditorPage.params)
-                                        if (!dflowEditorPage.params.rampDownEnabled) {
-                                            newParams.rampTime = Math.round(dflowEditorPage.params.rampTime * 2)
-                                            newParams.rampDownEnabled = true
-                                        } else {
-                                            newParams.rampTime = Math.round(dflowEditorPage.params.rampTime / 2)
-                                            newParams.rampDownEnabled = false
-                                        }
-                                        dflowEditorPage.params = newParams
-                                        editorDraft.applyParams(dflowEditorPage.params)
-                                        dflowEditorPage.profile = editorDraft.profile
-                                        dflowEditorPage.updateGraph()
-                                    }
-                                }
-                            }
-
-                            // Flow Up
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: Theme.scaled(8)
-                                Text {
-                                    text: TranslationManager.translate("dflowEditor.flowUp", "Flow Up")
-                                    font: Theme.captionFont
-                                    color: Theme.textSecondaryColor
-                                    Layout.fillWidth: true
-                                    Accessible.ignored: true
-                                }
-                                StyledSwitch {
-                                    checked: dflowEditorPage.val(dflowEditorPage.params.flowExtractionUp, true)
-                                    accessibleName: TranslationManager.translate("dflowEditor.flowUp", "Flow Up")
-                                    onClicked: dflowEditorPage.updateParam("flowExtractionUp", !dflowEditorPage.params.flowExtractionUp)
-                                }
-                            }
-
-                            // 2nd Fill
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: Theme.scaled(8)
-                                Text {
-                                    text: TranslationManager.translate("dflowEditor.secondFill", "2nd Fill")
-                                    font: Theme.captionFont
-                                    color: Theme.textSecondaryColor
-                                    Layout.fillWidth: true
-                                    Accessible.ignored: true
-                                }
-                                StyledSwitch {
-                                    checked: dflowEditorPage.val(dflowEditorPage.params.secondFillEnabled, false)
-                                    accessibleName: TranslationManager.translate("dflowEditor.secondFill", "2nd Fill")
-                                    onClicked: dflowEditorPage.updateParam("secondFillEnabled", !dflowEditorPage.params.secondFillEnabled)
-                                }
-                            }
-                        }
-
-                        // === Infuse Phase ===
-                        ProfileEditorSection {
-                            id: infuseSection
-                            title: TranslationManager.translate("dflowEditor.infuseTitle", "Infuse")
-                            Layout.fillWidth: true
-
-                            // Temp
-                            Text { text: TranslationManager.translate("dflowEditor.infuseTemp", "Temp"); font: Theme.captionFont; color: Theme.temperatureColor }
-                            ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("dflowEditor.infuseTemperature", "Infuse temperature"); from: Theme.cToDisplay(80); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(dflowEditorPage.val(dflowEditorPage.params.fillTemperature, 88)); onValueModified: function(newValue) { dflowEditorPage.updateParam("fillTemperature", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
-
-                            // Pressure
-                            Text { text: TranslationManager.translate("dflowEditor.infusePressureLabel", "Pressure"); font: Theme.captionFont; color: Theme.pressureColor }
-                            ValueInput { Layout.fillWidth: true; valueColor: Theme.pressureColor; accessibleName: TranslationManager.translate("dflowEditor.infusePressure", "Infuse pressure"); from: 0; to: 6; stepSize: 0.01; suffix: " bar"; value: dflowEditorPage.params.infusePressure !== undefined ? dflowEditorPage.params.infusePressure : 3.0; onValueModified: function(newValue) { dflowEditorPage.updateParam("infusePressure", Math.round(newValue * 100) / 100) } }
-
-                            // Grouped: move to next step on first reached
-                            Item {
-                                Layout.fillWidth: true
-                                implicitHeight: infuseExitGroup.implicitHeight
-
-                                // Left accent bar
-                                Rectangle {
-                                    id: infuseAccent
-                                    width: Theme.scaled(3)
-                                    height: parent.height
-                                    radius: Theme.scaled(1.5)
-                                    color: Theme.textSecondaryColor
-                                    opacity: 0.4
-                                }
-
-                                ColumnLayout {
-                                    id: infuseExitGroup
-                                    anchors.left: infuseAccent.right
-                                    anchors.leftMargin: Theme.scaled(8)
-                                    anchors.right: parent.right
-                                    spacing: Theme.scaled(8)
-
-                                    Text {
-                                        text: TranslationManager.translate("dflowEditor.infuseExitLabel", "Move to next step on first reached")
-                                        font.family: Theme.captionFont.family
-                                        font.pixelSize: Theme.captionFont.pixelSize
-                                        font.italic: true
-                                        color: Theme.textSecondaryColor
-                                        opacity: 0.8
-                                    }
-
-                                    // Time
-                                    Text { text: TranslationManager.translate("dflowEditor.infuseTimeLabel", "Time"); font: Theme.captionFont; color: Theme.textSecondaryColor }
-                                    ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("dflowEditor.infuseTime", "Infuse time"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: dflowEditorPage.val(dflowEditorPage.params.infuseTime, 20) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: dflowEditorPage.val(dflowEditorPage.params.infuseTime, 20); onValueModified: function(newValue) { dflowEditorPage.updateParam("infuseTime", Math.round(newValue)) } }
-
-                                    // Volume
-                                    Text { text: TranslationManager.translate("dflowEditor.infuseVolumeLabel", "Volume"); font: Theme.captionFont; color: Theme.textSecondaryColor }
-                                    ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("dflowEditor.infuseVolume", "Infuse volume"); from: 10; to: 200; stepSize: 1; suffix: " mL"; value: dflowEditorPage.val(dflowEditorPage.params.infuseVolume, 100); onValueModified: function(newValue) { dflowEditorPage.updateParam("infuseVolume", Math.round(newValue)) } }
-
-                                    // Weight
-                                    Text { text: TranslationManager.translate("dflowEditor.infuseWeightLabel", "Weight"); font: Theme.captionFont; color: Theme.weightColor }
-                                    ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("dflowEditor.infuseWeight", "Infuse weight"); from: 0; to: 20; stepSize: 0.1; suffix: " g"; value: dflowEditorPage.val(dflowEditorPage.params.infuseWeight, 4.0); onValueModified: function(newValue) { dflowEditorPage.updateParam("infuseWeight", Math.round(newValue * 10) / 10) } }
-                                }
-                            }
-                        }
-
-                        // === Pour Phase ===
-                        ProfileEditorSection {
-                            id: pourSection
-                            title: TranslationManager.translate("dflowEditor.pourTitle", "Pour")
-                            Layout.fillWidth: true
-
-                            // Temp
-                            Text { text: TranslationManager.translate("dflowEditor.pourTemp", "Temp"); font: Theme.captionFont; color: Theme.temperatureColor }
-                            ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("dflowEditor.pourTemperature", "Pour temperature"); from: Theme.cToDisplay(80); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(dflowEditorPage.val(dflowEditorPage.params.pourTemperature, 93)); onValueModified: function(newValue) { dflowEditorPage.updateParam("pourTemperature", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
-
-                            // Grouped: flow, pressure, and time (ramp time for A-Flow)
-                            Item {
-                                Layout.fillWidth: true
-                                implicitHeight: pourExtractionGroup.implicitHeight
-
-                                Rectangle {
-                                    id: pourExtractionAccent
-                                    width: Theme.scaled(3)
-                                    height: parent.height
-                                    radius: Theme.scaled(1.5)
-                                    color: Theme.flowColor
-                                    opacity: 0.5
-                                }
-
-                                ColumnLayout {
-                                    id: pourExtractionGroup
-                                    anchors.left: pourExtractionAccent.right
-                                    anchors.leftMargin: Theme.scaled(8)
-                                    anchors.right: parent.right
-                                    spacing: Theme.scaled(8)
-
-                                    Text {
-                                        text: TranslationManager.translate("dflowEditor.pourExtractionLabel", "Flow control with pressure limit")
-                                        font.family: Theme.captionFont.family
-                                        font.pixelSize: Theme.captionFont.pixelSize
-                                        font.italic: true
-                                        color: Theme.textSecondaryColor
-                                        opacity: 0.8
-                                    }
-
-                                    // Flow
-                                    Text { text: TranslationManager.translate("dflowEditor.pourFlowLabel", "Flow"); font: Theme.captionFont; color: Theme.flowColor }
-                                    ValueInput { Layout.fillWidth: true; valueColor: Theme.flowColor; accessibleName: TranslationManager.translate("dflowEditor.pourFlow", "Pour flow"); from: 0.1; to: editorDraft.maxSettableFlow; stepSize: 0.01; suffix: " mL/s"; value: dflowEditorPage.val(dflowEditorPage.params.pourFlow, 2.0); onValueModified: function(newValue) { dflowEditorPage.updateParam("pourFlow", Math.round(newValue * 100) / 100) } }
-
-                                    // Pressure limit
-                                    Text { text: TranslationManager.translate("dflowEditor.pourPressureLabel", "Pressure"); font: Theme.captionFont; color: Theme.pressureColor }
-                                    ValueInput { Layout.fillWidth: true; valueColor: Theme.pressureColor; accessibleName: TranslationManager.translate("dflowEditor.pourPressureLimit", "Pour pressure limit"); from: 1; to: 12; stepSize: 0.01; suffix: " bar"; value: dflowEditorPage.val(dflowEditorPage.params.pourPressure, 9.0); onValueModified: function(newValue) { dflowEditorPage.updateParam("pourPressure", Math.round(newValue * 100) / 100) } }
-
-                                    // Ramp time (A-Flow only — pressure ramp up duration)
-                                    Text { text: TranslationManager.translate("dflowEditor.pourTimeLabel", "Time"); font: Theme.captionFont; color: Theme.textSecondaryColor; visible: dflowEditorPage.params.editorType === "aflow" }
-                                    ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("dflowEditor.rampTime", "Ramp time"); visible: dflowEditorPage.params.editorType === "aflow"; from: 0; to: 30; stepSize: 1; suffix: " s"; value: dflowEditorPage.val(dflowEditorPage.params.rampTime, 5); onValueModified: function(newValue) { dflowEditorPage.updateParam("rampTime", Math.round(newValue)) } }
-                                }
-                            }
-
-                            // Weight stop condition
-                            Text { text: TranslationManager.translate("dflowEditor.pourWeightLabel", "Stop at weight"); font: Theme.captionFont; color: Theme.weightColor }
-                            ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("dflowEditor.targetWeight", "Target weight"); from: 0; to: 500; stepSize: 0.1; suffix: " g"; displayText: dflowEditorPage.val(dflowEditorPage.params.targetWeight, 36) <= 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: dflowEditorPage.val(dflowEditorPage.params.targetWeight, 36); onValueModified: function(newValue) { dflowEditorPage.updateParam("targetWeight", Math.round(newValue * 10) / 10) } }
-
-                            // Volume stop condition (D-Flow only)
-                            Text { text: TranslationManager.translate("dflowEditor.pourVolumeLabel", "Stop at volume"); font: Theme.captionFont; color: Theme.textSecondaryColor; visible: dflowEditorPage.params.editorType !== "aflow" }
-                            ValueInput { Layout.fillWidth: true; valueColor: Theme.flowColor; accessibleName: TranslationManager.translate("dflowEditor.targetVolume", "Target volume"); visible: dflowEditorPage.params.editorType !== "aflow"; from: 0; to: 500; stepSize: 1; suffix: " mL"; displayText: dflowEditorPage.val(dflowEditorPage.params.targetVolume, 0) <= 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: dflowEditorPage.val(dflowEditorPage.params.targetVolume, 0); onValueModified: function(newValue) { dflowEditorPage.updateParam("targetVolume", Math.round(newValue)) } }
-                        }
-
-                        // Spacer
-                        Item { Layout.fillHeight: true }
-                    }
-                }
-            }
-        }
-    }
-
-    // Bottom bar — counteract keyboard shift so it stays at screen bottom (behind keyboard)
-    BottomBar {
-        id: bottomBar
-        transform: Translate { y: keyboardContainer.keyboardOffset }
-        title: (dflowEditorPage.profile ? dflowEditorPage.profile.title : TranslationManager.translate("profileEditor.profile", "Profile"))
-        onBackClicked: session.handleBack()
-
-        // Read-only indicator
-        Text {
-            text: TranslationManager.translate("profileEditor.readOnly", "Read-Only")
-            color: Theme.warningColor
-            font: Theme.bodyFont
-            visible: session.sourceReadOnly
-        }
-
-        // Modified indicator
-        Text {
-            text: "\u2022 " + TranslationManager.translate("dflowEditor.modified", "Modified")
-            color: Theme.warningColor
-            font: Theme.bodyFont
-            visible: dflowEditorPage.profileModified && !session.sourceReadOnly
-        }
-
-        Rectangle { width: 1; height: Theme.scaled(30); color: bottomBar.contentColor; opacity: 0.3 }
-
-        Text {
-            text: (dflowEditorPage.profile && dflowEditorPage.profile.steps ? dflowEditorPage.profile.steps.length : 0) + " " + TranslationManager.translate("dflowEditor.frames", "frames")
-            color: bottomBar.contentColor
-            font: Theme.bodyFont
-        }
-
-        Rectangle { width: 1; height: Theme.scaled(30); color: bottomBar.contentColor; opacity: 0.3 }
-
-        Text {
-            text: {
-                var parts = []
-                var w = dflowEditorPage.val(dflowEditorPage.params.targetWeight, 36)
-                var v = dflowEditorPage.val(dflowEditorPage.params.targetVolume, 0)
-                if (w > 0) parts.push(w.toFixed(0) + TranslationManager.translate("units.grams", "g"))
-                if (v > 0) parts.push(v.toFixed(0) + TranslationManager.translate("units.ml", "ml"))
-                return parts.length > 0 ? parts.join(" / ") : TranslationManager.translate("profileEditor.off", "off")
-            }
-            color: bottomBar.contentColor
-            font: Theme.bodyFont
-        }
-
-        AccessibleButton {
-            id: doneButton
-            text: TranslationManager.translate("dflowEditor.done", "Done")
-            accessibleName: TranslationManager.translate("profileEditor.finishEditing", "Finish editing profile")
-            onClicked: session.handleBack()
-            // White button with primary text for bottom bar
-            background: Rectangle {
-                implicitWidth: Math.max(Theme.scaled(80), doneText.implicitWidth + Theme.scaled(32))
-                implicitHeight: Theme.scaled(36)
-                radius: Theme.scaled(6)
-                color: doneButton.down || doneButton.isPressed ? Qt.darker(Theme.primaryContrastColor, 1.1) : Theme.primaryContrastColor
-            }
-            contentItem: Text {
-                id: doneText
-                text: doneButton.text
-                font.pixelSize: Theme.scaled(14)
-                font.family: Theme.bodyFont.family
-                color: Theme.primaryColor
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-            }
-        }
-    }
-
-    } // KeyboardAwareContainer
-
     // Helper: get the prefix for the current editor type
     function editorPrefix() {
         return (params.editorType === "aflow") ? "A-Flow / " : "D-Flow / "
@@ -621,8 +74,220 @@ T.Page {
         return t
     }
 
-    StackView.onActivated: {
-        session.loadCurrentProfile()
-        Qt.callLater(updateGraph)
+    // === Core Settings ===
+    ProfileEditorSection {
+        id: coreSection
+        Layout.fillWidth: true
+
+        // Dose
+        Text { text: TranslationManager.translate("dflowEditor.dose", "Dose"); font: Theme.captionFont; color: Theme.weightColor }
+        ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("dflowEditor.dose", "Dose"); from: 3; to: 40; stepSize: 0.1; suffix: " g"; value: (dflowEditorPage.profile ? (dflowEditorPage.profile.recommended_dose || 0) : 0); onValueModified: function(newValue) { if (dflowEditorPage.profile) { dflowEditorPage.profile.recommended_dose = Math.round(newValue * 10) / 10; dflowEditorPage.profile.has_recommended_dose = true; dflowEditorPage.session.uploadProfile() } } }
+
+        // Display ratio (weight is set in Pour section)
+        Text {
+            Layout.fillWidth: true
+            text: { var d = (dflowEditorPage.profile ? (dflowEditorPage.profile.recommended_dose || 0) : 0); return TranslationManager.translate("dflowEditor.ratio", "Ratio: 1:") + (d > 0 ? (dflowEditorPage.val(dflowEditorPage.params.targetWeight, 36) / d).toFixed(1) : "--") }
+            font: Theme.captionFont
+            color: Theme.textSecondaryColor
+            horizontalAlignment: Text.AlignRight
+        }
     }
+
+    // === A-Flow Options ===
+    ProfileEditorSection {
+        id: aflowTogglesSection
+        title: TranslationManager.translate("dflowEditor.aflowTogglesTitle", "A-Flow Options")
+        visible: dflowEditorPage.params.editorType === "aflow"
+        Layout.fillWidth: true
+
+        // Ramp Down
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.scaled(8)
+            Text {
+                text: TranslationManager.translate("dflowEditor.rampDown", "Ramp Down")
+                font: Theme.captionFont
+                color: Theme.textSecondaryColor
+                Layout.fillWidth: true
+                Accessible.ignored: true
+            }
+            StyledSwitch {
+                checked: dflowEditorPage.val(dflowEditorPage.params.rampDownEnabled, false)
+                accessibleName: TranslationManager.translate("dflowEditor.rampDown", "Ramp Down")
+                onClicked: {
+                    var newParams = Object.assign({}, dflowEditorPage.params)
+                    if (!dflowEditorPage.params.rampDownEnabled) {
+                        newParams.rampTime = Math.round(dflowEditorPage.params.rampTime * 2)
+                        newParams.rampDownEnabled = true
+                    } else {
+                        newParams.rampTime = Math.round(dflowEditorPage.params.rampTime / 2)
+                        newParams.rampDownEnabled = false
+                    }
+                    dflowEditorPage.setParams(newParams)
+                }
+            }
+        }
+
+        // Flow Up
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.scaled(8)
+            Text {
+                text: TranslationManager.translate("dflowEditor.flowUp", "Flow Up")
+                font: Theme.captionFont
+                color: Theme.textSecondaryColor
+                Layout.fillWidth: true
+                Accessible.ignored: true
+            }
+            StyledSwitch {
+                checked: dflowEditorPage.val(dflowEditorPage.params.flowExtractionUp, true)
+                accessibleName: TranslationManager.translate("dflowEditor.flowUp", "Flow Up")
+                onClicked: dflowEditorPage.updateParam("flowExtractionUp", !dflowEditorPage.params.flowExtractionUp)
+            }
+        }
+
+        // 2nd Fill
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.scaled(8)
+            Text {
+                text: TranslationManager.translate("dflowEditor.secondFill", "2nd Fill")
+                font: Theme.captionFont
+                color: Theme.textSecondaryColor
+                Layout.fillWidth: true
+                Accessible.ignored: true
+            }
+            StyledSwitch {
+                checked: dflowEditorPage.val(dflowEditorPage.params.secondFillEnabled, false)
+                accessibleName: TranslationManager.translate("dflowEditor.secondFill", "2nd Fill")
+                onClicked: dflowEditorPage.updateParam("secondFillEnabled", !dflowEditorPage.params.secondFillEnabled)
+            }
+        }
+    }
+
+    // === Infuse Phase ===
+    ProfileEditorSection {
+        id: infuseSection
+        title: TranslationManager.translate("dflowEditor.infuseTitle", "Infuse")
+        Layout.fillWidth: true
+
+        // Temp
+        Text { text: TranslationManager.translate("dflowEditor.infuseTemp", "Temp"); font: Theme.captionFont; color: Theme.temperatureColor }
+        ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("dflowEditor.infuseTemperature", "Infuse temperature"); from: Theme.cToDisplay(80); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(dflowEditorPage.val(dflowEditorPage.params.fillTemperature, 88)); onValueModified: function(newValue) { dflowEditorPage.updateParam("fillTemperature", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
+
+        // Pressure
+        Text { text: TranslationManager.translate("dflowEditor.infusePressureLabel", "Pressure"); font: Theme.captionFont; color: Theme.pressureColor }
+        ValueInput { Layout.fillWidth: true; valueColor: Theme.pressureColor; accessibleName: TranslationManager.translate("dflowEditor.infusePressure", "Infuse pressure"); from: 0; to: 6; stepSize: 0.01; suffix: " bar"; value: dflowEditorPage.params.infusePressure !== undefined ? dflowEditorPage.params.infusePressure : 3.0; onValueModified: function(newValue) { dflowEditorPage.updateParam("infusePressure", Math.round(newValue * 100) / 100) } }
+
+        // Grouped: move to next step on first reached
+        Item {
+            Layout.fillWidth: true
+            implicitHeight: infuseExitGroup.implicitHeight
+
+            // Left accent bar
+            Rectangle {
+                id: infuseAccent
+                width: Theme.scaled(3)
+                height: parent.height
+                radius: Theme.scaled(1.5)
+                color: Theme.textSecondaryColor
+                opacity: 0.4
+            }
+
+            ColumnLayout {
+                id: infuseExitGroup
+                anchors.left: infuseAccent.right
+                anchors.leftMargin: Theme.scaled(8)
+                anchors.right: parent.right
+                spacing: Theme.scaled(8)
+
+                Text {
+                    text: TranslationManager.translate("dflowEditor.infuseExitLabel", "Move to next step on first reached")
+                    font.family: Theme.captionFont.family
+                    font.pixelSize: Theme.captionFont.pixelSize
+                    font.italic: true
+                    color: Theme.textSecondaryColor
+                    opacity: 0.8
+                }
+
+                // Time
+                Text { text: TranslationManager.translate("dflowEditor.infuseTimeLabel", "Time"); font: Theme.captionFont; color: Theme.textSecondaryColor }
+                ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("dflowEditor.infuseTime", "Infuse time"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: dflowEditorPage.val(dflowEditorPage.params.infuseTime, 20) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: dflowEditorPage.val(dflowEditorPage.params.infuseTime, 20); onValueModified: function(newValue) { dflowEditorPage.updateParam("infuseTime", Math.round(newValue)) } }
+
+                // Volume
+                Text { text: TranslationManager.translate("dflowEditor.infuseVolumeLabel", "Volume"); font: Theme.captionFont; color: Theme.textSecondaryColor }
+                ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("dflowEditor.infuseVolume", "Infuse volume"); from: 10; to: 200; stepSize: 1; suffix: " mL"; value: dflowEditorPage.val(dflowEditorPage.params.infuseVolume, 100); onValueModified: function(newValue) { dflowEditorPage.updateParam("infuseVolume", Math.round(newValue)) } }
+
+                // Weight
+                Text { text: TranslationManager.translate("dflowEditor.infuseWeightLabel", "Weight"); font: Theme.captionFont; color: Theme.weightColor }
+                ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("dflowEditor.infuseWeight", "Infuse weight"); from: 0; to: 20; stepSize: 0.1; suffix: " g"; value: dflowEditorPage.val(dflowEditorPage.params.infuseWeight, 4.0); onValueModified: function(newValue) { dflowEditorPage.updateParam("infuseWeight", Math.round(newValue * 10) / 10) } }
+            }
+        }
+    }
+
+    // === Pour Phase ===
+    ProfileEditorSection {
+        id: pourSection
+        title: TranslationManager.translate("dflowEditor.pourTitle", "Pour")
+        Layout.fillWidth: true
+
+        // Temp
+        Text { text: TranslationManager.translate("dflowEditor.pourTemp", "Temp"); font: Theme.captionFont; color: Theme.temperatureColor }
+        ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("dflowEditor.pourTemperature", "Pour temperature"); from: Theme.cToDisplay(80); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(dflowEditorPage.val(dflowEditorPage.params.pourTemperature, 93)); onValueModified: function(newValue) { dflowEditorPage.updateParam("pourTemperature", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
+
+        // Grouped: flow, pressure, and time (ramp time for A-Flow)
+        Item {
+            Layout.fillWidth: true
+            implicitHeight: pourExtractionGroup.implicitHeight
+
+            Rectangle {
+                id: pourExtractionAccent
+                width: Theme.scaled(3)
+                height: parent.height
+                radius: Theme.scaled(1.5)
+                color: Theme.flowColor
+                opacity: 0.5
+            }
+
+            ColumnLayout {
+                id: pourExtractionGroup
+                anchors.left: pourExtractionAccent.right
+                anchors.leftMargin: Theme.scaled(8)
+                anchors.right: parent.right
+                spacing: Theme.scaled(8)
+
+                Text {
+                    text: TranslationManager.translate("dflowEditor.pourExtractionLabel", "Flow control with pressure limit")
+                    font.family: Theme.captionFont.family
+                    font.pixelSize: Theme.captionFont.pixelSize
+                    font.italic: true
+                    color: Theme.textSecondaryColor
+                    opacity: 0.8
+                }
+
+                // Flow
+                Text { text: TranslationManager.translate("dflowEditor.pourFlowLabel", "Flow"); font: Theme.captionFont; color: Theme.flowColor }
+                ValueInput { Layout.fillWidth: true; valueColor: Theme.flowColor; accessibleName: TranslationManager.translate("dflowEditor.pourFlow", "Pour flow"); from: 0.1; to: dflowEditorPage.draft.maxSettableFlow; stepSize: 0.01; suffix: " mL/s"; value: dflowEditorPage.val(dflowEditorPage.params.pourFlow, 2.0); onValueModified: function(newValue) { dflowEditorPage.updateParam("pourFlow", Math.round(newValue * 100) / 100) } }
+
+                // Pressure limit
+                Text { text: TranslationManager.translate("dflowEditor.pourPressureLabel", "Pressure"); font: Theme.captionFont; color: Theme.pressureColor }
+                ValueInput { Layout.fillWidth: true; valueColor: Theme.pressureColor; accessibleName: TranslationManager.translate("dflowEditor.pourPressureLimit", "Pour pressure limit"); from: 1; to: 12; stepSize: 0.01; suffix: " bar"; value: dflowEditorPage.val(dflowEditorPage.params.pourPressure, 9.0); onValueModified: function(newValue) { dflowEditorPage.updateParam("pourPressure", Math.round(newValue * 100) / 100) } }
+
+                // Ramp time (A-Flow only — pressure ramp up duration)
+                Text { text: TranslationManager.translate("dflowEditor.pourTimeLabel", "Time"); font: Theme.captionFont; color: Theme.textSecondaryColor; visible: dflowEditorPage.params.editorType === "aflow" }
+                ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("dflowEditor.rampTime", "Ramp time"); visible: dflowEditorPage.params.editorType === "aflow"; from: 0; to: 30; stepSize: 1; suffix: " s"; value: dflowEditorPage.val(dflowEditorPage.params.rampTime, 5); onValueModified: function(newValue) { dflowEditorPage.updateParam("rampTime", Math.round(newValue)) } }
+            }
+        }
+
+        // Weight stop condition
+        Text { text: TranslationManager.translate("dflowEditor.pourWeightLabel", "Stop at weight"); font: Theme.captionFont; color: Theme.weightColor }
+        ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("dflowEditor.targetWeight", "Target weight"); from: 0; to: 500; stepSize: 0.1; suffix: " g"; displayText: dflowEditorPage.val(dflowEditorPage.params.targetWeight, 36) <= 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: dflowEditorPage.val(dflowEditorPage.params.targetWeight, 36); onValueModified: function(newValue) { dflowEditorPage.updateParam("targetWeight", Math.round(newValue * 10) / 10) } }
+
+        // Volume stop condition (D-Flow only)
+        Text { text: TranslationManager.translate("dflowEditor.pourVolumeLabel", "Stop at volume"); font: Theme.captionFont; color: Theme.textSecondaryColor; visible: dflowEditorPage.params.editorType !== "aflow" }
+        ValueInput { Layout.fillWidth: true; valueColor: Theme.flowColor; accessibleName: TranslationManager.translate("dflowEditor.targetVolume", "Target volume"); visible: dflowEditorPage.params.editorType !== "aflow"; from: 0; to: 500; stepSize: 1; suffix: " mL"; displayText: dflowEditorPage.val(dflowEditorPage.params.targetVolume, 0) <= 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: dflowEditorPage.val(dflowEditorPage.params.targetVolume, 0); onValueModified: function(newValue) { dflowEditorPage.updateParam("targetVolume", Math.round(newValue)) } }
+    }
+
+    // Spacer
+    Item { Layout.fillHeight: true }
 }

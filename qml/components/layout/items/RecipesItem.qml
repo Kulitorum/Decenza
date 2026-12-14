@@ -1,6 +1,5 @@
 import QtQuick
 import Decenza
-import "../PillFit.js" as PillFit
 
 // Recipes quick-switch (add-recipes). A tap toggles a pill row that pages through the
 // MRU-ordered recipe list; a pill tap activates the recipe through RecipeService's single
@@ -13,9 +12,8 @@ PresetWidgetItem {
     label: TranslationManager.translate("idle.button.recipes", "Recipes")
     hint: TranslationManager.translate("idle.accessible.recipes.hint", "Tap to toggle recipe pills. Double-tap or long-press for the recipe list.")
 
-    property var inventoryRecipes: []
-    // Set while the close-time re-request is in flight — see onInventoryReady.
-    property bool _orderLiftPending: false
+    PresetInventory { id: recipeInventory }
+    readonly property alias inventoryRecipes: recipeInventory.items
 
     readonly property var _recipePills: inventoryRecipes.map(r => HomePresetActions.recipePill(r))
     readonly property var visibleRecipes: pager.slice(inventoryRecipes)
@@ -27,10 +25,7 @@ PresetWidgetItem {
     Connections {
         target: RecipeService
         function onInventoryReady(recipes) {
-            // Hold the open popup's order (#1673), as BeansItem does.
-            const freeze = root.popup.visible && !root._orderLiftPending
-            root._orderLiftPending = false
-            root.inventoryRecipes = freeze ? PillFit.keepOrder(root.inventoryRecipes, recipes, "id") : recipes
+            recipeInventory.adopt(recipes, root.popup.visible)
             root.pager.clamp()
         }
         function onRecipesChanged() {
@@ -50,12 +45,12 @@ PresetWidgetItem {
     }
 
     onPopupClosed: {
-        _orderLiftPending = true
+        recipeInventory.release()
         RecipeService.requestInventory()
     }
     onPopupOpened: {
         var selected = visibleRecipes.find(r => r.id === MachineControlService.selectedRecipeId)
-        announce(visibleRecipes.map(r => r.name), selected ? selected.name : "",
+        HomePresetActions.announcePills(visibleRecipes.map(r => r.name), selected ? selected.name : "",
                  TranslationManager.translate("idle.accessible.recipes", "recipes"))
     }
 

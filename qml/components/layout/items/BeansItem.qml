@@ -1,6 +1,5 @@
 import QtQuick
 import Decenza
-import "../PillFit.js" as PillFit
 import "../../BagName.js" as BagName
 
 PresetWidgetItem {
@@ -13,12 +12,11 @@ PresetWidgetItem {
 
     // Inventory bags as pills (bean-bag-inventory): selection is activeBagId, and there is
     // no dirty state because bag edits write through. The full MRU inventory is paged.
-    property var inventoryBags: []
+    PresetInventory { id: bagInventory }
+    readonly property alias inventoryBags: bagInventory.items
     // An empty list before the async read answers is not "no bags": it decides NAVIGATION,
     // and a tap during the read must open the pills rather than the inventory page.
     property bool inventoryLoaded: false
-    // Set while the close-time re-request is in flight — see onInventoryReady.
-    property bool _orderLiftPending: false
 
     readonly property var _bagPills: inventoryBags.map(b => HomePresetActions.bagPill(b))
     readonly property var visibleBags: pager.slice(inventoryBags)
@@ -30,13 +28,7 @@ PresetWidgetItem {
     Connections {
         target: BagService
         function onInventoryReady(bags) {
-            // While the popup is open, hold the order the user is looking at: selecting a
-            // bag bumps last_used and a re-sort would move the pills mid-tap (#1673). The
-            // close-time lift wins even if the popup is already open again, because a fast
-            // close and reopen can beat the async inventory reply.
-            const freeze = root.popup.visible && !root._orderLiftPending
-            root._orderLiftPending = false
-            root.inventoryBags = freeze ? PillFit.keepOrder(root.inventoryBags, bags, "id") : bags
+            bagInventory.adopt(bags, root.popup.visible)
             root.inventoryLoaded = true
             root.pager.clamp()
         }
@@ -59,13 +51,12 @@ PresetWidgetItem {
     }
 
     onPopupClosed: {
-        // Lift the order freeze; this request comes back in true MRU order.
-        _orderLiftPending = true
+        bagInventory.release()
         BagService.requestInventory()
     }
     onPopupOpened: {
         var active = visibleBags.find(b => b.id === BagService.activeBagId)
-        announce(visibleBags.map(b => BagName.shortName(b)),
+        HomePresetActions.announcePills(visibleBags.map(b => BagName.shortName(b)),
                  active ? BagName.shortName(active) : "",
                  TranslationManager.translate("idle.accessible.bags", "bags"))
     }

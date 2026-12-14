@@ -12,20 +12,7 @@ PresetWidgetItem {
 
     // Favorites are paged by ABSOLUTE index: selection and taps map through pager.pageStart.
     readonly property var visibleProfiles: pager.slice(ProfileService.favoriteProfiles)
-    // The selected pill can carry a modified marker ("*" or " (modified)") that widens it,
-    // so it is measured with the marker PresetPillRow.pillLayoutName adds.
-    pager.pills: {
-        var favs = ProfileService.favoriteProfiles
-        var sel = HomePresetActions.selectedFavoriteIndex
-        return favs.map((f, i) => {
-            var name = (f && f.name) || ""
-            if (ProfileService.profileModified && i === sel)
-                name = ProfileService.isCurrentProfileReadOnly
-                    ? name + " " + TranslationManager.translate("presets.modified", "(modified)")
-                    : "*" + name
-            return { name: name }
-        })
-    }
+    pager.pills: HomePresetActions.favoritePills
     pager.availWidth: profilesPillRow ? profilesPillRow.effectiveMaxWidth - 2 * profilesPillRow.ringOutset : Theme.scaled(600)
 
     // Keep the current page in range when favorites change.
@@ -40,6 +27,12 @@ PresetWidgetItem {
         else if (HomePresetActions.selectPreparationMode("espresso")) root.popup.open()
     }
 
+    onPopupOpened: {
+        var sel = pager.onPage(HomePresetActions.selectedFavoriteIndex)
+        HomePresetActions.announcePills(visibleProfiles.map(p => p.name), sel >= 0 ? visibleProfiles[sel].name : "",
+                 TranslationManager.translate("idle.accessible.presets", "presets"))
+    }
+
     popupContent: Column {
         width: implicitWidth
         spacing: Theme.scaled(8)
@@ -48,12 +41,7 @@ PresetWidgetItem {
             id: profilesPillRow
             maxWidth: Theme.scaled(600)
             presets: root.visibleProfiles
-            selectedIndex: {
-                var sel = HomePresetActions.selectedFavoriteIndex
-                if (sel < 0) return -1
-                var rel = sel - root.pager.pageStart
-                return (rel >= 0 && rel < root.visibleProfiles.length) ? rel : -1
-            }
+            selectedIndex: root.pager.onPage(HomePresetActions.selectedFavoriteIndex)
             supportLongPress: true
             modified: ProfileService.profileModified
             modifiedIsReadOnly: ProfileService.isCurrentProfileReadOnly

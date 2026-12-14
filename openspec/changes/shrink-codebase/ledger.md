@@ -664,6 +664,15 @@ Tests +52/−990 across 19 files. Removed: 24 test functions (with their `_data`
 - Net: `src` and CMake +440/−759; tests +153/−474. Build clean; QML gate 382/382; full suite 202/202.
 - Left for the QML pull request: the two editor pages, the battery items, and the preset widget leftovers listed under 4.1.
 
+### QML clusters (task 4.6, 2026-12-14)
+
+- The D-Flow/A-Flow and flow/pressure editors are `ParamsProfileEditorPage` (session, header, graph and notes, section scrolling, bottom bar); each page keeps its own sections, titles and frame-to-section mapping. All three editors share `ProfileEditorBottomBar`.
+- The tablet and scale battery widgets are `BatteryWidgetItem`.
+- The preset leftovers listed under 4.1: the MRU "keep order while open" block is `PresetInventory` (three widgets and `IdlePage.qml`); the favourite pills with their modified marker, the pill-list announcement and the steam row's announcement are in `HomePresetActions`; the package label (name, else grinder) is `EquipmentSummaryFormat.packageTitle()`, in place of the widgets' copy and those in `SharedEquipmentDialog` and `EquipmentInfoDialogView`; the pill font, spacing, arrow gutter and selection ring are one set of constants in `PillFit.js`; `PillPager.onPage()` replaces the page-relative selection arithmetic written eleven times.
+- Behaviour: both battery icons are tinted to the text colour in every mode and theme. The tablet's full-mode icon was white on a light theme; the scale's stayed white on a dark theme with a custom text colour. The flow and pressure editors' bar shows a volume target as the other two do, and all three share one set of bar strings and the advanced editor's colours (the stop target in the weight or volume colour, "Modified" in the modified-indicator colour, where the others used neutral and warning). While a profile loads, the bar shows no frame count and the D-Flow page's status title is its editor's name rather than "Profile Editor". `IdlePage` announces beans, equipment and recipes rows with the widgets' nouns ("bags", "equipment packages", "recipes") rather than "presets", and now announces the steam row, whose case built a selection and never spoke it. The profiles widget announces its list on open, as the other widgets did.
+- Clone survey: no QML pair above 40 shared lines remains. At or below 40 and left: `ConversationOverlay`/`SettingsAITab` 36, `AccessibleMouseArea`/`AccessibleTapHandler` 31, `DescalingPage`/`TransportPage` 30, `FlushPage`/`HotWaterPage` 27.
+- Net: `qml` +1,209/−1,833. Build clean; QML gates clean (native 386/386, Wasm 389/389); full suite 202/202.
+
 ## Totals and order (task 1.6)
 
 What the survey found, against 380,272 lines in `src/` and `qml/`:

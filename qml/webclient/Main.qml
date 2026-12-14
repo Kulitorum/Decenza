@@ -398,8 +398,7 @@ ApplicationWindow {
             pendingBrowserPop.leaveRequestIssued = true
         }
         const profile = current as ProfileEditorPage
-        const simple = current as SimpleProfileEditorPage
-        const dflow = current as DFlowEditorPage
+        const paramsEditor = current as ParamsProfileEditorPage
         const review = current as PostShotReviewPage
         const strings = current as StringBrowserPage
         const settings = current as SettingsPage
@@ -411,8 +410,7 @@ ApplicationWindow {
         const flush = current as FlushPage
         const descaling = current as DescalingPage
         if (profile) profile.handleBack()
-        else if (simple) simple.handleBack()
-        else if (dflow) dflow.handleBack()
+        else if (paramsEditor) paramsEditor.handleBack()
         else if (review) review.handleBack()
         else if (strings) strings.handleBack()
         else if (settings) settings.handleBack()

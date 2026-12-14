@@ -38,7 +38,7 @@ FocusScope {
     readonly property real pillPhotoSize: Theme.scaled(PillFit.photoSize)
     // Width of the selected-pill ring. It is drawn OUTSIDE the pill, so it costs
     // no interior space and never changes what fits on the label (#1673).
-    readonly property real selectionRingWidth: Theme.scaled(3)
+    readonly property real selectionRingWidth: Theme.scaled(PillFit.selectionRing)
     // Vertical breathing room the OUTWARD rings need. The row's hosts size
     // themselves to implicitHeight and some of them clip to it (IdlePage's
     // inline preset-row Item does), so without this allowance the top and
@@ -70,7 +70,7 @@ FocusScope {
     // the pill block never overlaps an arrow and does not shift as an end arrow
     // appears/disappears. No gutter when not paginating → the ≤5 layout is
     // pixel-identical to before. calculateRows() flows pills into pillsAvailableWidth.
-    readonly property real arrowGutter: pageCount > 1 ? Theme.scaled(48) : 0
+    readonly property real arrowGutter: pageCount > 1 ? Theme.scaled(PillFit.arrowGutter) : 0
     // ringOutset is reserved on both sides as well: a row that packed to exactly
     // effectiveMaxWidth would put its end pills flush against the host's edge,
     // and the outward ring on a selected end pill would be clipped away by hosts
@@ -164,7 +164,7 @@ FocusScope {
     }
 
     // Calculate how many pills fit per row
-    readonly property real pillSpacing: Theme.scaled(12)
+    readonly property real pillSpacing: Theme.scaled(PillFit.spacing)
     readonly property real pillPadding: Theme.scaled(PillFit.pillPadding)  // Horizontal padding inside pill
 
     // Cached rows model - populated by recalcTimer, not a binding
@@ -177,7 +177,7 @@ FocusScope {
     // Hidden TextMetrics for measuring pill text widths
     TextMetrics {
         id: textMetrics
-        font.pixelSize: Theme.scaled(16)
+        font.pixelSize: Theme.scaled(PillFit.fontSize)
         font.bold: true
     }
 
@@ -549,7 +549,7 @@ FocusScope {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.pillDisplayName(pill.modelData.index)
                                 color: pill.isSelected ? Theme.primaryContrastColor : Theme.textColor
-                                font.pixelSize: Theme.scaled(16)
+                                font.pixelSize: Theme.scaled(PillFit.fontSize)
                                 font.bold: true
                                 // Decorative - accessibility handled by AccessibleTapHandler
                                 Accessible.ignored: true

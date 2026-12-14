@@ -23,9 +23,8 @@ PresetWidgetItem {
     }
 
     onPopupOpened: {
-        var selRel = RecipeContext.preferences.selectedWaterVessel - pager.pageStart
-        announce(visiblePresets.map(p => p.name),
-                 selRel >= 0 && selRel < visiblePresets.length ? visiblePresets[selRel].name : "",
+        var selRel = pager.onPage(RecipeContext.preferences.selectedWaterVessel)
+        HomePresetActions.announcePills(visiblePresets.map(p => p.name), selRel >= 0 ? visiblePresets[selRel].name : "",
                  TranslationManager.translate("idle.accessible.presets", "presets"))
     }
 
@@ -33,10 +32,7 @@ PresetWidgetItem {
         id: pillRow
         maxWidth: Theme.scaled(600)
         presets: root.visiblePresets
-        selectedIndex: {
-            var rel = RecipeContext.preferences.selectedWaterVessel - root.pager.pageStart
-            return (rel >= 0 && rel < root.visiblePresets.length) ? rel : -1
-        }
+        selectedIndex: root.pager.onPage(RecipeContext.preferences.selectedWaterVessel)
         pageCount: root.pager.pageCount
         pageIndex: root.pager.pageIndex
         prevPageAccessibleName: TranslationManager.translate("idle.pagination.previousHotWater", "Previous vessels")

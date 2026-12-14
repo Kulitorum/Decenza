@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Templates as T
 import QtQuick.Layouts
 import Decenza
 
@@ -14,76 +13,32 @@ import Decenza
  *
  * Set profileType to "flow" or "pressure" to switch behavior.
  */
-T.Page {
+ParamsProfileEditorPage {
     id: editorPage
-    // Declarative so it re-evaluates on a language change. This used to be an
-    // imperative assignment in onCompleted/onActivated, which ran once and left
-    // page titles in the previous language until you navigated away and back.
-    readonly property string pageTitle: profile ? profile.title : editorPage.editorTitle
-
-    // The fallback title when no profile name is loaded. This USED to be a `var editorTitle`
-    // inside Component.onCompleted — assigned and never read — while the binding above
-    // referenced a name that existed nowhere at file scope. So `pageTitle` was `undefined`
-    // whenever currentProfileName was empty. A property now, so it is also reactive to the
-    // editor type and to a language change, which a local never was.
-    readonly property string editorTitle: editorPage.isFlow
-        ? editorPage.tr("title", "Flow Profile Editor")
-        : editorPage.tr("title", "Pressure Profile Editor")
-
-    objectName: isFlow ? "flowEditorPage" : "pressureEditorPage"
-    // suppressShotChart: this page draws its own graph, and the last-shot chart
-    // background would put a second set of curves behind it.
-    background: ThemedPageBackground { suppressShotChart: true }
 
     required property string profileType
     readonly property bool isFlow: profileType === "flow"
 
-    property alias profile: session.profile
-    property alias editorEntryType: session.editorEntryType
-    property alias editorEntryTitle: session.editorEntryTitle
-    property alias editorEntryFilename: session.editorEntryFilename
-    property alias editorEntryIsNew: session.editorEntryIsNew
-    ProfileEditorDraft { id: editorDraft }
-    property var params: ({})
-    readonly property bool profileModified: editorDraft.modified
-
-    ProfileEditorSession {
-        id: session
-        draft: editorDraft
-        notesInput: notesField
-        defaultEditorType: editorPage.isFlow ? "flow" : "pressure"
-        saveAsDefaultTitle: editorPage.profile ? editorPage.profile.title
-            : editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.newFlowProfile", "New Flow Profile")
-            : TranslationManager.translate("simpleProfileEditor.newPressureProfile", "New Pressure Profile")
-        onLoaded: {
-            editorPage.params = editorDraft.getOrConvertProfileParams()
-            editorPage.updateGraph()
-        }
-    }
-
-    property int selectedFrameIndex: -1
-    property bool scrollingFromSelection: false
-
-    function handleBack(): void { session.handleBack() }
-
-    // Intercept Android system back button / Escape key
-    focus: true
-    Keys.onReleased: function(event) {
-        if (event.key === Qt.Key_Back || event.key === Qt.Key_Escape) {
-            event.accepted = true
-            handleBack()
-        }
-    }
+    objectName: isFlow ? "flowEditorPage" : "pressureEditorPage"
+    editorTitle: isFlow ? tr("title", "Flow Profile Editor") : tr("title", "Pressure Profile Editor")
+    defaultEditorType: isFlow ? "flow" : "pressure"
+    saveAsDefaultTitle: editorPage.profile ? editorPage.profile.title
+        : editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.newFlowProfile", "New Flow Profile")
+        : TranslationManager.translate("simpleProfileEditor.newPressureProfile", "New Pressure Profile")
+    doneAccessibleName: isFlow ? tr("finishEditing", "Finish editing flow profile") : tr("finishEditing", "Finish editing pressure profile")
+    sectionSpacing: Theme.scaled(14)
+    sections: [
+        { name: "preinfusion", item: preinfusionSection },
+        { name: "hold", item: holdSection },
+        { name: "decline", item: declineSection }
+    ]
+    defaultSection: "hold"
+    frameSection: frameIndex => editorPage.frameToSection(frameIndex)
 
     // Translation helper to avoid repeating ternaries
     function tr(key, fallback) {
         var prefix = isFlow ? "flowEditor" : "pressureEditor"
         return TranslationManager.translate(prefix + "." + key, fallback)
-    }
-
-    // Helper: get value with fallback, safe for 0 values (avoids JS falsy coercion)
-    function val(v, fallback) {
-        return (v !== undefined && v !== null) ? v : fallback
     }
 
     // Helper: get display temp for a step
@@ -110,66 +65,7 @@ T.Page {
         return "hold"
     }
 
-    function scrollToSection(sectionName) {
-        var targetY = 0
-        switch (sectionName) {
-            case "preinfusion": targetY = preinfusionSection.y; break
-            case "hold": targetY = holdSection.y; break
-            case "decline": targetY = declineSection.y; break
-            default: return
-        }
-        scrollingFromSelection = true
-        var flick = editorScrollView.contentItem as Flickable
-        flick.contentY = Math.max(0, targetY - editorScrollView.height / 4)
-        // Clear flag after synchronous binding updates have propagated
-        Qt.callLater(function() { scrollingFromSelection = false })
-    }
-
-    function findCenteredSection() {
-        var viewCenter = (editorScrollView.contentItem as Flickable).contentY + editorScrollView.height / 2
-        var sections = [
-            { name: "preinfusion", item: preinfusionSection },
-            { name: "hold", item: holdSection },
-            { name: "decline", item: declineSection }
-        ]
-        var closest = "hold"
-        var closestDist = 999999
-        for (let i = 0; i < sections.length; i++) {
-            let s = sections[i]
-            if (!s.item.visible || s.item.height === 0) continue
-            let sectionCenter = s.item.y + s.item.height / 2
-            let dist = Math.abs(viewCenter - sectionCenter)
-            if (dist < closestDist) {
-                closestDist = dist
-                closest = s.name
-            }
-        }
-        return closest
-    }
-
-    function sectionToFrame(sectionName) {
-        if (!profile || !profile.steps) return -1
-        for (let i = 0; i < profile.steps.length; i++) {
-            if (frameToSection(i) === sectionName) return i
-        }
-        return -1
-    }
-
-
-    function updateGraph() {
-        profileGraph.frames = profile && profile.steps ? profile.steps.slice() : []
-    }
-
-    function updateParam(key, value) {
-        var newParams = Object.assign({}, params)
-        newParams[key] = value
-        params = newParams
-        editorDraft.applyParams(params)
-        profile = editorDraft.profile
-        updateGraph()
-    }
-
-    // Update profile temp — sets all 4 step temps at once
+    // Profile temp sets all four step temperatures at once.
     function updateProfileTemp(newTemp) {
         var newParams = Object.assign({}, params)
         newParams.pourTemperature = newTemp
@@ -177,504 +73,296 @@ T.Page {
         newParams.tempPreinfuse = newTemp
         newParams.tempHold = newTemp
         newParams.tempDecline = newTemp
-        params = newParams
-        editorDraft.applyParams(params)
-        profile = editorDraft.profile
-        updateGraph()
+        setParams(newParams)
     }
 
-    KeyboardAwareContainer {
-        id: keyboardContainer
-        anchors.fill: parent
-        textFields: [notesField.textField]
-
-    // Editor mode header
-    Rectangle {
-        id: editorModeHeader
-        anchors.top: parent.top
-        anchors.topMargin: Theme.pageTopMargin
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.leftMargin: Theme.standardMargin
-        anchors.rightMargin: Theme.standardMargin
-        height: Theme.scaled(50)
-        color: Theme.primaryColor
-        radius: Theme.cardRadius
+    // === Profile Temperature ===
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: Theme.scaled(4)
 
         RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: Theme.scaled(15)
-            anchors.rightMargin: Theme.scaled(15)
+            Layout.fillWidth: true
+            spacing: Theme.scaled(8)
 
             Text {
-                text: editorPage.isFlow ? editorPage.tr("title", "Flow Profile Editor") : editorPage.tr("title", "Pressure Profile Editor")
-                font.family: Theme.titleFont.family
-                font.pixelSize: Theme.titleFont.pixelSize
+                text: editorPage.tr("profileTemp", "Profile temp")
+                font.family: Theme.captionFont.family
+                font.pixelSize: Theme.captionFont.pixelSize
                 font.bold: true
-                color: Theme.primaryContrastColor
-                Accessible.role: Accessible.Heading
-                Accessible.name: text
-                Accessible.focusable: true
+                color: Theme.textColor
             }
 
             Item { Layout.fillWidth: true }
-        }
-    }
 
-    // Main content area
-    Item {
-        anchors.top: editorModeHeader.bottom
-        anchors.topMargin: Theme.scaled(10)
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: bottomBar.top
-        anchors.leftMargin: Theme.standardMargin
-        anchors.rightMargin: Theme.standardMargin
-
-        RowLayout {
-            anchors.fill: parent
-            spacing: Theme.scaled(15)
-
-            // Left side: Profile graph + Description
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                spacing: Theme.scaled(8)
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.minimumHeight: Theme.scaled(120)
-                    color: Theme.cardBackgroundColor
-                    radius: Theme.cardRadius
-
-                    ProfileGraph {
-                        id: profileGraph
-                        anchors.fill: parent
-                        anchors.margins: Theme.scaled(10)
-                        frames: []
-                        selectedFrameIndex: editorPage.selectedFrameIndex
-                        targetWeight: editorPage.profile ? (editorPage.profile.target_weight || 0) : 0
-                        targetVolume: editorPage.profile ? (editorPage.profile.target_volume || 0) : 0
-
-                        onFrameSelected: function(index) {
-                            editorPage.selectedFrameIndex = index
-                            var section = editorPage.frameToSection(index)
-                            editorPage.scrollToSection(section)
-                        }
-                    }
-                }
-
-                ExpandableTextArea {
-                    id: notesField
-                    Layout.fillWidth: true
-                    accessibleName: TranslationManager.translate("profileEditor.accessible.profileDescription", "Profile description")
-                    text: editorPage.profile ? (editorPage.profile.profile_notes || "") : ""
-                    textFont: Theme.labelFont
-                    onEditingFinished: {
-                        if (editorPage.profile) {
-                            editorPage.profile.profile_notes = text
-                            session.uploadProfile()
-                        }
-                    }
-                }
-            }
-
-            // Right side: Editor controls (de1app style)
-            Rectangle {
-                Layout.preferredWidth: Theme.scaled(320)
-                Layout.fillHeight: true
-                color: Theme.cardBackgroundColor
-                radius: Theme.cardRadius
-
-                ScrollView {
-                    id: editorScrollView
-                    anchors.fill: parent
-                    anchors.margins: Theme.scaled(15)
-                    clip: true
-                    contentWidth: availableWidth
-
-                    // Use onMovingChanged instead of onMovementEnded because
-                    // movementEnded does not fire for mouse wheel scrolling on desktop
-                    Connections {
-                        target: editorScrollView.contentItem
-                        function onMovingChanged() {
-                            if (!(editorScrollView.contentItem as Flickable).moving && !editorPage.scrollingFromSelection) {
-                                let section = editorPage.findCenteredSection()
-                                let frameIdx = editorPage.sectionToFrame(section)
-                                if (frameIdx >= 0 && frameIdx !== editorPage.selectedFrameIndex) {
-                                    editorPage.selectedFrameIndex = frameIdx
-                                }
-                            }
-                        }
-                        function onDraggingChanged() {
-                            if ((editorScrollView.contentItem as Flickable).dragging) {
-                                editorPage.scrollingFromSelection = false
-                            }
-                        }
-                    }
-
-                    ColumnLayout {
-                        width: editorScrollView.width - Math.max(Theme.scaled(14), editorScrollView.effectiveScrollBarWidth)
-                        spacing: Theme.scaled(14)
-
-                        // === Profile Temperature ===
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: Theme.scaled(4)
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: Theme.scaled(8)
-
-                                Text {
-                                    text: editorPage.tr("profileTemp", "Profile temp")
-                                    font.family: Theme.captionFont.family
-                                    font.pixelSize: Theme.captionFont.pixelSize
-                                    font.bold: true
-                                    color: Theme.textColor
-                                }
-
-                                Item { Layout.fillWidth: true }
-
-                                Text {
-                                    text: Theme.formatTemperature(editorPage.val(editorPage.params.pourTemperature, 90), 1)
-                                    font.family: Theme.bodyFont.family
-                                    font.pixelSize: Theme.bodyFont.pixelSize
-                                    font.bold: true
-                                    color: Theme.temperatureColor
-                                }
-
-                                // Temp Steps button
-                                Rectangle {
-                                    Layout.preferredWidth: tempStepsText.implicitWidth + Theme.scaled(16)
-                                    Layout.preferredHeight: Theme.scaled(28)
-                                    radius: Theme.scaled(6)
-                                    color: Theme.backgroundColor
-                                    border.color: Theme.temperatureColor
-                                    border.width: 1
-                                    Accessible.role: Accessible.Button
-                                    Accessible.name: TranslationManager.translate("simpleProfileEditor.editTemperatureSteps", "Edit temperature steps")
-                                    Accessible.focusable: true
-                                    Accessible.onPressAction: tempStepsArea.clicked(null)
-
-                                    Text {
-                                        id: tempStepsText
-                                        anchors.centerIn: parent
-                                        text: editorPage.tr("tempSteps", "Steps")
-                                        font.family: Theme.captionFont.family
-                                        font.pixelSize: Theme.captionFont.pixelSize
-                                        color: Theme.temperatureColor
-                                        Accessible.ignored: true
-                                    }
-
-                                    MouseArea {
-                                        id: tempStepsArea
-                                        anchors.fill: parent
-                                        onClicked: tempStepsDialog.open()
-                                    }
-                                }
-                            }
-
-                            ValueInput {
-                                id: profileTempSlider
-                                Layout.fillWidth: true; valueColor: Theme.temperatureColor
-                                accessibleName: TranslationManager.translate("simpleProfileEditor.profileTemperature", "Profile temperature")
-                                from: Theme.cToDisplay(70); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix()
-                                // Stored in Celsius; shown and entered in the user's unit.
-                                value: Theme.cToDisplay(editorPage.val(editorPage.params.pourTemperature, 90))
-                                onValueModified: function(newValue) { editorPage.updateProfileTemp(Math.round(Theme.displayToC(newValue) * 10) / 10) }
-                            }
-
-                            // Dose
-                            Text { text: TranslationManager.translate("simpleProfile.dose", "Dose"); font: Theme.captionFont; color: Theme.weightColor }
-                            ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("simpleProfileEditor.dose", "Dose"); from: 3; to: 40; stepSize: 0.1; suffix: " g"; value: (editorPage.profile ? (editorPage.profile.recommended_dose || 0) : 0); onValueModified: function(newValue) { if (editorPage.profile) { editorPage.profile.recommended_dose = Math.round(newValue * 10) / 10; editorPage.profile.has_recommended_dose = true; session.uploadProfile() } } }
-                        }
-
-                        // Separator
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 1
-                            color: Theme.borderColor
-                        }
-
-                        // === 1: Preinfuse ===
-                        Item {
-                            id: preinfusionSection
-                            Layout.fillWidth: true
-                            implicitHeight: preinfuseCol.implicitHeight
-
-                            ColumnLayout {
-                                id: preinfuseCol
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                spacing: Theme.scaled(4)
-
-                                // Step header with temp badge
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Theme.scaled(6)
-                                    Text { text: "1:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
-                                    Text { text: editorPage.tr("preinfuse", "Preinfuse"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
-                                    Item { Layout.fillWidth: true }
-                                    Rectangle {
-                                        Layout.preferredWidth: tempPreinfuseLabel.implicitWidth + Theme.scaled(12); Layout.preferredHeight: Theme.scaled(32)
-                                        radius: Theme.scaled(12); color: Qt.rgba(Theme.temperatureColor.r, Theme.temperatureColor.g, Theme.temperatureColor.b, 0.15)
-                                        Accessible.role: Accessible.Button; Accessible.name: TranslationManager.translate("simpleProfileEditor.editPreinfuseTemperature", "Edit preinfuse temperature"); Accessible.focusable: true
-                                        Accessible.onPressAction: tempPreinfuseArea.clicked(null)
-                                        Text { id: tempPreinfuseLabel; anchors.centerIn: parent; text: Theme.cToDisplay(editorPage.stepTemp("tempStart")).toFixed(1) + "/" + Theme.formatTemperature(editorPage.stepTemp("tempPreinfuse"), 1); font.family: Theme.captionFont.family; font.pixelSize: Theme.captionFont.pixelSize; color: Theme.temperatureColor; Accessible.ignored: true }
-                                        MouseArea { id: tempPreinfuseArea; anchors.fill: parent; onClicked: tempStepsDialog.open() }
-                                    }
-                                }
-
-                                // Max duration
-                                Text { text: TranslationManager.translate("simpleProfile.maxDuration", "Max duration"); font: Theme.captionFont; color: Theme.textSecondaryColor }
-                                ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("simpleProfileEditor.preinfusionMaxDuration", "Preinfusion max duration"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: editorPage.val(editorPage.params.preinfusionTime, 20) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.preinfusionTime, 20); onValueModified: function(newValue) { editorPage.updateParam("preinfusionTime", Math.round(newValue)) } }
-
-                                // Flow rate (hidden when preinfusion is off)
-                                Text { text: TranslationManager.translate("simpleProfile.flowRate", "Flow rate"); font: Theme.captionFont; color: Theme.flowColor; visible: editorPage.val(editorPage.params.preinfusionTime, 20) > 0 }
-                                ValueInput { Layout.fillWidth: true; valueColor: Theme.flowColor; accessibleName: TranslationManager.translate("simpleProfileEditor.preinfusionFlowRate", "Preinfusion flow rate"); from: 1; to: editorDraft.maxSettableFlow; stepSize: 0.01; suffix: " mL/s"; value: editorPage.val(editorPage.params.preinfusionFlowRate, 8.0); onValueModified: function(newValue) { editorPage.updateParam("preinfusionFlowRate", Math.round(newValue * 100) / 100) }; visible: editorPage.val(editorPage.params.preinfusionTime, 20) > 0 }
-
-                                // Exit pressure (hidden when preinfusion is off)
-                                Text { text: TranslationManager.translate("simpleProfile.exitPressure", "Exit pressure"); font: Theme.captionFont; color: Theme.pressureColor; visible: editorPage.val(editorPage.params.preinfusionTime, 20) > 0 }
-                                ValueInput { Layout.fillWidth: true; valueColor: Theme.pressureColor; accessibleName: TranslationManager.translate("simpleProfileEditor.preinfusionExitPressure", "Preinfusion exit pressure"); from: 0.5; to: 8; stepSize: 0.01; suffix: " bar"; value: editorPage.val(editorPage.params.preinfusionStopPressure, 4.0); onValueModified: function(newValue) { editorPage.updateParam("preinfusionStopPressure", Math.round(newValue * 100) / 100) }; visible: editorPage.val(editorPage.params.preinfusionTime, 20) > 0 }
-                            }
-                        }
-
-                        // Separator
-                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderColor }
-
-                        // === 2: Hold (flow) / Rise and Hold (pressure) ===
-                        Item {
-                            id: holdSection
-                            Layout.fillWidth: true
-                            implicitHeight: holdCol.implicitHeight
-
-                            ColumnLayout {
-                                id: holdCol
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                spacing: Theme.scaled(4)
-
-                                // Step header with temp badge
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Theme.scaled(6)
-                                    Text { text: "2:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
-                                    Text { text: editorPage.isFlow ? editorPage.tr("hold", "Hold") : editorPage.tr("riseAndHold", "Rise and Hold"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
-                                    Item { Layout.fillWidth: true }
-                                    Rectangle {
-                                        Layout.preferredWidth: tempHoldLabel.implicitWidth + Theme.scaled(12); Layout.preferredHeight: Theme.scaled(32)
-                                        radius: Theme.scaled(12); color: Qt.rgba(Theme.temperatureColor.r, Theme.temperatureColor.g, Theme.temperatureColor.b, 0.15)
-                                        Accessible.role: Accessible.Button; Accessible.name: TranslationManager.translate("simpleProfileEditor.editHoldTemperature", "Edit hold temperature"); Accessible.focusable: true
-                                        Accessible.onPressAction: tempHoldArea.clicked(null)
-                                        Text { id: tempHoldLabel; anchors.centerIn: parent; text: Theme.formatTemperature(editorPage.stepTemp("tempHold"), 1); font.family: Theme.captionFont.family; font.pixelSize: Theme.captionFont.pixelSize; color: Theme.temperatureColor; Accessible.ignored: true }
-                                        MouseArea { id: tempHoldArea; anchors.fill: parent; onClicked: tempStepsDialog.open() }
-                                    }
-                                }
-
-                                // Time
-                                Text { text: TranslationManager.translate("simpleProfile.holdTime", "Time"); font: Theme.captionFont; color: Theme.textSecondaryColor }
-                                ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("simpleProfileEditor.holdTime", "Hold time"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: editorPage.val(editorPage.params.holdTime, 10) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.holdTime, 10); onValueModified: function(newValue) { editorPage.updateParam("holdTime", Math.round(newValue)) } }
-
-                                // Flow: holdFlow + pressure limit
-                                // Pressure: flow limit + espressoPressure
-                                // First slider: flow has holdFlow (primary, hide when off), pressure has limiterValue (limiter, always show)
-                                Text { text: editorPage.isFlow ? TranslationManager.translate("simpleProfile.flow", "Flow") : TranslationManager.translate("simpleProfile.flowLimit", "Flow limit"); font: Theme.captionFont; color: Theme.flowColor; visible: editorPage.isFlow ? editorPage.val(editorPage.params.holdTime, 10) > 0 : true }
-                                ValueInput {
-                                    Layout.fillWidth: true; valueColor: Theme.flowColor
-                                    visible: editorPage.isFlow ? editorPage.val(editorPage.params.holdTime, 10) > 0 : true
-                                    accessibleName: editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.holdFlow", "Hold flow") : TranslationManager.translate("simpleProfileEditor.flowLimit", "Flow limit")
-                                    // Pressure profile: the flow LIMIT, which can no longer be
-                                    // off. Flow profile: still the flow goal (its ceiling rises
-                                    // with maxSettableFlow).
-                                    from: 0.1; to: editorDraft.maxSettableFlow; stepSize: 0.01; suffix: " mL/s"
-                                    snapZeroTo: editorPage.isFlow ? 0 : editorDraft.defaultPressureFlowLimit
-                                    value: editorPage.isFlow ? editorPage.val(editorPage.params.holdFlow, 2.2) : editorPage.val(editorPage.params.limiterValue, 3.5)
-                                    onValueModified: function(newValue) { editorPage.isFlow
-                                        ? editorPage.updateParam("holdFlow", Math.round(newValue * 100) / 100)
-                                        : editorPage.updateParam("limiterValue", Math.round(newValue * 100) / 100) }
-                                }
-
-                                // Second slider: flow has limiterValue (pressure limit, always show), pressure has espressoPressure (primary, hide when off)
-                                Text { text: editorPage.isFlow ? TranslationManager.translate("simpleProfile.pressureLimit", "Pressure limit") : TranslationManager.translate("simpleProfile.pressure2", "Pressure"); font: Theme.captionFont; color: Theme.pressureColor; visible: editorPage.isFlow ? true : editorPage.val(editorPage.params.holdTime, 10) > 0 }
-                                ValueInput {
-                                    Layout.fillWidth: true; valueColor: Theme.pressureColor
-                                    visible: editorPage.isFlow ? true : editorPage.val(editorPage.params.holdTime, 10) > 0
-                                    accessibleName: editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.pressureLimit", "Pressure limit") : TranslationManager.translate("simpleProfileEditor.holdPressure", "Hold pressure")
-                                    from: editorPage.isFlow ? 0 : 1; to: 12; stepSize: 0.01; suffix: " bar"
-                                    displayText: editorPage.isFlow && editorPage.val(editorPage.params.limiterValue, 3.5) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""
-                                    value: editorPage.isFlow ? editorPage.val(editorPage.params.limiterValue, 3.5) : editorPage.val(editorPage.params.espressoPressure, 8.4)
-                                    onValueModified: function(newValue) { editorPage.isFlow
-                                        ? editorPage.updateParam("limiterValue", Math.round(newValue * 100) / 100)
-                                        : editorPage.updateParam("espressoPressure", Math.round(newValue * 100) / 100) }
-                                }
-                            }
-                        }
-
-                        // Separator
-                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderColor }
-
-                        // === 3: Decline ===
-                        Item {
-                            id: declineSection
-                            Layout.fillWidth: true
-                            implicitHeight: declineCol.implicitHeight
-
-                            ColumnLayout {
-                                id: declineCol
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                spacing: Theme.scaled(4)
-
-                                // Step header with temp badge
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Theme.scaled(6)
-                                    Text { text: "3:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
-                                    Text { text: editorPage.tr("decline", "Decline"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
-                                    Item { Layout.fillWidth: true }
-                                    Rectangle {
-                                        Layout.preferredWidth: tempDeclineLabel.implicitWidth + Theme.scaled(12); Layout.preferredHeight: Theme.scaled(32)
-                                        radius: Theme.scaled(12); color: Qt.rgba(Theme.temperatureColor.r, Theme.temperatureColor.g, Theme.temperatureColor.b, 0.15)
-                                        Accessible.role: Accessible.Button; Accessible.name: TranslationManager.translate("simpleProfileEditor.editDeclineTemperature", "Edit decline temperature"); Accessible.focusable: true
-                                        Accessible.onPressAction: tempDeclineArea.clicked(null)
-                                        Text { id: tempDeclineLabel; anchors.centerIn: parent; text: Theme.formatTemperature(editorPage.stepTemp("tempDecline"), 1); font.family: Theme.captionFont.family; font.pixelSize: Theme.captionFont.pixelSize; color: Theme.temperatureColor; Accessible.ignored: true }
-                                        MouseArea { id: tempDeclineArea; anchors.fill: parent; onClicked: tempStepsDialog.open() }
-                                    }
-                                }
-
-                                // Time
-                                Text { text: TranslationManager.translate("simpleProfile.declineTime", "Time"); font: Theme.captionFont; color: Theme.textSecondaryColor }
-                                ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("simpleProfileEditor.declineTime", "Decline time"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: editorPage.val(editorPage.params.simpleDeclineTime, 30) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.simpleDeclineTime, 30); onValueModified: function(newValue) { editorPage.updateParam("simpleDeclineTime", Math.round(newValue)) } }
-
-                                // End value: flow has flowEnd (mL/s), pressure has pressureEnd (bar)
-                                // Hidden when decline is off
-                                Text { text: editorPage.isFlow ? TranslationManager.translate("simpleProfile.endFlow", "Flow") : TranslationManager.translate("simpleProfile.endPressure", "Pressure"); font: Theme.captionFont; color: editorPage.isFlow ? Theme.flowColor : Theme.pressureColor; visible: editorPage.val(editorPage.params.simpleDeclineTime, 30) > 0 }
-                                ValueInput {
-                                    Layout.fillWidth: true; valueColor: editorPage.isFlow ? Theme.flowColor : Theme.pressureColor
-                                    visible: editorPage.val(editorPage.params.simpleDeclineTime, 30) > 0
-                                    accessibleName: editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.declineEndFlow", "Decline end flow") : TranslationManager.translate("simpleProfileEditor.declinePressure", "Decline pressure")
-                                    from: 0; to: editorPage.isFlow ? editorDraft.maxSettableFlow : 12; stepSize: 0.01; suffix: editorPage.isFlow ? " mL/s" : " bar"
-                                    value: editorPage.isFlow ? editorPage.val(editorPage.params.flowEnd, 1.8) : editorPage.val(editorPage.params.pressureEnd, 6.0)
-                                    onValueModified: function(newValue) { editorPage.isFlow
-                                        ? editorPage.updateParam("flowEnd", Math.round(newValue * 100) / 100)
-                                        : editorPage.updateParam("pressureEnd", Math.round(newValue * 100) / 100) }
-                                }
-                            }
-                        }
-
-                        // Separator
-                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderColor }
-
-                        // === 4: Stop at Weight ===
-                        Item {
-                            Layout.fillWidth: true
-                            implicitHeight: stopCol.implicitHeight
-
-                            ColumnLayout {
-                                id: stopCol
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                spacing: Theme.scaled(4)
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Theme.scaled(6)
-                                    Text { text: "4:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
-                                    Text { text: editorPage.tr("stopAtWeight", "Stop at Weight"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
-                                }
-
-                                // Weight
-                                Text { text: TranslationManager.translate("simpleProfile.weight", "Weight"); font: Theme.captionFont; color: Theme.weightColor }
-                                ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("simpleProfileEditor.targetWeight", "Target weight"); from: 0; to: 500; stepSize: 0.1; suffix: " g"; displayText: editorPage.val(editorPage.params.targetWeight, 36) <= 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.targetWeight, 36); onValueModified: function(newValue) { editorPage.updateParam("targetWeight", Math.round(newValue * 10) / 10) } }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: { var d = (editorPage.profile ? (editorPage.profile.recommended_dose || 0) : 0); return editorPage.tr("ratio", "Ratio: 1:") + (d > 0 ? (editorPage.val(editorPage.params.targetWeight, 36) / d).toFixed(1) : "--") }
-                                    font: Theme.captionFont
-                                    color: Theme.textSecondaryColor
-                                    horizontalAlignment: Text.AlignRight
-                                }
-                            }
-                        }
-
-                        Item { Layout.fillHeight: true }
-                    }
-                }
-            }
-        }
-    }
-
-    // Bottom bar — counteract keyboard shift so it stays at screen bottom (behind keyboard)
-    BottomBar {
-        id: bottomBar
-        transform: Translate { y: keyboardContainer.keyboardOffset }
-        title: editorPage.profile ? editorPage.profile.title : (editorPage.isFlow ? editorPage.tr("flow", "Flow") : editorPage.tr("pressure", "Pressure"))
-        onBackClicked: session.handleBack()
-
-        // Read-only indicator
-        Text {
-            text: TranslationManager.translate("profileEditor.readOnly", "Read-Only")
-            color: Theme.warningColor
-            font: Theme.bodyFont
-            visible: session.sourceReadOnly
-        }
-
-        Text {
-            text: "\u2022 " + TranslationManager.translate("simpleProfileEditor.modified", "Modified")
-            color: Theme.warningColor
-            font: Theme.bodyFont
-            visible: editorPage.profileModified && !session.sourceReadOnly
-        }
-
-        Rectangle { width: 1; height: Theme.scaled(30); color: bottomBar.contentColor; opacity: 0.3 }
-
-        Text {
-            text: (editorPage.profile && editorPage.profile.steps ? editorPage.profile.steps.length : 0) + " " + editorPage.tr("frames", "frames")
-            color: bottomBar.contentColor
-            font: Theme.bodyFont
-        }
-
-        Rectangle { width: 1; height: Theme.scaled(30); color: bottomBar.contentColor; opacity: 0.3 }
-
-        Text {
-            text: {
-                var w = editorPage.val(editorPage.params.targetWeight, 36)
-                return w > 0 ? w.toFixed(0) + TranslationManager.translate("units.grams", "g") : TranslationManager.translate("profileEditor.off", "off")
-            }
-            color: bottomBar.contentColor
-            font: Theme.bodyFont
-        }
-
-        AccessibleButton {
-            id: accessibleButton
-            text: editorPage.tr("done", "Done")
-            accessibleName: editorPage.isFlow ? editorPage.tr("finishEditing", "Finish editing flow profile") : editorPage.tr("finishEditing", "Finish editing pressure profile")
-            onClicked: session.handleBack()
-            background: Rectangle {
-                implicitWidth: Math.max(Theme.scaled(80), doneText.implicitWidth + Theme.scaled(32))
-                implicitHeight: Theme.scaled(36)
-                radius: Theme.scaled(6)
-                color: accessibleButton.down || accessibleButton.isPressed ? Qt.darker(Theme.primaryContrastColor, 1.1) : Theme.primaryContrastColor
-            }
-            contentItem: Text {
-                id: doneText
-                text: accessibleButton.text
-                font.pixelSize: Theme.scaled(14)
+            Text {
+                text: Theme.formatTemperature(editorPage.val(editorPage.params.pourTemperature, 90), 1)
                 font.family: Theme.bodyFont.family
-                color: Theme.primaryColor
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+                font.pixelSize: Theme.bodyFont.pixelSize
+                font.bold: true
+                color: Theme.temperatureColor
+            }
+
+            // Temp Steps button
+            Rectangle {
+                Layout.preferredWidth: tempStepsText.implicitWidth + Theme.scaled(16)
+                Layout.preferredHeight: Theme.scaled(28)
+                radius: Theme.scaled(6)
+                color: Theme.backgroundColor
+                border.color: Theme.temperatureColor
+                border.width: 1
+                Accessible.role: Accessible.Button
+                Accessible.name: TranslationManager.translate("simpleProfileEditor.editTemperatureSteps", "Edit temperature steps")
+                Accessible.focusable: true
+                Accessible.onPressAction: tempStepsArea.clicked(null)
+
+                Text {
+                    id: tempStepsText
+                    anchors.centerIn: parent
+                    text: editorPage.tr("tempSteps", "Steps")
+                    font.family: Theme.captionFont.family
+                    font.pixelSize: Theme.captionFont.pixelSize
+                    color: Theme.temperatureColor
+                    Accessible.ignored: true
+                }
+
+                MouseArea {
+                    id: tempStepsArea
+                    anchors.fill: parent
+                    onClicked: tempStepsDialog.open()
+                }
+            }
+        }
+
+        ValueInput {
+            id: profileTempSlider
+            Layout.fillWidth: true; valueColor: Theme.temperatureColor
+            accessibleName: TranslationManager.translate("simpleProfileEditor.profileTemperature", "Profile temperature")
+            from: Theme.cToDisplay(70); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix()
+            // Stored in Celsius; shown and entered in the user's unit.
+            value: Theme.cToDisplay(editorPage.val(editorPage.params.pourTemperature, 90))
+            onValueModified: function(newValue) { editorPage.updateProfileTemp(Math.round(Theme.displayToC(newValue) * 10) / 10) }
+        }
+
+        // Dose
+        Text { text: TranslationManager.translate("simpleProfile.dose", "Dose"); font: Theme.captionFont; color: Theme.weightColor }
+        ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("simpleProfileEditor.dose", "Dose"); from: 3; to: 40; stepSize: 0.1; suffix: " g"; value: (editorPage.profile ? (editorPage.profile.recommended_dose || 0) : 0); onValueModified: function(newValue) { if (editorPage.profile) { editorPage.profile.recommended_dose = Math.round(newValue * 10) / 10; editorPage.profile.has_recommended_dose = true; editorPage.session.uploadProfile() } } }
+    }
+
+    // Separator
+    Rectangle {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 1
+        color: Theme.borderColor
+    }
+
+    // === 1: Preinfuse ===
+    Item {
+        id: preinfusionSection
+        Layout.fillWidth: true
+        implicitHeight: preinfuseCol.implicitHeight
+
+        ColumnLayout {
+            id: preinfuseCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            spacing: Theme.scaled(4)
+
+            // Step header with temp badge
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.scaled(6)
+                Text { text: "1:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
+                Text { text: editorPage.tr("preinfuse", "Preinfuse"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
+                Item { Layout.fillWidth: true }
+                Rectangle {
+                    Layout.preferredWidth: tempPreinfuseLabel.implicitWidth + Theme.scaled(12); Layout.preferredHeight: Theme.scaled(32)
+                    radius: Theme.scaled(12); color: Qt.rgba(Theme.temperatureColor.r, Theme.temperatureColor.g, Theme.temperatureColor.b, 0.15)
+                    Accessible.role: Accessible.Button; Accessible.name: TranslationManager.translate("simpleProfileEditor.editPreinfuseTemperature", "Edit preinfuse temperature"); Accessible.focusable: true
+                    Accessible.onPressAction: tempPreinfuseArea.clicked(null)
+                    Text { id: tempPreinfuseLabel; anchors.centerIn: parent; text: Theme.cToDisplay(editorPage.stepTemp("tempStart")).toFixed(1) + "/" + Theme.formatTemperature(editorPage.stepTemp("tempPreinfuse"), 1); font.family: Theme.captionFont.family; font.pixelSize: Theme.captionFont.pixelSize; color: Theme.temperatureColor; Accessible.ignored: true }
+                    MouseArea { id: tempPreinfuseArea; anchors.fill: parent; onClicked: tempStepsDialog.open() }
+                }
+            }
+
+            // Max duration
+            Text { text: TranslationManager.translate("simpleProfile.maxDuration", "Max duration"); font: Theme.captionFont; color: Theme.textSecondaryColor }
+            ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("simpleProfileEditor.preinfusionMaxDuration", "Preinfusion max duration"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: editorPage.val(editorPage.params.preinfusionTime, 20) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.preinfusionTime, 20); onValueModified: function(newValue) { editorPage.updateParam("preinfusionTime", Math.round(newValue)) } }
+
+            // Flow rate (hidden when preinfusion is off)
+            Text { text: TranslationManager.translate("simpleProfile.flowRate", "Flow rate"); font: Theme.captionFont; color: Theme.flowColor; visible: editorPage.val(editorPage.params.preinfusionTime, 20) > 0 }
+            ValueInput { Layout.fillWidth: true; valueColor: Theme.flowColor; accessibleName: TranslationManager.translate("simpleProfileEditor.preinfusionFlowRate", "Preinfusion flow rate"); from: 1; to: editorPage.draft.maxSettableFlow; stepSize: 0.01; suffix: " mL/s"; value: editorPage.val(editorPage.params.preinfusionFlowRate, 8.0); onValueModified: function(newValue) { editorPage.updateParam("preinfusionFlowRate", Math.round(newValue * 100) / 100) }; visible: editorPage.val(editorPage.params.preinfusionTime, 20) > 0 }
+
+            // Exit pressure (hidden when preinfusion is off)
+            Text { text: TranslationManager.translate("simpleProfile.exitPressure", "Exit pressure"); font: Theme.captionFont; color: Theme.pressureColor; visible: editorPage.val(editorPage.params.preinfusionTime, 20) > 0 }
+            ValueInput { Layout.fillWidth: true; valueColor: Theme.pressureColor; accessibleName: TranslationManager.translate("simpleProfileEditor.preinfusionExitPressure", "Preinfusion exit pressure"); from: 0.5; to: 8; stepSize: 0.01; suffix: " bar"; value: editorPage.val(editorPage.params.preinfusionStopPressure, 4.0); onValueModified: function(newValue) { editorPage.updateParam("preinfusionStopPressure", Math.round(newValue * 100) / 100) }; visible: editorPage.val(editorPage.params.preinfusionTime, 20) > 0 }
+        }
+    }
+
+    // Separator
+    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderColor }
+
+    // === 2: Hold (flow) / Rise and Hold (pressure) ===
+    Item {
+        id: holdSection
+        Layout.fillWidth: true
+        implicitHeight: holdCol.implicitHeight
+
+        ColumnLayout {
+            id: holdCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            spacing: Theme.scaled(4)
+
+            // Step header with temp badge
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.scaled(6)
+                Text { text: "2:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
+                Text { text: editorPage.isFlow ? editorPage.tr("hold", "Hold") : editorPage.tr("riseAndHold", "Rise and Hold"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
+                Item { Layout.fillWidth: true }
+                Rectangle {
+                    Layout.preferredWidth: tempHoldLabel.implicitWidth + Theme.scaled(12); Layout.preferredHeight: Theme.scaled(32)
+                    radius: Theme.scaled(12); color: Qt.rgba(Theme.temperatureColor.r, Theme.temperatureColor.g, Theme.temperatureColor.b, 0.15)
+                    Accessible.role: Accessible.Button; Accessible.name: TranslationManager.translate("simpleProfileEditor.editHoldTemperature", "Edit hold temperature"); Accessible.focusable: true
+                    Accessible.onPressAction: tempHoldArea.clicked(null)
+                    Text { id: tempHoldLabel; anchors.centerIn: parent; text: Theme.formatTemperature(editorPage.stepTemp("tempHold"), 1); font.family: Theme.captionFont.family; font.pixelSize: Theme.captionFont.pixelSize; color: Theme.temperatureColor; Accessible.ignored: true }
+                    MouseArea { id: tempHoldArea; anchors.fill: parent; onClicked: tempStepsDialog.open() }
+                }
+            }
+
+            // Time
+            Text { text: TranslationManager.translate("simpleProfile.holdTime", "Time"); font: Theme.captionFont; color: Theme.textSecondaryColor }
+            ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("simpleProfileEditor.holdTime", "Hold time"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: editorPage.val(editorPage.params.holdTime, 10) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.holdTime, 10); onValueModified: function(newValue) { editorPage.updateParam("holdTime", Math.round(newValue)) } }
+
+            // Flow: holdFlow + pressure limit
+            // Pressure: flow limit + espressoPressure
+            // First slider: flow has holdFlow (primary, hide when off), pressure has limiterValue (limiter, always show)
+            Text { text: editorPage.isFlow ? TranslationManager.translate("simpleProfile.flow", "Flow") : TranslationManager.translate("simpleProfile.flowLimit", "Flow limit"); font: Theme.captionFont; color: Theme.flowColor; visible: editorPage.isFlow ? editorPage.val(editorPage.params.holdTime, 10) > 0 : true }
+            ValueInput {
+                Layout.fillWidth: true; valueColor: Theme.flowColor
+                visible: editorPage.isFlow ? editorPage.val(editorPage.params.holdTime, 10) > 0 : true
+                accessibleName: editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.holdFlow", "Hold flow") : TranslationManager.translate("simpleProfileEditor.flowLimit", "Flow limit")
+                // Pressure profile: the flow LIMIT, which can no longer be
+                // off. Flow profile: still the flow goal (its ceiling rises
+                // with maxSettableFlow).
+                from: 0.1; to: editorPage.draft.maxSettableFlow; stepSize: 0.01; suffix: " mL/s"
+                snapZeroTo: editorPage.isFlow ? 0 : editorPage.draft.defaultPressureFlowLimit
+                value: editorPage.isFlow ? editorPage.val(editorPage.params.holdFlow, 2.2) : editorPage.val(editorPage.params.limiterValue, 3.5)
+                onValueModified: function(newValue) { editorPage.isFlow
+                    ? editorPage.updateParam("holdFlow", Math.round(newValue * 100) / 100)
+                    : editorPage.updateParam("limiterValue", Math.round(newValue * 100) / 100) }
+            }
+
+            // Second slider: flow has limiterValue (pressure limit, always show), pressure has espressoPressure (primary, hide when off)
+            Text { text: editorPage.isFlow ? TranslationManager.translate("simpleProfile.pressureLimit", "Pressure limit") : TranslationManager.translate("simpleProfile.pressure2", "Pressure"); font: Theme.captionFont; color: Theme.pressureColor; visible: editorPage.isFlow ? true : editorPage.val(editorPage.params.holdTime, 10) > 0 }
+            ValueInput {
+                Layout.fillWidth: true; valueColor: Theme.pressureColor
+                visible: editorPage.isFlow ? true : editorPage.val(editorPage.params.holdTime, 10) > 0
+                accessibleName: editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.pressureLimit", "Pressure limit") : TranslationManager.translate("simpleProfileEditor.holdPressure", "Hold pressure")
+                from: editorPage.isFlow ? 0 : 1; to: 12; stepSize: 0.01; suffix: " bar"
+                displayText: editorPage.isFlow && editorPage.val(editorPage.params.limiterValue, 3.5) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""
+                value: editorPage.isFlow ? editorPage.val(editorPage.params.limiterValue, 3.5) : editorPage.val(editorPage.params.espressoPressure, 8.4)
+                onValueModified: function(newValue) { editorPage.isFlow
+                    ? editorPage.updateParam("limiterValue", Math.round(newValue * 100) / 100)
+                    : editorPage.updateParam("espressoPressure", Math.round(newValue * 100) / 100) }
             }
         }
     }
 
-    } // KeyboardAwareContainer
+    // Separator
+    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderColor }
+
+    // === 3: Decline ===
+    Item {
+        id: declineSection
+        Layout.fillWidth: true
+        implicitHeight: declineCol.implicitHeight
+
+        ColumnLayout {
+            id: declineCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            spacing: Theme.scaled(4)
+
+            // Step header with temp badge
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.scaled(6)
+                Text { text: "3:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
+                Text { text: editorPage.tr("decline", "Decline"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
+                Item { Layout.fillWidth: true }
+                Rectangle {
+                    Layout.preferredWidth: tempDeclineLabel.implicitWidth + Theme.scaled(12); Layout.preferredHeight: Theme.scaled(32)
+                    radius: Theme.scaled(12); color: Qt.rgba(Theme.temperatureColor.r, Theme.temperatureColor.g, Theme.temperatureColor.b, 0.15)
+                    Accessible.role: Accessible.Button; Accessible.name: TranslationManager.translate("simpleProfileEditor.editDeclineTemperature", "Edit decline temperature"); Accessible.focusable: true
+                    Accessible.onPressAction: tempDeclineArea.clicked(null)
+                    Text { id: tempDeclineLabel; anchors.centerIn: parent; text: Theme.formatTemperature(editorPage.stepTemp("tempDecline"), 1); font.family: Theme.captionFont.family; font.pixelSize: Theme.captionFont.pixelSize; color: Theme.temperatureColor; Accessible.ignored: true }
+                    MouseArea { id: tempDeclineArea; anchors.fill: parent; onClicked: tempStepsDialog.open() }
+                }
+            }
+
+            // Time
+            Text { text: TranslationManager.translate("simpleProfile.declineTime", "Time"); font: Theme.captionFont; color: Theme.textSecondaryColor }
+            ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("simpleProfileEditor.declineTime", "Decline time"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: editorPage.val(editorPage.params.simpleDeclineTime, 30) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.simpleDeclineTime, 30); onValueModified: function(newValue) { editorPage.updateParam("simpleDeclineTime", Math.round(newValue)) } }
+
+            // End value: flow has flowEnd (mL/s), pressure has pressureEnd (bar)
+            // Hidden when decline is off
+            Text { text: editorPage.isFlow ? TranslationManager.translate("simpleProfile.endFlow", "Flow") : TranslationManager.translate("simpleProfile.endPressure", "Pressure"); font: Theme.captionFont; color: editorPage.isFlow ? Theme.flowColor : Theme.pressureColor; visible: editorPage.val(editorPage.params.simpleDeclineTime, 30) > 0 }
+            ValueInput {
+                Layout.fillWidth: true; valueColor: editorPage.isFlow ? Theme.flowColor : Theme.pressureColor
+                visible: editorPage.val(editorPage.params.simpleDeclineTime, 30) > 0
+                accessibleName: editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.declineEndFlow", "Decline end flow") : TranslationManager.translate("simpleProfileEditor.declinePressure", "Decline pressure")
+                from: 0; to: editorPage.isFlow ? editorPage.draft.maxSettableFlow : 12; stepSize: 0.01; suffix: editorPage.isFlow ? " mL/s" : " bar"
+                value: editorPage.isFlow ? editorPage.val(editorPage.params.flowEnd, 1.8) : editorPage.val(editorPage.params.pressureEnd, 6.0)
+                onValueModified: function(newValue) { editorPage.isFlow
+                    ? editorPage.updateParam("flowEnd", Math.round(newValue * 100) / 100)
+                    : editorPage.updateParam("pressureEnd", Math.round(newValue * 100) / 100) }
+            }
+        }
+    }
+
+    // Separator
+    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderColor }
+
+    // === 4: Stop at Weight ===
+    Item {
+        Layout.fillWidth: true
+        implicitHeight: stopCol.implicitHeight
+
+        ColumnLayout {
+            id: stopCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            spacing: Theme.scaled(4)
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.scaled(6)
+                Text { text: "4:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
+                Text { text: editorPage.tr("stopAtWeight", "Stop at Weight"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
+            }
+
+            // Weight
+            Text { text: TranslationManager.translate("simpleProfile.weight", "Weight"); font: Theme.captionFont; color: Theme.weightColor }
+            ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("simpleProfileEditor.targetWeight", "Target weight"); from: 0; to: 500; stepSize: 0.1; suffix: " g"; displayText: editorPage.val(editorPage.params.targetWeight, 36) <= 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.targetWeight, 36); onValueModified: function(newValue) { editorPage.updateParam("targetWeight", Math.round(newValue * 10) / 10) } }
+
+            Text {
+                Layout.fillWidth: true
+                text: { var d = (editorPage.profile ? (editorPage.profile.recommended_dose || 0) : 0); return editorPage.tr("ratio", "Ratio: 1:") + (d > 0 ? (editorPage.val(editorPage.params.targetWeight, 36) / d).toFixed(1) : "--") }
+                font: Theme.captionFont
+                color: Theme.textSecondaryColor
+                horizontalAlignment: Text.AlignRight
+            }
+        }
+    }
+
+    Item { Layout.fillHeight: true }
 
     // === Temperature Steps Dialog ===
     DecenzaDialog {
         id: tempStepsDialog
+        parent: Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(parent.width - Theme.scaled(40), Theme.scaled(400))
         modal: true
@@ -821,10 +509,5 @@ T.Page {
                 }
             }
         }
-    }
-
-    StackView.onActivated: {
-        session.loadCurrentProfile()
-        Qt.callLater(function() { editorPage.updateGraph() })
     }
 }

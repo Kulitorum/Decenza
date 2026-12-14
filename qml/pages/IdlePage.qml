@@ -10,6 +10,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import Decenza
 import "../components/BagName.js" as BagName
+import "../components/EquipmentSummaryFormat.js" as EquipmentSummaryFormat
 import "../components/layout/PillFit.js" as PillFit
 
 T.Page {
@@ -248,40 +249,27 @@ T.Page {
     // A pager's width is its row's Loader width (the row's parent), used because the
     // pill-row id lives inside the Loader's Component scope, less the ring allowance
     // PresetPillRow reserves on each side (its ringOutset).
-    readonly property real _pillRingOutset: Theme.scaled(3) + Theme.focusMargin
+    readonly property real _pillRingOutset: Theme.scaled(PillFit.selectionRing) + Theme.focusMargin
     function _pillAvail(rowWidth: real): real { return Math.max(0, rowWidth - 2 * _pillRingOutset) }
 
-    // ---- Pill-order freeze, shared by the three MRU-ordered rows (#1673) ----
-    // Recipes, beans and equipment are all listed last_used DESC, and activating
-    // a pill touches last_used. The next inventory therefore re-sorts the list
-    // and the row REPACKS, moving pills out from under the user's finger. While
-    // a row is open we hold the order it is showing (PillFit.keepOrder); the
-    // freeze lifts on close, where a re-request adopts the true MRU order.
-    //
-    // The StackView check matters: activePresetFunction is NOT cleared by
-    // navigation, so without it the freeze would still be engaged on the way
-    // back from e.g. the Recipes page and anything created there would be held
-    // at the tail of the list instead of appearing MRU-first.
+    // The three MRU rows hold their order while open (PresetInventory). The
+    // StackView check matters: activePresetFunction is NOT cleared by navigation,
+    // so without it a row would still be held on the way back from e.g. the
+    // Recipes page, and anything created there would sit at the tail of the list.
     function _orderFrozen(row: var): bool {
         return activePresetFunction === row && StackView.status === StackView.Active
     }
     // Which MRU row is open, so the close edge can be detected in one place.
     property string _openMruRow: ""
-    // Set while a close-time re-request is in flight: that inventory is the one
-    // that lifts the freeze, so it must be taken in true MRU order even if the
-    // user has already reopened the row (a fast close→open beats the reply).
-    property bool _bagOrderLiftPending: false
-    property bool _equipmentOrderLiftPending: false
-    property bool _recipeOrderLiftPending: false
     function _liftOrderFreeze(row: var): void {
         if (row === "recipes") {
-            _recipeOrderLiftPending = true
+            recipeInventory.release()
             RecipeService.requestInventory()
         } else if (row === "beans") {
-            _bagOrderLiftPending = true
+            bagInventory.release()
             BagService.requestInventory()
         } else if (row === "equipment") {
-            _equipmentOrderLiftPending = true
+            equipmentInventory.release()
             EquipmentService.requestInventory()
         }
     }
@@ -290,7 +278,8 @@ T.Page {
     // bags, selection is activeBagId, no dirty state — edits write through).
     // The full MRU inventory (inventoryReady is MRU-ordered) is kept and paged;
     // the full inventory also lives on the Beans page.
-    property var inventoryBags: []
+    PresetInventory { id: bagInventory }
+    readonly property alias inventoryBags: bagInventory.items
     readonly property var _bagPills: inventoryBags.map(function(b) { return HomePresetActions.bagPill(b) })
     readonly property PillPager beanPager: PillPager {
         pills: idlePage._bagPills
@@ -304,11 +293,7 @@ T.Page {
     Connections {
         target: BagService
         function onInventoryReady(bags) {
-            const freeze = idlePage._orderFrozen("beans") && !idlePage._bagOrderLiftPending
-            idlePage._bagOrderLiftPending = false
-            idlePage.inventoryBags = freeze
-                ? PillFit.keepOrder(idlePage.inventoryBags, bags, "id")
-                : bags
+            bagInventory.adopt(bags, idlePage._orderFrozen("beans"))
             // Keep the page valid if bags were added/removed/reordered.
             idlePage.beanPager.clamp()
         }
@@ -336,29 +321,19 @@ T.Page {
     // kept and paged into two-row pages (descriptive-recipe-names — previously
     // capped to 5 with no paging); the full inventory also lives on the
     // Equipment page.
-    property var inventoryEquipment: []
-    readonly property var _equipmentPills: inventoryEquipment.map(p => ({ name: idlePage.equipmentLabel(p) }))
+    PresetInventory { id: equipmentInventory }
+    readonly property alias inventoryEquipment: equipmentInventory.items
+    readonly property var _equipmentPills: inventoryEquipment.map(p => HomePresetActions.equipmentPill(p))
     readonly property PillPager equipmentPager: PillPager {
         pills: idlePage._equipmentPills
         availWidth: idlePage._pillAvail(equipmentPresetLoader.width)
     }
     readonly property var visibleEquipment: equipmentPager.slice(inventoryEquipment)
 
-    function equipmentLabel(pkg: var): string {
-        if (!pkg) return ""
-        if (pkg.name && String(pkg.name).length > 0) return String(pkg.name)
-        return [pkg.grinderBrand || "", pkg.grinderModel || ""]
-                .filter(function(s) { return s.length > 0 }).join(" ")
-    }
-
     Connections {
         target: EquipmentService
         function onInventoryReady(packages) {
-            const freeze = idlePage._orderFrozen("equipment") && !idlePage._equipmentOrderLiftPending
-            idlePage._equipmentOrderLiftPending = false
-            idlePage.inventoryEquipment = freeze
-                ? PillFit.keepOrder(idlePage.inventoryEquipment, packages, "id")
-                : packages
+            equipmentInventory.adopt(packages, idlePage._orderFrozen("equipment"))
             idlePage.equipmentPager.clamp()
         }
         function onPackagesChanged() {
@@ -380,7 +355,8 @@ T.Page {
     // selection is activeRecipeId, activation runs through MainController's
     // single path. The full MRU list (inventoryReady is MRU-ordered) is kept
     // and paged; the full list also lives on the Recipes page.
-    property var inventoryRecipes: []
+    PresetInventory { id: recipeInventory }
+    readonly property alias inventoryRecipes: recipeInventory.items
     readonly property var _recipePills: inventoryRecipes.map(function(r) { return HomePresetActions.recipePill(r) })
     readonly property PillPager recipePager: PillPager {
         pills: idlePage._recipePills
@@ -392,11 +368,7 @@ T.Page {
     Connections {
         target: RecipeService
         function onInventoryReady(recipes) {
-            const freeze = idlePage._orderFrozen("recipes") && !idlePage._recipeOrderLiftPending
-            idlePage._recipeOrderLiftPending = false
-            idlePage.inventoryRecipes = freeze
-                ? PillFit.keepOrder(idlePage.inventoryRecipes, recipes, "id")
-                : recipes
+            recipeInventory.adopt(recipes, idlePage._orderFrozen("recipes"))
             // Keep the page valid if recipes were added/removed/reordered.
             idlePage.recipePager.clamp()
         }
@@ -409,35 +381,13 @@ T.Page {
         }
     }
 
-    // Favorite-profile pills (the espresso row) page the same way (descriptive-
-    // recipe-names). The selected favorite is an ABSOLUTE index into the full
-    // favorites, so taps/selection map through profilePager.pageStart. The selected
-    // pill may carry a modified marker that widens it — its width includes that.
+    // Favorite-profile pills (the espresso row) page the same way. The selected
+    // favorite is an ABSOLUTE index, so taps and selection map through the page.
     readonly property PillPager profilePager: PillPager {
-        pills: {
-            var modified = ProfileService.profileModified
-            var sel = idlePage._favoriteIndexForFilename(ProfileService.currentProfileSummary.filename || "")
-            return ProfileService.favoriteProfiles.map((f, i) => {
-                var name = (f && f.name) || ""
-                if (modified && i === sel)
-                    name = ProfileService.isCurrentProfileReadOnly
-                        ? name + " " + TranslationManager.translate("presets.modified", "(modified)")
-                        : "*" + name
-                return { name: name }
-            })
-        }
+        pills: HomePresetActions.favoritePills
         availWidth: idlePage._pillAvail(espressoColumnLoader.width)
     }
     readonly property var visibleProfiles: profilePager.slice(ProfileService.favoriteProfiles)
-
-    function _favoriteIndexForFilename(filename: string): int {
-        if (!filename) return -1
-        var favorites = ProfileService.favoriteProfiles
-        for (let i = 0; i < favorites.length; ++i) {
-            if (favorites[i] && favorites[i].filename === filename) return i
-        }
-        return -1
-    }
 
     // Flush and hot-water pill rows page the same way (descriptive-recipe-names).
     // Both use an ABSOLUTE selected index (Settings.brew), so taps map through
@@ -680,92 +630,45 @@ T.Page {
         else if (activePresetFunction === "equipment") equipmentPager.pageIndex = 0
         else if (activePresetFunction === "flush") flushPager.pageIndex = 0
         else if (activePresetFunction === "hotwater") hotWaterPager.pageIndex = 0
-        if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled && activePresetFunction !== "") {
-            let presets = []
+        // Announce the row's first page, which it has just reset to.
+        if (activePresetFunction === "steam") {
+            HomePresetActions.announceSteamPitchers()
+        } else if (AccessibilityManager.enabled && activePresetFunction !== "") {
+            let names = []
             let selectedName = ""
+            let noun = TranslationManager.translate("idle.accessible.presets", "presets")
+            function pick(list, index) { return index >= 0 ? list[index] : "" }
             switch (activePresetFunction) {
-                case "espresso": {
-                    // Announce the visible page (the row just reset to page 1).
-                    presets = idlePage.visibleProfiles
-                    let selAbs = idlePage._favoriteIndexForFilename(
-                        ProfileService.currentProfileSummary.filename || "")
-                    let selRel = selAbs - idlePage.profilePager.pageStart
-                    if (selRel >= 0 && selRel < presets.length) {
-                        selectedName = presets[selRel].name
-                    }
+                case "espresso":
+                    names = idlePage.visibleProfiles.map(p => p.name)
+                    selectedName = pick(names, idlePage.profilePager.onPage(HomePresetActions.selectedFavoriteIndex))
                     break
-                }
-                case "steam":
-                    // Resolve through the helper, not by position: the built-in
-                    // "Heater off" pitcher is stored as a sentinel, so a `>= 0`
-                    // index test announced an empty name for a perfectly valid
-                    // selection.
-                    selectedName = SteamLabels.pitcherName(
-                        SteamService.getSteamPitcherPreset(SteamService.state.selectedSteamPitcher))
+                case "hotwater":
+                    names = idlePage.visibleWaterVessels.map(p => p.name)
+                    selectedName = pick(names, idlePage.hotWaterPager.onPage(idlePage.brewUiPreferences.selectedWaterVessel))
                     break
-                case "hotwater": {
-                    // Announce the visible page (the row just reset to page 1).
-                    presets = idlePage.visibleWaterVessels
-                    let selWv = idlePage.brewUiPreferences.selectedWaterVessel - idlePage.hotWaterPager.pageStart
-                    if (selWv >= 0 && selWv < presets.length) {
-                        selectedName = presets[selWv].name
-                    }
+                case "flush":
+                    names = idlePage.visibleFlush.map(p => p.name)
+                    selectedName = pick(names, idlePage.flushPager.onPage(idlePage.brewUiPreferences.selectedFlushPreset))
                     break
-                }
-                case "flush": {
-                    // Announce the visible page (the row just reset to page 1).
-                    presets = idlePage.visibleFlush
-                    let selFl = idlePage.brewUiPreferences.selectedFlushPreset - idlePage.flushPager.pageStart
-                    if (selFl >= 0 && selFl < presets.length) {
-                        selectedName = presets[selFl].name
-                    }
-                    break
-                }
                 case "beans":
-                    // Announce the visible page (the row just reset to page 1).
-                    presets = idlePage.visibleBagPills
-                    for (let bi = 0; bi < idlePage.visibleBags.length; ++bi) {
-                        if (idlePage.visibleBags[bi].id === BagService.activeBagId) {
-                            selectedName = BagName.shortName(idlePage.visibleBags[bi])
-                            break
-                        }
-                    }
+                    names = idlePage.visibleBags.map(b => BagName.shortName(b))
+                    selectedName = pick(names, idlePage.visibleBags.findIndex(b => b.id === BagService.activeBagId))
+                    noun = TranslationManager.translate("idle.accessible.bags", "bags")
                     break
                 case "equipment":
-                    // Announce the visible page (the row just reset to page 1).
-                    presets = idlePage.visibleEquipment.map(function(p) { return { name: idlePage.equipmentLabel(p) } })
-                    for (let ei = 0; ei < idlePage.visibleEquipment.length; ++ei) {
-                        if (idlePage.visibleEquipment[ei].id === EquipmentService.activePackageId) {
-                            selectedName = idlePage.equipmentLabel(idlePage.visibleEquipment[ei])
-                            break
-                        }
-                    }
+                    names = idlePage.visibleEquipment.map(p => EquipmentSummaryFormat.packageTitle(p))
+                    selectedName = pick(names, idlePage.visibleEquipment.findIndex(p => p.id === EquipmentService.activePackageId))
+                    noun = TranslationManager.translate("idle.accessible.equipmentPackages", "equipment packages")
                     break
                 case "recipes":
-                    // Announce the visible page (the row just reset to page 1).
-                    presets = idlePage.visibleRecipes.map(function(r) { return { name: r.name } })
-                    for (let ri = 0; ri < idlePage.visibleRecipes.length; ++ri) {
-                        // Match the pill highlight (selectedIndex) — the synchronous
-                        // The shared machine-control selection, not the lagging storage active id.
-                        if (idlePage.visibleRecipes[ri].id === MachineControlService.selectedRecipeId) {
-                            selectedName = idlePage.visibleRecipes[ri].name
-                            break
-                        }
-                    }
+                    names = idlePage.visibleRecipes.map(r => r.name)
+                    // The shared machine-control selection, as the pill highlight uses.
+                    selectedName = pick(names, idlePage.visibleRecipes.findIndex(r => r.id === MachineControlService.selectedRecipeId))
+                    noun = TranslationManager.translate("idle.accessible.recipes", "recipes")
                     break
             }
-
-            if (presets.length > 0) {
-                let names = []
-                for (let i = 0; i < presets.length; i++) {
-                    names.push(presets[i].name)
-                }
-                let announcement = presets.length + " " + TranslationManager.translate("idle.accessible.presets", "presets") + ": " + names.join(", ")
-                if (selectedName !== "") {
-                    announcement += ". " + selectedName + " " + TranslationManager.translate("idle.accessible.isSelected", "is selected")
-                }
-                AccessibilityManager.announce(announcement)
-            }
+            HomePresetActions.announcePills(names, selectedName, noun)
         }
     }
 
@@ -920,16 +823,10 @@ T.Page {
                         anchors.horizontalCenter: parent.horizontalCenter
                         maxWidth: espressoColumnLoader.width
 
-                        // Windowed to the current two-row page; selection and taps
-                        // map back to absolute favorite indices via profilePager.pageStart.
+                        // Windowed to the current two-row page; taps map back to
+                        // absolute favorite indices via profilePager.pageStart.
                         presets: idlePage.visibleProfiles
-                        selectedIndex: {
-                            var sel = idlePage._favoriteIndexForFilename(
-                                ProfileService.currentProfileSummary.filename || "")
-                            if (sel < 0) return -1
-                            var rel = sel - idlePage.profilePager.pageStart
-                            return (rel >= 0 && rel < idlePage.visibleProfiles.length) ? rel : -1
-                        }
+                        selectedIndex: idlePage.profilePager.onPage(HomePresetActions.selectedFavoriteIndex)
                         supportLongPress: true
                         modified: ProfileService.profileModified
                         modifiedIsReadOnly: ProfileService.isCurrentProfileReadOnly
@@ -964,9 +861,7 @@ T.Page {
                     // Green pill showing non-favorite profile name
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        visible: idlePage._favoriteIndexForFilename(
-                                     ProfileService.currentProfileSummary.filename || "") === -1
-                                 && MachineControlService.appCanStart
+                        visible: HomePresetActions.selectedFavoriteIndex === -1 && MachineControlService.appCanStart
                         spacing: Theme.scaled(8)
 
                         Rectangle {
@@ -1065,10 +960,7 @@ T.Page {
                     // Windowed to the current two-row page; selection/taps map to
                     // the absolute selectedWaterVessel via hotWaterPager.pageStart.
                     presets: idlePage.visibleWaterVessels
-                    selectedIndex: {
-                        var rel = idlePage.brewUiPreferences.selectedWaterVessel - idlePage.hotWaterPager.pageStart
-                        return (rel >= 0 && rel < idlePage.visibleWaterVessels.length) ? rel : -1
-                    }
+                    selectedIndex: idlePage.hotWaterPager.onPage(idlePage.brewUiPreferences.selectedWaterVessel)
 
                     pageCount: idlePage.hotWaterPager.pageCount
                     pageIndex: idlePage.hotWaterPager.pageIndex
@@ -1093,10 +985,7 @@ T.Page {
                     // Windowed to the current two-row page; selection/taps map to
                     // the absolute selectedFlushPreset via flushPager.pageStart.
                     presets: idlePage.visibleFlush
-                    selectedIndex: {
-                        var rel = idlePage.brewUiPreferences.selectedFlushPreset - idlePage.flushPager.pageStart
-                        return (rel >= 0 && rel < idlePage.visibleFlush.length) ? rel : -1
-                    }
+                    selectedIndex: idlePage.flushPager.onPage(idlePage.brewUiPreferences.selectedFlushPreset)
 
                     pageCount: idlePage.flushPager.pageCount
                     pageIndex: idlePage.flushPager.pageIndex
@@ -1154,13 +1043,7 @@ T.Page {
                 sourceComponent: PresetPillRow {
                     maxWidth: equipmentPresetLoader.width
                     presets: idlePage.equipmentPager.slice(idlePage._equipmentPills)
-                    selectedIndex: {
-                        var list = idlePage.visibleEquipment
-                        for (let i = 0; i < list.length; ++i) {
-                            if (list[i].id === EquipmentService.activePackageId) return i
-                        }
-                        return -1
-                    }
+                    selectedIndex: idlePage.visibleEquipment.findIndex(p => p.id === EquipmentService.activePackageId)
 
                     pageCount: idlePage.equipmentPager.pageCount
                     pageIndex: idlePage.equipmentPager.pageIndex
