@@ -67,6 +67,7 @@ void VariaAkuScale::onTransportDisconnected() {
 
 void VariaAkuScale::onTransportError(const QString& message) {
     VARIA_WARN(QString("Transport error: %1").arg(message));
+    m_watchdog.stop();  // the next weight frame reports connected again
     setConnected(false);
 }
 
