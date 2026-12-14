@@ -5,18 +5,11 @@
 
 #include <QFileInfo>
 #include <QRegularExpression>
-#include <QTimer>
 
-struct PendingScreensaverMediaTransfer
-{
-    QFile file;
-    qint64 remaining = 0;
-    QTimer* stallTimer = nullptr;
-};
+#include <algorithm>
 
 namespace {
 constexpr qsizetype kMaximumConcurrentScreensaverTransfers = 4;
-constexpr int kMediaWriteStallTimeoutMs = 30000;
 
 QByteArray rangeHeader(const QByteArray& request, bool* duplicate)
 {
@@ -70,8 +63,9 @@ void ShotServer::handleScreensaverMedia(QTcpSocket* socket, const QString& metho
                      QByteArrayLiteral("Cache-Control: private, no-store\r\n"));
         return;
     }
-    if (method == QStringLiteral("GET")
-        && m_screensaverTransfers.size() >= kMaximumConcurrentScreensaverTransfers) {
+    const auto mediaTransfers = std::count_if(m_fileTransfers.cbegin(), m_fileTransfers.cend(),
+        [](const QSharedPointer<PendingFileTransfer>& t) { return t->screensaverMedia; });
+    if (method == QStringLiteral("GET") && mediaTransfers >= kMaximumConcurrentScreensaverTransfers) {
         sendResponse(socket, 503, QStringLiteral("application/json"),
                      QByteArrayLiteral("{\"error\":\"Media service is busy\"}"),
                      QByteArrayLiteral("Retry-After: 1\r\nCache-Control: private, no-store\r\n"));
@@ -98,9 +92,10 @@ void ShotServer::handleScreensaverMedia(QTcpSocket* socket, const QString& metho
         return;
     }
 
-    QSharedPointer<PendingScreensaverMediaTransfer> transfer;
+    QSharedPointer<PendingFileTransfer> transfer;
     if (method == QStringLiteral("GET")) {
-        transfer = QSharedPointer<PendingScreensaverMediaTransfer>::create();
+        transfer = QSharedPointer<PendingFileTransfer>::create();
+        transfer->screensaverMedia = true;
         transfer->file.setFileName(media.path);
         if (!transfer->file.open(QIODevice::ReadOnly) || !transfer->file.seek(range.first)) {
             sendResponse(socket, 404, QStringLiteral("application/json"),
@@ -140,50 +135,5 @@ void ShotServer::handleScreensaverMedia(QTcpSocket* socket, const QString& metho
     }
 
     transfer->remaining = length;
-    transfer->stallTimer = new QTimer(socket);
-    transfer->stallTimer->setSingleShot(true);
-    transfer->stallTimer->setTimerType(Qt::PreciseTimer);
-    connect(transfer->stallTimer, &QTimer::timeout, this, [this, socket] {
-        if (!m_screensaverTransfers.contains(socket))
-            return;
-        m_screensaverTransfers.remove(socket);
-        socket->abort();
-    });
-    m_screensaverTransfers.insert(socket, transfer);
-    connect(socket, &QTcpSocket::bytesWritten, this, [this, socket](qint64) {
-        const auto activeTransfer = m_screensaverTransfers.value(socket);
-        if (activeTransfer && activeTransfer->stallTimer)
-            activeTransfer->stallTimer->start(kMediaWriteStallTimeoutMs);
-        pumpScreensaverMedia(socket);
-    });
-    transfer->stallTimer->start(kMediaWriteStallTimeoutMs);
-    pumpScreensaverMedia(socket);
-}
-
-void ShotServer::pumpScreensaverMedia(QTcpSocket* socket)
-{
-    auto transfer = m_screensaverTransfers.value(socket);
-    if (!transfer || !socket || socket->state() != QAbstractSocket::ConnectedState) {
-        m_screensaverTransfers.remove(socket);
-        return;
-    }
-    while (transfer->remaining > 0) {
-        const qint64 amount = ScreensaverMediaRange::nextChunkSize(
-            socket->bytesToWrite(), transfer->remaining);
-        if (amount <= 0)
-            break;
-        const QByteArray bytes = transfer->file.read(amount);
-        if (bytes.size() != amount || socket->write(bytes) != amount) {
-            m_screensaverTransfers.remove(socket);
-            socket->abort();
-            return;
-        }
-        transfer->remaining -= amount;
-    }
-    if (transfer->remaining == 0 && socket->bytesToWrite() == 0) {
-        if (transfer->stallTimer)
-            transfer->stallTimer->stop();
-        m_screensaverTransfers.remove(socket);
-        socket->disconnectFromHost();
-    }
+    startFileTransfer(socket, transfer);
 }

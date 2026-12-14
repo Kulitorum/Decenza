@@ -49,7 +49,14 @@ class RemoteSessionServer;
 class NativeHostSessionServiceSource;
 class QRemoteObjectHost;
 class TranslationManager;
-struct PendingScreensaverMediaTransfer;
+// A file streamed to a socket, refilled from bytesWritten so the main thread never waits on it.
+struct PendingFileTransfer
+{
+    QFile file;
+    qint64 remaining = 0;
+    QTimer* stallTimer = nullptr;
+    bool screensaverMedia = false;  // counted against the screensaver's concurrency cap
+};
 
 struct PendingRequest {
     QByteArray headerData;          // Headers, plus the body for small requests
@@ -167,7 +174,8 @@ private:
                                       const QString& path);
     void handleScreensaverMedia(QTcpSocket* socket, const QString& method,
                                 const QString& path, const QByteArray& request);
-    void pumpScreensaverMedia(QTcpSocket* socket);
+    void startFileTransfer(QTcpSocket* socket, const QSharedPointer<PendingFileTransfer>& transfer);
+    void pumpFileTransfer(QTcpSocket* socket);
     void handleWebClientAsset(QTcpSocket* socket, const QString& method,
                               const QString& path, const QByteArray& request);
     void sendResponse(QTcpSocket* socket, int statusCode, const QString& contentType,
@@ -251,7 +259,7 @@ private:
     QVariantMap m_sessionAppearance;
     QString m_sessionBackgroundImageRevision;
     int m_activeBackgroundImageJobs = 0;
-    QHash<QTcpSocket*, QSharedPointer<PendingScreensaverMediaTransfer>> m_screensaverTransfers;
+    QHash<QTcpSocket*, QSharedPointer<PendingFileTransfer>> m_fileTransfers;
     int m_activeWebAssetTransfers = 0;
     QList<QPointer<QThread>> m_backgroundReadThreads;
 
