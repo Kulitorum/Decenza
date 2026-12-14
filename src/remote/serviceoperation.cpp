@@ -1,13 +1,7 @@
 #include "serviceoperation.h"
 
 #include <QRegularExpression>
-#include <QUuid>
 #include <utility>
-
-QString ServiceOperation::newId()
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces);
-}
 
 QString ServiceOperation::begin(const QString& operation, qint64 id,
                                 const QString& uiId, bool ready)

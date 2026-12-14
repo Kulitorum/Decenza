@@ -4,7 +4,6 @@
 #include <QMetaObject>
 #include <QQmlEngine>
 #include <QRemoteObjectNode>
-#include <QUuid>
 
 #include <utility>
 
@@ -128,11 +127,6 @@ bool LanguageService::isRemoteLanguage(const QString& code) const
 int LanguageService::getTranslationPercent(const QString& code) const
 {
     return languageRow(snapshot(), code).value(QStringLiteral("percent")).toInt();
-}
-
-QString LanguageService::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
 }
 
 void LanguageService::refresh()

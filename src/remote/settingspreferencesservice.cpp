@@ -6,7 +6,6 @@
 #include <QJSEngine>
 #include <QQmlEngine>
 #include <QMetaObject>
-#include <QUuid>
 
 #include <utility>
 
@@ -72,11 +71,6 @@ QVariantMap SettingsPreferencesService::revisions() const
 bool SettingsPreferencesService::ready() const
 {
     return connected() && m_state->ready();
-}
-
-QString SettingsPreferencesService::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
 }
 
 void SettingsPreferencesService::refresh()

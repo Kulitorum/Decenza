@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QHash>
 #include <QSet>
+#include <QUuid>
 #include <QVariantMap>
 #include <functional>
 #include <utility>
@@ -15,7 +16,7 @@ public:
     explicit ServiceOperation(QObject* parent = nullptr) : QObject(parent) {}
     bool busy() const { return !m_wireId.isEmpty(); }
     QString error() const { return m_error; }
-    static QString newId();
+    static QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
     QString begin(const QString& operation, qint64 id, const QString& uiId, bool ready);
     void finish(const QString& wireId, bool success, qint64 resultId,
                 const QString& reason, const QVariantMap& result = {});

@@ -1251,6 +1251,7 @@ set(HEADERS
     src/history/shothistorystorage_internal.h
     src/history/coffeebagstorage.h
     src/history/equipmentstorage.h
+    src/history/storagecolumns.h
     src/core/equipmentuioperations.h
     src/core/equipmentuisnapshot.h
     src/history/recipestorage.h

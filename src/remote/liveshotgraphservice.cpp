@@ -7,7 +7,6 @@
 #include "servicepayload.h"
 #include <QMetaType>
 #include <QRemoteObjectNode>
-#include <QUuid>
 #include <cmath>
 #include <utility>
 
@@ -304,11 +303,6 @@ void LiveShotGraphService::clearGraph(const QString& error)
     m_errorMessage = error;
     applyRenderers();
     publishGraphChanges();
-}
-
-QString LiveShotGraphService::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
 }
 
 void LiveShotGraphService::requestSnapshot()

@@ -43,7 +43,6 @@ public:
     Q_INVOKABLE double liveRssMB() const;
     Q_INVOKABLE void wakeScale();
 
-    Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE QString nextMedia();
     Q_INVOKABLE QString setScreensaverType(const QString& type);
     Q_INVOKABLE QString refreshCategories();

@@ -37,7 +37,6 @@ public:
     QString operationError() const { return m_operation.error(); }
     void setNode(QRemoteObjectNode* node) override;
 
-    Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void requestInventory();
     Q_INVOKABLE void requestPackage(qint64 packageId);

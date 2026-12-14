@@ -21,6 +21,15 @@ Each pull request pays a fixed cost: a build and the full suite, a gate audit, C
 
 3.9 and 3.10 are recorded when the build they wait for exists, in whichever pull request is open.
 
+Revised after 4.4, to cut the remaining pull requests from about 20 to six (agreed 2026-12-13):
+
+1. 4.6, every C++ cluster.
+2. 4.6, every QML cluster.
+3. 4.9 with 5.1: both in the BLE and `main.cpp` recovery code.
+4. 2.2 to 2.11: every `src/` comment trim.
+5. 2.12: the `qml/` comment trim.
+6. 3.7 with 4.5, held for one Android and iOS build, with 3.9, 3.10, 6.1, 7.1, 7.2 and the archive. A check still waiting on its build when this is ready is recorded as held, with where it is tracked.
+
 ## 1. Baseline and ledger
 
 - [x] 1.1 Save the survey scripts (line counts by area, comment blocks by length, repeated windows) in `survey/` in this change directory, and add the comment-stripping diff script; verify a re-run reproduces the design.md baseline within 1%

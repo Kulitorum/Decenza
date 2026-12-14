@@ -3,7 +3,6 @@
 #include <QMetaObject>
 #include <QRemoteObjectNode>
 #include <QRemoteObjectPendingCallWatcher>
-#include <QUuid>
 #include <utility>
 
 namespace {
@@ -101,11 +100,6 @@ void GlobalSupportService::failPending()
                                     QStringLiteral("disconnected"));
         }, Qt::QueuedConnection);
     }
-}
-
-QString GlobalSupportService::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces);
 }
 
 QString GlobalSupportService::execute(const QString& operation,

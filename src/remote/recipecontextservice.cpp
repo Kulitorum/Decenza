@@ -52,7 +52,6 @@ QVariantMap RecipeContextService::waterAmountPreview(const QVariantMap& water, d
 #include <QMetaObject>
 #include <QJSEngine>
 #include <QQmlEngine>
-#include <QUuid>
 
 RecipeContextService* RecipeContextService::create(QQmlEngine* engine, QJSEngine*)
 {
@@ -163,11 +162,6 @@ bool RecipeContextService::ready() const
 bool RecipeContextService::historyReady() const
 {
     return connected() && m_state->historyReady();
-}
-
-QString RecipeContextService::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
 }
 
 void RecipeContextService::refresh()

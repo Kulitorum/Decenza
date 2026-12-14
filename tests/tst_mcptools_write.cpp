@@ -143,122 +143,6 @@ private:
         return id;
     }
 
-    // Load a minimal D-Flow profile
-    static void loadDFlowProfile(McpTestFixture& f, const QString& title = "D-Flow / Test") {
-        QJsonObject json;
-        json["title"] = title;
-        json["author"] = "test";
-        json["notes"] = "";
-        json["beverage_type"] = "espresso";
-        json["version"] = "2";
-        json["legacy_profile_type"] = "settings_2c";
-        json["target_weight"] = 36.0;
-        json["target_volume"] = 0.0;
-        json["espresso_temperature"] = 93.0;
-        json["maximum_pressure"] = 12.0;
-        json["maximum_flow"] = 6.0;
-        json["minimum_pressure"] = 0.0;
-        ProfileParams params;
-        params.editorType = EditorType::DFlow;
-        params.targetWeight = 36.0;
-        params.fillTemperature = 93.0;
-        params.pourTemperature = 93.0;
-        params.pourFlow = 2.0;
-        json["recipe"] = params.toJson();
-
-        QJsonArray steps;
-        QJsonObject frame1;
-        frame1["name"] = "fill";
-        frame1["temperature"] = 93.0;
-        frame1["sensor"] = "coffee";
-        frame1["pump"] = "flow";
-        frame1["transition"] = "fast";
-        frame1["pressure"] = 6.0;
-        frame1["flow"] = 4.0;
-        frame1["seconds"] = 25.0;
-        frame1["volume"] = 0.0;
-        frame1["exit"] = QJsonObject{{"type", "pressure"}, {"condition", "over"}, {"value", 4.0}};
-        frame1["limiter"] = QJsonObject{{"value", 0.0}, {"range", 0.6}};
-        steps.append(frame1);
-
-        // A D-Flow profile is ALWAYS three frames — Filling / Infusing / Pouring —
-        // because that is what the plugin's `prep` indexes (0/1/2, no pattern
-        // matching). A two-frame fixture is not a D-Flow profile, and since
-        // parameters are now derived from the frames it has no pour frame to
-        // read from.
-        QJsonObject frameSoak;
-        frameSoak["name"] = "infuse";
-        frameSoak["temperature"] = 93.0;
-        frameSoak["sensor"] = "coffee";
-        frameSoak["pump"] = "pressure";
-        frameSoak["transition"] = "fast";
-        frameSoak["pressure"] = 3.0;
-        frameSoak["flow"] = 8.0;
-        frameSoak["seconds"] = 20.0;
-        frameSoak["volume"] = 100.0;
-        frameSoak["weight"] = 4.0;
-        frameSoak["exit"] = QJsonObject{{"type", "pressure"}, {"condition", "over"}, {"value", 3.0}};
-        frameSoak["limiter"] = QJsonObject{{"value", 0.0}, {"range", 0.6}};
-        steps.append(frameSoak);
-
-        QJsonObject frame2;
-        frame2["name"] = "pour";
-        frame2["temperature"] = 93.0;
-        frame2["sensor"] = "coffee";
-        frame2["pump"] = "flow";
-        frame2["transition"] = "smooth";
-        frame2["pressure"] = 6.0;
-        frame2["flow"] = 2.0;
-        frame2["seconds"] = 60.0;
-        frame2["volume"] = 0.0;
-        frame2["exit"] = QJsonObject{{"type", "pressure"}, {"condition", "over"}, {"value", 11.0}};
-        frame2["limiter"] = QJsonObject{{"value", 0.0}, {"range", 0.6}};
-        steps.append(frame2);
-
-        json["steps"] = steps;
-        json["number_of_preinfuse_frames"] = 1;
-
-        QString jsonStr = QJsonDocument(json).toJson(QJsonDocument::Compact);
-        f.profileManager.loadProfileFromJson(jsonStr);
-        emit f.device.profileUploaded(true, QString());
-    }
-
-    // Load a minimal advanced profile
-    static void loadAdvancedProfile(McpTestFixture& f) {
-        QJsonObject json;
-        json["title"] = "Test Advanced";
-        json["author"] = "test";
-        json["notes"] = "";
-        json["beverage_type"] = "espresso";
-        json["version"] = "2";
-        json["legacy_profile_type"] = "settings_2c";
-        json["target_weight"] = 36.0;
-        json["target_volume"] = 0.0;
-        json["espresso_temperature"] = 93.0;
-        json["maximum_pressure"] = 12.0;
-        json["maximum_flow"] = 6.0;
-        json["minimum_pressure"] = 0.0;
-        json["number_of_preinfuse_frames"] = 1;
-
-        QJsonObject frame;
-        frame["name"] = "preinfusion";
-        frame["temperature"] = 93.0;
-        frame["sensor"] = "coffee";
-        frame["pump"] = "flow";
-        frame["transition"] = "fast";
-        frame["pressure"] = 1.0;
-        frame["flow"] = 4.0;
-        frame["seconds"] = 20.0;
-        frame["volume"] = 0.0;
-        frame["exit"] = QJsonObject{{"type", "pressure"}, {"condition", "over"}, {"value", 4.0}};
-        frame["limiter"] = QJsonObject{{"value", 0.0}, {"range", 0.6}};
-        json["steps"] = QJsonArray{frame};
-
-        QString jsonStr = QJsonDocument(json).toJson(QJsonDocument::Compact);
-        f.profileManager.loadProfileFromJson(jsonStr);
-        emit f.device.profileUploaded(true, QString());
-    }
-
     void registerTools(McpTestFixture& f)
     {
         // Pass nullptr for dependencies not needed by the profile paths under test
@@ -277,7 +161,7 @@ private slots:
     {
         McpTestFixture f;
         registerTools(f);
-        loadDFlowProfile(f);
+        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
         const double profileTemp = f.profileManager.profileTargetTemperature();
         f.settings.brew()->setBrewRatioAnchor(2.0);
         f.transport.clearWrites();
@@ -326,7 +210,7 @@ private slots:
     {
         McpTestFixture f;
         registerTools(f);
-        loadDFlowProfile(f);
+        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
         const double profileTarget = f.profileManager.profileTargetWeight();
 
         QJsonObject args;
@@ -346,7 +230,7 @@ private slots:
     {
         McpTestFixture f;
         registerTools(f);
-        loadDFlowProfile(f);
+        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
         f.settings.dye()->setDyeBeanWeight(18.0);
 
         QJsonObject args;
@@ -373,7 +257,7 @@ private slots:
     {
         McpTestFixture f;
         registerTools(f);
-        loadDFlowProfile(f);
+        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
         f.settings.brew()->setBrewYieldOverride(0);  // stored settings outlive a fixture
         f.settings.brew()->clearTemperatureOverride();
 
@@ -403,7 +287,7 @@ private slots:
     {
         McpTestFixture f;
         registerTools(f);
-        loadDFlowProfile(f);
+        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
         f.settings.dye()->setDyeBeanWeight(18.0);
         f.settings.dye()->refreshBagCaches({{QStringLiteral("yieldValue"), 2.0},
                                             {QStringLiteral("yieldMode"), QStringLiteral("ratio")}});

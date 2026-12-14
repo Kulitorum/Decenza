@@ -569,6 +569,7 @@ private:
     // The SELECTED provider, and nothing else — despite the plural name, this returns at most
     // one entry. It used to return every provider holding a key, which is how a user with
     // OpenAI selected got billed on Anthropic. The list shape is kept because callers iterate.
+    bool selectedProviderConfigured() const;
     QStringList getConfiguredProviders() const;
 
     // Merge a download into the on-disk file of a language that is NOT currently loaded.

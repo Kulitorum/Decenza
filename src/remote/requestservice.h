@@ -17,7 +17,6 @@ class RequestService : public RemoteService
 public:
     virtual bool ready() const = 0;
     bool busy() const { return !m_pending.isEmpty(); }
-    Q_INVOKABLE QString newRequestId() const { return ServiceOperation::newId(); }
 
 signals:
     void busyChanged();

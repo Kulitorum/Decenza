@@ -96,7 +96,6 @@ void EquipmentService::changed()
     else if (connected() && !m_state->loading() && !m_state->errorMessage().isEmpty())
         emit inventoryFailed(m_state->errorMessage());
 }
-QString EquipmentService::newRequestId() const { return ServiceOperation::newId(); }
 void EquipmentService::refresh()
 {
     if (connected()) {

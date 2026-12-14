@@ -2,15 +2,7 @@
 
 #include <QMetaObject>
 #include <QRemoteObjectNode>
-#include <QUuid>
 #include <utility>
-
-namespace {
-QString newRequestId()
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces);
-}
-}
 
 BeanSearchService::BeanSearchService(QRemoteObjectNode* node, QObject* parent)
     : RemoteService(parent)

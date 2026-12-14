@@ -7,6 +7,11 @@
 #include "controllers/profilemanager.h"
 #include "controllers/steamheaterpolicy.h"
 #include "mcp/mcptoolregistry.h"
+#include "profile/profileparams.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #include <memory>
 #include "../messagecapture.h"   // ScopedWarningFilter
@@ -154,3 +159,127 @@ struct McpTestFixture {
         return result;
     }
 };
+
+// A minimal D-Flow profile, loaded into the fixture's ProfileManager.
+// withInfuse: a real D-Flow profile is ALWAYS three frames — Filling /
+// Infusing / Pouring — because that is what the plugin's `prep` indexes
+// (0/1/2, no pattern matching). Most ProfileManager tests only need *a* profile to
+// manipulate frames on and hardcode a count of two, so the third frame is
+// opt-in; any test that reads profile PARAMETERS needs it.
+inline void loadDFlowProfile(McpTestFixture& f, const QString& title = "D-Flow / Test",
+                             double targetWeight = 36.0, double temp = 93.0,
+                             bool withInfuse = false,
+                             const QString& beverageType = QStringLiteral("espresso")) {
+    QJsonObject json;
+    json["title"] = title;
+    json["author"] = "test";
+    json["notes"] = "";
+    json["beverage_type"] = beverageType;
+    json["version"] = "2";
+    json["legacy_profile_type"] = "settings_2c";
+    json["target_weight"] = targetWeight;
+    json["target_volume"] = 0.0;
+    json["espresso_temperature"] = temp;
+    json["maximum_pressure"] = 12.0;
+    json["maximum_flow"] = 6.0;
+    json["minimum_pressure"] = 0.0;
+    ProfileParams params;
+    params.editorType = EditorType::DFlow;
+    params.targetWeight = targetWeight;
+    params.fillTemperature = temp;
+    params.pourTemperature = temp;
+    params.pourFlow = 2.0;
+    json["recipe"] = params.toJson();
+
+    QJsonArray steps;
+    QJsonObject frame1;
+    frame1["name"] = "fill";
+    frame1["temperature"] = temp;
+    frame1["sensor"] = "coffee";
+    frame1["pump"] = "flow";
+    frame1["transition"] = "fast";
+    frame1["pressure"] = 6.0;
+    frame1["flow"] = 4.0;
+    frame1["seconds"] = 25.0;
+    frame1["volume"] = 0.0;
+    frame1["exit"] = QJsonObject{{"type", "pressure"}, {"condition", "over"}, {"value", 4.0}};
+    frame1["limiter"] = QJsonObject{{"value", 0.0}, {"range", 0.6}};
+    steps.append(frame1);
+
+    if (withInfuse) {
+        QJsonObject frameSoak;
+        frameSoak["name"] = "infuse";
+        frameSoak["temperature"] = temp;
+        frameSoak["sensor"] = "coffee";
+        frameSoak["pump"] = "pressure";
+        frameSoak["transition"] = "fast";
+        frameSoak["pressure"] = 3.0;
+        frameSoak["flow"] = 8.0;
+        frameSoak["seconds"] = 20.0;
+        frameSoak["volume"] = 100.0;
+        frameSoak["weight"] = 4.0;
+        frameSoak["exit"] = QJsonObject{{"type", "pressure"}, {"condition", "over"}, {"value", 3.0}};
+        frameSoak["limiter"] = QJsonObject{{"value", 0.0}, {"range", 0.6}};
+        steps.append(frameSoak);
+    }
+
+    QJsonObject frame2;
+    frame2["name"] = "pour";
+    frame2["temperature"] = temp;
+    frame2["sensor"] = "coffee";
+    frame2["pump"] = "flow";
+    frame2["transition"] = "smooth";
+    frame2["pressure"] = 6.0;
+    frame2["flow"] = 2.0;
+    frame2["seconds"] = 60.0;
+    frame2["volume"] = 0.0;
+    frame2["exit"] = QJsonObject{{"type", "pressure"}, {"condition", "over"}, {"value", 11.0}};
+    frame2["limiter"] = QJsonObject{{"value", 0.0}, {"range", 0.6}};
+    steps.append(frame2);
+
+    json["steps"] = steps;
+    json["number_of_preinfuse_frames"] = 1;
+
+    QString jsonStr = QJsonDocument(json).toJson(QJsonDocument::Compact);
+    f.profileManager.loadProfileFromJson(jsonStr);
+    // Simulate the setup upload completing so m_uploadInFlight is cleared.
+    // MockTransport never ACKs writes, so tests that call uploadCurrentProfile()
+    // after this helper would otherwise find the gate permanently blocked.
+    emit f.device.profileUploaded(true, QString());
+}
+
+// Load a minimal advanced profile
+inline void loadAdvancedProfile(McpTestFixture& f, const QString& title = "Test Advanced") {
+    QJsonObject json;
+    json["title"] = title;
+    json["author"] = "test";
+    json["notes"] = "";
+    json["beverage_type"] = "espresso";
+    json["version"] = "2";
+    json["legacy_profile_type"] = "settings_2c";
+    json["target_weight"] = 36.0;
+    json["target_volume"] = 0.0;
+    json["espresso_temperature"] = 93.0;
+    json["maximum_pressure"] = 12.0;
+    json["maximum_flow"] = 6.0;
+    json["minimum_pressure"] = 0.0;
+    json["number_of_preinfuse_frames"] = 1;
+
+    QJsonObject frame;
+    frame["name"] = "preinfusion";
+    frame["temperature"] = 93.0;
+    frame["sensor"] = "coffee";
+    frame["pump"] = "flow";
+    frame["transition"] = "fast";
+    frame["pressure"] = 1.0;
+    frame["flow"] = 4.0;
+    frame["seconds"] = 20.0;
+    frame["volume"] = 0.0;
+    frame["exit"] = QJsonObject{{"type", "pressure"}, {"condition", "over"}, {"value", 4.0}};
+    frame["limiter"] = QJsonObject{{"value", 0.0}, {"range", 0.6}};
+    json["steps"] = QJsonArray{frame};
+
+    QString jsonStr = QJsonDocument(json).toJson(QJsonDocument::Compact);
+    f.profileManager.loadProfileFromJson(jsonStr);
+    emit f.device.profileUploaded(true, QString());
+}

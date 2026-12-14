@@ -649,6 +649,21 @@ Tests +52/−990 across 19 files. Removed: 24 test functions (with their `_data`
 - Left for task 4.6: about twenty other `RemoteService` facades each define their own `Q_INVOKABLE newRequestId()` around `ServiceOperation::newId()` (`profileservice` and `calibrationservice` call `QUuid` directly, to the same effect). One definition on `RemoteService` would replace them (pre-existing; found by the PR 2432 audit).
 - Net: `src` and `cmake` +199/−355; tests +6/−3. Build clean; the QML diagnostics gate passes 382/382 with the inherited members; the six facades' suites pass; full suite 202/202.
 
+### C++ clusters (task 4.6, 2026-12-13)
+
+- `newRequestId()` is defined once, on `RemoteService`, in place of 23 copies (22 facades and `RequestService`) and `beansearchservice.cpp`'s file-local helper. `ServiceOperation::newId()` is inline in its header, so test targets without `serviceoperation.cpp` still link.
+- The coffee bag, equipment and recipe storages declare their columns through `storagecolumns.h`: one column type, a factory per binding rule (empty or zero binds NULL, signed values kept, booleans as 0/1, positive epochs, read-only ids), and the column list, key lookup, row read, map conversion and INSERT built from that table. `nullIfEmpty` joins `nullIfZero` in `dbutils.h`. The coffee bag keeps its own `kind` binding and INSERT, which skips value columns and adds the Bean Base markers. Negative control: giving `temp_offset_c` the zero-to-NULL rule turns `tst_recipestorage` red.
+- `AIManager` applies each provider's key, model and endpoint in one function, at creation and on every settings change, where it wrote them in two.
+- The translator builds its OpenAI, Anthropic and Gemini requests with the providers' own builders, now in `airequestshape.h`. One check of whether the selected provider is set up serves both `canAutoTranslate()` and `getConfiguredProviders()`.
+- Behaviour:
+  - The translator sends OpenAI and Anthropic requests to the user's custom endpoint when one is set, as the advisor does. It sent them, with the key, to the providers' own hosts.
+  - A translation batch run with Ollama selected now needs a model as well as an endpoint, as a single-language run and the provider already did.
+- Tests: the D-Flow and advanced profile loaders, copied in `tst_mcptools_profiles`, `tst_mcptools_write` and `tst_profilemanager`, are one pair in `McpTestFixture.h`; the MCP tests pass the three-frame option explicitly. `tst_sensorcalibration`'s two request-admission tests are removed: since 4.4 they test the same `RequestService` code as the copies in `tst_flowcalibrationservice`, which keep the negative control recorded under 4.4.
+- Not clones, by reading: `recipecontextservicesource` and `settingspreferencesservicesource` (52 shared lines of `connect()` and `insert()` over different settings); `mcptools_profiles` and `mcptools_write` (47, the schemas of different tools). At or below 40 and left: the Atom Heart Eclair and Varia Aku scales (40), `tst_profile` and `tst_profileframe` (37), the settings domains (36 or fewer).
+- Clone survey: of the pairs above 40, only the two read as not clones remain listed.
+- Net: `src` and CMake +421/−747; tests +153/−473. Build clean; QML gate 382/382; full suite 202/202.
+- Left for the QML pull request: the two editor pages, the battery items, and the preset widget leftovers listed under 4.1.
+
 ## Totals and order (task 1.6)
 
 What the survey found, against 380,272 lines in `src/` and `qml/`:

@@ -81,7 +81,6 @@ public:
     void setNode(QRemoteObjectNode* node) override;
     static ThemeManagementService* create(QQmlEngine* engine);
 
-    Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void setEditorVisible(const QString& viewId, bool visible);
     Q_INVOKABLE QString execute(const QString& operation, const QString& name,

@@ -29,7 +29,6 @@ public:
     void setNode(QRemoteObjectNode* node) override;
     static MaintenanceService* create(QQmlEngine* engine);
 
-    Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE QString execute(const QString& operation,
                                 const QVariantMap& arguments = {},

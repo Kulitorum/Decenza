@@ -174,8 +174,6 @@ protected:
     // "<Provider> error: %1", for an error the API itself reported.
     virtual QString apiErrorText(const QString& message) const = 0;
 
-    static QNetworkRequest jsonRequest(const QUrl& url, int timeoutMs);
-
     // Posts an analysis request; a retry resends this same request, with the
     // key, endpoint and model it was first sent with. Transport errors and a
     // root-level API error are reported here, so parse never sees either.
@@ -254,15 +252,12 @@ public:
 
     void setApiKey(const QString& key) { m_apiKey = key; }
     // Empty keeps the provider's own host. Tests point it at a canned-response server.
-    void setBaseUrl(const QString& url) { m_baseUrl = url.endsWith(QLatin1Char('/')) ? url.chopped(1) : url; }
+    void setBaseUrl(const QString& url) { m_baseUrl = url; }
     void setModel(const QString& modelId) { selectCatalogModel(m_model, modelId); }
 
 protected:
     CloudAIProvider(QNetworkAccessManager* networkManager, const QString& apiKey, QObject* parent)
         : AIProvider(networkManager, parent), m_apiKey(apiKey) {}
-
-    // m_baseUrl, else the provider's own host, followed by path.
-    QUrl endpoint(const char* host, const QString& path) const;
 
     // An empty body sends a GET. Gemini answers a bad key with 403, the others
     // with 401, hence forbiddenMeansBadKey.

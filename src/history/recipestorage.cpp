@@ -7,6 +7,7 @@
 #include "core/recipeeditfields.h"
 #include "editableprecondition.h"
 #include "referenceddelete.h"
+#include "storagecolumns.h"
 #include "core/yieldspec.h"
 #include "core/brewbaseline.h"
 #include "profile/beveragetype.h"
@@ -24,7 +25,6 @@
 #include <QPointer>
 
 #include <iterator>
-#include <type_traits>
 #include <utility>
 
 namespace {
@@ -57,163 +57,52 @@ QString writableWaterJson(const QString& json)
         : QString::fromUtf8(QJsonDocument(writable).toJson(QJsonDocument::Compact));
 }
 
-QVariant nullIfEmpty(const QString& s) {
-    return s.isEmpty() ? QVariant() : QVariant(s);
-}
+// The recipes columns (see storagecolumns.h). `shotCount` is not one: it is a
+// per-query aggregate injected by requestInventory only (see InventoryRecipe).
+using RecipeCol = StorageColumns::Column<Recipe>;
+#define COL(kind, sqlName, member) StorageColumns::kind<&Recipe::member>(sqlName, #member)
 
-// -------------------------------------------------------------------------
-// Single source of truth for the recipes column set, following the kCols
-// pattern in coffeebagstorage.cpp: the SELECT list, positional row read,
-// INSERT list + binds, camelCase->column update map, and QVariantMap
-// round-trip are all derived from this one ordered table. The physical
-// schema (CREATE TABLE in ensureTableStatic + migration 25, plus migration 26
-// for rpm_pinned, migration 27 for hot_water_json, migration 28 for
-// drink_type, and migration 29 for bag_id) is the only thing not generated
-// from it — adding a column is a row here PLUS a schema/migration edit there.
-//
-// `shotCount` is intentionally NOT here (see InventoryRecipe): it is a
-// per-query aggregate injected by requestInventory only.
-template<auto M> using RecipeMemberT = std::remove_reference_t<decltype(std::declval<Recipe&>().*M)>;
-
-template<auto M> void readStr (Recipe& r, const QVariant& v) { static_assert(std::is_same_v<RecipeMemberT<M>, QString>); r.*M = v.toString(); }
-template<auto M> void readDbl (Recipe& r, const QVariant& v) { static_assert(std::is_same_v<RecipeMemberT<M>, double>);  r.*M = v.toDouble(); }
-template<auto M> void readI64 (Recipe& r, const QVariant& v) { static_assert(std::is_same_v<RecipeMemberT<M>, qint64>);  r.*M = v.toLongLong(); }
-template<auto M> void readBool(Recipe& r, const QVariant& v) { static_assert(std::is_same_v<RecipeMemberT<M>, bool>);    r.*M = v.toInt() != 0; }
-
-template<auto M> QVariant bindStr  (const Recipe& r) { static_assert(std::is_same_v<RecipeMemberT<M>, QString>); return nullIfEmpty(r.*M); }
-template<auto M> QVariant bindDbl  (const Recipe& r) { static_assert(std::is_same_v<RecipeMemberT<M>, double>);  return nullIfZero(r.*M); }
-// Signed double bind: negative values are meaningful (temp_offset_c is a
-// signed delta) so the nullIfZero collapse would silently drop them. 0 binds
-// as an EXPLICIT 0, never NULL — NULL is reserved as migration 31's
-// "unconverted" marker (see convertLegacyTempOffsetsStatic).
-template<auto M> QVariant bindDblSigned(const Recipe& r) { static_assert(std::is_same_v<RecipeMemberT<M>, double>); return QVariant(r.*M); }
-template<auto M> QVariant bindBool (const Recipe& r) { static_assert(std::is_same_v<RecipeMemberT<M>, bool>);    return (r.*M) ? 1 : 0; }
-template<auto M> QVariant bindEpoch(const Recipe& r) { static_assert(std::is_same_v<RecipeMemberT<M>, qint64>);  return (r.*M) > 0 ? QVariant(r.*M) : QVariant(); }
-
-template<auto M> QVariant getMember(const Recipe& r) { return QVariant::fromValue(r.*M); }
-template<auto M> void setStr (Recipe& r, const QVariant& v) { static_assert(std::is_same_v<RecipeMemberT<M>, QString>); r.*M = v.toString(); }
-template<auto M> void setDbl (Recipe& r, const QVariant& v) { static_assert(std::is_same_v<RecipeMemberT<M>, double>);  r.*M = v.toDouble(); }
-template<auto M> void setI64 (Recipe& r, const QVariant& v) { static_assert(std::is_same_v<RecipeMemberT<M>, qint64>);  r.*M = v.toLongLong(); }
-template<auto M> void setBool(Recipe& r, const QVariant& v) { static_assert(std::is_same_v<RecipeMemberT<M>, bool>);    r.*M = v.toBool(); }
-
-// yield_mode hooks: NULL / junk normalizes to "none" on every path (a row
-// imported from an unconverted source reads as mode-less until the deferred
-// conversion runs), and "none" is stored explicitly — bindStr's empty->NULL
-// collapse never applies because the normalized mode is never empty.
-void readYieldMode(Recipe& r, const QVariant& v) { r.yieldMode = YieldSpec::normalizedMode(v.toString()); }
-QVariant bindYieldMode(const Recipe& r) { return YieldSpec::normalizedMode(r.yieldMode); }
-void setYieldMode(Recipe& r, const QVariant& v) { r.yieldMode = YieldSpec::normalizedMode(v.toString()); }
-
-struct RecipeCol {
-    const char* sql;                            // SQLite column name
-    const char* key;                            // camelCase Recipe / QVariantMap key
-    bool writable;                              // in INSERT + the update map (false only for autoincrement id)
-    void (*read)(Recipe&, const QVariant&);     // SELECT row value -> field (read positionally)
-    QVariant (*bind)(const Recipe&);            // field -> INSERT bind (NULL-collapsing); null when !writable
-    QVariant (*get)(const Recipe&);             // field -> QVariantMap value
-    void (*set)(Recipe&, const QVariant&);      // QVariantMap value -> field
+constexpr RecipeCol kCols[] = {
+    COL(readOnly,  "id",                    id),
+    COL(str,       "name",                  name),
+    COL(str,       "profile_title",         profileTitle),
+    COL(str,       "profile_json",          profileJson),
+    COL(str,       "drink_type",            drinkType),
+    COL(positive,  "bag_id",                bagId),
+    COL(positive,  "equipment_id",          equipmentId),
+    COL(dbl,       "dose_g",                doseG),
+    // A gram target and a ratio are both strictly positive, so 0 binding as
+    // NULL is safe here, unlike temp_offset_c. The legacy yield_g column is
+    // dead in place (migration 34), like temp_override_c.
+    COL(dbl,       "yield_value",           yieldValue),
+    COL(yieldMode, "yield_mode",            yieldMode),
+    // A signed delta: 0 binds as an explicit 0, never NULL, which is migration
+    // 31's "unconverted" marker (see convertLegacyTempOffsetsStatic).
+    COL(signedDbl, "temp_offset_c",         tempOffsetC),
+    COL(str,       "grind_pinned",          grindPinned),
+    COL(positive,  "rpm_pinned",            rpmPinned),
+    COL(str,       "steam_json",            steamJson),
+    COL(str,       "hot_water_json",        hotWaterJson),
+    COL(boolean,   "archived",              archived),
+    COL(positive,  "created_from_shot_id",  createdFromShotId),
+    COL(positive,  "cloned_from_recipe_id", clonedFromRecipeId),
+    COL(positive,  "last_used",             lastUsedEpoch),
+    // The schema's DEFAULT (strftime) stamps it at insert; the import path
+    // re-stamps it with a direct UPDATE (see importRecipesStatic).
+    COL(readOnly,  "created_at",            createdEpoch),
 };
 
-#define COL_STR(sqlName, member) \
-    RecipeCol{ sqlName, #member, true, \
-               &readStr<&Recipe::member>, &bindStr<&Recipe::member>, \
-               &getMember<&Recipe::member>, &setStr<&Recipe::member> }
-#define COL_DBL(sqlName, member) \
-    RecipeCol{ sqlName, #member, true, \
-               &readDbl<&Recipe::member>, &bindDbl<&Recipe::member>, \
-               &getMember<&Recipe::member>, &setDbl<&Recipe::member> }
-#define COL_DBL_SIGNED(sqlName, member) \
-    RecipeCol{ sqlName, #member, true, \
-               &readDbl<&Recipe::member>, &bindDblSigned<&Recipe::member>, \
-               &getMember<&Recipe::member>, &setDbl<&Recipe::member> }
-#define COL_BOOL(sqlName, member) \
-    RecipeCol{ sqlName, #member, true, \
-               &readBool<&Recipe::member>, &bindBool<&Recipe::member>, \
-               &getMember<&Recipe::member>, &setBool<&Recipe::member> }
-#define COL_EPOCH(sqlName, member) \
-    RecipeCol{ sqlName, #member, true, \
-               &readI64<&Recipe::member>, &bindEpoch<&Recipe::member>, \
-               &getMember<&Recipe::member>, &setI64<&Recipe::member> }
-#define COL_ID(sqlName, member) \
-    RecipeCol{ sqlName, #member, false, \
-               &readI64<&Recipe::member>, nullptr, \
-               &getMember<&Recipe::member>, &setI64<&Recipe::member> }
-// Read-only epoch: SELECTed and surfaced in the map, but excluded from the
-// generated INSERT/UPDATE (writable=false), so the column's SQL DEFAULT
-// (strftime) owns its insert-time value. Used for created_at. (The import path
-// re-stamps created_at with a direct UPDATE — see importRecipesStatic.)
-#define COL_EPOCH_RO(sqlName, member) \
-    RecipeCol{ sqlName, #member, false, \
-               &readI64<&Recipe::member>, nullptr, \
-               &getMember<&Recipe::member>, &setI64<&Recipe::member> }
-
-const RecipeCol kCols[] = {
-    COL_ID   ("id",                    id),
-    COL_STR  ("name",                  name),
-    COL_STR  ("profile_title",         profileTitle),
-    COL_STR  ("profile_json",          profileJson),
-    COL_STR  ("drink_type",            drinkType),
-    COL_EPOCH("bag_id",                bagId),
-    COL_EPOCH("equipment_id",          equipmentId),
-    COL_DBL  ("dose_g",                doseG),
-    // Yield spec (add-yield-ratio-anchor). Plain COL_DBL is correct for
-    // yield_value: both a gram target and a ratio are strictly positive, so
-    // the nullIfZero collapse is safe (contrast temp_offset_c below, whose 0
-    // is meaningful). yield_mode normalizes through YieldSpec so NULL/junk
-    // reads as "none" and "none" round-trips explicitly. The legacy yield_g
-    // column is dead in place (migration 34), like temp_override_c.
-    COL_DBL  ("yield_value",           yieldValue),
-    RecipeCol{ "yield_mode", "yieldMode", true,
-               &readYieldMode, &bindYieldMode,
-               &getMember<&Recipe::yieldMode>, &setYieldMode },
-    COL_DBL_SIGNED("temp_offset_c",    tempOffsetC),
-    COL_STR  ("grind_pinned",          grindPinned),
-    COL_EPOCH("rpm_pinned",            rpmPinned),
-    COL_STR  ("steam_json",            steamJson),
-    COL_STR  ("hot_water_json",        hotWaterJson),
-    COL_BOOL ("archived",              archived),
-    COL_EPOCH("created_from_shot_id",  createdFromShotId),
-    COL_EPOCH("cloned_from_recipe_id", clonedFromRecipeId),
-    COL_EPOCH("last_used",             lastUsedEpoch),
-    // Read-only (writable=false): the SQL DEFAULT sets it at insert. Position
-    // within kCols is free — the SELECT list and the positional read both
-    // derive from this array, so they can't drift (COL_ID is non-writable and
-    // sits first); placed last only by convention.
-    COL_EPOCH_RO("created_at",          createdEpoch),
-};
-
-#undef COL_STR
-#undef COL_DBL
-#undef COL_DBL_SIGNED
-#undef COL_BOOL
-#undef COL_EPOCH
-#undef COL_EPOCH_RO
-#undef COL_ID
+#undef COL
 
 constexpr int kColCount = static_cast<int>(std::size(kCols));
 
-// Comma-joined SELECT column list (also the INSERT column order), derived
-// once from kCols.
 const QString& recipeColumnList() {
-    static const QString cols = []() {
-        QStringList names;
-        for (const RecipeCol& c : kCols)
-            names << QLatin1String(c.sql);
-        return names.join(QStringLiteral(", "));
-    }();
+    static const QString cols = StorageColumns::sqlList(kCols);
     return cols;
 }
 
-// camelCase Recipe key -> column descriptor, for the writable columns only.
-// Drives updateRecipeFieldsStatic, sharing insert-time value coercion.
 const QHash<QString, const RecipeCol*>& recipeColumnForKey() {
-    static const QHash<QString, const RecipeCol*> map = []() {
-        QHash<QString, const RecipeCol*> m;
-        for (const RecipeCol& c : kCols)
-            if (c.writable)
-                m.insert(QString::fromLatin1(c.key), &c);
-        return m;
-    }();
+    static const auto map = StorageColumns::writableByKey(kCols);
     return map;
 }
 
@@ -221,9 +110,7 @@ const QHash<QString, const RecipeCol*>& recipeColumnForKey() {
 
 QVariantMap Recipe::toVariantMap() const
 {
-    QVariantMap map;
-    for (const RecipeCol& c : kCols)
-        map.insert(QString::fromLatin1(c.key), c.get(*this));
+    QVariantMap map = StorageColumns::toMap(*this, kCols);
     if (!bag.isEmpty())
         map.insert(QStringLiteral("bag"), bag);
     return map;
@@ -242,14 +129,8 @@ QVariantMap Recipe::editableSnapshot(const QVariantMap& raw)
 
 Recipe Recipe::fromVariantMap(const QVariantMap& map)
 {
-    // Absent keys keep the struct's member defaults (0 / empty / false), so
-    // partial maps round-trip without inventing values.
     Recipe recipe;
-    for (const RecipeCol& c : kCols) {
-        const QString key = QString::fromLatin1(c.key);
-        if (map.contains(key))
-            c.set(recipe, map.value(key));
-    }
+    StorageColumns::fromMap(recipe, map, kCols);
     recipe.bag = map.value(QStringLiteral("bag")).toMap();
     return recipe;
 }
@@ -1195,11 +1076,8 @@ bool RecipeStorage::ensureTableStatic(QSqlDatabase& db)
 
 Recipe RecipeStorage::recipeFromQueryRow(const QSqlQuery& query)
 {
-    // Read positionally from the SAME table the SELECT list is built from
-    // (see kCols): a column's read can never drift from its SELECT position.
     Recipe recipe;
-    for (int i = 0; i < kColCount; ++i)
-        kCols[i].read(recipe, query.value(i));
+    StorageColumns::readRow(recipe, query, kCols);
     return recipe;
 }
 
@@ -1259,24 +1137,8 @@ qint64 RecipeStorage::insertRecipeRowStatic(QSqlDatabase& db, const Recipe& inpu
     recipe.hotWaterJson = writableWaterJson(recipe.hotWaterJson);
     recipe.equipmentId = liveEquipmentId(db, recipe.equipmentId);
 
-    // Column list, placeholders, and binds all derived from the writable
-    // columns of kCols, in table order — adding a column needs no edit here.
-    QStringList columns, placeholders;
-    QVariantList binds;
-    for (const RecipeCol& c : kCols) {
-        if (!c.writable)
-            continue;
-        columns << QString::fromLatin1(c.sql);
-        placeholders << QStringLiteral("?");
-        binds << c.bind(recipe);
-    }
-
     QSqlQuery query(db);
-    query.prepare(QString("INSERT INTO recipes (%1) VALUES (%2)")
-                      .arg(columns.join(QStringLiteral(", ")), placeholders.join(QStringLiteral(", "))));
-    for (int i = 0; i < binds.size(); ++i)
-        query.bindValue(i, binds.at(i));
-
+    StorageColumns::prepareInsert(query, QStringLiteral("recipes"), recipe, kCols);
     if (!query.exec()) {
         DIAG_WARN(RECIPES, "RecipeStorage") << "insert failed:" << query.lastError().text();
         return -1;
@@ -1628,7 +1490,7 @@ bool RecipeStorage::convertLegacyTempOffsetsStatic(QSqlDatabase& db,
 {
     // Deferred temp-offset pass (recipe-relative-temp-offset): rows whose
     // temp_offset_c is NULL were staged unconverted by importRecipesStatic. Converted rows always hold an explicit value
-    // (bindDblSigned never writes NULL), so the pass is idempotent and
+    // (a signedDbl column never binds NULL), so the pass is idempotent and
     // re-runs are no-ops. The profile's CURRENT temperature is the anchor
     // (catalog snapshot first — the files are the live truth); the recipe's
     // embedded profile_json is the fallback for renamed/deleted profiles.

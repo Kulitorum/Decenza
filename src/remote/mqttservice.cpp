@@ -4,7 +4,6 @@
 #include <QQmlEngine>
 #include <QMetaObject>
 #include <QRemoteObjectNode>
-#include <QUuid>
 
 
 MqttService::MqttService(QRemoteObjectNode* node, QObject* parent)
@@ -36,11 +35,6 @@ QVariantMap MqttService::snapshot() const
             {QStringLiteral("status"), QStringLiteral("Disconnected")},
             {QStringLiteral("shotServerRunning"), false},
             {QStringLiteral("shotServerUrl"), QString()}};
-}
-
-QString MqttService::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
 }
 
 void MqttService::setNode(QRemoteObjectNode* node)

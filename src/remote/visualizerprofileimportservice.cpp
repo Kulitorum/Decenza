@@ -2,7 +2,6 @@
 
 #include <QMetaObject>
 #include <QRemoteObjectNode>
-#include <QUuid>
 #include <utility>
 
 VisualizerProfileImportService::VisualizerProfileImportService(QRemoteObjectNode* node,
@@ -142,11 +141,6 @@ void VisualizerProfileImportService::failPending()
     m_duplicateRequestId.clear();
     m_duplicateResolutionPendingId.clear();
     m_cancelledRequests.clear();
-}
-
-QString VisualizerProfileImportService::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces);
 }
 
 QString VisualizerProfileImportService::execute(const QString& operation,

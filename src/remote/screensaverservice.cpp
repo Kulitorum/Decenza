@@ -10,7 +10,6 @@
 #include <QRemoteObjectNode>
 #include <QRegularExpression>
 #include <QUrl>
-#include <QUuid>
 #include <utility>
 
 namespace {
@@ -132,11 +131,6 @@ bool ScreensaverService::hasHardwareVideoDecoder() const
 #else
     return s_localManager && s_localManager->hasHardwareVideoDecoder();
 #endif
-}
-
-QString ScreensaverService::newRequestId() const
-{
-    return ServiceOperation::newId();
 }
 
 QString ScreensaverService::nextMedia()

@@ -32,7 +32,6 @@ public:
     static void setPublishedLocalLibrary(WidgetLibrary* library);
     static LibraryService* create(QQmlEngine* engine);
 
-    Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE QString execute(const QString& operation, const QVariantMap& arguments,
                                 const QString& requestId = QString());

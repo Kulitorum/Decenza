@@ -36,7 +36,6 @@ public:
     quint64 preferencesRevision() const;
     void setNode(QRemoteObjectNode* node) override;
 
-    Q_INVOKABLE QString newRequestId() const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE QString requestAutoFavorites(const QString& groupBy, int maxItems);
     Q_INVOKABLE QString requestAutoFavoriteGroupDetails(const QVariantMap& group);

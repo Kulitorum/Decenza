@@ -6,6 +6,8 @@
 #include <QUrl>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include "serviceoperation.h"
+
 namespace RemoteServiceReplica {
 
 // Network replicas must be Valid. The local in-process node can also expose
@@ -67,6 +69,7 @@ class RemoteService : public QObject
 public:
     using QObject::QObject;
     virtual void setNode(QRemoteObjectNode* node) = 0;
+    Q_INVOKABLE QString newRequestId() const { return ServiceOperation::newId(); }
     // The in-process node main() publishes the host sources on. Native QML
     // singletons attach to it at creation; the browser connector calls setNode().
     static void setPublishedNode(QRemoteObjectNode* node) { s_publishedNode = node; }

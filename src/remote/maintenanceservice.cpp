@@ -4,7 +4,6 @@
 #include <QQmlEngine>
 #include <QMetaObject>
 #include <QRemoteObjectNode>
-#include <QUuid>
 #include <utility>
 
 
@@ -54,11 +53,6 @@ QString MaintenanceService::errorMessage() const
 {
     return connected() ? m_error : tr("Maintenance service is disconnected");
 }
-QString MaintenanceService::newRequestId() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
-}
-
 void MaintenanceService::setNode(QRemoteObjectNode* node)
 {
     if (!RemoteServiceReplica::replace(this, node, m_node, m_state, m_nodeDestroyed,
