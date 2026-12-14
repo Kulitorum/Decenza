@@ -31,7 +31,6 @@ DiFluidR1::DiFluidR1(ScaleBleTransport* transport, QObject* parent)
         }
     });
 
-
     // Without this the UI sits at "Reading salt" forever.
     m_saltWatchdog.setSingleShot(true);
     m_saltWatchdog.setInterval(5000);
@@ -221,9 +220,14 @@ void DiFluidR1::onServicesDiscoveryFinished() {
     m_transport->discoverCharacteristics(SERVICE);
 }
 
-void DiFluidR1::initLink() {
-    if (!m_transport || m_phase != Phase::CharacteristicsReady) return;
-
+void DiFluidR1::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& serviceUuid) {
+    if (serviceUuid != Refractometer::DiFluidR1::SERVICE) return;
+    if (m_phase >= Phase::CharacteristicsReady) {
+        R1_LOG(DECENZA_BLE_MSG_DUPLICATE_CHARACTERISTICS);
+        return;
+    }
+    R1_LOG("Characteristics discovered, enabling notifications");
+    m_phase = Phase::CharacteristicsReady;
     // Logged per UUID so a dropped CCCD write is identifiable from the log.
     using namespace Refractometer::DiFluidR1;
     const std::array<std::pair<QBluetoothUuid, const char*>, 5> notifyChars = {{
@@ -241,17 +245,6 @@ void DiFluidR1::initLink() {
     R1_LOG("Reading salt (1E03)");
     m_transport->readCharacteristic(SERVICE, SALT);
     m_saltWatchdog.start();
-}
-
-void DiFluidR1::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& serviceUuid) {
-    if (serviceUuid != Refractometer::DiFluidR1::SERVICE) return;
-    if (m_phase >= Phase::CharacteristicsReady) {
-        R1_LOG(DECENZA_BLE_MSG_DUPLICATE_CHARACTERISTICS);
-        return;
-    }
-    R1_LOG("Characteristics discovered, enabling notifications");
-    m_phase = Phase::CharacteristicsReady;
-    initLink();
 }
 
 void DiFluidR1::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,

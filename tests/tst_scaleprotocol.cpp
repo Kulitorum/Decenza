@@ -104,19 +104,12 @@ class tst_ScaleProtocol : public QObject {
 
 private:
     // Brings a DecentScale to "connected, weight-notify enabled, watchdog
-    // running" through the PRODUCTION path.
-    //
-    // Discovery alone no longer arms the watchdog: it now starts when the
-    // notify-enable reaches the radio, because under the shared GATT queue the
-    // gap between requesting an enable and it going out can exceed the
-    // watchdog's whole budget. In the app the wake sequence issues that enable a
-    // few hundred ms after discovery; here we issue the same call, and the mock
-    // emits notificationsIssued exactly as the real transports do. Nothing pokes
-    // the driver's internals, so the arming code is what is under test.
+    // running" through the PRODUCTION path: discovery submits the enable, and the
+    // mock emits notificationsIssued for it as the real transports do, which arms
+    // the watchdog.
     static void connectWithWatchdogRunning(DecentScale& scale) {
         scale.m_serviceFound = true;
         scale.onCharacteristicsDiscoveryFinished(Scale::Decent::SERVICE);
-        scale.enableWeightNotifications(QStringLiteral("test"));
     }
 
     // Build a 7-byte Decent Scale packet with valid XOR checksum
@@ -1021,8 +1014,8 @@ private slots:
     // Break the arm-on-issue wiring and this goes red: the wake sequence alone
     // must leave it disarmed.
     // NO path may arm the watchdog before the enable reaches the radio — not the
-    // wake sequence, and not wake() itself, which the sequence calls at 200 ms
-    // and 500 ms and which used to arm unconditionally.
+    // wake sequence, and not wake() itself, which the sequence calls on both
+    // sides of the enable and which used to arm unconditionally.
     //
     // This is the slot that would have caught the incomplete first fix: that one
     // removed the sequence's own inline arm, the sibling below passed, and on
@@ -1045,9 +1038,6 @@ private slots:
 
         scale.m_serviceFound = true;
         scale.onCharacteristicsDiscoveryFinished(Scale::Decent::SERVICE);
-        scale.enableWeightNotifications(QStringLiteral("test"));
-        scale.m_watchdogArmPending = true;
-        scale.armWatchdogIfEnableNeverIssues();
 
         // Nothing arms it up front — that is the other test's subject.
         QVERIFY(!(scale.m_watchdogTimer && scale.m_watchdogTimer->isActive()));
@@ -1064,7 +1054,7 @@ private slots:
     // second arm hands back the whole retry budget and forgets that weight data
     // had been seen — the next lapse is then timed as a first sight rather than
     // a stall. Build 3574 logged both arms 198 ms apart once the enable started
-    // dispatching promptly enough to clear the pending flag before the 500 ms
+    // dispatching promptly enough to clear the pending flag before a later
     // wake().
     void aWakeDoesNotReArmARunningWatchdog() {
         auto* transport = new MockScaleBleTransport;
@@ -1073,11 +1063,9 @@ private slots:
         scale.m_serviceFound = true;
         scale.onCharacteristicsDiscoveryFinished(Scale::Decent::SERVICE);
 
-        // onCharacteristicsDiscoveryFinished() set m_watchdogArmPending; the
-        // enable then issues (the mock emits notificationsIssued inline), which
-        // arms the watchdog and clears the flag — the state the 500 ms wake()
-        // runs in.
-        scale.enableWeightNotifications(QStringLiteral("test"));
+        // Discovery's enable issued (the mock emits notificationsIssued inline),
+        // which armed the watchdog and cleared the flag — the state a later
+        // wake() runs in.
         QVERIFY(scale.m_watchdogTimer && scale.m_watchdogTimer->isActive());
         QVERIFY(!scale.m_watchdogArmPending);
 
@@ -1137,10 +1125,9 @@ private slots:
         scale.wake();
         QVERIFY(!(scale.m_watchdogTimer && scale.m_watchdogTimer->isActive()));
 
-        // And after a sleep, where no enable is pending, wake() must still
-        // restore it — the two callers have opposite needs.
-        transport->m_suppressNotificationsIssued = false;
-        scale.enableWeightNotifications(QStringLiteral("test"));
+        // The enable lands and arms it. After a sleep, where no enable is pending,
+        // wake() must still restore it — the two callers have opposite needs.
+        emit transport->notificationsIssued(Scale::Decent::READ);
         QVERIFY(scale.m_watchdogTimer && scale.m_watchdogTimer->isActive());
         scale.stopWatchdog();
         scale.wake();
@@ -1164,11 +1151,8 @@ private slots:
         emit transport->notificationsIssued(Scale::Decent::WRITE);
         QVERIFY(!(scale.m_watchdogTimer && scale.m_watchdogTimer->isActive()));
 
-        // The weight stream's enable reaching the radio is the event it waits
-        // for. Issued through the production call, which the mock answers the
-        // way the real transports do.
-        transport->m_suppressNotificationsIssued = false;
-        scale.enableWeightNotifications(QStringLiteral("test"));
+        // The weight stream's enable reaching the radio is the event it waits for.
+        emit transport->notificationsIssued(Scale::Decent::READ);
         QVERIFY(scale.m_watchdogTimer && scale.m_watchdogTimer->isActive());
     }
 
@@ -1596,11 +1580,7 @@ private slots:
 
         QVERIFY(scale.isConnected());
 
-        // Setup commands are sent from a 100ms singleShot after discovery. Wait
-        // on the outcome, not the clock: a fixed qWait races that timer whenever
-        // the machine is loaded, which under the parallel sanitizer build is
-        // routine rather than exceptional.
-        QTRY_VERIFY(!transport->m_writes.isEmpty());
+        QVERIFY(!transport->m_writes.isEmpty());
         QCOMPARE(transport->m_lastWriteService, Scale::DiFluid::SERVICE_TI);
         QCOMPARE(transport->m_lastNotifyService, Scale::DiFluid::SERVICE_TI);
 

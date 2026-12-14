@@ -164,16 +164,19 @@ void DecentScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& servi
     startHeartbeat();
 
     // de1app's wake sequence without its delays: the shared GATT queue sends each write only after
-    // the previous one completes, and these writes are WithResponse, so a lost one fails visibly.
-    // de1app's second LCD command (500 ms) and extra heartbeat (2000 ms) are covered by the 1 s
-    // heartbeat timer, which re-sends LCD-on with each battery poll. Its 400 ms notification
-    // re-enable is a duplicate CCCD write (#1885); the watchdog re-enables an ignored one.
+    // the previous one completes. LCD-on goes twice, as in de1app ("in case the first request was
+    // dropped"): firmware 1.0 can drop a command its GATT layer acknowledged (decaid's
+    // unreliableCommandBuffer). de1app's 2000 ms heartbeat is the 1 s heartbeat timer's second
+    // tick. Its 400 ms notification re-enable is a duplicate CCCD write (#1885); the watchdog
+    // re-enables an ignored one.
     DECENT_LOG("Starting de1app-style wake sequence");
     sendHeartbeat();
     // Skipped while displayHeldOff() (a connect under the screensaver).
     if (!displayHeldOff())
         wake();
     enableWeightNotifications("connect");
+    if (!displayHeldOff())
+        wake();
     // The watchdog is armed in onNotificationsIssued(), not here: with the DE1 connecting the
     // enable queues behind its connect burst (measured: called at 7.221 s, dispatched at 8.483 s).
     armWatchdogIfEnableNeverIssues();
@@ -375,9 +378,8 @@ void DecentScale::enableWeightNotifications(const QString& reason) {
 void DecentScale::startWatchdog() {
     // Already running: leave it alone. A second arm would restore the whole
     // retry budget and forget weight had been seen. Build 3574's log shows two
-    // arms 198 ms apart: the enable issued at 5.040 s, then a connect-time wake()
-    // armed again at 5.238 s (reachable since #1885). Guarded here, not per
-    // caller, because there are three callers.
+    // arms 198 ms apart: the enable issued at 5.040 s, then a wake() armed again
+    // at 5.238 s. Guarded here, not per caller, because there are three callers.
     if (m_watchdogTimer && m_watchdogTimer->isActive()) return;
 
     if (!m_watchdogTimer) {

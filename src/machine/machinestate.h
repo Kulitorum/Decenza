@@ -263,15 +263,8 @@ private:
     // whether or not the BLE tare executes.
     double m_hotWaterTareBaseline = 0.0;
     qint64 m_hotWaterTareTimeMs = 0;  // For burst logging first 2s after tare
-    // A tare command sent with WriteWithoutResponse can be dropped silently (iOS, desktop),
-    // so the first samples after a hot-water tare check that it landed; see
-    // confirmHotWaterTare().
-    bool m_hotWaterTareUnconfirmed = false;
-    double m_hotWaterTareFromWeight = 0.0;  // the reading the tare was sent at
-    int m_hotWaterTareSamplesSeen = 0;
-    void confirmHotWaterTare(double weight);
-    // Throttle anchor for the warning above it. Per-object and reset with the flag, so
-    // a pour's first genuinely-untared sample always gets a line.
+    // Throttles checkStopAtWeightHotWater()'s untared-sample warning; reset per pour so
+    // the pour's first such sample always gets a line.
     qint64 m_lastHotWaterTareWarnMs = 0;
     double m_hotWaterMaxEffectiveWeight = 0.0;  // Peak effective weight seen (guards baseline clearing)
     double m_hotWaterFrozenWeight = -1.0;       // Effective weight at SAW trigger (-1 = not frozen). Reset on every new flow cycle start.

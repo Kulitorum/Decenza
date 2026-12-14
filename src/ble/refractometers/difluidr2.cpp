@@ -134,7 +134,6 @@ DiFluidR2::DiFluidR2(ScaleBleTransport* transport, QObject* parent)
         finishMeasurement(/*complete=*/false);
     });
 
-
     if (m_transport) {
         m_transport->setParent(this);
 
@@ -363,8 +362,15 @@ void DiFluidR2::onServicesDiscoveryFinished() {
     m_transport->discoverCharacteristics(Refractometer::DiFluidR2::SERVICE);
 }
 
-void DiFluidR2::initLink() {
-    if (!m_transport || !m_characteristicsReady) return;
+void DiFluidR2::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& serviceUuid) {
+    if (serviceUuid != Refractometer::DiFluidR2::SERVICE) return;
+    if (m_characteristicsReady) {
+        R2_LOG(DECENZA_BLE_MSG_DUPLICATE_CHARACTERISTICS);
+        return;
+    }
+
+    R2_LOG("Characteristics discovered, enabling notifications");
+    m_characteristicsReady = true;
     m_transport->enableNotifications(Refractometer::DiFluidR2::SERVICE,
                                      Refractometer::DiFluidR2::CHARACTERISTIC);
     if (m_encrypted)
@@ -403,18 +409,6 @@ void DiFluidR2::initLink() {
     } else {
         sendCommand(QByteArray::fromHex("DFDF01000100C0"));  // Set Temperature Unit = °C
     }
-}
-
-void DiFluidR2::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& serviceUuid) {
-    if (serviceUuid != Refractometer::DiFluidR2::SERVICE) return;
-    if (m_characteristicsReady) {
-        R2_LOG(DECENZA_BLE_MSG_DUPLICATE_CHARACTERISTICS);
-        return;
-    }
-
-    R2_LOG("Characteristics discovered, enabling notifications");
-    m_characteristicsReady = true;
-    initLink();
 }
 
 void DiFluidR2::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,

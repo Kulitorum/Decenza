@@ -60,8 +60,6 @@ private slots:
     void onCharacteristicChanged(const QBluetoothUuid& characteristicUuid, const QByteArray& value);
 
 private:
-    // Enables notifications once characteristics are discovered; the GATT queue orders the writes.
-    void initLink();
     // The one teardown for every way the link ends: user disconnect, drop, transport error.
     void resetLinkState();
     void handlePacket(const QByteArray& packet);

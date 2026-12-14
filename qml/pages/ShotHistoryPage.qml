@@ -198,8 +198,8 @@ T.Page {
         // Discard a superseded reloadPreservingScroll()'s pending restore, or it
         // would apply to this result set once its own request is dropped.
         _pendingRestoreContentY = -1
-        shotListView.contentY = 0
         if (!HistoryService.ready) {
+            shotListView.contentY = 0
             _waitingForHistoryService = true
             historyError = TranslationManager.translate("shothistory.connecting", "Connecting to history…")
             return
@@ -208,6 +208,9 @@ T.Page {
         var filter = buildFilter()
         _pageRequestMode = "reset"
         _pageRequestId = HistoryService.requestPage(filter, 0, pageSize)
+        // After the request id is set: the scroll emits contentYChanged synchronously, and
+        // a load-more started now would be overwritten and leave isLoadingMore stuck.
+        shotListView.contentY = 0
     }
 
     function restoreInitialViewport() {

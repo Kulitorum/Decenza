@@ -126,11 +126,11 @@ Example field-report log for a successful update:
 [+00:58.827] [firmware] upload progress: 1449 / 28992 (5%)
 [+02:00.xxx] [firmware] upload progress: 2898 / 28992 (10%)
 ...
-[+15:45.xxx] [firmware] all 28992 chunks ACKed, settling 1500 ms before verify
-[+15:47.xxx] [firmware] state: Uploading firmware -> Verifying
-[+15:47.xxx] [firmware] A009 write FWMapRequest: 00 00 00 01 ff ff ff
-[+15:49.xxx] [firmware] A009 notify: 00 00 00 01 ff ff fd
-[+15:49.xxx] [firmware] state: Verifying -> Update complete
+[+15:45.xxx] [firmware] all 28992 chunks ACKed, starting verify
+[+15:45.xxx] [firmware] state: Uploading firmware -> Verifying
+[+15:45.xxx] [firmware] A009 write FWMapRequest: 00 00 00 01 ff ff ff
+[+15:47.xxx] [firmware] A009 notify: 00 00 00 01 ff ff fd
+[+15:47.xxx] [firmware] state: Verifying -> Update complete
 ```
 
 Failure log lines include the phase, chunk progress (`acked/queued/total`), retry-availability, and reason — useful when triaging "why didn't my update work?" reports.

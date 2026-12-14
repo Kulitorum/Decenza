@@ -201,7 +201,8 @@ LayoutWidgetItem {
             Accessible.ignored: true
         }
 
-        // Tap tares, double-tap opens brew settings. While flowing a tap tares at once.
+        // Tap tares (brew settings in computed mode); double-tap opens brew settings. While
+        // flowing a tap tares at once.
         AccessibleMouseArea {
             id: scaleMouseArea
             anchors.fill: parent

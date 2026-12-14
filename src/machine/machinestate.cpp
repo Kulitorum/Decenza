@@ -631,7 +631,6 @@ void MachineState::updatePhase() {
 
                 m_tareCompleted = false;
                 m_waitingForTare = false;
-                m_hotWaterTareUnconfirmed = false;
                 m_lastHotWaterTareWarnMs = 0;
                 if (m_tareTimeoutTimer)
                     m_tareTimeoutTimer->stop();
@@ -652,9 +651,6 @@ void MachineState::updatePhase() {
                     if (m_timingController)
                         m_timingController->endSettlingForHotWater();
                     tareScale();
-                    m_hotWaterTareFromWeight = m_hotWaterTareBaseline;
-                    m_hotWaterTareUnconfirmed = m_tareCompleted && qAbs(m_hotWaterTareFromWeight) >= 1.0;
-                    m_hotWaterTareSamplesSeen = 0;
                     DIAG_DEBUG(SCALE, "MachineState") << "TARE: Hot Water started";
                 }
             } else {
@@ -807,8 +803,6 @@ void MachineState::resetAutoTareWindow() {
 // Every sample, including repeats of an identical reading, which the settle window needs.
 void MachineState::onScaleWeightSample(double weight) {
     captureWaterWeight(weight);
-    if (m_hotWaterTareUnconfirmed)
-        confirmHotWaterTare(weight);
     if (m_waterSettling) {
         m_waterSettleWindow.push(weight);
         if (!m_waterScaleValid || m_waterWeightClosed || m_waterSettleWindow.still())
@@ -983,29 +977,6 @@ void MachineState::captureWaterWeight(double weight)
         return;
     }
     m_waterLastWeight = qMax(0.0, net);
-}
-
-// Stop-at-weight subtracts the baseline whether or not the scale zeroed, so a lost tare
-// only leaves the scale's own display unzeroed. Re-send it once, and only while the scale
-// still reads what it read when the tare went out: once the reading moves, water is in the
-// cup and a zero would discard it.
-void MachineState::confirmHotWaterTare(double weight)
-{
-    if (m_phase != Phase::HotWater || qAbs(weight) < 1.0
-        || qAbs(weight - m_hotWaterTareFromWeight) > 1.0) {
-        m_hotWaterTareUnconfirmed = false;
-        return;
-    }
-    if (++m_hotWaterTareSamplesSeen < kAutoTareSettleSamples)
-        return;
-    m_hotWaterTareUnconfirmed = false;
-    if (!m_scale || !m_scale->isConnected())
-        return;
-    SCALE_INFO_TAGGED("HotWaterTare",
-        QStringLiteral("Scale still reads %1 g after the tare — sending it again")
-            .arg(weight, 0, 'f', 1));
-    m_hotWaterTareTimeMs = QDateTime::currentMSecsSinceEpoch();
-    m_scale->tare();
 }
 
 void MachineState::startWaterSettle()

@@ -479,9 +479,11 @@ private slots:
         f.scale.mockSetWeight(98);
         QVERIFY(f.state.m_stopAtWeightTriggered);
         f.setDE1State(DE1::State::Idle, DE1::SubState::Ready);
+        for (double w : {99.0, 101.0, 101.0, 101.0})
+            f.scale.mockSetWeight(w);
+        QCOMPARE(result.count(), 0);  // the tail was still landing across the window
         f.scale.mockSetWeight(101);
-        settleScale(f.scale);
-        QTRY_COMPARE(result.count(), 1);
+        QCOMPARE(result.count(), 1);
         QCOMPARE(f.settings.brew()->hotWaterSawSampleCount(), 1);
         QCOMPARE(f.settings.brew()->hotWaterSawOffset(), 2.5);
         QCOMPARE(result.first().at(1).toMap().value("weightG").toDouble(), 101.0);
@@ -508,7 +510,15 @@ private slots:
         QCOMPARE(result.last().at(1).toMap().value("weightG").toDouble(), 50.0);
     }
 
+    // Either link dropping during the settle ends it with what was weighed, since no
+    // further sample can.
+    void waterDisconnectAfterFlowStoppedIsComplete_data() {
+        QTest::addColumn<bool>("scaleDrops");
+        QTest::newRow("de1-drop") << false;
+        QTest::newRow("scale-drop") << true;
+    }
     void waterDisconnectAfterFlowStoppedIsComplete() {
+        QFETCH(bool, scaleDrops);
         TestFixture f;
         f.scale.mockSetConnected(true);
         f.settings.brew()->setWaterVolumeMode("volume");
@@ -517,8 +527,13 @@ private slots:
         f.scale.mockSetWeight(50);
         f.setDE1State(DE1::State::Idle, DE1::SubState::Ready);
         QVERIFY(f.state.m_waterSettling);
-        f.device.m_simulationMode = false;
-        f.state.updatePhase();
+        if (scaleDrops) {
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("DISCONNECTED"));
+            f.scale.mockSetConnected(false);
+        } else {
+            f.device.m_simulationMode = false;
+            f.state.updatePhase();
+        }
         QCOMPARE(result.count(), 1);
         QCOMPARE(result.first().at(1).toMap().value("status").toString(), QString("dispensed"));
         QCOMPARE(result.first().at(1).toMap().value("weightG").toDouble(), 50.0);
@@ -1074,25 +1089,17 @@ private slots:
     // Hot water tare
     // ==========================================
 
-    // A tare that may have been dropped is sent once more, but only while the cup is dry
-    // and only if the scale has not zeroed; a scale that zeroed gets exactly one tare.
-    void hotWaterTareIsResentOnceIfTheScaleNeverZeroes_data() {
-        QTest::addColumn<double>("reading");
-        QTest::addColumn<int>("expectedTares");
-        QTest::newRow("zeroed") << 0.2 << 1;
-        QTest::newRow("still-dry-unzeroed") << 180.0 << 2;
-    }
-    void hotWaterTareIsResentOnceIfTheScaleNeverZeroes() {
-        QFETCH(double, reading);
-        QFETCH(int, expectedTares);
+    // One tare, sent as the flow starts. A second one, after water may have landed, would
+    // clear the stop-at-weight baseline and make the stop late.
+    void hotWaterTaresOnceAtFlowStart() {
         TestFixture f;
         f.scale.mockSetConnected(true);
         f.scale.mockSetWeight(180);
         f.setDE1State(DE1::State::HotWater, DE1::SubState::Pouring);
         QCOMPARE(f.scale.tareCount(), 1);
         for (int i = 0; i < 3 * MachineState::kAutoTareSettleSamples; ++i)
-            f.scale.mockSetWeight(reading);
-        QCOMPARE(f.scale.tareCount(), expectedTares);
+            f.scale.mockSetWeight(180);
+        QCOMPARE(f.scale.tareCount(), 1);
     }
 
     // The warning is there for a tare that really did not complete: no scale to tare.
